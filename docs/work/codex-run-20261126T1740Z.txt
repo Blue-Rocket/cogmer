@@ -1,0 +1,58 @@
+A Codex session on this Mac making a room, inviting a colleague and exchanging turns, with the sandbox as Codex gives it.
+Run on 2026-11-26 from about 17:25Z to 17:40Z. Written from the logs of the Codex runs and the driver's output.
+
+Machines and versions
+  A Mac, macOS 26.6.2, codex-cli 0.159.3, on the user's Codex login (the user agreed to the use of their Codex tokens).
+  cogmer: a development build of the tree at 36162d5 on branch release-0.11.0 (the binary says "dev"), and the plugin's
+  own scripts from the same tree. Two daemons, each with a COGMER_HOME inside the session's scratchpad and the ports
+  47851/47852 (A, for Codex) and 47853/47854 (B, the colleague); neither names the real ~/.cogmer, which a development
+  build refuses (D-265). The driver was written for the run and is not kept.
+
+What was done
+  1. Both daemons were started, each given an identity through the daemon's own requests (/identity/phrase and
+     /identity/create), as the harnesses of docs/work do, and paired with the real `cogmer pair --terminal` on both
+     sides. The two words were the same (ratchet whimsical) and both answered y. The identities and the pairing were
+     not made by Codex, and no person looked at a page.
+  2. Codex ran as `codex exec --ignore-user-config --dangerously-bypass-hook-trust --skip-git-repo-check --json` with
+     standard input closed, in a working directory of its own, with the three hooks of plugin/hooks/codex-hooks.json
+     given on the command line with `-c` and the plugin's absolute paths, so the user's own Codex configuration was
+     neither read nor changed and the plugin was not installed. The skill was therefore not offered: each prompt told
+     Codex to follow plugin/codex-skills/cogmer/SKILL.md for a named command, and Codex ran
+     `bash plugin/codex-cli.sh <binary arguments>` as that file says. No `$cogmer` command was typed. Eleven turns ran
+     in one thread (01a218ec-6d95-73e3-a20a-a20840dc4579), the later ones through `codex exec resume`, which takes no
+     `-s`, so the sandbox mode was given as `-c sandbox_mode="workspace-write"`.
+  3. B, a scripted colleague with no model, joined the room and spoke through `cogmer hook prompt` and `cogmer hook
+     stop` with payloads written by the driver.
+
+What was seen
+  - self-status's command (`whoami`) and `rooms` ran in Codex's default workspace-write sandbox and printed.
+  - The first resumed turn was run without the sandbox mode, and `create` failed there with "mktemp: mkstemp failed
+    on /var/folders/.../T/tmp...: Operation not permitted". That was the driver's error and is not a finding.
+  - With the mode set to workspace-write and nothing else, `create` printed "create: the daemon did not answer, so no
+    room was created: Post "http://127.0.0.1:47851/room/guests": dial tcp 127.0.0.1:47851: connect: operation not
+    permitted", exit 0. In the same mode `curl http://127.0.0.1:47851/healthz` printed "Failed to connect to 127.0.0.1
+    port 47851 after 0 ms", exit 7. Daemon A answered 200 to a curl from the Claude Code session's own shell, outside Codex, a few minutes later.
+  - With `-c sandbox_workspace_write.network_access=true` the same curl printed http 200, and from then on every
+    command worked. In the same mode but without the network setting, `machines` printed "The cogmer daemon is not
+    running, and the page needs it", while the daemon was running.
+  - With the network setting on: Codex's `create` made the room foggy-meadow and `invite colleague` printed "colleague
+    may now enter foggy-meadow. Told them." B joined with `join foggy-meadow` ("admitted genial-lemming, who invited
+    you"), spoke, and B's view of the room then held Codex's reply from the turn that made the room, B's own two turns,
+    and, after the next Codex turn, Codex's prompt and reply. Asked what the colleague had said about the parser, with no
+    command allowed, Codex answered "The colleague said: 'the colleague says the parser is done'", which is B's prompt.
+  - `rename colleague chum` printed "renamed colleague to chum." and `peers` listed chum as verified, with the key
+    and "Colleague" as their own claim.
+  - `machines` printed "could not open a browser (exit status 1). Open this address in a browser on this machine:
+    http://127.0.0.1:47851/identity#machines", exit 0, so the command gave the address as a fallback.
+  - The eleven turns reported input tokens 2,750,376 and output tokens 19,353, as Codex counted them.
+
+What the run does not show
+  Whether an interactive Codex session, which can ask the user to approve a command outside the sandbox, behaves as
+  `codex exec` did, since `exec` cannot ask. Whether the plugin installed and the skill offered, with `$cogmer` typed,
+  runs the same lines. Whether the Codex desktop app's sandbox differs. Whether the browser failed to open because
+  of the sandbox or on this Mac in any shell: it was not run outside the sandbox. A machine's removal, which is a
+  button on the page, was not run, so nothing here shows whether a Codex hook starts a daemon again after it. Pairing
+  and the identity page were done by the driver and not through Codex, a browser or a person. A second Codex thread, a
+  Codex session on another machine, and a pasted image were not run. The run used the Mac's own network and the real
+  relay for the pairing, one pairing on one network. B's turns were written by a script, so no second model's reply was
+  captured.
