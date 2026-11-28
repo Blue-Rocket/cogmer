@@ -484,6 +484,9 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 			if err := d.members.Forget(peer); err != nil {
 				log.Printf("verify: could not discard %s after a mismatch: %v", PeerName(peer), err)
 			}
+		} else if err := d.members.SetPendingLabel(peer, ""); err != nil {
+			// The name this pairing gave is part of what it brought, and goes with it.
+			log.Printf("verify: could not discard the name held for %s after a mismatch: %v", PeerName(peer), err)
 		}
 		// The fingerprint travels with the refusal because the view has to show it:
 		// a mismatch is evidence to be read out on the call, and this is the only

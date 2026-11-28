@@ -2157,9 +2157,14 @@ func runPair(args []string) {
 			reportAlreadyPaired(display, since)
 			return
 		}
-		// No label is passed: they already have one, chosen when they were
-		// recorded, and this is not the moment to rename anybody.
-		beginCeremony(pid, display, mine, "", "", terminal)
+		// No label is asked for: a resumed pairing ends with the name given when it
+		// began (D-184). A name given here replaces that one, as when the one given
+		// then has since become another colleague's.
+		label := ""
+		if len(args) > 1 {
+			label = args[1]
+		}
+		beginCeremony(pid, display, mine, label, "", terminal)
 		return
 	}
 

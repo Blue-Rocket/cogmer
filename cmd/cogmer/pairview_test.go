@@ -394,3 +394,60 @@ func TestAResumedPairingKeepsTheNameGivenAtItsStart(t *testing.T) {
 		t.Errorf("the held name %q was kept after the words matched", held)
 	}
 }
+
+// A name given to a colleague after a pairing began replaces the name that pairing
+// holds, so finishing the pairing does not undo it (D-184).
+func TestANameGivenAfterAPairingBeganReplacesTheHeldOne(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer := testIdentity(t).PeerID
+	startPairing(t, d, peer, "alice")
+	if _, err := renamePeer(d.members, d.id, PeerName(peer), "ali"); err != nil {
+		t.Fatal(err)
+	}
+	confirm(t, d, startPairing(t, d, peer, ""), true)
+	if label := d.members.Label(peer); label != "ali" {
+		t.Errorf("finishing the pairing made the label %q, undoing the rename to ali", label)
+	}
+}
+
+// A resumed pairing whose held name has become another colleague's stops before the
+// ceremony and says so, rather than ending verified and nameless (D-093).
+func TestAResumedPairingWhoseHeldNameWasTakenStopsFirst(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	startPairing(t, d, peer, "alice")
+	if err := d.members.Allow(other, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(pairNewRequest{Peer: peer})
+	rec := httptest.NewRecorder()
+	d.handlePairNew(rec, httptest.NewRequest(http.MethodPost, "/pair/new", bytes.NewReader(body)))
+	var res pairNewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Error, "another colleague's now") || res.URL != "" {
+		t.Fatalf("the resume went ahead with a taken name: %+v", res)
+	}
+	if held := d.members.PendingLabel(peer); held != "" {
+		t.Errorf("the taken name %q is still held", held)
+	}
+}
+
+// A mismatch discards the name its pairing gave, even for a colleague the pairing
+// did not add, so a later match does not rename them to it (D-184).
+func TestAMismatchDiscardsTheNameItsPairingGave(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer := testIdentity(t).PeerID
+	if err := d.members.Allow(peer, "robert"); err != nil {
+		t.Fatal(err)
+	}
+	confirm(t, d, startPairing(t, d, peer, "bob"), false)
+	if held := d.members.PendingLabel(peer); held != "" {
+		t.Errorf("the name %q outlived the mismatch", held)
+	}
+	confirm(t, d, startPairing(t, d, peer, ""), true)
+	if label := d.members.Label(peer); label != "robert" {
+		t.Errorf("a later match renamed the colleague to %q", label)
+	}
+}

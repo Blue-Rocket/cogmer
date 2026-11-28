@@ -720,7 +720,7 @@ func (m *Membership) Allow(peerID, name string) error {
 
 	_, err := m.db.Exec(`
 		INSERT INTO known_peers (peer_id, name, added_at) VALUES (?,?,?)
-		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name`,
+		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name, pending_label = ''`,
 		peerID, name, time.Now().UTC().Format(time.RFC3339))
 	return err
 }

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"net/http"
 	"strings"
@@ -162,6 +163,18 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 	if err := d.members.SetPeerEndpoint(req.Peer, req.Endpoint); err != nil {
 		writeJSON(w, pairNewResponse{Error: err.Error()})
 		return
+	}
+	// A pairing resumed with no name of its own ends with the name held since it
+	// began, so that name is checked again now, before the ceremony, as D-093 checks
+	// a name before any words are compared.
+	if held := d.members.PendingLabel(req.Peer); req.Name == "" && held != "" {
+		if err := d.members.NameFree(held, req.Peer); err != nil {
+			_ = d.members.SetPendingLabel(req.Peer, "")
+			writeJSON(w, pairNewResponse{Error: fmt.Sprintf(commandText(
+				"%q, the name you gave when this pairing began, is another colleague's now: %v\nResume with a new name: /cogmer:peer-pair %s <new name>"),
+				held, err, PeerName(req.Peer))})
+			return
+		}
 	}
 	// The name is held with the row, apart from the label, so that a pairing abandoned
 	// now and resumed later ends with it (D-184).
