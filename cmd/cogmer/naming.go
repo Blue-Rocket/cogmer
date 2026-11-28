@@ -291,11 +291,17 @@ func (m *Membership) NameClashes() []NameClash {
 }
 
 // MarkClashNoticed records that the user dismissed the notice about name on this
-// machine, for every key that has it, so that it is shown once (D-315).
-func (m *Membership) MarkClashNoticed(name string) error {
-	_, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE name = ? AND name <> ''`,
-		time.Now().UTC().Format(time.RFC3339), name)
-	return err
+// machine, for the keys the notice showed that still have it, so that a key that joined
+// the clash after the notice was drawn brings it back (D-315).
+func (m *Membership) MarkClashNoticed(name string, peers []string) error {
+	at := time.Now().UTC().Format(time.RFC3339)
+	for _, p := range peers {
+		if _, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE peer_id = ? AND name = ? AND name <> ''`,
+			at, m.colleagueOf(p), name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Origin is where a colleague came from, in words, or empty when this machine
@@ -448,6 +454,7 @@ type clashView struct {
 }
 
 type holderView struct {
+	PeerID      string `json:"peerId"`
 	Name        string `json:"name"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Verified    bool   `json:"verified"`
@@ -475,7 +482,7 @@ func (d *Daemon) namesView() *namesView {
 			cv.Notice = clashNoticeText(m, c)
 		}
 		for _, k := range c.Peers {
-			h := holderView{Name: m.calledOrKey(k), Verified: m.IsVerified(k), Origin: originText(m.Origin(k))}
+			h := holderView{PeerID: k, Name: m.calledOrKey(k), Verified: m.IsVerified(k), Origin: originText(m.Origin(k))}
 			if !h.Verified {
 				h.Fingerprint = PeerName(k)
 			}
@@ -496,6 +503,8 @@ func (d *Daemon) namesView() *namesView {
 type namesRequest struct {
 	Peer string `json:"peer"`
 	Name string `json:"name"`
+	// Peers are the keys a clash notice showed, which its dismissal marks.
+	Peers []string `json:"peers,omitempty"`
 }
 
 // handleNamesNoticed records that the user dismissed the notice about a name the user
@@ -506,7 +515,7 @@ func (d *Daemon) handleNamesNoticed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if err := d.members.MarkClashNoticed(req.Name); err != nil {
+	if err := d.members.MarkClashNoticed(req.Name, req.Peers); err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}

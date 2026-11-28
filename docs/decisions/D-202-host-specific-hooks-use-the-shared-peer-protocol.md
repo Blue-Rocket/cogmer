@@ -10,7 +10,7 @@
 - Origin session identity and signatures belong to the shared event format. `cmd/cogmer/store.go`, `cmd/cogmer/protocol.go`.
 
 **Rejected.**
-- *Preparing for a second host through naming alone.* The second host has its own implemented capture and evidence paths. `cmd/cogmer/codex.go`, `ReassembleCodexTurn`, `CodexInjectedBlocks`.
+- *Preparing for a second host through naming alone.* The second host has its own implemented capture and evidence paths. `cmd/cogmer/host.go`, `codexHost.ReassembleTurn` and `codexHost.InjectedBlocks`, which parse a rollout with `cmd/cogmer/codex.go`, `reassembleCodexTurn` and `codexInjectedBlocks`.
 - *A host discriminator on every replicated event.* The receiver needs the origin session and the text, and does not interpret the sender's transcript. `cmd/cogmer/daemon.go`, `FormatTeamContext`.
 
 **Limits.** Codex delivery has no trust fallback. Missing evidence leaves turns pending, independently of Claude Code behavior results.

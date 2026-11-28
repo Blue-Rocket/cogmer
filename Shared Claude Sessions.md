@@ -708,6 +708,11 @@ named or not, so that the user can type what they see. It refuses that form when
 more than one key, and refuses a name the user gave more than one key, listing each with
 the end of its key.
 
+The mark between a name and the end of a key is kept for that use: a name the user types
+holding it is refused, so that no name copies how another colleague is shown. Where the
+mark is typed as a full stop and the result also reads as a name the user gave, the command
+names nobody until the user types the mark as shown or gives the key.
+
 The end of a key proves nothing, since a key can be made until it ends in any characters.
 Verification by comparing words is unchanged, and the derived name is shown beside every
 colleague not verified, so that the user never takes the characters for a check.
@@ -1818,12 +1823,14 @@ A response is published whole, never summarized.
 A response never includes the assistant's internal reasoning, which is not part of a shared
 conversation.
 
+A response records how many tool calls its turn made, and never the tools' names, their arguments
+or their results, as section 27 describes.
+
 ## Codex responses
 
 A completed Codex response includes its commentary and final answer, in the order
-written. Tool calls are counted without publishing their arguments or results.
-Reasoning is excluded. Capture reads the response records for the completed turn,
-so environment context and records from another turn cannot become a response.
+written. Its tool calls are counted, as every response's are. Reasoning is excluded.
+Capture reads the response records for the completed turn, so environment context and records from another turn cannot become a response.
 The final text reported by the completion hook fills any gap in the transcript
 without duplicating text that was written to disk before the hook ran.
 
@@ -2075,8 +2082,7 @@ The view:
 - says once, above the turns, how many have not been given to the user's assistant, that they are
   included with the next prompt sent in a session in the room, and how to join the room when no session
   is in it, so the user knows why the assistant lacks them and what to do;
-- keeps the reader's place: a turn arriving does not close a list of tool operations the
-  reader opened or clear text the reader selected, and when the reader has scrolled away
+- keeps the reader's place: a turn arriving does not clear text the reader selected, and when the reader has scrolled away
   from the newest turn, a button says how many colleagues' turns arrived and jumps to them,
   and the browser tab's title carries the count;
 - exports the room as a Markdown file, with who wrote each turn, from which machine, when, and
@@ -2649,18 +2655,24 @@ reopen when a member comes back online.
 
 # 27\. Tool Activity
 
-A response shows how many tool calls its turn made, rather than each call:
+A response shows how many tool calls its turn made, and nothing else about them:
 
 ```
 Assistant — David
 
 I found the problem in VerificationService.ts...
 
-▸ 14 tool operations
+14 tool operations
 ```
 
-The names of the tools a turn called travel with its response. Synchronizing prompts
-and responses comes before anything about tools.
+A turn records only that count. The names of the tools it called, their arguments and their
+results never leave the user's machine, so a colleague cannot learn from a turn which services the
+user has connected, such as a mail connector, or what the session did with them.
+
+A colleague's turn that carries the names of its tools is shown, exported and given to the
+assistant without them, so the names never reach the user who receives it.
+
+Synchronizing prompts and responses comes before anything about tools.
 
 ---
 

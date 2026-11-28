@@ -194,6 +194,8 @@ Rooms — per room, repeated as often as you like:
 Environment:
   COGMER_ADDR        hooks and UI address (loopback only, default 127.0.0.1:4782)
   COGMER_PEER_ADDR   peer sync address (default 127.0.0.1:4783)
+  COGMER_SOCKET      listen on this Unix socket, for a hosted machine's proxy, and
+                     not on COGMER_ADDR (off by default)
   COGMER_PREFLIGHT   set to "off" to skip behavior checks on new rooms
   COGMER_IDENTITY_PAGE  set to "off" to run a command on a machine with no user identity (tests)
   COGMER_PEERS       comma-separated peer addresses to synchronize with
@@ -464,6 +466,40 @@ func listenWithin(address string, wait time.Duration) (net.Listener, error) {
 	}
 }
 
+// listenLoopback listens on the loopback address that hooks and the local view are
+// served on. It returns false when another daemon is left to serve it or the address is
+// blocked, which it has said in the log.
+func listenLoopback() (net.Listener, bool) {
+	if !isLoopback(addr()) {
+		log.Fatalf("refusing to serve hooks on %s: the hook API publishes into the room "+
+			"and reads the conversation back, so it must stay on loopback (§25)", addr())
+	}
+	local, err := net.Listen("tcp", addr())
+	if err != nil {
+		// A busy port means one of two very different things, and dying with the
+		// same message for both is what made this failure invisible. Several
+		// sessions routinely start at once and race to start a daemon: exactly one
+		// wins and the rest find the port taken. That is the ORDINARY outcome, not
+		// an error (§29). Anything else holding the port is a real fault -- and one
+		// nobody would otherwise see, because a hook starts this detached into a log
+		// that is not read.
+		running, ok := daemonVersionAt(addr())
+		if !ok {
+			reportDaemonBlocked("hooks and the local view", addr(), err)
+			return nil, false
+		}
+		if !shouldReplace(running, version) {
+			clearDaemonState()
+			log.Printf("a cogmer daemon is already serving %s; leaving it to it", addr())
+			return nil, false
+		}
+		if local = replaceDaemon(running); local == nil {
+			return nil, false
+		}
+	}
+	return local, true
+}
+
 func runDaemon() {
 	// A daemon that is running ends the user's stop, so the marker that says one stands
 	// is removed here, whoever started this daemon (D-208).
@@ -503,32 +539,27 @@ func runDaemon() {
 	d.carryRooms()
 	d.mu.Unlock()
 
-	if !isLoopback(addr()) {
-		log.Fatalf("refusing to serve hooks on %s: the hook API publishes into the room "+
-			"and reads the conversation back, so it must stay on loopback (§25)", addr())
-	}
-	local, err := net.Listen("tcp", addr())
-	if err != nil {
-		// A busy port means one of two very different things, and dying with the
-		// same message for both is what made this failure invisible. Several
-		// sessions routinely start at once and race to start a daemon: exactly one
-		// wins and the rest find the port taken. That is the ORDINARY outcome, not
-		// an error (§29). Anything else holding the port is a real fault -- and one
-		// nobody would otherwise see, because a hook starts this detached into a log
-		// that is not read.
-		running, ok := daemonVersionAt(addr())
-		if !ok {
-			reportDaemonBlocked("hooks and the local view", addr(), err)
-			return
+	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
+	// nothing on loopback, which every account on its server reaches (D-325).
+	var local net.Listener
+	var localHandler http.Handler
+	if path := localSocketPath(); path != "" {
+		l, served, err := listenLocalSocket(path)
+		if err != nil {
+			log.Fatalf("refusing to listen on %s: %v", path, err)
 		}
-		if !shouldReplace(running, version) {
+		if served {
 			clearDaemonState()
-			log.Printf("a cogmer daemon is already serving %s; leaving it to it", addr())
+			log.Printf("a cogmer daemon is already serving %s; leaving it to it", path)
 			return
 		}
-		if local = replaceDaemon(running); local == nil {
+		local, localHandler = l, d.SocketHandler()
+	} else {
+		l, ok := listenLoopback()
+		if !ok {
 			return
 		}
+		local, localHandler = l, d.LocalHandler()
 	}
 	// The peer address can lag the hooks address by a moment while a replaced
 	// daemon exits, so it is tried for a few seconds before it counts as blocked.
@@ -597,7 +628,11 @@ func runDaemon() {
 	} else {
 		log.Printf("%s", commandText("  rooms         none yet — /cogmer:room-create in a session makes one"))
 	}
-	log.Printf("  hooks and UI  http://%s  (loopback)", addr())
+	if path := localSocketPath(); path != "" {
+		log.Printf("  socket        unix:%s  (health only; no loopback port, so hooks reach nothing here)", path)
+	} else {
+		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
+	}
 	log.Printf("  peer sync     https://%s  (TLS, pinned to known peers)", peerAddr())
 	if tcListener != nil {
 		log.Printf("  reachable at  %s", shortEndpoint(advertised))
@@ -652,7 +687,7 @@ func runDaemon() {
 			log.Fatalf("peer server: %v", err)
 		}
 	}()
-	if err := http.Serve(local, d.LocalHandler()); err != nil && !stopping.Load() {
+	if err := http.Serve(local, localHandler); err != nil && !stopping.Load() {
 		log.Fatal(err)
 	}
 }
@@ -951,6 +986,14 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 	if len(matches) == 0 {
 		matches = m.resolveStandIn(known, arg)
 		standIn = len(matches) > 1
+	} else if strings.Contains(arg, ".") {
+		// A name the user gave may hold a full stop, which a name with the end of a key
+		// may also be typed with, so a form that reads both ways names nobody (D-316).
+		for _, k := range m.resolveStandIn(known, arg) {
+			if !slices.Contains(matches, k) {
+				matches, standIn = append(matches, k), true
+			}
+		}
 	}
 	switch len(matches) {
 	case 1:
@@ -974,6 +1017,11 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 		b.WriteString("\nTwo keys under one name is also what a substituted key looks like, so if you did")
 		b.WriteString("\nnot knowingly name both, ask the person which is theirs over a channel you can")
 		b.WriteString(commandText("\nrecognize them on, and /cogmer:peer-forget the other."))
+		return "", errors.New(b.String())
+	}
+	if standIn && strings.Contains(arg, ".") {
+		b.WriteString("\n\nThis reads as a name you gave and as a name with the end of a key. Type the")
+		b.WriteString("\nmark as " + standInMark + " to mean the end of a key, or use the whole key.")
 		return "", errors.New(b.String())
 	}
 	if standIn {
@@ -1386,6 +1434,16 @@ func runJoin(args []string) {
 		// gives one (D-313).
 		hostName := sanitizeName(strings.Join(args[1:], " "))
 		hostKnown := host == "" || m.Knows(m.colleagueOf(host))
+		// A name given for an inviter recorded with none is used as any name the user
+		// gives, and refused here, before anything is written, when it cannot be.
+		nameKnownHost := full && host != "" && hostKnown && hostName != "" && m.Label(host) == ""
+		if nameKnownHost {
+			if err := m.NameFree(hostName, m.colleagueOf(host)); err != nil {
+				explainNameTaken(err)
+				fmt.Printf("%v\n", err)
+				os.Exit(1)
+			}
+		}
 		if full && !hostKnown {
 			if hostName == "" {
 				claim := reportedNames([]string{host})[host]
@@ -1430,7 +1488,7 @@ func runJoin(args []string) {
 			// The address is recorded against the host and after Allow, because
 			// SetPeerEndpoint is an UPDATE: run before the row exists it matches
 			// nothing and the only address anybody had is lost (D-103).
-			if host != "" && !hostKnown {
+			if host != "" && (!hostKnown || nameKnownHost) {
 				// The name the user gave goes to their other machines at once (D-228;
 				// D-313).
 				if err := m.RecordGiven(id, host, hostName, "the invitation to "+name); err != nil {

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -36,10 +37,12 @@ type Host interface {
 	// NormalizeHook checks a hook payload and rewrites the session and prompt
 	// identifiers to the form this host's sessions are stored under.
 	NormalizeHook(session, prompt *string, turn string) error
-	// ReassembleTurn reads a completed assistant turn from the host's transcript.
-	ReassembleTurn(path, lastMessage, turnID string) (*AssistantTurn, error)
-	// InjectedBlocks reads from the transcript what the host recorded as injected.
-	InjectedBlocks(path string) ([]string, error)
+	// ReassembleTurn reads a completed assistant turn from the part of the host's transcript a
+	// stop reads, and from the whole transcript when the turn began before that part.
+	ReassembleTurn(t *stopTranscript, lastMessage, turnID string) (*AssistantTurn, error)
+	// InjectedBlocks reads what the host recorded as injected from the part of the transcript a
+	// stop reads.
+	InjectedBlocks(t *stopTranscript) ([]string, error)
 	// PromptHookOutput is what a prompt hook writes to its standard output so that the
 	// host gives the context to the model.
 	PromptHookOutput(context string) []byte
@@ -282,11 +285,32 @@ func (claudeHost) PromptHookOutput(c string) []byte { return []byte(c + "\n") }
 
 func (claudeHost) NormalizeHook(session, prompt *string, turn string) error { return nil }
 
-func (claudeHost) ReassembleTurn(path, lastMessage, _ string) (*AssistantTurn, error) {
-	return ReassembleLastTurn(path, lastMessage)
+func (claudeHost) ReassembleTurn(t *stopTranscript, lastMessage, _ string) (*AssistantTurn, error) {
+	// A hook that sends no transcript path leaves the last message as the whole turn (D-295,
+	// a turn with no transcript path is recorded from the Stop hook's last message).
+	if t.path == "" {
+		return &AssistantTurn{Text: strings.TrimSpace(lastMessage)}, nil
+	}
+	for {
+		in, err := t.reader()
+		if err != nil {
+			return nil, err
+		}
+		turn, found, err := reassembleLastTurn(in, lastMessage)
+		if err != nil || found || t.whole() {
+			return turn, err
+		}
+		t.widen()
+	}
 }
 
-func (claudeHost) InjectedBlocks(path string) ([]string, error) { return InjectedBlocks(path) }
+func (claudeHost) InjectedBlocks(t *stopTranscript) ([]string, error) {
+	in, err := t.reader()
+	if err != nil {
+		return nil, err
+	}
+	return injectedBlocks(in)
+}
 
 // MayTrustWithoutEvidence is true only for a version on which B20 is recorded as
 // failing. "No evidence" is otherwise as consistent with an injection that never
@@ -435,11 +459,53 @@ func (c codexHost) NormalizeHook(session, prompt *string, turn string) error {
 	return nil
 }
 
-func (codexHost) ReassembleTurn(path, lastMessage, turnID string) (*AssistantTurn, error) {
-	return ReassembleCodexTurn(path, lastMessage, turnID)
+func (codexHost) ReassembleTurn(t *stopTranscript, lastMessage, turnID string) (*AssistantTurn, error) {
+	if turnID == "" {
+		return nil, fmt.Errorf("cannot capture a Codex turn without turn_id")
+	}
+	// A rollout names a subagent in its first line, so a read that starts at a cursor reads that
+	// line too, and a subagent's rollout is refused whatever an earlier stop left behind.
+	if err := t.open(); err != nil {
+		return nil, err
+	}
+	if !t.whole() {
+		first, err := codexFirstRecord(t.head())
+		if err != nil {
+			return nil, err
+		}
+		if isCodexSubagent(first) {
+			return nil, errCodexSubagent
+		}
+	}
+	for {
+		in, err := t.reader()
+		if err != nil {
+			return nil, err
+		}
+		records, err := codexRecords(in)
+		if err != nil {
+			return nil, err
+		}
+		turn, err := reassembleCodexTurn(records, lastMessage, turnID)
+		if errors.Is(err, errTurnStartNotRead) && !t.whole() {
+			t.widen()
+			continue
+		}
+		return turn, err
+	}
 }
 
-func (codexHost) InjectedBlocks(path string) ([]string, error) { return CodexInjectedBlocks(path) }
+func (codexHost) InjectedBlocks(t *stopTranscript) ([]string, error) {
+	in, err := t.reader()
+	if err != nil {
+		return nil, err
+	}
+	records, err := codexRecords(in)
+	if err != nil {
+		return nil, err
+	}
+	return codexInjectedBlocks(records), nil
+}
 
 // PromptHookOutput is the JSON Codex reads a hook's context from.
 func (codexHost) PromptHookOutput(context string) []byte {
@@ -526,12 +592,12 @@ func (c coworkHost) NormalizeHook(session, prompt *string, turn string) error {
 
 // ReassembleTurn is the text of the last assistant message and nothing else. The
 // transcript is in the sandbox, so a turn carries no count of its tool operations.
-func (coworkHost) ReassembleTurn(_, lastMessage, _ string) (*AssistantTurn, error) {
+func (coworkHost) ReassembleTurn(_ *stopTranscript, lastMessage, _ string) (*AssistantTurn, error) {
 	return &AssistantTurn{Text: lastMessage}, nil
 }
 
 // InjectedBlocks is none, because the evidence of an injection is in the sandbox.
-func (coworkHost) InjectedBlocks(string) ([]string, error) { return nil, nil }
+func (coworkHost) InjectedBlocks(*stopTranscript) ([]string, error) { return nil, nil }
 
 // MayTrustWithoutEvidence is true for a turn whose stop call arrived, unless the check
 // that the harness still adds the JSON form is recorded as failing on this machine's

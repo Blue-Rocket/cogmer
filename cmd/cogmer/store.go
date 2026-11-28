@@ -162,6 +162,16 @@ CREATE TABLE IF NOT EXISTS pending_injection (
 );
 CREATE INDEX IF NOT EXISTS idx_pending_session ON pending_injection(origin_session_id);
 
+-- Where each session's last stop finished reading its transcript (D-318): the path, the byte
+-- after the last complete line read, and the sha256 of the bytes before that byte. The next
+-- stop reads from there.
+CREATE TABLE IF NOT EXISTS transcript_cursor (
+  origin_session_id TEXT PRIMARY KEY,
+  path              TEXT NOT NULL,
+  end_offset        INTEGER NOT NULL,
+  tail_sha256       TEXT NOT NULL
+);
+
 -- Where each pasted image a room's events name stands on this machine (D-213). The event
 -- names the image and its hash; this is whether the bytes are here yet. state is 'have' when
 -- the file is stored and 'wanted' while it is still to be fetched from a peer.
@@ -987,11 +997,45 @@ func (s *Store) EventsSince(room string, have map[string]int64) ([]Event, error)
 	return scanEvents(rows)
 }
 
-// PendingCount reports how many injections are awaiting confirmation.
-func (s *Store) PendingCount(sessionID string) (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM pending_injection WHERE origin_session_id = ?`, sessionID).Scan(&n)
-	return n, err
+// TranscriptCursor is where the session's last stop finished reading its transcript, or the
+// zero cursor when no stop has recorded one.
+func (s *Store) TranscriptCursor(sessionID string) (transcriptCursor, error) {
+	var c transcriptCursor
+	err := s.db.QueryRow(`SELECT path, end_offset, tail_sha256 FROM transcript_cursor WHERE origin_session_id = ?`,
+		sessionID).Scan(&c.Path, &c.Offset, &c.Sum)
+	if err == sql.ErrNoRows {
+		return transcriptCursor{}, nil
+	}
+	return c, err
+}
+
+// SaveTranscriptCursor records where the session's next stop starts reading.
+func (s *Store) SaveTranscriptCursor(sessionID string, c transcriptCursor) error {
+	_, err := s.db.Exec(`
+		INSERT INTO transcript_cursor (origin_session_id, path, end_offset, tail_sha256) VALUES (?,?,?,?)
+		ON CONFLICT(origin_session_id) DO UPDATE SET
+		  path = excluded.path, end_offset = excluded.end_offset, tail_sha256 = excluded.tail_sha256`,
+		sessionID, c.Path, c.Offset, c.Sum)
+	return err
+}
+
+// PendingFor reports how many events the injection offered at a prompt holds while it awaits
+// confirmation, and 0 once it is confirmed or when nothing was offered there.
+func (s *Store) PendingFor(sessionID, promptID string) (int, error) {
+	var ids string
+	err := s.db.QueryRow(`SELECT event_ids FROM pending_injection WHERE prompt_id = ? AND origin_session_id = ?`,
+		promptID, sessionID).Scan(&ids)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var events []string
+	if err := json.Unmarshal([]byte(ids), &events); err != nil {
+		return 0, err
+	}
+	return len(events), nil
 }
 
 // PrunePending bounds unmatched pending rows, which accumulate only when

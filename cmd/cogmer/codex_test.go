@@ -31,7 +31,7 @@ func TestCodexCaptureIncludesCommentaryWithoutEventCopiesOrPrivateData(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if turn.Text != "ALPHA\n\nOMEGA" || len(turn.ToolCalls) != 2 {
+	if turn.Text != "ALPHA\n\nOMEGA" || turn.ToolCalls != 2 {
 		t.Fatalf("capture = %+v", turn)
 	}
 	flushed := codexTranscript + `
@@ -194,12 +194,12 @@ func TestB25DetectsLostOrMismatchedCodexHookIdentity(t *testing.T) {
 }
 
 func TestB26DetectsPartialCodexCapture(t *testing.T) {
-	p := &Probe{Reassembled: &AssistantTurn{Text: "ALPHA\n\nOMEGA", ToolCalls: []string{"exec"}}}
+	p := &Probe{Reassembled: &AssistantTurn{Text: "ALPHA\n\nOMEGA", ToolCalls: 1}}
 	mustPass(t, "B26", p)
 	p.Reassembled.Text = "OMEGA"
 	mustDetect(t, "B26", p, "lost commentary")
 	p.Reassembled.Text = "ALPHA\n\nOMEGA"
-	p.Reassembled.ToolCalls = nil
+	p.Reassembled.ToolCalls = 0
 	mustDetect(t, "B26", p, "lost tools")
 }
 
@@ -232,7 +232,7 @@ func TestCodexCannotUseAClaudeDeliveryFallback(t *testing.T) {
 	d := &Daemon{}
 	d.versions.lookup = func(Host) string { return "test-claude" }
 	t.Cleanup(d.background.Wait)
-	d.confirmDelivery(s, stopReq{Host: "codex", SessionID: "codex:mine", PromptID: "turn", TranscriptPath: write(t, codexTranscript)}, codexHost{})
+	confirmAtStop(d, s, stopReq{Host: "codex", SessionID: "codex:mine", PromptID: "turn", TranscriptPath: write(t, codexTranscript)}, codexHost{})
 	left, _ := s.UndeliveredFor("test", "codex:mine")
 	if len(left) != 1 {
 		t.Fatal("Claude's broken attachment check confirmed a Codex injection without evidence")

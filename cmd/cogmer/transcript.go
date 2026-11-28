@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,13 +61,15 @@ type transcriptRecord struct {
 type contentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-	Name string `json:"name"`
 }
 
 // AssistantTurn is a complete reassembled assistant response.
 type AssistantTurn struct {
-	Text      string
-	ToolCalls []string
+	Text string
+	// ToolCalls is how many tool calls the turn made. A turn records the count and never a
+	// tool's name, since a connector's name says which services the user has connected and
+	// what the session did with them (D-326).
+	ToolCalls int
 }
 
 // ReassembleLastTurn rebuilds the complete assistant response for the turn that
@@ -100,9 +103,16 @@ func ReassembleLastTurn(path, lastMessage string) (*AssistantTurn, error) {
 		return nil, err
 	}
 	defer f.Close()
+	turn, _, err := reassembleLastTurn(f, lastMessage)
+	return turn, err
+}
 
+// reassembleLastTurn is ReassembleLastTurn over the lines in holds. found is false when in holds
+// no human-submitted prompt, and the turn is then lastMessage alone: a stop that read only the
+// part of the transcript after the previous stop reads the whole of it again in that case.
+func reassembleLastTurn(in io.Reader, lastMessage string) (turn *AssistantTurn, found bool, err error) {
 	var records []transcriptRecord
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024) // transcripts carry large tool payloads
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -116,7 +126,7 @@ func ReassembleLastTurn(path, lastMessage string) (*AssistantTurn, error) {
 		records = append(records, r)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Find the last human-submitted prompt; the turn is everything after it.
@@ -129,10 +139,10 @@ func ReassembleLastTurn(path, lastMessage string) (*AssistantTurn, error) {
 		}
 	}
 	if start == -1 {
-		return &AssistantTurn{Text: strings.TrimSpace(lastMessage)}, nil
+		return &AssistantTurn{Text: strings.TrimSpace(lastMessage)}, false, nil
 	}
 
-	turn := &AssistantTurn{}
+	turn = &AssistantTurn{}
 	var parts []string
 	for _, r := range records[start+1:] {
 		// Subagent traffic belongs to a nested session, not the room (§15).
@@ -150,15 +160,15 @@ func ReassembleLastTurn(path, lastMessage string) (*AssistantTurn, error) {
 					parts = append(parts, s)
 				}
 			case "tool_use":
-				// Only the tool's name is kept: §27 shows a response's tool
-				// calls as a count, not each call.
-				turn.ToolCalls = append(turn.ToolCalls, b.Name)
+				// Only the call is counted: §27 shows a response's tool calls
+				// as a count, and the tool's name is never kept.
+				turn.ToolCalls++
 			}
 			// "thinking" blocks are deliberately never published.
 		}
 	}
 	turn.Text = mergeTail(strings.Join(parts, "\n\n"), lastMessage)
-	return turn, nil
+	return turn, true, nil
 }
 
 // mergeTail closes the race window without assuming how much of the turn
@@ -227,9 +237,13 @@ func InjectedBlocks(path string) ([]string, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return injectedBlocks(f)
+}
 
+// injectedBlocks is InjectedBlocks over the lines in holds.
+func injectedBlocks(in io.Reader) ([]string, error) {
 	var out []string
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
