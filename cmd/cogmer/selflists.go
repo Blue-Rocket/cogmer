@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"sort"
 	"strings"
 	"time"
@@ -43,9 +42,14 @@ const (
 	fieldVerified  = "verified"
 	fieldForgotten = "forgotten"
 	fieldEndpoints = "endpoints"
-	fieldName      = "name"
-	fieldOffer     = "offer"
-	fieldMachine   = "machine:"
+	// fieldMismatched is when a pairing with the colleague, never verified, ended in
+	// words that did not match, or empty once a pairing verifies them (D-184). A
+	// program that does not know the field leaves it alone, as rebuildLists does with
+	// any field it does not know, so the records' format is unchanged.
+	fieldMismatched = "mismatched"
+	fieldName       = "name"
+	fieldOffer      = "offer"
+	fieldMachine    = "machine:"
 )
 
 // colleagueEntry is a colleague as their fields leave them: the label the user gave
@@ -57,6 +61,13 @@ type colleagueEntry struct {
 	Verified  string
 	Forgotten bool
 	Endpoints []string
+	// Mismatched is when a pairing with the colleague ended in a mismatch while they
+	// were never verified, or empty.
+	Mismatched string
+	// LabelBy is the machine whose change set the label, which says where a colleague
+	// recorded from the lists came from (D-315). It is read from the change and is no
+	// field of the lists.
+	LabelBy string
 }
 
 // roomEntry is a room on the user's room list: its name, the user's machines from
@@ -119,13 +130,15 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				// is, since it becomes this machine's name for the colleague.
 				var label string
 				json.Unmarshal([]byte(c.Value), &label)
-				v.Label = sanitizeName(label)
+				v.Label, v.LabelBy = sanitizeName(label), c.Signer
 			case fieldVerified:
 				json.Unmarshal([]byte(c.Value), &v.Verified)
 			case fieldForgotten:
 				json.Unmarshal([]byte(c.Value), &v.Forgotten)
 			case fieldEndpoints:
 				json.Unmarshal([]byte(c.Value), &v.Endpoints)
+			case fieldMismatched:
+				json.Unmarshal([]byte(c.Value), &v.Mismatched)
 			default:
 				continue
 			}
@@ -266,12 +279,14 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 	if !m.Knows(peer) {
 		return m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, true)
 	}
-	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer)}
+	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer),
+		Mismatched: m.mismatchedAt(peer)}
 	return errors.Join(
 		m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, false),
 		m.writeFieldIfChanged(id, pre+fieldLabel, was.Label, now.Label),
 		m.writeFieldIfChanged(id, pre+fieldVerified, was.Verified, now.Verified),
 		m.writeFieldIfChanged(id, pre+fieldEndpoints, was.Endpoints, now.Endpoints),
+		m.writeFieldIfChanged(id, pre+fieldMismatched, was.Mismatched, now.Mismatched),
 	)
 }
 
@@ -427,8 +442,10 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 		return err
 	}
 	if v.OfferedBy != "" {
-		if !m.Knows(v.OfferedBy) {
-			if err := m.Allow(v.OfferedBy, ""); err != nil {
+		if !m.Knows(m.colleagueOf(v.OfferedBy)) {
+			// Nobody is present, so the colleague who offered the room is recorded with
+			// no name, shown by their claim with the end of their key (D-316).
+			if _, err := m.RecordUnattended(id, v.OfferedBy, "", "the offer of "+firstNonEmpty(v.Name, roomID)); err != nil {
 				return err
 			}
 		}
@@ -456,11 +473,14 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 	}
 	l := m.lists(id.User)
 	var errs []error
-	for peer, v := range l.colleagues {
+	// Verified colleagues first, then by key, so that a machine applying the lists
+	// afresh records them in one order whatever order a map happens to give.
+	for _, peer := range listOrder(l) {
+		v := l.colleagues[peer]
 		if _, err := PublicFromPeerID(peer); err != nil || peer == id.User {
 			continue
 		}
-		if err := m.applyColleague(peer, v); err != nil {
+		if err := m.applyColleague(id, l, peer, v); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -496,9 +516,9 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 			errs = append(errs, m.setVerifiedAt(peer, ""))
 		}
 		if was.Label != "" && m.Label(peer) == was.Label {
-			// The derived name, given outright, since Allow keeps a name it is
-			// given none for.
-			errs = append(errs, m.Allow(peer, PeerName(peer)))
+			// The label is taken back to no name, and the colleague is shown by their
+			// claim with the end of their key until the user names them (D-316).
+			errs = append(errs, m.clearName(peer), m.RecordColleague(id, peer))
 		}
 	}
 	for roomID, was := range all.rooms {
@@ -512,34 +532,28 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 	return errors.Join(errs...)
 }
 
-func (m *Membership) applyColleague(peer string, v colleagueEntry) error {
+func (m *Membership) applyColleague(id *Identity, l userLists, peer string, v colleagueEntry) error {
 	if v.Forgotten {
 		if m.Knows(peer) {
 			return m.Forget(peer)
 		}
 		return nil
 	}
-	if !m.Knows(peer) || m.Label(peer) != v.Label {
-		label := v.Label
-		if label == "" {
-			// A label cleared on another of the user's machines is cleared here too,
-			// and Allow keeps the name a known peer has when it is given none.
-			label = PeerName(peer)
+	// Whether the colleague is verified is applied first.
+	if m.Knows(peer) && (v.Verified != "") != m.IsVerified(peer) {
+		if err := m.setVerifiedAt(peer, v.Verified); err != nil {
+			return err
 		}
-		if err := m.Allow(peer, label); err != nil {
-			// A label this machine already gives another key is the alarm D-074
-			// describes, and is left for the user to see rather than resolved here.
-			var taken *NameTakenError
-			if !errors.As(err, &taken) {
-				return err
-			}
-			log.Printf("lists: %q names another key on this machine, so %s keeps the name it has here", v.Label, PeerName(peer))
-			if !m.Knows(peer) {
-				if err := m.Allow(peer, ""); err != nil {
-					return err
-				}
-			}
+	}
+	if v.Mismatched != "" && v.Verified == "" {
+		// A pairing on another of the user's machines ended in a mismatch, so the key
+		// is held here as it is there: its name taken back unless the user named it
+		// since, never asked about and never given a name it claims (D-184).
+		if err := m.applyMismatch(peer, v); err != nil {
+			return err
 		}
+	} else if err := m.settleName(id, l, peer, v); err != nil {
+		return err
 	}
 	if (v.Verified != "") != m.IsVerified(peer) {
 		if err := m.setVerifiedAt(peer, v.Verified); err != nil {
@@ -609,6 +623,85 @@ func (m *Membership) setVerifiedAt(peer, at string) error {
 		}
 		val = at
 	}
-	_, err := m.db.Exec(`UPDATE known_peers SET verified_at = ? WHERE peer_id = ?`, val, peer)
+	_, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?,
+		mismatched_at = CASE WHEN ? IS NULL THEN mismatched_at END WHERE peer_id = ?`, val, val, peer)
 	return err
+}
+
+// copiedFrom says which of the user's machines a colleague's record was copied from,
+// by the name the user gave that machine.
+func (m *Membership) copiedFrom(machine string) string {
+	if machine == "" {
+		return "your other machines"
+	}
+	var name string
+	_ = m.db.QueryRow(`SELECT COALESCE(name,'') FROM machines WHERE machine_key = ?`, machine).Scan(&name)
+	return "your machine " + firstNonEmpty(name, PeerName(machine))
+}
+
+// settleName gives a colleague the label the user's lists hold for them, which is a name
+// the user gave. A label another key has here is written all the same, and both keys
+// are then shown with the end of their keys until the user renames one (D-315, a name
+// the user gave more than one key is shown with the end of each key).
+func (m *Membership) settleName(id *Identity, l userLists, peer string, v colleagueEntry) error {
+	want := v.Label
+	if want == PeerName(peer) {
+		want = ""
+	}
+	known := m.Knows(m.colleagueOf(peer))
+	switch {
+	case want == "" && known:
+		return nil
+	case known && m.Label(peer) == want:
+		return nil
+	case known:
+		return m.writeName(m.colleagueOf(peer), want, "")
+	}
+	_, err := m.RecordUnattended(id, peer, want, m.copiedFrom(v.LabelBy))
+	return err
+}
+
+// applyMismatch holds a key whose pairing ended in a mismatch on another of the user's
+// machines as that machine holds it. The label the lists settled on decides its name:
+// an empty one takes the name back, and a name the user gave it since is used as any
+// name the user gave is (D-184; D-228).
+func (m *Membership) applyMismatch(peer string, v colleagueEntry) error {
+	peer = m.colleagueOf(peer)
+	want := v.Label
+	if want == PeerName(peer) {
+		want = ""
+	}
+	if !m.Knows(peer) {
+		if err := m.writeName(peer, "", m.copiedFrom(v.LabelBy)); err != nil {
+			return err
+		}
+	}
+	switch {
+	case want == "":
+		if err := m.clearName(peer); err != nil {
+			return err
+		}
+	case m.Label(peer) != want:
+		if err := m.writeName(peer, want, ""); err != nil {
+			return err
+		}
+	}
+	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`, v.Mismatched, peer)
+	return err
+}
+
+// listOrder lists the colleagues the lists hold, the verified ones first, then by key.
+func listOrder(l userLists) []string {
+	peers := make([]string, 0, len(l.colleagues))
+	for peer := range l.colleagues {
+		peers = append(peers, peer)
+	}
+	sort.Slice(peers, func(i, j int) bool {
+		vi, vj := l.colleagues[peers[i]].Verified != "", l.colleagues[peers[j]].Verified != ""
+		if vi != vj {
+			return vi
+		}
+		return peers[i] < peers[j]
+	})
+	return peers
 }

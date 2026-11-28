@@ -627,6 +627,11 @@ mnemonic for an identity already known, never an introduction to a stranger. A n
 never admits, routes, deduplicates or establishes trust. Two peers may derive the
 same name, and an interface shows that rather than hiding it.
 
+A derived name is a fingerprint, and a user never types it. Commands find a colleague by
+the name the user gives them, by their key, or by a name followed by the end of their key
+as they are shown, so a key made to derive a colleague's name can never receive what the
+user meant for that colleague.
+
 A name is shown as itself only for a peer whose identity has been verified. Any other
 peer is shown as unverified, with its identifier. Verification gates what is
 exchanged (section 25), so an unverified peer's turns do not arrive at all, and the
@@ -641,8 +646,8 @@ trusting the wrong one:
   nobody;
 - the display name, such as David, which is what the peer calls itself, and is a
   claim;
-- the label, such as alice, which is what you call the peer, recorded when you
-  paired.
+- the label, such as alice, which is what you call the peer, recorded when the peer
+  is.
 
 The derived name cannot be chosen, so attribution rests on it. Its work is momentary:
 it separates two peers asserting the same display name, and gives a changed key
@@ -652,16 +657,67 @@ user weeks later, so it is never relied on as a way to recognize a colleague.
 The display name is asserted by the peer, so two peers asserting the same display
 name is ordinary, not an attack.
 
-The label is the name a user gave the peer when they paired, and it is bound to one
-key, and only one, from then on. It is the only one of the three that is both
-memorable and unforgeable, because a user chose it about somebody they had just
-verified. Interfaces lead with the label where there is one, with the derived name
-beside it.
+The label is the name a user gives the peer, and it is bound to one key, and only one,
+from then on. It is the only one of the three that is both memorable and unforgeable,
+because a user chose it about a key that is then verified. Interfaces lead with the
+label, and show the derived name beside it for a peer who is not verified, beside a
+peer who has no label, so that no peer is shown by its own claim alone, and in the list
+of colleagues.
+
+A colleague has a name only when the user gives one, at a pairing, when recording them,
+when joining a room they offered, when the view asks, or by renaming them. Nothing names a
+colleague from what they claim, so that every name the user reads is one they chose. Every
+colleague is unverified until the user and the colleague compare words. An unverified
+colleague exchanges nothing, so a name on one names nothing the user relies on.
+
+A colleague the user has not named is shown by the name they claim followed by the last
+four characters of their key, such as Sam·3f9A, and by their derived name when no claim of
+theirs is known, so that the user can tell two colleagues who claim one name apart. The view
+asks the user once to name each, offering the name they claim, so that naming them is one
+action.
+
+Where the user is present and the colleague claims a name, as a pairing string or an
+invitation carries, it is offered as the name to give, and nothing is written until the
+user gives it.
+
+A key whose pairing ended in words that did not match stays on the list with no name and is
+never offered a name, until a later pairing verifies it, so that a key that stood in for a
+colleague is not offered the colleague's name. This holds on every machine of the user's, so that a substitution caught
+on one machine is not left wearing the colleague's name on another; a name the user gives
+the key later, on any of them, is used as any name is.
 
 A label means one key. Recording a second key under a label already in use is
 refused, and the refusal says so in full, because it is the one moment at which a
-changed key and a substituted key look the same. A machine the peer adds is not a
-second key, and is covered by the label already given.
+changed key and a substituted key look the same. When the key holding the label was
+never verified, the refusal says so and offers to forget it, since nothing has passed
+between the user and it. A machine the peer adds is not a second key, and is covered by
+the label already given.
+
+Two of the user's machines that name different keys alike before they hear of each other
+both keep the name. Every key with it is then shown with the end of its key, on every
+machine of the user's, and nothing picks one of them to hold it, so that no machine decides
+for the user which colleague a name means.
+
+The end of a key is computed each time it is shown, and nothing about it is stored, so
+that a colleague carries the same end of key on every machine of the user's. Where two names this
+machine shows for its colleagues would still be identical, it shows more of each key, so
+that no two colleagues look alike.
+
+A command accepts a name followed by the end of a key as a way to address that colleague,
+named or not, so that the user can type what they see. It refuses that form when it fits
+more than one key, and refuses a name the user gave more than one key, listing each with
+the end of its key.
+
+The end of a key proves nothing, since a key can be made until it ends in any characters.
+Verification by comparing words is unchanged, and the derived name is shown beside every
+colleague not verified, so that the user never takes the characters for a check.
+
+Each of the user's machines says once in the view, and in the list of colleagues whenever
+it is asked for, that the user gave one name to more than one key,
+which of them the user verified, and that one not verified is not to be verified until the
+user has checked with them, and shows beside each whether it is verified and where it came
+from until all but one are renamed. A substituted key then waits, unverified and in plain
+view, for the user to notice it.
 
 ## How a colleague finds a user
 
@@ -1135,7 +1191,10 @@ joining is the guest's own act, and reading the room waits on verification
 (section 25).
 
 When the host cannot reach the guest, inviting says so at once and produces a line
-the guest can be sent by any means, which they present in place of a room name.
+the guest can be sent by any means, which they present in place of a room name. A guest
+who presents a line from somebody they have not paired with gives a name for them with
+it, offered the name that person claims, since a colleague has a name only when the user
+gives one.
 
 When the guest is not yet verified, the admission is recorded and nothing is sent,
 because a guest who joined before verification would find the room silent
@@ -1177,8 +1236,9 @@ user's identifier, so that verification can happen before any room exists. The
 address need only be correct once (section 4).
 
 A pairing string also carries the name its sender chose, so that the user who receives
-it has a sensible default for the name they must supply. The name is a claim by
-whoever sent the string, so it is recorded only after the two words match.
+it is offered the name they must supply. The name is a claim by
+whoever sent the string, so the colleague it names is unverified, and exchanges nothing,
+until the two words match.
 
 No part of a pairing string is a secret. An identifier is a public key, an address is
 where a daemon listens, and a name is what somebody calls themselves, so an
@@ -1220,15 +1280,16 @@ only the user at a machine may start a comparison on it.
 
 A pairing string may be pasted into a chat, mailed, printed or read aloud.
 
-Pairing takes the name for the peer before the comparison. It is the name this user
-will call that colleague from then on, and it is held until the words match, and
-written only then.
+Pairing takes the name for the peer before the comparison, and records the peer under
+it, unverified. It is the name this user will call that colleague from then on, and a
+name another key holds is refused then, while the user is there to choose another.
 
 A pairing ends in one of three ways. Abandoned leaves the key recorded, unverified and
-unnamed, so that the attempt can be resumed. Matched records the verification and
-writes the name. Differed removes what the attempt created, so that a key nobody
-established anything about does not stay on the list under the name meant for somebody
-else.
+under the name given, so that the attempt can be resumed. Matched records the
+verification. Differed keeps a key that was never verified on the list with no name,
+marked as mismatched on every machine of the user's, so that a key nobody established
+anything about does not stay under the name meant for somebody else, and is never offered
+that name again.
 
 Verifying an existing peer again is different. Different words there are an alarm
 about a relationship, not grounds for discarding it and the admissions it holds.
@@ -1305,7 +1366,9 @@ Both lists can be inspected and changed:
 A room's status shows each colleague as one line. A colleague is reachable when this
 machine can reach any of their machines that have joined the room, and is named as
 unreachable, with for how long this machine has been trying, only when it can reach
-none of them. A colleague who cannot be reached looks the same as a quiet room, and
+none of them. A colleague is named there as everywhere the user reads about them: by the
+name the user gave, or by the name they claim with the end of their key, or by the derived
+name. A colleague who cannot be reached looks the same as a quiet room, and
 without being told, nobody knows to look.
 
 A room's status lists the user's own machines that have joined the room one by one, by
@@ -1984,7 +2047,9 @@ You're right. The retry path shows...
 The view:
 
 - updates live;
-- shows who wrote each turn, and whose assistant wrote each response;
+- shows who wrote each turn, and whose assistant wrote each response, by the name the
+  user gave the colleague, or by the name they claim with the end of their key, with the
+  derived name beside a colleague not verified or not named;
 - shows the name of the machine each turn came from, apart from the user's name and as
   a name the user asserts, so a reader can tell which of a user's machines a turn came
   from;
@@ -2167,11 +2232,16 @@ a claim.
 A display name a user chose (section 6) is still a claim, asserted by the peer, and
 the derived name still anchors it.
 
-The block also carries the label, the name the receiving user gave that peer when
-they paired (section 6), and says it is the name to refer to them by. It is the only
+The block also carries the label, the name the receiving user gave that peer (section 6),
+and says it is the name to refer to them by. It is the only
 name in the block that the user reading the answer also uses. All three names travel
 together, because the label is preferred, not substituted, and what can be checked
 stays checkable.
+
+A colleague the receiving user has not named carries no label in the block. The block says
+that their display name is their own claim, which the user never gave, and gives it with
+the end of their key only to tell people apart, so that the model never treats a claim
+anybody could make as the name of somebody the user knows.
 
 ---
 

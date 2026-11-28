@@ -3,19 +3,21 @@
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity, pairing
 
 **Decision.** A name a user gives a peer belongs to one master key, which is the peer's
-identifier (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name held by a
-different key and returns a `NameTakenError` that carries both keys. Its explanation says
+identifier (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name a different key holds,
+returning a `NameTakenError` that carries both keys. Its explanation says
 that a changed key is indistinguishable from somebody else's key sent in their name, so the
 user should check on a call before recording it, and that the way to record a new key is to
-`forget` the old one first. A colleague's new machine or new shared key is no key change,
+`forget` the old one first. When the key that holds the name was never verified, the
+explanation says so instead and offers to forget it, since nothing has passed between the
+user and it (D-054, verification gates synchronization and injection, not just a marker).
+A colleague's new machine or new shared key is no key change,
 since its certificates end at the master key the name holds (D-219, a user is a master key
 that certifies machines through a shared key), so only a new master key meets this rule.
-A peer the user gave no name holds none, since its derived name is shown and never stored
-(D-021, peer names are word pairs derived from the identity, never chosen), so two peers whose
-keys derive one name are both recorded, and a name chosen for one peer may not be another
-peer's derived name, which the view shows beside a label or in its place. The rule applies when a
-name is chosen, so a peer recorded with no name is recorded even when its derived name is
-another peer's label.
+A derived name is a fingerprint and no name (D-317, a derived name is a fingerprint that
+nobody types), so two peers whose keys derive one name are both recorded under their own
+names. The rule holds where a person is present; a name the user gave that arrives from
+the user's other machines with nobody present is written, and every key with it is shown
+with the end of its key until the user renames all but one (D-315, a name the user gave more than one key is shown with the end of each key).
 
 **Support.**
 - A peer's identifier is the user's master key, so a user who makes a new master key
@@ -29,7 +31,7 @@ another peer's label.
 **Rejected.**
 - *Two keys under one name.* A name would then admit whichever key was listed first,
   which is the failure verification exists to prevent.
-- *Recording a peer given no name under its derived name.* Two peers whose keys derive one
+- *Recording a peer under its derived name.* Two peers whose keys derive one
   name, about one pair in 8,280 (D-140, peer names come from 8,280 combinations), would look
   like one name held by two keys, and the second would be refused as a changed key though
   nobody named either. `cmd/cogmer/derivedname_test.go`,

@@ -115,3 +115,40 @@ func TestAHandWrittenRoomNameInTheListsIsIgnored(t *testing.T) {
 		t.Errorf("the room reads %+v", v)
 	}
 }
+
+// A label taken back from a suspended machine leaves the colleague with no name, shown
+// by their claim with the end of their key (D-316).
+func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
+	u := newTestUser(t)
+	here, old := u.machine(t, "laptop"), u.machine(t, "old")
+	m := listsMachine(t, here, old)
+	colleague, held := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(held, "Pat"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenStore("room-pat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertNamedEvent(t, s, colleague, 1, "2026-11-01T10:00:00Z", "Pat")
+	s.Close()
+	putChange(t, m, old, entryColleague+colleague+":"+fieldLabel, "my manager", 1)
+	if err := m.ApplyUserLists(here); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(colleague) != "my manager" {
+		t.Fatalf("setup: label %q", m.Label(colleague))
+	}
+	u.rotate(t)
+	again := u.chainFor(here.private.Public().(ed25519.PublicKey), "laptop")
+	here.Chain = &again
+	if err := m.StoreChain(again); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ApplyUserLists(here); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(colleague) != "" || m.Called(colleague) != "Pat\u00b7"+keyEnd(colleague, 4) || len(m.NameClashes()) != 0 {
+		t.Errorf("the taken-back label became %q, shown %q, clashes %+v", m.Label(colleague), m.Called(colleague), m.NameClashes())
+	}
+}

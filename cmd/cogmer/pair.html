@@ -1,7 +1,8 @@
 <!-- Served from the binary; no external requests.
-     The peer name here is DERIVED from a public key (D-042), not asserted by the
-     peer, so it cannot be chosen to impersonate. It is still escaped, because the
-     rule in this view is that nothing is trusted enough to skip escaping. -->
+     The colleague is named by the name the user gives them, which is written when
+     they are recorded, with the fingerprint DERIVED from their key beside it, since
+     they are not verified yet (D-021). Both are escaped, because the rule in this
+     view is that nothing is trusted enough to skip escaping. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pairing with {{.PeerName}}</title>
@@ -47,7 +48,7 @@
 </style>
 <header><h1>pairing</h1></header>
 <main>
-  <div class="who">with <b>{{.PeerName}}</b></div>
+  <div class="who">with <b>{{.PeerName}}</b> <span class="fp-name">{{.Fingerprint}}</span></div>
   <div id="stage"></div>
 </main>
 <script>

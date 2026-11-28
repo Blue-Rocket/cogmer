@@ -343,12 +343,12 @@ func (d *Daemon) RevokeUser(roomID, user string) error {
 
 // guestChangeText is what the room view shows for a change to the guest list, which
 // is a membership change and not a turn.
-func guestChangeText(e Event, labels map[string]string) string {
+func guestChangeText(e Event, shownAs func(string) string) string {
 	g, ok := guestEventFrom(e)
 	if !ok {
 		return "a change to the guest list this build cannot read"
 	}
-	who := firstNonEmpty(labels[g.Subject], PeerName(g.Subject))
+	who := shownAs(g.Subject)
 	switch {
 	case g.Kind == GuestInvite && g.Subject == g.Author && len(g.Nonce) > 0:
 		return "founded the room"
