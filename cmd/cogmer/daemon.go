@@ -573,7 +573,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if _, err := d.appendLocal(store, room, req.SessionID, EventAssistantMessage, turn.Text,
-		map[string]any{"toolCalls": len(turn.ToolCalls), "tools": turn.ToolCalls}); err != nil {
+		map[string]any{"toolCalls": turn.ToolCalls}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -584,7 +584,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	d.notify()
 	log.Printf("ASSISTANT_MESSAGE session=%.8s chars=%d tools=%d",
-		req.SessionID, len(turn.Text), len(turn.ToolCalls))
+		req.SessionID, len(turn.Text), turn.ToolCalls)
 	writeJSON(w, map[string]any{"stored": true, "chars": len(turn.Text)})
 }
 

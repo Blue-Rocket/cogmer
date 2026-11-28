@@ -163,6 +163,6 @@ func TestThePageUpdatesATurnsBodyWhenItsImageArrives(t *testing.T) {
 		}
 	}
 	if strings.Contains(src, "bodyHtml") {
-		t.Error("the page rebuilds the body with its tool list")
+		t.Error("the page rebuilds the body with its count of tool operations")
 	}
 }

@@ -55,9 +55,6 @@
   .body hr{border:0;border-top:1px solid var(--line);margin:1em 0}
   .body a{color:var(--them)}
   .tools{font-size:12px;color:var(--dim);margin-top:8px}
-  .tools summary{cursor:pointer;list-style:revert}
-  .tools summary:hover{color:var(--fg)}
-  .tools[open]{padding-bottom:2px}
   .notyet{font-size:10px;color:var(--dim);border:1px dashed var(--dim);border-radius:3px;
           padding:0 4px;letter-spacing:.03em}
   .export{font-size:12px;color:var(--dim);text-decoration:none;border:1px solid var(--line);
@@ -197,14 +194,10 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       +ident+machine+marked+notyet+'<span class="time">'+esc(e.clock)+'</span>';
   }
   function toolsHtml(e){
-    // A real disclosure rather than a triangle that does nothing: the tool
-    // names are stored, so the summary expands to them.
-    if(!((e.toolCalls||0)>0)) return '';
-    const names=(e.tools&&e.tools.length)?e.tools:[];
-    const counted={}; names.forEach(n=>counted[n]=(counted[n]||0)+1);
-    const list=Object.keys(counted).map(n=>esc(n)+(counted[n]>1?' \u00d7'+counted[n]:'')).join(', ');
-    return '<details class="tools"><summary>'+e.toolCalls+' tool operation'
-         +(e.toolCalls>1?'s':'')+'</summary>'+(list||'(names not recorded)')+'</details>';
+    // A turn shows how many tool calls it made and nothing else about them (D-326).
+    const n=Number(e.toolCalls)||0;
+    if(!(n>0)) return '';
+    return '<div class="tools">'+n+' tool operation'+(n>1?'s':'')+'</div>';
   }
   // The daemon wrote the HTML of a turn, its pasted images included, and the text is only
   // the fallback.
@@ -365,8 +358,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
         t={el,who:el.firstChild,md:el.querySelector('.md'),html:'',body:''}; turns.set(e.eventId,t);
       }
       // A turn is drawn once, but its body can change after: a pasted image arrives from a
-      // peer later than the turn does. Only the body is rewritten, and a tool list the
-      // reader opened is not part of it.
+      // peer later than the turn does. Only the body is rewritten.
       const m=mdHtml(e);
       if(m!==t.body){t.md.innerHTML=m;t.body=m;}
       // Events are ordered by time and a late arrival can sort before one already

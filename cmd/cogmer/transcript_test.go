@@ -38,7 +38,7 @@ func TestUnionRecoversFullTurn(t *testing.T) {
 	if turn.Text != "ALPHA\n\nOMEGA" {
 		t.Errorf("want %q, got %q", "ALPHA\n\nOMEGA", turn.Text)
 	}
-	if len(turn.ToolCalls) != 1 || turn.ToolCalls[0] != "Bash" {
+	if turn.ToolCalls != 1 {
 		t.Errorf("tool calls = %v", turn.ToolCalls)
 	}
 	if strings.Contains(turn.Text, "internal reasoning") {

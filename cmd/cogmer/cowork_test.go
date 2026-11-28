@@ -62,7 +62,7 @@ func TestCoworkIsFoundOnlyThroughItsOwnVariableOrADeclaration(t *testing.T) {
 
 func TestACoworkTurnIsTheLastMessageWithNoToolCount(t *testing.T) {
 	turn, err := (coworkHost{}).ReassembleTurn(newStopTranscript("/in/the/sandbox/t.jsonl", transcriptCursor{}), "the final reply", "")
-	if err != nil || turn.Text != "the final reply" || len(turn.ToolCalls) != 0 {
+	if err != nil || turn.Text != "the final reply" || turn.ToolCalls != 0 {
 		t.Errorf("turn %+v %v", turn, err)
 	}
 	blocks, err := (coworkHost{}).InjectedBlocks(newStopTranscript("/in/the/sandbox/t.jsonl", transcriptCursor{}))

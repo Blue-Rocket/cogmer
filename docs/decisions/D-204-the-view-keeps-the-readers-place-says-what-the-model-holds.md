@@ -3,7 +3,7 @@
 **Date:** 2026-10-13 · **Status:** active · **Areas:** view
 
 **Decision.** The room view draws each turn once and moves it into place when it arrives, so an arrival
-leaves a tool list the reader opened and text the reader selected as they were. It counts the colleagues'
+leaves text the reader selected as it was. It counts the colleagues'
 turns that arrive while the reader is away from the newest turn or the tab is hidden, shows the count on a
 button that jumps to them and in the tab's title, and clears it on reaching the bottom. It marks a
 colleague's turn that no session on this machine is confirmed to hold, except in a show-only room. It shows
@@ -34,8 +34,7 @@ as the user's).
   `TestTheExportNamesEachTurnAndKeepsItsContent`, `TestTheExportRouteDownloadsTheNamedRoom`.
 - The export route is a read of what `/stream` sends, so it is not guarded. D-087 (the local API requires a
   header that a web page cannot send), `cmd/cogmer/daemon.go`, `TestUIIsNotServedToPeers`.
-- The page's script ran in a browser DOM under Node with jsdom on 2026-10-13: an opened tool list survived
-  a later arrival, a late turn sorted into place, the count rose and cleared on scrolling, and a changed
+- The page's script ran in a browser DOM under Node with jsdom on 2026-10-13: a late turn sorted into place, the count rose and cleared on scrolling, and a changed
   label rewrote one line. `cmd/cogmer/ui.html`.
 
 **Rejected.**
