@@ -253,6 +253,16 @@ The check costs about a week for each host and a behavior check of its own: the 
 
 **A behavior check runs when a room is formed under a Claude Code version the machine has not checked, not when a version is released, so a change waits for a user to meet it.** Claude Code published about 27 releases a month in 2026, as the npm registry's publish times for `@anthropic-ai/claude-code` show (counted in `docs/work/capture-simulation/report.md`). One change, hook output over 10,000 characters saved to a file from 2.1.89 on 2026-03-31, silently cut injection short for cogmer's users until they reported late turns on 2026-10-14 (`1df545d`). In the simulation, a month's delay before `cogmer doctor` meets a new version raised a local session's months of silent failure over 24 from 0.29 to 0.51 (`docs/work/capture-simulation/report.md`). A job that runs `cogmer behaviors` against each new Claude Code and Codex release, found from the npm registry and the GitHub releases API, would find a change before any user forms a room under it, at the cost of a scheduled job with Claude and Codex logins of its own.
 
+**A user who wants to support cogmer has no way to, and nothing outside the maintainer pays for the relay or for a hosted machine.** On 2026-11-28 the repository has no `.github/FUNDING.yml` and `README.md` says nothing about support. Before the first public release, a sponsorship account for the Blue-Rocket organization would let anybody give, with a `.github/FUNDING.yml` that shows the repository's Sponsor button and a short section in `README.md` that says what the money pays for: the relay, and hosted machines for users who do not pay. Opening the account is the maintainer's to do, with their bank and tax details.
+
+Whatever account is chosen, giving unlocks nothing, since a paid feature would be a plan under another name, and nothing inside cogmer asks for money: no hook message, no line in the view and no command output, since a session is never made noisy by cogmer. The link lives only in `README.md` and on the repository page.
+
+- GitHub Sponsors sits on the repository page, and takes no fee from a personal account and a small one from an organization, as known before 2026-06 and not checked since.
+- Open Collective publishes every amount in and out, and its open-source host takes about 10%.
+- Patreon takes about 8–12% plus payment processing, and expects a feed of posts for supporters.
+
+What answers the rest: each service's current fees, and an accountant on how income given to Blue-Rocket, a company, is taxed, since it is not a deductible gift.
+
 ## Somebody else uses it
 
 A colleague who did not write cogmer installs it, pairs, joins a room and works in it.
