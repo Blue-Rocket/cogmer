@@ -200,7 +200,7 @@ func OpenStore(room string) (*Store, error) {
 	}
 	path := filepath.Join(dir, room+".db")
 	// WAL keeps the UI's reads from blocking hook writes.
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +217,14 @@ func OpenStore(room string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// sqliteCachePragma sets the page cache of each connection to a room store or the
+// membership store at 256KiB, against SQLite's 2MB. The allocator under SQLite keeps
+// what a connection's cache has held until the connection closes, and a daemon keeps
+// its connections open, so each one holds its whole cache from the first time a scan
+// fills it for as long as the daemon runs, which is most of an idle daemon's memory on a
+// store of a few days of turns.
+const sqliteCachePragma = "&_pragma=cache_size(-256)"
 
 // migrate brings an existing room's schema up to date.
 //

@@ -232,7 +232,7 @@ func OpenMembership() (*Membership, error) {
 		return nil, err
 	}
 	path := filepath.Join(homeDir(), "membership.db")
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma)
 	if err != nil {
 		return nil, err
 	}

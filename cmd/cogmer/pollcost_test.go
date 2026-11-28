@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
@@ -197,5 +198,43 @@ func TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory(t *testing.T) {
 		"test", "peer-alice", 40, "test", "peer-bob", 6)
 	if !strings.Contains(since, "MULTI-INDEX OR") || strings.Contains(since, "SCAN events") {
 		t.Errorf("the missing events are found by reading the whole table:\n%s", since)
+	}
+}
+
+// Every connection to a room store or the membership store has the small page cache,
+// including a connection opened after the first, since a pragma set by a statement
+// would hold only for the connection that ran it.
+func TestEveryStoreConnectionHasTheSmallPageCache(t *testing.T) {
+	s := testStore(t)
+	m, err := OpenMembership()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	for name, db := range map[string]*sql.DB{"room": s.db, "membership": m.db} {
+		var held []*sql.Rows
+		for i := 0; i < 3; i++ {
+			rows, err := db.Query(`SELECT * FROM pragma_cache_size`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !rows.Next() {
+				t.Fatalf("%s: no cache size", name)
+			}
+			var size int
+			if err := rows.Scan(&size); err != nil {
+				t.Fatal(err)
+			}
+			if size != -256 {
+				t.Errorf("%s: connection %d has a page cache of %d, want -256 (256KiB)", name, i+1, size)
+			}
+			held = append(held, rows)
+		}
+		if n := db.Stats().OpenConnections; n < 3 {
+			t.Errorf("%s: the reads shared %d connections, so not every connection was asked", name, n)
+		}
+		for _, rows := range held {
+			rows.Close()
+		}
 	}
 }
