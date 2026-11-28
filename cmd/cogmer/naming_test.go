@@ -483,10 +483,15 @@ func TestANameAdoptedWithNobodyPresentIsShownOnce(t *testing.T) {
 	if v == nil || len(v.Adopted) != 2 {
 		t.Fatalf("the adopted names are not shown: %+v", v)
 	}
-	if v.Adopted[0].Name != "Sam" || !strings.Contains(v.Adopted[0].Origin, "the offer of misty-canyon") || v.Adopted[1].Name != "Olga" {
+	// Two names adopted within one second are listed by key, so each is found by key.
+	byPeer := map[string]adoptedView{}
+	for _, a := range v.Adopted {
+		byPeer[a.Peer] = a
+	}
+	if byPeer[sam].Name != "Sam" || !strings.Contains(byPeer[sam].Origin, "the offer of misty-canyon") || byPeer[old].Name != "Olga" {
 		t.Errorf("adopted names shown as %+v", v.Adopted)
 	}
-	if v.Adopted[0].Fingerprint != PeerName(sam) || v.Adopted[1].Fingerprint != "" {
+	if byPeer[sam].Fingerprint != PeerName(sam) || byPeer[old].Fingerprint != "" {
 		t.Errorf("the fingerprint is shown beside a verified colleague, or missing beside one not verified: %+v", v.Adopted)
 	}
 	var res map[string]string
@@ -607,7 +612,7 @@ func TestVerifyingAColleagueShownWithTheEndOfTheirKeyRenamesNobody(t *testing.T)
 		t.Fatal(err)
 	}
 	before := m.Called(other)
-	id := d.newPairing(other, false, false)
+	id := d.newPairing(other, false)
 	confirm(t, d, id, true)
 	if !m.IsVerified(other) || m.Called(other) != before || m.Label(sam) != "Sam" {
 		t.Fatalf("after verifying: verified %v, shown %q (was %q), holder %q", m.IsVerified(other), m.Called(other), before, m.Label(sam))

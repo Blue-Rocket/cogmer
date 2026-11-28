@@ -274,7 +274,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// A change to the guest list is shown as the membership change it is, and is
 		// never given to an assistant, so it is never waiting for one (D-235).
 		if isGuestEventType(e.EventType) {
-			ue.Content = guestChangeText(e, labels)
+			ue.Content = guestChangeText(e, d.members.ShownAs)
 			ue.NotInSession = false
 		}
 		ue.key = orderKey(e)
@@ -735,15 +735,25 @@ func (d *Daemon) roomPeerStatus(roomID string) []uiPeer {
 }
 
 func (d *Daemon) statusOf(targets []string) []uiPeer {
+	// A colleague is named as the view names them elsewhere, and the names are read
+	// before the lock, since a claim is read from the rooms on this machine (D-194, a
+	// colleague this machine cannot reach is named, with how long).
+	owners := d.members.EndpointOwners()
+	var ids []string
+	for _, addr := range targets {
+		if id, ok := owners[addr]; ok {
+			ids = append(ids, id)
+		}
+	}
+	names := d.members.shownAs(ids)
 	d.peerMu.Lock()
 	defer d.peerMu.Unlock()
-	owners := d.members.EndpointOwners()
 	var out []uiPeer
 	for _, addr := range targets {
 		p := uiPeer{Name: shortEndpoint(addr), Since: reachUnknown, addr: addr}
 		if id, ok := owners[addr]; ok {
 			p.PeerID = id
-			p.Name = firstNonEmpty(d.members.Called(id), PeerName(id))
+			p.Name = names[id]
 			if at, ok := d.heard[id]; ok {
 				p.heardAgo = time.Since(at)
 				p.HeardFrom = roughDuration(p.heardAgo)

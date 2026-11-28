@@ -47,10 +47,7 @@ type pendingPair struct {
 	// colleague of two years and seeing different words is an alarm about an
 	// existing relationship, not a reason to discard it and its admissions.
 	createdPeer bool
-	// namedPeer records whether this pairing gave a name to a colleague recorded with
-	// none, which a mismatch takes back as it takes back a row (D-184).
-	namedPeer bool
-	created   time.Time
+	created     time.Time
 }
 
 type pairRegistry struct {
@@ -59,7 +56,7 @@ type pairRegistry struct {
 }
 
 // newPairing records an intent to pair and returns the id its page lives at.
-func (d *Daemon) newPairing(peerID string, createdPeer, namedPeer bool) string {
+func (d *Daemon) newPairing(peerID string, createdPeer bool) string {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		// Never guess an id. A predictable one would let another page start a
@@ -78,7 +75,7 @@ func (d *Daemon) newPairing(peerID string, createdPeer, namedPeer bool) string {
 			delete(d.pairs.byID, k)
 		}
 	}
-	d.pairs.byID[id] = &pendingPair{peerID: peerID, createdPeer: createdPeer, namedPeer: namedPeer, created: time.Now()}
+	d.pairs.byID[id] = &pendingPair{peerID: peerID, createdPeer: createdPeer, created: time.Now()}
 	return id
 }
 
@@ -136,7 +133,6 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 	// another key holds is refused now, for the person here to choose another (D-074).
 	// A colleague already recorded keeps their name, unless they have none.
 	createdPeer := !d.members.Knows(req.Peer)
-	namedPeer := false
 	if createdPeer || d.members.Label(req.Peer) == "" {
 		name := sanitizeName(req.Name)
 		if name == "" && createdPeer {
@@ -148,7 +144,6 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, pairNewResponse{Error: err.Error()})
 				return
 			}
-			namedPeer = !createdPeer
 		}
 	}
 	// Recorded here, with the row, because SetPeerEndpoint is an UPDATE: run
@@ -158,7 +153,7 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pairNewResponse{Error: err.Error()})
 		return
 	}
-	id := d.newPairing(req.Peer, createdPeer, namedPeer)
+	id := d.newPairing(req.Peer, createdPeer)
 	if id == "" {
 		writeJSON(w, pairNewResponse{Error: "could not generate a pairing link"})
 		return

@@ -217,6 +217,41 @@ func (m *Membership) Called(peer string) string {
 	return m.ShownNames()[peer]
 }
 
+// shownAs maps each peer to how the user sees them where one piece of text names them:
+// the name they are shown by, or else the name they claim with the fingerprint from
+// their key beside it, or else the fingerprint alone, as the view shows a colleague
+// (D-094, the name you chose leads in the view; D-317, a derived name is a fingerprint
+// that nobody types).
+func (m *Membership) shownAs(peers []string) map[string]string {
+	out := map[string]string{}
+	shown := m.ShownNames()
+	var rest []string
+	for _, p := range peers {
+		if name := shown[m.colleagueOf(p)]; name != "" {
+			out[p] = name
+		} else {
+			rest = append(rest, p)
+		}
+	}
+	if len(rest) == 0 {
+		return out
+	}
+	claims := reportedNames(rest)
+	for _, p := range rest {
+		if c := claims[p]; c != "" && c != PeerName(p) {
+			out[p] = c + " (" + PeerName(p) + ")"
+		} else {
+			out[p] = PeerName(p)
+		}
+	}
+	return out
+}
+
+// ShownAs is shownAs for one peer.
+func (m *Membership) ShownAs(peer string) string {
+	return m.shownAs([]string{peer})[peer]
+}
+
 // resolveStandIn finds the colleagues a name followed by the end of a key names: those
 // with that name, given or held by another key, whose key ends in at least
 // standInChars of those characters (D-315). The mark may be typed as a full stop, which
@@ -446,10 +481,11 @@ func originText(origin string) string {
 	return "from " + origin
 }
 
-// clearName takes back the name a pairing gave a colleague recorded with none, when
-// the words did not match (D-184).
+// clearName takes back a colleague's name, and any name another key holds that they
+// were shown by, when the words did not match on a key never verified (D-184), or a
+// label is taken back from a suspended machine (D-315).
 func (m *Membership) clearName(peer string) error {
-	_, err := m.db.Exec(`UPDATE known_peers SET name = '' WHERE peer_id = ?`, m.colleagueOf(peer))
+	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clashing_name = NULL WHERE peer_id = ?`, m.colleagueOf(peer))
 	return err
 }
 

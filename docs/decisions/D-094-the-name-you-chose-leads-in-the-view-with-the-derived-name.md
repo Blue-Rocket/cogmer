@@ -14,7 +14,7 @@ equal to the derived name counts as absent.
   name means one master key, and a collision is where a new master key surfaces).
 - The derived name has momentary jobs, which are to disambiguate a collision and to anchor an
   alarm, and neither asks anybody to remember it, so a mnemonic nobody chose is not much of
-  one. D-021 (peer names are word pairs derived from the identity, never chosen).
+  one. D-021 (a derived name is a word pair computed from the key, never chosen).
 - It is shown beside a colleague not verified because that is where a key nobody has checked
   surfaces, and beside a colleague with no label because it separates two keys that claim one
   display name. `cmd/cogmer/ui.go`, and `cmd/cogmer/naming_test.go`,
@@ -23,4 +23,4 @@ equal to the derived name counts as absent.
   treated as absent. `cmd/cogmer/ui.go`.
 
 **Rejected.**
-- *Leading with the peer's own display name.* It is a claim and not bound to a key.
+- *Leading with the peer's own display name as though it were a name bound to the key.* It is a claim, so a colleague with no label is shown by it with the fingerprint beside it, and it becomes a label only as D-313 (every colleague has a name from the moment they are recorded) says, held by one key (D-317, a derived name is a fingerprint that nobody types).

@@ -221,6 +221,11 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		return nil
 	}
 	self := d.id.Peer()
+	var users []string
+	for u := range g.Admitted {
+		users = append(users, u)
+	}
+	claims := reportedNames(users)
 	name := func(u string) string {
 		if u == self {
 			return "you"
@@ -228,7 +233,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		// A guest with no label is shown by the name they claim, with the fingerprint
 		// beside it (D-094, D-317), and one whose name another key holds by that name
 		// with the end of their key (D-315).
-		return firstNonEmpty(d.members.Called(u), firstNonEmpty(reportedNames([]string{u})[u], PeerName(u)))
+		return firstNonEmpty(d.members.Called(u), firstNonEmpty(claims[u], PeerName(u)))
 	}
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
@@ -236,7 +241,8 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			Verified: u == self || d.members.IsVerified(u)}
 		// The fingerprint is shown beside a guest who is not verified or has no label,
 		// and nowhere else (D-198).
-		if !v.Self && (!v.Verified || d.members.Label(u) == "") {
+		// A guest known by nothing but the fingerprint is shown by it once (D-073).
+		if !v.Self && (!v.Verified || d.members.Label(u) == "") && v.Name != PeerName(u) {
 			v.PeerName = PeerName(u)
 		}
 		for _, c := range g.Changes {
@@ -332,7 +338,7 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 		if r.Author == d.id.Peer() {
 			out.By = appendOnce(out.By, "you")
 		} else {
-			out.By = appendOnce(out.By, firstNonEmpty(d.members.Called(r.Author), PeerName(r.Author)))
+			out.By = appendOnce(out.By, d.members.ShownAs(r.Author))
 		}
 	}
 	if len(ids) == 0 {

@@ -344,7 +344,7 @@ func (d *Daemon) RunVerification(peerID string, addrs []string) (string, error) 
 		}
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("%s did not run /cogmer:peer-pair within %s",
-				PeerName(peerID), verifyTimeout)
+				d.members.ShownAs(peerID), verifyTimeout)
 		}
 		time.Sleep(time.Second)
 	}
@@ -476,7 +476,9 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	// and the three endings here are genuinely different (D-184). Abandoned leaves
 	// the named, unverified row, which exchanges nothing and can be resumed. Matched
 	// records the verification. Differed removes what this pairing created, because
-	// nothing about it was ever established -- and leaving the attacker's key behind
+	// nothing about it was ever established, and takes the name back from any key never
+	// verified, whichever pairing or path gave it the name, since a pairing resumed
+	// after one was abandoned created nothing -- and leaving the attacker's key behind
 	// wearing a colleague's name obstructed pairing with the real one.
 	pair, havePair := d.pairing(req.PairID)
 	if !req.Matched {
@@ -484,9 +486,11 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 			if err := d.members.Forget(peer); err != nil {
 				log.Printf("verify: could not discard %s after a mismatch: %v", PeerName(peer), err)
 			}
-		} else if havePair && pair.namedPeer {
+		} else if !d.members.IsVerified(peer) {
 			if err := d.members.clearName(peer); err != nil {
 				log.Printf("verify: could not take back the name of %s after a mismatch: %v", PeerName(peer), err)
+			} else if err := d.members.RecordColleague(d.id, peer); err != nil {
+				log.Printf("verify: the name taken back from %s was not written to your lists: %v", PeerName(peer), err)
 			}
 		}
 		// The fingerprint travels with the refusal because the view has to show it:

@@ -1213,7 +1213,7 @@ func runRooms() {
 			fmt.Println("\nwaiting for you to accept:")
 			for _, o := range offers {
 				fmt.Printf(commandText("  %-24s from %-20s  /cogmer:room-join %s\n"),
-					o.RoomName, firstNonEmpty(m.Called(o.Host), PeerName(o.Host)), o.RoomName)
+					o.RoomName, m.ShownAs(o.Host), o.RoomName)
 			}
 		}
 		// Rooms of yours that a session on another of your machines joined, which a
@@ -1468,7 +1468,7 @@ func runJoin(args []string) {
 				fmt.Printf("No room named %q. Waiting for you:\n", name)
 				for _, o := range offers {
 					fmt.Printf("  %-20s from %s\n", o.RoomName,
-						firstNonEmpty(m.Called(o.Host), PeerName(o.Host)))
+						m.ShownAs(o.Host))
 				}
 				return
 			}
@@ -1564,8 +1564,9 @@ func runGuests() {
 		}
 		reach, self, up, refusing, fromBefore := fetchPeers(r.RoomID)
 		var rows []guestRow
+		names := m.shownAs(g)
 		for _, p := range g {
-			rows = append(rows, guestRow{Name: firstNonEmpty(m.Called(p), PeerName(p)), ID: p, Self: p == id.Peer()})
+			rows = append(rows, guestRow{Name: names[p], ID: p, Self: p == id.Peer()})
 		}
 		// A user removed from the room is no longer on its list, and is told so here,
 		// by whom and from which turns on (D-241).

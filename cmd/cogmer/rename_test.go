@@ -122,3 +122,25 @@ func TestARenameThatCannotBeKeptWholeSaysWhatWasKept(t *testing.T) {
 		t.Errorf("label %q, output %q, %v", a.d.members.Label(carol), out, err)
 	}
 }
+
+// A colleague shown by a name another key holds, with the end of their key, is found to
+// rename by that form, and the rename ends the stand-in (D-257, D-315).
+func TestRenamingAColleagueShownWithTheEndOfTheirKey(t *testing.T) {
+	m := testMembership(t)
+	id := testIdentity(t)
+	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordUnattended(nil, other, "Sam", "x"); err != nil {
+		t.Fatal(err)
+	}
+	stand := m.Called(other)
+	out, err := renamePeer(m, id, stand, "Sam Ortiz")
+	if err != nil || !strings.Contains(out, "renamed "+stand+" to Sam Ortiz") {
+		t.Fatalf("renaming %q: %q, %v", stand, out, err)
+	}
+	if m.Label(other) != "Sam Ortiz" || m.Called(other) != "Sam Ortiz" || m.Label(sam) != "Sam" {
+		t.Errorf("after renaming: other %q, Sam %q", m.Called(other), m.Label(sam))
+	}
+}

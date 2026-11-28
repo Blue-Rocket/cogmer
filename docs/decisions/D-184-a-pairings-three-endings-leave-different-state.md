@@ -4,8 +4,9 @@
 
 **Decision.** An abandoned pairing leaves the key unverified, under the name the user gave it
 when the pairing began, and resumable. A match leaves the key verified under that name. A
-mismatch leaves nothing when this pairing created the row, and removes only what the pairing
-created, including a name it gave a colleague recorded with none.
+mismatch leaves nothing when this pairing created the row. Otherwise it takes the name back
+from a key never verified, whichever pairing or path gave the key that name, and leaves a
+verified colleague as they were.
 
 **Support.**
 - Abandoning and mismatching once left identical state, so a detected interception left the
@@ -17,6 +18,10 @@ created, including a name it gave a colleague recorded with none.
   pairing created. D-073 (forgetting a peer changes no room's guest list), `cmd/cogmer/verify.go`.
 - An abandoned key under a name exchanges nothing, since it is unverified. D-054
   (verification gates synchronization and injection, not just a marker).
+- A pairing resumed after one was abandoned created nothing and named nobody, so a rule
+  keyed on what the pairing created would leave an intercepted key under the colleague's
+  name. A key never verified has nothing established about it to keep.
+  `cmd/cogmer/pairview_test.go`, `TestTheThreeEndingsOfAPairing`.
 
 **Rejected.**
 - *Leaving a mismatched key recorded under the colleague's name.* The attack that was detected

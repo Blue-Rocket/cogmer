@@ -1288,9 +1288,10 @@ name another key holds is refused then, while the user is there to choose anothe
 
 A pairing ends in one of three ways. Abandoned leaves the key recorded, unverified and
 under the name given, so that the attempt can be resumed. Matched records the
-verification. Differed removes what the attempt created, so that a key nobody
-established anything about does not stay on the list under the name meant for somebody
-else.
+verification. Differed removes what the attempt created, and takes the name back from a
+key that was never verified, however it came by the name, so that a key nobody established
+anything about does not stay on the list under the name meant for somebody else, even when
+the attempt resumed one abandoned earlier.
 
 Verifying an existing peer again is different. Different words there are an alarm
 about a relationship, not grounds for discarding it and the admissions it holds.
@@ -1367,7 +1368,8 @@ Both lists can be inspected and changed:
 A room's status shows each colleague as one line. A colleague is reachable when this
 machine can reach any of their machines that have joined the room, and is named as
 unreachable, with for how long this machine has been trying, only when it can reach
-none of them. A colleague who cannot be reached looks the same as a quiet room, and
+none of them. A colleague is named there as everywhere the user reads about them: by the
+label, or by the name they claim with their derived name beside it, or by the derived name. A colleague who cannot be reached looks the same as a quiet room, and
 without being told, nobody knows to look.
 
 A room's status lists the user's own machines that have joined the room one by one, by
@@ -2231,8 +2233,9 @@ a claim.
 A display name a user chose (section 6) is still a claim, asserted by the peer, and
 the derived name still anchors it.
 
-The block also carries the label, the name the receiving user gave that peer
-(section 6), and says it is the name to refer to them by. It is the only
+The block also carries the label, the name the receiving user knows that peer by, which
+the user gave them or which was taken from the name the peer chose (section 6), and says it
+is the name to refer to them by. It is the only
 name in the block that the user reading the answer also uses. All three names travel
 together, because the label is preferred, not substituted, and what can be checked
 stays checkable.

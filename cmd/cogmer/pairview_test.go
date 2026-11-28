@@ -21,7 +21,7 @@ func TestEachPairingGetsItsOwnURL(t *testing.T) {
 
 	seen := map[string]bool{}
 	for i := 0; i < 50; i++ {
-		id := d.newPairing(peer, true, false)
+		id := d.newPairing(peer, true)
 		if id == "" {
 			t.Fatal("newPairing returned no id")
 		}
@@ -36,7 +36,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
 
-	id := d.newPairing(peer, true, false)
+	id := d.newPairing(peer, true)
 	got, ok := d.peerForPairing(id)
 	if !ok || got != peer {
 		t.Fatalf("peerForPairing(%q) = %q,%v; want %q,true", id, got, ok, peer)
@@ -52,7 +52,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 func TestExpiredPairingIsRefused(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
-	id := d.newPairing(peer, true, false)
+	id := d.newPairing(peer, true)
 
 	d.pairs.mu.Lock()
 	d.pairs.byID[id].created = time.Now().Add(-pairTTL - time.Minute)
@@ -66,7 +66,7 @@ func TestExpiredPairingIsRefused(t *testing.T) {
 func TestPairPageRendersAndExpires(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
-	id := d.newPairing(peer, true, false)
+	id := d.newPairing(peer, true)
 
 	rec := httptest.NewRecorder()
 	d.handlePairPage(rec, httptest.NewRequest(http.MethodGet, "/pair/"+id, nil))
@@ -314,6 +314,32 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 		}
 	})
 
+	t.Run("differed after an abandoned pairing takes back the name", func(t *testing.T) {
+		d, _ := testDaemon(t)
+		peer := testIdentity(t).PeerID
+		startPairing(t, d, peer, "alice")
+		// Abandoned, and resumed: the resumed pairing created nothing and named nobody.
+		id := startPairing(t, d, peer, "")
+		confirm(t, d, id, false)
+		label, present := peerLabel(t, d, peer)
+		if label != "" {
+			t.Errorf("an intercepted key never verified kept the colleague's name %q after a mismatch (present=%v)", label, present)
+		}
+		if err := d.members.Allow(testIdentity(t).PeerID, "alice"); err != nil {
+			t.Errorf("the name is not free for the real colleague: %v", err)
+		}
+	})
+
+	t.Run("differed on a verified colleague takes nothing back", func(t *testing.T) {
+		d, _ := testDaemon(t)
+		peer := testIdentity(t).PeerID
+		confirm(t, d, startPairing(t, d, peer, "alice"), true)
+		confirm(t, d, startPairing(t, d, peer, ""), false)
+		if label, present := peerLabel(t, d, peer); !present || label != "alice" || !d.members.IsVerified(peer) {
+			t.Errorf("a mismatch re-verifying a colleague left present=%v, name %q, verified %v", present, label, d.members.IsVerified(peer))
+		}
+	})
+
 	t.Run("matched writes the name and the verification", func(t *testing.T) {
 		d, _ := testDaemon(t)
 		peer := testIdentity(t).PeerID
@@ -347,8 +373,12 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 	t.Run("differed does NOT discard a peer it did not create", func(t *testing.T) {
 		d, _ := testDaemon(t)
 		peer := testIdentity(t).PeerID
-		// A colleague of long standing, already known and named.
+		// A colleague of long standing, known, named and verified. A key never verified
+		// has its name taken back, as the subtest above shows.
 		if err := d.members.Allow(peer, "bob"); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.members.MarkVerified(peer); err != nil {
 			t.Fatal(err)
 		}
 		id := startPairing(t, d, peer, "")

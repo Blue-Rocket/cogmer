@@ -2,8 +2,11 @@
 
 **Date:** 2026-10-12 · **Status:** active · **Areas:** sync, commands, view
 
-**Decision.** The daemon names each colleague it tries by the person, a label this user gave or
-else the derived name, and records, for each of the colleague's machines, how long it has failed
+**Decision.** The daemon names each colleague it tries by the person, as the view names a
+colleague: the name the user knows them by or the stand-in another key's name gives them (D-315,
+a colleague given a name another key holds is shown with the end of their key), or else the name
+they claim with the derived name beside it, or else the derived name (D-094, the name you chose
+leads in the view), and records, for each of the colleague's machines, how long it has failed
 to reach that machine and the last reason. `/cogmer:room-status` and the view show each colleague
 as one line, reachable when any of their machines that joined the room can be reached from this
 machine. Only when none can does the line say that the colleague is unreachable, for how long,

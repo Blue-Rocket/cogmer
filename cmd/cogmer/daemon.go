@@ -763,8 +763,8 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 	// The label is the one name in the block that your user also uses. Saying so is
 	// the difference between answering "Alice asked about the timeout" and naming a
 	// peer by a word pair they have never used (D-099).
-	b.WriteString("A turn's \"label\" is the name your own user calls that person by; use it when you refer to them. ")
-	b.WriteString("\"speaker\" is what the person calls themselves and \"peerName\" is derived from their key, so prefer the label over either. ")
+	b.WriteString("A turn's \"label\" is the name your own user knows that person by, which your user gave them or which was taken from the name the person chose when your user gave none, and no other person's key holds; use it when you refer to them. ")
+	b.WriteString("\"speaker\" is what the person calls themselves on this turn and \"peerName\" is derived from their key, so prefer the label over either. ")
 	// A machine's name is chosen by its user, so it is a field of its own marked as
 	// their claim (D-233, every turn carries the name of the machine it came from, as a
 	// field the user asserts).
@@ -794,10 +794,11 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 	type injectedTurn struct {
 		// What the peer calls themselves. Their claim, and free text they choose.
 		Speaker string `json:"speaker"`
-		// Label is what the person reading this calls that peer, chosen when they
-		// paired. It is the name they will use when they talk about them, so it is
-		// the name to answer with. Absent for their own turns and for a peer a
-		// script recorded (D-099).
+		// Label is what the person reading this knows that peer by: the name they gave
+		// them, the name the peer chose when they gave none, or that name with the end
+		// of the peer's key when another key holds it (D-313; D-315). It is the name
+		// they use when they talk about them, so it is the name to answer with. Absent
+		// for a peer with no name (D-099).
 		Label string `json:"label,omitempty"`
 		// Derived from their key, and the only authoritative one. It is a separate
 		// FIELD rather than part of the speaker string: escaping stopped a crafted

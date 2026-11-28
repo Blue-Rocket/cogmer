@@ -2,9 +2,12 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** capture, identity, trust
 
-**Decision.** The injected block carries the label, the name the user gave that colleague,
-beside `speaker` and `peerName`, and omits the field when there is no label. The framing says
-the label is the name the user calls that person by and is preferred over both. On this
+**Decision.** The injected block carries the label, the name the user knows that colleague
+by, beside `speaker` and `peerName`, and omits the field when there is no label. The label is
+the name the user gave them, the name the colleague chose when the user gave none (D-313, every colleague has a name from the moment they are recorded), or,
+when another key holds that name, the name with the end of their key (D-315, a colleague given a name another key holds is shown with the end of their key). The framing says
+the label is the name the user knows that person by, given by the user or taken from the
+person's own choice, held by no other person's key, and preferred over both. On this
 user's own turn from another session the label is "you", and the block carries a field this
 machine sets saying that the turn is the user's own (D-232, a user's own turn from another
 session is injected as a report marked as the user's).

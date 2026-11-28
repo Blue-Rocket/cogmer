@@ -15,7 +15,7 @@ carries the name of the machine it came from, as a field the user asserts) and a
   reader's. `33ce996`, `cmd/cogmer/ui.html`.
 - The derived name matters on the turns of a user the reader has not verified, whose identity
   nothing about the turn itself verifies, since attribution rests on it and a changed key is noticed
-  against it. D-021 (peer names are word pairs derived from the identity, never chosen), §6 (naming
+  against it. D-021 (a derived name is a word pair computed from the key, never chosen), §6 (naming
   people).
 - Whose turn it is comes from the identifier the daemon sends as `selfPeerId`, and never from the
   display name, which two users can assert alike. `cmd/cogmer/ui.go`, `uiState`,
