@@ -924,9 +924,10 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// A name matches the colleague who has it as a label or is shown by it. A derived
-	// name reaches a colleague with a label only when no colleague without one is
-	// shown by it, so naming one of two keys that derive one name tells them apart.
+	// A name matches the colleague who has it as a label or is shown by it. The view
+	// shows a colleague's derived name beside the label too (D-094), so a derived name
+	// that a colleague with a label and one without both derive matches both, and is
+	// refused below, rather than reaching the one without a label unseen.
 	var matches, labelled []string
 	for _, p := range known {
 		switch {
@@ -939,9 +940,7 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 			labelled = append(labelled, p.PeerID)
 		}
 	}
-	if len(matches) == 0 {
-		matches = labelled
-	}
+	matches = append(matches, labelled...)
 	switch len(matches) {
 	case 1:
 		return matches[0], nil
@@ -974,7 +973,7 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 		}
 		b.WriteString("\n\nNobody chose that name. Two keys derive the same one about once in 8,280")
 		b.WriteString("\npairs, and a key can also be made until it does, so the colleague you compared")
-		b.WriteString("\nwords with is the verified one. Give one of them a name of its own with")
+		b.WriteString("\nwords with is the verified one. Give each of them a name of its own with")
 		b.WriteString(commandText("\n/cogmer:peer-rename <key> <name>, or use its key."))
 		return "", errors.New(b.String())
 	}

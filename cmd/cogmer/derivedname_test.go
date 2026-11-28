@@ -157,9 +157,9 @@ func TestADerivedNameSharedByTwoKeysIsReportedAsChance(t *testing.T) {
 	}
 }
 
-// Once one of two keys that derive one name is given a name, the derived name
-// reaches the other, so naming one tells them apart for commands too (D-174).
-func TestNamingOneOfTwoKeysThatShareADerivedNameTellsThemApart(t *testing.T) {
+// Naming one of two keys that derive one name does not let that name reach the
+// other unseen, since the view still shows it beside the named one (D-174).
+func TestADerivedNameSharedWithANamedColleagueIsRefused(t *testing.T) {
 	m := testMembership(t)
 	a, b := twoKeysDerivingOneName(t)
 	for _, p := range []string{a, b} {
@@ -170,11 +170,13 @@ func TestNamingOneOfTwoKeysThatShareADerivedNameTellsThemApart(t *testing.T) {
 	if err := m.Allow(a, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := resolvePeer(m, PeerName(b))
-	if err != nil || got != b {
-		t.Fatalf("the shared derived name resolved to %q (%v), want the colleague still shown by it", got, err)
+	if got, err := resolvePeer(m, PeerName(b)); err == nil {
+		t.Fatalf("the derived name a named colleague shares resolved to %q", got)
 	}
 	if got, err := resolvePeer(m, "alice"); err != nil || got != a {
 		t.Fatalf("the chosen name resolved to %q (%v)", got, err)
+	}
+	if got, err := resolvePeer(m, b); err != nil || got != b {
+		t.Fatalf("the other key resolved to %q (%v)", got, err)
 	}
 }

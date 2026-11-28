@@ -8,9 +8,11 @@ that name as a label the user gave, every match is a name derived from its key, 
 nobody chose, so the message says which keys are verified, that two keys share a derived
 name by chance about once in 8,280 pairs and that a key can also be made until it does
 (D-021, peer names are word pairs derived from the identity, never chosen), and that
-giving one a name tells them apart. A derived name reaches a colleague with a label only
-when no colleague without one is shown by it, so after one of the keys is named the
-derived name reaches the other.
+giving each a name tells them apart. A derived name matches every colleague it is derived
+from, with a label or without, since the view shows it beside a label as well as in its
+place (D-094, the name you chose leads in the view, with the derived name beside it), so a
+derived name a verified colleague's key shares with a key made to match it is refused,
+and never reaches the other key unseen.
 
 **Support.**
 - A store written before names were limited to one key may hold two under one name, and
