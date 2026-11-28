@@ -1065,3 +1065,122 @@ func TestALinkedKeysAdoptedNameNeverReplacesAMismatchOrAStandIn(t *testing.T) {
 		}
 	}
 }
+
+// verifiedAdoptedSam records a verified colleague whose name, Sam, this machine adopted
+// from their claim.
+func verifiedAdoptedSam(t *testing.T, m *Membership) string {
+	t.Helper()
+	v := testIdentity(t).PeerID
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, v); err != nil {
+		t.Fatal(err)
+	}
+	chooseName(t, v, "Sam", 7)
+	m.NameUnnamed(nil)
+	if m.Label(v) != "Sam" || !m.adoptedName(v) || !m.IsVerified(v) {
+		t.Fatalf("setup: %q adopted %v verified %v", m.Label(v), m.adoptedName(v), m.IsVerified(v))
+	}
+	return v
+}
+
+// A name the user gives an unverified key never takes it from a verified colleague who
+// holds it adopted: with a person present it is refused, at a pairing, a rename, the
+// view's question, allow and room-join (D-315, D-074, D-093, D-257).
+func TestAUsersNameNeverTakesAVerifiedHoldersAdoptedName(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	v := verifiedAdoptedSam(t, m)
+	check := func(path string, err error) {
+		t.Helper()
+		var taken *NameTakenError
+		if !errors.As(err, &taken) || taken.Existing != v {
+			t.Errorf("%s: a name a verified colleague holds was not refused: %v", path, err)
+		}
+		if m.Label(v) != "Sam" {
+			t.Errorf("%s: the verified colleague lost Sam, now %q", path, m.Label(v))
+		}
+	}
+	// The pairing page's request.
+	p := testIdentity(t).PeerID
+	body, _ := json.Marshal(pairNewRequest{Peer: p, Name: "Sam"})
+	rec := httptest.NewRecorder()
+	d.handlePairNew(rec, httptest.NewRequest(http.MethodPost, "/pair/new", bytes.NewReader(body)))
+	var res pairNewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.Error == "" || m.Knows(p) || m.Label(v) != "Sam" {
+		t.Errorf("pairing: %+v, recorded %v, holder %q", res, m.Knows(p), m.Label(v))
+	}
+	// A rename.
+	q := testIdentity(t).PeerID
+	if err := m.Allow(q, "Pat"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := renamePeer(m, testIdentity(t), "Pat", "Sam")
+	if err == nil || m.Label(q) != "Pat" || m.Label(v) != "Sam" {
+		t.Errorf("rename: %v, renamed %q, holder %q", err, m.Label(q), m.Label(v))
+	}
+	// The view's question.
+	u := testIdentity(t).PeerID
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, u); err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]string
+	postJSON(t, d.handleNamesName, namesRequest{Peer: u, Name: "Sam"}, &out)
+	if out["error"] == "" || m.Label(u) != "" || m.Label(v) != "Sam" {
+		t.Errorf("the view: %v, named %q, holder %q", out, m.Label(u), m.Label(v))
+	}
+	// allow, as runAllow records a colleague under the name they chose.
+	check("allow", m.Record(testIdentity(t).PeerID, "Sam", "the allow command"))
+	// room-join checks the inviter's name the same way before writing anything.
+	check("room-join", m.NameFreeForUser("Sam", testIdentity(t).PeerID))
+	// A verified key receiving the name does take it.
+	w := testIdentity(t).PeerID
+	if err := m.Allow(w, "Wes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MarkVerified(w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := renamePeer(m, testIdentity(t), "Wes", "Sam"); err != nil || m.Label(w) != "Sam" || m.clashingName(v) != "Sam" {
+		t.Errorf("a verified key given Sam: %v, %q, adopted holder shown by %q", err, m.Label(w), m.clashingName(v))
+	}
+}
+
+// With nobody present, a name the user gives an unverified key on another machine, or a
+// mismatched key, leaves the verified colleague who holds it adopted with the name, and
+// the key shown with the end of its key; the notice warns against that key (D-315).
+func TestAUsersNameFromTheListsLeavesAVerifiedAdoptedHolderTheName(t *testing.T) {
+	a, b := twoMachines(t)
+	mb := b.d.members
+	b.use(t)
+	v := verifiedAdoptedSam(t, mb)
+	n := testIdentity(t).PeerID
+	a.use(t)
+	if err := a.d.members.Allow(n, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.RecordColleague(a.d.id, n); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	if mb.Label(v) != "Sam" || mb.Label(n) != "" || mb.clashingName(n) != "Sam" {
+		t.Fatalf("on B: verified %q, n %q shown by %q", mb.Label(v), mb.Label(n), mb.clashingName(n))
+	}
+	c := mb.NameClashes()
+	if len(c) != 1 || c[0].Peer != n || c[0].Other != v {
+		t.Fatalf("clashes %+v", c)
+	}
+	if notice := clashNoticeText(mb, c[0]); !strings.Contains(notice, "You verified the first, Sam, and not "+mb.Called(n)) || !strings.Contains(notice, "do not verify "+mb.Called(n)) {
+		t.Errorf("the notice warns against the wrong key: %s", notice)
+	}
+
+	// A mismatched key the lists name Sam.
+	k := testIdentity(t).PeerID
+	if err := mb.applyColleague(nil, userLists{}, k, colleagueEntry{Label: "Sam", Mismatched: "2026-11-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if mb.Label(v) != "Sam" || mb.Label(k) != "" || mb.clashingName(k) != "Sam" {
+		t.Errorf("a mismatched key: verified %q, key %q shown by %q", mb.Label(v), mb.Label(k), mb.clashingName(k))
+	}
+}

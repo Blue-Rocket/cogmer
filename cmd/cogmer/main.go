@@ -1403,7 +1403,7 @@ func runJoin(args []string) {
 				fmt.Printf(commandText("  /cogmer:room-join %s <name>\n"), args[0])
 				os.Exit(1)
 			}
-			if err := m.NameFree(hostName, host); err != nil {
+			if err := m.NameFreeForUser(hostName, host); err != nil {
 				explainNameTaken(err)
 				fmt.Printf("%v\n", err)
 				os.Exit(1)

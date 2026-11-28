@@ -239,6 +239,10 @@ A machine that starts advertising a new address moves the colleagues it reaches,
 
 A relay at cogmer.ai does not help where a sandbox's allowlist cannot be edited. Whether a Pro or Max user can add domains to the allowlist for a Cowork cloud session is not known, and running cogmer in a Cowork cloud session on a Pro account with the relay's hosts added would answer it. Whether a wildcard such as `*.cogmer.ai` works in the allowlist is not known either.
 
+**A label taken back from a suspended machine can return as the user's own name through a stand-in.** Found by the decision-consistency check of 2188dd3 on 2026-11-28, read from the code. `revertUntrusted` in `cmd/cogmer/selflists.go` takes back a label only while the colleague holds it, never a stand-in's `clashing_name`, so a label a suspended machine wrote that met another key's name stays on the stand-in, and once that key is forgotten or renamed `releaseName` gives it to the colleague as a name the user gave. It affects a user whose machine was stolen and suspended, and only where its label clashed. Taking back a stand-in's name with the label would close it, at the cost of a test; recording which machine gave a stand-in its name would be needed if the label came from a trusted machine too.
+
+**A mismatched key the user's lists named takes a released name ahead of a verified colleague who only claimed it, and nobody has asked whether a user wants that.** Found by the decision-consistency check of 2188dd3 on 2026-11-28. D-315 (a colleague given a name another key holds is shown with the end of their key) ranks a stand-in whose name the user gave first, mismatched or not, so a key whose pairing failed can end up under a name a verified colleague claims. The options are to keep the rank, since the user gave the name, or to put a mismatched key last; a user who has met it would answer which.
+
 ## Somebody else uses it
 
 A colleague who did not write cogmer installs it, pairs, joins a room and works in it.

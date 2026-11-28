@@ -719,10 +719,13 @@ apart from a name nobody holds, and a name the user meant for them is not replac
 their claim. A colleague the user gave the name to takes it before one who only claimed
 it, so that every machine of the user's gives it to the same colleague.
 
-A name the user gives always outranks a name taken from a colleague's own choice. Given
-to one key while another holds it only as taken that way, it takes the name, and the
-other key is shown by it with the end of its key, so that every machine of the user's
-settles on the user's choice. A pairing never makes a taken name the user's own while the
+A name the user gives outranks a name taken from a colleague's own choice. Given to one
+key while another holds it only as taken that way, it takes the name, and the other key is
+shown by it with the end of its key, so that every machine of the user's settles on the
+user's choice. A verified colleague keeps such a name from a key that is not verified, so
+that no unchecked key takes the name of a colleague the user verified: with the user
+present the name is refused, and with nobody present the key is shown by it with the end
+of its key. A pairing never makes a taken name the user's own while the
 user has given that name to another key.
 
 A verified key given a label by the user takes it from a key not verified that holds it,

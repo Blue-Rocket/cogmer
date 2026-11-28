@@ -91,8 +91,9 @@ func (m *Membership) placeName(peer, want, origin string, verified, adopted bool
 	holder := m.holderOf(want, peer)
 	switch {
 	case holder == "":
-	case !adopted && m.adoptedName(holder):
-		// A name the user gave outranks a name a machine adopted (D-315).
+	case !adopted && m.yieldsToUsersName(holder, verified):
+		// A name the user gave outranks a name a machine adopted, unless the holder is
+		// verified and peer is not (D-315).
 		if err := m.setClashing(holder, want, "", true); err != nil {
 			return "", err
 		}

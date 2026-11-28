@@ -766,17 +766,36 @@ func (m *Membership) Record(peerID, name, origin string) error {
 	if name == PeerName(peerID) {
 		return &DerivedNameError{Name: name}
 	}
+	if err := m.NameFreeForUser(name, peerID); err != nil {
+		return err
+	}
 	// A name the user gives outranks one a machine adopted for another key, which is
 	// then shown by it with the end of its key (D-315).
-	if holder := m.holderOf(name, peerID); holder != "" && m.adoptedName(holder) {
+	if holder := m.holderOf(name, peerID); holder != "" {
 		if err := m.setClashing(holder, name, "", true); err != nil {
 			return err
 		}
 	}
-	if err := m.NameFree(name, peerID); err != nil {
-		return err
-	}
 	return m.writeName(peerID, name, origin)
+}
+
+// yieldsToUsersName reports whether holder gives up its name to a name the user gives
+// another key: only a name holder adopted, and then only when holder is not verified or
+// the key receiving the name is (D-315, a colleague given a name another key holds is
+// shown with the end of their key).
+func (m *Membership) yieldsToUsersName(holder string, receiverVerified bool) bool {
+	return m.adoptedName(holder) && (!m.IsVerified(holder) || receiverVerified)
+}
+
+// NameFreeForUser is NameFree for a name the user gives peerID with a person present:
+// a name another key holds is refused unless that key yields it to the user's name, as
+// yieldsToUsersName says (D-074, a name means one master key, and a collision is where
+// a new master key surfaces).
+func (m *Membership) NameFreeForUser(name, peerID string) error {
+	if holder := m.holderOf(name, peerID); holder != "" && m.yieldsToUsersName(holder, m.IsVerified(peerID)) {
+		return nil
+	}
+	return m.NameFree(name, peerID)
 }
 
 // writeName writes a colleague's name, recording them when they are new. A colleague
