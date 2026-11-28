@@ -22,7 +22,7 @@ one line with how to rename them, and reduces it with `sanitizeName` before use.
 - The name is a claim by whoever sent the string, and a substituted string carries a
   substituted name, which is safe because the colleague it names is unverified, and
   exchanges nothing, until the two words match on a call. D-313 (every colleague has a name
-  from the moment they are recorded, and is unverified until the words match).
+  from the moment they are recorded, or is asked about once when none is known).
 - The name arrives from another machine and becomes a unique key and an argument to
   `resolvePeer`, so `sanitizeName` strips what would break the format, span lines or be
   invisible, collapses whitespace and caps the length, and whatever it does the endpoint

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -150,13 +152,13 @@ func TestAClashArrivingWithTheUsersListsIsNoticedOnThisMachine(t *testing.T) {
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.applyColleague(b, colleagueEntry{Label: "Sam"}); err != nil {
+	if err := m.applyColleague(nil, userLists{}, b, colleagueEntry{Label: "Sam"}); err != nil {
 		t.Fatal(err)
 	}
 	if m.Label(b) != "Sam 2" {
 		t.Errorf("a copied colleague under a held name is %q, want Sam 2", m.Label(b))
 	}
-	if err := m.applyColleague(c, colleagueEntry{Label: "Sam 3"}); err != nil {
+	if err := m.applyColleague(nil, userLists{}, c, colleagueEntry{Label: "Sam 3"}); err != nil {
 		t.Fatal(err)
 	}
 	if m.Label(c) != "Sam 3" {
@@ -167,7 +169,7 @@ func TestAClashArrivingWithTheUsersListsIsNoticedOnThisMachine(t *testing.T) {
 		t.Fatalf("want two clashes noticed here, got %+v", clashes)
 	}
 	// Applying the lists again changes nothing.
-	if err := m.applyColleague(b, colleagueEntry{Label: "Sam"}); err != nil {
+	if err := m.applyColleague(nil, userLists{}, b, colleagueEntry{Label: "Sam"}); err != nil {
 		t.Fatal(err)
 	}
 	if m.Label(b) != "Sam 2" {
@@ -278,5 +280,228 @@ func postJSON(t *testing.T, h http.HandlerFunc, body, out any) {
 	h(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw)))
 	if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
 		t.Fatalf("%v: %s", err, rec.Body.String())
+	}
+}
+
+// A colleague with no label is shown with the fingerprint beside the name they claim,
+// verified or not, and a verified colleague with a label is not (D-094, D-198).
+func TestAColleagueWithNoLabelIsShownWithTheFingerprint(t *testing.T) {
+	d, room := testDaemon(t)
+	store, err := d.storeFor(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, unnamed := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := d.members.Allow(named, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, unnamed); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range []string{named, unnamed} {
+		if err := d.members.MarkVerified(p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "Alice"},
+			room.RoomID, "s", EventUserPrompt, "hello", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := d.snapshot(room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := eventFrom(t, st, unnamed).PeerName; got != PeerName(unnamed) {
+		t.Errorf("a verified colleague with no label is shown with %q, not the fingerprint", got)
+	}
+	if got := eventFrom(t, st, named).PeerName; got != "" {
+		t.Errorf("a verified colleague with a label carries the fingerprint %q", got)
+	}
+}
+
+// A name adopted for a colleague with nobody present is shown in the view once, with
+// where it came from and how to rename them (D-313).
+func TestANameAdoptedWithNobodyPresentIsShownOnce(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	sam, old := testIdentity(t).PeerID, testIdentity(t).PeerID
+	chooseName(t, sam, "Sam", 1)
+	chooseName(t, old, "Olga", 2)
+	if _, err := m.RecordUnattended(sam, "", "the offer of misty-canyon"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, old); err != nil {
+		t.Fatal(err)
+	}
+	m.NameUnnamed()
+	v := d.namesView()
+	if v == nil || len(v.Adopted) != 2 {
+		t.Fatalf("the adopted names are not shown: %+v", v)
+	}
+	if v.Adopted[0].Name != "Sam" || !strings.Contains(v.Adopted[0].Origin, "the offer of misty-canyon") || v.Adopted[1].Name != "Olga" {
+		t.Errorf("adopted names shown as %+v", v.Adopted)
+	}
+	var res map[string]string
+	postJSON(t, d.handleNamesAdopted, struct{}{}, &res)
+	if v := d.namesView(); v != nil && len(v.Adopted) != 0 {
+		t.Errorf("the adopted names are shown again: %+v", v.Adopted)
+	}
+	// A name typed by a person is not adopted, and is not shown.
+	p := testIdentity(t).PeerID
+	if err := m.Allow(p, "Pat"); err != nil {
+		t.Fatal(err)
+	}
+	if v := d.namesView(); v != nil && len(v.Adopted) != 0 {
+		t.Errorf("a name the user typed is shown as adopted: %+v", v.Adopted)
+	}
+}
+
+// A numbered name given to one key is never given to another, whoever types it, even
+// once the first key is forgotten (D-315).
+func TestAGivenNumberIsRefusedWhenTyped(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	first, second, third := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(first, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	chooseName(t, second, "Sam", 1)
+	if name, _ := m.RecordUnattended(second, "", "x"); name != "Sam 2" {
+		t.Fatalf("recorded as %q", name)
+	}
+	if err := m.Forget(second); err != nil {
+		t.Fatal(err)
+	}
+	// /cogmer:peer-pair <string> Sam 2, as the page's request.
+	body, _ := json.Marshal(pairNewRequest{Peer: third, Name: "Sam 2"})
+	rec := httptest.NewRecorder()
+	d.handlePairNew(rec, httptest.NewRequest(http.MethodPost, "/pair/new", bytes.NewReader(body)))
+	var res pairNewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Error == "" || !strings.Contains(res.Error, "never given to a second key") || m.Knows(third) {
+		t.Fatalf("pairing a new key as a forgotten Sam 2: %+v, recorded %v", res, m.Knows(third))
+	}
+	var given *NumberGivenError
+	if err := m.Allow(third, "Sam 2"); !errors.As(err, &given) || given.Owner != second {
+		t.Errorf("allow gave a forgotten number to another key: %v", err)
+	}
+	// The key it was given to may have it again.
+	if err := m.Allow(second, "Sam 2"); err != nil {
+		t.Errorf("the key the number was given to was refused it: %v", err)
+	}
+}
+
+// A label the user's lists bring for a colleague already known here, which another key
+// holds here, takes the first free numbered name with the clash, as D-315 says.
+func TestAListLabelHeldHereForAKnownColleagueIsNumbered(t *testing.T) {
+	m := testMembership(t)
+	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Allow(other, "Oz"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`UPDATE known_peers SET added_at = '2026-01-01T00:00:00Z' WHERE peer_id = ?`, sam); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.applyColleague(nil, userLists{}, other, colleagueEntry{Label: "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(other) != "Sam 2" || m.Label(sam) != "Sam" || len(m.NameClashes()) != 1 {
+		t.Errorf("after the lists: sam %q, other %q, clashes %+v", m.Label(sam), m.Label(other), m.NameClashes())
+	}
+}
+
+// Two of the user's machines that each gave one name to a different key settle on the
+// same names: the key recorded first keeps it, and the other's numbered name is written
+// to the lists like any label (D-315, D-228).
+func TestTwoMachinesSettleOnTheSameNamesForAContestedName(t *testing.T) {
+	a, b := twoMachines(t)
+	first, second := testIdentity(t).PeerID, testIdentity(t).PeerID
+	for _, c := range []struct {
+		m    *machine
+		peer string
+		at   string
+	}{{a, first, "2026-01-01T00:00:00Z"}, {b, second, "2026-02-01T00:00:00Z"}} {
+		if err := c.m.d.members.Allow(c.peer, "Sam"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.m.d.members.db.Exec(`UPDATE known_peers SET added_at = ? WHERE peer_id = ?`, c.at, c.peer); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.m.d.members.RecordColleague(c.m.d.id, c.peer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	for name, mc := range map[string]*machine{"first machine": a, "second machine": b} {
+		m := mc.d.members
+		if m.Label(first) != "Sam" || m.Label(second) != "Sam 2" {
+			t.Errorf("%s: first %q, second %q", name, m.Label(first), m.Label(second))
+		}
+		l := m.lists(mc.d.id.User)
+		if l.colleagues[first].Label != "Sam" || l.colleagues[second].Label != "Sam 2" {
+			t.Errorf("%s: the lists hold first %q, second %q", name, l.colleagues[first].Label, l.colleagues[second].Label)
+		}
+		if len(m.NameClashes()) != 1 {
+			t.Errorf("%s: clashes %+v", name, m.NameClashes())
+		}
+	}
+}
+
+// Joining from an invitation sent by somebody not yet recorded records them under the
+// name they chose when this machine has seen one, said in one line, and otherwise asks
+// for a name before writing anything (D-313).
+func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	dir := t.TempDir()
+	bin := buildVersion(t, dir, testBuildVersion)
+	home := filepath.Join(dir, "home")
+	run := func(session string, args ...string) (string, int) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home, "COGMER_TAILCAT=off",
+			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1", "CLAUDE_CODE_SESSION_ID=" + session}
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+		return string(out), code
+	}
+	invitation := func(room, host string) string {
+		return room + "/" + uuidV4() + "@127.0.0.1:9#" + host
+	}
+	stranger, iris := testIdentity(t).PeerID, testIdentity(t).PeerID
+
+	out, code := run("s1", "join", invitation("misty-canyon", stranger))
+	if code == 0 || !strings.Contains(out, "needs a name") {
+		t.Fatalf("joining from an unknown inviter with no name: exit %d\n%s", code, out)
+	}
+	if out, _ := run("s1", "peers"); !strings.Contains(out, "No peers yet") {
+		t.Errorf("a refused join recorded a peer:\n%s", out)
+	}
+	if out, code := run("s1", "join", invitation("misty-canyon", stranger), "Hal"); code != 0 || !strings.Contains(out, "admitted Hal") {
+		t.Errorf("joining with a name: exit %d\n%s", code, out)
+	}
+
+	// Iris's turn is in a room here, so her chosen name is known.
+	t.Setenv("COGMER_HOME", home)
+	s, err := OpenStore("room-iris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertNamedEvent(t, s, iris, 1, "2026-11-01T10:00:00Z", "Iris")
+	s.Close()
+	out, code = run("s2", "join", invitation("brisk-harbor", iris))
+	if code != 0 || !strings.Contains(out, "Calling whoever invited you Iris, the name they chose") || !strings.Contains(out, "admitted Iris") {
+		t.Errorf("joining from an inviter whose chosen name is known: exit %d\n%s", code, out)
 	}
 }

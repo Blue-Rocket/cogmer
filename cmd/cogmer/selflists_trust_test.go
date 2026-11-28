@@ -115,3 +115,40 @@ func TestAHandWrittenRoomNameInTheListsIsIgnored(t *testing.T) {
 		t.Errorf("the room reads %+v", v)
 	}
 }
+
+// A label taken back from a suspended machine becomes the name the colleague chose,
+// numbered when another key holds it here, as D-315 says.
+func TestATakenBackLabelBecomesTheChosenNameNumbered(t *testing.T) {
+	u := newTestUser(t)
+	here, old := u.machine(t, "laptop"), u.machine(t, "old")
+	m := listsMachine(t, here, old)
+	colleague, held := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(held, "Pat"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenStore("room-pat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertNamedEvent(t, s, colleague, 1, "2026-11-01T10:00:00Z", "Pat")
+	s.Close()
+	putChange(t, m, old, entryColleague+colleague+":"+fieldLabel, "my manager", 1)
+	if err := m.ApplyUserLists(here); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(colleague) != "my manager" {
+		t.Fatalf("setup: label %q", m.Label(colleague))
+	}
+	u.rotate(t)
+	again := u.chainFor(here.private.Public().(ed25519.PublicKey), "laptop")
+	here.Chain = &again
+	if err := m.StoreChain(again); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ApplyUserLists(here); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(colleague) != "Pat 2" || len(m.NameClashes()) != 1 {
+		t.Errorf("the taken-back label became %q, clashes %+v", m.Label(colleague), m.NameClashes())
+	}
+}

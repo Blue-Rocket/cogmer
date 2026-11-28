@@ -44,31 +44,33 @@ func (m *Membership) RecordUnattended(peerID, candidate, origin string) (string,
 	if m.Knows(peerID) {
 		return m.Label(peerID), nil
 	}
-	name, err := m.unattendedName(peerID, candidate)
+	name, adopted, err := m.unattendedName(peerID, candidate)
 	if err != nil {
 		return "", err
 	}
 	if err := m.writeName(peerID, name, origin); err != nil {
 		return "", err
 	}
-	if name != "" && name != sanitizeName(candidate) {
-		log.Printf("colleagues: recorded %s as %s, from the name they chose", peerID, name)
+	if adopted {
+		m.recordAdopted(peerID, name)
 	}
 	return name, nil
 }
 
 // unattendedName is the name RecordUnattended writes for a colleague, and records any
-// number it gives them and the clash that made it necessary.
-func (m *Membership) unattendedName(peerID, candidate string) (string, error) {
-	name := sanitizeName(candidate)
+// number it gives them and the clash that made it necessary. adopted says the name
+// is the one the colleague chose for themselves, which the view tells the user about.
+func (m *Membership) unattendedName(peerID, candidate string) (name string, adopted bool, err error) {
+	name = sanitizeName(candidate)
 	if name == PeerName(peerID) {
 		name = ""
 	}
 	if name == "" {
 		name = m.chosenName(peerID)
+		adopted = name != ""
 	}
 	if name == "" {
-		return "", nil
+		return "", false, nil
 	}
 	holder := m.holderOf(name, peerID)
 	if holder == "" && !m.numberTakenByAnother(name, peerID) {
@@ -81,7 +83,7 @@ func (m *Membership) unattendedName(peerID, candidate string) (string, error) {
 				m.recordClash(peerID, base, other)
 			}
 		}
-		return name, nil
+		return name, adopted, nil
 	}
 	base := name
 	if holder == "" {
@@ -95,7 +97,62 @@ func (m *Membership) unattendedName(peerID, candidate string) (string, error) {
 	if holder != "" {
 		m.recordClash(peerID, base, holder)
 	}
-	return numbered, nil
+	return numbered, adopted, nil
+}
+
+// standIn gives peerID the first free numbered form of base, keeping a numbered form
+// of base it already has, and returns it. The caller records the clash once the other
+// key has the name (D-315).
+func (m *Membership) standIn(peerID, base string) (string, error) {
+	if b, n, ok := splitNumbered(m.Label(peerID)); ok && b == base {
+		m.keepNumber(base, n, peerID)
+		return m.Label(peerID), nil
+	}
+	numbered, n := m.freeNumberedName(base, peerID)
+	m.keepNumber(base, n, peerID)
+	return numbered, m.writeName(peerID, numbered, "")
+}
+
+// recordAdopted keeps a name this machine adopted for a colleague with nobody present,
+// so that the view says so once, with how to rename them (D-313).
+func (m *Membership) recordAdopted(peerID, name string) {
+	if _, err := m.db.Exec(`INSERT INTO adopted_names (peer_id, name, adopted_at) VALUES (?,?,?)
+		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name, adopted_at = excluded.adopted_at, noticed_at = NULL`,
+		peerID, name, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		log.Printf("colleagues: could not keep that %s was named %s: %v", peerID, name, err)
+	}
+	log.Printf("colleagues: named %s %s, from the name they chose; /cogmer:peer-rename %s <name> changes it", peerID, name, name)
+}
+
+// AdoptedName is a name adopted with nobody present that the user has not yet been
+// shown.
+type AdoptedName struct {
+	Peer, Name string
+}
+
+// AdoptedNames lists each name adopted with nobody present that the view has not yet
+// shown, for a colleague who still has it.
+func (m *Membership) AdoptedNames() []AdoptedName {
+	rows, err := m.db.Query(`SELECT a.peer_id, a.name FROM adopted_names a JOIN known_peers k ON k.peer_id = a.peer_id
+		WHERE a.noticed_at IS NULL AND k.name = a.name ORDER BY a.adopted_at, a.peer_id`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []AdoptedName
+	for rows.Next() {
+		var a AdoptedName
+		if rows.Scan(&a.Peer, &a.Name) == nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// MarkAdoptedNoticed records that the view showed the user the names adopted for them.
+func (m *Membership) MarkAdoptedNoticed() error {
+	_, err := m.db.Exec(`UPDATE adopted_names SET noticed_at = ? WHERE noticed_at IS NULL`, time.Now().UTC().Format(time.RFC3339))
+	return err
 }
 
 // holderOf is the key other than peerID that has name, or empty.
@@ -220,16 +277,19 @@ func (m *Membership) Origin(peer string) string {
 	return origin
 }
 
+// NameUnnamed returns the colleagues it named, whose names go to the user's lists as
+// any label does (D-228).
+//
 // NameUnnamed gives every colleague with no name the name they chose for themselves,
 // numbered when another key holds it, and leaves with none a colleague whose chosen
 // name cannot be found, for the view to ask about (D-316). It runs when the daemon
 // starts, since a colleague's chosen name is read from the rooms on this machine.
-func (m *Membership) NameUnnamed() {
+func (m *Membership) NameUnnamed() []string {
 	rows, err := m.db.Query(`SELECT peer_id FROM known_peers WHERE name = '' ORDER BY added_at, peer_id`)
 	if err != nil {
-		return
+		return nil
 	}
-	var unnamed []string
+	var unnamed, named []string
 	for rows.Next() {
 		var p string
 		if rows.Scan(&p) == nil {
@@ -238,7 +298,7 @@ func (m *Membership) NameUnnamed() {
 	}
 	rows.Close()
 	for _, p := range unnamed {
-		name, err := m.unattendedName(p, "")
+		name, adopted, err := m.unattendedName(p, "")
 		if err != nil || name == "" {
 			continue
 		}
@@ -246,8 +306,12 @@ func (m *Membership) NameUnnamed() {
 			log.Printf("colleagues: could not name %s: %v", p, err)
 			continue
 		}
-		log.Printf("colleagues: named %s %s, from the name they chose", p, name)
+		if adopted {
+			m.recordAdopted(p, name)
+		}
+		named = append(named, p)
 	}
+	return named
 }
 
 // UnnamedToAsk lists the colleagues with no name whom the view has not yet asked
@@ -342,7 +406,17 @@ func (m *Membership) clearName(peer string) error {
 // namesView is what the view shows about colleagues' names.
 type namesView struct {
 	Clashes []clashView   `json:"clashes,omitempty"`
+	Adopted []adoptedView `json:"adopted,omitempty"`
 	Unnamed []unnamedView `json:"unnamed,omitempty"`
+}
+
+// adoptedView is a name adopted for a colleague with nobody present, shown once
+// (D-313).
+type adoptedView struct {
+	Peer        string `json:"peer"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
+	Origin      string `json:"origin"`
 }
 
 // clashView is one clash: the notice, until the user dismisses it on this machine, and
@@ -387,11 +461,14 @@ func (d *Daemon) namesView() *namesView {
 		}
 		v.Clashes = append(v.Clashes, cv)
 	}
+	for _, a := range m.AdoptedNames() {
+		v.Adopted = append(v.Adopted, adoptedView{Peer: a.Peer, Name: a.Name, Fingerprint: PeerName(a.Peer), Origin: originText(m.Origin(a.Peer))})
+	}
 	for _, p := range m.UnnamedToAsk() {
 		v.Unnamed = append(v.Unnamed, unnamedView{PeerID: p.PeerID, Fingerprint: PeerName(p.PeerID),
 			Verified: p.VerifiedAt != "", Origin: originText(p.Origin)})
 	}
-	if len(v.Clashes) == 0 && len(v.Unnamed) == 0 {
+	if len(v.Clashes) == 0 && len(v.Adopted) == 0 && len(v.Unnamed) == 0 {
 		return nil
 	}
 	return &v
@@ -459,4 +536,15 @@ func (d *Daemon) handleNamesLater(w http.ResponseWriter, r *http.Request) {
 	}
 	d.notify()
 	writeJSON(w, map[string]string{"status": "later"})
+}
+
+// handleNamesAdopted records that the user saw the names adopted for colleagues with
+// nobody present, so the view shows them once (D-313).
+func (d *Daemon) handleNamesAdopted(w http.ResponseWriter, r *http.Request) {
+	if err := d.members.MarkAdoptedNoticed(); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	d.notify()
+	writeJSON(w, map[string]string{"status": "noticed"})
 }

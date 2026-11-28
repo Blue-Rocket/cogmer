@@ -257,6 +257,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/names/noticed", guardLocal(d.handleNamesNoticed))
 	mux.HandleFunc("/names/name", guardLocal(d.handleNamesName))
 	mux.HandleFunc("/names/later", guardLocal(d.handleNamesLater))
+	mux.HandleFunc("/names/adopted", guardLocal(d.handleNamesAdopted))
 	mux.HandleFunc("/offer/send", guardLocal(d.handleSendOffer))
 	// Guarded: it writes a change to a room's guest list into the room (D-235, a
 	// room's one guest list, changed by any guest through events in the room).

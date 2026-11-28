@@ -73,6 +73,14 @@ CREATE TABLE IF NOT EXISTS name_clashes (
 -- Each colleague with no name whom the view has asked the user to name, so that the
 -- view asks once (D-316, a colleague with no name is named from the name they chose,
 -- or the user is asked once).
+-- Each name this machine adopted for a colleague with nobody present, from the name the
+-- colleague chose, until the view has shown it to the user once (D-313).
+CREATE TABLE IF NOT EXISTS adopted_names (
+  peer_id    TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  adopted_at TEXT NOT NULL,
+  noticed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS naming_asked (
   peer_id  TEXT PRIMARY KEY,
   asked_at TEXT NOT NULL
@@ -715,7 +723,24 @@ func (m *Membership) NameFree(name, peerID string) error {
 		name, peerID).Scan(&existing, &verified); err == nil {
 		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
 	}
+	// A numbered name given to one key in place of a name another held belongs to that
+	// key for good, even once it is forgotten (D-315).
+	if m.numberTakenByAnother(name, peerID) {
+		base, n, _ := splitNumbered(name)
+		var owner string
+		_ = m.db.QueryRow(`SELECT peer_id FROM stand_in_names WHERE base = ? AND number = ?`, base, n).Scan(&owner)
+		return &NumberGivenError{Name: name, Owner: owner}
+	}
 	return nil
+}
+
+// NumberGivenError is a numbered name this machine gave another key when two keys
+// called themselves by one name. It is never given to a second key, so that a "Sam 2"
+// the user remembers never turns out to be somebody else (D-315).
+type NumberGivenError struct{ Name, Owner string }
+
+func (e *NumberGivenError) Error() string {
+	return fmt.Sprintf("%q was given to another key (%s) when two keys called themselves by one name, and is never given to a second key; pick another name", e.Name, e.Owner)
 }
 
 // Allow records a colleague under name, or renames one, with a person present: a

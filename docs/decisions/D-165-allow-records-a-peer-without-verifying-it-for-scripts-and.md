@@ -5,8 +5,7 @@
 **Decision.** `cogmer allow <identifier> [name]` records a known peer without running a
 verification, and prints that the peer is UNVERIFIED and how to finish. Given no name, it
 records the peer under the name they chose, if this machine has seen one, and otherwise asks
-for a name (D-313, every colleague has a name from the moment they are recorded, and is
-unverified until the words match).
+for a name (D-313, every colleague has a name from the moment they are recorded, or is asked about once when none is known).
 
 **Support.**
 - A peer is verified only when two users compare words, which `allow` does not do.

@@ -250,14 +250,16 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			// is unverified. That is every remote peer today. It is not required
 			// for your own turns, where it identifies nothing you did not know. A turn
 			// is this user's by the user's identifier, whichever of their machines wrote
-			// it (D-198, the view shows the derived name only on turns of a colleague not verified).
+			// it (D-198, the view shows the derived name only on turns of a colleague not verified or not named).
 			Mine: e.PeerID == self, At: at,
 			Machine: turnMachine(e), Marked: standing.markText(),
 		}
 		// The fingerprint computed from the key is shown beside a colleague who is not
-		// verified, and nowhere else in the view: beside a verified colleague's turn it
-		// is a second name for somebody the user already knows (D-198).
-		if !ue.Verified && !ue.Mine {
+		// verified or has no label, and nowhere else in the view: beside a verified
+		// colleague's label it is a second name for somebody the user already knows, and
+		// without it a colleague with no label is shown only by the name they claim
+		// (D-198, D-094).
+		if !ue.Mine && (!ue.Verified || ue.Label == "") {
 			ue.PeerName = PeerName(e.PeerID)
 		}
 		// A turn written on this machine is held by the session that wrote it. Any other,

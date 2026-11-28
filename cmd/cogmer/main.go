@@ -480,7 +480,11 @@ func runDaemon() {
 
 	// A colleague with no name is named from the name they chose, read from the rooms
 	// here (D-316).
-	members.NameUnnamed()
+	for _, p := range members.NameUnnamed() {
+		if err := members.RecordColleague(id, p); err != nil {
+			log.Printf("colleagues: the name of %s was not written to your lists: %v", p, err)
+		}
+	}
 
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
@@ -1373,6 +1377,16 @@ func runJoin(args []string) {
 		// every colleague has a name from the moment they are recorded (D-313).
 		hostName := sanitizeName(strings.Join(args[1:], " "))
 		hostKnown := host == "" || m.Knows(m.colleagueOf(host))
+		adoptedHost := false
+		if full && !hostKnown && hostName == "" {
+			// The name the inviter chose, when this machine has seen one, said in one
+			// line and in the view's notice of adopted names (D-313).
+			if hostName = m.chosenName(host); hostName != "" {
+				adoptedHost = true
+				fmt.Printf("Calling whoever invited you %s, the name they chose.\n", hostName)
+				fmt.Printf(commandText("/cogmer:peer-rename %s <name> changes it.\n"), hostName)
+			}
+		}
 		if full && !hostKnown {
 			if hostName == "" {
 				fmt.Println("This invitation is from somebody you have not paired with, so it needs a name")
@@ -1414,6 +1428,9 @@ func runJoin(args []string) {
 			if host != "" && !hostKnown {
 				if err := m.Record(host, hostName, "the invitation to "+name); err != nil {
 					log.Fatalf("join: %v", err)
+				}
+				if adoptedHost {
+					m.recordAdopted(host, hostName)
 				}
 			}
 			if host != "" {

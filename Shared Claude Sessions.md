@@ -659,17 +659,20 @@ name is ordinary, not an attack.
 The label is the name a user gives the peer, and it is bound to one key, and only one,
 from then on. It is the only one of the three that is both memorable and unforgeable,
 because a user chose it about a key that is then verified. Interfaces lead with the
-label, and show the derived name beside it for a peer who is not verified and in the
-list of colleagues.
+label, and show the derived name beside it for a peer who is not verified, beside a
+peer who has no label, so that no peer is shown by its own claim alone, and in the list
+of colleagues.
 
 Every colleague has a label from the moment they are recorded, and is unverified until
 the user and the colleague compare words. An unverified colleague exchanges nothing, so
 a label on one names nothing the user relies on, and a user never meets a colleague
 known only by a word pair nobody chose.
 
-When the user gives no label, the name the colleague chose for themselves is used, and
-the user is told so in one line, with how to change it, so that recording a colleague
-never stops to ask for a name the user can already see. When no chosen name is known
+When the user gives no label, the name the colleague chose for themselves is used, so
+that recording a colleague never stops to ask for a name the user can already see. A
+user present is told so in one line, with how to change it. When nobody is present, the
+view says once which names were taken this way, from where, and how to change each, so
+that a user never meets a colleague under a name they did not see chosen. When no chosen name is known
 and the user is present, they are asked for one. A colleague held with no name is named
 from the name they chose for themselves once it is found, or the user is asked once in
 the view, and is reached by key until then.
@@ -681,9 +684,11 @@ never verified, the refusal says so and offers to forget it, since nothing has p
 between the user and it. A machine the peer adds is not a second key, and is covered by
 the label already given.
 
-When a second key would take a label already in use while nobody is present, as when an
-offer or the user's lists arrive, it is recorded under the label with the first number
-free, such as "Sam 2", and a number given to one key is never given to another. Each of
+When two keys would take one label while nobody is present, as when an offer or the
+user's lists arrive, the key recorded first on any of the user's machines keeps it, and
+the other takes the label with the first number free, such as "Sam 2". Every machine of
+the user's settles on the same names, so a command typed on any of them reaches the same
+colleague. A number given to one key is never given to another, whether typed or not. Each of
 the user's machines then says once that a second key calls itself Sam, which of the two
 the user verified, and that a Sam the user was not expecting is not to be verified until
 they have checked, and shows beside both whether each is verified and where each came

@@ -113,7 +113,7 @@ func TestAnEmptyCopiedLabelLeavesTheName(t *testing.T) {
 	if err := m.Allow(a, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.applyColleague(a, colleagueEntry{Label: ""}); err != nil {
+	if err := m.applyColleague(nil, userLists{}, a, colleagueEntry{Label: ""}); err != nil {
 		t.Fatal(err)
 	}
 	if m.Label(a) != "alice" {

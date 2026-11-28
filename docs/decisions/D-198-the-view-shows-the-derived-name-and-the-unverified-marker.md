@@ -1,10 +1,10 @@
-# D-198 — The view shows the derived name and the unverified marker only on turns of a colleague not verified
+# D-198 — The view shows the derived name and the unverified marker only on turns of a colleague not verified or not named
 
 **Date:** 2026-09-17 · **Status:** active · **Areas:** view, identity, trust
 
-**Decision.** The room view shows a turn's derived name and its unverified marker only when the turn
-was written by a user other than the reader whom the reader has not verified (D-317, a derived name is
-a fingerprint that nobody types). A turn written on any of this user's machines is this
+**Decision.** The room view shows a turn's unverified marker only when the turn was written by a user
+other than the reader whom the reader has not verified, and its derived name only when that user is
+not verified or has no label (D-317, a derived name is a fingerprint that nobody types). A turn written on any of this user's machines is this
 user's, judged by the user's identifier, and shows a name, the machine's name (D-233, every turn
 carries the name of the machine it came from, as a field the user asserts) and a time.
 
@@ -20,8 +20,8 @@ carries the name of the machine it came from, as a field the user asserts) and a
 - Whose turn it is comes from the identifier the daemon sends as `selfPeerId`, and never from the
   display name, which two users can assert alike. `cmd/cogmer/ui.go`, `uiState`,
   `cmd/cogmer/ui.html`.
-- The daemon sends the derived name only for a turn of a user the reader has not verified, so the
-  rule is held by the state a test reads as well as by the page. `cmd/cogmer/ui_test.go`,
+- The daemon sends the derived name only for a turn of a user the reader has not verified or has
+  not named, so the rule is held by the state a test reads as well as by the page. `cmd/cogmer/ui_test.go`,
   `TestTheViewCarriesTheNameYouChose`.
 
 **Rejected.**

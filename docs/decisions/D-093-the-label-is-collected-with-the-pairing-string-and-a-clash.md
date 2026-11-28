@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
-**Decision.** The name a user gives a colleague is taken with the pairing string, before the ceremony, and written when the pairing records the colleague, who is unverified until the two words match (D-313, every colleague has a name from the moment they are recorded, and is unverified until the words match). A name another key holds is refused then, while the person is there to choose another, and both the page and the terminal run through one pairing record.
+**Decision.** The name a user gives a colleague is taken with the pairing string, before the ceremony, and written when the pairing records the colleague, who is unverified until the two words match (D-313, every colleague has a name from the moment they are recorded, or is asked about once when none is known). A name another key holds is refused then, while the person is there to choose another, and both the page and the terminal run through one pairing record.
 
 **Support.**
 - A second completion point forces a bad choice between defaulting the label to the derived
@@ -17,9 +17,10 @@
 - The endpoint is recorded with the row, since `SetPeerEndpoint` updates a row that has to
   exist and returns nil when it does not, which would lose the only address anybody had.
   `cmd/cogmer/membership.go`, `SetPeerEndpoint`.
-- A user learns that a name is required from the command, which names both arguments, from
-  `/peer-pair` with nothing, which explains both halves of pairing, and from a string given
-  without a name, which asks for one. `plugin/commands/peer-pair.md`.
+- A user learns that a name is required from the command, which names both arguments, and
+  from `/peer-pair` with nothing, which explains both halves of pairing. A string given
+  without a name uses the name the string carries, and asks for one only when it carries
+  none. `plugin/commands/peer-pair.md`, `cmd/cogmer/main.go`, `runPair`.
 
 **Rejected.**
 - *An optional label that defaults to the derived name.* A user who never thought about a name

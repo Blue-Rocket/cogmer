@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-28 · **Status:** active · **Areas:** identity, storage, view
 
-**Decision.** When the daemon starts, every colleague with no name is given the display name on their latest turn in any room on this machine, numbered when another key holds it (D-315, a colleague recorded with nobody present under a name another key holds is given the first free numbered name). A colleague whose chosen name cannot be found keeps none: the first view asks the user once to name them, with a way to put it off, and until they are named they are listed and reached by key. A user's identity records carry no display name, so their turns are the only place this machine can find one.
+**Decision.** When the daemon starts, every colleague with no name is given the display name on their latest turn in any room on this machine, numbered when another key holds it (D-315, a colleague recorded with nobody present under a name another key holds is given the first free numbered name). Each name adopted this way is shown in the view once, as D-313 (every colleague has a name from the moment they are recorded, or is asked about once when none is known) says, and is written to the user's lists like any label. A colleague whose chosen name cannot be found keeps none: the first view asks the user once to name them, with a way to put it off, and until they are named they are listed and reached by key. A user's identity records carry no display name, so their turns are the only place this machine can find one.
 
 **Rejected.**
 - *Naming them by the name derived from their key.* A derived name is a fingerprint and never a name (D-317, a derived name is a fingerprint that nobody types).
