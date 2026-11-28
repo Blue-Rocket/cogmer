@@ -47,10 +47,11 @@ type uiEvent struct {
 	// where a test reads it (D-211). It is made for the view's stream only: it is not
 	// stored, not sent to a peer, and not in what is injected into a session.
 	HTML      string   `json:"html"`
-	Clock     string   `json:"clock"`
-	ToolCalls int      `json:"toolCalls"`
-	Tools     []string `json:"tools"`
-	Mine      bool     `json:"mine"`
+	Clock string `json:"clock"`
+	// ToolCalls is how many tool calls the turn made. The names an older turn carries are
+	// never read, so they reach neither the page nor the export (D-326).
+	ToolCalls int  `json:"toolCalls"`
+	Mine      bool `json:"mine"`
 	// At is the local date and time the turn was written, which Clock leaves out.
 	At string `json:"at"`
 	// NotInSession is true for a colleague's turn that no session on this machine
@@ -265,12 +266,10 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		ue.Images = imageRefs(e.Metadata)
 		if len(e.Metadata) > 0 {
 			var m struct {
-				ToolCalls int      `json:"toolCalls"`
-				Tools     []string `json:"tools"`
+				ToolCalls int `json:"toolCalls"`
 			}
 			if json.Unmarshal(e.Metadata, &m) == nil {
 				ue.ToolCalls = m.ToolCalls
-				ue.Tools = m.Tools
 			}
 		}
 		st.Events = append(st.Events, ue)
@@ -579,8 +578,8 @@ func exportFileStem(name string) string {
 
 // exportMarkdown writes a room as a document. Each turn is a heading naming who wrote
 // it and when, so the file reads without the page. A turn from a peer that is not
-// verified says so, as the page does, and a tool operation is counted and named,
-// since a turn that only ran tools would otherwise be an empty heading.
+// verified says so, as the page does, and a turn's tool operations are counted, since a
+// turn that only ran tools would otherwise be an empty heading.
 func exportMarkdown(st uiState, at time.Time) string {
 	var b strings.Builder
 	title := st.RoomName
@@ -626,30 +625,11 @@ func exportMarkdown(st uiState, at time.Time) string {
 			}
 		}
 		if e.ToolCalls > 0 {
-			counted := map[string]int{}
-			var order []string
-			for _, n := range e.Tools {
-				if counted[n] == 0 {
-					order = append(order, n)
-				}
-				counted[n]++
-			}
-			var parts []string
-			for _, n := range order {
-				if counted[n] > 1 {
-					n = fmt.Sprintf("%s ×%d", n, counted[n])
-				}
-				parts = append(parts, n)
-			}
 			ops := "operation"
 			if e.ToolCalls > 1 {
 				ops = "operations"
 			}
-			fmt.Fprintf(&b, "\n*%d tool %s", e.ToolCalls, ops)
-			if len(parts) > 0 {
-				fmt.Fprintf(&b, ": %s", strings.Join(parts, ", "))
-			}
-			b.WriteString("*\n")
+			fmt.Fprintf(&b, "\n*%d tool %s*\n", e.ToolCalls, ops)
 		}
 	}
 	return b.String()

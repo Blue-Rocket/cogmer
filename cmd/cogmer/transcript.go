@@ -60,13 +60,15 @@ type transcriptRecord struct {
 type contentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-	Name string `json:"name"`
 }
 
 // AssistantTurn is a complete reassembled assistant response.
 type AssistantTurn struct {
-	Text      string
-	ToolCalls []string
+	Text string
+	// ToolCalls is how many tool calls the turn made. A turn records the count and never a
+	// tool's name, since a connector's name says which services the user has connected and
+	// what the session did with them (D-326).
+	ToolCalls int
 }
 
 // ReassembleLastTurn rebuilds the complete assistant response for the turn that
@@ -150,9 +152,9 @@ func ReassembleLastTurn(path, lastMessage string) (*AssistantTurn, error) {
 					parts = append(parts, s)
 				}
 			case "tool_use":
-				// Only the tool's name is kept: §27 shows a response's tool
-				// calls as a count, not each call.
-				turn.ToolCalls = append(turn.ToolCalls, b.Name)
+				// Only the call is counted: §27 shows a response's tool calls
+				// as a count, and the tool's name is never kept.
+				turn.ToolCalls++
 			}
 			// "thinking" blocks are deliberately never published.
 		}

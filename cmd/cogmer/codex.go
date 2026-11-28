@@ -17,7 +17,6 @@ type codexRecord struct {
 		TurnID  string          `json:"turn_id"`
 		Role    string          `json:"role"`
 		ID      string          `json:"id"`
-		Name    string          `json:"name"`
 		CallID  string          `json:"call_id"`
 		Source  json.RawMessage `json:"source"`
 		Content []struct {
@@ -105,7 +104,7 @@ func ReassembleCodexTurn(path, lastMessage, turnID string) (*AssistantTurn, erro
 				}
 			}
 		case "function_call", "custom_tool_call":
-			turn.ToolCalls = append(turn.ToolCalls, p.Name)
+			turn.ToolCalls++
 		}
 	}
 	turn.Text = mergeTail(strings.Join(parts, "\n\n"), lastMessage)
