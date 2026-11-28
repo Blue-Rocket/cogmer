@@ -764,7 +764,7 @@ func (m *Membership) Record(peerID, name, origin string) error {
 		if m.Knows(peerID) {
 			return nil
 		}
-		_, err := m.RecordUnattended(peerID, "", origin)
+		_, err := m.RecordUnattended(nil, peerID, "", origin)
 		return err
 	}
 	if name == PeerName(peerID) {

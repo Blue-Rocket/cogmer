@@ -126,6 +126,7 @@ func TestATakenBackLabelBecomesTheChosenNameNumbered(t *testing.T) {
 	if err := m.Allow(held, "Pat"); err != nil {
 		t.Fatal(err)
 	}
+	recordedLongAgo(t, m, held)
 	s, err := OpenStore("room-pat")
 	if err != nil {
 		t.Fatal(err)

@@ -37,7 +37,7 @@ func TestColleaguesWhoseKeysDeriveOneNameAreBothRecorded(t *testing.T) {
 	}
 	defer s.Close()
 	insertNamedEvent(t, s, b, 1, "2026-11-01T10:00:00Z", "Bea")
-	if name, err := m.RecordUnattended(b, "", "a test"); err != nil || name != "Bea" {
+	if name, err := m.RecordUnattended(nil, b, "", "a test"); err != nil || name != "Bea" {
 		t.Fatalf("the second colleague was recorded as %q (%v), want the name they chose", name, err)
 	}
 	if m.Label(a) != "alice" || m.Label(b) != "Bea" {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -31,12 +32,11 @@ func (m *Membership) chosenName(peer string) string {
 }
 
 // RecordUnattended records a colleague with nobody present to choose their name:
-// under candidate, or, given none, the name they chose for themselves. A name another
-// key holds is replaced by the first free numbered name, and the clash is kept for
-// the notice every machine of the user's shows (D-315). A colleague for whom no name
-// can be found is recorded with none, and the view asks the user to name them (D-316).
-// A colleague already recorded keeps the name they have. It returns the name written.
-func (m *Membership) RecordUnattended(peerID, candidate, origin string) (string, error) {
+// under candidate, or, given none, the name they chose for themselves, settled with
+// any key that holds it as claim settles it (D-315). A colleague for whom no name can
+// be found is recorded with none, and the view asks the user to name them (D-316). A
+// colleague already recorded keeps the name they have. It returns the name written.
+func (m *Membership) RecordUnattended(id *Identity, peerID, candidate, origin string) (string, error) {
 	if _, err := PublicFromPeerID(peerID); err != nil {
 		return "", fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
@@ -44,73 +44,168 @@ func (m *Membership) RecordUnattended(peerID, candidate, origin string) (string,
 	if m.Knows(peerID) {
 		return m.Label(peerID), nil
 	}
-	name, adopted, err := m.unattendedName(peerID, candidate)
-	if err != nil {
-		return "", err
+	want, adopted := sanitizeName(candidate), false
+	if want == PeerName(peerID) {
+		want = ""
 	}
-	if err := m.writeName(peerID, name, origin); err != nil {
+	if want == "" {
+		want = m.chosenName(peerID)
+		adopted = want != ""
+	}
+	if want == "" {
+		if err := m.writeName(peerID, "", origin); err != nil {
+			return "", err
+		}
+		return "", m.listIfDiffers(id, m.listsFor(id), peerID)
+	}
+	return m.claim(id, m.listsFor(id), peerID, want, origin, adopted)
+}
+
+// listsFor is the user's lists, or empty ones for a machine with no user.
+func (m *Membership) listsFor(id *Identity) userLists {
+	if id.HasUser() {
+		return m.lists(id.User)
+	}
+	return userLists{colleagues: map[string]colleagueEntry{}, rooms: map[string]roomEntry{}}
+}
+
+// keeps reports whether key a keeps a name it and key b were both given: a verified key
+// over one not verified, and of two alike, the one recorded first on any of the user's
+// machines, then the lower key, so that every path and every machine decides alike
+// (D-315).
+func (m *Membership) keeps(l userLists, a, b string) bool {
+	if va, vb := m.verifiedIn(l, a), m.verifiedIn(l, b); va != vb {
+		return va
+	}
+	return m.recordedFirst(l, a, b)
+}
+
+// verifiedIn is whether a key is verified here, or, for one not recorded here, on the
+// user's lists.
+func (m *Membership) verifiedIn(l userLists, k string) bool {
+	if m.Knows(k) {
+		return m.IsVerified(k)
+	}
+	return l.colleagues[k].Verified != ""
+}
+
+// claim gives peer the name want with nobody present, and returns the name peer has
+// after. A name another key holds goes to whichever of the two keeps keeps it, and the
+// other takes the first free numbered name; a numbered name given to another key is
+// never taken. Every number is kept with its key, every clash is recorded for the
+// notice, and both keys' names go to the user's lists, so that every machine of the
+// user's settles on the same names (D-315; D-228, a user's colleagues, verifications,
+// labels and rooms belong to the user and are copied between the user's machines).
+// adopted says want is the name the colleague chose, which the view shows once
+// (D-313).
+func (m *Membership) claim(id *Identity, l userLists, peer, want, origin string, adopted bool) (string, error) {
+	final := want
+	if holder := m.holderOf(want, peer); holder != "" {
+		if m.keeps(l, peer, holder) {
+			if err := m.yield(id, holder, want, peer, origin); err != nil {
+				return "", err
+			}
+		} else {
+			n, err := m.standIn(peer, want, origin)
+			if err != nil {
+				return "", err
+			}
+			final = n
+			m.recordClash(peer, want, holder)
+		}
+	} else if base, n, ok := splitNumbered(want); ok && (m.numberTakenByAnother(want, peer) || m.holderOf(base, peer) != "") {
+		h := m.holderOf(base, peer)
+		switch {
+		case h != "" && m.keeps(l, peer, h):
+			if err := m.yield(id, h, base, peer, origin); err != nil {
+				return "", err
+			}
+			final = base
+		case m.numberTakenByAnother(want, peer):
+			s, err := m.standIn(peer, base, origin)
+			if err != nil {
+				return "", err
+			}
+			final = s
+			if h != "" {
+				m.recordClash(peer, base, h)
+			}
+		default:
+			if err := m.writeName(peer, want, origin); err != nil {
+				return "", err
+			}
+			m.keepNumber(base, n, peer)
+			m.recordClash(peer, base, h)
+		}
+	} else if err := m.writeName(peer, want, origin); err != nil {
 		return "", err
 	}
 	if adopted {
-		m.recordAdopted(peerID, name)
+		m.recordAdopted(peer, final)
 	}
-	return name, nil
+	return final, m.listIfDiffers(id, l, peer)
 }
 
-// unattendedName is the name RecordUnattended writes for a colleague, and records any
-// number it gives them and the clash that made it necessary. adopted says the name
-// is the one the colleague chose for themselves, which the view tells the user about.
-func (m *Membership) unattendedName(peerID, candidate string) (name string, adopted bool, err error) {
-	name = sanitizeName(candidate)
-	if name == PeerName(peerID) {
-		name = ""
+// listIfDiffers writes a colleague to the user's lists when the lists do not hold them
+// or hold another name for them, and otherwise writes nothing, so that applying the
+// lists never signs again what another machine wrote.
+func (m *Membership) listIfDiffers(id *Identity, l userLists, peer string) error {
+	if v, ok := l.colleagues[peer]; ok && v.Label == m.Label(peer) {
+		return nil
 	}
-	if name == "" {
-		name = m.chosenName(peerID)
-		adopted = name != ""
+	return m.RecordColleague(id, peer)
+}
+
+// yield gives holder the first free numbered form of name and winner the name, records
+// the clash, and writes holder's new name to the user's lists.
+func (m *Membership) yield(id *Identity, holder, name, winner, origin string) error {
+	if _, err := m.standIn(holder, name, ""); err != nil {
+		return err
 	}
-	if name == "" {
-		return "", false, nil
+	if err := m.writeName(winner, name, origin); err != nil {
+		return err
 	}
-	holder := m.holderOf(name, peerID)
-	if holder == "" && !m.numberTakenByAnother(name, peerID) {
-		// A numbered name copied from another of the user's machines, whose base a
-		// different key holds here, is the same clash seen from this machine, so it
-		// is noticed here too, and its number is kept from any other key.
-		if base, n, ok := splitNumbered(name); ok {
-			if other := m.holderOf(base, peerID); other != "" {
-				m.keepNumber(base, n, peerID)
-				m.recordClash(peerID, base, other)
-			}
-		}
-		return name, adopted, nil
-	}
-	base := name
-	if holder == "" {
-		if b, _, ok := splitNumbered(name); ok {
-			base = b
-			holder = m.holderOf(b, peerID)
-		}
-	}
-	numbered, n := m.freeNumberedName(base, peerID)
-	m.keepNumber(base, n, peerID)
-	if holder != "" {
-		m.recordClash(peerID, base, holder)
-	}
-	return numbered, adopted, nil
+	m.recordClash(holder, name, winner)
+	return m.RecordColleague(id, holder)
 }
 
 // standIn gives peerID the first free numbered form of base, keeping a numbered form
-// of base it already has, and returns it. The caller records the clash once the other
-// key has the name (D-315).
-func (m *Membership) standIn(peerID, base string) (string, error) {
-	if b, n, ok := splitNumbered(m.Label(peerID)); ok && b == base {
+// of base it already has, records a colleague not yet recorded, and returns the name.
+// The caller records the clash once the other key has the name (D-315).
+func (m *Membership) standIn(peerID, base, origin string) (string, error) {
+	if b, n, ok := splitNumbered(m.Label(peerID)); ok && b == base && !m.numberTakenByAnother(m.Label(peerID), peerID) {
 		m.keepNumber(base, n, peerID)
 		return m.Label(peerID), nil
 	}
 	numbered, n := m.freeNumberedName(base, peerID)
 	m.keepNumber(base, n, peerID)
-	return numbered, m.writeName(peerID, numbered, "")
+	return numbered, m.writeName(peerID, numbered, origin)
+}
+
+// resettle settles again every clash peer is part of, once whether it is verified has
+// changed: a key that keeps the name over the key holding it takes it, and the other
+// takes a numbered name (D-315).
+func (m *Membership) resettle(id *Identity, peer string) error {
+	rows, err := m.db.Query(`SELECT peer_id, base, other FROM name_clashes WHERE peer_id = ? OR other = ?`, peer, peer)
+	if err != nil {
+		return err
+	}
+	var clashes []NameClash
+	for rows.Next() {
+		var c NameClash
+		if rows.Scan(&c.Peer, &c.Base, &c.Other) == nil {
+			clashes = append(clashes, c)
+		}
+	}
+	rows.Close()
+	l := m.listsFor(id)
+	var errs []error
+	for _, c := range clashes {
+		if m.Label(c.Other) == c.Base && m.Knows(c.Peer) && m.keeps(l, c.Peer, c.Other) {
+			errs = append(errs, m.yield(id, c.Other, c.Base, c.Peer, ""), m.RecordColleague(id, c.Peer))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // recordAdopted keeps a name this machine adopted for a colleague with nobody present,
@@ -277,19 +372,17 @@ func (m *Membership) Origin(peer string) string {
 	return origin
 }
 
-// NameUnnamed returns the colleagues it named, whose names go to the user's lists as
-// any label does (D-228).
-//
 // NameUnnamed gives every colleague with no name the name they chose for themselves,
-// numbered when another key holds it, and leaves with none a colleague whose chosen
-// name cannot be found, for the view to ask about (D-316). It runs when the daemon
-// starts, since a colleague's chosen name is read from the rooms on this machine.
-func (m *Membership) NameUnnamed() []string {
+// settled with any key that holds it as claim settles it, and leaves with none a
+// colleague whose chosen name cannot be found, for the view to ask about (D-316). It
+// runs when the daemon starts, since a colleague's chosen name is read from the rooms
+// on this machine.
+func (m *Membership) NameUnnamed(id *Identity) {
 	rows, err := m.db.Query(`SELECT peer_id FROM known_peers WHERE name = '' ORDER BY added_at, peer_id`)
 	if err != nil {
-		return nil
+		return
 	}
-	var unnamed, named []string
+	var unnamed []string
 	for rows.Next() {
 		var p string
 		if rows.Scan(&p) == nil {
@@ -298,20 +391,12 @@ func (m *Membership) NameUnnamed() []string {
 	}
 	rows.Close()
 	for _, p := range unnamed {
-		name, adopted, err := m.unattendedName(p, "")
-		if err != nil || name == "" {
-			continue
+		if chosen := m.chosenName(p); chosen != "" {
+			if _, err := m.claim(id, m.listsFor(id), p, chosen, "", true); err != nil {
+				log.Printf("colleagues: could not name %s: %v", p, err)
+			}
 		}
-		if _, err := m.db.Exec(`UPDATE known_peers SET name = ? WHERE peer_id = ? AND name = ''`, name, p); err != nil {
-			log.Printf("colleagues: could not name %s: %v", p, err)
-			continue
-		}
-		if adopted {
-			m.recordAdopted(p, name)
-		}
-		named = append(named, p)
 	}
-	return named
 }
 
 // UnnamedToAsk lists the colleagues with no name whom the view has not yet asked

@@ -223,7 +223,9 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		if u == self {
 			return "you"
 		}
-		return firstNonEmpty(d.members.Label(u), PeerName(u))
+		// A guest with no label is shown by the name they claim, with the fingerprint
+		// beside it (D-094, D-317).
+		return firstNonEmpty(d.members.Label(u), firstNonEmpty(reportedNames([]string{u})[u], PeerName(u)))
 	}
 	var out []uiGuest
 	for u, admitted := range g.Admitted {

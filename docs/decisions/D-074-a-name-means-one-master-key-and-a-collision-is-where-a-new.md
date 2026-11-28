@@ -15,9 +15,10 @@ since its certificates end at the master key the name holds (D-219, a user is a 
 that certifies machines through a shared key), so only a new master key meets this rule.
 A derived name is a fingerprint and no name (D-317, a derived name is a fingerprint that
 nobody types), so two peers whose keys derive one name are both recorded under their own
-names. A recording with nobody
-present takes a numbered name instead of being refused (D-315, a colleague recorded with
-nobody present under a name another key holds is given the first free numbered name).
+names. With nobody
+present, one of the two keys takes a numbered name instead of the recording being refused,
+and a verified key never loses the name to a key not verified (D-315, a colleague recorded
+with nobody present under a name another key holds is given the first free numbered name).
 
 **Support.**
 - A peer's identifier is the user's master key, so a user who makes a new master key

@@ -31,7 +31,7 @@ func TestEveryColleagueHasANameFromTheMomentTheyAreRecorded(t *testing.T) {
 	m := testMembership(t)
 	sam := testIdentity(t).PeerID
 	chooseName(t, sam, "Sam", 1)
-	if name, err := m.RecordUnattended(sam, "", "the offer of misty-canyon"); err != nil || name != "Sam" {
+	if name, err := m.RecordUnattended(nil, sam, "", "the offer of misty-canyon"); err != nil || name != "Sam" {
 		t.Fatalf("recorded as %q (%v), want the name they chose", name, err)
 	}
 	if m.IsVerified(sam) {
@@ -55,25 +55,26 @@ func TestABackgroundRecordingThatClashesIsNumberedAndANumberIsNeverReused(t *tes
 	if err := m.Allow(first, "Sam"); err != nil {
 		t.Fatal(err)
 	}
+	recordedLongAgo(t, m, first)
 	for i, p := range []string{second, third, fourth} {
 		chooseName(t, p, "Sam", i+1)
 	}
-	if name, _ := m.RecordUnattended(second, "", "x"); name != "Sam 2" {
+	if name, _ := m.RecordUnattended(nil, second, "", "x"); name != "Sam 2" {
 		t.Fatalf("the second Sam is %q, want Sam 2", name)
 	}
-	if name, _ := m.RecordUnattended(third, "", "x"); name != "Sam 3" {
+	if name, _ := m.RecordUnattended(nil, third, "", "x"); name != "Sam 3" {
 		t.Fatalf("the third Sam is %q, want Sam 3", name)
 	}
 	// Sam 2 is forgotten, and the number stays with the key it was given to.
 	if err := m.Forget(second); err != nil {
 		t.Fatal(err)
 	}
-	if name, _ := m.RecordUnattended(fourth, "", "x"); name != "Sam 4" {
+	if name, _ := m.RecordUnattended(nil, fourth, "", "x"); name != "Sam 4" {
 		t.Fatalf("after Sam 2 was forgotten another key got %q, want Sam 4", name)
 	}
 	// The forgotten key, recorded again, gets its own number back.
 	chooseName(t, second, "Sam", 5)
-	if name, _ := m.RecordUnattended(second, "", "x"); name != "Sam 2" {
+	if name, _ := m.RecordUnattended(nil, second, "", "x"); name != "Sam 2" {
 		t.Errorf("the key that had Sam 2, recorded again, got %q", name)
 	}
 	// A name a person types is checked only against the names other keys hold.
@@ -98,7 +99,7 @@ func TestTheClashNoticeAppearsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	chooseName(t, other, "Sam", 1)
-	if name, _ := m.RecordUnattended(other, "", "your machine laptop"); name != "Sam 2" {
+	if name, _ := m.RecordUnattended(nil, other, "", "your machine laptop"); name != "Sam 2" {
 		t.Fatalf("recorded as %q", name)
 	}
 	v := d.namesView()
@@ -152,6 +153,7 @@ func TestAClashArrivingWithTheUsersListsIsNoticedOnThisMachine(t *testing.T) {
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}
+	recordedLongAgo(t, m, sam)
 	if err := m.applyColleague(nil, userLists{}, b, colleagueEntry{Label: "Sam"}); err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +214,7 @@ func TestTheMigrationNamesColleaguesWithNoName(t *testing.T) {
 	if err := m.Allow(held, "Sam"); err != nil {
 		t.Fatal(err)
 	}
+	recordedLongAgo(t, m, held)
 	for _, p := range []string{sam, unknown, bea} {
 		if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, p); err != nil {
 			t.Fatal(err)
@@ -219,7 +222,7 @@ func TestTheMigrationNamesColleaguesWithNoName(t *testing.T) {
 	}
 	chooseName(t, sam, "Sam", 1)
 	chooseName(t, bea, "Bea", 2)
-	m.NameUnnamed()
+	m.NameUnnamed(nil)
 	if m.Label(bea) != "Bea" || m.Label(sam) != "Sam 2" || m.Label(unknown) != "" {
 		t.Fatalf("after the migration: bea %q, sam %q, unknown %q", m.Label(bea), m.Label(sam), m.Label(unknown))
 	}
@@ -240,7 +243,7 @@ func TestTheMigrationNamesColleaguesWithNoName(t *testing.T) {
 		t.Errorf("the view asks again: %+v", v)
 	}
 	// Running again names nobody twice.
-	m.NameUnnamed()
+	m.NameUnnamed(nil)
 	if m.Label(sam) != "Sam 2" {
 		t.Errorf("a second run renamed the colleague to %q", m.Label(sam))
 	}
@@ -327,13 +330,13 @@ func TestANameAdoptedWithNobodyPresentIsShownOnce(t *testing.T) {
 	sam, old := testIdentity(t).PeerID, testIdentity(t).PeerID
 	chooseName(t, sam, "Sam", 1)
 	chooseName(t, old, "Olga", 2)
-	if _, err := m.RecordUnattended(sam, "", "the offer of misty-canyon"); err != nil {
+	if _, err := m.RecordUnattended(nil, sam, "", "the offer of misty-canyon"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, old); err != nil {
 		t.Fatal(err)
 	}
-	m.NameUnnamed()
+	m.NameUnnamed(nil)
 	v := d.namesView()
 	if v == nil || len(v.Adopted) != 2 {
 		t.Fatalf("the adopted names are not shown: %+v", v)
@@ -365,8 +368,9 @@ func TestAGivenNumberIsRefusedWhenTyped(t *testing.T) {
 	if err := m.Allow(first, "Sam"); err != nil {
 		t.Fatal(err)
 	}
+	recordedLongAgo(t, m, first)
 	chooseName(t, second, "Sam", 1)
-	if name, _ := m.RecordUnattended(second, "", "x"); name != "Sam 2" {
+	if name, _ := m.RecordUnattended(nil, second, "", "x"); name != "Sam 2" {
 		t.Fatalf("recorded as %q", name)
 	}
 	if err := m.Forget(second); err != nil {
@@ -503,5 +507,164 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	out, code = run("s2", "join", invitation("brisk-harbor", iris))
 	if code != 0 || !strings.Contains(out, "Calling whoever invited you Iris, the name they chose") || !strings.Contains(out, "admitted Iris") {
 		t.Errorf("joining from an inviter whose chosen name is known: exit %d\n%s", code, out)
+	}
+}
+
+// recordedLongAgo marks a colleague as recorded long before any other in a test, so
+// that of two keys given one name it is the one recorded first (D-315).
+func recordedLongAgo(t *testing.T, m *Membership, peer string) {
+	t.Helper()
+	if _, err := m.db.Exec(`UPDATE known_peers SET added_at = '2020-01-01T00:00:00Z' WHERE peer_id = ?`, peer); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Of two keys given one name, a verified key keeps it over one not verified, whichever
+// was recorded first, and the one not verified takes a numbered name with the notice
+// (D-315, D-074).
+func TestAVerifiedKeyKeepsANameOverOneNotVerified(t *testing.T) {
+	m := testMembership(t)
+	old, verified := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(old, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	recordedLongAgo(t, m, old)
+	at := "2026-11-01T00:00:00Z"
+	in := colleagueEntry{Label: "Sam", Verified: at, Recorded: "2026-11-01T00:00:00Z"}
+	if err := m.applyColleague(nil, userLists{colleagues: map[string]colleagueEntry{verified: in}}, verified, in); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(verified) != "Sam" || m.Label(old) != "Sam 2" {
+		t.Fatalf("verified %q, earlier but not verified %q", m.Label(verified), m.Label(old))
+	}
+	c := m.NameClashes()
+	if len(c) != 1 || c[0].Peer != old || c[0].Other != verified {
+		t.Errorf("the clash is %+v", c)
+	}
+	// One not verified never takes the name from a verified key, though recorded first.
+	m2 := testMembership(t)
+	held, early := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m2.Allow(held, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m2.MarkVerified(held); err != nil {
+		t.Fatal(err)
+	}
+	if err := m2.applyColleague(nil, userLists{}, early, colleagueEntry{Label: "Sam", Recorded: "2019-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if m2.Label(held) != "Sam" || m2.Label(early) != "Sam 2" {
+		t.Errorf("verified %q, earlier but not verified %q", m2.Label(held), m2.Label(early))
+	}
+}
+
+// A key verified after it took a numbered name takes the name from the key not
+// verified that holds it, which takes a new number (D-315).
+func TestVerifyingANumberedKeySettlesTheNameAgain(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	recordedLongAgo(t, m, sam)
+	chooseName(t, other, "Sam", 1)
+	if name, _ := m.RecordUnattended(nil, other, "", "x"); name != "Sam 2" {
+		t.Fatalf("recorded as %q", name)
+	}
+	id := d.newPairing(other, false, false)
+	confirm(t, d, id, true)
+	if m.Label(other) != "Sam" || m.Label(sam) != "Sam 3" {
+		t.Fatalf("after verifying: verified %q, other %q", m.Label(other), m.Label(sam))
+	}
+	c := m.NameClashes()
+	if len(c) != 1 || c[0].Peer != sam || c[0].Other != other {
+		t.Errorf("the clash is %+v", c)
+	}
+	if err := m.Allow(testIdentity(t).PeerID, "Sam 2"); err == nil {
+		t.Error("the number the verified key held was given to another key")
+	}
+}
+
+// A known colleague the lists rename to a numbered name keeps the number and the clash,
+// and applying the same lists in any order settles the same names (D-315).
+func TestSettlingFromTheListsKeepsEveryNumberAndClashInAnyOrder(t *testing.T) {
+	m := testMembership(t)
+	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	recordedLongAgo(t, m, sam)
+	if err := m.Allow(other, "Oz"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.applyColleague(nil, userLists{}, other, colleagueEntry{Label: "Sam 2"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(other) != "Sam 2" || !m.numberTakenByAnother("Sam 2", testIdentity(t).PeerID) || len(m.NameClashes()) != 1 {
+		t.Errorf("other %q, clashes %+v", m.Label(other), m.NameClashes())
+	}
+
+	a, b, c := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	l := userLists{colleagues: map[string]colleagueEntry{
+		a: {Label: "Kim", Recorded: "2026-01-01T00:00:00Z"},
+		b: {Label: "Kim", Recorded: "2026-02-01T00:00:00Z"},
+		c: {Label: "Kim", Recorded: "2026-03-01T00:00:00Z", Verified: "2026-03-02T00:00:00Z"},
+	}}
+	results := map[string]bool{}
+	for i := 0; i < 5; i++ {
+		mm := testMembership(t)
+		for _, p := range mm.byRank(l) {
+			if err := mm.applyColleague(nil, l, p, l.colleagues[p]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		results[mm.Label(a)+"|"+mm.Label(b)+"|"+mm.Label(c)] = true
+		if mm.Label(c) != "Kim" || mm.Label(a) != "Kim 2" || mm.Label(b) != "Kim 3" {
+			t.Errorf("a %q, b %q, verified c %q", mm.Label(a), mm.Label(b), mm.Label(c))
+		}
+	}
+	if len(results) != 1 {
+		t.Errorf("the order the lists were applied in changed the names: %v", results)
+	}
+}
+
+// A colleague who offered a room on the user's list is written to the user's lists
+// with the name this machine gave them, so the user's machines name them alike.
+func TestTheColleagueWhoOfferedARoomIsWrittenToTheLists(t *testing.T) {
+	u := newTestUser(t)
+	here := u.machine(t, "laptop")
+	m := listsMachine(t, here)
+	offerer := testIdentity(t).PeerID
+	chooseName(t, offerer, "Olu", 1)
+	if err := m.JoinFromList(here, "room-1", roomEntry{Name: "misty-canyon", OfferedBy: offerer, Endpoint: "127.0.0.1:9"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.lists(u.id).colleagues[offerer].Label; got != "Olu" || m.Label(offerer) != "Olu" {
+		t.Errorf("the lists hold %q and this machine %q for the offerer", got, m.Label(offerer))
+	}
+}
+
+// A guest with no label is shown by the name they claim, with the fingerprint beside
+// it (D-094, D-317).
+func TestAnUnnamedGuestIsShownByTheirClaimWithTheFingerprint(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	if _, err := a.d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	chooseName(t, ben.id, "Ben", 1)
+	store, err := a.d.storeFor(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range a.d.guestView(store, room.RoomID) {
+		if g.PeerID == ben.id && (g.Name != "Ben" || g.PeerName != PeerName(ben.id)) {
+			t.Errorf("the unnamed guest is shown as %+v", g)
+		}
 	}
 }

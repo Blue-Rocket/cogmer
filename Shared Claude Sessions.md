@@ -685,8 +685,10 @@ between the user and it. A machine the peer adds is not a second key, and is cov
 the label already given.
 
 When two keys would take one label while nobody is present, as when an offer or the
-user's lists arrive, the key recorded first on any of the user's machines keeps it, and
-the other takes the label with the first number free, such as "Sam 2". Every machine of
+user's lists arrive, a verified key keeps it over one not verified, so that a label never
+comes to name a key nobody checked in place of one the user verified. Of two keys alike,
+the key recorded first on any of the user's machines keeps it. The other takes the label
+with the first number free, such as "Sam 2". Every machine of
 the user's settles on the same names, so a command typed on any of them reaches the same
 colleague. A number given to one key is never given to another, whether typed or not. Each of
 the user's machines then says once that a second key calls itself Sam, which of the two
@@ -1169,7 +1171,8 @@ joining is the guest's own act, and reading the room waits on verification
 When the host cannot reach the guest, inviting says so at once and produces a line
 the guest can be sent by any means, which they present in place of a room name. A guest
 who presents a line from somebody they have not paired with gives a name for them with
-it, since every colleague has a name from the moment they are recorded.
+it, or is told that the name that person chose is used, since every colleague has a name
+from the moment they are recorded.
 
 When the guest is not yet verified, the admission is recorded and nothing is sent,
 because a guest who joined before verification would find the room silent
