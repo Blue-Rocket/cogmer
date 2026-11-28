@@ -162,9 +162,9 @@ func shownName(s string) string {
 }
 
 // receivingFacts is what this machine knows of a turn's author that the author does
-// not assert: whether they are verified, the label this user gave them, or for a
-// colleague whose name another key holds that name with the end of their key (D-315),
-// and whether the turn is this user's own (D-099, the block carries the label; D-232, a user's own
+// not assert: whether they are verified, the label this user gave them, for a colleague
+// with none whose name another key holds that name and the stand-in that tells them
+// apart (D-315), and whether the turn is this user's own (D-099, the block carries the label; D-232, a user's own
 // turn from another session is injected as a report marked as the user's). The user
 // is the identifier the turn's chain proved, so no text in a turn can claim it.
 type receivingFacts struct {
@@ -177,7 +177,20 @@ func (f receivingFacts) Label(peer string) string {
 	if peer == f.self {
 		return "you"
 	}
-	return f.m.Called(peer)
+	return f.m.Label(peer)
+}
+
+// NameHeldByAnother is, for a colleague with no label shown by a name another key
+// holds, that name and the stand-in shown for them (D-315).
+func (f receivingFacts) NameHeldByAnother(peer string) (string, string) {
+	if peer == f.self || f.m.Label(peer) != "" {
+		return "", ""
+	}
+	name := f.m.clashingName(peer)
+	if name == "" {
+		return "", ""
+	}
+	return name, f.m.Called(peer)
 }
 func (f receivingFacts) IsOwn(peer string) bool { return peer == f.self }
 

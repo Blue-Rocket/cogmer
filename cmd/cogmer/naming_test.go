@@ -658,3 +658,82 @@ func TestAnUnnamedGuestIsShownByTheirClaimWithTheFingerprint(t *testing.T) {
 		}
 	}
 }
+
+// A key whose pairing ended in words that did not match is never asked about and never
+// given a name it claims, until a later pairing verifies it (D-184, D-316).
+func TestAKeyThatFailedItsPairingIsNeitherAskedAboutNorNamed(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	peer := testIdentity(t).PeerID
+	startPairing(t, d, peer, "alice")
+	confirm(t, d, startPairing(t, d, peer, ""), false)
+	if m.Label(peer) != "" || !m.mismatched(peer) {
+		t.Fatalf("after the mismatch: name %q, recorded %v", m.Label(peer), m.mismatched(peer))
+	}
+	chooseName(t, peer, "Alice", 1)
+	m.NameUnnamed(nil)
+	if m.Label(peer) != "" {
+		t.Errorf("the name the intercepted key claims was adopted: %q", m.Label(peer))
+	}
+	if v := d.namesView(); v != nil && len(v.Unnamed) != 0 {
+		t.Errorf("the view asks the user to name the intercepted key: %+v", v.Unnamed)
+	}
+	// A later pairing that matches ends it.
+	confirm(t, d, startPairing(t, d, peer, "alice"), true)
+	if !m.IsVerified(peer) || m.mismatched(peer) || m.Label(peer) != "alice" {
+		t.Errorf("after a matching pairing: verified %v, mismatch %v, name %q", m.IsVerified(peer), m.mismatched(peer), m.Label(peer))
+	}
+}
+
+// The injected block gives a colleague shown by a name another key holds no label: it
+// says the name they go by is another colleague's, and gives the stand-in only to tell
+// the two apart (D-099, D-315).
+func TestTheInjectedBlockNeverGivesAStandInAsALabel(t *testing.T) {
+	m := testMembership(t)
+	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordUnattended(nil, other, "Sam", "x"); err != nil {
+		t.Fatal(err)
+	}
+	ev := []Event{{PeerID: other, UserDisplayName: "Sam", EventType: EventUserPrompt, Content: "hi", Timestamp: "2026-09-20T00:00:00Z"},
+		{PeerID: sam, UserDisplayName: "Sam", EventType: EventUserPrompt, Content: "hi", Timestamp: "2026-09-20T00:00:01Z"}}
+	out := FormatTeamContext(ev, receivingFacts{m: m, self: testIdentity(t).PeerID})
+	var payload struct {
+		Turns []struct {
+			Label    string `json:"label"`
+			NameHeld *struct {
+				Name        string `json:"name"`
+				TellApartAs string `json:"tellApartAs"`
+			} `json:"nameHeldByAnother"`
+		} `json:"turns"`
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "{") {
+			if err := json.Unmarshal([]byte(line), &payload); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(payload.Turns) != 2 {
+		t.Fatalf("turns: %+v", payload.Turns)
+	}
+	byLabel := map[string]int{}
+	for i, turn := range payload.Turns {
+		byLabel[turn.Label] = i
+	}
+	held, ok := byLabel[""]
+	if !ok {
+		t.Fatalf("the stand-in was given as a label: %+v", payload.Turns)
+	}
+	if h := payload.Turns[held].NameHeld; h == nil || h.Name != "Sam" || h.TellApartAs != m.Called(other) {
+		t.Errorf("the colleague shown by a stand-in carries %+v", h)
+	}
+	if i, ok := byLabel["Sam"]; !ok || payload.Turns[i].NameHeld != nil {
+		t.Errorf("the colleague who holds the name: %+v", payload.Turns)
+	}
+	if !strings.Contains(out, "only for telling the two apart") {
+		t.Error("the block does not say what the stand-in is for")
+	}
+}

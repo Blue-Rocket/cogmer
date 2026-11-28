@@ -487,7 +487,7 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 				log.Printf("verify: could not discard %s after a mismatch: %v", PeerName(peer), err)
 			}
 		} else if !d.members.IsVerified(peer) {
-			if err := d.members.clearName(peer); err != nil {
+			if err := d.members.markMismatched(peer); err != nil {
 				log.Printf("verify: could not take back the name of %s after a mismatch: %v", PeerName(peer), err)
 			} else if err := d.members.RecordColleague(d.id, peer); err != nil {
 				log.Printf("verify: the name taken back from %s was not written to your lists: %v", PeerName(peer), err)

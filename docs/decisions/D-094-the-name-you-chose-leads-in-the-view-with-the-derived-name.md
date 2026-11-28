@@ -5,7 +5,8 @@
 **Decision.** The view leads with the label the user gave a colleague and shows the derived
 name beside it only for a colleague who is not verified. A colleague with no label is shown
 by the name they claim with the derived name beside it, verified or not, so that no colleague
-is shown by a claim alone (D-317, a derived name is a fingerprint that nobody types). A label
+is shown by a claim alone (D-317, a derived name is a fingerprint that nobody types), and by
+the derived name alone when no claim of theirs is known. A label
 equal to the derived name counts as absent.
 
 **Support.**

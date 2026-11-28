@@ -55,7 +55,12 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- key not held it. A colleague with no name and this one is shown by it with the
   -- end of their key, computed each time it is shown, until the user names them
   -- (D-315).
-  clashing_name TEXT
+  clashing_name TEXT,
+  -- When a pairing with this key ended in words that did not match, while it was
+  -- never verified. Until a later pairing verifies it, the view never asks the user
+  -- to name it and no name it claims is adopted for it (D-184, a pairing's three
+  -- endings leave different state).
+  mismatched_at TEXT
 );
 -- Each name this machine adopted for a colleague with nobody present, from the name the
 -- colleague chose, until the view has shown it to the user once (D-313, every colleague
@@ -323,6 +328,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "endpoint_at", "TEXT"},
 		{"known_peers", "origin", "TEXT"},
 		{"known_peers", "clashing_name", "TEXT"},
+		{"known_peers", "mismatched_at", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -384,8 +390,8 @@ func migrateMembership(db *sql.DB) error {
 // clearDerivedLabels empties every stored name that is the peer's derived name. A
 // colleague given no name was once stored under it, so two colleagues whose keys
 // derive one name looked like one name held by two keys, and the second was refused
-// as a changed key (D-074). A derived name is shown and never stored (D-021, peer
-// names are word pairs derived from the identity, never chosen).
+// as a changed key (D-074). A derived name is shown and never stored (D-021, a derived
+// name is a word pair computed from the key, never chosen).
 func clearDerivedLabels(db *sql.DB) error {
 	rows, err := db.Query(`SELECT peer_id, name FROM known_peers WHERE name <> ''`)
 	if err != nil {
@@ -443,8 +449,8 @@ func (e *NameTakenError) Error() string {
 
 // DerivedNameError is a name that is the fingerprint computed from the colleague's
 // own key. The view shows it beside a colleague who is not verified, so as their
-// name it would say nothing (D-021, peer names are word pairs derived from the
-// identity, never chosen).
+// name it would say nothing (D-021, a derived name is a word pair computed from the
+// key, never chosen).
 type DerivedNameError struct{ Name string }
 
 func (e *DerivedNameError) Error() string {
@@ -802,7 +808,7 @@ func (m *Membership) Knows(peerID string) bool {
 // colleague rather than somebody in their place (§25).
 func (m *Membership) MarkVerified(peerID string) error {
 	peerID = m.colleagueOf(peerID)
-	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ? WHERE peer_id = ?`,
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL WHERE peer_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), peerID)
 	if err != nil {
 		return err

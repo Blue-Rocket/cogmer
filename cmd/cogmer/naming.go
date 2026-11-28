@@ -372,7 +372,7 @@ func (m *Membership) Origin(peer string) string {
 // chosen name is read from the rooms on this machine.
 func (m *Membership) NameUnnamed(id *Identity) {
 	rows, err := m.db.Query(`SELECT peer_id FROM known_peers WHERE name = '' AND COALESCE(clashing_name, '') = ''
-		ORDER BY peer_id`)
+		AND mismatched_at IS NULL ORDER BY peer_id`)
 	if err != nil {
 		return
 	}
@@ -406,7 +406,7 @@ func (m *Membership) UnnamedToAsk() []KnownPeer {
 	}
 	var out []KnownPeer
 	for _, p := range known {
-		if p.Name != "" || p.ClashingName != "" {
+		if p.Name != "" || p.ClashingName != "" || m.mismatched(p.PeerID) {
 			continue
 		}
 		var n int
@@ -479,6 +479,27 @@ func originText(origin string) string {
 		return "recorded before cogmer noted where a colleague came from"
 	}
 	return "from " + origin
+}
+
+// markMismatched takes back the name of a key never verified whose pairing ended in
+// words that did not match, and records the mismatch, so that until a later pairing
+// verifies the key the view never asks the user to name it and no name it claims is
+// adopted for it (D-184).
+func (m *Membership) markMismatched(peer string) error {
+	if err := m.clearName(peer); err != nil {
+		return err
+	}
+	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`,
+		time.Now().UTC().Format(time.RFC3339), m.colleagueOf(peer))
+	return err
+}
+
+// mismatched reports whether a key's pairing ended in a mismatch and no pairing has
+// verified it since.
+func (m *Membership) mismatched(peer string) bool {
+	var n int
+	_ = m.db.QueryRow(`SELECT COUNT(*) FROM known_peers WHERE peer_id = ? AND mismatched_at IS NOT NULL`, m.colleagueOf(peer)).Scan(&n)
+	return n > 0
 }
 
 // clearName takes back a colleague's name, and any name another key holds that they

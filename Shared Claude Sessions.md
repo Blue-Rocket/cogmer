@@ -676,7 +676,13 @@ view says once which names were taken this way, from where, and how to change ea
 that a user never meets a colleague under a name they did not see chosen. When no chosen name is known
 and the user is present, they are asked for one. A colleague held with no name is named
 from the name they chose for themselves once it is found, or the user is asked once in
-the view, and is reached by key until then.
+the view, and is reached by key until then. Until then they are shown by the name they
+claim with their derived name beside it, or by the derived name alone when no claim of
+theirs is known.
+
+A key whose pairing ended in words that did not match is never asked about and never
+given a name it claims, until a later pairing verifies it, so that a key that stood in for
+a colleague never comes to carry that colleague's name.
 
 Only a name the colleague chose is taken for them. A name guessed from the username on
 the colleague's computer says nothing about what they want to be called, so a colleague
@@ -2239,6 +2245,11 @@ is the name to refer to them by. It is the only
 name in the block that the user reading the answer also uses. All three names travel
 together, because the label is preferred, not substituted, and what can be checked
 stays checkable.
+
+A colleague with no label who goes by a name the receiving user gives another colleague
+carries no label in the block. Their turn says that the name is another colleague's, and
+gives it with the end of their key only to tell the two apart, so that the model never
+treats a form anybody could produce as the name of somebody the user knows.
 
 ---
 

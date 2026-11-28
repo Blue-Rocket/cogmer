@@ -514,7 +514,7 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 			// The label is taken back to the name the colleague chose, shown with the
 			// end of their key when another key holds it (D-315), or, with none known,
 			// to no name, which the view asks the user for (D-316).
-			if chosen := m.chosenName(peer); chosen == "" || chosen == was.Label {
+			if chosen := m.chosenName(peer); chosen == "" || chosen == was.Label || m.mismatched(peer) {
 				errs = append(errs, m.clearName(peer))
 			} else {
 				_, err := m.placeName(peer, chosen, "", m.IsVerified(peer), true)
@@ -619,7 +619,8 @@ func (m *Membership) setVerifiedAt(peer, at string) error {
 		}
 		val = at
 	}
-	_, err := m.db.Exec(`UPDATE known_peers SET verified_at = ? WHERE peer_id = ?`, val, peer)
+	_, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?,
+		mismatched_at = CASE WHEN ? IS NULL THEN mismatched_at END WHERE peer_id = ?`, val, val, peer)
 	return err
 }
 

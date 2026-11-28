@@ -6,7 +6,11 @@
 when the pairing began, and resumable. A match leaves the key verified under that name. A
 mismatch leaves nothing when this pairing created the row. Otherwise it takes the name back
 from a key never verified, whichever pairing or path gave the key that name, and leaves a
-verified colleague as they were.
+verified colleague as they were. A key whose name a mismatch took back is recorded as such
+until a later pairing verifies it, and until then the view never asks the user to name it
+and no name it claims is adopted for it (D-316, a colleague with no name is named from the
+name they chose, or the user is asked once), since the name it claims is the colleague's
+whom it stood in for.
 
 **Support.**
 - Abandoning and mismatching once left identical state, so a detected interception left the
