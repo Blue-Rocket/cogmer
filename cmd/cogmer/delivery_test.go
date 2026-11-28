@@ -435,7 +435,7 @@ func TestABlockTheHostStoredAsAPreviewIsNotCountedDeliveredAndIsSaid(t *testing.
 		t.Fatal(err)
 	}
 	d := &Daemon{}
-	d.confirmDelivery(s, stopReq{SessionID: "mine", PromptID: "turn", TranscriptPath: path}, claudeHost{})
+	confirmAtStop(d, s, stopReq{SessionID: "mine", PromptID: "turn", TranscriptPath: path}, claudeHost{})
 	if left, _ := s.UndeliveredFor("test", "mine"); len(left) != 1 {
 		t.Error("a block stored as a preview was counted as delivered")
 	}

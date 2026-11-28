@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -37,7 +39,12 @@ func readCodexRecords(path string) ([]codexRecord, error) {
 		return nil, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
+	return codexRecords(f)
+}
+
+// codexRecords is readCodexRecords over the lines in holds.
+func codexRecords(in io.Reader) ([]codexRecord, error) {
+	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
 	var records []codexRecord
 	for sc.Scan() {
@@ -61,6 +68,14 @@ func ReassembleCodexTurn(path, lastMessage, turnID string) (*AssistantTurn, erro
 	if err != nil {
 		return nil, err
 	}
+	return reassembleCodexTurn(records, lastMessage, turnID)
+}
+
+// errTurnStartNotRead marks a Codex turn whose task_started is not among the records read.
+var errTurnStartNotRead = errors.New("the turn's task_started was not read")
+
+// reassembleCodexTurn is ReassembleCodexTurn over records already read.
+func reassembleCodexTurn(records []codexRecord, lastMessage, turnID string) (*AssistantTurn, error) {
 	start := -1
 	for i, r := range records {
 		if r.Type == "session_meta" && strings.Contains(string(r.Payload.Source), `"subagent"`) {
@@ -71,7 +86,7 @@ func ReassembleCodexTurn(path, lastMessage, turnID string) (*AssistantTurn, erro
 		}
 	}
 	if start < 0 {
-		return nil, fmt.Errorf("Codex transcript has no task_started for turn %q; run doctor --host codex", turnID)
+		return nil, fmt.Errorf("%w: Codex transcript has no task_started for turn %q; run doctor --host codex", errTurnStartNotRead, turnID)
 	}
 	turn := &AssistantTurn{}
 	var parts []string
@@ -120,6 +135,11 @@ func CodexInjectedBlocks(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return codexInjectedBlocks(records), nil
+}
+
+// codexInjectedBlocks is CodexInjectedBlocks over records already read.
+func codexInjectedBlocks(records []codexRecord) []string {
 	var blocks []string
 	for _, r := range records {
 		p := r.Payload
@@ -139,5 +159,5 @@ func CodexInjectedBlocks(path string) ([]string, error) {
 			}
 		}
 	}
-	return blocks, nil
+	return blocks
 }
