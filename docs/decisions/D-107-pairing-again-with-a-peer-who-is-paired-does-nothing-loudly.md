@@ -7,8 +7,9 @@ records the peer and runs the ceremony. Given a name for a peer recorded and unf
 the ceremony and asks for no label, and a match writes the name given when the pairing began
 (D-184, a pairing's three endings leave different state), or the name given with the command, when one
 is given. For a peer who is paired it says so, says since when, and
-stops, before asking for any name, and `--again` re-verifies and is offered only for the case that
-needs it.
+stops, before asking for any name, and `--again` re-verifies, takes no name, since a colleague is renamed with
+`/cogmer:peer-rename` (D-257, a user renames a colleague with a command that changes the label
+and nothing else), and is offered only for the case that needs it.
 
 **Support.**
 - Repeating the ceremony is not a harmless no-op. It needs the other person at their machine at

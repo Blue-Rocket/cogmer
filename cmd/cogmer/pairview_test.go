@@ -429,8 +429,32 @@ func TestAResumedPairingWhoseHeldNameWasTakenStopsFirst(t *testing.T) {
 	if !strings.Contains(res.Error, "another colleague's now") || res.URL != "" {
 		t.Fatalf("the resume went ahead with a taken name: %+v", res)
 	}
-	if held := d.members.PendingLabel(peer); held != "" {
-		t.Errorf("the taken name %q is still held", held)
+	if held := d.members.PendingLabel(peer); held != "alice" {
+		t.Errorf("the held name is %q after the clash, want it kept so a second resume stops too", held)
+	}
+	d.handlePairNew(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/pair/new", bytes.NewReader(body)))
+	if d.members.IsVerified(peer) || d.members.Label(peer) != "" {
+		t.Error("a second resume with the taken name went ahead")
+	}
+}
+
+// A pairing of a colleague with no name and none held asks for one, rather than
+// ending verified and nameless (D-093).
+func TestAPairingWithNoNameAsksForOne(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer := testIdentity(t).PeerID
+	if err := d.members.Allow(peer, ""); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(pairNewRequest{Peer: peer})
+	rec := httptest.NewRecorder()
+	d.handlePairNew(rec, httptest.NewRequest(http.MethodPost, "/pair/new", bytes.NewReader(body)))
+	var res pairNewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Error, "Give a name for them") || res.URL != "" {
+		t.Fatalf("a pairing with no name went ahead: %+v", res)
 	}
 }
 

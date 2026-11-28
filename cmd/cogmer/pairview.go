@@ -169,12 +169,19 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 	// a name before any words are compared.
 	if held := d.members.PendingLabel(req.Peer); req.Name == "" && held != "" {
 		if err := d.members.NameFree(held, req.Peer); err != nil {
-			_ = d.members.SetPendingLabel(req.Peer, "")
+			// Kept, so that the same command run again stops again until a name is given.
 			writeJSON(w, pairNewResponse{Error: fmt.Sprintf(commandText(
 				"%q, the name you gave when this pairing began, is another colleague's now: %v\nResume with a new name: /cogmer:peer-pair %s <new name>"),
 				held, err, PeerName(req.Peer))})
 			return
 		}
+	}
+	// A pairing of a colleague who has no name, and none held, would end verified and
+	// nameless, which D-093 rejects, so it asks for one first.
+	if req.Name == "" && d.members.PendingLabel(req.Peer) == "" && d.members.Label(req.Peer) == "" {
+		writeJSON(w, pairNewResponse{Error: fmt.Sprintf(commandText(
+			"Give a name for them: /cogmer:peer-pair %s <name>"), PeerName(req.Peer))})
+		return
 	}
 	// The name is held with the row, apart from the label, so that a pairing abandoned
 	// now and resumed later ends with it (D-184).

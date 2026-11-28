@@ -2161,7 +2161,9 @@ func runPair(args []string) {
 		// began (D-184). A name given here replaces that one, as when the one given
 		// then has since become another colleague's.
 		label := ""
-		if len(args) > 1 {
+		if len(args) > 1 && !done {
+			// A colleague already paired is renamed with peer-rename, never by pairing
+			// again (D-257), so --again takes no name.
 			label = args[1]
 		}
 		beginCeremony(pid, display, mine, label, "", terminal)

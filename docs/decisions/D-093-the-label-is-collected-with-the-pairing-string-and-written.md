@@ -6,7 +6,8 @@
 the colleague's record, apart from the label, and it is written as the label only when the two
 words match. The held name belongs to its pairing: a name given to the colleague in any other way
 clears it, a mismatch discards it, and a resumed pairing checks it again before the ceremony and
-stops, asking for another, when it has become another colleague's. `NameFree` checks for a
+stops, keeping it and asking for another, when it has become another colleague's. A pairing of a
+colleague with no name, and none held, asks for one before the ceremony. `NameFree` checks for a
 clash before the ceremony, and both the page and the terminal run through one pairing record.
 
 **Support.**
