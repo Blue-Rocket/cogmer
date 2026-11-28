@@ -1,0 +1,319 @@
+<title>cogmer Room Invitations</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a comparison of the two ways in, the two journeys as step lists, a sequence diagram of the links, then what each link carries, what stops misuse, and what each side sees. Companion to the keys explainer. */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --fg: #18202b; --muted: #586474; --line: #d9dee5;
+  --accent: #1f5f8b; --accent-soft: #dcebf5;
+  --built: #1f6a5a; --built-soft: #dff1ec;
+  --proposed: #5a4fb3; --proposed-soft: #e9e6fb;
+  --warn: #a2342c; --warn-soft: #f8e3e0;
+  --code-bg: #eceff3;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151b; --surface: #19202a; --fg: #e5e9ef; --muted: #9aa5b4; --line: #2b3440;
+  --accent: #7cc0ec; --accent-soft: #17293a; --built: #6fd0b8; --built-soft: #18342e;
+  --proposed: #a99cf5; --proposed-soft: #28244a; --warn: #f08a7f; --warn-soft: #3d2220;
+  --code-bg: #232b36; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #19202a; --fg: #e5e9ef; --muted: #9aa5b4; --line: #2b3440;
+  --accent: #7cc0ec; --accent-soft: #17293a; --built: #6fd0b8; --built-soft: #18342e;
+  --proposed: #a99cf5; --proposed-soft: #28244a; --warn: #f08a7f; --warn-soft: #3d2220;
+  --code-bg: #232b36; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15.5px/1.6 var(--body); }
+main { max-width: 52rem; margin: 0 auto; padding-block: 36px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 44px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
+h2 { font-size: 1.45rem; }
+h3 { font-size: 1.05rem; }
+p, ul, ol { margin: 0; }
+section { display: grid; gap: 16px; min-width: 0; }
+.lede { color: var(--muted); max-width: 42rem; }
+code { font-family: var(--mono); font-size: .86em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.eyebrow { font: 600 .72rem/1 var(--body); letter-spacing: .09em; text-transform: uppercase; color: var(--accent); }
+.foot { color: var(--muted); font-size: .85rem; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .88rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+.sw.built { background: var(--built-soft); border: 1.5px solid var(--built); }
+.sw.prop { background: var(--proposed-soft); border: 1.5px dashed var(--proposed); }
+.badge { font: 600 .68rem/1 var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 3px 6px; border-radius: 4px;
+  vertical-align: 2px; margin-left: 6px; background: var(--proposed-soft); color: var(--proposed); white-space: nowrap; }
+.badge.built { background: var(--built-soft); color: var(--built); }
+
+/* comparison */
+.compare { width: 100%; border-collapse: collapse; font-size: .92rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.compare-wrap { overflow-x: auto; }
+.compare th, .compare td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+.compare thead th { border-top: 0; font-family: var(--display); font-size: .95rem; }
+.compare tbody th { color: var(--muted); font-weight: 500; width: 30%; }
+.compare .c-built { border-left: 3px solid var(--built); }
+.compare .c-prop { border-left: 3px dashed var(--proposed); }
+
+/* journeys */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab { font: 600 .9rem var(--body); padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--fg); cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.steps { list-style: none; padding: 0; display: grid; counter-reset: s; }
+.step { position: relative; padding: 0 0 22px 46px; counter-increment: s; }
+.step::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; font: 600 .9rem var(--display); background: var(--built-soft); color: var(--built); }
+.step::after { content: ""; position: absolute; left: 14.5px; top: 34px; bottom: 4px; width: 1px; background: var(--line); }
+.step:last-child::after { display: none; }
+.prop .step::before { background: var(--proposed-soft); color: var(--proposed); }
+.step h3 { margin-bottom: 4px; }
+.step p { color: var(--muted); font-size: .95rem; max-width: 40rem; }
+.step .who { font: 600 .72rem/1 var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; display: block; }
+.say { display: inline-block; margin-top: 8px; font-size: .88rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--fg); }
+.aside { background: var(--accent-soft); border-radius: 8px; padding: 12px 16px; font-size: .92rem; }
+
+/* diagram */
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; }
+.diagram svg { display: block; width: 100%; min-width: 640px; height: auto; }
+.diagram text { font-family: var(--body); fill: var(--fg); }
+.diagram .t-title { font: 600 13px var(--display); }
+.diagram .t-small { font-size: 11px; fill: var(--muted); }
+.diagram .t-num { font: 600 11px var(--display); fill: var(--proposed); }
+.lane { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+.life { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.msg { stroke: var(--proposed); stroke-width: 1.6; fill: none; }
+.msg.offer { stroke: var(--built); }
+.tap { fill: var(--proposed-soft); stroke: var(--proposed); stroke-width: 1.4; }
+.dot { fill: var(--proposed); }
+
+/* carries */
+.carry { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 12px; }
+.link-card { background: var(--surface); border: 1px dashed var(--proposed); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.url { font-family: var(--mono); font-size: .82rem; background: var(--code-bg); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; }
+.url b { color: var(--proposed); font-weight: 500; }
+.link-card ul { padding-left: 1.1rem; display: grid; gap: 4px; font-size: .9rem; }
+
+/* threats */
+.threats { display: grid; gap: 10px; }
+.threat { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--built); border-radius: 8px; padding: 12px 16px; display: grid; gap: 4px; }
+.threat.open { border-left-color: var(--warn); }
+.threat h3 { font-size: 1rem; }
+.threat p { font-size: .92rem; color: var(--muted); }
+
+/* screens */
+.screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 12px; }
+.screen { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.screen .k { font: 600 .72rem/1 var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.screen .msgline { font-weight: 600; }
+.screen .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.fake { font: 500 .82rem var(--body); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.fake.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.screen .note { font-size: .84rem; color: var(--muted); }
+
+.limits { padding-left: 1.1rem; display: grid; gap: 6px; font-size: .93rem; }
+</style>
+
+<main>
+  <header style="display:grid;gap:12px">
+    <span class="eyebrow">cogmer · rooms and colleagues</span>
+    <h1>Invitations</h1>
+    <p class="lede">How a user brings a colleague into a room: today, by pairing on a call and then inviting, and as Draft 5 of the first-run design proposes, by an invitation link and a reply link sent over a chat or email the two already share. Alice invites Ben throughout. Read from <code>host-probes</code> on 2026-11-28.</p>
+    <div class="legend">
+      <span><i class="sw built"></i>built</span>
+      <span><i class="sw prop"></i>proposed, not built</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="two-h">
+    <span class="eyebrow">Two ways in</span>
+    <h2 id="two-h">What changes, and what stays</h2>
+    <p>Both ways end in the same place: Ben is recorded on Alice's machines as a verified colleague, he is on the room's guest list, and an offer of the room reaches every machine of his. They differ in how Alice comes to trust that the key she records is Ben's.</p>
+    <div class="compare-wrap">
+      <table class="compare">
+        <thead><tr><th></th><th class="c-built">Pair, then invite <span class="badge built">built</span></th><th class="c-prop">Invitation and reply links <span class="badge">proposed</span></th></tr></thead>
+        <tbody>
+          <tr><th>What Alice trusts</th><td class="c-built">Ben's voice on a call reading the same two words she sees</td><td class="c-prop">That the chat or email shows who sent each link and delivers it unchanged</td></tr>
+          <tr><th>Both present at once</th><td class="c-built">Yes, on a call</td><td class="c-prop">No: each opens a link whenever they read it</td></tr>
+          <tr><th>Steps for a new colleague</th><td class="c-built">Pair once, then invite to each room</td><td class="c-prop">One invitation and one reply, which verify and invite together</td></tr>
+          <tr><th>Works for a user with no computer</th><td class="c-built">Only with a hosted machine answering the call</td><td class="c-prop">Yes, from any device the passkey reaches, a phone among them</td></tr>
+          <tr><th>Recorded as</th><td class="c-built">Verified by the words</td><td class="c-prop">Verified by link; comparing the words later records the words</td></tr>
+          <tr><th>A colleague's new key</th><td class="c-built">Only by forgetting the old one and comparing words</td><td class="c-prop">The same: a link never replaces a key</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="journey-h">
+    <span class="eyebrow">The journeys</span>
+    <h2 id="journey-h">Step by step</h2>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-links" aria-controls="j-links" aria-selected="true" type="button">Invitation and reply links</button>
+      <button class="tab" role="tab" id="tab-pair" aria-controls="j-pair" aria-selected="false" type="button">Pair, then invite</button>
+    </div>
+
+    <div id="j-links" role="tabpanel" aria-labelledby="tab-links" class="prop">
+      <ol class="steps">
+        <li class="step"><span class="who">Alice</span><h3>Makes an invitation for Ben</h3>
+          <p>On a room's page she makes an invitation and names who it is for. The name stays on her machines and becomes Ben's label when his reply is accepted. She sends the link in a chat or email she already shares with Ben.</p>
+          <span class="say">Room page: "Invited Ben by link, waiting for a reply" · Cancel</span></li>
+        <li class="step"><span class="who">Ben</span><h3>Opens it and taps his passkey</h3>
+          <p>The link opens the user's page under <code>cogmer.ai</code>, which finds Ben's machines in its memory or in the directory (Draft 4) and asks him to confirm. His passkey signs a fresh value from his machine together with a hash of the link, and the page sends that with the relay spike's small client to his machine, straight to a hosted machine's name or through cogmer's relay.</p>
+          <span class="say">"Join <i>design-review</i> from Alice?"</span></li>
+        <li class="step"><span class="who">Ben's machine</span><h3>Records Alice and gives Ben a reply</h3>
+          <p>It records Alice as a colleague verified by link and the room as offered, and hands Ben the reply link, which he sends back over the same chat or email.</p>
+          <span class="say">Ben's offers: "Waiting for Alice to open your reply" · reply to copy again</span></li>
+        <li class="step"><span class="who">Alice</span><h3>Opens the reply and taps her passkey</h3>
+          <p>Her page shows the name she gave, the name Ben chose and how long ago she made the invitation, and asks whether the reply reached her from Ben in the chat or email the invitation went to. It warns when the names differ, another reply came first, the invitation is old, or the key is already a colleague's under another name.</p>
+          <span class="say">"Add Ben to <i>design-review</i>?"</span></li>
+        <li class="step"><span class="who">Alice's machine</span><h3>Admits Ben, and the offer reaches him</h3>
+          <p>It records Ben as verified by link and puts him on the room's guest list, and the offer reaches every machine of Ben's, as an offer does today. Ben can read the room once Alice has opened the reply.</p></li>
+      </ol>
+      <div class="aside">Every user has a passkey, since it is their master key. The tap does not verify the colleague, which the links do; it tells the opener's machine that its own user is asking, from whatever device the page runs on. Where this device cannot reach the passkey, two other confirmations say the same. At the computer that runs cogmer, the page sends the opener to the machines page at <code>127.0.0.1</code>, where a button confirms with the authority every local act already has: whoever is signed in there can read the shared key from disk, and no other page can press the button, since the machines page accepts only requests an outside page cannot make and refuses to be framed. Where neither works, the page offers "Open in Claude", which starts a new session with <code>/cogmer:room-join</code> and the invitation, or <code>/cogmer:peer-pair</code> and the reply, already typed; the opener's send is the confirmation. A session on the opener's computer acts through its daemon, but a cloud session acts only once its key is certified, by the passkey, by the opener's computer, or by an uploaded cloud key, so without the passkey it serves only an opener with that computer or that key.</div>
+    </div>
+
+    <div id="j-pair" role="tabpanel" aria-labelledby="tab-pair" hidden>
+      <ol class="steps">
+        <li class="step"><span class="who">Alice and Ben</span><h3>Exchange pairing strings and get on a call</h3>
+          <p>A pairing string carries a user's identifier, the address of one of their machines and the name they chose. Both run <code>/cogmer:peer-pair</code> with the other's string at the same time, while they talk.</p></li>
+        <li class="step"><span class="who">Both machines</span><h3>Commit, reveal and show two words</h3>
+          <p>Each side commits to a hash of a fresh value, then both reveal, and each machine shows two words derived from both identifiers and both values. Alice and Ben read them aloud. When they match and each confirms, each records the other as verified, with the label they gave. A mismatch records nothing and says something intercepted the exchange.</p>
+          <span class="say">Two words, such as "tumor · Eskimo", read aloud on the call</span></li>
+        <li class="step"><span class="who">Alice</span><h3>Invites Ben to a room</h3>
+          <p>An invitation is an event on the room's guest list, signed by her machine under her user's chain. Any guest may invite. Pairing happens once per colleague, so every later room starts here.</p></li>
+        <li class="step"><span class="who">Alice's machine</span><h3>Delivers the offer</h3>
+          <p>It sends an offer to every machine of Ben's it knows, over the connection pairing set up. Ben's machines list the room as offered, apart from the rooms he has joined, and a session on any of them joins by name.</p></li>
+        <li class="step"><span class="who">Ben</span><h3>Joins</h3>
+          <p>The guest list, which every guest holds and agrees on, decides whose events count in the room.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="seq-h">
+    <span class="eyebrow">The links in one picture</span>
+    <h2 id="seq-h">Two links, two taps, one offer</h2>
+    <div class="diagram">
+      <svg viewBox="0 0 720 360" role="img" aria-labelledby="seq-t">
+        <title id="seq-t">Alice sends an invitation link through the shared chat; Ben opens it and taps his passkey, and his machine records Alice; Ben sends a reply link back; Alice opens it and taps her passkey; her machine puts Ben on the guest list and sends him the offer.</title>
+        <defs>
+          <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dot"/></marker>
+          <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--built)"/></marker>
+        </defs>
+        <!-- lanes -->
+        <rect class="lane" x="10" y="10" width="200" height="44" rx="8"/>
+        <text class="t-title" x="110" y="30" text-anchor="middle">Alice</text>
+        <text class="t-small" x="110" y="45" text-anchor="middle">her page and her machines</text>
+        <rect class="lane" x="260" y="10" width="200" height="44" rx="8"/>
+        <text class="t-title" x="360" y="30" text-anchor="middle">The chat or email they share</text>
+        <text class="t-small" x="360" y="45" text-anchor="middle">shows who sent each link</text>
+        <rect class="lane" x="510" y="10" width="200" height="44" rx="8"/>
+        <text class="t-title" x="610" y="30" text-anchor="middle">Ben</text>
+        <text class="t-small" x="610" y="45" text-anchor="middle">his page and his machines</text>
+        <line class="life" x1="110" y1="56" x2="110" y2="350"/>
+        <line class="life" x1="360" y1="56" x2="360" y2="350"/>
+        <line class="life" x1="610" y1="56" x2="610" y2="350"/>
+        <!-- 1 invitation -->
+        <path class="msg" d="M112 84 H602" marker-end="url(#ap)"/>
+        <text class="t-num" x="120" y="78">1</text>
+        <text class="t-small" x="132" y="78">invitation link: cogmer.ai/i#…</text>
+        <!-- 2 Ben taps -->
+        <rect class="tap" x="540" y="100" width="140" height="44" rx="8"/>
+        <text class="t-num" x="550" y="117">2</text>
+        <text class="t-small" x="562" y="117">passkey tap</text>
+        <text class="t-small" x="550" y="134">records Alice, offered</text>
+        <!-- 3 reply -->
+        <path class="msg" d="M608 172 H118" marker-end="url(#ap)"/>
+        <text class="t-num" x="590" y="166" text-anchor="end">3</text>
+        <text class="t-small" x="578" y="166" text-anchor="end">reply link: cogmer.ai/r#…</text>
+        <!-- 4 Alice taps -->
+        <rect class="tap" x="40" y="190" width="140" height="44" rx="8"/>
+        <text class="t-num" x="50" y="207">4</text>
+        <text class="t-small" x="62" y="207">passkey tap</text>
+        <text class="t-small" x="50" y="224">"from Ben in this chat?"</text>
+        <!-- 5 guest list -->
+        <rect class="tap" x="40" y="250" width="140" height="30" rx="8"/>
+        <text class="t-num" x="50" y="269">5</text>
+        <text class="t-small" x="62" y="269">Ben on the guest list</text>
+        <!-- 6 offer -->
+        <path class="msg offer" d="M112 310 H602" marker-end="url(#ab)"/>
+        <text class="t-num" x="120" y="304" style="fill:var(--built)">6</text>
+        <text class="t-small" x="132" y="304">offer, machine to machine, as today</text>
+        <text class="t-small" x="360" y="340" text-anchor="middle">Links travel through the channel; confirmations go from each page to its own user's machines.</text>
+      </svg>
+    </div>
+  </section>
+
+  <section aria-labelledby="carry-h">
+    <span class="eyebrow">What the links carry</span>
+    <h2 id="carry-h">Nothing secret, all after the #</h2>
+    <p>A browser never sends what follows <code>#</code> to the server, so cogmer's server never receives either link's contents. Neither link carries a secret, so whoever reads the invitation gains nothing they could not get from Alice's pairing string.</p>
+    <div class="carry">
+      <div class="link-card"><h3>Invitation</h3>
+        <div class="url">https://cogmer.ai/i#<b>pairing string</b>·<b>room id and name</b>·<b>invitation value</b></div>
+        <ul><li>Alice's pairing string: her identifier, an address of one of her machines and the name she chose</li><li>the room's identifier and name</li><li>a random value that names this invitation</li></ul></div>
+      <div class="link-card"><h3>Reply</h3>
+        <div class="url">https://cogmer.ai/r#<b>pairing string</b>·<b>invitation value</b></div>
+        <ul><li>Ben's pairing string</li><li>the value naming the invitation it answers</li></ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="threat-h">
+    <span class="eyebrow">Misuse</span>
+    <h2 id="threat-h">What could go wrong, and what stops it</h2>
+    <div class="threats">
+      <div class="threat"><h3>Someone else reads the invitation</h3><p>They learn Alice's identifier, which is safe to know, and can send a reply. Alice acts on a reply only when it reached her from Ben in the channel she used, her page asks her exactly that, and a second reply is shown beside the first rather than recorded.</p></div>
+      <div class="threat"><h3>A reply to an invitation Alice never made</h3><p>Her machine refuses it.</p></div>
+      <div class="threat"><h3>"I set up again, here is my new link"</h3><p>A link never replaces the key of a colleague Alice already has. A key that differs from the one recorded under that name records nothing, and the page says a new key is replaced only by forgetting the old one and comparing the two words on a call.</p></div>
+      <div class="threat"><h3>A web page sends the link to Alice's machine</h3><p>A link never acts without its opener's passkey tap or button, and the machine's port accepts nothing but a link the user's passkey signed.</p></div>
+      <div class="threat"><h3>An old link turns up months later</h3><p>An invitation expires 30 days after it is made. Its page then says so, and a reply that arrives after it is refused.</p></div>
+      <div class="threat open"><h3>The channel itself substitutes both links</h3><p>Not caught, as nothing else said on that channel would be. A user who would rather not trust the channel compares the two words instead.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="see-h">
+    <span class="eyebrow">On screen</span>
+    <h2 id="see-h">What each side sees while it waits</h2>
+    <div class="screens">
+      <div class="screen"><span class="k">Alice's room page</span><span class="msgline">Invited Ben by link, waiting for a reply</span><div class="btns"><span class="fake">Cancel invitation</span></div></div>
+      <div class="screen"><span class="k">Ben's rooms, among offers</span><span class="msgline">Waiting for Alice to open your reply</span><div class="btns"><span class="fake">Copy reply again</span></div></div>
+      <div class="screen"><span class="k">Alice opening the reply</span><span class="msgline">Add Ben to design-review?</span><span class="note">You named this invitation "Ben"; the reply's chosen name is "Ben Ortiz"; made 2 days ago. Did this reply reach you from Ben in the chat you sent the invitation to?</span><div class="btns"><span class="fake primary">Add with passkey</span><span class="fake">Refuse</span></div></div>
+      <div class="screen"><span class="k">An expired invitation</span><span class="msgline">This invitation has expired</span><span class="note">Ask Alice for a new one.</span></div>
+    </div>
+    <p class="foot">The wording is illustrative, built from what the draft says each screen shows.</p>
+  </section>
+
+  <section aria-labelledby="lim-h">
+    <span class="eyebrow">Limits</span>
+    <h2 id="lim-h">What the links do not do</h2>
+    <ul class="limits">
+      <li>Ben reads the room only after Alice opens his reply, though neither has to be present when the other acts.</li>
+      <li>The opener's machine has to be awake, unless it is a hosted machine.</li>
+      <li>On a phone, a link tapped in the Claude app opened Safari, and no documented link opens a Cowork task on a phone.</li>
+      <li>The first command of a brand-new session can arrive before the session has downloaded cogmer, and then says to wait and run it again.</li>
+      <li>How long the page with the small client takes to open on a phone is not measured.</li>
+    </ul>
+  </section>
+
+  <p class="foot">Sources: Draft 5 of <code>docs/work/cowork-first-run-design.md</code> on <code>host-probes</code>, with Drafts 4 and 6; D-048 (verification is a live commit-then-reveal exchange that derives two words), D-053 (pair is the act with a colleague, invite the room-scope act), D-074 (a name means one master key), D-097 (a pairing string carries a chosen name), D-105 (an invitation is delivered to a paired guest as an offer), D-163 (only a person's confirmation records a verification), D-188 (a waiting offer is shown with the rooms), D-235 (a room's one guest list). The two words shown are an example.</p>
+</main>
+
+<script>
+(function () {
+  var tabs = document.querySelectorAll('.tab');
+  function show(id) {
+    tabs.forEach(function (t) {
+      var on = t.id === id;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    try { localStorage.setItem('invitations-tab', id); } catch (e) {}
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.id); }); });
+  try { var saved = localStorage.getItem('invitations-tab'); if (saved && document.getElementById(saved)) show(saved); } catch (e) {}
+})();
+</script>
