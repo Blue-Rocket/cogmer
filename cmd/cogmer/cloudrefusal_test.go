@@ -24,6 +24,23 @@ func cloudWithOneMachine(t *testing.T) (a, c *machine, cloudKey string) {
 	return a, newCloudMachine(t, value), setup.cloud.Machine
 }
 
+// roundUntilRefused runs the cloud session's rounds until one records a refusal, up to
+// five. Under TLS 1.3 a machine refuses the session's certificate after the session's side
+// of the handshake has finished, so the session can write its request onto a connection
+// the machine has already closed. That write fails with a broken pipe or a reset before
+// the alert is read, and the round reads as silence. It failed 4 runs in 180 on 11-28.
+func roundUntilRefused(c *machine) {
+	for i := 0; i < 5; i++ {
+		c.d.cloud.mu.Lock()
+		c.d.cloud.nextFetch = time.Time{}
+		c.d.cloud.mu.Unlock()
+		c.d.cloudRound(time.Now())
+		if v := c.d.cloudListsView(); v != nil && v.Refused {
+			return
+		}
+	}
+}
+
 func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.T) {
 	a, c, key := cloudWithOneMachine(t)
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
@@ -43,10 +60,7 @@ func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.
 	if res.Status != "removed" {
 		t.Fatalf("removing the cloud key: %+v", res)
 	}
-	c.d.cloud.mu.Lock()
-	c.d.cloud.nextFetch = time.Time{}
-	c.d.cloud.mu.Unlock()
-	c.d.cloudRound(time.Now())
+	roundUntilRefused(c)
 
 	v := c.d.cloudListsView()
 	if v == nil || !v.Refused {
@@ -70,9 +84,9 @@ func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.
 
 	// A new run of refusals tells a session again.
 	c.d.cloud.mu.Lock()
-	c.d.cloud.refused, c.d.cloud.nextFetch = false, time.Time{}
+	c.d.cloud.refused = false
 	c.d.cloud.mu.Unlock()
-	c.d.cloudRound(time.Now())
+	roundUntilRefused(c)
 	if got := c.d.cloudRefusalNotice("s1"); got == "" {
 		t.Error("a new run of refusals did not tell the session again")
 	}
