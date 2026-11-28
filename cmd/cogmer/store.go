@@ -121,6 +121,18 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_room ON events(room_id, rowid_alias);
 
+-- For each signer of a room, the highest sequence up to which the room holds every
+-- one of the signer's events, as the last poll found it. A poll reads the signer's
+-- events from there, so that its cost is that of what arrived since and not of the
+-- room's history. A store made before this table gains it when it opens, empty, and
+-- the first poll fills it.
+CREATE TABLE IF NOT EXISTS held_runs (
+  room_id TEXT NOT NULL,
+  signer  TEXT NOT NULL,
+  through INTEGER NOT NULL,
+  PRIMARY KEY (room_id, signer)
+);
+
 -- Events that could not be stored because their (peer_id, peer_sequence) was
 -- already held by a DIFFERENT event. Quarantined rather than dropped: discarding
 -- one destroys the evidence needed to tell lost peer state from forgery.
@@ -898,8 +910,16 @@ func (s *Store) commitPendingRow(sessionID, promptID, idsJSON string) (int, erro
 // the content of every event in the room or sorts the room's history
 // (TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory).
 const (
-	heldSequencesQuery = `SELECT signer, peer_sequence FROM events WHERE room_id = ? ORDER BY signer, peer_sequence`
-	nextSignerQuery    = `SELECT signer FROM events WHERE room_id = ? AND signer > ? ORDER BY signer LIMIT 1`
+	nextSignerQuery = `SELECT signer FROM events WHERE room_id = ? AND signer > ? ORDER BY signer LIMIT 1`
+	// heldQuery asks whether one sequence of a signer is held.
+	heldQuery = `SELECT 1 FROM events WHERE room_id = ? AND signer = ? AND peer_sequence = ?`
+	// runEndQuery is the first held sequence of a signer after the one given whose
+	// successor is not held, which, when the sequence after the one given is held, is
+	// where the run that starts there ends. It reads the index from the sequence given
+	// up to that end and stops there.
+	runEndQuery = `SELECT e.peer_sequence FROM events e WHERE e.room_id = ? AND e.signer = ? AND e.peer_sequence > ?
+		AND NOT EXISTS (SELECT 1 FROM events f WHERE f.room_id = e.room_id AND f.signer = e.signer AND f.peer_sequence = e.peer_sequence + 1)
+		ORDER BY e.peer_sequence LIMIT 1`
 )
 
 // eventsAfterQuery reads the events after a sequence for each of n signers, each
@@ -960,64 +980,122 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 			return nil, err
 		}
 	}
-	state := map[string]int64{}
-	advance := func(k string) {
-		for extra[k][state[k]+1] {
-			state[k]++
-		}
-	}
-	// The stored events come in order of signer and sequence from the index alone.
-	// Every row's signer column holds the key signerKey gives (Insert writes it, and
-	// migrate fills the rows from before the column).
-	rows, err := s.db.Query(heldSequencesQuery, room)
+	// Each signer's run of stored events starts from where held_runs says an earlier
+	// poll found it ended, so a poll reads only the events stored since, and nothing of
+	// a room whose events have not changed but one probe for each signer. held_runs
+	// counts stored events alone, which are never removed, so it only ever rises; the
+	// refused and quarantined sequences, which a refusal cleared can remove, are added
+	// here at each poll.
+	signers, err := s.signers(room)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	runs := map[string]int64{}
+	rows, err := s.db.Query(`SELECT signer, through FROM held_runs WHERE room_id = ?`, room)
+	if err != nil {
+		return nil, err
+	}
 	for rows.Next() {
 		var k string
-		var seq int64
-		if err := rows.Scan(&k, &seq); err != nil {
+		var through int64
+		if err := rows.Scan(&k, &through); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		advance(k)
-		if seq == state[k]+1 {
-			state[k] = seq
-		}
+		runs[k] = through
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for k := range extra {
-		advance(k)
+	state := map[string]int64{}
+	for _, k := range signers {
+		stored, err := s.runFrom(room, k, runs[k])
+		if err != nil {
+			return nil, err
+		}
+		if stored > runs[k] {
+			if _, err := s.db.Exec(`INSERT INTO held_runs (room_id, signer, through) VALUES (?,?,?)
+				ON CONFLICT(room_id, signer) DO UPDATE SET through = MAX(through, excluded.through)`,
+				room, k, stored); err != nil {
+				return nil, err
+			}
+		}
+		at := stored
+		for extra[k][at+1] {
+			for extra[k][at+1] {
+				at++
+			}
+			if at, err = s.runFrom(room, k, at); err != nil {
+				return nil, err
+			}
+		}
+		if at > 0 {
+			state[k] = at
+		}
 	}
-	for k := range state {
-		advance(k)
-		if state[k] == 0 {
-			delete(state, k)
+	for k, seqs := range extra {
+		if _, ok := state[k]; ok {
+			continue
+		}
+		at := state[k]
+		for seqs[at+1] {
+			at++
+		}
+		if at > 0 {
+			state[k] = at
 		}
 	}
 	return state, nil
 }
 
-// EventsSince returns what a peer reporting `have` is missing from this room,
-// in the deterministic order so a receiver sees them as this peer does.
-func (s *Store) EventsSince(room string, have map[string]int64) ([]Event, error) {
-	// The signers in the room, found by stepping through the index one key at a time,
-	// so that the room's history is never read to list them.
-	var args []any
+// runFrom is the highest sequence of signer up to which room holds every stored
+// event, given that it holds every one up to after.
+func (s *Store) runFrom(room, signer string, after int64) (int64, error) {
+	var one int
+	err := s.db.QueryRow(heldQuery, room, signer, after+1).Scan(&one)
+	if err == sql.ErrNoRows {
+		return after, nil
+	}
+	if err != nil {
+		return after, err
+	}
+	var end int64
+	if err := s.db.QueryRow(runEndQuery, room, signer, after).Scan(&end); err != nil {
+		return after, err
+	}
+	return end, nil
+}
+
+// signers is every key that signed an event of room, found by stepping through the
+// index one key at a time, so that the room's history is never read to list them.
+func (s *Store) signers(room string) ([]string, error) {
+	var out []string
 	last := ""
 	for {
 		var k string
 		err := s.db.QueryRow(nextSignerQuery, room, last).Scan(&k)
 		if err == sql.ErrNoRows {
-			break
+			return out, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, room, k, have[k])
+		out = append(out, k)
 		last = k
+	}
+}
+
+// EventsSince returns what a peer reporting `have` is missing from this room,
+// in the deterministic order so a receiver sees them as this peer does.
+func (s *Store) EventsSince(room string, have map[string]int64) ([]Event, error) {
+	signers, err := s.signers(room)
+	if err != nil {
+		return nil, err
+	}
+	var args []any
+	for _, k := range signers {
+		args = append(args, room, k, have[k])
 	}
 	if len(args) == 0 {
 		return nil, nil
