@@ -227,9 +227,11 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   }
 
   // What the user is told or asked about colleagues' names (D-315, D-316): a second key
-  // recorded under a numbered name, with the notice until it is dismissed and both
-  // colleagues' verified state and origin until one is renamed, and a colleague with no
-  // name, asked about once. Built from text nodes, since names come from other machines.
+  // shown by a name another key holds with the end of its key, with the notice until it
+  // is dismissed and both colleagues' verified state and origin until it is named, the
+  // names adopted while the user was away, with the fingerprint beside a colleague not
+  // verified, and a colleague with no name, asked about once. Built from text nodes,
+  // since names come from other machines.
   const namesEl=document.getElementById('names');
   function post(path,body){
     return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
@@ -266,7 +268,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
         const li=document.createElement('li');
         const b=document.createElement('b'); b.textContent=a.name;
         const c=document.createElement('code'); c.textContent='/cogmer:peer-rename '+a.name+' <name>';
-        li.append(b,' ('+a.fingerprint+', '+a.origin+'). To call them something else: ',c);
+        li.append(b,' ('+(a.fingerprint?a.fingerprint+', ':'')+a.origin+'). To call them something else: ',c);
         ul.append(li);
       });
       const ok=document.createElement('button'); ok.type='button'; ok.textContent='Understood';
@@ -289,8 +291,8 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   }
 
   // The room's guest list, with who invited and who revoked each guest (D-235). A guest
-  // this user does not know, such as one they forgot, is shown by the derived name and
-  // marked unverified (D-073), and a user an invitation counted for whom the list does not
+  // this user does not know, such as one they forgot, is shown by the name they claim with
+  // the fingerprint beside it and marked unverified (D-073), and a user an invitation counted for whom the list does not
   // admit is never shown as a guest.
   const guests=document.getElementById('guests');
   function showGuests(state){

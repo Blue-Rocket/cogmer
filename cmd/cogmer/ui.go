@@ -31,8 +31,9 @@ type uiEvent struct {
 	PeerID   string `json:"peerId"`
 	PeerName string `json:"peerName"`
 	Display  string `json:"userDisplayName"`
-	// Label is what THIS person calls the peer, chosen when they paired. Empty
-	// for your own turns and for a peer recorded by a script (D-094).
+	// Label is what THIS person calls the peer, or, for a colleague whose name another
+	// key holds, that name with the end of their key (D-315). Empty for your own turns
+	// and for a colleague with no name (D-094).
 	Label string `json:"label"`
 	// Verified is a fact, not a constant. The view marked every remote turn
 	// unverified because it had no way to ask -- a comment written before D-054,
@@ -126,8 +127,9 @@ type uiState struct {
 	// and how old they are (D-245, a cloud session shows the header's age in the view).
 	Lists *listsView `json:"lists,omitempty"`
 	// Names is what the view asks or tells the user about the names of colleagues:
-	// a second key recorded under a numbered name because another held the name
-	// (D-315), and a colleague with no name to be named (D-316).
+	// a second key shown by a name another key holds with the end of its key (D-315),
+	// the names adopted while nobody was present (D-313), and a colleague with no name
+	// to be named (D-316).
 	Names *namesView `json:"names,omitempty"`
 	// Etag is a hash of the rest of the state without Lists, which only a poll of the static page asks for
 	// (D-307), so that a page can say what it already holds.
@@ -218,7 +220,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
 	}
-	labels := d.members.Labels()
+	labels, shown := d.members.Labels(), d.members.ShownNames()
 	judge := d.standingsFor(cur.RoomID)
 	var imageEvents []Event
 	for _, e := range evs {
@@ -243,7 +245,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		}
 		ue := uiEvent{
 			EventID: e.EventID, PeerID: e.PeerID,
-			Display: shownName(e.UserDisplayName), Label: labels[e.PeerID],
+			Display: shownName(e.UserDisplayName), Label: shown[e.PeerID],
 			Verified:  e.PeerID == self || d.members.IsVerified(e.PeerID),
 			EventType: e.EventType, Content: e.Content, Clock: ts,
 			// §6 and D-139 require the identifier be shown for any peer whose identity
@@ -258,8 +260,9 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// verified or has no label, and nowhere else in the view: beside a verified
 		// colleague's label it is a second name for somebody the user already knows, and
 		// without it a colleague with no label is shown only by the name they claim
-		// (D-198, D-094).
-		if !ue.Mine && (!ue.Verified || ue.Label == "") {
+		// (D-198, D-094). A colleague shown by a name another key holds, with the end of
+		// their key, has no label, and the end of a key proves nothing (D-315).
+		if !ue.Mine && (!ue.Verified || labels[e.PeerID] == "") {
 			ue.PeerName = PeerName(e.PeerID)
 		}
 		// A turn written on this machine is held by the session that wrote it. Any other,
@@ -740,7 +743,7 @@ func (d *Daemon) statusOf(targets []string) []uiPeer {
 		p := uiPeer{Name: shortEndpoint(addr), Since: reachUnknown, addr: addr}
 		if id, ok := owners[addr]; ok {
 			p.PeerID = id
-			p.Name = firstNonEmpty(d.members.Label(id), PeerName(id))
+			p.Name = firstNonEmpty(d.members.Called(id), PeerName(id))
 			if at, ok := d.heard[id]; ok {
 				p.heardAgo = time.Since(at)
 				p.HeardFrom = roughDuration(p.heardAgo)

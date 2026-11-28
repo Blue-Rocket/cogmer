@@ -42,13 +42,9 @@ const (
 	fieldVerified  = "verified"
 	fieldForgotten = "forgotten"
 	fieldEndpoints = "endpoints"
-	// fieldRecorded is when the colleague was first recorded on any of the user's
-	// machines, which decides which of two keys keeps a name both were given (D-315).
-	// A program that does not know the field leaves it alone.
-	fieldRecorded = "recorded"
-	fieldName     = "name"
-	fieldOffer    = "offer"
-	fieldMachine  = "machine:"
+	fieldName      = "name"
+	fieldOffer     = "offer"
+	fieldMachine   = "machine:"
 )
 
 // colleagueEntry is a colleague as their fields leave them: the label the user gave
@@ -60,8 +56,6 @@ type colleagueEntry struct {
 	Verified  string
 	Forgotten bool
 	Endpoints []string
-	// Recorded is when the colleague was first recorded on any of the user's machines.
-	Recorded string
 	// LabelBy is the machine whose change set the label, which says where a colleague
 	// recorded from the lists came from (D-315). It is read from the change and is no
 	// field of the lists.
@@ -135,8 +129,6 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				json.Unmarshal([]byte(c.Value), &v.Forgotten)
 			case fieldEndpoints:
 				json.Unmarshal([]byte(c.Value), &v.Endpoints)
-			case fieldRecorded:
-				json.Unmarshal([]byte(c.Value), &v.Recorded)
 			default:
 				continue
 			}
@@ -277,11 +269,15 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 	if !m.Knows(peer) {
 		return m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, true)
 	}
-	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer),
-		Recorded: firstNonEmpty(was.Recorded, m.addedAt(peer))}
+	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer)}
+	if now.Label == "" && m.clashingName(peer) != "" {
+		// A colleague shown here by a name another key holds has no name of the user's
+		// here, and the label the lists hold for them is left as it is, since it is
+		// what another of the user's machines calls them (D-315).
+		now.Label = was.Label
+	}
 	return errors.Join(
 		m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, false),
-		m.writeFieldIfChanged(id, pre+fieldRecorded, was.Recorded, now.Recorded),
 		m.writeFieldIfChanged(id, pre+fieldLabel, was.Label, now.Label),
 		m.writeFieldIfChanged(id, pre+fieldVerified, was.Verified, now.Verified),
 		m.writeFieldIfChanged(id, pre+fieldEndpoints, was.Endpoints, now.Endpoints),
@@ -442,7 +438,8 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 	if v.OfferedBy != "" {
 		if !m.Knows(m.colleagueOf(v.OfferedBy)) {
 			// Nobody is present, so the colleague who offered the room is recorded
-			// under the name they chose, numbered on a clash (D-315).
+			// under the name they chose (D-313), shown with the end of their key when
+			// another key holds it (D-315).
 			if _, err := m.RecordUnattended(id, v.OfferedBy, "", "the offer of "+firstNonEmpty(v.Name, roomID)); err != nil {
 				return err
 			}
@@ -471,9 +468,9 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 	}
 	l := m.lists(id.User)
 	var errs []error
-	// In the order of which keeps a name over which, so that the names settled, and
-	// the numbers given, do not depend on the order a map happens to give (D-315).
-	for _, peer := range m.byRank(l) {
+	// Verified colleagues first, then by key, so that a machine applying the lists
+	// afresh names them in one order whatever order a map happens to give (D-315).
+	for _, peer := range listOrder(l) {
 		v := l.colleagues[peer]
 		if _, err := PublicFromPeerID(peer); err != nil || peer == id.User {
 			continue
@@ -511,16 +508,16 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 			continue
 		}
 		if was.Verified != "" && m.IsVerified(peer) {
-			errs = append(errs, m.setVerifiedAt(peer, ""), m.resettle(id, peer))
+			errs = append(errs, m.setVerifiedAt(peer, ""))
 		}
 		if was.Label != "" && m.Label(peer) == was.Label {
-			// The label is taken back to the name the colleague chose, settled with any
-			// key that holds it (D-315), or, with none known, to no name, which the view
-			// asks the user for (D-316).
+			// The label is taken back to the name the colleague chose, shown with the
+			// end of their key when another key holds it (D-315), or, with none known,
+			// to no name, which the view asks the user for (D-316).
 			if chosen := m.chosenName(peer); chosen == "" || chosen == was.Label {
 				errs = append(errs, m.clearName(peer))
 			} else {
-				_, err := m.claim(id, m.listsFor(id), peer, chosen, "", true)
+				_, err := m.placeName(peer, chosen, "", m.IsVerified(peer), true)
 				errs = append(errs, err)
 			}
 			errs = append(errs, m.RecordColleague(id, peer))
@@ -544,13 +541,10 @@ func (m *Membership) applyColleague(id *Identity, l userLists, peer string, v co
 		}
 		return nil
 	}
-	// Whether the colleague is verified is applied first, since it decides which of two
-	// keys keeps a name both were given (D-315).
+	// Whether the colleague is verified is applied first, since a verified key keeps a
+	// name another key not verified holds here (D-315).
 	if m.Knows(peer) && (v.Verified != "") != m.IsVerified(peer) {
 		if err := m.setVerifiedAt(peer, v.Verified); err != nil {
-			return err
-		}
-		if err := m.resettle(id, peer); err != nil {
 			return err
 		}
 	}
@@ -640,8 +634,9 @@ func (m *Membership) copiedFrom(machine string) string {
 	return "your machine " + firstNonEmpty(name, PeerName(machine))
 }
 
-// settleName gives a colleague the label the user's lists hold for them, settled with
-// any key that holds it here as claim settles it (D-315).
+// settleName gives a colleague the label the user's lists hold for them. A label
+// another key holds here leaves the colleague shown by it with the end of their key,
+// unless the colleague is verified and the key holding it is not (D-315).
 func (m *Membership) settleName(id *Identity, l userLists, peer string, v colleagueEntry) error {
 	want := v.Label
 	if want == PeerName(peer) {
@@ -655,49 +650,25 @@ func (m *Membership) settleName(id *Identity, l userLists, peer string, v collea
 		_, err := m.RecordUnattended(id, peer, "", m.copiedFrom(v.LabelBy))
 		return err
 	case known:
-		_, err := m.claim(id, l, m.colleagueOf(peer), want, "", false)
+		_, err := m.placeName(m.colleagueOf(peer), want, "", m.IsVerified(peer), false)
 		return err
 	}
-	_, err := m.claim(id, l, peer, want, m.copiedFrom(v.LabelBy), false)
+	_, err := m.placeName(peer, want, m.copiedFrom(v.LabelBy), v.Verified != "", false)
 	return err
 }
 
-// recordedFirst reports whether a was recorded before b on any of the user's
-// machines, by the time the lists hold for each, or this machine's own for a
-// colleague the lists hold none for; of two at one time, the lower key counts as
-// first, so every machine decides alike.
-func (m *Membership) recordedFirst(l userLists, a, b string) bool {
-	at := func(k string) string {
-		if r := l.colleagues[k].Recorded; r != "" {
-			return r
-		}
-		if m.Knows(k) {
-			return m.addedAt(k)
-		}
-		// A key being recorded now is recorded now.
-		return time.Now().UTC().Format(time.RFC3339)
-	}
-	ra, rb := at(a), at(b)
-	if ra != rb {
-		return ra < rb
-	}
-	return a < b
-}
-
-// addedAt is when this machine recorded a colleague.
-func (m *Membership) addedAt(peer string) string {
-	var at string
-	_ = m.db.QueryRow(`SELECT added_at FROM known_peers WHERE peer_id = ?`, peer).Scan(&at)
-	return at
-}
-
-// byRank lists the colleagues the lists hold, each before every colleague it keeps a
-// contested name over (D-315).
-func (m *Membership) byRank(l userLists) []string {
+// listOrder lists the colleagues the lists hold, the verified ones first, then by key.
+func listOrder(l userLists) []string {
 	peers := make([]string, 0, len(l.colleagues))
 	for peer := range l.colleagues {
 		peers = append(peers, peer)
 	}
-	sort.Slice(peers, func(i, j int) bool { return m.keeps(l, peers[i], peers[j]) })
+	sort.Slice(peers, func(i, j int) bool {
+		vi, vj := l.colleagues[peers[i]].Verified != "", l.colleagues[peers[j]].Verified != ""
+		if vi != vj {
+			return vi
+		}
+		return peers[i] < peers[j]
+	})
 	return peers
 }

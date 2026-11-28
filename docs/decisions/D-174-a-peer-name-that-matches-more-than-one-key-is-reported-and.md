@@ -4,8 +4,11 @@
 
 **Decision.** `resolvePeer` refuses a name that matches more than one key, lists each key
 with whether it is verified, and says what that probably means, and it never picks one. A
-name matches only the colleague the user gave it to, since a derived name finds nobody
-(D-317, a derived name is a fingerprint that nobody types).
+name matches only the colleague the user gave it to, or, followed by the end of a key, a
+colleague shown by it that way (D-315, a colleague given a name another key holds is shown with the end of their key), since a derived name finds nobody (D-317, a derived
+name is a fingerprint that nobody types). A name with the end of a key that fits more
+than one key is refused with each key, and says that the keys end alike, so that the user
+gives more of the key.
 
 **Support.**
 - A store written before names were limited to one key may hold two under one name, and

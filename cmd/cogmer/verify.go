@@ -502,10 +502,6 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// A verified key keeps a name it was given over a key not verified (D-315).
-	if err := d.members.resettle(d.id, req.Peer); err != nil {
-		log.Printf("verify: could not settle the names of %s: %v", PeerName(req.Peer), err)
-	}
 	// Whatever this peer was admitted to before they could be told about it goes
 	// now (D-106). Backgrounded: delivering is a network act and the person who
 	// just compared two words is waiting on this response.

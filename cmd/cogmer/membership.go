@@ -47,40 +47,30 @@ CREATE TABLE IF NOT EXISTS known_peers (
   endpoint_at TEXT,
   -- Where this colleague came from, in words the user reads: their pairing, the
   -- invitation to a room, or which of the user's machines their record was copied
-  -- from. Shown beside two colleagues whose names clash, so the user can tell which
-  -- is which (D-315, a colleague recorded with nobody present under a name another
-  -- key holds is given the first free numbered name).
-  origin TEXT
+  -- from. Shown beside two colleagues called by one name, so the user can tell which
+  -- is which (D-315, a colleague given a name another key holds is shown with the end
+  -- of their key).
+  origin TEXT,
+  -- The name this colleague would have been given with nobody present, had another
+  -- key not held it. A colleague with no name and this one is shown by it with the
+  -- end of their key, computed each time it is shown, until the user names them
+  -- (D-315).
+  clashing_name TEXT
 );
--- Every numbered name this machine has given a colleague in place of a name another
--- key held, with the key it was given to. A number is never given to a second key,
--- so a forgotten "Sam 2" is not a different key's name later (D-315).
-CREATE TABLE IF NOT EXISTS stand_in_names (
-  base    TEXT NOT NULL,
-  number  INTEGER NOT NULL,
-  peer_id TEXT NOT NULL,
-  PRIMARY KEY (base, number)
-);
--- Each colleague recorded under a numbered name because another key held the name,
--- with that key, until one of the two is renamed or forgotten. noticed_at is when the
--- user dismissed the notice about it on this machine (D-315).
-CREATE TABLE IF NOT EXISTS name_clashes (
-  peer_id    TEXT PRIMARY KEY,
-  base       TEXT NOT NULL,
-  other      TEXT NOT NULL,
-  noticed_at TEXT
-);
--- Each colleague with no name whom the view has asked the user to name, so that the
--- view asks once (D-316, a colleague with no name is named from the name they chose,
--- or the user is asked once).
 -- Each name this machine adopted for a colleague with nobody present, from the name the
--- colleague chose, until the view has shown it to the user once (D-313).
+-- colleague chose, until the view has shown it to the user once (D-313, every colleague
+-- has a name from the moment they are recorded, or is asked about once when none is
+-- known).
 CREATE TABLE IF NOT EXISTS adopted_names (
   peer_id    TEXT PRIMARY KEY,
   name       TEXT NOT NULL,
   adopted_at TEXT NOT NULL,
   noticed_at TEXT
 );
+-- Each colleague the view has asked the user to name, or told the user about because
+-- another key holds the name they would have, and the user answered, put it off or
+-- dismissed it, so that the view does so once (D-316, a colleague with no name is named
+-- from the name they chose, or the user is asked once; D-315).
 CREATE TABLE IF NOT EXISTS naming_asked (
   peer_id  TEXT PRIMARY KEY,
   asked_at TEXT NOT NULL
@@ -242,6 +232,9 @@ type KnownPeer struct {
 	Endpoint   string `json:"endpoint,omitempty"`
 	// Origin is where the colleague came from, in words (D-315).
 	Origin string `json:"origin,omitempty"`
+	// ClashingName is the name the colleague would have had, had another key not held
+	// it, which a colleague with no name is shown by with the end of their key (D-315).
+	ClashingName string `json:"clashingName,omitempty"`
 }
 
 type Room struct {
@@ -329,6 +322,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "endpoint", "TEXT"},
 		{"known_peers", "endpoint_at", "TEXT"},
 		{"known_peers", "origin", "TEXT"},
+		{"known_peers", "clashing_name", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -723,24 +717,7 @@ func (m *Membership) NameFree(name, peerID string) error {
 		name, peerID).Scan(&existing, &verified); err == nil {
 		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
 	}
-	// A numbered name given to one key in place of a name another held belongs to that
-	// key for good, even once it is forgotten (D-315).
-	if m.numberTakenByAnother(name, peerID) {
-		base, n, _ := splitNumbered(name)
-		var owner string
-		_ = m.db.QueryRow(`SELECT peer_id FROM stand_in_names WHERE base = ? AND number = ?`, base, n).Scan(&owner)
-		return &NumberGivenError{Name: name, Owner: owner}
-	}
 	return nil
-}
-
-// NumberGivenError is a numbered name this machine gave another key when two keys
-// called themselves by one name. It is never given to a second key, so that a "Sam 2"
-// the user remembers never turns out to be somebody else (D-315).
-type NumberGivenError struct{ Name, Owner string }
-
-func (e *NumberGivenError) Error() string {
-	return fmt.Sprintf("%q was given to another key (%s) when two keys called themselves by one name, and is never given to a second key; pick another name", e.Name, e.Owner)
 }
 
 // Allow records a colleague under name, or renames one, with a person present: a
@@ -777,23 +754,19 @@ func (m *Membership) Record(peerID, name, origin string) error {
 }
 
 // writeName writes a colleague's name, recording them when they are new. A colleague
-// whose name changes is no longer one of two whose names clashed (D-315).
+// given a name is no longer shown by a name another key holds, and the view's question
+// or notice about their name is answered (D-315; D-316).
 func (m *Membership) writeName(peerID, name, origin string) error {
-	before, known := "", m.Knows(peerID)
-	if known {
-		_ = m.db.QueryRow(`SELECT name FROM known_peers WHERE peer_id = ?`, peerID).Scan(&before)
-	}
 	_, err := m.db.Exec(`
 		INSERT INTO known_peers (peer_id, name, added_at, origin) VALUES (?,?,?,NULLIF(?, ''))
-		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name`,
+		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name,
+			clashing_name = CASE WHEN excluded.name = '' THEN known_peers.clashing_name END`,
 		peerID, name, time.Now().UTC().Format(time.RFC3339), origin)
-	if err != nil {
+	if err != nil || name == "" {
 		return err
 	}
-	if known && before != name {
-		m.dropClashes(peerID)
-	}
-	return nil
+	_, err = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
+	return err
 }
 
 // Forget discards an identity entirely, so a later meeting is a first meeting
@@ -808,7 +781,6 @@ func (m *Membership) writeName(peerID, name, origin string) error {
 func (m *Membership) Forget(peerID string) error {
 	_, err := m.db.Exec(`DELETE FROM known_peers WHERE peer_id = ?`, peerID)
 	if err == nil {
-		m.dropClashes(peerID)
 		_, _ = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
 	}
 	return err
@@ -872,7 +844,7 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	rows, err := m.db.Query(`SELECT peer_id, name, added_at, COALESCE(verified_at,''),
 		COALESCE((SELECT mc.endpoint FROM machines mc WHERE mc.user = known_peers.peer_id
 			AND mc.endpoint IS NOT NULL AND mc.endpoint <> '' ORDER BY mc.endpoint_at DESC LIMIT 1), ''),
-		COALESCE(origin, '')
+		COALESCE(origin, ''), COALESCE(clashing_name, '')
 		FROM known_peers`)
 	if err != nil {
 		return nil, err
@@ -881,7 +853,7 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	var out []KnownPeer
 	for rows.Next() {
 		var p KnownPeer
-		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint, &p.Origin); err != nil {
+		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint, &p.Origin, &p.ClashingName); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

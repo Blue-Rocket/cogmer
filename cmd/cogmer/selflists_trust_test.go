@@ -117,8 +117,8 @@ func TestAHandWrittenRoomNameInTheListsIsIgnored(t *testing.T) {
 }
 
 // A label taken back from a suspended machine becomes the name the colleague chose,
-// numbered when another key holds it here, as D-315 says.
-func TestATakenBackLabelBecomesTheChosenNameNumbered(t *testing.T) {
+// shown with the end of their key when another key holds it here, as D-315 says.
+func TestATakenBackLabelBecomesTheChosenNameShownWithTheEndOfTheKey(t *testing.T) {
 	u := newTestUser(t)
 	here, old := u.machine(t, "laptop"), u.machine(t, "old")
 	m := listsMachine(t, here, old)
@@ -126,12 +126,11 @@ func TestATakenBackLabelBecomesTheChosenNameNumbered(t *testing.T) {
 	if err := m.Allow(held, "Pat"); err != nil {
 		t.Fatal(err)
 	}
-	recordedLongAgo(t, m, held)
 	s, err := OpenStore("room-pat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	insertNamedEvent(t, s, colleague, 1, "2026-11-01T10:00:00Z", "Pat")
+	insertChosenNameEvent(t, s, colleague, 1, "2026-11-01T10:00:00Z", "Pat")
 	s.Close()
 	putChange(t, m, old, entryColleague+colleague+":"+fieldLabel, "my manager", 1)
 	if err := m.ApplyUserLists(here); err != nil {
@@ -149,7 +148,7 @@ func TestATakenBackLabelBecomesTheChosenNameNumbered(t *testing.T) {
 	if err := m.ApplyUserLists(here); err != nil {
 		t.Fatal(err)
 	}
-	if m.Label(colleague) != "Pat 2" || len(m.NameClashes()) != 1 {
-		t.Errorf("the taken-back label became %q, clashes %+v", m.Label(colleague), m.NameClashes())
+	if m.Label(colleague) != "" || m.Called(colleague) != "Pat\u00b7"+keyEnd(colleague, 4) || len(m.NameClashes()) != 1 {
+		t.Errorf("the taken-back label became %q, shown %q, clashes %+v", m.Label(colleague), m.Called(colleague), m.NameClashes())
 	}
 }

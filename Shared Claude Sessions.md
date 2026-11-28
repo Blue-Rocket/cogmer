@@ -663,8 +663,9 @@ label, and show the derived name beside it for a peer who is not verified, besid
 peer who has no label, so that no peer is shown by its own claim alone, and in the list
 of colleagues.
 
-Every colleague has a label from the moment they are recorded, and is unverified until
-the user and the colleague compare words. An unverified colleague exchanges nothing, so
+Every colleague has a label from the moment they are recorded, or, when another key
+holds the name they would have, is shown by that name with the end of their key, and is
+unverified until the user and the colleague compare words. An unverified colleague exchanges nothing, so
 a label on one names nothing the user relies on, and a user never meets a colleague
 known only by a word pair nobody chose.
 
@@ -677,6 +678,11 @@ and the user is present, they are asked for one. A colleague held with no name i
 from the name they chose for themselves once it is found, or the user is asked once in
 the view, and is reached by key until then.
 
+Only a name the colleague chose is taken for them. A name guessed from the username on
+the colleague's computer says nothing about what they want to be called, so a colleague
+who carries only such a name is held with no name and shown with their derived name, as
+a colleague with no name is.
+
 A label means one key. Recording a second key under a label already in use is
 refused, and the refusal says so in full, because it is the one moment at which a
 changed key and a substituted key look the same. When the key holding the label was
@@ -684,18 +690,36 @@ never verified, the refusal says so and offers to forget it, since nothing has p
 between the user and it. A machine the peer adds is not a second key, and is covered by
 the label already given.
 
-When two keys would take one label while nobody is present, as when an offer or the
-user's lists arrive, a verified key keeps it over one not verified, so that a label never
-comes to name a key nobody checked in place of one the user verified. Of two keys alike,
-the key recorded first on any of the user's machines keeps it. The other takes the label
-with the first number free, such as "Sam 2". Every machine of
-the user's settles on the same names, so a command typed on any of them reaches the same
-colleague. A number given to one key is never given to another, whether typed or not. Each of
-the user's machines then says once that a second key calls itself Sam, which of the two
-the user verified, and that a Sam the user was not expecting is not to be verified until
-they have checked, and shows beside both whether each is verified and where each came
-from until one is renamed. A substituted key then waits, unverified and in plain view,
-for the user to notice it.
+When a label another key holds would be given to a colleague while nobody is present,
+as when an offer or the user's lists arrive, the key that holds it keeps it. The
+colleague is given no label and is shown by the name followed by the last four
+characters of their key, such as Sam·3f9A, until the user names them, so that a user
+never finds a colleague they know renamed by somebody else's arrival.
+
+A verified key takes a label from a key not verified that holds it, and the key not
+verified is shown by the label with the end of its own key, so that a label never comes
+to name a key nobody checked in place of one the user verified. The label is placed when
+it would be given, and verifying either key later moves it from neither.
+
+The end of a key is computed each time it is shown, and nothing about it is stored, so
+that the same colleague carries the same end of key on every machine of the user's with
+nothing for the machines to agree on. Where two names shown on one screen would still be
+identical, that screen shows more of each key, so that no two colleagues look alike.
+
+A command accepts a name followed by the end of a key as a way to address that
+colleague, so that the user can type what they see, and refuses it as naming nobody when
+it fits more than one key.
+
+The end of a key proves nothing, since a key can be made until it ends in any
+characters. Verification by comparing words is unchanged, and the derived name is shown
+beside a colleague shown with the end of their key, so that the user never takes the
+characters for a check.
+
+Each of the user's machines says once that a second key goes by Sam and is shown as
+Sam·3f9A, which of the two the user verified, and that a Sam the user was not expecting is
+not to be verified until they have checked, and shows beside both whether each is
+verified and where each came from until the second is named. A substituted key then
+waits, unverified and in plain view, for the user to notice it.
 
 ## How a colleague finds a user
 

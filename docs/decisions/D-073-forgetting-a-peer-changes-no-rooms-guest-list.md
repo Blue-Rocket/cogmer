@@ -15,7 +15,7 @@ with again is known again and unverified again, as at a first meeting, and is a 
 every room they were never revoked from. Forgetting acts on the colleague as a user and
 covers every machine of theirs, and it never stands for removing one machine, which only
 the user whose machine it is can do (D-220, a removal names the last event of a machine
-that counts). A room's list shows a guest the user has forgotten by the name derived from their identifier, marked unverified (D-139, a name is shown as itself only for a verified peer).
+that counts). A room's list shows a guest the user has forgotten by the name they claim, or by the name derived from their identifier when no claim is known, with the derived name beside it and marked unverified (D-317, a derived name is a fingerprint that nobody types; D-139, a name is shown as itself only for a verified peer).
 
 **Support.**
 - Forgetting discards the identity itself, so a later meeting is a first meeting again,
@@ -35,8 +35,7 @@ that counts). A room's list shows a guest the user has forgotten by the name der
 
 **Limits.** Revoking removes one admission to one room, for every guest, and leaves the
 identity. A user forgetting somebody does not tell them so. A room's list shows a forgotten
-colleague as a guest though the user's machines do not recognize them, and this entry does
-not decide how the list labels such a guest.
+colleague as a guest though the user's machines do not recognize them.
 
 **Revisit when** users who forget a colleague are found to expect the colleague gone from
 the rooms they share.

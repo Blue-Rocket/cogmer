@@ -162,8 +162,9 @@ func shownName(s string) string {
 }
 
 // receivingFacts is what this machine knows of a turn's author that the author does
-// not assert: whether they are verified, the label this user gave them, and whether
-// the turn is this user's own (D-099, the block carries the label; D-232, a user's own
+// not assert: whether they are verified, the label this user gave them, or for a
+// colleague whose name another key holds that name with the end of their key (D-315),
+// and whether the turn is this user's own (D-099, the block carries the label; D-232, a user's own
 // turn from another session is injected as a report marked as the user's). The user
 // is the identifier the turn's chain proved, so no text in a turn can claim it.
 type receivingFacts struct {
@@ -176,7 +177,7 @@ func (f receivingFacts) Label(peer string) string {
 	if peer == f.self {
 		return "you"
 	}
-	return f.m.Label(peer)
+	return f.m.Called(peer)
 }
 func (f receivingFacts) IsOwn(peer string) bool { return peer == f.self }
 
@@ -196,8 +197,9 @@ type uiGuest struct {
 	PeerID   string `json:"peerId"`
 	Self     bool   `json:"self,omitempty"`
 	// Verified is false for a guest this user does not know or has not verified, such
-	// as one this user forgot, who is shown by the derived name (D-073, forgetting
-	// leaves rooms alone).
+	// as one this user forgot, who is shown by the name they claim with the fingerprint
+	// computed from their key beside it (D-073, forgetting a peer changes no room's guest
+	// list).
 	Verified bool `json:"verified"`
 	// State is "guest", "removed", or "unsettled" for a user an invitation counted
 	// for whom the list does not admit, because the room's record of changes never
@@ -224,8 +226,9 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			return "you"
 		}
 		// A guest with no label is shown by the name they claim, with the fingerprint
-		// beside it (D-094, D-317).
-		return firstNonEmpty(d.members.Label(u), firstNonEmpty(reportedNames([]string{u})[u], PeerName(u)))
+		// beside it (D-094, D-317), and one whose name another key holds by that name
+		// with the end of their key (D-315).
+		return firstNonEmpty(d.members.Called(u), firstNonEmpty(reportedNames([]string{u})[u], PeerName(u)))
 	}
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
@@ -329,7 +332,7 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 		if r.Author == d.id.Peer() {
 			out.By = appendOnce(out.By, "you")
 		} else {
-			out.By = appendOnce(out.By, firstNonEmpty(d.members.Label(r.Author), PeerName(r.Author)))
+			out.By = appendOnce(out.By, firstNonEmpty(d.members.Called(r.Author), PeerName(r.Author)))
 		}
 	}
 	if len(ids) == 0 {

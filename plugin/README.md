@@ -50,6 +50,10 @@ its commands start with `cogmer:`. In both hosts, `room-` commands act on one ro
 `peer-` commands act on this machine's relationships with other peers, which outlast
 every room, and `self-` commands act on you.
 
+A `<peer>` is the name you call a colleague, or their key. A colleague shown with the end
+of their key, such as `Sam·3f9A`, because another colleague holds that name, is reached by
+that form, with the dot typed as shown or as a full stop.
+
 | command | what it does |
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |

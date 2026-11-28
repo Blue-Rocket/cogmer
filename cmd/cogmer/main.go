@@ -930,10 +930,12 @@ func explainNameTaken(err error) {
 	fmt.Println()
 }
 
-// resolvePeer finds a colleague by the name the user gives them or by their key. A
-// name derived from a key is a fingerprint shown beside a colleague, never something
-// a user types, so it resolves nothing (D-021, peer names are word pairs derived from
-// the identity, never chosen).
+// resolvePeer finds a colleague by the name the user gives them, by their key, or by
+// a name followed by the end of their key, as a colleague whose name another key holds
+// is shown (D-315, a colleague given a name another key holds is shown with the end of
+// their key). A name derived from a key is a fingerprint shown beside a colleague,
+// never something a user types, so it resolves nothing (D-317, a derived name is a
+// fingerprint that nobody types).
 func resolvePeer(m *Membership, arg string) (string, error) {
 	if _, err := PublicFromPeerID(arg); err == nil {
 		return arg, nil
@@ -947,6 +949,11 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 		if p.Name != "" && m.Label(p.PeerID) == arg {
 			matches = append(matches, p.PeerID)
 		}
+	}
+	standIn := false
+	if len(matches) == 0 {
+		matches = resolveStandIn(known, arg)
+		standIn = len(matches) > 1
 	}
 	switch len(matches) {
 	case 1:
@@ -962,6 +969,13 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 			state = "verified"
 		}
 		fmt.Fprintf(&b, "\n  %s (%s)", k, state)
+	}
+	if standIn {
+		// The end of a key can be made to be any characters, so two keys that end
+		// alike are told apart by the whole key (D-315).
+		b.WriteString("\n\nThese keys end in the same characters. Use more of the end of the key, or the")
+		b.WriteString("\nwhole key, to say which.")
+		return "", errors.New(b.String())
 	}
 	b.WriteString("\n\nTwo keys under one name is what a substituted key looks like once it has been")
 	b.WriteString("\nrecorded. If you did not knowingly record both, ask the person which is theirs")
@@ -1011,15 +1025,15 @@ func runPeers() {
 		for i, p := range known {
 			ids[i] = p.PeerID
 		}
-		reported := reportedNames(ids)
+		reported, shown := reportedNames(ids), m.ShownNames()
 		for _, p := range known {
 			if p.VerifiedAt == "" {
-				unfinished = append(unfinished, firstNonEmpty(p.Name, p.PeerID))
+				unfinished = append(unfinished, m.calledOrKey(p.PeerID))
 			}
-			fmt.Print(formatPeer(p, reported[p.PeerID]))
+			fmt.Print(formatPeer(p, reported[p.PeerID], shown[p.PeerID]))
 		}
-		// A second key that calls itself by a name the user gives a colleague was
-		// recorded under a numbered name, and the list says so beside both (D-315).
+		// A second key that goes by a name the user gives a colleague is shown with the
+		// end of its key, and the list says so beside both (D-315).
 		for _, c := range m.NameClashes() {
 			fmt.Printf("\n%s\n", clashNotice(m, c))
 		}
@@ -1199,7 +1213,7 @@ func runRooms() {
 			fmt.Println("\nwaiting for you to accept:")
 			for _, o := range offers {
 				fmt.Printf(commandText("  %-24s from %-20s  /cogmer:room-join %s\n"),
-					o.RoomName, firstNonEmpty(m.Label(o.Host), PeerName(o.Host)), o.RoomName)
+					o.RoomName, firstNonEmpty(m.Called(o.Host), PeerName(o.Host)), o.RoomName)
 			}
 		}
 		// Rooms of yours that a session on another of your machines joined, which a
@@ -1454,7 +1468,7 @@ func runJoin(args []string) {
 				fmt.Printf("No room named %q. Waiting for you:\n", name)
 				for _, o := range offers {
 					fmt.Printf("  %-20s from %s\n", o.RoomName,
-						firstNonEmpty(m.Label(o.Host), PeerName(o.Host)))
+						firstNonEmpty(m.Called(o.Host), PeerName(o.Host)))
 				}
 				return
 			}
@@ -1551,7 +1565,7 @@ func runGuests() {
 		reach, self, up, refusing, fromBefore := fetchPeers(r.RoomID)
 		var rows []guestRow
 		for _, p := range g {
-			rows = append(rows, guestRow{Name: firstNonEmpty(m.Label(p), PeerName(p)), ID: p, Self: p == id.Peer()})
+			rows = append(rows, guestRow{Name: firstNonEmpty(m.Called(p), PeerName(p)), ID: p, Self: p == id.Peer()})
 		}
 		// A user removed from the room is no longer on its list, and is told so here,
 		// by whom and from which turns on (D-241).

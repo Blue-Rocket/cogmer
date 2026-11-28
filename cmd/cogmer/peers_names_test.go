@@ -17,6 +17,18 @@ func insertNamedEvent(t *testing.T, s *Store, peer string, seq int, ts, name str
 	}
 }
 
+// insertChosenNameEvent is insertNamedEvent for a turn signed for the peer's user
+// identity, which carries the name the user chose (D-313).
+func insertChosenNameEvent(t *testing.T, s *Store, peer string, seq int, ts, name string) {
+	t.Helper()
+	_, err := s.db.Exec(`INSERT INTO events (event_id, peer_id, peer_sequence, room_id, timestamp,
+		user_display_name, event_type, chain) VALUES (?,?,?,?,?,?,?,?)`,
+		peer+"/"+ts, peer, seq, "room", ts, name, EventUserPrompt, `{"user":"`+peer+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The display name a peer asserts changes over time and appears in every room, so the
 // list says what the latest event in any room carried.
 func TestReportedNamesTakeTheLatestFromAnyRoom(t *testing.T) {
@@ -78,7 +90,7 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 	key := testIdentity(t).PeerID
 	derived := PeerName(key)
 
-	labelled := formatPeer(KnownPeer{PeerID: key, Name: "alice", VerifiedAt: "2026-10-12T09:00:00Z", Origin: "your pairing with them"}, "Arielle")
+	labelled := formatPeer(KnownPeer{PeerID: key, Name: "alice", VerifiedAt: "2026-10-12T09:00:00Z", Origin: "your pairing with them"}, "Arielle", "")
 	for _, want := range []string{
 		"alice  verified 2026-10-12",
 		"what you call them:         alice",
@@ -94,7 +106,7 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 
 	// A colleague with no name leads with their key, by which they are reached, and the
 	// fingerprint is never offered as a name the user gave (D-316).
-	unlabelled := formatPeer(KnownPeer{PeerID: key, VerifiedAt: "2026-10-12T09:00:00Z"}, "")
+	unlabelled := formatPeer(KnownPeer{PeerID: key, VerifiedAt: "2026-10-12T09:00:00Z"}, "", "")
 	for _, want := range []string{
 		key + "  verified 2026-10-12",
 		"what you call them:         none given yet",
@@ -108,7 +120,7 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 		t.Errorf("the derived name was shown as the name the user gave:\n%s", unlabelled)
 	}
 
-	unfinished := formatPeer(KnownPeer{PeerID: key, Name: "alice"}, "")
+	unfinished := formatPeer(KnownPeer{PeerID: key, Name: "alice"}, "", "")
 	if !strings.Contains(unfinished, "alice  not finished") {
 		t.Errorf("an unverified peer's entry does not say so:\n%s", unfinished)
 	}
