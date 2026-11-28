@@ -5,8 +5,8 @@
 **Decision.** `/peer-pair` answers by the peer's state. Given a string for a peer not recorded it
 records the peer under a name and runs the ceremony. Given a name, or a string, for a peer recorded
 and unfinished it resumes the ceremony and keeps the name the peer has, which `/cogmer:peer-rename`
-changes, and a peer recorded with no name takes the name given with the pairing string
-(D-313, a colleague has a name only when the user gives one). For a peer who is paired it says so, says since when, and stops, before asking for any
+changes, and a peer recorded with no name takes the name the user types after the pairing string, never
+the name the string carries after `#` (D-313, a colleague has a name only when the user gives one). For a peer who is paired it says so, says since when, and stops, before asking for any
 name, and `--again` re-verifies and is offered only for the case that needs it.
 
 **Support.**

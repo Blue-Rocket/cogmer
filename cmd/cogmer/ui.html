@@ -246,7 +246,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       if(c.notice){
         const p=document.createElement('p'); p.style.margin='0';
         const ok=document.createElement('button'); ok.type='button'; ok.textContent='Understood';
-        ok.onclick=()=>post('/names/noticed',{name:c.name});
+        ok.onclick=()=>post('/names/noticed',{name:c.name,peers:(c.holders||[]).map(h=>h.peerId)});
         p.append(c.notice,ok); div.append(p);
       }
       const ul=document.createElement('ul');

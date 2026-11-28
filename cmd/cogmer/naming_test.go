@@ -198,6 +198,19 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	if out, code := run("s2", "join", invitation("brisk-harbor", iris), "Iris"); code != 0 || !strings.Contains(out, "admitted Iris") {
 		t.Errorf("joining with the name given: exit %d\n%s", code, out)
 	}
+
+	// An inviter recorded with no name takes the name given with the invitation, and a
+	// name another key has is refused before anything is written (D-313).
+	quiet := testIdentity(t).PeerID
+	if out, code := run("s3", "allow", quiet); code != 0 {
+		t.Fatalf("allow with no name: exit %d\n%s", code, out)
+	}
+	if out, code := run("s3", "join", invitation("still-pond", quiet), "Hal"); code == 0 || !strings.Contains(out, "Hal") {
+		t.Errorf("a name another key has was given to a known inviter: exit %d\n%s", code, out)
+	}
+	if out, code := run("s3", "join", invitation("still-pond", quiet), "Quinn"); code != 0 || !strings.Contains(out, "admitted Quinn") {
+		t.Errorf("a known inviter with no name was not named: exit %d\n%s", code, out)
+	}
 }
 
 // A guest the user has not named is shown by the name they claim with the end of their
@@ -312,7 +325,7 @@ func TestAPutOffNamingQuestionNeverSilencesTheClashNotice(t *testing.T) {
 	if v == nil || len(v.Clashes) != 1 || !strings.Contains(v.Clashes[0].Notice, "Do not verify ") {
 		t.Fatalf("the clash notice is not shown: %+v", v)
 	}
-	postJSON(t, d.handleNamesNoticed, namesRequest{Name: "Sam"}, &res)
+	dismissClash(t, d, "Sam")
 	if v := d.namesView(); v == nil || v.Clashes[0].Notice != "" {
 		t.Fatalf("the dismissed notice is shown again: %+v", v)
 	}
@@ -400,8 +413,10 @@ func TestNamesThatWouldBeIdenticalShowMoreOfTheKey(t *testing.T) {
 	if _, err := m.RecordUnattended(nil, e, "", "x"); err != nil {
 		t.Fatal(err)
 	}
+	// A name holding the mark is refused when typed (D-316), so one reaches this machine
+	// only from the user's lists, written by a machine that did not refuse it.
 	d := testIdentity(t).PeerID
-	if err := m.Allow(d, "Kim·"+keyEnd(e, 4)); err != nil {
+	if err := m.applyColleague(nil, userLists{}, d, colleagueEntry{Label: "Kim·" + keyEnd(e, 4)}); err != nil {
 		t.Fatal(err)
 	}
 	again := m.ShownNames()
@@ -495,8 +510,7 @@ func TestANameGivenToTwoKeysIsShownWithTheEndOfEachKeyOnEveryMachine(t *testing.
 		}
 	}
 	m := b.d.members
-	var res map[string]string
-	postJSON(t, b.d.handleNamesNoticed, namesRequest{Name: "Sam"}, &res)
+	dismissClash(t, b.d, "Sam")
 	if v := b.d.namesView(); v == nil || v.Clashes[0].Notice != "" {
 		t.Fatalf("the dismissed notice is shown again: %+v", v)
 	}
@@ -641,4 +655,88 @@ func TestAMismatchOnAKeyNewHereKeepsItMismatchedEverywhere(t *testing.T) {
 			t.Errorf("%s: known %v, name %q, mismatched %v", name, m.Knows(x), m.Label(x), m.mismatched(x))
 		}
 	}
+}
+
+// Dismissing a clash notice marks only the keys the notice showed, so a key that joins
+// the clash after the notice was drawn brings it back (D-315).
+func TestDismissingAClashMarksOnlyTheKeysShown(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	x, y, z := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	for _, p := range []string{x, y} {
+		if err := m.applyColleague(nil, userLists{}, p, colleagueEntry{Label: "Sam"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := d.namesView()
+	if v == nil || len(v.Clashes) != 1 || v.Clashes[0].Notice == "" {
+		t.Fatalf("the notice: %+v", v)
+	}
+	var shown []string
+	for _, h := range v.Clashes[0].Holders {
+		shown = append(shown, h.PeerID)
+	}
+	// z joins the clash while the notice is on the page.
+	if err := m.applyColleague(nil, userLists{}, z, colleagueEntry{Label: "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	var res map[string]string
+	postJSON(t, d.handleNamesNoticed, namesRequest{Name: "Sam", Peers: shown}, &res)
+	if v := d.namesView(); v == nil || v.Clashes[0].Notice == "" {
+		t.Errorf("a key that joined after the notice was drawn was silenced: %+v", v)
+	}
+	var all []string
+	for _, h := range d.namesView().Clashes[0].Holders {
+		all = append(all, h.PeerID)
+	}
+	postJSON(t, d.handleNamesNoticed, namesRequest{Name: "Sam", Peers: all}, &res)
+	if v := d.namesView(); v == nil || v.Clashes[0].Notice != "" {
+		t.Errorf("dismissing every key shown left the notice: %+v", v)
+	}
+}
+
+// A name holding the mark that separates a name from the end of a key is refused, so no
+// name copies how another colleague is shown; a name with a full stop that reads also as
+// a name with the end of another key names nobody (D-316).
+func TestTheMarkIsReservedAndAFullStopNeverReadsTwoWays(t *testing.T) {
+	m := testMembership(t)
+	other, p := testIdentity(t).PeerID, testIdentity(t).PeerID
+	chooseName(t, other, "Sam", 1)
+	if _, err := m.RecordUnattended(nil, other, "", "x"); err != nil {
+		t.Fatal(err)
+	}
+	var reserved *ReservedMarkError
+	if err := m.Allow(p, m.Called(other)); !errors.As(err, &reserved) || !strings.Contains(err.Error(), "telling colleagues apart") {
+		t.Errorf("a name copying another colleague's shown form was not refused: %v", err)
+	}
+	dotted := "Sam." + keyEnd(other, 4)
+	if err := m.Allow(p, dotted); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolvePeer(m, dotted); err == nil || !strings.Contains(err.Error(), "reads as a name you gave and as a name with the end of a key") {
+		t.Errorf("a form that reads two ways resolved: %v", err)
+	}
+	if got, err := resolvePeer(m, m.Called(other)); err != nil || got != other {
+		t.Errorf("the mark typed as shown resolved to %q (%v)", got, err)
+	}
+	if got, err := resolvePeer(m, "J.Smith"); err == nil && got != "" {
+		t.Errorf("an unknown dotted name resolved to %q", got)
+	}
+}
+
+// dismissClash dismisses the notice about name as the page does, for the keys it shows.
+func dismissClash(t *testing.T, d *Daemon, name string) {
+	t.Helper()
+	var peers []string
+	if v := d.namesView(); v != nil {
+		for _, c := range v.Clashes {
+			if c.Name == name {
+				for _, h := range c.Holders {
+					peers = append(peers, h.PeerID)
+				}
+			}
+		}
+	}
+	var res map[string]string
+	postJSON(t, d.handleNamesNoticed, namesRequest{Name: name, Peers: peers}, &res)
 }
