@@ -7,8 +7,8 @@ user's machines, and may end in `#<name>`, as in `ed25519:KEY@ENDPOINT#Alice`, c
 name its sender chose when the user identity was made (D-230, a user identity is made in
 the daemon's page the first time the user needs one). `KEY` is the user's master public key
 (D-042, peer identity is an Ed25519 key pair). A guessed name is never carried. The receiver
-uses the name as the default label after what they typed and before asking, says so when it
-does, and reduces it with `sanitizeName` before use.
+offers the name as the label of a colleague not yet recorded when they typed none, writing
+nothing until they give it (D-313, a colleague has a name only when the user gives one), and reduces it with `sanitizeName` before use.
 
 **Support.**
 - `#` matches the invitation format's use of the same character for a trailing identifier. A
@@ -20,9 +20,8 @@ does, and reduces it with `sanitizeName` before use.
   `NameChosen` is false. D-095 (whether a name was chosen is recorded, and never inferred),
   `cmd/cogmer/sas_test.go`, `TestAPairingStringCarriesAChosenNameOnly`.
 - The name is a claim by whoever sent the string, and a substituted string carries a
-  substituted name, which is safe only because the label is written after the two words match,
-  so that write must not move earlier. D-093 (the label is collected with the pairing string
-  and written only when the words match).
+  substituted name, which is safe because the colleague it names is unverified, and
+  exchanges nothing, until the two words match on a call. D-313 (a colleague has a name only when the user gives one).
 - The name arrives from another machine and becomes a unique key and an argument to
   `resolvePeer`, so `sanitizeName` strips what would break the format, span lines or be
   invisible, collapses whitespace and caps the length, and whatever it does the endpoint

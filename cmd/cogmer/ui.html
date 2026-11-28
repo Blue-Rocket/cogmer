@@ -77,6 +77,11 @@
   #removed{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
   #removed p{margin:0;padding:10px 12px;border-left:3px solid var(--warn);background:var(--card)}
   #removed[hidden]{display:none}
+  #names{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
+  #names>div{margin:0 0 8px;padding:10px 12px;border-left:3px solid var(--warn);background:var(--card)}
+  #names[hidden]{display:none}
+  #names ul{margin:6px 0;padding-left:18px}
+  #names button{margin-left:6px}
   #guests{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #guests[hidden]{display:none}
   #guests summary{cursor:pointer}
@@ -122,6 +127,7 @@
   </div>
 </header>
 <div id="removed" hidden></div>
+<div id="names" hidden></div>
 <details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
 <div id="notice" hidden></div>
 <main id="feed"><div class="empty">Waiting for the room…</div></main>
@@ -167,10 +173,11 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     // claim and is used only until you have named them (D-094).
     const who=e.label||e.userDisplayName;
     const name=assistant?('Assistant \u2014 '+who):who;
-    // The derived name and the unverified marker earn their place only on a
-    // peer that is not you; on your own turns they are noise.
+    // The fingerprint computed from the key is sent only for a colleague who is not
+    // verified or has no label, and the unverified marker only for one not verified;
+    // beside your own turns and a verified colleague's label they are noise (D-198).
     const ident = mine ? ''
-      : '<span class="peer">'+esc(e.peerName)+'</span>'
+      : (e.peerName?'<span class="peer">'+esc(e.peerName)+'</span>':'')
         +(e.verified?'':'<span class="unverified">unverified</span>');
     // A turn shown here that no session has been given is the one difference between
     // reading the room and the model having it.
@@ -219,9 +226,56 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     removed.replaceChildren(p);
   }
 
+  // What the user is told or asked about colleagues' names: a name the user gave more
+  // than one key, with the notice until it is dismissed and each key's verified state
+  // and origin until all but one are renamed (D-315), and a colleague the user has not
+  // named, asked about once with their claim offered as the name (D-316). Built from
+  // text nodes, since names come from other machines.
+  const namesEl=document.getElementById('names');
+  function post(path,body){
+    return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
+      .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
+  }
+  function showNames(state){
+    const n=state.names;
+    namesEl.hidden=!n;
+    if(!n) return;
+    const blocks=[];
+    (n.clashes||[]).forEach(c=>{
+      const div=document.createElement('div');
+      if(c.notice){
+        const p=document.createElement('p'); p.style.margin='0';
+        const ok=document.createElement('button'); ok.type='button'; ok.textContent='Understood';
+        ok.onclick=()=>post('/names/noticed',{name:c.name});
+        p.append(c.notice,ok); div.append(p);
+      }
+      const ul=document.createElement('ul');
+      (c.holders||[]).forEach(h=>{
+        const li=document.createElement('li');
+        const b=document.createElement('b'); b.textContent=h.name;
+        li.append(b,' \u2014 '+(h.verified?'verified':'not verified')+(h.fingerprint?' ('+h.fingerprint+')':'')+', '+h.origin);
+        ul.append(li);
+      });
+      div.append(ul); blocks.push(div);
+    });
+    (n.unnamed||[]).forEach(u=>{
+      const div=document.createElement('div');
+      const p=document.createElement('p'); p.style.margin='0';
+      p.append('You have not named '+u.shown+' ('+u.fingerprint+', '+(u.verified?'verified':'not verified')+', '+u.origin+')'+(u.claim?', who calls themselves '+u.claim:'')+'. What do you call them?');
+      const input=document.createElement('input'); input.type='text'; input.maxLength=32; input.value=u.claim||'';
+      const save=document.createElement('button'); save.type='button'; save.textContent='Name them';
+      const later=document.createElement('button'); later.type='button'; later.textContent='Not now';
+      const err=document.createElement('span'); err.className='unverified'; err.hidden=true;
+      save.onclick=()=>post('/names/name',{peer:u.peerId,name:input.value}).then(r=>{ if(r.error){err.textContent=r.error; err.hidden=false;} });
+      later.onclick=()=>post('/names/later',{peer:u.peerId});
+      div.append(p,input,save,later,err); blocks.push(div);
+    });
+    namesEl.replaceChildren(...blocks);
+  }
+
   // The room's guest list, with who invited and who revoked each guest (D-235). A guest
-  // this user does not know, such as one they forgot, is shown by the derived name and
-  // marked unverified (D-073), and a user an invitation counted for whom the list does not
+  // this user does not know, such as one they forgot, is shown by the name they claim with
+  // the fingerprint beside it and marked unverified (D-073), and a user an invitation counted for whom the list does not
   // admit is never shown as a guest.
   const guests=document.getElementById('guests');
   function showGuests(state){
@@ -229,7 +283,8 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     guests.hidden=list.length===0;
     document.getElementById('guestList').innerHTML=list.map(g=>{
       let line='<b>'+esc(g.name)+'</b>';
-      if(!g.self&&!g.verified) line+=' <span class="peer">'+esc(g.peerName)+'</span> <span class="unverified">unverified</span>';
+      if(g.peerName&&g.peerName!==g.name) line+=' <span class="peer">'+esc(g.peerName)+'</span>';
+      if(!g.self&&!g.verified) line+=' <span class="unverified">unverified</span>';
       const how=[];
       if(g.founder) how.push('founded the room');
       if(g.invitedBy&&g.invitedBy.length) how.push('invited by '+g.invitedBy.map(esc).join(', '));
@@ -280,6 +335,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     showLists(state);
     showNotice(state);
     showRemoved(state);
+    showNames(state);
     showGuests(state);
     document.getElementById('room').textContent=roomTitle;
     document.getElementById('export').href='/export?room='+encodeURIComponent(ROOM);

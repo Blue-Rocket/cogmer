@@ -344,7 +344,7 @@ func (d *Daemon) RunVerification(peerID string, addrs []string) (string, error) 
 		}
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("%s did not run /cogmer:peer-pair within %s",
-				PeerName(peerID), verifyTimeout)
+				d.members.ShownAs(peerID), verifyTimeout)
 		}
 		time.Sleep(time.Second)
 	}
@@ -474,15 +474,23 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	req.Peer = peer
 	// A flow with two interactions has to say what an unfinished second one means,
 	// and the three endings here are genuinely different (D-184). Abandoned leaves
-	// a nameless unverified row you can resume from. Matched writes the label the
-	// person chose before they started. Differed removes what this pairing created,
-	// because nothing about it was ever established -- and leaving the attacker's
-	// key behind wearing a colleague's name obstructed pairing with the real one.
+	// the named, unverified row, which exchanges nothing and can be resumed. Matched
+	// records the verification. Differed removes what this pairing created, because
+	// nothing about it was ever established, and takes the name back from any key never
+	// verified, whichever pairing or path gave it the name, since a pairing resumed
+	// after one was abandoned created nothing -- and leaving the attacker's key behind
+	// wearing a colleague's name obstructed pairing with the real one.
 	pair, havePair := d.pairing(req.PairID)
 	if !req.Matched {
 		if havePair && pair.createdPeer {
 			if err := d.members.Forget(peer); err != nil {
 				log.Printf("verify: could not discard %s after a mismatch: %v", PeerName(peer), err)
+			}
+		} else if !d.members.IsVerified(peer) {
+			if err := d.members.markMismatched(peer); err != nil {
+				log.Printf("verify: could not take back the name of %s after a mismatch: %v", PeerName(peer), err)
+			} else if err := d.members.RecordColleague(d.id, peer); err != nil {
+				log.Printf("verify: the name taken back from %s was not written to your lists: %v", PeerName(peer), err)
 			}
 		}
 		// The fingerprint travels with the refusal because the view has to show it:
@@ -503,25 +511,11 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	// just compared two words is waiting on this response.
 	d.inBackground(func() { d.deliverPending(req.Peer) })
 
-	// Only now is the label a true statement about who holds this key.
-	labelTaken := false
-	if havePair && pair.name != "" {
-		// Checked free before the ceremony, so a failure is a race in the last
-		// ninety seconds. The verification stands; say what did not happen.
-		labelTaken = d.members.Allow(req.Peer, pair.name) != nil
-	}
-	// The colleague, verified and labeled, belongs to the user, so the change goes to
-	// the user's other machines (D-228, a colleague verified from one machine is
-	// verified from all of them).
+	// The colleague, verified, belongs to the user, so the change goes to the user's
+	// other machines (D-228, a colleague verified from one machine is verified from
+	// all of them).
 	if err := d.members.RecordColleague(d.id, req.Peer); err != nil {
 		log.Printf("verify: the verification of %s was not written to your lists: %v", PeerName(req.Peer), err)
 	}
-	if labelTaken {
-		writeJSON(w, map[string]string{
-			"status": "verified",
-			"note":   fmt.Sprintf("verified, but %q is now taken, so they are still listed as %s", pair.name, PeerName(req.Peer)),
-		})
-		return
-	}
-	writeJSON(w, map[string]string{"status": "verified", "name": pair.name})
+	writeJSON(w, map[string]string{"status": "verified", "name": d.members.Label(req.Peer)})
 }

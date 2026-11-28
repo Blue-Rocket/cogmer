@@ -7,8 +7,8 @@ Any other peer is shown as unverified, with its identifier, and an unverified sp
 marked inside the injected text, not only in an interface.
 
 **Support.**
-- A derived name can be ground, so it is a mnemonic for a verified identity, never an
-  introduction. D-021 (peer names are derived from the identity).
+- A derived name can be ground, so it is a fingerprint to compare, never an introduction.
+  D-317 (a derived name is a fingerprint that nobody types).
 - The model reasons about who said a thing, so a mark only in the view would protect the
   wrong reader. §20 (attribution in injected context).
 - An unverified peer's turns are not exchanged at all, so the mark is a backstop. D-054

@@ -54,7 +54,7 @@ func nextStepLine(m *Membership, id *Identity) string {
 		if p.VerifiedAt != "" {
 			j.Verified++
 		} else if j.Unverified == "" {
-			j.Unverified = p.Name
+			j.Unverified = m.calledOrKey(p.PeerID)
 		}
 	}
 	if room, ok := m.RoomForSession(sessionID()); ok {

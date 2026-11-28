@@ -1,0 +1,547 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+// A colleague has a name only when the user gives one (D-313). A colleague the user has
+// not named is shown by the name they claim followed by the end of their key, computed
+// each time it is shown and never stored, and the view asks the user once to name them
+// (D-316). A name the user gave more than one key, which only machines out of touch can
+// do, shows the end of each key, and nothing settles it but the user (D-315).
+
+// RecordUnattended records a colleague with nobody present: under candidate, a name the
+// user gave them on another of their machines, or with no name. A colleague's own claim
+// never names them (D-313). A colleague already recorded keeps the name they have. It
+// returns the name written.
+func (m *Membership) RecordUnattended(id *Identity, peerID, candidate, origin string) (string, error) {
+	if _, err := PublicFromPeerID(peerID); err != nil {
+		return "", fmt.Errorf("refusing to record an identifier that names no key: %w", err)
+	}
+	peerID = m.colleagueOf(peerID)
+	if m.Knows(peerID) {
+		return m.Label(peerID), nil
+	}
+	name := sanitizeName(candidate)
+	if name == PeerName(peerID) {
+		name = ""
+	}
+	if err := m.writeName(peerID, name, origin); err != nil {
+		return "", err
+	}
+	return name, m.listIfAbsent(id, peerID)
+}
+
+// listIfAbsent writes a colleague to the user's lists when the lists do not hold
+// them, so that the user's other machines know them. A colleague the lists hold is
+// left as the lists hold them, since this machine recorded them from the lists.
+func (m *Membership) listIfAbsent(id *Identity, peer string) error {
+	if !id.HasUser() {
+		return nil
+	}
+	if _, ok := m.lists(id.User).colleagues[peer]; ok {
+		return nil
+	}
+	return m.RecordColleague(id, peer)
+}
+
+// standInMark separates a name from the end of a key, and standInChars is how many
+// characters of the key are shown at least (D-315, D-316).
+const (
+	standInMark  = "\u00b7"
+	standInChars = 4
+)
+
+// standIn is name followed by the last n characters of peer's key, as the key is
+// written, such as Sam·3f9A.
+func standIn(name, peer string, n int) string {
+	return name + standInMark + keyEnd(peer, n)
+}
+
+// keyEnd is the last n characters of a key as it is written, without its prefix.
+func keyEnd(peer string, n int) string {
+	body := strings.TrimPrefix(peer, keyPrefix)
+	if n > len(body) {
+		n = len(body)
+	}
+	return body[len(body)-n:]
+}
+
+// ShownNames maps each colleague to the name the view and the commands show them by:
+//   - the name the user gave them, when the user gave it to no other key;
+//   - that name with the end of their key, when the user gave it to more than one key
+//     (D-315);
+//   - for a colleague the user has not named, the name they claim with the end of their
+//     key (D-316), or the name derived from their key when no claim is known.
+//
+// Where two names shown would be the same, the ones with the end of a key show more of
+// it, so that no two colleagues are shown alike. Nothing here is stored.
+func (m *Membership) ShownNames() map[string]string {
+	out := map[string]string{}
+	known, err := m.KnownPeers()
+	if err != nil {
+		return out
+	}
+	given := map[string]int{}
+	var unnamed []string
+	for _, p := range known {
+		if p.Name != "" {
+			given[p.Name]++
+		} else {
+			unnamed = append(unnamed, p.PeerID)
+		}
+	}
+	claims := reportedNames(unnamed)
+	base, chars := map[string]string{}, map[string]int{}
+	for _, p := range known {
+		switch c := claims[p.PeerID]; {
+		case p.Name != "" && given[p.Name] == 1:
+			out[p.PeerID] = p.Name
+		case p.Name != "":
+			base[p.PeerID], chars[p.PeerID] = p.Name, standInChars
+		case c != "" && c != PeerName(p.PeerID):
+			base[p.PeerID], chars[p.PeerID] = c, standInChars
+		default:
+			out[p.PeerID] = PeerName(p.PeerID)
+		}
+	}
+	for {
+		shown := map[string][]string{}
+		for peer, name := range out {
+			if _, stand := chars[peer]; !stand {
+				shown[name] = append(shown[name], peer)
+			}
+		}
+		for peer, n := range chars {
+			name := standIn(base[peer], peer, n)
+			shown[name] = append(shown[name], peer)
+			out[peer] = name
+		}
+		longer := false
+		for _, peers := range shown {
+			if len(peers) < 2 {
+				continue
+			}
+			for _, peer := range peers {
+				if n, ok := chars[peer]; ok && n < len(strings.TrimPrefix(peer, keyPrefix)) {
+					chars[peer], longer = n+1, true
+				}
+			}
+		}
+		if !longer {
+			break
+		}
+	}
+	// A turn a colleague's machine signed before its user existed is shown by the name
+	// its user is shown by (D-242).
+	for key, user := range m.Links() {
+		if name, ok := out[user]; ok {
+			out[key] = name
+		}
+	}
+	return out
+}
+
+// Called is the name a colleague is shown by, as ShownNames gives it. A colleague
+// whose name the user gave no other key needs no claim read, so it costs one query.
+func (m *Membership) Called(peer string) string {
+	peer = m.colleagueOf(peer)
+	if label := m.Label(peer); label != "" && m.holderOf(label, peer) == "" {
+		return label
+	}
+	return m.ShownNames()[peer]
+}
+
+// shownAs maps each peer to how the user sees them where one piece of text names them:
+// a colleague as ShownNames shows them, and a key this machine does not know, such as
+// a guest the user forgot, by the name they claim with the end of their key, or by
+// their derived name (D-316, D-073).
+func (m *Membership) shownAs(peers []string) map[string]string {
+	out := map[string]string{}
+	shown := m.ShownNames()
+	var rest []string
+	for _, p := range peers {
+		if name := shown[m.colleagueOf(p)]; name != "" {
+			out[p] = name
+		} else {
+			rest = append(rest, p)
+		}
+	}
+	if len(rest) == 0 {
+		return out
+	}
+	claims := reportedNames(rest)
+	for _, p := range rest {
+		if c := claims[p]; c != "" && c != PeerName(p) {
+			out[p] = standIn(c, p, standInChars)
+		} else {
+			out[p] = PeerName(p)
+		}
+	}
+	return out
+}
+
+// ShownAs is shownAs for one peer.
+func (m *Membership) ShownAs(peer string) string {
+	return m.shownAs([]string{peer})[peer]
+}
+
+// calledOrKey is what a colleague is called in a message the user may type back: the
+// name they are shown by, or their key when that is the name derived from their key,
+// which nobody types (D-317, a derived name is a fingerprint that nobody types).
+func (m *Membership) calledOrKey(peer string) string {
+	if c := m.Called(peer); c != "" && c != PeerName(m.colleagueOf(peer)) {
+		return c
+	}
+	return peer
+}
+
+// resolveStandIn finds the colleagues a name followed by the end of a key names: those
+// the user gave that name, or, with no name given, who claim it, whose key ends in at
+// least standInChars of those characters (D-315, D-316). The mark may be typed as a
+// full stop, which no key holds.
+func (m *Membership) resolveStandIn(known []KnownPeer, arg string) []string {
+	i := strings.LastIndex(arg, standInMark)
+	size := len(standInMark)
+	if j := strings.LastIndex(arg, "."); j > i {
+		i, size = j, 1
+	}
+	if i <= 0 {
+		return nil
+	}
+	name, end := arg[:i], arg[i+size:]
+	if len(end) < standInChars {
+		return nil
+	}
+	var unnamed []string
+	for _, p := range known {
+		if p.Name == "" {
+			unnamed = append(unnamed, p.PeerID)
+		}
+	}
+	claims := reportedNames(unnamed)
+	var out []string
+	for _, p := range known {
+		if (p.Name == name || (p.Name == "" && claims[p.PeerID] == name)) && strings.HasSuffix(strings.TrimPrefix(p.PeerID, keyPrefix), end) {
+			out = append(out, p.PeerID)
+		}
+	}
+	return out
+}
+
+// holderOf is a key other than peerID that has name as the name the user gave it, or
+// empty.
+func (m *Membership) holderOf(name, peerID string) string {
+	var holder string
+	_ = m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = ? AND peer_id <> ?`, name, peerID).Scan(&holder)
+	return holder
+}
+
+// NameClash is a name the user gave more than one key, with those keys and whether the
+// user dismissed the notice about them on this machine (D-315).
+type NameClash struct {
+	Name    string
+	Peers   []string
+	Noticed bool
+}
+
+// NameClashes lists every name the user gave more than one key. A clash is noticed
+// once the user dismissed it for every key it holds, so a key that joins it brings the
+// notice back.
+func (m *Membership) NameClashes() []NameClash {
+	rows, err := m.db.Query(`SELECT name, peer_id, clash_noticed_at IS NOT NULL FROM known_peers
+		WHERE name <> '' AND name IN (SELECT name FROM known_peers WHERE name <> '' GROUP BY name HAVING COUNT(*) > 1)
+		ORDER BY name, peer_id`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []NameClash
+	for rows.Next() {
+		var name, peer string
+		var noticed bool
+		if rows.Scan(&name, &peer, &noticed) != nil {
+			continue
+		}
+		if len(out) == 0 || out[len(out)-1].Name != name {
+			out = append(out, NameClash{Name: name, Noticed: true})
+		}
+		c := &out[len(out)-1]
+		c.Peers = append(c.Peers, peer)
+		c.Noticed = c.Noticed && noticed
+	}
+	return out
+}
+
+// MarkClashNoticed records that the user dismissed the notice about name on this
+// machine, for every key that has it, so that it is shown once (D-315).
+func (m *Membership) MarkClashNoticed(name string) error {
+	_, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE name = ? AND name <> ''`,
+		time.Now().UTC().Format(time.RFC3339), name)
+	return err
+}
+
+// Origin is where a colleague came from, in words, or empty when this machine
+// recorded them before it noted that.
+func (m *Membership) Origin(peer string) string {
+	var origin string
+	_ = m.db.QueryRow(`SELECT COALESCE(origin, '') FROM known_peers WHERE peer_id = ?`, m.colleagueOf(peer)).Scan(&origin)
+	return origin
+}
+
+// UnnamedPeer is a colleague the view asks the user to name, with the name they claim
+// when one is known, which the view offers as the name (D-316).
+type UnnamedPeer struct {
+	KnownPeer
+	Claim string
+}
+
+// UnnamedToAsk lists the colleagues the user has not named and the view has not yet
+// asked about, leaving out a key whose pairing ended in a mismatch (D-184).
+func (m *Membership) UnnamedToAsk() []UnnamedPeer {
+	known, err := m.KnownPeers()
+	if err != nil {
+		return nil
+	}
+	var out []UnnamedPeer
+	var ids []string
+	for _, p := range known {
+		if p.Name != "" || m.mismatched(p.PeerID) {
+			continue
+		}
+		var n int
+		if m.db.QueryRow(`SELECT COUNT(*) FROM naming_asked WHERE peer_id = ?`, p.PeerID).Scan(&n) == nil && n == 0 {
+			out = append(out, UnnamedPeer{KnownPeer: p})
+			ids = append(ids, p.PeerID)
+		}
+	}
+	claims := reportedNames(ids)
+	for i := range out {
+		if c := claims[out[i].PeerID]; c != PeerName(out[i].PeerID) {
+			out[i].Claim = c
+		}
+	}
+	return out
+}
+
+// MarkNamingAsked records that the view asked the user to name peer, and the user
+// answered or put it off, so that the view asks once.
+func (m *Membership) MarkNamingAsked(peer string) error {
+	_, err := m.db.Exec(`INSERT OR IGNORE INTO naming_asked (peer_id, asked_at) VALUES (?,?)`,
+		peer, time.Now().UTC().Format(time.RFC3339))
+	return err
+}
+
+// clashNotice is the notice about a name the user gave more than one key, with where
+// each came from, as the colleague list prints it.
+func clashNotice(m *Membership, c NameClash) string {
+	var b strings.Builder
+	b.WriteString(clashNoticeText(m, c))
+	b.WriteString("\n")
+	for _, k := range c.Peers {
+		state := "not verified"
+		if m.IsVerified(k) {
+			state = "verified"
+		}
+		fmt.Fprintf(&b, "  %s: %s, %s\n", m.calledOrKey(k), state, originText(m.Origin(k)))
+	}
+	b.WriteString(commandText("Renaming all but one ends this: /cogmer:peer-rename <name shown> <new name>."))
+	return b.String()
+}
+
+// clashNoticeText is the notice each machine of the user's shows once: the user gave
+// one name to more than one key, which of them the user verified, and that one not
+// verified is not to be verified until the user has checked with them (D-315).
+func clashNoticeText(m *Membership, c NameClash) string {
+	var verified, unverified []string
+	for _, k := range c.Peers {
+		if m.IsVerified(k) {
+			verified = append(verified, m.calledOrKey(k))
+		} else {
+			unverified = append(unverified, m.calledOrKey(k))
+		}
+	}
+	sort.Strings(verified)
+	sort.Strings(unverified)
+	text := fmt.Sprintf("You call %d keys %s, which happens when two of your machines name different keys before they hear of each other, and when a key is sent in somebody's place. Each is shown with the end of its key until you rename all but one.", len(c.Peers), c.Name)
+	if len(verified) > 0 {
+		text += fmt.Sprintf(" You verified %s.", strings.Join(verified, " and "))
+	}
+	if len(unverified) > 0 {
+		text += fmt.Sprintf(" Do not verify %s until you have checked with them.", strings.Join(unverified, " or "))
+	}
+	return text
+}
+
+// originText says where a colleague came from, for a colleague recorded before this
+// machine noted it too.
+func originText(origin string) string {
+	if origin == "" {
+		return "recorded before cogmer noted where a colleague came from"
+	}
+	return "from " + origin
+}
+
+// markMismatched takes back the name of a key never verified whose pairing ended in
+// words that did not match, and records the mismatch, so that until a later pairing
+// verifies the key the view never asks the user to name it (D-184).
+func (m *Membership) markMismatched(peer string) error {
+	if err := m.clearName(peer); err != nil {
+		return err
+	}
+	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`,
+		time.Now().UTC().Format(time.RFC3339), m.colleagueOf(peer))
+	return err
+}
+
+// mismatchedAt is when a key's pairing ended in a mismatch, or empty when it did not
+// or a pairing has verified it since.
+func (m *Membership) mismatchedAt(peer string) string {
+	var at string
+	_ = m.db.QueryRow(`SELECT COALESCE(mismatched_at, '') FROM known_peers WHERE peer_id = ?`, m.colleagueOf(peer)).Scan(&at)
+	return at
+}
+
+// mismatched reports whether a key's pairing ended in a mismatch and no pairing has
+// verified it since.
+func (m *Membership) mismatched(peer string) bool {
+	return m.mismatchedAt(peer) != ""
+}
+
+// clearName takes back a colleague's name when the words did not match on a key never
+// verified (D-184), or a label is taken back from a suspended machine (D-228).
+func (m *Membership) clearName(peer string) error {
+	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clash_noticed_at = NULL WHERE peer_id = ?`, m.colleagueOf(peer))
+	return err
+}
+
+// namesView is what the view shows about colleagues' names.
+type namesView struct {
+	Clashes []clashView   `json:"clashes,omitempty"`
+	Unnamed []unnamedView `json:"unnamed,omitempty"`
+}
+
+// clashView is a name the user gave more than one key: the notice, until the user
+// dismisses it on this machine, and each key with whether it is verified and where it
+// came from, until all but one are renamed (D-315).
+type clashView struct {
+	Name    string       `json:"name"`
+	Notice  string       `json:"notice,omitempty"`
+	Holders []holderView `json:"holders"`
+}
+
+type holderView struct {
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Verified    bool   `json:"verified"`
+	Origin      string `json:"origin"`
+}
+
+// unnamedView is a colleague the user has not named, whom the view asks the user to
+// name once, offering the name they claim (D-316), with the fingerprint, since a claim
+// is not bound to the key (D-317).
+type unnamedView struct {
+	PeerID      string `json:"peerId"`
+	Shown       string `json:"shown"`
+	Claim       string `json:"claim,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Verified    bool   `json:"verified"`
+	Origin      string `json:"origin"`
+}
+
+func (d *Daemon) namesView() *namesView {
+	m := d.members
+	var v namesView
+	for _, c := range m.NameClashes() {
+		cv := clashView{Name: c.Name}
+		if !c.Noticed {
+			cv.Notice = clashNoticeText(m, c)
+		}
+		for _, k := range c.Peers {
+			h := holderView{Name: m.calledOrKey(k), Verified: m.IsVerified(k), Origin: originText(m.Origin(k))}
+			if !h.Verified {
+				h.Fingerprint = PeerName(k)
+			}
+			cv.Holders = append(cv.Holders, h)
+		}
+		v.Clashes = append(v.Clashes, cv)
+	}
+	for _, p := range m.UnnamedToAsk() {
+		v.Unnamed = append(v.Unnamed, unnamedView{PeerID: p.PeerID, Shown: m.Called(p.PeerID), Claim: p.Claim,
+			Fingerprint: PeerName(p.PeerID), Verified: p.VerifiedAt != "", Origin: originText(p.Origin)})
+	}
+	if len(v.Clashes) == 0 && len(v.Unnamed) == 0 {
+		return nil
+	}
+	return &v
+}
+
+type namesRequest struct {
+	Peer string `json:"peer"`
+	Name string `json:"name"`
+}
+
+// handleNamesNoticed records that the user dismissed the notice about a name the user
+// gave more than one key, on this machine, so it is shown once (D-315).
+func (d *Daemon) handleNamesNoticed(w http.ResponseWriter, r *http.Request) {
+	var req namesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := d.members.MarkClashNoticed(req.Name); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	d.notify()
+	writeJSON(w, map[string]string{"status": "noticed"})
+}
+
+// handleNamesName names a colleague with no name, from the view's question, and
+// handleNamesLater puts the question off; either way it is asked once (D-316).
+func (d *Daemon) handleNamesName(w http.ResponseWriter, r *http.Request) {
+	var req namesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !d.members.Knows(req.Peer) || d.members.Label(req.Peer) != "" {
+		writeJSON(w, map[string]string{"error": "that colleague has a name already"})
+		return
+	}
+	name := sanitizeName(req.Name)
+	if name == "" {
+		writeJSON(w, map[string]string{"error": "give them a name"})
+		return
+	}
+	if err := d.members.Allow(req.Peer, name); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	_ = d.members.MarkNamingAsked(req.Peer)
+	if err := d.members.RecordColleague(d.id, req.Peer); err != nil {
+		log.Printf("names: the name of %s was not written to your lists: %v", req.Peer, err)
+	}
+	d.notify()
+	writeJSON(w, map[string]string{"status": "named", "name": name})
+}
+
+func (d *Daemon) handleNamesLater(w http.ResponseWriter, r *http.Request) {
+	var req namesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := d.members.MarkNamingAsked(req.Peer); err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	d.notify()
+	writeJSON(w, map[string]string{"status": "later"})
+}
