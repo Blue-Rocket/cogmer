@@ -27,8 +27,9 @@ nothing until they give it (D-313, a colleague has a name only when the user giv
   invisible, collapses whitespace and caps the length, and whatever it does the endpoint
   survives. `cmd/cogmer/main.go`, `sanitizeName`, `cmd/cogmer/sas_test.go`,
   `TestANameFromAnotherMachineIsReduced`.
-- Adopting somebody's description of themselves as the user's own label is a small act worth
-  stating and not performing silently. `cmd/cogmer/main.go`, `runPair`.
+- The name is offered for the user to give, and written only when the user gives it, since
+  somebody's description of themselves becomes the user's own label only by the user's act
+  (D-313, a colleague has a name only when the user gives one). `cmd/cogmer/main.go`, `runPair`.
 
 **Revisit when** the string carries a third thing, since `#` would then be a separator with
 two jobs and want a real encoding.

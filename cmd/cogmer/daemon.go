@@ -762,7 +762,7 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 	// The label is the one name in the block that your user also uses. Saying so is
 	// the difference between answering "Alice asked about the timeout" and naming a
 	// peer by a word pair they have never used (D-099).
-	b.WriteString("A turn's \"label\" is the name your own user knows that person by, which your user gave them or which was taken from the name the person chose when your user gave none, and no other person's key holds; use it when you refer to them. ")
+	b.WriteString("A turn's \"label\" is the name your own user gave that person; use it when you refer to them. ")
 	b.WriteString("\"speaker\" is what the person calls themselves on this turn and \"peerName\" is derived from their key, so prefer the label over either. ")
 	// A machine's name is chosen by its user, so it is a field of its own marked as
 	// their claim (D-233, every turn carries the name of the machine it came from, as a

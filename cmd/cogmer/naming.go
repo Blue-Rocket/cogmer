@@ -38,6 +38,17 @@ func (m *Membership) RecordUnattended(id *Identity, peerID, candidate, origin st
 	return name, m.listIfAbsent(id, peerID)
 }
 
+// RecordGiven records a colleague under a name the user gives with a person present,
+// and writes the name to the user's lists at once, so that it reaches the user's other
+// machines whatever happens next (D-313, a colleague has a name only when the user
+// gives one; D-228).
+func (m *Membership) RecordGiven(id *Identity, peer, name, origin string) error {
+	if err := m.Record(peer, name, origin); err != nil {
+		return err
+	}
+	return m.RecordColleague(id, m.colleagueOf(peer))
+}
+
 // listIfAbsent writes a colleague to the user's lists when the lists do not hold
 // them, so that the user's other machines know them. A colleague the lists hold is
 // left as the lists hold them, since this machine recorded them from the lists.

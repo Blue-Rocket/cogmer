@@ -475,18 +475,13 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	// A flow with two interactions has to say what an unfinished second one means,
 	// and the three endings here are genuinely different (D-184). Abandoned leaves
 	// the named, unverified row, which exchanges nothing and can be resumed. Matched
-	// records the verification. Differed removes what this pairing created, because
-	// nothing about it was ever established, and takes the name back from any key never
-	// verified, whichever pairing or path gave it the name, since a pairing resumed
-	// after one was abandoned created nothing -- and leaving the attacker's key behind
-	// wearing a colleague's name obstructed pairing with the real one.
-	pair, havePair := d.pairing(req.PairID)
+	// records the verification. Differed keeps a key never verified recorded, with no
+	// name and marked as mismatched, on every machine of the user's, since nothing about
+	// it was ever established -- leaving the attacker's key behind wearing a colleague's
+	// name obstructed pairing with the real one, and forgetting it would forget that it
+	// stood in for them.
 	if !req.Matched {
-		if havePair && pair.createdPeer {
-			if err := d.members.Forget(peer); err != nil {
-				log.Printf("verify: could not discard %s after a mismatch: %v", PeerName(peer), err)
-			}
-		} else if !d.members.IsVerified(peer) {
+		if !d.members.IsVerified(peer) {
 			if err := d.members.markMismatched(peer); err != nil {
 				log.Printf("verify: could not take back the name of %s after a mismatch: %v", PeerName(peer), err)
 			} else if err := d.members.RecordColleague(d.id, peer); err != nil {

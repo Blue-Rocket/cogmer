@@ -254,9 +254,6 @@ func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
 	peer := testIdentity(t).PeerID
 	a.use(t)
 	startPairing(t, a.d, peer, "alice")
-	if err := a.d.members.RecordColleague(a.d.id, peer); err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < 2; i++ {
 		a.d.exchangeSelfLists()
 		b.d.exchangeSelfLists()
@@ -587,5 +584,61 @@ func TestTheInjectedBlockNeverGivesAClaimAsALabel(t *testing.T) {
 	}
 	if !strings.Contains(out, "your user never gave") || !strings.Contains(out, "only for telling people apart") {
 		t.Error("the block does not say what the claim and the end of the key are")
+	}
+	// A label is only ever the name the user gave, and a shared one comes with the end
+	// of the key.
+	for _, claimed := range []string{"taken from", "the person chose", "no other person's key", "when your user gave none"} {
+		if strings.Contains(out, claimed) {
+			t.Errorf("the block says a label can be %q", claimed)
+		}
+	}
+	if !strings.Contains(out, "label your user gave more than one person also carries") {
+		t.Error("the block does not say a shared label comes with the end of the key")
+	}
+}
+
+// A name the user gives at a join reaches the user's lists at once, so two machines that
+// each name a different key alike, one by joining and one by allow, both show both keys
+// with the end of their keys once the lists agree (D-313, D-315).
+func TestNamesGivenOnTwoMachinesToTwoKeysShowBothSuffixes(t *testing.T) {
+	a, b := twoMachines(t)
+	x, y := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := a.d.members.RecordGiven(a.d.id, x, "Sam", "the invitation to misty-canyon"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.d.members.RecordGiven(b.d.id, y, "Sam", "the allow command"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	for name, mc := range map[string]*machine{"A": a, "B": b} {
+		m := mc.d.members
+		if m.Called(x) != "Sam\u00b7"+keyEnd(x, 4) || m.Called(y) != "Sam\u00b7"+keyEnd(y, 4) {
+			t.Errorf("%s shows %q and %q", name, m.Called(x), m.Called(y))
+		}
+	}
+}
+
+// A mismatch keeps the key recorded with no name and marked, on every machine of the
+// user's, even where this machine never knew it and another named it (D-184).
+func TestAMismatchOnAKeyNewHereKeepsItMismatchedEverywhere(t *testing.T) {
+	a, b := twoMachines(t)
+	x := testIdentity(t).PeerID
+	if err := b.d.members.RecordGiven(b.d.id, x, "Sam", "the allow command"); err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	confirm(t, a.d, startPairing(t, a.d, x, "Sam"), false)
+	for i := 0; i < 3; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	for name, mc := range map[string]*machine{"A": a, "B": b} {
+		m := mc.d.members
+		if !m.Knows(x) || m.Label(x) != "" || !m.mismatched(x) {
+			t.Errorf("%s: known %v, name %q, mismatched %v", name, m.Knows(x), m.Label(x), m.mismatched(x))
+		}
 	}
 }

@@ -628,8 +628,9 @@ never admits, routes, deduplicates or establishes trust. Two peers may derive th
 same name, and an interface shows that rather than hiding it.
 
 A derived name is a fingerprint, and a user never types it. Commands find a colleague by
-the name the user gives them or by their key, so a key made to derive a colleague's name
-can never receive what the user meant for that colleague.
+the name the user gives them, by their key, or by a name followed by the end of their key
+as they are shown, so a key made to derive a colleague's name can never receive what the
+user meant for that colleague.
 
 A name is shown as itself only for a peer whose identity has been verified. Any other
 peer is shown as unverified, with its identifier. Verification gates what is
@@ -679,9 +680,9 @@ Where the user is present and the colleague claims a name, as a pairing string o
 invitation carries, it is offered as the name to give, and nothing is written until the
 user gives it.
 
-A key whose pairing ended in words that did not match is never asked about, until a later
-pairing verifies it, so that a key that stood in for a colleague is not offered the
-colleague's name. This holds on every machine of the user's, so that a substitution caught
+A key whose pairing ended in words that did not match stays on the list with no name and is
+never offered a name, until a later pairing verifies it, so that a key that stood in for a
+colleague is not offered the colleague's name. This holds on every machine of the user's, so that a substitution caught
 on one machine is not left wearing the colleague's name on another; a name the user gives
 the key later, on any of them, is used as any name is.
 
@@ -698,9 +699,9 @@ machine of the user's, and nothing picks one of them to hold it, so that no mach
 for the user which colleague a name means.
 
 The end of a key is computed each time it is shown, and nothing about it is stored, so
-that a colleague carries the same end of key on every machine of the user's. Where two names
-shown on one screen would still be identical, that screen shows more of each key, so that no
-two colleagues look alike.
+that a colleague carries the same end of key on every machine of the user's. Where two names this
+machine shows for its colleagues would still be identical, it shows more of each key, so
+that no two colleagues look alike.
 
 A command accepts a name followed by the end of a key as a way to address that colleague,
 named or not, so that the user can type what they see. It refuses that form when it fits
@@ -711,7 +712,8 @@ The end of a key proves nothing, since a key can be made until it ends in any ch
 Verification by comparing words is unchanged, and the derived name is shown beside every
 colleague not verified, so that the user never takes the characters for a check.
 
-Each of the user's machines says once that the user gave one name to more than one key,
+Each of the user's machines says once in the view, and in the list of colleagues whenever
+it is asked for, that the user gave one name to more than one key,
 which of them the user verified, and that one not verified is not to be verified until the
 user has checked with them, and shows beside each whether it is verified and where it came
 from until all but one are renamed. A substituted key then waits, unverified and in plain
@@ -1234,7 +1236,7 @@ user's identifier, so that verification can happen before any room exists. The
 address need only be correct once (section 4).
 
 A pairing string also carries the name its sender chose, so that the user who receives
-it has a sensible default for the name they must supply. The name is a claim by
+it is offered the name they must supply. The name is a claim by
 whoever sent the string, so the colleague it names is unverified, and exchanges nothing,
 until the two words match.
 
@@ -1284,10 +1286,10 @@ name another key holds is refused then, while the user is there to choose anothe
 
 A pairing ends in one of three ways. Abandoned leaves the key recorded, unverified and
 under the name given, so that the attempt can be resumed. Matched records the
-verification. Differed removes what the attempt created, and takes the name back from a
-key that was never verified, however it came by the name, so that a key nobody established
-anything about does not stay on the list under the name meant for somebody else, even when
-the attempt resumed one abandoned earlier.
+verification. Differed keeps a key that was never verified on the list with no name,
+marked as mismatched on every machine of the user's, so that a key nobody established
+anything about does not stay under the name meant for somebody else, and is never offered
+that name again.
 
 Verifying an existing peer again is different. Different words there are an alarm
 about a relationship, not grounds for discarding it and the admissions it holds.

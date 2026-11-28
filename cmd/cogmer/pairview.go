@@ -41,13 +41,8 @@ var pairTemplate = template.Must(template.New("pair").Parse(pairPageSrc))
 const pairTTL = 15 * time.Minute
 
 type pendingPair struct {
-	peerID string
-	// createdPeer records whether this pairing is what put the peer on the list.
-	// A mismatch removes only a row this pairing created: re-verifying a
-	// colleague of two years and seeing different words is an alarm about an
-	// existing relationship, not a reason to discard it and its admissions.
-	createdPeer bool
-	created     time.Time
+	peerID  string
+	created time.Time
 }
 
 type pairRegistry struct {
@@ -56,7 +51,7 @@ type pairRegistry struct {
 }
 
 // newPairing records an intent to pair and returns the id its page lives at.
-func (d *Daemon) newPairing(peerID string, createdPeer bool) string {
+func (d *Daemon) newPairing(peerID string) string {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		// Never guess an id. A predictable one would let another page start a
@@ -75,7 +70,7 @@ func (d *Daemon) newPairing(peerID string, createdPeer bool) string {
 			delete(d.pairs.byID, k)
 		}
 	}
-	d.pairs.byID[id] = &pendingPair{peerID: peerID, createdPeer: createdPeer, created: time.Now()}
+	d.pairs.byID[id] = &pendingPair{peerID: peerID, created: time.Now()}
 	return id
 }
 
@@ -141,7 +136,9 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if name != "" {
-			if err := d.members.Record(req.Peer, name, "your pairing with them"); err != nil {
+			// A name the user gives goes to the user's other machines when it is given
+			// (D-228; D-313).
+			if err := d.members.RecordGiven(d.id, req.Peer, name, "your pairing with them"); err != nil {
 				writeJSON(w, pairNewResponse{Error: err.Error()})
 				return
 			}
@@ -154,7 +151,7 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pairNewResponse{Error: err.Error()})
 		return
 	}
-	id := d.newPairing(req.Peer, createdPeer)
+	id := d.newPairing(req.Peer)
 	if id == "" {
 		writeJSON(w, pairNewResponse{Error: "could not generate a pairing link"})
 		return

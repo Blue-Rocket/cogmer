@@ -1431,7 +1431,9 @@ func runJoin(args []string) {
 			// SetPeerEndpoint is an UPDATE: run before the row exists it matches
 			// nothing and the only address anybody had is lost (D-103).
 			if host != "" && !hostKnown {
-				if err := m.Record(host, hostName, "the invitation to "+name); err != nil {
+				// The name the user gave goes to their other machines at once (D-228;
+				// D-313).
+				if err := m.RecordGiven(id, host, hostName, "the invitation to "+name); err != nil {
 					log.Fatalf("join: %v", err)
 				}
 			}

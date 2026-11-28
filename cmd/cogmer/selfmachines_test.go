@@ -356,7 +356,7 @@ func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *
 		t.Fatal(err)
 	}
 	// The pairing's confirmation, as the page sends it.
-	pid := a.d.newPairing(carol, true)
+	pid := a.d.newPairing(carol)
 	a.local(t, "/verify/confirm", verifyConfirmRequest{PairID: pid, Matched: true}, nil)
 	if b.d.members.IsVerified(carol) {
 		t.Fatal("the second machine knew of the verification before any exchange")

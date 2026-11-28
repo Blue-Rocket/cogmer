@@ -21,7 +21,7 @@ func TestEachPairingGetsItsOwnURL(t *testing.T) {
 
 	seen := map[string]bool{}
 	for i := 0; i < 50; i++ {
-		id := d.newPairing(peer, true)
+		id := d.newPairing(peer)
 		if id == "" {
 			t.Fatal("newPairing returned no id")
 		}
@@ -36,7 +36,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
 
-	id := d.newPairing(peer, true)
+	id := d.newPairing(peer)
 	got, ok := d.peerForPairing(id)
 	if !ok || got != peer {
 		t.Fatalf("peerForPairing(%q) = %q,%v; want %q,true", id, got, ok, peer)
@@ -52,7 +52,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 func TestExpiredPairingIsRefused(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
-	id := d.newPairing(peer, true)
+	id := d.newPairing(peer)
 
 	d.pairs.mu.Lock()
 	d.pairs.byID[id].created = time.Now().Add(-pairTTL - time.Minute)
@@ -66,7 +66,7 @@ func TestExpiredPairingIsRefused(t *testing.T) {
 func TestPairPageRendersAndExpires(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
-	id := d.newPairing(peer, true)
+	id := d.newPairing(peer)
 
 	rec := httptest.NewRecorder()
 	d.handlePairPage(rec, httptest.NewRequest(http.MethodGet, "/pair/"+id, nil))
@@ -354,14 +354,14 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 		}
 	})
 
-	t.Run("differed removes what the pairing created", func(t *testing.T) {
+	t.Run("differed keeps the key with no name, marked as mismatched", func(t *testing.T) {
 		d, _ := testDaemon(t)
 		peer := testIdentity(t).PeerID
 		id := startPairing(t, d, peer, "alice")
 		confirm(t, d, id, false)
 
-		if _, present := peerLabel(t, d, peer); present {
-			t.Error("an intercepted key stayed on the list, wearing the name meant for somebody else")
+		if label, present := peerLabel(t, d, peer); !present || label != "" || !d.members.mismatched(peer) {
+			t.Errorf("an intercepted key: present=%v, name %q, mismatched %v; want it kept, unnamed and mismatched", present, label, d.members.mismatched(peer))
 		}
 		// And the name is free again, so pairing with the real person is not
 		// blocked by the attempt that detected the attack.
