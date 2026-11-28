@@ -2198,6 +2198,10 @@ func runPair(args []string) {
 		name = sanitizeName(args[1])
 	}
 	switch {
+	case alreadyDone:
+		// Pairing again re-verifies and takes no name: a colleague already paired is
+		// renamed with peer-rename (D-107, D-257), and keeps the name they have.
+		name = ""
 	case name != "":
 	case theirName != "":
 		// They said what they are called, so asking again would be asking

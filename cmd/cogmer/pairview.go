@@ -176,9 +176,11 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A pairing of a colleague who has no name, and none held, would end verified and
-	// nameless, which D-093 rejects, so it asks for one first.
-	if req.Name == "" && d.members.PendingLabel(req.Peer) == "" && d.members.Label(req.Peer) == "" {
+	// A first pairing of a colleague who has no name, and none held, would end verified
+	// and nameless, which D-093 rejects, so it asks for one first. Pairing again with a
+	// verified colleague asks for none, since a colleague may be left with no name on
+	// purpose (D-257).
+	if req.Name == "" && !d.members.IsVerified(req.Peer) && d.members.PendingLabel(req.Peer) == "" && d.members.Label(req.Peer) == "" {
 		writeJSON(w, pairNewResponse{Error: fmt.Sprintf(commandText(
 			"Give a name for them: /cogmer:peer-pair %s <name>"), PeerName(req.Peer))})
 		return

@@ -475,3 +475,17 @@ func TestAMismatchDiscardsTheNameItsPairingGave(t *testing.T) {
 		t.Errorf("a later match renamed the colleague to %q", label)
 	}
 }
+
+// Re-verifying a colleague left with no name on purpose asks for no name (D-257).
+func TestReverifyingAColleagueWithNoNameAsksForNone(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer := testIdentity(t).PeerID
+	confirm(t, d, startPairing(t, d, peer, "bob"), true)
+	if _, err := renamePeer(d.members, d.id, "bob", PeerName(peer)); err != nil {
+		t.Fatal(err)
+	}
+	confirm(t, d, startPairing(t, d, peer, ""), true)
+	if label := d.members.Label(peer); label != "" {
+		t.Errorf("re-verifying gave the colleague the name %q", label)
+	}
+}
