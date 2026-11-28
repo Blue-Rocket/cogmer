@@ -1184,3 +1184,42 @@ func TestAUsersNameFromTheListsLeavesAVerifiedAdoptedHolderTheName(t *testing.T)
 		t.Errorf("a mismatched key: verified %q, key %q shown by %q", mb.Label(v), mb.Label(k), mb.clashingName(k))
 	}
 }
+
+// Putting off the view's question about naming a colleague never silences the notice
+// about a clash that colleague later meets, and each new clash is shown once until it is
+// dismissed (D-315, D-316).
+func TestAPutOffNamingQuestionNeverSilencesTheClashNotice(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	sam, n := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, n); err != nil {
+		t.Fatal(err)
+	}
+	var res map[string]string
+	postJSON(t, d.handleNamesLater, namesRequest{Peer: n}, &res)
+	// The user names n Sam on another machine.
+	if err := m.applyColleague(nil, userLists{}, n, colleagueEntry{Label: "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	v := d.namesView()
+	if v == nil || len(v.Clashes) != 1 || !strings.Contains(v.Clashes[0].Notice, "do not verify "+m.Called(n)) {
+		t.Fatalf("the clash notice is not shown: %+v", v)
+	}
+	postJSON(t, d.handleNamesNoticed, namesRequest{Peer: n}, &res)
+	if v := d.namesView(); v == nil || v.Clashes[0].Notice != "" {
+		t.Fatalf("the dismissed notice is shown again: %+v", v)
+	}
+	// A new clash for the same key is shown again.
+	if err := m.Allow(testIdentity(t).PeerID, "Kim"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.applyColleague(nil, userLists{}, n, colleagueEntry{Label: "Kim"}); err != nil {
+		t.Fatal(err)
+	}
+	if v := d.namesView(); v == nil || len(v.Clashes) != 1 || v.Clashes[0].Notice == "" {
+		t.Errorf("a new clash is not shown: %+v", v)
+	}
+}

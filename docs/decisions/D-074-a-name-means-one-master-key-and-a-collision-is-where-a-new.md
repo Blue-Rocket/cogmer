@@ -3,8 +3,8 @@
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity, pairing
 
 **Decision.** A name a user gives a peer belongs to one master key, which is the peer's
-identifier (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name held by a
-different key and returns a `NameTakenError` that carries both keys. Its explanation says
+identifier (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name a different key holds,
+returning a `NameTakenError` that carries both keys, by one rule: a name another key holds as a name the user gave is refused, and a name it holds only as adopted from its claim is taken when that key is not verified or the key being named is, leaving that key shown by it with the end of its key, and is refused otherwise (D-315, a colleague given a name another key holds is shown with the end of their key). Its explanation says
 that a changed key is indistinguishable from somebody else's key sent in their name, so the
 user should check on a call before recording it, and that the way to record a new key is to
 `forget` the old one first. When the key that holds the name was never verified, the

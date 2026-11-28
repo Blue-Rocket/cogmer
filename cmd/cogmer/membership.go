@@ -71,7 +71,10 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- 1 when clashing_name is a name this machine adopted from the colleague's claim
   -- rather than one the user gave. A stand-in for a name the user gave takes the name
   -- first once no key holds it (D-315).
-  clashing_adopted INTEGER NOT NULL DEFAULT 0
+  clashing_adopted INTEGER NOT NULL DEFAULT 0,
+  -- When the user dismissed the notice that another key holds clashing_name. Each new
+  -- clash clears it, so that the notice is shown once for each (D-315).
+  clash_noticed_at TEXT
 );
 -- Each name this machine adopted for a colleague with nobody present, from the name the
 -- colleague chose, until the view has shown it to the user once (D-313, every colleague
@@ -83,10 +86,9 @@ CREATE TABLE IF NOT EXISTS adopted_names (
   adopted_at TEXT NOT NULL,
   noticed_at TEXT
 );
--- Each colleague the view has asked the user to name, or told the user about because
--- another key holds the name they would have, and the user answered, put it off or
--- dismissed it, so that the view does so once (D-316, a colleague with no name is named
--- from the name they chose, or the user is asked once; D-315).
+-- Each colleague the view has asked the user to name, and the user answered or put it
+-- off, so that the view asks once (D-316, a colleague with no name is named from the
+-- name they chose, or the user is asked once).
 CREATE TABLE IF NOT EXISTS naming_asked (
   peer_id  TEXT PRIMARY KEY,
   asked_at TEXT NOT NULL
@@ -342,6 +344,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "mismatched_at", "TEXT"},
 		{"known_peers", "name_adopted", "INTEGER NOT NULL DEFAULT 0"},
 		{"known_peers", "clashing_adopted", "INTEGER NOT NULL DEFAULT 0"},
+		{"known_peers", "clash_noticed_at", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},

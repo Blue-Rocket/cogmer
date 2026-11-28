@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
-**Decision.** The name a user gives a colleague is taken with the pairing string, before the ceremony, and written when the pairing records the colleague, who is unverified until the two words match (D-313, every colleague has a name from the moment they are recorded, or is asked about once when none is known). A name another key holds is refused then, while the person is there to choose another, and both the page and the terminal run through one pairing record.
+**Decision.** The name a user gives a colleague is taken with the pairing string, before the ceremony, and written when the pairing records the colleague, who is unverified until the two words match (D-313, every colleague has a name from the moment they are recorded, or is asked about once when none is known). A name another key holds is refused then, while the person is there to choose another, by the rule D-074 (a name means one master key, and a collision is where a new master key surfaces) states, under which an adopted name an unverified key holds is taken instead (D-315, a colleague given a name another key holds is shown with the end of their key), and both the page and the terminal run through one pairing record.
 
 **Support.**
 - A second completion point forces a bad choice between defaulting the label to the derived

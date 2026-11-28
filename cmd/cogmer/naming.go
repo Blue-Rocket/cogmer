@@ -136,7 +136,7 @@ func (m *Membership) setClashing(peer, name, origin string, adopted bool) error 
 	_, err := m.db.Exec(`
 		INSERT INTO known_peers (peer_id, name, added_at, origin, clashing_name, clashing_adopted) VALUES (?,'',?,NULLIF(?, ''),?,?)
 		ON CONFLICT(peer_id) DO UPDATE SET name = '', name_adopted = 0, clashing_name = excluded.clashing_name,
-			clashing_adopted = excluded.clashing_adopted`,
+			clashing_adopted = excluded.clashing_adopted, clash_noticed_at = NULL`,
 		peer, time.Now().UTC().Format(time.RFC3339), origin, name, flag)
 	if err == nil {
 		log.Printf("colleagues: another key holds the name %s, so %s is shown as %s until you name them", name, peer, standIn(name, peer, standInChars))
@@ -362,7 +362,7 @@ type NameClash struct {
 // that key holds it.
 func (m *Membership) NameClashes() []NameClash {
 	rows, err := m.db.Query(`SELECT c.peer_id, c.clashing_name, h.peer_id,
-		EXISTS (SELECT 1 FROM naming_asked a WHERE a.peer_id = c.peer_id)
+		c.clash_noticed_at IS NOT NULL
 		FROM known_peers c JOIN known_peers h ON h.name = c.clashing_name AND h.peer_id <> c.peer_id
 		WHERE c.name = '' AND COALESCE(c.clashing_name, '') <> '' ORDER BY c.clashing_name, c.peer_id`)
 	if err != nil {
@@ -449,9 +449,16 @@ func (m *Membership) UnnamedToAsk() []KnownPeer {
 	return out
 }
 
+// MarkClashNoticed records that the user dismissed the notice that another key holds
+// the name peer is shown by, so that the notice for this clash is shown once (D-315).
+func (m *Membership) MarkClashNoticed(peer string) error {
+	_, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE peer_id = ?`,
+		time.Now().UTC().Format(time.RFC3339), m.colleagueOf(peer))
+	return err
+}
+
 // MarkNamingAsked records that the view asked the user to name peer, and the user
-// answered or put it off, or that the user dismissed the notice about the name another
-// key holds, so that the view does either once.
+// answered or put it off, so that the view asks once.
 func (m *Membership) MarkNamingAsked(peer string) error {
 	_, err := m.db.Exec(`INSERT OR IGNORE INTO naming_asked (peer_id, asked_at) VALUES (?,?)`,
 		peer, time.Now().UTC().Format(time.RFC3339))
@@ -663,7 +670,7 @@ func (d *Daemon) handleNamesNoticed(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if err := d.members.MarkNamingAsked(req.Peer); err != nil {
+	if err := d.members.MarkClashNoticed(req.Peer); err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
