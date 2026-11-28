@@ -663,9 +663,11 @@ label, and show the derived name beside it for a peer who is not verified, besid
 peer who has no label, so that no peer is shown by its own claim alone, and in the list
 of colleagues.
 
-Every colleague has a label from the moment they are recorded, or, when another key
-holds the name they would have, is shown by that name with the end of their key, and is
-unverified until the user and the colleague compare words. An unverified colleague exchanges nothing, so
+Every colleague has a name from the moment they are recorded, or is asked about once when
+none is known: a label, or, when another key holds the name they would have, that name
+with the end of their key. A key whose pairing ended in words that did not match has
+neither, and is not asked about. Every colleague is unverified until the user and the
+colleague compare words. An unverified colleague exchanges nothing, so
 a label on one names nothing the user relies on, and a user never meets a colleague
 known only by a word pair nobody chose.
 
@@ -682,7 +684,10 @@ theirs is known.
 
 A key whose pairing ended in words that did not match is never asked about and never
 given a name it claims, until a later pairing verifies it, so that a key that stood in for
-a colleague never comes to carry that colleague's name.
+a colleague never comes to carry that colleague's name. This holds on every machine of the
+user's, so that a substitution caught on one machine is not left wearing the colleague's
+name on another; a name the user gives the key later, on any of them, is used as any name
+is.
 
 Only a name the colleague chose is taken for them. A name guessed from the username on
 the colleague's computer says nothing about what they want to be called, so a colleague
@@ -701,6 +706,10 @@ as when an offer or the user's lists arrive, the key that holds it keeps it. The
 colleague is given no label and is shown by the name followed by the last four
 characters of their key, such as Sam·3f9A, until the user names them, so that a user
 never finds a colleague they know renamed by somebody else's arrival.
+
+Once no key holds that name, because its holder was forgotten or renamed, the colleague
+shown with the end of their key is a colleague with no name and a claim, and is named from
+the claim as any such colleague is, so that nobody is set apart from a name nobody holds.
 
 A verified key takes a label from a key not verified that holds it, and the key not
 verified is shown by the label with the end of its own key, so that a label never comes

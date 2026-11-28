@@ -737,3 +737,98 @@ func TestTheInjectedBlockNeverGivesAStandInAsALabel(t *testing.T) {
 		t.Error("the block does not say what the stand-in is for")
 	}
 }
+
+// A mismatch on one of the user's machines takes the name back on every one of them:
+// the other machine clears the name, and neither asks about the key nor adopts the
+// name it claims, until a pairing verifies it (D-184, D-228).
+func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
+	a, b := twoMachines(t)
+	peer := testIdentity(t).PeerID
+	a.use(t)
+	startPairing(t, a.d, peer, "alice")
+	if err := a.d.members.RecordColleague(a.d.id, peer); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	if b.d.members.Label(peer) != "alice" {
+		t.Fatalf("setup: the other machine calls the key %q", b.d.members.Label(peer))
+	}
+	confirm(t, a.d, startPairing(t, a.d, peer, ""), false)
+	for i := 0; i < 2; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	m := b.d.members
+	if m.Label(peer) != "" || !m.mismatched(peer) {
+		t.Fatalf("on the other machine: name %q, mismatch recorded %v", m.Label(peer), m.mismatched(peer))
+	}
+	b.use(t)
+	chooseName(t, peer, "Alice", 1)
+	m.NameUnnamed(b.d.id)
+	if m.Label(peer) != "" {
+		t.Errorf("the other machine adopted the name the key claims: %q", m.Label(peer))
+	}
+	if v := b.d.namesView(); v != nil && len(v.Unnamed) != 0 {
+		t.Errorf("the other machine asks the user to name the key: %+v", v.Unnamed)
+	}
+	// A later name the user gives the key on another machine is applied, by the lists'
+	// order, as any label is.
+	if _, err := renamePeer(a.d.members, a.d.id, peer, "maybe alice"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	if m.Label(peer) != "maybe alice" || !m.mismatched(peer) {
+		t.Errorf("a later name: %q, mismatch recorded %v", m.Label(peer), m.mismatched(peer))
+	}
+}
+
+// A colleague shown by a name another key holds is shown by it no longer once no key
+// holds it: they are a colleague with no name and a claim, and the block given to the
+// model says nothing of another colleague's name (D-315, D-099).
+func TestANameNoKeyHoldsIsNoLongerHeldAgainstAnyone(t *testing.T) {
+	m := testMembership(t)
+	sam, other, third := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Allow(third, "Kim"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{other} {
+		if _, err := m.RecordUnattended(nil, p, "Sam", "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.RecordUnattended(nil, testIdentity(t).PeerID, "Kim", "x"); err != nil {
+		t.Fatal(err)
+	}
+	facts := receivingFacts{m: m, self: testIdentity(t).PeerID}
+	if name, _ := facts.NameHeldByAnother(other); name != "Sam" {
+		t.Fatalf("while Sam is held: %q", name)
+	}
+	if err := m.Forget(sam); err != nil {
+		t.Fatal(err)
+	}
+	if m.clashingName(other) != "" || m.Called(other) != "" {
+		t.Errorf("after the holder was forgotten: held %q, shown %q", m.clashingName(other), m.Called(other))
+	}
+	if name, _ := facts.NameHeldByAnother(other); name != "" {
+		t.Errorf("the block still says %q is another colleague's name", name)
+	}
+	if c := m.NameClashes(); len(c) != 1 || c[0].Base != "Kim" {
+		t.Errorf("the other clash changed: %+v", c)
+	}
+	// Renaming a holder frees the name in the same way.
+	if _, err := renamePeer(m, testIdentity(t), "Kim", "Kim Lee"); err != nil {
+		t.Fatal(err)
+	}
+	if c := m.NameClashes(); len(c) != 0 {
+		t.Errorf("after the holder was renamed: %+v", c)
+	}
+}

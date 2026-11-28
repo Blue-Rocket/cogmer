@@ -186,8 +186,10 @@ func (f receivingFacts) NameHeldByAnother(peer string) (string, string) {
 	if peer == f.self || f.m.Label(peer) != "" {
 		return "", ""
 	}
+	// Only while another key holds the name: a colleague whose name no key holds is
+	// one with no name and a claim (D-315).
 	name := f.m.clashingName(peer)
-	if name == "" {
+	if name == "" || f.m.holderOf(name, f.m.colleagueOf(peer)) == "" {
 		return "", ""
 	}
 	return name, f.m.Called(peer)

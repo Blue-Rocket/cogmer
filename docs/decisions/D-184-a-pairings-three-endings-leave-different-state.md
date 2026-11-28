@@ -10,7 +10,11 @@ verified colleague as they were. A key whose name a mismatch took back is record
 until a later pairing verifies it, and until then the view never asks the user to name it
 and no name it claims is adopted for it (D-316, a colleague with no name is named from the
 name they chose, or the user is asked once), since the name it claims is the colleague's
-whom it stood in for.
+whom it stood in for. The take-back holds on every machine of the user's: the user's lists
+carry the cleared label and when the mismatch happened, and each machine clears the name,
+records the mismatch and treats the key as this one does, until a verification clears it
+(D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines). The lists' order decides between the cleared label and a name the user gives the
+key later on another machine, which is written where no other key holds it.
 
 **Support.**
 - Abandoning and mismatching once left identical state, so a detected interception left the

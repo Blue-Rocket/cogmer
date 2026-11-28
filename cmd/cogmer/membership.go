@@ -763,6 +763,8 @@ func (m *Membership) Record(peerID, name, origin string) error {
 // given a name is no longer shown by a name another key holds, and the view's question
 // or notice about their name is answered (D-315; D-316).
 func (m *Membership) writeName(peerID, name, origin string) error {
+	before := m.Label(peerID)
+	defer m.releaseName(before)
 	_, err := m.db.Exec(`
 		INSERT INTO known_peers (peer_id, name, added_at, origin) VALUES (?,?,?,NULLIF(?, ''))
 		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name,
@@ -785,11 +787,25 @@ func (m *Membership) writeName(peerID, name, origin string) error {
 // gates synchronization and injection), while the room's other guests keep working
 // with them.
 func (m *Membership) Forget(peerID string) error {
+	before := m.Label(peerID)
 	_, err := m.db.Exec(`DELETE FROM known_peers WHERE peer_id = ?`, peerID)
 	if err == nil {
 		_, _ = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
+		m.releaseName(before)
 	}
 	return err
+}
+
+// releaseName drops name from every colleague shown by it with the end of their key
+// once no key holds it, so that each is a colleague with no name and a claim, named
+// from it as D-316 says (D-315, a colleague given a name another key holds is shown
+// with the end of their key).
+func (m *Membership) releaseName(name string) {
+	if name == "" {
+		return
+	}
+	_, _ = m.db.Exec(`UPDATE known_peers SET clashing_name = NULL WHERE name = '' AND clashing_name = ?
+		AND NOT EXISTS (SELECT 1 FROM known_peers h WHERE h.name = ?)`, name, name)
 }
 
 // Knows reports whether this machine holds a key for a peer. Verification

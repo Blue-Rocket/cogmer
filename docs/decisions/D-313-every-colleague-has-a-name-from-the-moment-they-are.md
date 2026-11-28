@@ -6,7 +6,7 @@
 
 **Rejected.**
 - *Holding the name apart from the label until the words match, and writing it then.* A held name had to answer for a pairing abandoned and resumed, a rename in between, a name copied from the user's other machines in between, a name taken by another key in between, a mismatch on a colleague on the list and a pairing run again, and each answer made another case. `6602cc9`, `78c385f`, `79acb37` and `2d9074c`.
-- *Recording a colleague with no name, shown by the name derived from their key.* Every path that did so left a colleague called by a name nobody chose, which users then typed, so a key made to derive a verified colleague's name could receive that colleague's commands. `dfce064`.
+- *Recording a colleague with no name, shown by the name derived from their key, as the routine way a colleague is recorded.* Every path that did so left a colleague called by a name nobody chose, which users then typed, so a key made to derive a verified colleague's name could receive that colleague's commands. `dfce064`. A colleague left with no name, because none is known or their pairing ended in a mismatch, is shown by the derived name with any claim of theirs, which holds because the derived name is a fingerprint no command takes (D-317, a derived name is a fingerprint that nobody types).
 - *Asking for the name after the words matched.* It adds a second completion point, which D-093 (the label is collected with the pairing string, and a clash is refused before the ceremony) rejects.
 - *Adopting a name with nobody present and saying so only in the log.* Nobody reads the log, so a user would meet a colleague under a name they never saw chosen.
 

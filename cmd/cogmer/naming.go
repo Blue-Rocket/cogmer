@@ -112,6 +112,11 @@ func (m *Membership) setClashing(peer, name, origin string) error {
 	if m.Knows(peer) && m.Label(peer) == "" && m.clashingName(peer) == name {
 		return nil
 	}
+	// A colleague giving up a name of their own other than this one releases it; the
+	// name a holder gives up to a verified key is taken by that key next.
+	if before := m.Label(peer); before != name {
+		defer m.releaseName(before)
+	}
 	_, err := m.db.Exec(`
 		INSERT INTO known_peers (peer_id, name, added_at, origin, clashing_name) VALUES (?,'',?,NULLIF(?, ''),?)
 		ON CONFLICT(peer_id) DO UPDATE SET name = '', clashing_name = excluded.clashing_name`,
@@ -494,6 +499,14 @@ func (m *Membership) markMismatched(peer string) error {
 	return err
 }
 
+// mismatchedAt is when a key's pairing ended in a mismatch, or empty when it did not
+// or a pairing has verified it since.
+func (m *Membership) mismatchedAt(peer string) string {
+	var at string
+	_ = m.db.QueryRow(`SELECT COALESCE(mismatched_at, '') FROM known_peers WHERE peer_id = ?`, m.colleagueOf(peer)).Scan(&at)
+	return at
+}
+
 // mismatched reports whether a key's pairing ended in a mismatch and no pairing has
 // verified it since.
 func (m *Membership) mismatched(peer string) bool {
@@ -506,7 +519,9 @@ func (m *Membership) mismatched(peer string) bool {
 // were shown by, when the words did not match on a key never verified (D-184), or a
 // label is taken back from a suspended machine (D-315).
 func (m *Membership) clearName(peer string) error {
+	before := m.Label(peer)
 	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clashing_name = NULL WHERE peer_id = ?`, m.colleagueOf(peer))
+	m.releaseName(before)
 	return err
 }
 

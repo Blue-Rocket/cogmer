@@ -42,9 +42,14 @@ const (
 	fieldVerified  = "verified"
 	fieldForgotten = "forgotten"
 	fieldEndpoints = "endpoints"
-	fieldName      = "name"
-	fieldOffer     = "offer"
-	fieldMachine   = "machine:"
+	// fieldMismatched is when a pairing with the colleague, never verified, ended in
+	// words that did not match, or empty once a pairing verifies them (D-184). A
+	// program that does not know the field leaves it alone, as rebuildLists does with
+	// any field it does not know, so the records' format is unchanged.
+	fieldMismatched = "mismatched"
+	fieldName       = "name"
+	fieldOffer      = "offer"
+	fieldMachine    = "machine:"
 )
 
 // colleagueEntry is a colleague as their fields leave them: the label the user gave
@@ -56,6 +61,9 @@ type colleagueEntry struct {
 	Verified  string
 	Forgotten bool
 	Endpoints []string
+	// Mismatched is when a pairing with the colleague ended in a mismatch while they
+	// were never verified, or empty.
+	Mismatched string
 	// LabelBy is the machine whose change set the label, which says where a colleague
 	// recorded from the lists came from (D-315). It is read from the change and is no
 	// field of the lists.
@@ -129,6 +137,8 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				json.Unmarshal([]byte(c.Value), &v.Forgotten)
 			case fieldEndpoints:
 				json.Unmarshal([]byte(c.Value), &v.Endpoints)
+			case fieldMismatched:
+				json.Unmarshal([]byte(c.Value), &v.Mismatched)
 			default:
 				continue
 			}
@@ -269,7 +279,8 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 	if !m.Knows(peer) {
 		return m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, true)
 	}
-	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer)}
+	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer),
+		Mismatched: m.mismatchedAt(peer)}
 	if now.Label == "" && m.clashingName(peer) != "" {
 		// A colleague shown here by a name another key holds has no name of the user's
 		// here, and the label the lists hold for them is left as it is, since it is
@@ -281,6 +292,7 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 		m.writeFieldIfChanged(id, pre+fieldLabel, was.Label, now.Label),
 		m.writeFieldIfChanged(id, pre+fieldVerified, was.Verified, now.Verified),
 		m.writeFieldIfChanged(id, pre+fieldEndpoints, was.Endpoints, now.Endpoints),
+		m.writeFieldIfChanged(id, pre+fieldMismatched, was.Mismatched, now.Mismatched),
 	)
 }
 
@@ -548,7 +560,14 @@ func (m *Membership) applyColleague(id *Identity, l userLists, peer string, v co
 			return err
 		}
 	}
-	if err := m.settleName(id, l, peer, v); err != nil {
+	if v.Mismatched != "" && v.Verified == "" {
+		// A pairing on another of the user's machines ended in a mismatch, so the key
+		// is held here as it is there: its name taken back unless the user named it
+		// since, never asked about and never given a name it claims (D-184).
+		if err := m.applyMismatch(peer, v); err != nil {
+			return err
+		}
+	} else if err := m.settleName(id, l, peer, v); err != nil {
 		return err
 	}
 	if (v.Verified != "") != m.IsVerified(peer) {
@@ -655,6 +674,35 @@ func (m *Membership) settleName(id *Identity, l userLists, peer string, v collea
 		return err
 	}
 	_, err := m.placeName(peer, want, m.copiedFrom(v.LabelBy), v.Verified != "", false)
+	return err
+}
+
+// applyMismatch holds a key whose pairing ended in a mismatch on another of the user's
+// machines as that machine holds it. The label the lists settled on decides its name:
+// an empty one takes the name back, and a name the user gave it since is written when no
+// other key holds it, and is never placed beside another key's name (D-184; D-228).
+func (m *Membership) applyMismatch(peer string, v colleagueEntry) error {
+	peer = m.colleagueOf(peer)
+	want := v.Label
+	if want == PeerName(peer) {
+		want = ""
+	}
+	if !m.Knows(peer) {
+		if err := m.writeName(peer, "", m.copiedFrom(v.LabelBy)); err != nil {
+			return err
+		}
+	}
+	switch {
+	case want == "":
+		if err := m.clearName(peer); err != nil {
+			return err
+		}
+	case m.Label(peer) != want && m.holderOf(want, peer) == "":
+		if err := m.writeName(peer, want, ""); err != nil {
+			return err
+		}
+	}
+	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`, v.Mismatched, peer)
 	return err
 }
 
