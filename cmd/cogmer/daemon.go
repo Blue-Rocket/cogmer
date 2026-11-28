@@ -545,7 +545,14 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"stored": false})
 		return
 	}
-	turn, err := host.ReassembleTurn(req.TranscriptPath, req.LastAssistantMessage, req.TurnID)
+	store, serr := d.storeFor(room.RoomID)
+	if serr != nil {
+		http.Error(w, serr.Error(), http.StatusInternalServerError)
+		return
+	}
+	t := stopTranscriptFor(store, req.SessionID, req.TranscriptPath)
+	defer t.Close()
+	turn, err := host.ReassembleTurn(t, req.LastAssistantMessage, req.TurnID)
 	if errors.Is(err, errTranscriptRefused) {
 		log.Printf("assistant: session %.8s sent a transcript path cogmer will not open (%v); the turn is not captured", req.SessionID, err)
 		writeJSON(w, map[string]any{"stored": false})
@@ -555,13 +562,11 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	store, serr := d.storeFor(room.RoomID)
-	if serr != nil {
-		http.Error(w, serr.Error(), http.StatusInternalServerError)
-		return
-	}
-	d.confirmDelivery(store, req, host)
+	confirmed := d.confirmDelivery(store, req, host, t)
 	if strings.TrimSpace(turn.Text) == "" {
+		if confirmed {
+			keepTranscriptCursor(store, req.SessionID, t)
+		}
 		writeJSON(w, map[string]any{"stored": false})
 		return
 	}
@@ -572,32 +577,66 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The cursor moves only once the turn and the delivery it showed are stored, so a stop that
+	// fails part way is read again in full by the next one (D-318).
+	if confirmed {
+		keepTranscriptCursor(store, req.SessionID, t)
+	}
 	d.notify()
 	log.Printf("ASSISTANT_MESSAGE session=%.8s chars=%d tools=%d",
 		req.SessionID, len(turn.Text), len(turn.ToolCalls))
 	writeJSON(w, map[string]any{"stored": true, "chars": len(turn.Text)})
 }
 
+// stopTranscriptFor is the part of the session's transcript its stop reads, from where the
+// session's last stop finished. A cursor that cannot be read means the whole transcript is read.
+func stopTranscriptFor(store *Store, sessionID, path string) *stopTranscript {
+	c, err := store.TranscriptCursor(sessionID)
+	if err != nil {
+		log.Printf("delivery: the transcript cursor of session %.8s is unreadable (%v); reading the whole transcript", sessionID, err)
+	}
+	return newStopTranscript(path, c)
+}
+
+// keepTranscriptCursor records where the session's next stop starts reading its transcript.
+func keepTranscriptCursor(store *Store, sessionID string, t *stopTranscript) {
+	c, ok := t.next()
+	if !ok {
+		return
+	}
+	if err := store.SaveTranscriptCursor(sessionID, c); err != nil {
+		log.Printf("delivery: the transcript cursor of session %.8s was not saved (%v); its next stop reads from the last one saved", sessionID, err)
+	}
+}
+
 // confirmDelivery derives §19 delivery state from what the transcript shows
 // the model actually received, rather than from the fact that a hook was called.
-func (d *Daemon) confirmDelivery(store *Store, req stopReq, host Host) {
+// It reports whether what the stop read is recorded, so that the session's
+// transcript cursor may move past it.
+func (d *Daemon) confirmDelivery(store *Store, req stopReq, host Host, t *stopTranscript) bool {
 	// A Claude Code session whose hooks send no transcript path, as a Cowork cloud task's do,
 	// has no evidence to read. Its stop call for a prompt counts the turns offered at that
 	// prompt as delivered, so that the next prompt is not given the whole room again (D-296).
 	if _, claude := host.(claudeHost); claude && req.TranscriptPath == "" {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if n, err := store.CommitPending(req.SessionID, req.PromptID); err != nil {
+		n, err := store.CommitPending(req.SessionID, req.PromptID)
+		if err != nil {
 			log.Printf("delivery: commit at stop failed: %v", err)
-		} else if n > 0 {
+			return false
+		}
+		if n > 0 {
 			log.Printf("delivery: no transcript path from session %.8s, so %d event(s) offered at its prompt are counted delivered at stop", req.SessionID, n)
 		}
-		return
+		return true
 	}
-	blocks, err := host.InjectedBlocks(req.TranscriptPath)
+	// The blocks the stop finds are those after the session's transcript cursor. A block before
+	// it was read by an earlier stop, which confirmed it or found no injection pending for it,
+	// since an injection is recorded as pending before its block reaches the transcript.
+	blocks, err := host.InjectedBlocks(t)
 	if err != nil {
 		log.Printf("delivery: transcript unreadable (%v); nothing confirmed", err)
-		return
+		return false
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -611,23 +650,29 @@ func (d *Daemon) confirmDelivery(store *Store, req stopReq, host Host) {
 		// So only trust the turn when a check has actually FAILED. Otherwise
 		// leave the events pending: they will be re-offered next prompt, which
 		// is noisy and self-announcing rather than silent and lossy.
+		//
+		// The evidence is looked for in the lines after the session's cursor, which is
+		// where the block of this stop's prompt is written. A block before the cursor
+		// was offered at an earlier prompt and says nothing about this one (D-318).
+		// The log line is for a prompt that was offered turns, so a stop whose prompt
+		// was offered nothing says nothing, whatever older injections are pending.
 		version := d.hostVersion(host)
 		if !host.MayTrustWithoutEvidence(version) {
-			if n, _ := store.PendingCount(req.SessionID); n > 0 {
-				log.Printf("delivery: no injection evidence in session %.8s (%d pending); re-offering. If this repeats, run `cogmer doctor --host %s`",
+			if n, _ := store.PendingFor(req.SessionID, req.PromptID); n > 0 {
+				log.Printf("delivery: no injection evidence in session %.8s (%d event(s) offered at its prompt); re-offering. If this repeats, run `cogmer doctor --host %s`",
 					req.SessionID, n, host.Name())
 			}
-			return
+			return true
 		}
 		n, err := store.CommitPending(req.SessionID, req.PromptID)
 		if err != nil {
 			log.Printf("delivery: fallback commit failed: %v", err)
-			return
+			return false
 		}
 		if n > 0 {
 			log.Printf("delivery: B20 is known broken on %s %s; committed %d event(s) on trust", host.Name(), version, n)
 		}
-		return
+		return true
 	}
 
 	hashes := make([]string, len(blocks))
@@ -637,7 +682,7 @@ func (d *Daemon) confirmDelivery(store *Store, req stopReq, host Host) {
 	n, err := store.ConfirmDelivered(req.SessionID, hashes)
 	if err != nil {
 		log.Printf("delivery: confirmation failed: %v", err)
-		return
+		return false
 	}
 	if n > 0 {
 		log.Printf("delivery: confirmed %d event(s) present in session %.8s", n, req.SessionID)
@@ -646,6 +691,7 @@ func (d *Daemon) confirmDelivery(store *Store, req stopReq, host Host) {
 		// file for a block over the host's limit, which is not the block that was offered.
 		log.Printf("delivery: the host stored a block of session %.8s as a preview, so it is not counted as delivered. COGMER_MAX_BLOCK_CHARS is above what the host injects whole (%d is the default)", req.SessionID, defaultMaxInjectedBlock)
 	}
+	return true
 }
 
 // handleEvents serves one named room, given as ?room=<name>. It does not choose

@@ -232,7 +232,7 @@ func TestCodexCannotUseAClaudeDeliveryFallback(t *testing.T) {
 	d := &Daemon{}
 	d.versions.lookup = func(Host) string { return "test-claude" }
 	t.Cleanup(d.background.Wait)
-	d.confirmDelivery(s, stopReq{Host: "codex", SessionID: "codex:mine", PromptID: "turn", TranscriptPath: write(t, codexTranscript)}, codexHost{})
+	confirmAtStop(d, s, stopReq{Host: "codex", SessionID: "codex:mine", PromptID: "turn", TranscriptPath: write(t, codexTranscript)}, codexHost{})
 	left, _ := s.UndeliveredFor("test", "codex:mine")
 	if len(left) != 1 {
 		t.Fatal("Claude's broken attachment check confirmed a Codex injection without evidence")

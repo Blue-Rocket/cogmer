@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -37,7 +39,12 @@ func readCodexRecords(path string) ([]codexRecord, error) {
 		return nil, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
+	return codexRecords(f)
+}
+
+// codexRecords is readCodexRecords over the lines in holds.
+func codexRecords(in io.Reader) ([]codexRecord, error) {
+	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
 	var records []codexRecord
 	for sc.Scan() {
@@ -61,17 +68,44 @@ func ReassembleCodexTurn(path, lastMessage, turnID string) (*AssistantTurn, erro
 	if err != nil {
 		return nil, err
 	}
+	return reassembleCodexTurn(records, lastMessage, turnID)
+}
+
+// errCodexSubagent refuses a subagent's rollout, which is a nested session and not the room's.
+var errCodexSubagent = errors.New("a Codex subagent transcript is not a room session")
+
+// isCodexSubagent reports whether a record is the session_meta of a subagent's rollout.
+func isCodexSubagent(r codexRecord) bool {
+	return r.Type == "session_meta" && strings.Contains(string(r.Payload.Source), `"subagent"`)
+}
+
+// codexFirstRecord is the first line of a rollout, which is its session_meta.
+func codexFirstRecord(in io.Reader) (codexRecord, error) {
+	var r codexRecord
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
+	if sc.Scan() {
+		_ = json.Unmarshal(sc.Bytes(), &r)
+	}
+	return r, sc.Err()
+}
+
+// errTurnStartNotRead marks a Codex turn whose task_started is not among the records read.
+var errTurnStartNotRead = errors.New("the turn's task_started was not read")
+
+// reassembleCodexTurn is ReassembleCodexTurn over records already read.
+func reassembleCodexTurn(records []codexRecord, lastMessage, turnID string) (*AssistantTurn, error) {
 	start := -1
 	for i, r := range records {
-		if r.Type == "session_meta" && strings.Contains(string(r.Payload.Source), `"subagent"`) {
-			return nil, fmt.Errorf("a Codex subagent transcript is not a room session")
+		if isCodexSubagent(r) {
+			return nil, errCodexSubagent
 		}
 		if r.Type == "event_msg" && r.Payload.Type == "task_started" && r.Payload.TurnID == turnID {
 			start = i
 		}
 	}
 	if start < 0 {
-		return nil, fmt.Errorf("Codex transcript has no task_started for turn %q; run doctor --host codex", turnID)
+		return nil, fmt.Errorf("%w: Codex transcript has no task_started for turn %q; run doctor --host codex", errTurnStartNotRead, turnID)
 	}
 	turn := &AssistantTurn{}
 	var parts []string
@@ -120,6 +154,11 @@ func CodexInjectedBlocks(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return codexInjectedBlocks(records), nil
+}
+
+// codexInjectedBlocks is CodexInjectedBlocks over records already read.
+func codexInjectedBlocks(records []codexRecord) []string {
 	var blocks []string
 	for _, r := range records {
 		p := r.Payload
@@ -139,5 +178,5 @@ func CodexInjectedBlocks(path string) ([]string, error) {
 			}
 		}
 	}
-	return blocks, nil
+	return blocks
 }
