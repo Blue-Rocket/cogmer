@@ -155,9 +155,9 @@ func (m *Membership) LinkMachineKey(key, user string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var userName string
-	var userVerified sql.NullString
-	err = tx.QueryRow(`SELECT name, verified_at FROM known_peers WHERE peer_id = ?`, user).Scan(&userName, &userVerified)
+	var userName, userClashing string
+	var userVerified, userMismatched sql.NullString
+	err = tx.QueryRow(`SELECT name, verified_at, COALESCE(clashing_name, ''), mismatched_at FROM known_peers WHERE peer_id = ?`, user).Scan(&userName, &userVerified, &userClashing, &userMismatched)
 	switch {
 	case err == sql.ErrNoRows:
 		// The ordinary case: the colleague's record moves to their user whole, with
@@ -182,11 +182,16 @@ func (m *Membership) LinkMachineKey(key, user string) (bool, error) {
 				return false, err
 			}
 		}
-		if (userName == "" || userName == PeerName(user)) && name != "" && name != PeerName(key) {
+		// A name the key's row adopted never goes to a user whose pairing ended in a
+		// mismatch, nor in place of a stand-in, which holds a name from elsewhere
+		// (D-184, a pairing's three endings leave different state; D-315, a colleague
+		// given a name another key holds is shown with the end of their key).
+		adoptedOverUsers := adopted == 1 && (userMismatched.Valid || userClashing != "")
+		if (userName == "" || userName == PeerName(user)) && name != "" && name != PeerName(key) && !adoptedOverUsers {
 			// Whether the name was adopted goes with it, so that a name this machine
 			// adopted never becomes one the user gave (D-316, a colleague with no name is
 			// named from the name they chose, or the user is asked once).
-			if _, err := tx.Exec(`UPDATE known_peers SET name = ?, name_adopted = ? WHERE peer_id = ?`, name, adopted, user); err != nil {
+			if _, err := tx.Exec(`UPDATE known_peers SET name = ?, name_adopted = ?, clashing_name = NULL WHERE peer_id = ?`, name, adopted, user); err != nil {
 				return false, err
 			}
 		}

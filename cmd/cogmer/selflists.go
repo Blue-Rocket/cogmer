@@ -713,8 +713,9 @@ func (m *Membership) applyMismatch(peer string, v colleagueEntry) error {
 		}
 	default:
 		// A name the user gave that another key holds here is used as any such name is:
-		// the key is shown by it with the end of its key (D-315).
-		if err := m.setClashing(peer, want, ""); err != nil {
+		// it takes the name from a key that adopted it, and is otherwise shown by it
+		// with the end of its key (D-315).
+		if _, err := m.placeName(peer, want, "", false, false); err != nil {
 			return err
 		}
 	}

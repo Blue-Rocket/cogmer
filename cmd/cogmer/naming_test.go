@@ -823,8 +823,10 @@ func TestANameNoKeyHoldsIsNoLongerHeldAgainstAnyone(t *testing.T) {
 	if err := m.Forget(sam); err != nil {
 		t.Fatal(err)
 	}
-	if m.clashingName(other) != "" || m.Label(other) != "Sam" || !m.adoptedName(other) {
-		t.Errorf("after the holder was forgotten: held %q, name %q", m.clashingName(other), m.Label(other))
+	// "Sam" was given to the colleague as a name, not adopted from their claim, so it is
+	// the user's once they take it.
+	if m.clashingName(other) != "" || m.Label(other) != "Sam" || m.adoptedName(other) {
+		t.Errorf("after the holder was forgotten: held %q, name %q, adopted %v", m.clashingName(other), m.Label(other), m.adoptedName(other))
 	}
 	if name, _ := facts.NameHeldByAnother(other); name != "" {
 		t.Errorf("the block still says %q is another colleague's name", name)
@@ -970,5 +972,96 @@ func TestAVerifiedPairingMakesAnAdoptedNameTheUsers(t *testing.T) {
 	confirm(t, d, startPairing(t, d, peer, ""), true)
 	if m.Label(peer) != "Pat" || m.adoptedName(peer) {
 		t.Errorf("after the pairing: %q, adopted %v", m.Label(peer), m.adoptedName(peer))
+	}
+}
+
+// A name the user gave on one machine reaches a colleague shown here by it with the end
+// of their key, and once the key that held it here is forgotten that colleague takes it
+// ahead of a verified colleague who only claimed it, so both machines agree (D-315).
+func TestAReleasedNameGoesToTheColleagueTheUserGaveIt(t *testing.T) {
+	a, b := twoMachines(t)
+	holder, n, c := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	mb := b.d.members
+	if err := mb.Allow(holder, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mb.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, c); err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	chooseName(t, c, "Sam", 1)
+	mb.NameUnnamed(b.d.id)
+	a.use(t)
+	if err := a.d.members.Allow(n, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.RecordColleague(a.d.id, n); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	if mb.Label(n) != "" || mb.clashingName(n) != "Sam" || mb.clashingName(c) != "Sam" {
+		t.Fatalf("setup on B: n %q/%q, c %q/%q", mb.Label(n), mb.clashingName(n), mb.Label(c), mb.clashingName(c))
+	}
+	if err := mb.Forget(holder); err != nil {
+		t.Fatal(err)
+	}
+	if mb.Label(n) != "Sam" || mb.adoptedName(n) || mb.Label(c) != "" {
+		t.Errorf("on B after the holder went: n %q (adopted %v), c %q", mb.Label(n), mb.adoptedName(n), mb.Label(c))
+	}
+	// Verifying the claimant never makes its claim the user's name while the user gave
+	// the name to another key.
+	if err := mb.confirmName(b.d.id, c); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		a.d.exchangeSelfLists()
+		b.d.exchangeSelfLists()
+	}
+	if a.d.members.Label(n) != "Sam" || mb.Label(n) != "Sam" || mb.lists(b.d.id.User).colleagues[c].Label != "" {
+		t.Errorf("the machines disagree: A %q, B %q, lists for c %q", a.d.members.Label(n), mb.Label(n), mb.lists(b.d.id.User).colleagues[c].Label)
+	}
+}
+
+// A name the user gives takes the name from a key that only adopted it, which is then
+// shown with the end of its key (D-315).
+func TestTheUsersNameTakesItFromAnAdoptedHolder(t *testing.T) {
+	m := testMembership(t)
+	adoptedSam, n := testIdentity(t).PeerID, testIdentity(t).PeerID
+	chooseName(t, adoptedSam, "Sam", 1)
+	if _, err := m.RecordUnattended(nil, adoptedSam, "", "x"); err != nil || !m.adoptedName(adoptedSam) {
+		t.Fatalf("setup: %v", err)
+	}
+	if err := m.Allow(n, "Sam"); err != nil {
+		t.Fatalf("a name the user gave was refused over an adopted one: %v", err)
+	}
+	if m.Label(n) != "Sam" || m.Label(adoptedSam) != "" || m.clashingName(adoptedSam) != "Sam" {
+		t.Errorf("n %q, adopted holder %q/%q", m.Label(n), m.Label(adoptedSam), m.clashingName(adoptedSam))
+	}
+}
+
+// Linking a machine key to its user never gives an adopted name to a user whose pairing
+// ended in a mismatch, nor in place of a stand-in (D-242, D-184, D-315).
+func TestALinkedKeysAdoptedNameNeverReplacesAMismatchOrAStandIn(t *testing.T) {
+	for name, user := range map[string]string{
+		"mismatch": `INSERT INTO known_peers (peer_id, name, added_at, mismatched_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')`,
+		"stand-in": `INSERT INTO known_peers (peer_id, name, added_at, clashing_name) VALUES (?, '', '2026-01-01T00:00:00Z', 'Sam')`,
+	} {
+		m := testMembership(t)
+		key, u := testIdentity(t).PeerID, testIdentity(t).PeerID
+		if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, name_adopted) VALUES (?, 'Pat', '2026-01-01T00:00:00Z', 1)`, key); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.db.Exec(user, u); err != nil {
+			t.Fatal(err)
+		}
+		if linked, err := m.LinkMachineKey(key, u); !linked || err != nil {
+			t.Fatalf("%s: link %v, %v", name, linked, err)
+		}
+		if m.Label(u) != "" {
+			t.Errorf("%s: the user took the adopted name %q", name, m.Label(u))
+		}
 	}
 }

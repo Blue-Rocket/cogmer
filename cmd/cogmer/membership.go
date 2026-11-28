@@ -67,7 +67,11 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- gave. An adopted name is never written to the user's lists, and a name the user
   -- gave, arriving from them, always replaces it (D-316, a colleague with no name is
   -- named from the name they chose, or the user is asked once).
-  name_adopted INTEGER NOT NULL DEFAULT 0
+  name_adopted INTEGER NOT NULL DEFAULT 0,
+  -- 1 when clashing_name is a name this machine adopted from the colleague's claim
+  -- rather than one the user gave. A stand-in for a name the user gave takes the name
+  -- first once no key holds it (D-315).
+  clashing_adopted INTEGER NOT NULL DEFAULT 0
 );
 -- Each name this machine adopted for a colleague with nobody present, from the name the
 -- colleague chose, until the view has shown it to the user once (D-313, every colleague
@@ -337,6 +341,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "clashing_name", "TEXT"},
 		{"known_peers", "mismatched_at", "TEXT"},
 		{"known_peers", "name_adopted", "INTEGER NOT NULL DEFAULT 0"},
+		{"known_peers", "clashing_adopted", "INTEGER NOT NULL DEFAULT 0"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -761,6 +766,13 @@ func (m *Membership) Record(peerID, name, origin string) error {
 	if name == PeerName(peerID) {
 		return &DerivedNameError{Name: name}
 	}
+	// A name the user gives outranks one a machine adopted for another key, which is
+	// then shown by it with the end of its key (D-315).
+	if holder := m.holderOf(name, peerID); holder != "" && m.adoptedName(holder) {
+		if err := m.setClashing(holder, name, "", true); err != nil {
+			return err
+		}
+	}
 	if err := m.NameFree(name, peerID); err != nil {
 		return err
 	}
@@ -816,11 +828,13 @@ func (m *Membership) releaseName(name string) {
 		return
 	}
 	var peer string
-	if m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = '' AND clashing_name = ?
-		ORDER BY verified_at IS NULL, peer_id LIMIT 1`, name).Scan(&peer) != nil {
+	var adopted int
+	if m.db.QueryRow(`SELECT peer_id, clashing_adopted FROM known_peers WHERE name = '' AND clashing_name = ?
+		ORDER BY clashing_adopted, verified_at IS NULL, peer_id LIMIT 1`, name).Scan(&peer, &adopted) != nil {
 		return
 	}
-	if _, err := m.db.Exec(`UPDATE known_peers SET name = ?, clashing_name = NULL, name_adopted = 1 WHERE peer_id = ?`, name, peer); err != nil {
+	if _, err := m.db.Exec(`UPDATE known_peers SET name = ?, clashing_name = NULL, name_adopted = ?, clashing_adopted = 0
+		WHERE peer_id = ?`, name, adopted, peer); err != nil {
 		log.Printf("colleagues: could not give %s the name %s no key holds: %v", peer, name, err)
 	}
 }

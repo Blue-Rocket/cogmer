@@ -716,7 +716,14 @@ never finds a colleague they know renamed by somebody else's arrival.
 Once no key holds that name, because its holder was forgotten, renamed or lost it, a
 colleague shown with the end of their key takes the name itself, so that nobody is set
 apart from a name nobody holds, and a name the user meant for them is not replaced by
-their claim.
+their claim. A colleague the user gave the name to takes it before one who only claimed
+it, so that every machine of the user's gives it to the same colleague.
+
+A name the user gives always outranks a name taken from a colleague's own choice. Given
+to one key while another holds it only as taken that way, it takes the name, and the
+other key is shown by it with the end of its key, so that every machine of the user's
+settles on the user's choice. A pairing never makes a taken name the user's own while the
+user has given that name to another key.
 
 A verified key given a label by the user takes it from a key not verified that holds it,
 and the key not verified is shown by the label with the end of its own key, so that a

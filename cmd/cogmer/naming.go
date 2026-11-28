@@ -91,12 +91,17 @@ func (m *Membership) placeName(peer, want, origin string, verified, adopted bool
 	holder := m.holderOf(want, peer)
 	switch {
 	case holder == "":
+	case !adopted && m.adoptedName(holder):
+		// A name the user gave outranks a name a machine adopted (D-315).
+		if err := m.setClashing(holder, want, "", true); err != nil {
+			return "", err
+		}
 	case verified && !adopted && !m.IsVerified(holder):
-		if err := m.setClashing(holder, want, ""); err != nil {
+		if err := m.setClashing(holder, want, "", false); err != nil {
 			return "", err
 		}
 	default:
-		return "", m.setClashing(peer, want, origin)
+		return "", m.setClashing(peer, want, origin, adopted)
 	}
 	if err := m.writeName(peer, want, origin); err != nil {
 		return "", err
@@ -111,10 +116,16 @@ func (m *Membership) placeName(peer, want, origin string, verified, adopted bool
 }
 
 // setClashing records peer, with no name, as shown by name with the end of their key,
-// since another key holds name (D-315).
-func (m *Membership) setClashing(peer, name, origin string) error {
+// since another key holds name, and whether name was adopted from a claim rather than
+// given by the user, which decides who takes it once no key holds it (D-315).
+func (m *Membership) setClashing(peer, name, origin string, adopted bool) error {
+	flag := 0
+	if adopted {
+		flag = 1
+	}
 	if m.Knows(peer) && m.Label(peer) == "" && m.clashingName(peer) == name {
-		return nil
+		_, err := m.db.Exec(`UPDATE known_peers SET clashing_adopted = MIN(clashing_adopted, ?) WHERE peer_id = ?`, flag, m.colleagueOf(peer))
+		return err
 	}
 	// A colleague giving up a name of their own other than this one releases it; the
 	// name a holder gives up to a verified key is taken by that key next.
@@ -122,9 +133,10 @@ func (m *Membership) setClashing(peer, name, origin string) error {
 		defer m.releaseName(before)
 	}
 	_, err := m.db.Exec(`
-		INSERT INTO known_peers (peer_id, name, added_at, origin, clashing_name) VALUES (?,'',?,NULLIF(?, ''),?)
-		ON CONFLICT(peer_id) DO UPDATE SET name = '', clashing_name = excluded.clashing_name`,
-		peer, time.Now().UTC().Format(time.RFC3339), origin, name)
+		INSERT INTO known_peers (peer_id, name, added_at, origin, clashing_name, clashing_adopted) VALUES (?,'',?,NULLIF(?, ''),?,?)
+		ON CONFLICT(peer_id) DO UPDATE SET name = '', name_adopted = 0, clashing_name = excluded.clashing_name,
+			clashing_adopted = excluded.clashing_adopted`,
+		peer, time.Now().UTC().Format(time.RFC3339), origin, name, flag)
 	if err == nil {
 		log.Printf("colleagues: another key holds the name %s, so %s is shown as %s until you name them", name, peer, standIn(name, peer, standInChars))
 	}
@@ -515,9 +527,23 @@ func (m *Membership) markMismatched(peer string) error {
 
 // confirmName makes a name this machine adopted for a colleague the user's own, once
 // the user has seen it through a pairing that ended verified, so that it is written to
-// the user's lists like any name the user gave (D-313).
-func (m *Membership) confirmName(peer string) error {
-	_, err := m.db.Exec(`UPDATE known_peers SET name_adopted = 0 WHERE peer_id = ?`, m.colleagueOf(peer))
+// the user's lists like any name the user gave (D-313). A name the user's lists give
+// another key stays that key's: the colleague is then shown by it with the end of their
+// key, which the notice about two keys under one name tells the user (D-315).
+func (m *Membership) confirmName(id *Identity, peer string) error {
+	peer = m.colleagueOf(peer)
+	name := m.Label(peer)
+	if name == "" || !m.adoptedName(peer) {
+		return nil
+	}
+	if id.HasUser() {
+		for k, v := range m.lists(id.User).colleagues {
+			if k != peer && !v.Forgotten && v.Label == name {
+				return m.setClashing(peer, name, "", true)
+			}
+		}
+	}
+	_, err := m.db.Exec(`UPDATE known_peers SET name_adopted = 0 WHERE peer_id = ?`, peer)
 	return err
 }
 
