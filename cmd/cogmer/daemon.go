@@ -647,10 +647,16 @@ func (d *Daemon) confirmDelivery(store *Store, req stopReq, host Host, t *stopTr
 		// So only trust the turn when a check has actually FAILED. Otherwise
 		// leave the events pending: they will be re-offered next prompt, which
 		// is noisy and self-announcing rather than silent and lossy.
+		//
+		// The evidence is looked for in the lines after the session's cursor, which is
+		// where the block of this stop's prompt is written. A block before the cursor
+		// was offered at an earlier prompt and says nothing about this one (D-318).
+		// The log line is for a prompt that was offered turns, so a stop whose prompt
+		// was offered nothing says nothing, whatever older injections are pending.
 		version := d.hostVersion(host)
 		if !host.MayTrustWithoutEvidence(version) {
-			if n, _ := store.PendingCount(req.SessionID); n > 0 {
-				log.Printf("delivery: no injection evidence in session %.8s (%d pending); re-offering. If this repeats, run `cogmer doctor --host %s`",
+			if n, _ := store.PendingFor(req.SessionID, req.PromptID); n > 0 {
+				log.Printf("delivery: no injection evidence in session %.8s (%d event(s) offered at its prompt); re-offering. If this repeats, run `cogmer doctor --host %s`",
 					req.SessionID, n, host.Name())
 			}
 			return true

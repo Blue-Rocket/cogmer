@@ -83,6 +83,10 @@ func (t *stopTranscript) reader() (io.Reader, error) {
 	return io.NewSectionReader(t.f, t.from, t.to-t.from), nil
 }
 
+// head holds the transcript from its first byte, for a host that names what a transcript is in
+// its first line. The caller has opened t.
+func (t *stopTranscript) head() io.Reader { return io.NewSectionReader(t.f, 0, t.to) }
+
 // whole reports whether the reader starts at the beginning of the transcript.
 func (t *stopTranscript) whole() bool { return t.from == 0 }
 

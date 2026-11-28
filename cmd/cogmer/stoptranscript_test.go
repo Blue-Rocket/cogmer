@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -407,5 +409,67 @@ func BenchmarkAStopAfterALongSession(b *testing.B) {
 				st.Close()
 			}
 		})
+	}
+}
+
+// A subagent's rollout is refused when the stop reads from a cursor, which starts past the
+// session_meta line that names the subagent.
+func TestACodexSubagentRolloutIsRefusedWhenReadFromACursor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	meta := `{"type":"session_meta","payload":{"source":{"subagent":{"thread_spawn":{}}}}}` + "\n"
+	if err := os.WriteFile(path, []byte(meta+codexTaskStarted("one")+codexAssistant("one", "FIRST")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := newStopTranscript(path, transcriptCursor{})
+	if _, err := first.reader(); err != nil {
+		t.Fatal(err)
+	}
+	cursor, ok := first.next()
+	first.Close()
+	if !ok || cursor.Offset <= int64(len(meta)) {
+		t.Fatalf("no cursor past the session_meta line: %+v", cursor)
+	}
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(codexTaskStarted("two") + codexAssistant("two", "SECOND"))
+	f.Close()
+
+	st := newStopTranscript(path, cursor)
+	defer st.Close()
+	turn, err := (codexHost{}).ReassembleTurn(st, "SECOND", "two")
+	if !errors.Is(err, errCodexSubagent) {
+		t.Errorf("a subagent's rollout read from a cursor gave %+v (%v), want it refused", turn, err)
+	}
+	if st.whole() {
+		t.Error("the test read the whole rollout, so it does not show the refusal from a cursor")
+	}
+}
+
+// A stop says there was no evidence only when its own prompt was offered turns, and says
+// nothing at a stop whose prompt was offered nothing while an older injection is pending.
+func TestNoEvidenceIsReportedOnlyForTheStopsOwnPrompt(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	s := testStore(t)
+	seedTeammate(t, s, 1)
+	events, _ := s.UndeliveredFor("test", "mine")
+	if err := s.RecordPending("lost", "mine", events, "a block that never arrived"); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{}
+	d.versions.lookup = func(Host) string { return "3.0" }
+	t.Cleanup(d.background.Wait)
+	path := write(t, userLine("quiet")+assistantLine("reply"))
+
+	confirmAtStop(d, s, stopReq{SessionID: "mine", PromptID: "quiet", TranscriptPath: path}, claudeHost{})
+	if strings.Contains(logged.String(), "no injection evidence") {
+		t.Errorf("a stop whose prompt was offered nothing reported missing evidence: %q", logged.String())
+	}
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(userLine("again") + assistantLine("reply"))
+	f.Close()
+	confirmAtStop(d, s, stopReq{SessionID: "mine", PromptID: "lost", TranscriptPath: path}, claudeHost{})
+	if !strings.Contains(logged.String(), "no injection evidence") {
+		t.Errorf("a stop whose prompt's injection is missing said nothing: %q", logged.String())
 	}
 }

@@ -1019,11 +1019,23 @@ func (s *Store) SaveTranscriptCursor(sessionID string, c transcriptCursor) error
 	return err
 }
 
-// PendingCount reports how many injections are awaiting confirmation.
-func (s *Store) PendingCount(sessionID string) (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM pending_injection WHERE origin_session_id = ?`, sessionID).Scan(&n)
-	return n, err
+// PendingFor reports how many events the injection offered at a prompt holds while it awaits
+// confirmation, and 0 once it is confirmed or when nothing was offered there.
+func (s *Store) PendingFor(sessionID, promptID string) (int, error) {
+	var ids string
+	err := s.db.QueryRow(`SELECT event_ids FROM pending_injection WHERE prompt_id = ? AND origin_session_id = ?`,
+		promptID, sessionID).Scan(&ids)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var events []string
+	if err := json.Unmarshal([]byte(ids), &events); err != nil {
+		return 0, err
+	}
+	return len(events), nil
 }
 
 // PrunePending bounds unmatched pending rows, which accumulate only when

@@ -463,6 +463,20 @@ func (codexHost) ReassembleTurn(t *stopTranscript, lastMessage, turnID string) (
 	if turnID == "" {
 		return nil, fmt.Errorf("cannot capture a Codex turn without turn_id")
 	}
+	// A rollout names a subagent in its first line, so a read that starts at a cursor reads that
+	// line too, and a subagent's rollout is refused whatever an earlier stop left behind.
+	if err := t.open(); err != nil {
+		return nil, err
+	}
+	if !t.whole() {
+		first, err := codexFirstRecord(t.head())
+		if err != nil {
+			return nil, err
+		}
+		if isCodexSubagent(first) {
+			return nil, errCodexSubagent
+		}
+	}
 	for {
 		in, err := t.reader()
 		if err != nil {

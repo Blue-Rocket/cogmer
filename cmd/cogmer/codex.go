@@ -71,6 +71,25 @@ func ReassembleCodexTurn(path, lastMessage, turnID string) (*AssistantTurn, erro
 	return reassembleCodexTurn(records, lastMessage, turnID)
 }
 
+// errCodexSubagent refuses a subagent's rollout, which is a nested session and not the room's.
+var errCodexSubagent = errors.New("a Codex subagent transcript is not a room session")
+
+// isCodexSubagent reports whether a record is the session_meta of a subagent's rollout.
+func isCodexSubagent(r codexRecord) bool {
+	return r.Type == "session_meta" && strings.Contains(string(r.Payload.Source), `"subagent"`)
+}
+
+// codexFirstRecord is the first line of a rollout, which is its session_meta.
+func codexFirstRecord(in io.Reader) (codexRecord, error) {
+	var r codexRecord
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
+	if sc.Scan() {
+		_ = json.Unmarshal(sc.Bytes(), &r)
+	}
+	return r, sc.Err()
+}
+
 // errTurnStartNotRead marks a Codex turn whose task_started is not among the records read.
 var errTurnStartNotRead = errors.New("the turn's task_started was not read")
 
@@ -78,8 +97,8 @@ var errTurnStartNotRead = errors.New("the turn's task_started was not read")
 func reassembleCodexTurn(records []codexRecord, lastMessage, turnID string) (*AssistantTurn, error) {
 	start := -1
 	for i, r := range records {
-		if r.Type == "session_meta" && strings.Contains(string(r.Payload.Source), `"subagent"`) {
-			return nil, fmt.Errorf("a Codex subagent transcript is not a room session")
+		if isCodexSubagent(r) {
+			return nil, errCodexSubagent
 		}
 		if r.Type == "event_msg" && r.Payload.Type == "task_started" && r.Payload.TurnID == turnID {
 			start = i
