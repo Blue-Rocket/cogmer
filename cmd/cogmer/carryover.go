@@ -147,7 +147,8 @@ func (m *Membership) LinkMachineKey(key, user string) (bool, error) {
 	defer tx.Rollback()
 	var name, added string
 	var verified sql.NullString
-	err = tx.QueryRow(`SELECT name, added_at, verified_at FROM known_peers WHERE peer_id = ?`, key).Scan(&name, &added, &verified)
+	var adopted int
+	err = tx.QueryRow(`SELECT name, added_at, verified_at, name_adopted FROM known_peers WHERE peer_id = ?`, key).Scan(&name, &added, &verified, &adopted)
 	if err == sql.ErrNoRows {
 		return false, nil // a key nobody here knows carries nothing
 	}
@@ -182,7 +183,10 @@ func (m *Membership) LinkMachineKey(key, user string) (bool, error) {
 			}
 		}
 		if (userName == "" || userName == PeerName(user)) && name != "" && name != PeerName(key) {
-			if _, err := tx.Exec(`UPDATE known_peers SET name = ? WHERE peer_id = ?`, name, user); err != nil {
+			// Whether the name was adopted goes with it, so that a name this machine
+			// adopted never becomes one the user gave (D-316, a colleague with no name is
+			// named from the name they chose, or the user is asked once).
+			if _, err := tx.Exec(`UPDATE known_peers SET name = ?, name_adopted = ? WHERE peer_id = ?`, name, adopted, user); err != nil {
 				return false, err
 			}
 		}

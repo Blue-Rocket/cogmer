@@ -805,7 +805,9 @@ func (m *Membership) Forget(peerID string) error {
 }
 
 // releaseName gives name, once no key holds it, to a colleague shown by it with the
-// end of their key: a verified one before one not verified, then the lowest key. The
+// end of their key, whether or not a pairing with them ended in a mismatch, since such a
+// key is shown by a name only the user's lists gave it: a verified one before one not
+// verified, then the lowest key. The
 // name is adopted here and never written to the user's lists, which hold it already
 // when it came from them, and any other colleague shown by it stays shown so (D-315, a
 // colleague given a name another key holds is shown with the end of their key).
@@ -815,7 +817,7 @@ func (m *Membership) releaseName(name string) {
 	}
 	var peer string
 	if m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = '' AND clashing_name = ?
-		AND mismatched_at IS NULL ORDER BY verified_at IS NULL, peer_id LIMIT 1`, name).Scan(&peer) != nil {
+		ORDER BY verified_at IS NULL, peer_id LIMIT 1`, name).Scan(&peer) != nil {
 		return
 	}
 	if _, err := m.db.Exec(`UPDATE known_peers SET name = ?, clashing_name = NULL, name_adopted = 1 WHERE peer_id = ?`, name, peer); err != nil {

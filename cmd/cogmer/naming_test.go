@@ -885,3 +885,90 @@ func TestALaterNameHeldHereShowsAMismatchedKeyWithTheEndOfItsKey(t *testing.T) {
 		t.Errorf("the mismatched key: name %q, shown %q, mismatch %v; bob %q", m.Label(peer), m.Called(peer), m.mismatched(peer), m.Label(bob))
 	}
 }
+
+// A name adopted from a claim never displaces a key that holds it, verified claimant or
+// not: the claimant is shown with the end of their key, on the daemon's start and on the
+// upgrade from a store that held derived names (D-315).
+func TestAnAdoptedClaimNeverDisplacesAHolder(t *testing.T) {
+	m := testMembership(t)
+	held, v, old := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(held, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, v); err != nil {
+		t.Fatal(err)
+	}
+	// A store from before every colleague had a name held the derived name, which the
+	// migration clears.
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, verified_at) VALUES (?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, old, PeerName(old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := clearDerivedLabels(m.db); err != nil {
+		t.Fatal(err)
+	}
+	chooseName(t, v, "Sam", 1)
+	chooseName(t, old, "Sam", 2)
+	m.NameUnnamed(nil)
+	if m.Label(held) != "Sam" {
+		t.Errorf("the holder lost the name the user gave: %q", m.Label(held))
+	}
+	for _, p := range []string{v, old} {
+		if m.Label(p) != "" || m.Called(p) != "Sam·"+keyEnd(p, 4) {
+			t.Errorf("a verified claimant is %q, shown %q", m.Label(p), m.Called(p))
+		}
+	}
+}
+
+// A key whose pairing ended in a mismatch, shown with the end of its key by a name the
+// user's lists gave it, takes that name once no key holds it (D-315, D-184).
+func TestAMismatchedStandInTakesAReleasedName(t *testing.T) {
+	m := testMembership(t)
+	peer, bob := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(bob, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.applyColleague(nil, userLists{}, peer, colleagueEntry{Label: "bob", Mismatched: "2026-11-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Forget(bob); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(peer) != "bob" || !m.mismatched(peer) {
+		t.Errorf("after bob was forgotten the key holds %q, mismatch %v", m.Label(peer), m.mismatched(peer))
+	}
+}
+
+// A machine key's adopted name, carried to its user, is still adopted, so it never
+// reaches the user's lists as a name the user gave (D-316, D-242).
+func TestALinkedKeysAdoptedNameStaysAdopted(t *testing.T) {
+	m := testMembership(t)
+	key, user := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at, name_adopted) VALUES (?, 'Pat', '2026-01-01T00:00:00Z', 1)`, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, user); err != nil {
+		t.Fatal(err)
+	}
+	if linked, err := m.LinkMachineKey(key, user); !linked || err != nil {
+		t.Fatalf("link: %v, %v", linked, err)
+	}
+	if m.Label(user) != "Pat" || !m.adoptedName(user) {
+		t.Errorf("the user is called %q, adopted %v", m.Label(user), m.adoptedName(user))
+	}
+}
+
+// A pairing that ends verified makes a name this machine adopted the user's own, since
+// the user saw it through the pairing (D-313).
+func TestAVerifiedPairingMakesAnAdoptedNameTheUsers(t *testing.T) {
+	d, _ := testDaemon(t)
+	m := d.members
+	peer := testIdentity(t).PeerID
+	chooseName(t, peer, "Pat", 1)
+	if _, err := m.RecordUnattended(nil, peer, "", "x"); err != nil || !m.adoptedName(peer) {
+		t.Fatalf("setup: adopted %v (%v)", m.adoptedName(peer), err)
+	}
+	confirm(t, d, startPairing(t, d, peer, ""), true)
+	if m.Label(peer) != "Pat" || m.adoptedName(peer) {
+		t.Errorf("after the pairing: %q, adopted %v", m.Label(peer), m.adoptedName(peer))
+	}
+}

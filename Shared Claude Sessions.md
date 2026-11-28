@@ -685,7 +685,8 @@ theirs is known.
 A name taken from a colleague's own choice with nobody present belongs to the machine that
 took it. It is never copied to the user's other machines, each of which takes it from the
 same choice, so that only names the user gave travel between them, and a name the user
-gives always replaces one taken this way.
+gives always replaces one taken this way. A pairing that ends verified makes a name taken
+this way the user's own, since the user saw it through the pairing.
 
 A key whose pairing ended in words that did not match is never asked about and never
 given a name it claims, until a later pairing verifies it, so that a key that stood in for
@@ -717,9 +718,11 @@ colleague shown with the end of their key takes the name itself, so that nobody 
 apart from a name nobody holds, and a name the user meant for them is not replaced by
 their claim.
 
-A verified key takes a label from a key not verified that holds it, and the key not
-verified is shown by the label with the end of its own key, so that a label never comes
-to name a key nobody checked in place of one the user verified. The label is placed when
+A verified key given a label by the user takes it from a key not verified that holds it,
+and the key not verified is shown by the label with the end of its own key, so that a
+label never comes to name a key nobody checked in place of one the user verified. A name
+taken from a colleague's own choice never takes a label from anyone, verified or not, so
+that a user never finds a colleague they know renamed by somebody else's claim. The label is placed when
 it would be given, and verifying either key later moves it from neither.
 
 The end of a key is computed each time it is shown, and nothing about it is stored, so

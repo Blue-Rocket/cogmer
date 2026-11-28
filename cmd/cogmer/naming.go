@@ -81,16 +81,17 @@ func (m *Membership) listIfAbsent(id *Identity, peer string) error {
 // placeName gives peer the name want with nobody present, and returns the name peer
 // has after. A name no other key holds is written. A name another key holds stays with
 // that key, and peer is left with no name and shown by want with the end of their key
-// until the user names them, unless peer is verified and the key holding it is not:
-// then peer takes the name, and that key is shown by it with the end of its own key
-// (D-315). Nothing here is written to the user's lists, so every machine of the user's
-// places the name from the lists by this one rule. adopted says want is the name the
+// until the user names them, unless want is a name the user gave, peer is verified and
+// the key holding it is not: then peer takes the name, and that key is shown by it with
+// the end of its own key. A name adopted from a claim never displaces anyone (D-315).
+// Nothing here is written to the user's lists, so every machine of the user's places
+// the name from the lists by this one rule. adopted says want is the name the
 // colleague chose, which the view shows once (D-313).
 func (m *Membership) placeName(peer, want, origin string, verified, adopted bool) (string, error) {
 	holder := m.holderOf(want, peer)
 	switch {
 	case holder == "":
-	case verified && !m.IsVerified(holder):
+	case verified && !adopted && !m.IsVerified(holder):
 		if err := m.setClashing(holder, want, ""); err != nil {
 			return "", err
 		}
@@ -509,6 +510,14 @@ func (m *Membership) markMismatched(peer string) error {
 	}
 	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), m.colleagueOf(peer))
+	return err
+}
+
+// confirmName makes a name this machine adopted for a colleague the user's own, once
+// the user has seen it through a pairing that ended verified, so that it is written to
+// the user's lists like any name the user gave (D-313).
+func (m *Membership) confirmName(peer string) error {
+	_, err := m.db.Exec(`UPDATE known_peers SET name_adopted = 0 WHERE peer_id = ?`, m.colleagueOf(peer))
 	return err
 }
 

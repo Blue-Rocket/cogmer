@@ -511,6 +511,11 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	// just compared two words is waiting on this response.
 	d.inBackground(func() { d.deliverPending(req.Peer) })
 
+	// A name this machine adopted for the colleague is the user's once the user has seen
+	// it through the pairing (D-313).
+	if err := d.members.confirmName(req.Peer); err != nil {
+		log.Printf("verify: could not make the name of %s yours: %v", PeerName(req.Peer), err)
+	}
 	// The colleague, verified, belongs to the user, so the change goes to the user's
 	// other machines (D-228, a colleague verified from one machine is verified from
 	// all of them).

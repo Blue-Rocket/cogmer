@@ -15,8 +15,9 @@ carry the cleared label and when the mismatch happened, and each machine clears 
 records the mismatch and treats the key as this one does, until a verification clears it
 (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines). The lists' order decides between the cleared label and a name the user gives the
 key later on another machine, which is used as any name is, and shows the key with the end
-of its key where another key holds that name here (D-315, a colleague given a name another
-key holds is shown with the end of their key).
+of its key where another key holds that name here, and takes that name like any such key
+once no key holds it (D-315, a colleague given a name another key holds is shown with the
+end of their key).
 
 **Support.**
 - Abandoning and mismatching once left identical state, so a detected interception left the
