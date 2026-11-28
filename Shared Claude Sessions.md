@@ -708,6 +708,11 @@ named or not, so that the user can type what they see. It refuses that form when
 more than one key, and refuses a name the user gave more than one key, listing each with
 the end of its key.
 
+The mark between a name and the end of a key is kept for that use: a name the user types
+holding it is refused, so that no name copies how another colleague is shown. Where the
+mark is typed as a full stop and the result also reads as a name the user gave, the command
+names nobody until the user types the mark as shown or gives the key.
+
 The end of a key proves nothing, since a key can be made until it ends in any characters.
 Verification by comparing words is unchanged, and the derived name is shown beside every
 colleague not verified, so that the user never takes the characters for a check.

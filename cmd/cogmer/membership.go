@@ -693,12 +693,16 @@ func (m *Membership) Labels() map[string]string {
 	return out
 }
 
-// NameFree reports whether name may be given to peerID: no other key has it as the
-// name the user gives it (D-074, a name means one master key). A name derived from a
-// key is a fingerprint and no name a user types, so it is never a clash (D-021).
+// NameFree reports whether name may be given to peerID: it holds no mark that tells
+// colleagues apart, and no other key has it as the name the user gives it (D-074, a
+// name means one master key). A name derived from a key is a fingerprint and no name a
+// user types, so it is never a clash (D-021).
 func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
 		return nil
+	}
+	if strings.Contains(name, standInMark) {
+		return &ReservedMarkError{Name: name}
 	}
 	var existing, verified string
 	if err := m.db.QueryRow(`SELECT peer_id, COALESCE(verified_at,'') FROM known_peers WHERE name = ? AND peer_id <> ?`,
@@ -706,6 +710,15 @@ func (m *Membership) NameFree(name, peerID string) error {
 		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
 	}
 	return nil
+}
+
+// ReservedMarkError is a name holding the mark that separates a name from the end of a
+// key, which would let one colleague's name copy how another is shown (D-316, a
+// colleague the user has not named is shown by their claim with the end of their key).
+type ReservedMarkError struct{ Name string }
+
+func (e *ReservedMarkError) Error() string {
+	return fmt.Sprintf("%q holds %s, which is reserved for telling colleagues apart by the end of their key; give a name without it", e.Name, standInMark)
 }
 
 // Allow records a colleague under name, or renames one, with a person present: a
