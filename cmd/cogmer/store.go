@@ -706,6 +706,49 @@ func (s *Store) ListRoom(room string) ([]Event, error) {
 	return scanEvents(rows)
 }
 
+// eachIdentityClaimAfter calls fn for each event of room stored after the row after,
+// in the order they were stored, with only what an event says of its signer's
+// identity records filled in, and returns the row and identifier of the last one. It
+// reads through idx_events_room and never reads an event's content.
+func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event)) (int64, string, error) {
+	rows, err := s.db.Query(`SELECT rowid_alias, event_id, peer_id, room_id, COALESCE(sig_version, 0),
+		COALESCE(signer, peer_id), identity_version, removals_seen
+		FROM events WHERE room_id = ? AND rowid_alias > ? ORDER BY rowid_alias`, room, after)
+	if err != nil {
+		return after, "", err
+	}
+	defer rows.Close()
+	last, lastID := after, ""
+	for rows.Next() {
+		var e Event
+		var version sql.NullInt64
+		var removals sql.NullString
+		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.SigVersion, &e.Signer, &version, &removals); err != nil {
+			return after, "", err
+		}
+		lastID = e.EventID
+		e.IdentityVersion = uint64(version.Int64)
+		if removals.Valid && removals.String != "" {
+			_ = json.Unmarshal([]byte(removals.String), &e.RemovalsSeen)
+		}
+		fn(e)
+	}
+	if err := rows.Err(); err != nil {
+		return after, "", err
+	}
+	return last, lastID, nil
+}
+
+// eventAtRow is the identifier of the event stored at row, or "" when none is.
+func (s *Store) eventAtRow(row int64) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT event_id FROM events WHERE rowid_alias = ?`, row).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return id, err
+}
+
 // UndeliveredFor returns room events this agent session has not been confirmed
 // to have received, excluding events the session itself produced -- those are
 // already in its own context window (§19). Changes to the room's guest list are
