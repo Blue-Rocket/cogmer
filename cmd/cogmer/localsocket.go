@@ -5,23 +5,28 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-// --- the page and the local API on a Unix socket, for a hosted machine (D-325) ---
+// --- the socket a hosted machine is reached on (D-325) ---
 //
 // A hosted server runs a daemon for each of many users, each under an account of its
 // own, and every account on a server reaches every loopback port on it. So a hosted
-// daemon serves its page and its local API on a Unix socket instead, and listens on
-// no loopback port for them. The proxy in front of the hosted machines reaches the
-// socket, and no other account can.
+// daemon listens on a Unix socket instead, and on no loopback port for its page and its
+// local API. The proxy in front of the hosted machines relays bytes to the socket.
 //
-// Who may connect is decided by the directory the socket is in, not by the daemon
-// reading the caller's credentials. The kernel checks search permission on the
+// Reaching the socket gives a connection no authority. The proxy is not the user, and
+// must not read the user's rooms or act as the user: a hosted page's authority is to
+// come only from a session the page makes with the daemon itself, end to end through
+// the proxy, to the machine's own key and then the user's sign-in. Until that session
+// exists the socket answers /healthz, with nothing in it about the user, and refuses
+// every other request. It serves none of the routes of LocalRoutes.
+//
+// Who may connect at all is decided by the directory the socket is in, not by the
+// daemon reading the caller's credentials. The kernel checks search permission on the
 // directory at connect(), on Linux and on macOS alike, before the daemon sees
 // anything, and the daemon needs to know nothing about the proxy's account. The
 // operator's packaging makes the directory, owned by the user's account, with the
@@ -37,8 +42,8 @@ const socketVar = "COGMER_SOCKET"
 // maxSocketPath is the longest socket path every Unix system cogmer runs on accepts.
 const maxSocketPath = 103
 
-// localSocketPath is the socket the page and the local API are served on, or "" for
-// loopback.
+// localSocketPath is the socket a hosted machine listens on in place of loopback, or ""
+// for loopback.
 func localSocketPath() string { return strings.TrimSpace(os.Getenv(socketVar)) }
 
 // socketDirModeError says what is wrong with a directory's mode and owner for holding
@@ -115,30 +120,23 @@ func listenLocalSocket(path string) (l net.Listener, served bool, err error) {
 	return l, false, nil
 }
 
-// SocketHandler is LocalRoutes as the socket serves them.
-//
-// The Host check of the loopback listener (D-087) does not apply: a request reaches
-// this socket only through the proxy, which chose the socket by the name the request
-// was sent to, so a page on another name never reaches it. What a page in the user's
-// browser could still do is send a request to the hosted page's name from another
-// origin, and the browser then names that origin. So a request whose Origin is not the
-// name it was sent to is refused, and one whose Origin is that name is passed on as a
-// request with no Origin, which is what guardLocal expects of our own callers.
-// guardLocal still requires POST and the header a page from another origin cannot send.
-func (d *Daemon) SocketHandler() http.Handler { return originIsHost(d.LocalRoutes()) }
+// socketUnavailable is what the socket answers to every request but /healthz.
+const socketUnavailable = "this machine's page is not available here until it reaches the machine end to end"
 
-// originIsHost refuses a request whose Origin names another host than the one the
-// request was sent to.
-func originIsHost(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" {
-			u, err := url.Parse(origin)
-			if err != nil || u.Host == "" || r.Host == "" || !strings.EqualFold(u.Host, r.Host) {
-				http.Error(w, "cross-origin request refused", http.StatusForbidden)
-				return
-			}
-			r.Header.Del("Origin")
+// SocketHandler is what the socket serves: whether the daemon is up and its version, for
+// whatever runs the hosted machines, and a refusal for everything else. A connection to
+// the socket has proved nothing, so it is given nothing of the user's.
+func (d *Daemon) SocketHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
 		}
-		next.ServeHTTP(w, r)
+		writeJSON(w, map[string]any{"ok": true, "version": version})
 	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, socketUnavailable, http.StatusServiceUnavailable)
+	})
+	return mux
 }

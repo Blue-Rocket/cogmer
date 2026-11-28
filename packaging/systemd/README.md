@@ -8,24 +8,24 @@ systemd sandbox. A server runs one instance for each user it hosts, named by the
 
 The state directory is `/var/lib/cogmer/<account>`, which systemd makes with mode 0700 and
 which `COGMER_HOME` names. Nothing else on the server is writable to the daemon except the
-socket's directory.
+socket's directory and a `/tmp` of its own.
 
-The daemon serves its page and its local API on `/run/cogmer/<account>/daemon.sock`, which
-`COGMER_SOCKET` names, and on no loopback port. Every account on a server can reach every
-loopback port on it, and a socket is reached only by those the directory admits. The unit
-makes the directory before each start, owned by the account, with the group `cogmer-proxy`
-and mode 0750, so that the account and the proxy can open the socket and no other account
-can. The daemon refuses to start when the directory belongs to another account, when any
-account outside the group can enter it, or when the group can write it.
+The daemon listens on `/run/cogmer/<account>/daemon.sock`, which `COGMER_SOCKET` names, and
+on no loopback port for its page and its local API. Every account on a server can connect
+to every loopback port on it, and a socket is reached only by those the directory admits.
+The unit makes the directory before each start, owned by the account, with the group
+`cogmer-proxy` and mode 0750, so that the account and the proxy can open the socket and no
+other account can. The daemon refuses to start when the directory belongs to another
+account, when any account outside the group can enter it, or when the group can write it.
 
-The proxy is the only thing in the group. Whatever reaches the socket acts as the user:
-it can read the user's rooms and publish into them, so the proxy has to have signed the
-user in before it passes a request on. The proxy also has to send each request to the
-socket of the account whose name the request was sent to, and pass the request's `Host`
-through unchanged, since the daemon refuses a request whose `Origin` names another host.
+The proxy relays bytes to the socket and is never the user. A connection gets no authority
+from reaching the socket: the user's page is to make a session with the daemon end to end,
+through the proxy, so that the proxy cannot read the user's rooms or act as the user. Until
+that session is built, the socket answers `GET /healthz` with whether the daemon is running
+and its version, and answers 503 to everything else. Put nothing in the group but the
+proxy.
 
-A daemon on a hosted machine runs no sessions, so no hook reaches it, and a `cogmer`
-command run on the server does not reach it either.
+The daemon runs no sessions, so no hook reaches it.
 
 The sandbox gives each daemon:
 
@@ -36,8 +36,8 @@ The sandbox gives each daemon:
 - no view of other processes, through `ProtectProc=invisible` and `ProcSubset=pid`;
 - sockets of four families only: `AF_UNIX`, `AF_INET` and `AF_INET6` for the socket, the
   peer listener, the overlay and the relay, and `AF_NETLINK`, through which the overlay
-  reads the server's interfaces and routes, and without which the daemon crashes at its
-  first start;
+  reads the server's interfaces and routes, and without which the overlay does not start
+  and a first start crashes;
 - the system calls of `@system-service`, no new privileges or capabilities, no namespaces,
   and no memory that is both writable and executable, none of which the daemon uses.
 

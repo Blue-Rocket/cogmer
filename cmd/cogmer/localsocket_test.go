@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -72,42 +73,46 @@ func TestASocketPathTooLongIsRefusedWithItsLength(t *testing.T) {
 	}
 }
 
-// A page in the user's browser on another site can send a request to the hosted page's
-// name, and the browser then names that site as the Origin. The socket refuses it, and
-// passes on a request from the page's own name.
-func TestTheSocketRefusesARequestFromAnotherOrigin(t *testing.T) {
-	d, _ := testDaemon(t)
+// Reaching the socket proves nothing about who is connecting, since the proxy only relays
+// bytes to it (D-325). So the socket answers whether the daemon is up and nothing of the
+// user's: no room, no identity, no route that changes something, whatever a request carries.
+func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
+	d, room := testDaemon(t)
 	h := d.SocketHandler()
-	const host = "alice.hosted.example"
-	for _, tc := range []struct {
-		origin, method, path string
-		header               bool
-		want                 int
-	}{
-		{"https://evil.example", "GET", "/healthz", false, http.StatusForbidden},
-		{"https://evil.example", "POST", "/identity/state", true, http.StatusForbidden},
-		{"https://alice.hosted.example.evil.example", "POST", "/identity/state", true, http.StatusForbidden},
-		{"null", "POST", "/identity/state", true, http.StatusForbidden},
-		{"https://" + host, "POST", "/identity/state", true, http.StatusOK},
-		{"", "POST", "/identity/state", true, http.StatusOK},
-		{"", "GET", "/healthz", false, http.StatusOK},
-		// The header a page from another origin cannot send is still required (D-087).
-		{"https://" + host, "POST", "/identity/state", false, http.StatusForbidden},
-		{"https://" + host, "GET", "/identity/state", true, http.StatusMethodNotAllowed},
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/healthz answered %d", rec.Code)
+	}
+	var health map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
+		t.Fatal(err)
+	}
+	for k := range health {
+		if k != "ok" && k != "version" {
+			t.Errorf("/healthz on the socket carries %q, which says something about the user", k)
+		}
+	}
+
+	for _, path := range []string{
+		"/", "/room/" + room.RoomName, "/events?room=" + room.RoomID, "/export?room=" + room.RoomID,
+		"/stream", "/rooms", "/rooms/stream", "/peers", "/self", "/image/x", "/identity",
+		"/hook/prompt", "/hook/stop", "/cloud/take", "/view/link", "/pair/new", "/offer/send",
+		"/room/guests", "/verify/start", "/verify/confirm", "/identity/state", "/identity/phrase",
+		"/identity/create", "/machines/cloud/add", "/machines/remove", "/machines/newkey",
+		"/sync", "/blob",
 	} {
-		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
-		req.Host = host
-		if tc.origin != "" {
-			req.Header.Set("Origin", tc.origin)
-		}
-		if tc.header {
+		for _, method := range []string{"GET", "POST"} {
+			req := httptest.NewRequest(method, path, strings.NewReader("{}"))
 			req.Header.Set(localGuardHeader, localGuardValue)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != tc.want {
-			t.Errorf("Origin %q on %s %s (header %v) got %d, want %d: %s",
-				tc.origin, tc.method, tc.path, tc.header, rec.Code, tc.want, rec.Body)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("%s %s on the socket answered %d, want %d: %s",
+					method, path, rec.Code, http.StatusServiceUnavailable, rec.Body)
+			}
 		}
 	}
 }
@@ -121,9 +126,10 @@ func unixClient(path string) *http.Client {
 	}}
 }
 
-// A daemon given a socket serves its page and its local API there, with the socket closed to
-// every account but its own and the directory's group, and listens on no loopback port for
-// them. A second daemon given the same socket leaves it to the first.
+// A daemon given a socket answers its health there and refuses the page, with the socket
+// closed to every account but its own and the directory's group, and listens on no loopback
+// port for its page and local API. A second daemon given the same socket leaves it to the
+// first.
 func TestADaemonGivenASocketServesThereAndNotOnLoopback(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary and runs the daemon")
@@ -179,8 +185,9 @@ func TestADaemonGivenASocketServesThereAndNotOnLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("the page on the socket answered %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("the page on the socket answered %d, want %d until the page reaches the daemon end to end",
+			resp.StatusCode, http.StatusServiceUnavailable)
 	}
 
 	if conn, err := net.DialTimeout("tcp", hooks, time.Second); err == nil {

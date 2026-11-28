@@ -194,8 +194,8 @@ Rooms — per room, repeated as often as you like:
 Environment:
   COGMER_ADDR        hooks and UI address (loopback only, default 127.0.0.1:4782)
   COGMER_PEER_ADDR   peer sync address (default 127.0.0.1:4783)
-  COGMER_SOCKET      serve the page and local API on this Unix socket and not on
-                     COGMER_ADDR, for a hosted machine's proxy (off by default)
+  COGMER_SOCKET      listen on this Unix socket, for a hosted machine's proxy, and
+                     not on COGMER_ADDR (off by default)
   COGMER_PREFLIGHT   set to "off" to skip behavior checks on new rooms
   COGMER_IDENTITY_PAGE  set to "off" to run a command on a machine with no user identity (tests)
   COGMER_PEERS       comma-separated peer addresses to synchronize with
@@ -539,14 +539,14 @@ func runDaemon() {
 	d.carryRooms()
 	d.mu.Unlock()
 
-	// A hosted machine serves its page on a socket only the proxy in front of it can
-	// reach, and nothing on loopback, which every account on its server reaches (D-325).
+	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
+	// nothing on loopback, which every account on its server reaches (D-325).
 	var local net.Listener
 	var localHandler http.Handler
 	if path := localSocketPath(); path != "" {
 		l, served, err := listenLocalSocket(path)
 		if err != nil {
-			log.Fatalf("refusing to serve the page and the local API on %s: %v", path, err)
+			log.Fatalf("refusing to listen on %s: %v", path, err)
 		}
 		if served {
 			clearDaemonState()
@@ -629,7 +629,7 @@ func runDaemon() {
 		log.Printf("%s", commandText("  rooms         none yet — /cogmer:room-create in a session makes one"))
 	}
 	if path := localSocketPath(); path != "" {
-		log.Printf("  page and API  unix:%s  (no loopback port; hooks reach nothing here)", path)
+		log.Printf("  socket        unix:%s  (health only; no loopback port, so hooks reach nothing here)", path)
 	} else {
 		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
 	}
