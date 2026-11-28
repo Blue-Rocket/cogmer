@@ -245,6 +245,13 @@ A relay at cogmer.ai does not help where a sandbox's allowlist cannot be edited.
 
 **Several of the hosted machines' sandbox settings have never run.** On 2026-11-28 the unit's settings were run under the user's own systemd manager (`e3af134`), which may not drop capabilities, so `CapabilityBoundingSet=`, `PrivateDevices`, `ProtectClock`, `ProtectHostname`, `ProtectKernelModules` and `ProtectKernelLogs` were left out, and `ProtectHome` ran as `read-only` rather than `yes`. `systemd-analyze verify` accepts the unit, which says nothing about whether the daemon runs under it. Starting `cogmer@<account>.service` from `packaging/systemd/` under the system manager, on a server made for the test, with the overlay on and a fresh state directory, would answer it.
 
+**A cloud session sometimes reads a machine's refusal as silence, so a session can be told twice during one run of refusals.** Under TLS 1.3 a machine refuses the session's certificate only after the session's side of the handshake has finished, so the session's `/self/fetch` request can fail with "broken pipe" or "connection reset by peer" before the session reads the machine's alert. `fetchListsFrom` in `cmd/cogmer/cloud.go` counts a failure as a refusal only when it is a `net.OpError` whose `Op` is "remote error", the alert itself (read on 2026-11-28). A round that meets the broken write therefore counts as a machine that did not answer, which clears the mark that every machine refused, and the next refused round sets the mark again and tells every session once more (D-253, a cloud session says its turns are not being shared when every machine it asks refuses it). In the refusal test on 2026-11-28 a round read the refusal as silence in 4 runs of 180, and 3 runs of 320 met the broken write (`6b10147`). It affects only a cloud session that all of its user's machines refuse, and that session's user sees the same notice again.
+
+The options, each with its cost:
+
+- Read the alert the machine sent after a write fails, and count the failure as a refusal when one is there. That needs the connection's TLS layer in cogmer's hands, and every peer connection goes through it: `clientFor` in `cmd/cogmer/transport.go` lets `http.Transport` do TLS, and `cloud.go` and `peerconns.go` read the machine's certificate from `resp.TLS`.
+- Count a broken pipe or a reset right after a completed handshake as a refusal. That is a change to `fetchListsFrom` alone, and it calls a real network drop at that moment a refusal, which tells the user that every machine refused the session when one only lost its connection.
+
 ## Somebody else uses it
 
 A colleague who did not write cogmer installs it, pairs, joins a room and works in it.
