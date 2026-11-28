@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -60,7 +61,13 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- never verified. Until a later pairing verifies it, the view never asks the user
   -- to name it and no name it claims is adopted for it (D-184, a pairing's three
   -- endings leave different state).
-  mismatched_at TEXT
+  mismatched_at TEXT,
+  -- 1 when the name is one this machine adopted with nobody present, from the name
+  -- the colleague chose or from a name another key gave up, rather than one the user
+  -- gave. An adopted name is never written to the user's lists, and a name the user
+  -- gave, arriving from them, always replaces it (D-316, a colleague with no name is
+  -- named from the name they chose, or the user is asked once).
+  name_adopted INTEGER NOT NULL DEFAULT 0
 );
 -- Each name this machine adopted for a colleague with nobody present, from the name the
 -- colleague chose, until the view has shown it to the user once (D-313, every colleague
@@ -329,6 +336,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "origin", "TEXT"},
 		{"known_peers", "clashing_name", "TEXT"},
 		{"known_peers", "mismatched_at", "TEXT"},
+		{"known_peers", "name_adopted", "INTEGER NOT NULL DEFAULT 0"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -767,7 +775,7 @@ func (m *Membership) writeName(peerID, name, origin string) error {
 	defer m.releaseName(before)
 	_, err := m.db.Exec(`
 		INSERT INTO known_peers (peer_id, name, added_at, origin) VALUES (?,?,?,NULLIF(?, ''))
-		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name,
+		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name, name_adopted = 0,
 			clashing_name = CASE WHEN excluded.name = '' THEN known_peers.clashing_name END`,
 		peerID, name, time.Now().UTC().Format(time.RFC3339), origin)
 	if err != nil || name == "" {
@@ -796,16 +804,31 @@ func (m *Membership) Forget(peerID string) error {
 	return err
 }
 
-// releaseName drops name from every colleague shown by it with the end of their key
-// once no key holds it, so that each is a colleague with no name and a claim, named
-// from it as D-316 says (D-315, a colleague given a name another key holds is shown
-// with the end of their key).
+// releaseName gives name, once no key holds it, to a colleague shown by it with the
+// end of their key: a verified one before one not verified, then the lowest key. The
+// name is adopted here and never written to the user's lists, which hold it already
+// when it came from them, and any other colleague shown by it stays shown so (D-315, a
+// colleague given a name another key holds is shown with the end of their key).
 func (m *Membership) releaseName(name string) {
-	if name == "" {
+	if name == "" || m.holderOf(name, "") != "" {
 		return
 	}
-	_, _ = m.db.Exec(`UPDATE known_peers SET clashing_name = NULL WHERE name = '' AND clashing_name = ?
-		AND NOT EXISTS (SELECT 1 FROM known_peers h WHERE h.name = ?)`, name, name)
+	var peer string
+	if m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = '' AND clashing_name = ?
+		AND mismatched_at IS NULL ORDER BY verified_at IS NULL, peer_id LIMIT 1`, name).Scan(&peer) != nil {
+		return
+	}
+	if _, err := m.db.Exec(`UPDATE known_peers SET name = ?, clashing_name = NULL, name_adopted = 1 WHERE peer_id = ?`, name, peer); err != nil {
+		log.Printf("colleagues: could not give %s the name %s no key holds: %v", peer, name, err)
+	}
+}
+
+// adoptedName reports whether a colleague's name is one this machine adopted, rather
+// than one the user gave (D-316).
+func (m *Membership) adoptedName(peer string) bool {
+	var n int
+	_ = m.db.QueryRow(`SELECT COUNT(*) FROM known_peers WHERE peer_id = ? AND name_adopted = 1 AND name <> ''`, m.colleagueOf(peer)).Scan(&n)
+	return n > 0
 }
 
 // Knows reports whether this machine holds a key for a peer. Verification

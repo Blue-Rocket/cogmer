@@ -16,7 +16,7 @@ assert the same one.
   with the end of their key), so the claim itself is never refused. D-017 (a room's
   identifier is authoritative, and its name is not), D-021 (a derived name is a word pair
   computed from the key, never chosen), D-313 (every colleague has a name from the moment
-  they are recorded).
+  they are recorded, or is asked about once when none is known).
 
 **Rejected.**
 - *A constraint that refuses a colliding display name.* A colleague would be refused for

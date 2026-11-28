@@ -7,7 +7,7 @@ computed by `PeerName()` from a hash of the peer's identifier when the identity 
 It is never chosen and never stored, and it is a fingerprint that nobody types (D-317, a
 derived name is a fingerprint that nobody types). Attribution rests on it rather than on
 the display name a peer asserts, which is a claim even where it becomes a colleague's label
-(D-313, every colleague has a name from the moment they are recorded).
+(D-313, every colleague has a name from the moment they are recorded, or is asked about once when none is known).
 
 **Support.**
 - The injected block tells a colleague's Claude who said each turn, so a name a peer

@@ -281,10 +281,11 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 	}
 	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer),
 		Mismatched: m.mismatchedAt(peer)}
-	if now.Label == "" && m.clashingName(peer) != "" {
-		// A colleague shown here by a name another key holds has no name of the user's
-		// here, and the label the lists hold for them is left as it is, since it is
-		// what another of the user's machines calls them (D-315).
+	if (now.Label == "" && m.clashingName(peer) != "") || m.adoptedName(peer) {
+		// The lists carry only names the user gave (D-228). A colleague shown here by a
+		// name another key holds, or under a name this machine adopted, has no name of
+		// the user's here, so the label the lists hold for them is left as it is
+		// (D-315; D-316).
 		now.Label = was.Label
 	}
 	return errors.Join(
@@ -664,8 +665,12 @@ func (m *Membership) settleName(id *Identity, l userLists, peer string, v collea
 	}
 	known := m.Knows(m.colleagueOf(peer))
 	switch {
-	case want == "" && known, known && m.Label(peer) == want:
+	case want == "" && known:
 		return nil
+	case known && m.Label(peer) == want:
+		// The user gave the name this machine adopted, so it is the user's now (D-316).
+		_, err := m.db.Exec(`UPDATE known_peers SET name_adopted = 0 WHERE peer_id = ?`, m.colleagueOf(peer))
+		return err
 	case want == "":
 		_, err := m.RecordUnattended(id, peer, "", m.copiedFrom(v.LabelBy))
 		return err
@@ -679,8 +684,9 @@ func (m *Membership) settleName(id *Identity, l userLists, peer string, v collea
 
 // applyMismatch holds a key whose pairing ended in a mismatch on another of the user's
 // machines as that machine holds it. The label the lists settled on decides its name:
-// an empty one takes the name back, and a name the user gave it since is written when no
-// other key holds it, and is never placed beside another key's name (D-184; D-228).
+// an empty one takes the name back, and a name the user gave it since is used as any
+// name is, shown with the end of its key when another key holds it here (D-184; D-228;
+// D-315).
 func (m *Membership) applyMismatch(peer string, v colleagueEntry) error {
 	peer = m.colleagueOf(peer)
 	want := v.Label
@@ -697,8 +703,18 @@ func (m *Membership) applyMismatch(peer string, v colleagueEntry) error {
 		if err := m.clearName(peer); err != nil {
 			return err
 		}
-	case m.Label(peer) != want && m.holderOf(want, peer) == "":
+	case m.Label(peer) == want:
+		if _, err := m.db.Exec(`UPDATE known_peers SET name_adopted = 0 WHERE peer_id = ?`, peer); err != nil {
+			return err
+		}
+	case m.holderOf(want, peer) == "":
 		if err := m.writeName(peer, want, ""); err != nil {
+			return err
+		}
+	default:
+		// A name the user gave that another key holds here is used as any such name is:
+		// the key is shown by it with the end of its key (D-315).
+		if err := m.setClashing(peer, want, ""); err != nil {
 			return err
 		}
 	}

@@ -5,7 +5,7 @@
 **Decision.** The injected block carries the label, the name the user knows that colleague
 by, beside `speaker` and `peerName`, and omits the field when there is no label. The label is
 the name the user gave them, or the name the colleague chose when the user gave none (D-313,
-every colleague has a name from the moment they are recorded). The framing says the label is
+every colleague has a name from the moment they are recorded, or is asked about once when none is known). The framing says the label is
 the name the user knows that person by, given by the user or taken from the person's own
 choice, held by no other person's key, and preferred over both. A colleague with no label who
 goes by a name the user gives another colleague carries no label: their turn carries that

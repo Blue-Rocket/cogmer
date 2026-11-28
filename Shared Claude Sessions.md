@@ -682,6 +682,11 @@ the view, and is reached by key until then. Until then they are shown by the nam
 claim with their derived name beside it, or by the derived name alone when no claim of
 theirs is known.
 
+A name taken from a colleague's own choice with nobody present belongs to the machine that
+took it. It is never copied to the user's other machines, each of which takes it from the
+same choice, so that only names the user gave travel between them, and a name the user
+gives always replaces one taken this way.
+
 A key whose pairing ended in words that did not match is never asked about and never
 given a name it claims, until a later pairing verifies it, so that a key that stood in for
 a colleague never comes to carry that colleague's name. This holds on every machine of the
@@ -707,9 +712,10 @@ colleague is given no label and is shown by the name followed by the last four
 characters of their key, such as Sam·3f9A, until the user names them, so that a user
 never finds a colleague they know renamed by somebody else's arrival.
 
-Once no key holds that name, because its holder was forgotten or renamed, the colleague
-shown with the end of their key is a colleague with no name and a claim, and is named from
-the claim as any such colleague is, so that nobody is set apart from a name nobody holds.
+Once no key holds that name, because its holder was forgotten, renamed or lost it, a
+colleague shown with the end of their key takes the name itself, so that nobody is set
+apart from a name nobody holds, and a name the user meant for them is not replaced by
+their claim.
 
 A verified key takes a label from a key not verified that holds it, and the key not
 verified is shown by the label with the end of its own key, so that a label never comes

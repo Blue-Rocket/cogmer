@@ -24,4 +24,4 @@ equal to the derived name counts as absent.
   treated as absent. `cmd/cogmer/ui.go`.
 
 **Rejected.**
-- *Leading with the peer's own display name as though it were a name bound to the key.* It is a claim, so a colleague with no label is shown by it with the fingerprint beside it, and it becomes a label only as D-313 (every colleague has a name from the moment they are recorded) says, held by one key (D-317, a derived name is a fingerprint that nobody types).
+- *Leading with the peer's own display name as though it were a name bound to the key.* It is a claim, so a colleague with no label is shown by it with the fingerprint beside it, and it becomes a label only as D-313 (every colleague has a name from the moment they are recorded, or is asked about once when none is known) says, held by one key (D-317, a derived name is a fingerprint that nobody types).

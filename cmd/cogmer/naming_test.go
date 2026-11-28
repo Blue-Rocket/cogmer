@@ -619,9 +619,10 @@ func TestVerifyingAColleagueShownWithTheEndOfTheirKeyRenamesNobody(t *testing.T)
 	}
 }
 
-// A colleague who offered a room on the user's list is written to the user's lists
-// with the name this machine gave them, so the user's machines name them alike.
-func TestTheColleagueWhoOfferedARoomIsWrittenToTheLists(t *testing.T) {
+// The name a machine adopts for a colleague who offered a room is never written to the
+// user's lists, which carry only names the user gave, since each machine adopts the name
+// from the same claim; a name the user gives them is written (D-228, D-316).
+func TestTheNameAdoptedForAnOffererIsNotWrittenToTheLists(t *testing.T) {
 	u := newTestUser(t)
 	here := u.machine(t, "laptop")
 	m := listsMachine(t, here)
@@ -630,8 +631,15 @@ func TestTheColleagueWhoOfferedARoomIsWrittenToTheLists(t *testing.T) {
 	if err := m.JoinFromList(here, "room-1", roomEntry{Name: "misty-canyon", OfferedBy: offerer, Endpoint: "127.0.0.1:9"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.lists(u.id).colleagues[offerer].Label; got != "Olu" || m.Label(offerer) != "Olu" {
+	if got := m.lists(u.id).colleagues[offerer].Label; got != "" || m.Label(offerer) != "Olu" || !m.adoptedName(offerer) {
 		t.Errorf("the lists hold %q and this machine %q for the offerer", got, m.Label(offerer))
+	}
+	// A name the user gives them is written, and replaces the adopted one.
+	if _, err := renamePeer(m, here, offerer, "Olu B"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.lists(u.id).colleagues[offerer].Label; got != "Olu B" || m.adoptedName(offerer) {
+		t.Errorf("after a rename the lists hold %q, adopted %v", got, m.adoptedName(offerer))
 	}
 }
 
@@ -788,9 +796,9 @@ func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
 	}
 }
 
-// A colleague shown by a name another key holds is shown by it no longer once no key
-// holds it: they are a colleague with no name and a claim, and the block given to the
-// model says nothing of another colleague's name (D-315, D-099).
+// A colleague shown by a name another key holds takes the name once no key holds it,
+// and the block given to the model says nothing of another colleague's name (D-315,
+// D-099).
 func TestANameNoKeyHoldsIsNoLongerHeldAgainstAnyone(t *testing.T) {
 	m := testMembership(t)
 	sam, other, third := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
@@ -815,8 +823,8 @@ func TestANameNoKeyHoldsIsNoLongerHeldAgainstAnyone(t *testing.T) {
 	if err := m.Forget(sam); err != nil {
 		t.Fatal(err)
 	}
-	if m.clashingName(other) != "" || m.Called(other) != "" {
-		t.Errorf("after the holder was forgotten: held %q, shown %q", m.clashingName(other), m.Called(other))
+	if m.clashingName(other) != "" || m.Label(other) != "Sam" || !m.adoptedName(other) {
+		t.Errorf("after the holder was forgotten: held %q, name %q", m.clashingName(other), m.Label(other))
 	}
 	if name, _ := facts.NameHeldByAnother(other); name != "" {
 		t.Errorf("the block still says %q is another colleague's name", name)
@@ -830,5 +838,50 @@ func TestANameNoKeyHoldsIsNoLongerHeldAgainstAnyone(t *testing.T) {
 	}
 	if c := m.NameClashes(); len(c) != 0 {
 		t.Errorf("after the holder was renamed: %+v", c)
+	}
+}
+
+// A name from the user's lists that another key held here is the colleague's once the
+// holder is forgotten, and the daemon's start never replaces it with their claim
+// (D-315, D-316).
+func TestAReleasedListsNameIsKeptOverTheClaim(t *testing.T) {
+	m := testMembership(t)
+	sam, b := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(sam, "Sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.applyColleague(nil, userLists{}, b, colleagueEntry{Label: "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	chooseName(t, b, "Mallory", 1)
+	if err := m.Forget(sam); err != nil {
+		t.Fatal(err)
+	}
+	m.NameUnnamed(nil)
+	if m.Label(b) != "Sam" {
+		t.Errorf("after the holder was forgotten and the daemon started: %q, want Sam", m.Label(b))
+	}
+	if q := m.UnnamedToAsk(); len(q) != 0 {
+		t.Errorf("the view asks about %+v", q)
+	}
+}
+
+// A name the user gives a mismatched key on another machine, which another key holds
+// here, leaves the key shown by it with the end of its key, not under the name it had
+// (D-184, D-315).
+func TestALaterNameHeldHereShowsAMismatchedKeyWithTheEndOfItsKey(t *testing.T) {
+	m := testMembership(t)
+	peer, bob := testIdentity(t).PeerID, testIdentity(t).PeerID
+	if err := m.Allow(peer, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Allow(bob, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.applyColleague(nil, userLists{}, peer, colleagueEntry{Label: "bob", Mismatched: "2026-11-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Label(peer) != "" || m.Called(peer) != "bob\u00b7"+keyEnd(peer, 4) || !m.mismatched(peer) || m.Label(bob) != "bob" {
+		t.Errorf("the mismatched key: name %q, shown %q, mismatch %v; bob %q", m.Label(peer), m.Called(peer), m.mismatched(peer), m.Label(bob))
 	}
 }

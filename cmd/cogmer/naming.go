@@ -101,6 +101,9 @@ func (m *Membership) placeName(peer, want, origin string, verified, adopted bool
 		return "", err
 	}
 	if adopted {
+		if _, err := m.db.Exec(`UPDATE known_peers SET name_adopted = 1 WHERE peer_id = ?`, peer); err != nil {
+			return "", err
+		}
 		m.recordAdopted(peer, want)
 	}
 	return want, nil
@@ -372,8 +375,9 @@ func (m *Membership) Origin(peer string) string {
 
 // NameUnnamed gives every colleague with no name the name they chose for themselves,
 // placed as placeName places it, and leaves with none a colleague whose chosen name
-// cannot be found, for the view to ask about (D-316). A name adopted is written to the
-// user's lists like any label. It runs when the daemon starts, since a colleague's
+// cannot be found, for the view to ask about (D-316). A name adopted is this machine's
+// and is never written to the user's lists, since each machine adopts it from the same
+// claim. It runs when the daemon starts, since a colleague's
 // chosen name is read from the rooms on this machine.
 func (m *Membership) NameUnnamed(id *Identity) {
 	rows, err := m.db.Query(`SELECT peer_id FROM known_peers WHERE name = '' AND COALESCE(clashing_name, '') = ''
@@ -391,31 +395,40 @@ func (m *Membership) NameUnnamed(id *Identity) {
 	rows.Close()
 	for _, p := range unnamed {
 		if chosen := m.chosenName(p); chosen != "" {
-			name, err := m.placeName(p, chosen, "", m.IsVerified(p), true)
-			if err == nil && name != "" {
-				err = m.RecordColleague(id, p)
-			}
-			if err != nil {
+			if _, err := m.placeName(p, chosen, "", m.IsVerified(p), true); err != nil {
 				log.Printf("colleagues: could not name %s: %v", p, err)
 			}
 		}
 	}
 }
 
-// UnnamedToAsk lists the colleagues with no name, and none another key holds, whom the
-// view has not yet asked the user to name.
+// UnnamedToAsk lists the colleagues with no name, no stand-in and no claim this machine
+// knows, whom the view has not yet asked the user to name. A colleague with a claim is
+// named from it when the daemon starts (D-316).
 func (m *Membership) UnnamedToAsk() []KnownPeer {
 	known, err := m.KnownPeers()
 	if err != nil {
 		return nil
 	}
-	var out []KnownPeer
+	var candidates []KnownPeer
+	var ids []string
 	for _, p := range known {
 		if p.Name != "" || p.ClashingName != "" || m.mismatched(p.PeerID) {
 			continue
 		}
 		var n int
 		if m.db.QueryRow(`SELECT COUNT(*) FROM naming_asked WHERE peer_id = ?`, p.PeerID).Scan(&n) == nil && n == 0 {
+			candidates = append(candidates, p)
+			ids = append(ids, p.PeerID)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	claims := chosenNames(ids)
+	var out []KnownPeer
+	for _, p := range candidates {
+		if c := claims[p.PeerID]; c == "" || c == PeerName(p.PeerID) {
 			out = append(out, p)
 		}
 	}
