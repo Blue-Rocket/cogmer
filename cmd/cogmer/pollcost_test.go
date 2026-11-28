@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
@@ -74,6 +75,55 @@ func TestAPollReadThroughTheIndexMatchesAScanOfTheWholeRoom(t *testing.T) {
 		t.Fatalf("sync state %v, the whole room's scan %v, want %v", got, scan, want)
 	}
 
+	// A poll starts each signer's run where the last poll found it ended, and finds the
+	// same state as the scan as events arrive, fill a gap or are refused, and as a
+	// refusal is cleared.
+	runs := func() map[string]int64 {
+		t.Helper()
+		out := map[string]int64{}
+		rows, err := s.db.Query(`SELECT signer, through FROM held_runs WHERE room_id = 'test'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var k string
+			var n int64
+			if err := rows.Scan(&k, &n); err != nil {
+				t.Fatal(err)
+			}
+			out[k] = n
+		}
+		return out
+	}
+	if r := runs(); !reflect.DeepEqual(r, map[string]int64{"peer-alice": 40, "peer-bob": 3, "peer-carol": 1}) {
+		t.Fatalf("the runs a poll left are %v", r)
+	}
+	for _, seq := range []int64{4, 7} {
+		ev := &Event{EventID: fmt.Sprintf("peer-bob-%d", seq), PeerID: "peer-bob", PeerSequence: seq, RoomID: "test",
+			Timestamp: "2026-11-25T13:00:00Z", EventType: EventUserPrompt, Content: "late"}
+		if res, err := s.Insert(ev); err != nil || res != InsertStored {
+			t.Fatalf("bob %d: %v %v", seq, res, err)
+		}
+	}
+	if err := s.RecordRefusal(&Event{PeerID: "peer-alice", PeerSequence: 41}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearRefusal("peer-carol", 2); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.SyncState("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]int64{"peer-alice": 41, "peer-bob": 7, "peer-carol": 1, "peer-dave": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a gap was filled and a refusal recorded and cleared, the sync state is %v, want %v", got, want)
+	}
+	if r := runs(); r["peer-bob"] != 7 || r["peer-alice"] != 40 || r["peer-carol"] != 1 {
+		t.Fatalf("the runs a later poll left are %v", r)
+	}
+
 	all, err := s.ListRoom("test")
 	if err != nil {
 		t.Fatal(err)
@@ -130,9 +180,15 @@ func TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory(t *testing.T) {
 		}
 		return strings.Join(lines, "\n")
 	}
-	state := plan(heldSequencesQuery, "test")
-	if !strings.Contains(state, "COVERING INDEX idx_events_room_signer") || strings.Contains(state, "TEMP B-TREE") {
-		t.Errorf("the sync state's query reads the table or sorts it:\n%s", state)
+	for name, q := range map[string]string{"whether a sequence is held": heldQuery, "where a run ends": runEndQuery} {
+		args := []any{"test", "peer-alice", 39}
+		state := plan(q, args...)
+		if !strings.Contains(state, "signer=? AND peer_sequence>?)") && !strings.Contains(state, "signer=? AND peer_sequence=?)") {
+			t.Errorf("asking %s does not search an index from the sequence given:\n%s", name, state)
+		}
+		if strings.Contains(state, "TEMP B-TREE") || strings.Contains(state, "SCAN") {
+			t.Errorf("asking %s reads the table or sorts it:\n%s", name, state)
+		}
 	}
 	signers := plan(nextSignerQuery, "test", "")
 	if !strings.Contains(signers, "COVERING INDEX idx_events_room_signer") || strings.Contains(signers, "TEMP B-TREE") {
@@ -142,5 +198,43 @@ func TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory(t *testing.T) {
 		"test", "peer-alice", 40, "test", "peer-bob", 6)
 	if !strings.Contains(since, "MULTI-INDEX OR") || strings.Contains(since, "SCAN events") {
 		t.Errorf("the missing events are found by reading the whole table:\n%s", since)
+	}
+}
+
+// Every connection to a room store or the membership store has the small page cache,
+// including a connection opened after the first, since a pragma set by a statement
+// would hold only for the connection that ran it.
+func TestEveryStoreConnectionHasTheSmallPageCache(t *testing.T) {
+	s := testStore(t)
+	m, err := OpenMembership()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	for name, db := range map[string]*sql.DB{"room": s.db, "membership": m.db} {
+		var held []*sql.Rows
+		for i := 0; i < 3; i++ {
+			rows, err := db.Query(`SELECT * FROM pragma_cache_size`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !rows.Next() {
+				t.Fatalf("%s: no cache size", name)
+			}
+			var size int
+			if err := rows.Scan(&size); err != nil {
+				t.Fatal(err)
+			}
+			if size != -256 {
+				t.Errorf("%s: connection %d has a page cache of %d, want -256 (256KiB)", name, i+1, size)
+			}
+			held = append(held, rows)
+		}
+		if n := db.Stats().OpenConnections; n < 3 {
+			t.Errorf("%s: the reads shared %d connections, so not every connection was asked", name, n)
+		}
+		for _, rows := range held {
+			rows.Close()
+		}
 	}
 }

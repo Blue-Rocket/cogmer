@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -62,6 +63,17 @@ CREATE TABLE IF NOT EXISTS identity_push (
   next_try    TEXT NOT NULL DEFAULT '',
   acked_at    TEXT,
   PRIMARY KEY (hash, target)
+);
+-- How far the scan for lacking records has read each room's events: the row of the
+-- last event it read and that event's identifier. It is kept here, beside the wants,
+-- so that a want lost with membership.db is lost with the record of the scan that
+-- made it, and the room's events are read again. The identifier says whether the room
+-- database holds the event the scan stopped at, and a room database made again, which
+-- does not, is read from its first event.
+CREATE TABLE IF NOT EXISTS identity_scanned (
+  room_id  TEXT PRIMARY KEY,
+  through  INTEGER NOT NULL,
+  event_id TEXT NOT NULL
 );`
 
 const (
@@ -220,10 +232,23 @@ func (m *Membership) identityWantFailed(w identityWant, now time.Time) error {
 
 // noteLacking records what a just-stored event names that this machine lacks.
 func (d *Daemon) noteLacking(ev Event, source string) {
+	d.noteLackingIn(nil, ev, source)
+}
+
+// noteLackingIn is noteLacking with the users' states kept in states, so that a scan
+// of many events resolves each user's records once. A nil states resolves them for
+// this event alone.
+func (d *Daemon) noteLackingIn(states map[string]*UserState, ev Event, source string) {
 	if ev.SigVersion != 4 {
 		return
 	}
-	st := d.members.UserState(ev.PeerID, nil)
+	st := states[ev.PeerID]
+	if st == nil {
+		st = d.members.UserState(ev.PeerID, nil)
+		if states != nil {
+			states[ev.PeerID] = st
+		}
+	}
 	if !identityLacks(st, ev) {
 		return
 	}
@@ -233,34 +258,75 @@ func (d *Daemon) noteLacking(ev Event, source string) {
 }
 
 // scanWithheld records a want for every stored event whose records this machine
-// lacks, so that an event stored before this build, or a want lost with membership.db,
-// is fetched all the same. It runs once when the loop starts.
+// lacks and that no earlier pass has read, so that an event stored before this
+// build, one stored by a process that stopped before it recorded the want, or one
+// whose want was lost with membership.db, is fetched all the same. Each pass reads a
+// room's events from the one after where the last pass stopped, as identity_scanned
+// records it, so a start of the daemon reads only what arrived since the last pass
+// of the one before. It runs at each turn of the identity loop.
 func (d *Daemon) scanWithheld() {
 	rooms, err := d.members.Rooms()
 	if err != nil {
 		return
 	}
+	states := map[string]*UserState{}
 	for _, room := range rooms {
 		store, err := d.storeFor(room.RoomID)
 		if err != nil {
 			continue
 		}
-		evs, err := store.ListRoom(room.RoomID)
+		after, err := d.members.identityScannedThrough(room.RoomID, store)
 		if err != nil {
 			continue
 		}
-		for _, e := range evs {
-			d.noteLacking(e, "")
+		last, lastID, err := store.eachIdentityClaimAfter(room.RoomID, after, func(e Event) {
+			d.noteLackingIn(states, e, "")
+		})
+		if err != nil || last <= after {
+			continue
+		}
+		if err := d.members.setIdentityScanned(room.RoomID, last, lastID); err != nil {
+			log.Printf("identity: could not record how far %s's events were read: %v", room.RoomName, err)
 		}
 	}
+}
+
+// identityScannedThrough is the row after which the scan reads room's events: where
+// the last pass stopped, or 0 when no pass has read the room or the room's database
+// does not hold the event it stopped at, which is a database made again.
+func (m *Membership) identityScannedThrough(room string, s *Store) (int64, error) {
+	var through int64
+	var id string
+	err := m.db.QueryRow(`SELECT through, event_id FROM identity_scanned WHERE room_id = ?`, room).Scan(&through, &id)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	held, err := s.eventAtRow(through)
+	if err != nil {
+		return 0, err
+	}
+	if held != id {
+		return 0, nil
+	}
+	return through, nil
+}
+
+func (m *Membership) setIdentityScanned(room string, through int64, eventID string) error {
+	_, err := m.db.Exec(`INSERT INTO identity_scanned (room_id, through, event_id) VALUES (?,?,?)
+		ON CONFLICT(room_id) DO UPDATE SET through = excluded.through, event_id = excluded.event_id`,
+		room, through, eventID)
+	return err
 }
 
 // RunIdentity fetches the records events name and pushes the records owed to
 // colleagues and to this user's other machines, on a loop of its own.
 func (d *Daemon) RunIdentity(every time.Duration) {
-	d.scanWithheld()
 	for {
 		now := time.Now()
+		d.scanWithheld()
 		d.fetchIdentityWants(now)
 		d.pushIdentityRecords(now)
 		time.Sleep(every)
