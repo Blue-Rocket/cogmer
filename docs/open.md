@@ -253,15 +253,15 @@ The check costs about a week for each host and a behavior check of its own: the 
 
 **A behavior check runs when a room is formed under a Claude Code version the machine has not checked, not when a version is released, so a change waits for a user to meet it.** Claude Code published about 27 releases a month in 2026, as the npm registry's publish times for `@anthropic-ai/claude-code` show (counted in `docs/work/capture-simulation/report.md`). One change, hook output over 10,000 characters saved to a file from 2.1.89 on 2026-03-31, silently cut injection short for cogmer's users until they reported late turns on 2026-10-14 (`1df545d`). In the simulation, a month's delay before `cogmer doctor` meets a new version raised a local session's months of silent failure over 24 from 0.29 to 0.51 (`docs/work/capture-simulation/report.md`). A job that runs `cogmer behaviors` against each new Claude Code and Codex release, found from the npm registry and the GitHub releases API, would find a change before any user forms a room under it, at the cost of a scheduled job with Claude and Codex logins of its own.
 
-**A user who wants to support cogmer has no way to, and nothing outside the maintainer pays for the relay or for a hosted machine.** On 2026-11-28 the repository has no `.github/FUNDING.yml` and `README.md` says nothing about support. Before the first public release, a sponsorship account for the Blue-Rocket organization would let anybody give, with a `.github/FUNDING.yml` that shows the repository's Sponsor button and a short section in `README.md` that says what the money pays for: the relay, and hosted machines for users who do not pay. Opening the account is the maintainer's to do, with their bank and tax details.
+**A user who wants to support cogmer has no way to give.** On 2026-11-28 the repository has no `.github/FUNDING.yml`, `README.md` says nothing about support, and no charging for hosting is built, so the maintainer pays for the relay and for every hosted machine. Before the first public release, a sponsorship account for the Blue-Rocket organization would let anybody give, with a `.github/FUNDING.yml` that shows the repository's Sponsor button and a short section in `README.md` that says what the money pays for, such as the relay. Opening the account is the maintainer's to do, with their bank and tax details.
 
-Whatever account is chosen, giving unlocks nothing, since a paid feature would be a plan under another name, and nothing inside cogmer asks for money: no hook message, no line in the view and no command output, since a session is never made noisy by cogmer. The link lives only in `README.md` and on the repository page.
+Two rules are proposed, and become decisions when the account is opened. Giving unlocks no feature, so that a user who gives receives the same program as one who does not. Nothing inside cogmer asks for money, so no hook message, no line in the view and no command output mentions sponsorship, and the link to the account appears only in `README.md` and in the repository's Sponsor button.
 
-- GitHub Sponsors sits on the repository page, and takes no fee from a personal account and a small one from an organization, as known before 2026-06 and not checked since.
-- Open Collective publishes every amount in and out, and its open-source host takes about 10%.
-- Patreon takes about 8–12% plus payment processing, and expects a feed of posts for supporters.
+- GitHub Sponsors puts the button on the repository page that users already visit.
+- Open Collective publishes every amount given and spent, at the cost of a fee to its host and more paperwork.
+- Patreon expects a feed of posts for supporters, which nobody here writes.
 
-What answers the rest: each service's current fees, and an accountant on how income given to Blue-Rocket, a company, is taxed, since it is not a deductible gift.
+Two things are not known: each service's fees now, which its pricing page would answer, and how income given to Blue-Rocket, a company, is taxed, since it is not a deductible gift for the giver, which an accountant would answer.
 
 ## Somebody else uses it
 
