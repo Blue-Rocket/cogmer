@@ -4,7 +4,8 @@
 
 **Decision.** `/peer-pair` answers by the peer's state. Given a string for a peer not recorded it
 records the peer and runs the ceremony. Given a name for a peer recorded and unfinished it resumes
-the ceremony and asks for no label. For a peer who is paired it says so, says since when, and
+the ceremony and asks for no label, and a match writes the name given when the pairing began
+(D-184, a pairing's three endings leave different state). For a peer who is paired it says so, says since when, and
 stops, before asking for any name, and `--again` re-verifies and is offered only for the case that
 needs it.
 

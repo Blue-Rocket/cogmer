@@ -503,12 +503,21 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	// just compared two words is waiting on this response.
 	d.inBackground(func() { d.deliverPending(req.Peer) })
 
-	// Only now is the label a true statement about who holds this key.
+	// Only now is the label a true statement about who holds this key. A pairing
+	// resumed after it was abandoned carries no name of its own, and ends with the
+	// name held since it began (D-184).
 	labelTaken := false
-	if havePair && pair.name != "" {
+	name := pair.name
+	if name == "" {
+		name = d.members.PendingLabel(req.Peer)
+	}
+	if name != "" {
 		// Checked free before the ceremony, so a failure is a race in the last
 		// ninety seconds. The verification stands; say what did not happen.
-		labelTaken = d.members.Allow(req.Peer, pair.name) != nil
+		labelTaken = d.members.Allow(req.Peer, name) != nil
+	}
+	if err := d.members.SetPendingLabel(req.Peer, ""); err != nil {
+		log.Printf("verify: could not clear the name held for %s: %v", PeerName(req.Peer), err)
 	}
 	// The colleague, verified and labeled, belongs to the user, so the change goes to
 	// the user's other machines (D-228, a colleague verified from one machine is
@@ -519,9 +528,9 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	if labelTaken {
 		writeJSON(w, map[string]string{
 			"status": "verified",
-			"note":   fmt.Sprintf("verified, but %q is now taken, so they are still listed as %s", pair.name, PeerName(req.Peer)),
+			"note":   fmt.Sprintf("verified, but %q is now taken, so they are still listed as %s", name, PeerName(req.Peer)),
 		})
 		return
 	}
-	writeJSON(w, map[string]string{"status": "verified", "name": pair.name})
+	writeJSON(w, map[string]string{"status": "verified", "name": name})
 }

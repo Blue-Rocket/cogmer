@@ -3,7 +3,9 @@
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
 **Decision.** An abandoned pairing leaves the key unverified, with no label, shown by its
-derived name, and resumable. A match leaves the key verified with the label the user chose. A
+derived name, and resumable, and keeps the name the user gave apart from the label. A match
+leaves the key verified with the label the user chose, whether in this pairing or in the one
+it resumes. A
 mismatch leaves nothing when this pairing created the row, and removes only what the pairing
 created.
 

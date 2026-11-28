@@ -163,6 +163,14 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pairNewResponse{Error: err.Error()})
 		return
 	}
+	// The name is held with the row, apart from the label, so that a pairing abandoned
+	// now and resumed later ends with it (D-184).
+	if req.Name != "" {
+		if err := d.members.SetPendingLabel(req.Peer, req.Name); err != nil {
+			writeJSON(w, pairNewResponse{Error: err.Error()})
+			return
+		}
+	}
 	id := d.newPairing(req.Peer, req.Name, createdPeer)
 	if id == "" {
 		writeJSON(w, pairNewResponse{Error: "could not generate a pairing link"})

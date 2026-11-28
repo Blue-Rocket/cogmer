@@ -287,6 +287,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "verified_at", "TEXT"},
 		{"known_peers", "endpoint", "TEXT"},
 		{"known_peers", "endpoint_at", "TEXT"},
+		{"known_peers", "pending_label", "TEXT NOT NULL DEFAULT ''"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -376,6 +377,24 @@ func clearDerivedLabels(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// SetPendingLabel holds the name a user gave a colleague when a pairing began, apart
+// from the label, which is written only when the words match (D-093, the label is
+// collected with the pairing string and written only when the words match). A pairing
+// that is abandoned and resumed then ends with the name given at its start (D-184).
+func (m *Membership) SetPendingLabel(peerID, name string) error {
+	_, err := m.db.Exec(`UPDATE known_peers SET pending_label = ? WHERE peer_id = ?`, name, m.colleagueOf(peerID))
+	return err
+}
+
+// PendingLabel is the name held for a colleague whose pairing has not ended in a match.
+func (m *Membership) PendingLabel(peerID string) string {
+	var name string
+	if err := m.db.QueryRow(`SELECT pending_label FROM known_peers WHERE peer_id = ?`, m.colleagueOf(peerID)).Scan(&name); err != nil {
+		return ""
+	}
+	return name
 }
 
 func (m *Membership) Close() error { return m.db.Close() }

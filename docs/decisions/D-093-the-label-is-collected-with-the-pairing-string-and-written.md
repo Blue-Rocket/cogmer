@@ -2,8 +2,9 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
-**Decision.** The name a user gives a colleague is taken with the pairing string and held in
-the pending pairing, and it is written only when the two words match. `NameFree` checks for a
+**Decision.** The name a user gives a colleague is taken with the pairing string and held with
+the colleague's record, apart from the label, and it is written as the label only when the two
+words match. `NameFree` checks for a
 clash before the ceremony, and both the page and the terminal run through one pairing record.
 
 **Support.**

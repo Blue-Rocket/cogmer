@@ -374,3 +374,23 @@ func TestATakenNameIsRefusedBeforeTheCeremony(t *testing.T) {
 		t.Error("the refused pairing recorded the peer anyway")
 	}
 }
+
+// A pairing abandoned and then resumed ends with the name given when it began, and
+// writes that name only when the words match (D-184, D-093).
+func TestAResumedPairingKeepsTheNameGivenAtItsStart(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer := testIdentity(t).PeerID
+	startPairing(t, d, peer, "alice")
+	if label := d.members.Label(peer); label != "" {
+		t.Fatalf("the name was written as a label before the words matched: %q", label)
+	}
+	// Resuming starts a pairing with no name of its own, as /cogmer:peer-pair <name> does.
+	id := startPairing(t, d, peer, "")
+	confirm(t, d, id, true)
+	if label := d.members.Label(peer); label != "alice" {
+		t.Errorf("the resumed pairing ended with the label %q, want the name given at its start", label)
+	}
+	if held := d.members.PendingLabel(peer); held != "" {
+		t.Errorf("the held name %q was kept after the words matched", held)
+	}
+}
