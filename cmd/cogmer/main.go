@@ -478,6 +478,10 @@ func runDaemon() {
 		log.Fatalf("membership: %v", err)
 	}
 
+	// A colleague with no name is named from the name they chose, read from the rooms
+	// here (D-316).
+	members.NameUnnamed()
+
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
 	// A cloud session's daemon speaks for its user with a session key the cloud key in
@@ -901,6 +905,16 @@ func explainNameTaken(err error) {
 	if !errors.As(err, &taken) {
 		return
 	}
+	if !taken.ExistingVerified {
+		// The holder was never verified, so nothing has passed between the user and
+		// it, and forgetting it loses nothing (D-074).
+		fmt.Printf("\nYou already call a different key %q, and you never verified it:\n\n", taken.Name)
+		fmt.Printf("  already known:  %s (not verified)\n", taken.Existing)
+		fmt.Printf("  offered now:    %s\n\n", taken.Offered)
+		fmt.Println("Nothing has passed between you and an unverified key. If you do not recognize")
+		fmt.Printf(commandText("it, forget it with /cogmer:peer-forget %s and try again, or pick another name.\n\n"), taken.Existing)
+		return
+	}
 	fmt.Printf("\nYou already know a different key as %q.\n\n", taken.Name)
 	fmt.Printf("  already known:  %s\n", taken.Existing)
 	fmt.Printf("  offered now:    %s\n\n", taken.Offered)
@@ -916,6 +930,10 @@ func explainNameTaken(err error) {
 	fmt.Println()
 }
 
+// resolvePeer finds a colleague by the name the user gives them or by their key. A
+// name derived from a key is a fingerprint shown beside a colleague, never something
+// a user types, so it resolves nothing (D-021, peer names are word pairs derived from
+// the identity, never chosen).
 func resolvePeer(m *Membership, arg string) (string, error) {
 	if _, err := PublicFromPeerID(arg); err == nil {
 		return arg, nil
@@ -924,59 +942,26 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// A name matches the colleague who has it as a label or is shown by it. A derived
-	// name reaches a colleague with a label only when no colleague without one is
-	// shown by it, so naming one of two keys that derive one name tells them apart.
-	var matches, labelled []string
+	var matches []string
 	for _, p := range known {
-		switch {
-		case m.Label(p.PeerID) == arg:
+		if p.Name != "" && m.Label(p.PeerID) == arg {
 			matches = append(matches, p.PeerID)
-		case PeerName(p.PeerID) != arg:
-		case m.Label(p.PeerID) == "":
-			matches = append(matches, p.PeerID)
-		default:
-			labelled = append(labelled, p.PeerID)
 		}
-	}
-	if len(matches) == 0 {
-		matches = labelled
 	}
 	switch len(matches) {
 	case 1:
 		return matches[0], nil
 	case 0:
-		return "", fmt.Errorf(commandText("no peer known as %q; pass its identifier, or run /cogmer:peer-list"), arg)
+		return "", fmt.Errorf(commandText("no peer you call %q; pass a name from /cogmer:peer-list, or the key it shows"), arg)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%q names %d different keys, so it names nobody. Say which:", arg, len(matches))
 	for _, k := range matches {
-		fmt.Fprintf(&b, "\n  %s", k)
-	}
-	chosen := false
-	for _, k := range matches {
-		if m.Label(k) == arg {
-			chosen = true
+		state := "not verified"
+		if m.IsVerified(k) {
+			state = "verified"
 		}
-	}
-	if !chosen {
-		// Every key matches by the name derived from it, which nobody chose. Two keys
-		// share one by chance about once in 8,280 pairs, and a key can also be made
-		// until it does (D-021's limits), so the message says which keys are verified.
-		b.Reset()
-		fmt.Fprintf(&b, "%q is the name derived from %d different keys, so it names nobody. Say which:", arg, len(matches))
-		for _, k := range matches {
-			state := "not verified"
-			if m.IsVerified(k) {
-				state = "verified"
-			}
-			fmt.Fprintf(&b, "\n  %s (%s)", k, state)
-		}
-		b.WriteString("\n\nNobody chose that name. Two keys derive the same one about once in 8,280")
-		b.WriteString("\npairs, and a key can also be made until it does, so the colleague you compared")
-		b.WriteString("\nwords with is the verified one. Give one of them a name of its own with")
-		b.WriteString(commandText("\n/cogmer:peer-rename <key> <name>, or use its key."))
-		return "", errors.New(b.String())
+		fmt.Fprintf(&b, "\n  %s (%s)", k, state)
 	}
 	b.WriteString("\n\nTwo keys under one name is what a substituted key looks like once it has been")
 	b.WriteString("\nrecorded. If you did not knowingly record both, ask the person which is theirs")
@@ -1029,9 +1014,14 @@ func runPeers() {
 		reported := reportedNames(ids)
 		for _, p := range known {
 			if p.VerifiedAt == "" {
-				unfinished = append(unfinished, p.Name)
+				unfinished = append(unfinished, firstNonEmpty(p.Name, p.PeerID))
 			}
 			fmt.Print(formatPeer(p, reported[p.PeerID]))
+		}
+		// A second key that calls itself by a name the user gives a colleague was
+		// recorded under a numbered name, and the list says so beside both (D-315).
+		for _, c := range m.NameClashes() {
+			fmt.Printf("\n%s\n", clashNotice(m, c))
 		}
 		// A key that proved it belongs to a second user carried nothing to them, and
 		// only a pairing says who that user is (D-242).
@@ -1055,19 +1045,34 @@ func runAllow(args []string) {
 	}
 	name := ""
 	if len(args) > 1 {
-		name = args[1]
+		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		if err := m.Allow(args[0], name); err != nil {
+		if _, err := PublicFromPeerID(args[0]); err != nil {
+			log.Fatalf("allow: %v", err)
+		}
+		// Every colleague has a name from the moment they are recorded (D-313). Given
+		// none, it is the name they chose, said in one line, and with none known the
+		// person here is asked for one.
+		if name == "" && !m.Knows(m.colleagueOf(args[0])) {
+			name = m.chosenName(args[0])
+			if name == "" {
+				log.Fatal("allow: this needs a name for them:  cogmer allow <identifier> <name>")
+			}
+			fmt.Printf("Calling them %s, the name they chose.\n", name)
+			fmt.Printf(commandText("/cogmer:peer-rename %s <name> changes it.\n"), name)
+		}
+		if err := m.Record(args[0], name, "the allow command"); err != nil {
 			explainNameTaken(err)
 			log.Fatalf("allow: %v", err)
 		}
 		if err := m.RecordColleague(id, args[0]); err != nil {
 			fmt.Printf("recorded here, but your other machines were not told: %v\n", err)
 		}
-		fmt.Printf("recorded %s as %s — UNVERIFIED.\n", PeerName(args[0]), firstNonEmpty(name, PeerName(args[0])))
+		called := m.calledOrKey(args[0])
+		fmt.Printf("recorded %s — UNVERIFIED.\n", called)
 		fmt.Println("nothing yet says this key is theirs rather than someone who intercepted it.")
-		fmt.Printf("finish with:  %s verify %s\n", invocation(), firstNonEmpty(name, PeerName(args[0])))
+		fmt.Printf("finish with:  %s verify %s\n", invocation(), called)
 		fmt.Println(commandText("(/cogmer:peer-pair does both at once, in a browser, and is the ordinary way.)"))
 	})
 }
@@ -1097,21 +1102,28 @@ func renamePeer(m *Membership, id *Identity, who, name string) (string, error) {
 	}
 	pid = m.colleagueOf(pid)
 	if !m.Knows(pid) {
-		return "", fmt.Errorf(commandText("no peer known as %q; run /cogmer:peer-list"), who)
+		return "", fmt.Errorf(commandText("no peer you call %q; run /cogmer:peer-list"), who)
 	}
 	newName := sanitizeName(name)
 	if newName == "" {
 		return "", errors.New(commandText("usage: /cogmer:peer-rename <peer> <new name>"))
 	}
-	old := firstNonEmpty(m.Label(pid), PeerName(pid))
-	if newName == old {
-		return fmt.Sprintf("%s is already called %s.", PeerName(pid), newName), nil
+	old := m.calledOrKey(pid)
+	if newName == m.Label(pid) {
+		return fmt.Sprintf("%s is already called %s.", old, newName), nil
 	}
 	if err := m.Allow(pid, newName); err != nil {
 		var taken *NameTakenError
 		if errors.As(err, &taken) {
-			return "", fmt.Errorf(commandText("you already call a different peer %q (%s), so %s is unchanged. Pick another name, or /cogmer:peer-forget the other one first."),
-				taken.Name, PeerName(taken.Existing), old)
+			if !taken.ExistingVerified {
+				return "", fmt.Errorf("%v. %s is unchanged", taken, old)
+			}
+			return "", fmt.Errorf(commandText("you already call a different peer %q, so %s is unchanged. Pick another name, or /cogmer:peer-forget the other one first."),
+				taken.Name, old)
+		}
+		var derived *DerivedNameError
+		if errors.As(err, &derived) {
+			return "", fmt.Errorf("%v. %s is unchanged", derived, old)
 		}
 		return "", fmt.Errorf("rename: %w", err)
 	}
@@ -1135,9 +1147,8 @@ func runForget(args []string) {
 			log.Fatal(err)
 		}
 		// Read before forgetting: the label is about to be discarded with the
-		// peer, and naming them by a word pair they were never called reads as
-		// having forgotten somebody else.
-		who := firstNonEmpty(m.Label(pid), PeerName(pid))
+		// peer.
+		who := m.calledOrKey(pid)
 		if err := m.Forget(pid); err != nil {
 			log.Fatalf("forget: %v", err)
 		}
@@ -1336,7 +1347,7 @@ func parseInvitation(arg string) (name, id, endpoint, host string, full bool) {
 func runJoin(args []string) {
 	args, showOnlyFlag := takeFlag(args, "--show-only")
 	if len(args) == 0 {
-		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [--show-only]   (or a room you already know)"))
+		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [name] [--show-only]   (or a room you already know)"))
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
@@ -1357,6 +1368,25 @@ func runJoin(args []string) {
 		// here (D-200). A room already recorded keeps its setting, and a request for
 		// the other one is refused before anything is written, so a refused join
 		// admits nobody and records no address.
+		// A host this user has not recorded is recorded under the name the user gives
+		// them, which the person here is asked for before anything is written, since
+		// every colleague has a name from the moment they are recorded (D-313).
+		hostName := sanitizeName(strings.Join(args[1:], " "))
+		hostKnown := host == "" || m.Knows(m.colleagueOf(host))
+		if full && !hostKnown {
+			if hostName == "" {
+				fmt.Println("This invitation is from somebody you have not paired with, so it needs a name")
+				fmt.Println("for them as well, which is what you will call them:")
+				fmt.Println()
+				fmt.Printf(commandText("  /cogmer:room-join %s <name>\n"), args[0])
+				os.Exit(1)
+			}
+			if err := m.NameFree(hostName, host); err != nil {
+				explainNameTaken(err)
+				fmt.Printf("%v\n", err)
+				os.Exit(1)
+			}
+		}
 		showOnly := showOnlyFlag
 		if full {
 			if existing, ok := m.RoomByID(roomID); ok && !showOnlyFlag {
@@ -1381,10 +1411,12 @@ func runJoin(args []string) {
 			// The address is recorded against the host and after Allow, because
 			// SetPeerEndpoint is an UPDATE: run before the row exists it matches
 			// nothing and the only address anybody had is lost (D-103).
-			if host != "" {
-				if err := m.Allow(host, ""); err != nil {
+			if host != "" && !hostKnown {
+				if err := m.Record(host, hostName, "the invitation to "+name); err != nil {
 					log.Fatalf("join: %v", err)
 				}
+			}
+			if host != "" {
 				if err := m.SetPeerEndpoint(host, endpoint); err != nil {
 					log.Fatalf("join: %v", err)
 				}
@@ -1450,9 +1482,7 @@ func runJoin(args []string) {
 			fmt.Print(showOnlyNote(r))
 		}
 		if host != "" {
-			// The derived name, correctly: the host was recorded a moment ago with
-			// no label, because nobody has chosen one for them yet.
-			fmt.Printf("admitted %s, who invited you.\n", PeerName(host))
+			fmt.Printf("admitted %s, who invited you.\n", m.calledOrKey(host))
 			if !m.IsVerified(host) {
 				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet. On a call with\n")
 				fmt.Printf("%s", commandText("them, both run /cogmer:peer-pair — it opens the two-word check in a browser.\n"))
@@ -1775,14 +1805,14 @@ func runInvite(args []string) {
 		}
 		// The label, not the derived name. Switching between the two inside one
 		// message reads as two different peers (D-094).
-		fmt.Printf("%s may now enter %s.\n", firstNonEmpty(m.Label(pid), PeerName(pid)), r.RoomName)
+		fmt.Printf("%s may now enter %s.\n", m.calledOrKey(pid), r.RoomName)
 
 		// Admitted, queued, one step from done — and never a refusal. Wanting to
 		// start a room is what makes somebody willing to verify, so this is the
 		// moment the check finally has a visible purpose, and blocking here would
 		// send them away to do an errand instead of finishing (D-106).
 		if !m.IsVerified(pid) {
-			who := firstNonEmpty(m.Label(pid), PeerName(pid))
+			who := m.calledOrKey(pid)
 			fmt.Printf("\nThey have not been told yet — you and %s have not finished pairing,\n", who)
 			fmt.Printf("and until you do nothing would pass between you in either direction.\n\n")
 			fmt.Printf(commandText("  /cogmer:peer-pair %s\n\n"), who)
@@ -1823,7 +1853,7 @@ func runRevoke(args []string) {
 			log.Fatalf("revoke: %v", err)
 		}
 		fmt.Printf("%s may no longer enter %s. What they already hold remains theirs.\n",
-			PeerName(pid), r.RoomName)
+			m.calledOrKey(pid), r.RoomName)
 	})
 }
 
@@ -2000,7 +2030,7 @@ func runVerify(args []string) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		peerID, name, mine = pid, PeerName(pid), id.PeerName
+		peerID, name, mine = pid, m.calledOrKey(pid), id.PeerName
 	})
 
 	beginCeremony(peerID, name, mine, "", "", terminal)
@@ -2035,7 +2065,7 @@ func postLocal(path string, body, out any) error {
 // pairingString is what one person sends another, once, ever.
 //
 // It carries the sender's chosen name when there is one, so the receiver has a
-// sensible default for the label they must supply (D-093) rather than being asked
+// sensible default for the label they must supply (D-097) rather than being asked
 // to invent one for somebody whose name they obviously know. A GUESSED name is
 // never carried: `Ec2-user` traveling as though somebody picked it is worse than
 // carrying nothing, because the derived name is at least honest about being
@@ -2043,9 +2073,9 @@ func postLocal(path string, body, out any) error {
 // one).
 //
 // The name is a claim by whoever sent the string, and a substituted string carries
-// a substituted name. That is safe here only because the label is written after the
-// two words match (D-093), by which point the string came from the person on the
-// call. Do not move the write earlier.
+// a substituted name. That is safe because the colleague it names stays unverified,
+// and so exchanges nothing, until the two words match on a call with the person
+// (D-313, every colleague has a name from the moment they are recorded; D-054).
 func pairingString(peerID, endpoint, name string) string {
 	out := peerID
 	if endpoint != "" {
@@ -2151,7 +2181,7 @@ func runPair(args []string) {
 			if rerr != nil {
 				log.Fatal(rerr)
 			}
-			pid, display, mine = resolved, firstNonEmpty(m.Label(resolved), PeerName(resolved)), id.PeerName
+			pid, display, mine = resolved, m.calledOrKey(resolved), id.PeerName
 			done, since = m.IsVerified(resolved), m.VerifiedAt(resolved)
 		})
 		if done && !again {
@@ -2166,11 +2196,11 @@ func runPair(args []string) {
 
 	// Asked before anything is named, because somebody already paired needs no
 	// name chosen for them and should not be asked about one.
-	var alreadyDone bool
+	var alreadyDone, recorded bool
 	var doneAt, known string
 	withMembership(func(m *Membership, _ *Identity) {
 		alreadyDone, doneAt = m.IsVerified(peerID), m.VerifiedAt(peerID)
-		known = firstNonEmpty(m.Label(peerID), PeerName(peerID))
+		recorded, known = m.Knows(m.colleagueOf(peerID)), m.Label(peerID)
 	})
 	if alreadyDone && !again {
 		// The address in the string is deliberately ignored. Pairing is a
@@ -2179,32 +2209,35 @@ func runPair(args []string) {
 		// every use repairs itself. A host who cannot reach a guest falls back to
 		// a line the guest pastes, and the guest's first synchronization carries
 		// their current address back (D-108).
-		reportAlreadyPaired(known, doneAt)
+		reportAlreadyPaired(firstNonEmpty(known, peerID), doneAt)
 		return
 	}
 
 	// What to call them: what this person said, else what THEY said they are
-	// called, else ask. Resolved before anything happens, because a flow with two
-	// completion points has to answer what an unfinished second one means, and
-	// every answer was worse than asking now (D-093).
+	// called, else ask. The name is written when the colleague is recorded, before
+	// the words are compared, and they stay unverified until the words match
+	// (D-313). A colleague already recorded keeps the name they have, which
+	// /cogmer:peer-rename changes (D-257).
 	name := ""
 	if len(args) > 1 {
-		name = sanitizeName(args[1])
+		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	switch {
+	case recorded && known != "":
+		if name != "" && name != known {
+			fmt.Printf(commandText("They are recorded as %s, and pairing keeps that name. /cogmer:peer-rename %s <name> changes it.\n\n"), known, known)
+		}
+		name = ""
 	case name != "":
 	case theirName != "":
 		// They said what they are called, so asking again would be asking
 		// somebody to invent a name for a person whose name they can see.
 		name = theirName
-		fmt.Printf("Calling them %s, which is the name they gave.\n", name)
-		fmt.Printf("%s", commandText("Add a name of your own if you would rather:  /cogmer:peer-pair <their string> <name>\n\n"))
+		fmt.Printf("Calling them %s, the name they chose.\n", name)
+		fmt.Printf(commandText("/cogmer:peer-rename %s <name> changes it.\n\n"), name)
 	default:
-		fmt.Printf("This needs a name for them as well — what you will call %s in your own\n",
-			PeerName(peerID))
-		fmt.Printf(commandText("room and peer list:\n\n  /cogmer:peer-pair %s <name>\n\n"), args[0])
-		fmt.Println("The derived name above is computed from their key. It identifies them")
-		fmt.Println("exactly, and it will mean nothing to you in three weeks.")
+		fmt.Printf("This needs a name for them as well, which is what you will call them in your\n")
+		fmt.Printf(commandText("rooms and peer list:\n\n  /cogmer:peer-pair %s <name>\n\n"), args[0])
 		fmt.Println("They did not include a name of their own in what they sent you.")
 		return
 	}
@@ -2221,7 +2254,7 @@ func runPair(args []string) {
 		fmt.Println("only one of you needs a reachable address, and they can reach you.")
 		fmt.Printf("If nothing happens within %s, ask them for their whole pairing string.\n\n", verifyTimeout)
 	}
-	beginCeremony(peerID, PeerName(peerID), mine, name, endpoint, terminal)
+	beginCeremony(peerID, firstNonEmpty(firstNonEmpty(known, name), peerID), mine, name, endpoint, terminal)
 }
 
 // takeFlag removes a flag from args and reports whether it was there.
@@ -2240,9 +2273,9 @@ func takeFlag(args []string, flag string) ([]string, bool) {
 
 // beginCeremony puts the two-word comparison somewhere a person can do it.
 //
-// label is what this person calls the peer, and is empty when re-verifying one they
-// already named. It is carried to the daemon and written only if the words match,
-// so abandoning leaves nothing claimed (D-093).
+// label is what this person calls the peer, and is empty for one already recorded
+// with a name. The daemon writes it when it records the colleague, who stays
+// unverified until the words match (D-313).
 func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bool) {
 	// BOTH paths need the daemon: the terminal one posts to /verify/start just as
 	// the page does. Falling back to it when the daemon is down produced a second

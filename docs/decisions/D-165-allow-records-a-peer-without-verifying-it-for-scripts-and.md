@@ -3,13 +3,16 @@
 **Date:** 2026-09-18 · **Status:** active · **Areas:** pairing, commands
 
 **Decision.** `cogmer allow <identifier> [name]` records a known peer without running a
-verification, and prints that the peer is UNVERIFIED and how to finish.
+verification, and prints that the peer is UNVERIFIED and how to finish. Given no name, it
+records the peer under the name they chose, if this machine has seen one, and otherwise asks
+for a name (D-313, every colleague has a name from the moment they are recorded, and is
+unverified until the words match).
 
 **Support.**
 - A peer is verified only when two users compare words, which `allow` does not do.
   `cmd/cogmer/main.go`, `runAllow`.
 - Scripts and tests cannot take part in a ceremony that needs a second person on a call.
-  `cmd/cogmer/ui_test.go`, which records a peer with no label as a script would.
+  `cmd/cogmer/ui_test.go`, which records a peer as a script would.
 
 **Rejected.**
 - *Removing `allow` once `pair` exists.* A script or test would then have no way to

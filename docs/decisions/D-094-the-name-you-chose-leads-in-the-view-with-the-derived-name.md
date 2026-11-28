@@ -1,9 +1,10 @@
-# D-094 — The name you chose leads in the view, with the derived name beside it
+# D-094 — The name you chose leads in the view, with the derived name beside a colleague not verified
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** view, identity
 
-**Decision.** The view leads with the label the user gave a colleague at pairing and shows the
-derived name beside it. A label equal to the derived name counts as absent.
+**Decision.** The view leads with the label the user gave a colleague and shows the derived
+name beside it only for a colleague who is not verified (D-317, a derived name is a
+fingerprint that nobody types). A label equal to the derived name counts as absent.
 
 **Support.**
 - The label is the one name that is both memorable and bound to a key, since the display name
@@ -12,8 +13,8 @@ derived name beside it. A label equal to the derived name counts as absent.
 - The derived name has momentary jobs, which are to disambiguate a collision and to anchor an
   alarm, and neither asks anybody to remember it, so a mnemonic nobody chose is not much of
   one. D-021 (peer names are word pairs derived from the identity, never chosen).
-- It is shown beside the label because a key change surfaces on it and it separates two peers
-  that claim one display name. `cmd/cogmer/ui.go`.
+- It is shown beside a colleague not verified because that is where a key nobody has checked
+  surfaces, and it separates two keys that claim one display name. `cmd/cogmer/ui.go`.
 - A placeholder offered as a choice would be a lie, so a label equal to the derived name is
   treated as absent. `cmd/cogmer/ui.go`.
 

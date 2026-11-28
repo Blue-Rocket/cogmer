@@ -23,9 +23,13 @@ func TestRenamingAColleagueChangesTheLabelOnEveryMachineAndNothingElse(t *testin
 	a.d.exchangeSelfLists()
 	verifiedAt := a.d.members.VerifiedAt(carol)
 
-	// found by the derived name the user was given before naming anybody
-	out, err := renamePeer(a.d.members, a.d.id, PeerName(carol), "carol")
-	if err != nil || !strings.Contains(out, "renamed "+PeerName(carol)+" to carol") {
+	// A colleague recorded with no name is found by key, and never by the name
+	// derived from it, which nobody types (D-021).
+	if _, err := renamePeer(a.d.members, a.d.id, PeerName(carol), "carol"); err == nil {
+		t.Fatal("a derived name found a colleague to rename")
+	}
+	out, err := renamePeer(a.d.members, a.d.id, carol, "carol")
+	if err != nil || !strings.Contains(out, "renamed "+carol+" to carol") {
 		t.Fatalf("renaming: %q, %v", out, err)
 	}
 	if a.d.members.Label(carol) != "carol" || !a.d.members.IsVerified(carol) || a.d.members.VerifiedAt(carol) != verifiedAt {
@@ -60,7 +64,15 @@ func TestRenamingToANameAnotherColleagueHasIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A holder never verified is said to be so, with the way to forget it (D-074).
 	_, err := renamePeer(a.d.members, a.d.id, "carol", "dave")
+	if err == nil || !strings.Contains(err.Error(), "one you never verified") || !strings.Contains(err.Error(), "/cogmer:peer-forget "+dave) {
+		t.Fatalf("renaming onto an unverified colleague's name: %v", err)
+	}
+	if err := a.d.members.MarkVerified(dave); err != nil {
+		t.Fatal(err)
+	}
+	_, err = renamePeer(a.d.members, a.d.id, "carol", "dave")
 	if err == nil || !strings.Contains(err.Error(), `already call a different peer "dave"`) {
 		t.Fatalf("renaming onto another colleague's name: %v", err)
 	}
@@ -77,7 +89,7 @@ func TestRenamingNobodyKnownOrToNothingSaysSo(t *testing.T) {
 	}
 	stranger := testIdentity(t).PeerID
 	for _, who := range []string{"nobody", stranger} {
-		if _, err := renamePeer(a.d.members, a.d.id, who, "x"); err == nil || !strings.Contains(err.Error(), "no peer known") {
+		if _, err := renamePeer(a.d.members, a.d.id, who, "x"); err == nil || !strings.Contains(err.Error(), "no peer you call") {
 			t.Errorf("renaming %q gave %v", who, err)
 		}
 	}

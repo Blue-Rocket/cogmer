@@ -12,7 +12,7 @@ func introduceDaemons(t *testing.T, a, b *Daemon, aAddr, bAddr string) {
 		from, to *Daemon
 		addr     string
 	}{{a, b, bAddr}, {b, a, aAddr}} {
-		if err := p.from.members.Allow(p.to.id.PeerID, PeerName(p.to.id.PeerID)); err != nil {
+		if err := p.from.members.Allow(p.to.id.PeerID, "colleague"); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.from.members.SetPeerEndpoint(p.to.id.PeerID, p.addr); err != nil {

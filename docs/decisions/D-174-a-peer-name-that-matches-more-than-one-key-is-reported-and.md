@@ -2,15 +2,10 @@
 
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity
 
-**Decision.** `resolvePeer` refuses a name that matches more than one key, lists each key,
-and says what that probably means, and it never picks one. When no key it matches carries
-that name as a label the user gave, every match is a name derived from its key, which
-nobody chose, so the message says which keys are verified, that two keys share a derived
-name by chance about once in 8,280 pairs and that a key can also be made until it does
-(D-021, peer names are word pairs derived from the identity, never chosen), and that
-giving one a name tells them apart. A derived name reaches a colleague with a label only
-when no colleague without one is shown by it, so after one of the keys is named the
-derived name reaches the other.
+**Decision.** `resolvePeer` refuses a name that matches more than one key, lists each key
+with whether it is verified, and says what that probably means, and it never picks one. A
+name matches only the colleague the user gave it to, since a derived name finds nobody
+(D-317, a derived name is a fingerprint that nobody types).
 
 **Support.**
 - A store written before names were limited to one key may hold two under one name, and

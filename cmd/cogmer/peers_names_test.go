@@ -73,17 +73,18 @@ func TestAReportedNameIsReducedBeforeItIsShown(t *testing.T) {
 }
 
 // Each of the three names is said to be what it is, so a reader never has to know which
-// column is which.
+// column is which, and the entry says where the colleague came from.
 func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 	key := testIdentity(t).PeerID
 	derived := PeerName(key)
 
-	labelled := formatPeer(KnownPeer{PeerID: key, Name: "alice", VerifiedAt: "2026-10-12T09:00:00Z"}, "Arielle")
+	labelled := formatPeer(KnownPeer{PeerID: key, Name: "alice", VerifiedAt: "2026-10-12T09:00:00Z", Origin: "your pairing with them"}, "Arielle")
 	for _, want := range []string{
 		"alice  verified 2026-10-12",
 		"what you call them:         alice",
-		"derived from their key:     " + derived,
+		"fingerprint from their key: " + derived,
 		"what they call themselves:  \"Arielle\" (their own claim)",
+		"where they came from:       your pairing with them",
 		"key:                        " + key,
 	} {
 		if !strings.Contains(labelled, want) {
@@ -91,12 +92,12 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 		}
 	}
 
-	// With no label the stored name is the derived one, which leads and is not offered as
-	// a name the user gave.
-	unlabelled := formatPeer(KnownPeer{PeerID: key, Name: derived, VerifiedAt: "2026-10-12T09:00:00Z"}, "")
+	// A colleague with no name leads with their key, by which they are reached, and the
+	// fingerprint is never offered as a name the user gave (D-316).
+	unlabelled := formatPeer(KnownPeer{PeerID: key, VerifiedAt: "2026-10-12T09:00:00Z"}, "")
 	for _, want := range []string{
-		derived + "  verified 2026-10-12",
-		"what you call them:         none given",
+		key + "  verified 2026-10-12",
+		"what you call them:         none given yet",
 		"what they call themselves:  not seen yet",
 	} {
 		if !strings.Contains(unlabelled, want) {
@@ -107,8 +108,8 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 		t.Errorf("the derived name was shown as the name the user gave:\n%s", unlabelled)
 	}
 
-	unfinished := formatPeer(KnownPeer{PeerID: key, Name: derived}, "")
-	if !strings.Contains(unfinished, derived+"  not finished") {
-		t.Errorf("an unfinished peer's entry does not say so:\n%s", unfinished)
+	unfinished := formatPeer(KnownPeer{PeerID: key, Name: "alice"}, "")
+	if !strings.Contains(unfinished, "alice  not finished") {
+		t.Errorf("an unverified peer's entry does not say so:\n%s", unfinished)
 	}
 }

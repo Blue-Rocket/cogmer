@@ -44,7 +44,38 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- When this address was last advertised by the peer whose address it is. An
   -- address is a snapshot of where a machine was, so age is the only thing that
   -- distinguishes one worth trying from one worth trying last (§4).
-  endpoint_at TEXT
+  endpoint_at TEXT,
+  -- Where this colleague came from, in words the user reads: their pairing, the
+  -- invitation to a room, or which of the user's machines their record was copied
+  -- from. Shown beside two colleagues whose names clash, so the user can tell which
+  -- is which (D-315, a colleague recorded with nobody present under a name another
+  -- key holds is given the first free numbered name).
+  origin TEXT
+);
+-- Every numbered name this machine has given a colleague in place of a name another
+-- key held, with the key it was given to. A number is never given to a second key,
+-- so a forgotten "Sam 2" is not a different key's name later (D-315).
+CREATE TABLE IF NOT EXISTS stand_in_names (
+  base    TEXT NOT NULL,
+  number  INTEGER NOT NULL,
+  peer_id TEXT NOT NULL,
+  PRIMARY KEY (base, number)
+);
+-- Each colleague recorded under a numbered name because another key held the name,
+-- with that key, until one of the two is renamed or forgotten. noticed_at is when the
+-- user dismissed the notice about it on this machine (D-315).
+CREATE TABLE IF NOT EXISTS name_clashes (
+  peer_id    TEXT PRIMARY KEY,
+  base       TEXT NOT NULL,
+  other      TEXT NOT NULL,
+  noticed_at TEXT
+);
+-- Each colleague with no name whom the view has asked the user to name, so that the
+-- view asks once (D-316, a colleague with no name is named from the name they chose,
+-- or the user is asked once).
+CREATE TABLE IF NOT EXISTS naming_asked (
+  peer_id  TEXT PRIMARY KEY,
+  asked_at TEXT NOT NULL
 );
 -- endpoint and endpoint_at above stay while code still reads and writes them.
 -- Every reader moves to machines below, in the slice that makes a user rather than
@@ -201,6 +232,8 @@ type KnownPeer struct {
 	AddedAt    string `json:"addedAt"`
 	VerifiedAt string `json:"verifiedAt,omitempty"`
 	Endpoint   string `json:"endpoint,omitempty"`
+	// Origin is where the colleague came from, in words (D-315).
+	Origin string `json:"origin,omitempty"`
 }
 
 type Room struct {
@@ -287,6 +320,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "verified_at", "TEXT"},
 		{"known_peers", "endpoint", "TEXT"},
 		{"known_peers", "endpoint_at", "TEXT"},
+		{"known_peers", "origin", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -391,10 +425,28 @@ type NameTakenError struct {
 	Name     string
 	Existing string // the key already known by that name
 	Offered  string // the key being recorded
+	// ExistingVerified says whether the user verified the key that holds the name. A
+	// holder never verified exchanges nothing (D-054), so the refusal offers to forget
+	// it (D-074, a name means one master key).
+	ExistingVerified bool
 }
 
 func (e *NameTakenError) Error() string {
+	if !e.ExistingVerified {
+		return fmt.Sprintf(commandText("you already call a different key %q, one you never verified (%s), so nothing has passed between you and it. If you do not recognize it, /cogmer:peer-forget %s, then try again, or pick another name"),
+			e.Name, e.Existing, e.Existing)
+	}
 	return fmt.Sprintf("you already know a different key as %q", e.Name)
+}
+
+// DerivedNameError is a name that is the fingerprint computed from the colleague's
+// own key. The view shows it beside a colleague who is not verified, so as their
+// name it would say nothing (D-021, peer names are word pairs derived from the
+// identity, never chosen).
+type DerivedNameError struct{ Name string }
+
+func (e *DerivedNameError) Error() string {
+	return fmt.Sprintf("%q is the fingerprint computed from their key, not a name; give them a name of your own", e.Name)
 }
 
 // Allow records a peer this machine knows. The identifier is a public key, so
@@ -603,10 +655,9 @@ func (m *Membership) EndpointOwners() map[string]string {
 // would then admit whichever came back first, which is the failure the whole
 // verification apparatus exists to prevent (D-074).
 //
-// Separate from Allow so a pairing can check the label is available BEFORE spending
-// ninety seconds on a ceremony, rather than discovering the clash once the words
-// have already matched — which would leave a verified peer and an unusable name,
-// and so a second thing for somebody to finish (D-093).
+// A pairing records the colleague under the name before spending ninety seconds on
+// a ceremony, so a clash is found while the person is there to choose another
+// (D-093).
 // Label is the name this person gave one peer, or empty if they gave none.
 //
 // A label equal to the derived name is a placeholder rather than a choice, and
@@ -652,58 +703,72 @@ func (m *Membership) Labels() map[string]string {
 	return out
 }
 
+// NameFree reports whether name may be given to peerID: no other key has it as the
+// name the user gives it (D-074, a name means one master key). A name derived from a
+// key is a fingerprint and no name a user types, so it is never a clash (D-021).
 func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
 		return nil
 	}
-	var existing string
-	if err := m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = ? AND peer_id <> ?`,
-		name, peerID).Scan(&existing); err == nil {
-		return &NameTakenError{Name: name, Existing: existing, Offered: peerID}
-	}
-	// Every colleague is shown by the name derived from their key, alone or beside
-	// the name given them (D-094), so a name chosen for somebody else may not be it.
-	rows, err := m.db.Query(`SELECT peer_id FROM known_peers WHERE peer_id <> ?`, peerID)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := rows.Scan(&existing); err == nil && PeerName(existing) == name {
-			return &NameTakenError{Name: name, Existing: existing, Offered: peerID}
-		}
+	var existing, verified string
+	if err := m.db.QueryRow(`SELECT peer_id, COALESCE(verified_at,'') FROM known_peers WHERE name = ? AND peer_id <> ?`,
+		name, peerID).Scan(&existing, &verified); err == nil {
+		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
 	}
 	return nil
 }
 
-// Allow records a peer, under name. A peer already recorded and given no name keeps
-// the name it has, so that recording the inviter of a room joined from an invitation
-// leaves the label the user gave them. A machine key linked to its user records the
-// user (D-242, a machine key from before the user identity carries its verification,
-// label and turns to the first user it proves it belongs to).
+// Allow records a colleague under name, or renames one, with a person present: a
+// name another key holds is refused, for the person to choose another (D-074). Given
+// no name, a colleague already recorded keeps the name they have, and one not yet
+// recorded is recorded as RecordUnattended records them. A machine key linked to its
+// user records the user (D-242, a machine key from before the user identity carries
+// its verification, label and turns to the first user it proves it belongs to).
 func (m *Membership) Allow(peerID, name string) error {
+	return m.Record(peerID, name, "")
+}
+
+// Record is Allow with where the colleague came from, which is written when the
+// colleague is first recorded.
+func (m *Membership) Record(peerID, name, origin string) error {
 	if _, err := PublicFromPeerID(peerID); err != nil {
 		return fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
 	peerID = m.colleagueOf(peerID)
-	if name == "" && m.Knows(peerID) {
-		return nil
+	if name == "" {
+		if m.Knows(peerID) {
+			return nil
+		}
+		_, err := m.RecordUnattended(peerID, "", origin)
+		return err
 	}
-	// The derived name is shown wherever a colleague has no name, and never stored
-	// (D-021, peer names are word pairs derived from the identity, never chosen), so
-	// it is recorded as no name, and given outright it clears the name a colleague had.
 	if name == PeerName(peerID) {
-		name = ""
+		return &DerivedNameError{Name: name}
 	}
 	if err := m.NameFree(name, peerID); err != nil {
 		return err
 	}
+	return m.writeName(peerID, name, origin)
+}
 
+// writeName writes a colleague's name, recording them when they are new. A colleague
+// whose name changes is no longer one of two whose names clashed (D-315).
+func (m *Membership) writeName(peerID, name, origin string) error {
+	before, known := "", m.Knows(peerID)
+	if known {
+		_ = m.db.QueryRow(`SELECT name FROM known_peers WHERE peer_id = ?`, peerID).Scan(&before)
+	}
 	_, err := m.db.Exec(`
-		INSERT INTO known_peers (peer_id, name, added_at) VALUES (?,?,?)
+		INSERT INTO known_peers (peer_id, name, added_at, origin) VALUES (?,?,?,NULLIF(?, ''))
 		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name`,
-		peerID, name, time.Now().UTC().Format(time.RFC3339))
-	return err
+		peerID, name, time.Now().UTC().Format(time.RFC3339), origin)
+	if err != nil {
+		return err
+	}
+	if known && before != name {
+		m.dropClashes(peerID)
+	}
+	return nil
 }
 
 // Forget discards an identity entirely, so a later meeting is a first meeting
@@ -717,6 +782,10 @@ func (m *Membership) Allow(peerID, name string) error {
 // with them.
 func (m *Membership) Forget(peerID string) error {
 	_, err := m.db.Exec(`DELETE FROM known_peers WHERE peer_id = ?`, peerID)
+	if err == nil {
+		m.dropClashes(peerID)
+		_, _ = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
+	}
 	return err
 }
 
@@ -771,10 +840,14 @@ func (m *Membership) IsVerified(peerID string) bool {
 	return at != ""
 }
 
+// KnownPeers lists every colleague, by the name the user gives them. A colleague
+// recorded before every colleague had a name, and not named since, has an empty name
+// and is reached by key (D-316).
 func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	rows, err := m.db.Query(`SELECT peer_id, name, added_at, COALESCE(verified_at,''),
 		COALESCE((SELECT mc.endpoint FROM machines mc WHERE mc.user = known_peers.peer_id
-			AND mc.endpoint IS NOT NULL AND mc.endpoint <> '' ORDER BY mc.endpoint_at DESC LIMIT 1), '')
+			AND mc.endpoint IS NOT NULL AND mc.endpoint <> '' ORDER BY mc.endpoint_at DESC LIMIT 1), ''),
+		COALESCE(origin, '')
 		FROM known_peers`)
 	if err != nil {
 		return nil, err
@@ -783,17 +856,20 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	var out []KnownPeer
 	for rows.Next() {
 		var p KnownPeer
-		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint); err != nil {
+		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint, &p.Origin); err != nil {
 			return nil, err
 		}
-		// A colleague given no name is listed by the name derived from their key.
-		p.Name = firstNonEmpty(p.Name, PeerName(p.PeerID))
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].PeerID < out[j].PeerID
+	})
 	return out, nil
 }
 

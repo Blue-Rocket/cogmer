@@ -1,15 +1,10 @@
-# D-093 — The label is collected with the pairing string and written only when the words match
+# D-093 — The label is collected with the pairing string, and a clash is refused before the ceremony
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
-**Decision.** The name a user gives a colleague is taken with the pairing string and held in
-the pending pairing, and it is written only when the two words match. `NameFree` checks for a
-clash before the ceremony, and both the page and the terminal run through one pairing record.
+**Decision.** The name a user gives a colleague is taken with the pairing string, before the ceremony, and written when the pairing records the colleague, who is unverified until the two words match (D-313, every colleague has a name from the moment they are recorded, and is unverified until the words match). A name another key holds is refused then, while the person is there to choose another, and both the page and the terminal run through one pairing record.
 
 **Support.**
-- Asking is not asserting. The label claims that this key is Alice, which is unjustified
-  until the comparison succeeds, and that is true of writing it and not of asking for it.
-  `cmd/cogmer/verify.go`.
 - A second completion point forces a bad choice between defaulting the label to the derived
   name, which is the forgettable thing being escaped, and withholding the verification until
   the label exists, which holds the security-relevant act hostage to a convenience field.

@@ -21,7 +21,7 @@ func TestEachPairingGetsItsOwnURL(t *testing.T) {
 
 	seen := map[string]bool{}
 	for i := 0; i < 50; i++ {
-		id := d.newPairing(peer, "", true)
+		id := d.newPairing(peer, true, false)
 		if id == "" {
 			t.Fatal("newPairing returned no id")
 		}
@@ -36,7 +36,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
 
-	id := d.newPairing(peer, "", true)
+	id := d.newPairing(peer, true, false)
 	got, ok := d.peerForPairing(id)
 	if !ok || got != peer {
 		t.Fatalf("peerForPairing(%q) = %q,%v; want %q,true", id, got, ok, peer)
@@ -52,7 +52,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 func TestExpiredPairingIsRefused(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
-	id := d.newPairing(peer, "", true)
+	id := d.newPairing(peer, true, false)
 
 	d.pairs.mu.Lock()
 	d.pairs.byID[id].created = time.Now().Add(-pairTTL - time.Minute)
@@ -66,7 +66,7 @@ func TestExpiredPairingIsRefused(t *testing.T) {
 func TestPairPageRendersAndExpires(t *testing.T) {
 	d, _ := testDaemon(t)
 	peer := testIdentity(t).PeerID
-	id := d.newPairing(peer, "", true)
+	id := d.newPairing(peer, true, false)
 
 	rec := httptest.NewRecorder()
 	d.handlePairPage(rec, httptest.NewRequest(http.MethodGet, "/pair/"+id, nil))
@@ -278,7 +278,7 @@ func peerLabel(t *testing.T, d *Daemon, peerID string) (string, bool) {
 // and these three endings are genuinely different. Abandoning is not mismatching,
 // and neither used to be distinguishable from the other (D-184).
 func TestTheThreeEndingsOfAPairing(t *testing.T) {
-	t.Run("abandoned leaves a nameless, unverified row", func(t *testing.T) {
+	t.Run("abandoned leaves the named, unverified row", func(t *testing.T) {
 		d, _ := testDaemon(t)
 		peer := testIdentity(t).PeerID
 		startPairing(t, d, peer, "alice")
@@ -287,14 +287,30 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 		if !present {
 			t.Fatal("the key was not recorded, so an inbound exchange has nothing to reach")
 		}
-		if label == "alice" {
-			t.Error("the chosen name was written before the words were compared")
-		}
-		if label != PeerName(peer) {
-			t.Errorf("label is %q, want the derived placeholder %q", label, PeerName(peer))
+		// The name is written when the colleague is recorded, and names an inert row
+		// until the words match (D-313, D-054).
+		if label != "alice" {
+			t.Errorf("label is %q, want alice, written when the colleague was recorded", label)
 		}
 		if d.members.IsVerified(peer) {
 			t.Error("an abandoned pairing recorded a verification")
+		}
+	})
+
+	t.Run("differed takes back a name it gave a colleague recorded with none", func(t *testing.T) {
+		d, _ := testDaemon(t)
+		peer := testIdentity(t).PeerID
+		if _, err := d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, peer); err != nil {
+			t.Fatal(err)
+		}
+		id := startPairing(t, d, peer, "alice")
+		if label, _ := peerLabel(t, d, peer); label != "alice" {
+			t.Fatalf("a colleague with no name was not named by the pairing: %q", label)
+		}
+		confirm(t, d, id, false)
+		label, present := peerLabel(t, d, peer)
+		if !present || label != "" {
+			t.Errorf("after a mismatch the colleague is present=%v with name %q, want present with none", present, label)
 		}
 	})
 

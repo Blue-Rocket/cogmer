@@ -219,11 +219,13 @@ func TestTheViewCarriesTheNameYouChose(t *testing.T) {
 	if got := eventFrom(t, st, unnamed).Label; got != "" {
 		t.Errorf("an unnamed peer carries label %q; the derived placeholder was offered as a chosen name", got)
 	}
-	// Both still carry the derived name, which is what a key change surfaces on.
-	for _, e := range st.Events {
-		if e.PeerName == "" {
-			t.Error("the derived anchor was dropped when a label appeared")
-		}
+	// The fingerprint computed from the key is beside the colleague who is not
+	// verified, and not beside the verified one's turn (D-198).
+	if got := eventFrom(t, st, named).PeerName; got != "" {
+		t.Errorf("a verified colleague's turn carries the fingerprint %q", got)
+	}
+	if got := eventFrom(t, st, unnamed).PeerName; got != PeerName(unnamed) {
+		t.Errorf("an unverified colleague's turn carries %q, not the fingerprint %q", got, PeerName(unnamed))
 	}
 }
 

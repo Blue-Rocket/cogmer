@@ -4,8 +4,9 @@
 
 **Decision.** A peer's name, an adjective and an animal such as quiet-otter, is derived
 by `PeerName()` from a hash of the peer's identifier when the identity is loaded. It is
-never chosen and never stored, and attribution rests on it rather than on the display
-name a peer asserts.
+never chosen and never stored, and it is a fingerprint that nobody types (D-317, a derived
+name is a fingerprint that nobody types). Attribution rests on it rather than on the
+display name a peer asserts.
 
 **Support.**
 - The injected block tells a colleague's Claude who said each turn, so a name a peer

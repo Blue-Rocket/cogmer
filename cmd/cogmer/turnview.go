@@ -227,8 +227,13 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 	}
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
-		v := uiGuest{Name: name(u), PeerName: PeerName(u), PeerID: u, Self: u == self,
+		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
 			Verified: u == self || d.members.IsVerified(u)}
+		// The fingerprint is shown beside a guest who is not verified, and nowhere else
+		// (D-198).
+		if !v.Verified {
+			v.PeerName = PeerName(u)
+		}
 		for _, c := range g.Changes {
 			if c.Subject != u {
 				continue

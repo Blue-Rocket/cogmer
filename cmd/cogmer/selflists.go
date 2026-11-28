@@ -57,6 +57,10 @@ type colleagueEntry struct {
 	Verified  string
 	Forgotten bool
 	Endpoints []string
+	// LabelBy is the machine whose change set the label, which says where a colleague
+	// recorded from the lists came from (D-315). It is read from the change and is no
+	// field of the lists.
+	LabelBy string
 }
 
 // roomEntry is a room on the user's room list: its name, the user's machines from
@@ -119,7 +123,7 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				// is, since it becomes this machine's name for the colleague.
 				var label string
 				json.Unmarshal([]byte(c.Value), &label)
-				v.Label = sanitizeName(label)
+				v.Label, v.LabelBy = sanitizeName(label), c.Signer
 			case fieldVerified:
 				json.Unmarshal([]byte(c.Value), &v.Verified)
 			case fieldForgotten:
@@ -427,8 +431,10 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 		return err
 	}
 	if v.OfferedBy != "" {
-		if !m.Knows(v.OfferedBy) {
-			if err := m.Allow(v.OfferedBy, ""); err != nil {
+		if !m.Knows(m.colleagueOf(v.OfferedBy)) {
+			// Nobody is present, so the colleague who offered the room is recorded
+			// under the name they chose, numbered on a clash (D-315).
+			if _, err := m.RecordUnattended(v.OfferedBy, "", "the offer of "+firstNonEmpty(v.Name, roomID)); err != nil {
 				return err
 			}
 		}
@@ -496,9 +502,13 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 			errs = append(errs, m.setVerifiedAt(peer, ""))
 		}
 		if was.Label != "" && m.Label(peer) == was.Label {
-			// The derived name, given outright, since Allow keeps a name it is
-			// given none for.
-			errs = append(errs, m.Allow(peer, PeerName(peer)))
+			// The label is taken back to the name the colleague chose, or, with none
+			// known or that one another key's here, to no name, which the view asks
+			// the user for (D-316).
+			chosen := m.chosenName(peer)
+			if chosen == "" || chosen == was.Label || m.Allow(peer, chosen) != nil {
+				errs = append(errs, m.clearName(peer))
+			}
 		}
 	}
 	for roomID, was := range all.rooms {
@@ -519,14 +529,16 @@ func (m *Membership) applyColleague(peer string, v colleagueEntry) error {
 		}
 		return nil
 	}
-	if !m.Knows(peer) || m.Label(peer) != v.Label {
-		label := v.Label
-		if label == "" {
-			// A label cleared on another of the user's machines is cleared here too,
-			// and Allow keeps the name a known peer has when it is given none.
-			label = PeerName(peer)
+	switch {
+	case !m.Knows(peer):
+		// Nobody is present when the user's lists arrive, so a name another key holds
+		// here becomes the first free numbered name, and the clash is noticed on this
+		// machine (D-315).
+		if _, err := m.RecordUnattended(peer, v.Label, m.copiedFrom(v.LabelBy)); err != nil {
+			return err
 		}
-		if err := m.Allow(peer, label); err != nil {
+	case v.Label != "" && m.Label(peer) != v.Label && v.Label != PeerName(peer):
+		if err := m.Allow(peer, v.Label); err != nil {
 			// A label this machine already gives another key is the alarm D-074
 			// describes, and is left for the user to see rather than resolved here.
 			var taken *NameTakenError
@@ -534,11 +546,6 @@ func (m *Membership) applyColleague(peer string, v colleagueEntry) error {
 				return err
 			}
 			log.Printf("lists: %q names another key on this machine, so %s keeps the name it has here", v.Label, PeerName(peer))
-			if !m.Knows(peer) {
-				if err := m.Allow(peer, ""); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	if (v.Verified != "") != m.IsVerified(peer) {
@@ -611,4 +618,15 @@ func (m *Membership) setVerifiedAt(peer, at string) error {
 	}
 	_, err := m.db.Exec(`UPDATE known_peers SET verified_at = ? WHERE peer_id = ?`, val, peer)
 	return err
+}
+
+// copiedFrom says which of the user's machines a colleague's record was copied from,
+// by the name the user gave that machine.
+func (m *Membership) copiedFrom(machine string) string {
+	if machine == "" {
+		return "your other machines"
+	}
+	var name string
+	_ = m.db.QueryRow(`SELECT COALESCE(name,'') FROM machines WHERE machine_key = ?`, machine).Scan(&name)
+	return "your machine " + firstNonEmpty(name, PeerName(machine))
 }

@@ -22,7 +22,7 @@ user's), so what remains unmarked is which of the sessions on one machine wrote 
 - The view leaves the derived name off a user's own turns, where it identifies nothing the user
   does not know, and an identifier the machine can derive and the reader cannot use is the same
   kind of thing. D-021 (peer names are word pairs derived from the identity, never chosen), D-094
-  (the name you chose leads in the view, with the derived name beside it).
+  (the name you chose leads in the view, with the derived name beside a colleague not verified).
 - A replacement after a crash is sequential, and unrelated work corrects itself, since a session
   in no room captures nothing and joining is deliberate, which leaves knowingly split work,
   where the person knows why and the reader does not. D-064 (a session's room is the one somebody

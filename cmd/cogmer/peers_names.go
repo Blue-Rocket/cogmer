@@ -43,14 +43,16 @@ func reportedNames(peers []string) map[string]string {
 	return out
 }
 
-// formatPeer is a peer's entry in the list: the name it leads with and how it stands,
-// then each of its names in words that say what it is, and its key. It leads with the
-// label, or with the derived name when no label was given.
+// formatPeer is a peer's entry in the list: the name the user gives them and how they
+// stand, then each of their names in words that say what it is, where they came from,
+// and their key. The fingerprint computed from the key is shown here, and is never a
+// name to type (D-021). A colleague recorded before every colleague had a name leads
+// with their key, which is how they are reached until named (D-316).
 func formatPeer(p KnownPeer, reported string) string {
 	derived := PeerName(p.PeerID)
 	label := p.Name
 	if label == derived {
-		label = "" // a placeholder offered as a choice would be a lie (D-094)
+		label = "" // a fingerprint offered as a name would be a lie (D-094)
 	}
 	state := "verified " + cut10(p.VerifiedAt)
 	if p.VerifiedAt == "" {
@@ -58,16 +60,19 @@ func formatPeer(p KnownPeer, reported string) string {
 	}
 	given, claim := label, "\""+reported+"\" (their own claim)"
 	if given == "" {
-		given = "none given"
+		given = "none given yet"
 	}
 	if reported == "" {
 		claim = "not seen yet"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "  %s  %s\n", firstNonEmpty(label, derived), state)
+	fmt.Fprintf(&b, "  %s  %s\n", firstNonEmpty(label, p.PeerID), state)
 	fmt.Fprintf(&b, "      what you call them:         %s\n", given)
-	fmt.Fprintf(&b, "      derived from their key:     %s\n", derived)
+	fmt.Fprintf(&b, "      fingerprint from their key: %s\n", derived)
 	fmt.Fprintf(&b, "      what they call themselves:  %s\n", claim)
+	if p.Origin != "" {
+		fmt.Fprintf(&b, "      where they came from:       %s\n", p.Origin)
+	}
 	fmt.Fprintf(&b, "      key:                        %s\n", p.PeerID)
 	return b.String()
 }

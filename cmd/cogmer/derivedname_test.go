@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -22,72 +21,73 @@ func twoKeysDerivingOneName(t *testing.T) (string, string) {
 	return "", ""
 }
 
-// Two colleagues given no name are both recorded even when their keys derive one
-// name, since a derived name is shown and never stored, so it is held by no key
-// (D-021, D-074). Before, the second was refused as a changed key.
+// Two colleagues whose keys derive one name are both recorded, each under the name the
+// user gave them or the name they chose, since a derived name is a fingerprint and no
+// name a user types (D-021, D-074).
 func TestColleaguesWhoseKeysDeriveOneNameAreBothRecorded(t *testing.T) {
 	m := testMembership(t)
 	a, b := twoKeysDerivingOneName(t)
-	for _, p := range []string{a, b} {
-		if err := m.Allow(p, ""); err != nil {
-			t.Fatalf("a colleague given no name was refused: %v", err)
-		}
-		if m.Label(p) != "" {
-			t.Errorf("a colleague given no name has the label %q", m.Label(p))
-		}
+	if err := m.Allow(a, "alice"); err != nil {
+		t.Fatalf("a colleague given a name was refused: %v", err)
 	}
-	known, err := m.KnownPeers()
+	// The second is recorded with nobody present, under the name they chose.
+	s, err := OpenStore("room-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(known) != 2 {
-		t.Fatalf("want two colleagues, got %d", len(known))
+	defer s.Close()
+	insertNamedEvent(t, s, b, 1, "2026-11-01T10:00:00Z", "Bea")
+	if name, err := m.RecordUnattended(b, "", "a test"); err != nil || name != "Bea" {
+		t.Fatalf("the second colleague was recorded as %q (%v), want the name they chose", name, err)
 	}
-	for _, p := range known {
-		if p.Name != PeerName(p.PeerID) {
-			t.Errorf("a colleague given no name is listed as %q, not by the derived name %q", p.Name, PeerName(p.PeerID))
-		}
+	if m.Label(a) != "alice" || m.Label(b) != "Bea" {
+		t.Errorf("the two are called %q and %q", m.Label(a), m.Label(b))
 	}
-	if len(m.Labels()) != 0 {
-		t.Errorf("colleagues given no name have labels: %v", m.Labels())
-	}
-}
-
-// A name chosen for one colleague may not be the derived name another colleague is
-// shown by, so no two colleagues are ever shown under one name.
-func TestAChosenNameMayNotBeAnotherColleaguesDerivedName(t *testing.T) {
-	m := testMembership(t)
-	a, b := testIdentity(t).PeerID, testIdentity(t).PeerID
-	if err := m.Allow(a, ""); err != nil {
-		t.Fatal(err)
-	}
-	var taken *NameTakenError
-	if err := m.Allow(b, PeerName(a)); !errors.As(err, &taken) || taken.Existing != a {
-		t.Fatalf("a chosen name equal to another colleague's derived name was accepted: %v", err)
+	known, err := m.KnownPeers()
+	if err != nil || len(known) != 2 {
+		t.Fatalf("want two colleagues, got %d (%v)", len(known), err)
 	}
 }
 
-// Giving a colleague their derived name outright clears the name they had, since
-// a derived name is no name anybody gave.
-func TestGivingTheDerivedNameClearsTheLabel(t *testing.T) {
-	m := testMembership(t)
-	a := testIdentity(t).PeerID
-	if err := m.Allow(a, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Allow(a, PeerName(a)); err != nil {
-		t.Fatal(err)
-	}
-	if m.Label(a) != "" {
-		t.Errorf("the label is %q after the derived name was given", m.Label(a))
-	}
-}
-
-// A store that recorded a colleague under their derived name has it cleared, so a
-// colleague whose key derives the same name can be recorded beside them.
-func TestADerivedNameStoredBeforeIsCleared(t *testing.T) {
+// A derived name is never something a user types: it resolves nobody, whether one
+// key derives it or two, and is never given as a name (D-021).
+func TestADerivedNameTypedIntoACommandResolvesNothing(t *testing.T) {
 	m := testMembership(t)
 	a, b := twoKeysDerivingOneName(t)
+	c := testIdentity(t).PeerID
+	for p, name := range map[string]string{a: "alice", b: "bob", c: "carol"} {
+		if err := m.Allow(p, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{a, c} {
+		if got, err := resolvePeer(m, PeerName(p)); err == nil {
+			t.Errorf("the derived name %q resolved to %s", PeerName(p), got)
+		}
+	}
+	for p, name := range map[string]string{a: "alice", c: "carol"} {
+		if got, err := resolvePeer(m, name); err != nil || got != p {
+			t.Errorf("the name %q resolved to %q (%v)", name, got, err)
+		}
+		if got, err := resolvePeer(m, p); err != nil || got != p {
+			t.Errorf("the key resolved to %q (%v)", got, err)
+		}
+	}
+	var derived *DerivedNameError
+	if err := m.Allow(c, PeerName(c)); !errors.As(err, &derived) || m.Label(c) != "carol" {
+		t.Errorf("a colleague was given their own derived name: %v, now %q", err, m.Label(c))
+	}
+	// Another key's derived name is a name like any other, since it is never typed.
+	if err := m.Allow(c, PeerName(a)); err != nil {
+		t.Errorf("a name that is another key's derived name was refused: %v", err)
+	}
+}
+
+// A store that recorded a colleague under their derived name has it cleared, and the
+// colleague is then named as any colleague with no name is (D-316).
+func TestADerivedNameStoredBeforeIsCleared(t *testing.T) {
+	m := testMembership(t)
+	a, _ := twoKeysDerivingOneName(t)
 	if _, err := m.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?,?,?), (?,?,?)`,
 		a, PeerName(a), "2026-11-01T00:00:00Z", "ed25519:not-a-real-key-but-chosen", "chosen", "2026-11-01T00:00:00Z"); err != nil {
 		t.Fatal(err)
@@ -102,14 +102,12 @@ func TestADerivedNameStoredBeforeIsCleared(t *testing.T) {
 	if err := m.db.QueryRow(`SELECT name FROM known_peers WHERE peer_id = ?`, "ed25519:not-a-real-key-but-chosen").Scan(&name); err != nil || name != "chosen" {
 		t.Fatalf("a chosen name became %q (%v)", name, err)
 	}
-	if err := m.Allow(b, ""); err != nil {
-		t.Fatalf("a colleague deriving the same name was refused after the migration: %v", err)
-	}
 }
 
-// A label the user cleared on one machine is cleared on the others when the user's
-// lists are copied (D-228, a user's labels are copied between the user's machines).
-func TestAClearedLabelIsClearedWhereTheListsAreCopied(t *testing.T) {
+// A label copied from another of the user's machines that is empty, from a machine
+// that cleared it, leaves the name this machine has, since every colleague keeps a
+// name (D-313).
+func TestAnEmptyCopiedLabelLeavesTheName(t *testing.T) {
 	m := testMembership(t)
 	a := testIdentity(t).PeerID
 	if err := m.Allow(a, "alice"); err != nil {
@@ -118,63 +116,7 @@ func TestAClearedLabelIsClearedWhereTheListsAreCopied(t *testing.T) {
 	if err := m.applyColleague(a, colleagueEntry{Label: ""}); err != nil {
 		t.Fatal(err)
 	}
-	if m.Label(a) != "" {
-		t.Errorf("the copy kept the label %q that the user cleared", m.Label(a))
-	}
-}
-
-// A colleague who has a label is still shown by their derived name beside it
-// (D-094), so that name is not free for somebody else either.
-func TestALabelledColleaguesDerivedNameIsNotFreeForAnother(t *testing.T) {
-	m := testMembership(t)
-	a, b := testIdentity(t).PeerID, testIdentity(t).PeerID
-	if err := m.Allow(a, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	var taken *NameTakenError
-	if err := m.Allow(b, PeerName(a)); !errors.As(err, &taken) || taken.Existing != a {
-		t.Fatalf("a labelled colleague's derived name was given to another: %v", err)
-	}
-}
-
-// Two colleagues given no name whose keys derive one name are told apart by naming
-// one, and the name is not reported as a possible substituted key, since nobody
-// chose it (D-174).
-func TestADerivedNameSharedByTwoKeysIsReportedAsChance(t *testing.T) {
-	m := testMembership(t)
-	a, b := twoKeysDerivingOneName(t)
-	for _, p := range []string{a, b} {
-		if err := m.Allow(p, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := resolvePeer(m, PeerName(a))
-	if err == nil {
-		t.Fatal("a derived name two keys share resolved to one of them")
-	}
-	if !strings.Contains(err.Error(), "Nobody chose that name") || strings.Contains(err.Error(), "substituted") {
-		t.Errorf("the refusal does not say the shared derived name is chance:\n%v", err)
-	}
-}
-
-// Once one of two keys that derive one name is given a name, the derived name
-// reaches the other, so naming one tells them apart for commands too (D-174).
-func TestNamingOneOfTwoKeysThatShareADerivedNameTellsThemApart(t *testing.T) {
-	m := testMembership(t)
-	a, b := twoKeysDerivingOneName(t)
-	for _, p := range []string{a, b} {
-		if err := m.Allow(p, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := m.Allow(a, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := resolvePeer(m, PeerName(b))
-	if err != nil || got != b {
-		t.Fatalf("the shared derived name resolved to %q (%v), want the colleague still shown by it", got, err)
-	}
-	if got, err := resolvePeer(m, "alice"); err != nil || got != a {
-		t.Fatalf("the chosen name resolved to %q (%v)", got, err)
+	if m.Label(a) != "alice" {
+		t.Errorf("an empty copied label changed the name to %q", m.Label(a))
 	}
 }

@@ -1,0 +1,12 @@
+# D-316 — A colleague with no name is named from the name they chose, or the user is asked once
+
+**Date:** 2026-11-28 · **Status:** active · **Areas:** identity, storage, view
+
+**Decision.** When the daemon starts, every colleague with no name is given the display name on their latest turn in any room on this machine, numbered when another key holds it (D-315, a colleague recorded with nobody present under a name another key holds is given the first free numbered name). A colleague whose chosen name cannot be found keeps none: the first view asks the user once to name them, with a way to put it off, and until they are named they are listed and reached by key. A user's identity records carry no display name, so their turns are the only place this machine can find one.
+
+**Rejected.**
+- *Naming them by the name derived from their key.* A derived name is a fingerprint and never a name (D-317, a derived name is a fingerprint that nobody types).
+- *Running when the membership store opens.* It reads every room's database, which every command and hook would then pay for.
+- *Asking at every view until they are named.* A question that never goes away is one a user learns to ignore.
+
+**Revisit when** a user's identity records carry the name the user chose, since they would then be a source that does not depend on a shared room.

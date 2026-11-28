@@ -125,6 +125,10 @@ type uiState struct {
 	// Lists is, in a cloud session, which of the user's machines its lists came from
 	// and how old they are (D-245, a cloud session shows the header's age in the view).
 	Lists *listsView `json:"lists,omitempty"`
+	// Names is what the view asks or tells the user about the names of colleagues:
+	// a second key recorded under a numbered name because another held the name
+	// (D-315), and a colleague with no name to be named (D-316).
+	Names *namesView `json:"names,omitempty"`
 	// Etag is a hash of the rest of the state without Lists, which only a poll of the static page asks for
 	// (D-307), so that a page can say what it already holds.
 	Etag string `json:"etag,omitempty"`
@@ -187,7 +191,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	if cur.RoomID == "" {
 		// No room. Showing an empty feed would imply a quiet room rather than no
 		// room, which are different things to a person looking at it.
-		return uiState{SelfPeerID: d.id.Peer()}, nil
+		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView()}, nil
 	}
 	store, err := d.storeFor(cur.RoomID)
 	if err != nil {
@@ -210,6 +214,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID))}
 	st.Guests = d.guestView(store, cur.RoomID)
 	st.Lists = d.cloudListsView()
+	st.Names = d.namesView()
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
 	}
@@ -237,7 +242,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			lastTurn[e.PeerID] = turnTime(t, now)
 		}
 		ue := uiEvent{
-			EventID: e.EventID, PeerID: e.PeerID, PeerName: PeerName(e.PeerID),
+			EventID: e.EventID, PeerID: e.PeerID,
 			Display: shownName(e.UserDisplayName), Label: labels[e.PeerID],
 			Verified:  e.PeerID == self || d.members.IsVerified(e.PeerID),
 			EventType: e.EventType, Content: e.Content, Clock: ts,
@@ -245,9 +250,15 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			// is unverified. That is every remote peer today. It is not required
 			// for your own turns, where it identifies nothing you did not know. A turn
 			// is this user's by the user's identifier, whichever of their machines wrote
-			// it (D-198, the view shows the derived name only on other people's turns).
+			// it (D-198, the view shows the derived name only on turns of a colleague not verified).
 			Mine: e.PeerID == self, At: at,
 			Machine: turnMachine(e), Marked: standing.markText(),
+		}
+		// The fingerprint computed from the key is shown beside a colleague who is not
+		// verified, and nowhere else in the view: beside a verified colleague's turn it
+		// is a second name for somebody the user already knows (D-198).
+		if !ue.Verified && !ue.Mine {
+			ue.PeerName = PeerName(e.PeerID)
 		}
 		// A turn written on this machine is held by the session that wrote it. Any other,
 		// a colleague's or this user's own from another machine, is marked until a session

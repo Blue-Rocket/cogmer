@@ -1,0 +1,12 @@
+# D-313 — Every colleague has a name from the moment they are recorded, and is unverified until the words match
+
+**Date:** 2026-11-28 · **Status:** active · **Areas:** identity, pairing, admission
+
+**Decision.** A colleague is recorded under a name the user gives them, written when the colleague is recorded, and is unverified until the two words match. This holds for every way a colleague is recorded: pairing, joining from an invitation, `allow`, an offer, and the user's lists arriving from another of their machines. An unverified colleague exchanges nothing (D-054, verification gates synchronization and injection, not just a marker), so the name names an inert row until then, and a pairing abandoned and resumed ends verified under the name given when it began. When the user gives no name, the name the colleague chose for themselves is used, from their pairing string (D-097, a pairing string carries a chosen name and never a guessed one) or their latest turn in a room on this machine, and one line says so and how to rename them. When no chosen name is known and a person is present, the person is asked for one before anything is written, as at `/cogmer:peer-pair`, at `/cogmer:room-join` with an invitation from somebody not yet recorded, and at `allow`. When none is known and nobody is present, the colleague is recorded with no name, and the view asks the user to name them (D-316, a colleague with no name is named from the name they chose, or the user is asked once).
+
+**Rejected.**
+- *Holding the name apart from the label until the words match, and writing it then.* A held name had to answer for a pairing abandoned and resumed, a rename in between, a name copied from the user's other machines in between, a name taken by another key in between, a mismatch on a colleague on the list and a pairing run again, and each answer made another case. `2d9074c`, and the four commits before it on the branch `held-naming-release`.
+- *Recording a colleague with no name, shown by the name derived from their key.* Every path that did so left a colleague called by a name nobody chose, which users then typed, so a key made to derive a verified colleague's name could receive that colleague's commands. `dfce064`.
+- *Asking for the name after the words matched.* It adds a second completion point, which D-093 (the label is collected with the pairing string, and a clash is refused before the ceremony) rejects.
+
+**Revisit when** a colleague recorded under a name they chose is found to have led a user into verifying a key they did not mean to.
