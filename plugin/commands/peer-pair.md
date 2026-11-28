@@ -30,8 +30,9 @@ here, since this command did not print one.
 **A request for a name.** They pasted a string and gave no name. Do not treat this as
 an error and do not pick one for them. Ask what they call this person — their first
 name is the usual answer — and then run the command again with the string and that
-name. The name is theirs, is used everywhere they see that person, and is written
-only if the two words match.
+name. If the output says what the person calls themselves, offer that name, and run
+it only once they agree. The name is theirs and is used everywhere they see that person.
+It is recorded now, and the person stays unverified until the two words match.
 
 **A page was opened.** The check is now in their browser. Say so in one line and
 stop; the instructions are on the page and repeating them competes with it. Worth

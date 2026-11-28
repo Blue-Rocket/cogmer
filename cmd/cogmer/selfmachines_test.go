@@ -351,11 +351,12 @@ func TestTheMachineWordsAreFrozenAndDifferFromAColleaguePairingsWords(t *testing
 func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *testing.T) {
 	a, b := twoMachines(t)
 	carol := testIdentity(t).PeerID
-	if err := a.d.members.Allow(carol, ""); err != nil {
+	// Recorded under her name when the pairing starts (D-313).
+	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
 	// The pairing's confirmation, as the page sends it.
-	pid := a.d.newPairing(carol, "carol", true)
+	pid := a.d.newPairing(carol)
 	a.local(t, "/verify/confirm", verifyConfirmRequest{PairID: pid, Matched: true}, nil)
 	if b.d.members.IsVerified(carol) {
 		t.Fatal("the second machine knew of the verification before any exchange")

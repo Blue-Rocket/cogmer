@@ -1,15 +1,10 @@
-# D-093 — The label is collected with the pairing string and written only when the words match
+# D-093 — The label is collected with the pairing string, and a clash is refused before the ceremony
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
-**Decision.** The name a user gives a colleague is taken with the pairing string and held in
-the pending pairing, and it is written only when the two words match. `NameFree` checks for a
-clash before the ceremony, and both the page and the terminal run through one pairing record.
+**Decision.** The name a user gives a colleague is taken with the pairing string, before the ceremony, and written when the pairing records the colleague, who is unverified until the two words match (D-313, a colleague has a name only when the user gives one). A name another key holds is refused then, while the person is there to choose another (D-074, a name means one master key, and a collision is where a new master key surfaces), and both the page and the terminal run through one pairing record.
 
 **Support.**
-- Asking is not asserting. The label claims that this key is Alice, which is unjustified
-  until the comparison succeeds, and that is true of writing it and not of asking for it.
-  `cmd/cogmer/verify.go`.
 - A second completion point forces a bad choice between defaulting the label to the derived
   name, which is the forgettable thing being escaped, and withholding the verification until
   the label exists, which holds the security-relevant act hostage to a convenience field.
@@ -22,9 +17,10 @@ clash before the ceremony, and both the page and the terminal run through one pa
 - The endpoint is recorded with the row, since `SetPeerEndpoint` updates a row that has to
   exist and returns nil when it does not, which would lose the only address anybody had.
   `cmd/cogmer/membership.go`, `SetPeerEndpoint`.
-- A user learns that a name is required from the command, which names both arguments, from
-  `/peer-pair` with nothing, which explains both halves of pairing, and from a string given
-  without a name, which asks for one. `plugin/commands/peer-pair.md`.
+- A user learns that a name is required from the command, which names both arguments, and
+  from `/peer-pair` with nothing, which explains both halves of pairing. A string given
+  without a name asks for one, offering the name the string carries (D-313, a colleague has a name only when the user gives one).
+  `plugin/commands/peer-pair.md`, `cmd/cogmer/main.go`, `runPair`.
 
 **Rejected.**
 - *An optional label that defaults to the derived name.* A user who never thought about a name
