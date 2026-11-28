@@ -62,6 +62,7 @@ var outboundCalls = map[site]struct {
 	{"localguard.go", "http.NewRequest"}:           {1, "the same request"},
 	{"transport.go", "http.Transport"}:             {1, "the same client"},
 	{"transport.go", "net.Dialer"}:                 {1, "a peer's TCP address"},
+	{"localsocket.go", "net.DialTimeout"}:          {1, "the daemon's own socket on this machine, to find whether a daemon answers there before taking it (D-325)"},
 }
 
 var outboundSelectors = map[string]map[string]bool{

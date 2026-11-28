@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Who reaches a hosted daemon is decided by the directory its socket is in (D-325), so the
+// daemon refuses a directory any other account could enter, one whose group could put a
+// socket of its own in the daemon's place, and one another account owns.
+func TestTheSocketDirectoryKeepsOtherAccountsOut(t *testing.T) {
+	const self, other = 1001, 1002
+	for _, tc := range []struct {
+		perm os.FileMode
+		uid  int
+		ok   bool
+	}{
+		{0o700, self, true},
+		{0o750, self, true},
+		{0o710, self, true},
+		{0o755, self, false},
+		{0o751, self, false},
+		{0o701, self, false},
+		{0o770, self, false},
+		{0o730, self, false},
+		{0o777, self, false},
+		{0o700, other, false},
+		{0o750, other, false},
+		{0o700, 0, false},
+	} {
+		err := socketDirModeError("/run/cogmer/alice", tc.perm, tc.uid, self)
+		if (err == nil) != tc.ok {
+			t.Errorf("mode %04o owned by %d: error %v, want ok=%v", tc.perm, tc.uid, err, tc.ok)
+		}
+	}
+}
+
+// The same check, read from a real directory's mode and owner.
+func TestARealSocketDirectoryIsCheckedByItsModeAndOwner(t *testing.T) {
+	if !modesMeanSomething() {
+		t.Skip("Windows has no mode bits, and refuses the socket")
+	}
+	dir := t.TempDir()
+	for perm, ok := range map[os.FileMode]bool{0o700: true, 0o750: true, 0o755: false, 0o770: false} {
+		if err := os.Chmod(dir, perm); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkSocketDir(dir); (err == nil) != ok {
+			t.Errorf("mode %04o: error %v, want ok=%v", perm, err, ok)
+		}
+	}
+	if err := checkSocketDir(filepath.Join(dir, "missing")); err == nil {
+		t.Error("a missing directory was accepted; the daemon would make one nobody chose the group of")
+	}
+}
+
+// A path longer than the kernel holds is refused with its length, where bind would say only
+// "invalid argument".
+func TestASocketPathTooLongIsRefusedWithItsLength(t *testing.T) {
+	path := "/" + strings.Repeat("d", maxSocketPath) + "/daemon.sock"
+	if _, _, err := listenLocalSocket(path); err == nil || !strings.Contains(err.Error(), "bytes long") {
+		t.Errorf("a path of %d bytes: %v", len(path), err)
+	}
+}
+
+// A page in the user's browser on another site can send a request to the hosted page's
+// name, and the browser then names that site as the Origin. The socket refuses it, and
+// passes on a request from the page's own name.
+func TestTheSocketRefusesARequestFromAnotherOrigin(t *testing.T) {
+	d, _ := testDaemon(t)
+	h := d.SocketHandler()
+	const host = "alice.hosted.example"
+	for _, tc := range []struct {
+		origin, method, path string
+		header               bool
+		want                 int
+	}{
+		{"https://evil.example", "GET", "/healthz", false, http.StatusForbidden},
+		{"https://evil.example", "POST", "/identity/state", true, http.StatusForbidden},
+		{"https://alice.hosted.example.evil.example", "POST", "/identity/state", true, http.StatusForbidden},
+		{"null", "POST", "/identity/state", true, http.StatusForbidden},
+		{"https://" + host, "POST", "/identity/state", true, http.StatusOK},
+		{"", "POST", "/identity/state", true, http.StatusOK},
+		{"", "GET", "/healthz", false, http.StatusOK},
+		// The header a page from another origin cannot send is still required (D-087).
+		{"https://" + host, "POST", "/identity/state", false, http.StatusForbidden},
+		{"https://" + host, "GET", "/identity/state", true, http.StatusMethodNotAllowed},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
+		req.Host = host
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		if tc.header {
+			req.Header.Set(localGuardHeader, localGuardValue)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("Origin %q on %s %s (header %v) got %d, want %d: %s",
+				tc.origin, tc.method, tc.path, tc.header, rec.Code, tc.want, rec.Body)
+		}
+	}
+}
+
+// unixClient sends every request to the socket at path, whatever the URL names.
+func unixClient(path string) *http.Client {
+	return &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		},
+	}}
+}
+
+// A daemon given a socket serves its page and its local API there, with the socket closed to
+// every account but its own and the directory's group, and listens on no loopback port for
+// them. A second daemon given the same socket leaves it to the first.
+func TestADaemonGivenASocketServesThereAndNotOnLoopback(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary and runs the daemon")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the socket is refused on Windows")
+	}
+	t.Parallel()
+	dir := t.TempDir()
+	bin := buildVersion(t, dir, "0.0.1")
+	// A socket's path is limited to about 104 bytes, which a test's temporary directory can
+	// pass, so the socket's directory is a short one of its own.
+	sockDir, err := os.MkdirTemp("", "cgs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	if err := os.Chmod(sockDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(sockDir, "daemon.sock")
+	hooks := freeAddr(t)
+	env := append(os.Environ(),
+		"COGMER_HOME="+filepath.Join(dir, "home"), "COGMER_SOCKET="+sock,
+		"COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+freeAddr(t),
+		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+
+	daemon := exec.Command(bin, "daemon")
+	daemon.Env = env
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = daemon.Process.Kill(); _ = daemon.Wait() }()
+
+	c := unixClient(sock)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		resp, err := c.Get("http://alice.hosted.example/healthz")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("/healthz on the socket answered %d", resp.StatusCode)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no daemon answered on %s within 20s: %v", sock, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	resp, err := c.Get("http://alice.hosted.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("the page on the socket answered %d", resp.StatusCode)
+	}
+
+	if conn, err := net.DialTimeout("tcp", hooks, time.Second); err == nil {
+		conn.Close()
+		t.Errorf("something listens on %s, the loopback address for hooks and the page, while the socket is on", hooks)
+	}
+
+	fi, err := os.Stat(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got&0o007 != 0 {
+		t.Errorf("the socket has mode %04o, open to other accounts", got)
+	}
+	di, err := os.Stat(sockDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := di.Mode().Perm(); got != 0o750 {
+		t.Errorf("the socket's directory has mode %04o after the daemon started, want 0750", got)
+	}
+
+	second := exec.Command(bin, "daemon")
+	second.Env = env
+	out, err := second.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "already serving "+sock) {
+		t.Errorf("a second daemon on the same socket should leave it to the first: %v\n%s", err, out)
+	}
+}
+
+// A daemon refuses to serve in a directory every account can enter, and serves nothing.
+func TestADaemonRefusesASocketDirectoryOtherAccountsCanEnter(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary and runs the daemon")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the socket is refused on Windows")
+	}
+	t.Parallel()
+	dir := t.TempDir()
+	bin := buildVersion(t, dir, "0.0.1")
+	sockDir, err := os.MkdirTemp("", "cgs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	if err := os.Chmod(sockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(sockDir, "daemon.sock")
+	daemon := exec.Command(bin, "daemon")
+	daemon.Env = append(os.Environ(),
+		"COGMER_HOME="+filepath.Join(dir, "home"), "COGMER_SOCKET="+sock,
+		"COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
+		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+	done := make(chan []byte, 1)
+	go func() { out, _ := daemon.CombinedOutput(); done <- out }()
+	select {
+	case out := <-done:
+		if !strings.Contains(string(out), "lets every account on the machine reach the daemon") {
+			t.Errorf("the daemon did not say why it refused the directory:\n%s", out)
+		}
+	case <-time.After(20 * time.Second):
+		_ = daemon.Process.Kill()
+		t.Fatal("the daemon kept running with its socket in a directory every account can enter")
+	}
+	if _, err := os.Lstat(sock); err == nil {
+		t.Error("the daemon made its socket in a directory every account can enter")
+	}
+}
