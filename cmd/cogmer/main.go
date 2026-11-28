@@ -2567,6 +2567,8 @@ func stopDaemonsAt(addresses []string) ([]stopOutcome, error) {
 	seen := map[int]bool{os.Getpid(): true}
 	var out []stopOutcome
 	for _, a := range addresses {
+		// Whatever listens on the port is stopped, whichever address it is bound to.
+		reachGuard(net.JoinHostPort("127.0.0.1", portOf(a)))
 		pids, err := listeningPIDs(portOf(a))
 		if err != nil {
 			return out, err

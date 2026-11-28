@@ -99,11 +99,20 @@ type tcpDialer struct{}
 // wrapped in TLS pinned to the peer's key (D-101), so this dialler's job is to
 // produce a socket and nothing more.
 func (tcpDialer) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
+	reachGuard(e.Value)
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", e.Value)
 }
 
 var dialers = map[string]Dialer{schemeTCP: tcpDialer{}}
+
+// reachGuard is given each address on this machine that the program is about to dial a
+// peer at or stop a daemon at. It does nothing in a program. A test binary sets it to
+// refuse the addresses this machine's own daemon listens on by default, as D-265 (a
+// development or test build never opens the account's real state directory) refuses its
+// state directory, so a test that forgot to name addresses of its own fails instead of
+// reaching the account's daemon.
+var reachGuard = func(addr string) {}
 
 // RegisterDialer adds a transport. Called from an init so that removing a
 // transport removes its dependency with it.
