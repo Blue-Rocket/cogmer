@@ -127,10 +127,47 @@ func (d *Daemon) moveView() *moveState {
 	if json.Unmarshal(raw, &next) != nil {
 		return st
 	}
+	if to := d.movedTo(); to != "" && to != next.User {
+		// Another machine of the user moved at the same time and the user's lists settled
+		// on its identity, so this machine's passkey identity is withdrawn and the machine
+		// starts afresh like the user's other machines (D-331).
+		d.withdrawMove(next.User)
+		st.Advice, st.MovedTo = movedMarkText, to
+		return st
+	}
 	st.Started, st.NewUser = true, next.User
 	_ = d.members.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(delivered), 0) FROM move_invitations`).Scan(&st.Rooms, &st.Delivered)
 	st.Ready = st.Delivered == st.Rooms
 	return st
+}
+
+// withdrawMove revokes newUser, the passkey identity of a move that lost to another of the
+// user's, from every room this machine invited it into, and drops the staged directory,
+// so that no room holds an identity the user does not keep.
+func (d *Daemon) withdrawMove(newUser string) {
+	rows, err := d.members.db.Query(`SELECT room_id FROM move_invitations`)
+	if err != nil {
+		return
+	}
+	var rooms []string
+	for rows.Next() {
+		var r string
+		if rows.Scan(&r) == nil {
+			rooms = append(rooms, r)
+		}
+	}
+	rows.Close()
+	for _, r := range rooms {
+		if err := d.RevokeUser(r, newUser); err != nil {
+			log.Printf("move: the passkey identity of a move that lost was not revoked from %.12s: %v", r, err)
+			continue
+		}
+		_, _ = d.members.db.Exec(`DELETE FROM move_invitations WHERE room_id = ?`, r)
+	}
+	if err := os.RemoveAll(movingPath(d.homeDirectory())); err != nil {
+		log.Printf("move: the staged identity of a move that lost was not removed: %v", err)
+	}
+	log.Printf("move: the user moved to another passkey identity on another machine, so this machine's was withdrawn")
 }
 
 // movedTo is the passkey identity the user's lists say the user moved to, or "".

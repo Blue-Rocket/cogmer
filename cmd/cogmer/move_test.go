@@ -301,3 +301,38 @@ func TestAnotherMachineOfAMovedIdentityStartsAfreshAndRefusesASecondMove(t *test
 		t.Fatalf("the earlier identity is not archived: %v", err)
 	}
 }
+
+// When two machines of the user move at once, the user's lists settle on one passkey
+// identity, and the machine whose move lost revokes its own new identity from the rooms it
+// invited it into and offers to start afresh (D-331).
+func TestAMoveThatLosesToAnotherRevokesItsIdentityAndStartsAfresh(t *testing.T) {
+	a, b := twoMachines(t)
+	room := foundAndSay(t, a, "BEFORE BOTH MOVES")
+	a.d.exchangeSelfLists()
+	joinByName(t, b, room.RoomName, "b-session")
+	pullOn(t, b, a.addr)
+	fromA := startMove(t, a)
+	fromB := startMove(t, b)
+	a.d.exchangeSelfLists()
+	b.d.exchangeSelfLists()
+	winner := movedToIn(a.d.members, a.d.id.User)
+	if winner != fromA && winner != fromB || winner != movedToIn(b.d.members, b.d.id.User) {
+		t.Fatalf("the two machines' lists settled on %s and %s", winner, movedToIn(b.d.members, b.d.id.User))
+	}
+	loser, lost := b, fromB
+	if winner == fromB {
+		loser, lost = a, fromA
+	}
+	var st identityState
+	loser.local(t, "/identity/state", struct{}{}, &st)
+	if st.Move == nil || st.Move.Started || st.Move.MovedTo != winner {
+		t.Fatalf("the machine whose move lost is not offered to start afresh: %+v", st.Move)
+	}
+	if _, err := os.Stat(movingPath(loser.d.home)); !os.IsNotExist(err) {
+		t.Fatalf("the staged identity of the move that lost is still there: %v", err)
+	}
+	loser.use(t)
+	if loser.d.members.IsGuest(room.RoomID, lost) {
+		t.Fatal("the passkey identity of the move that lost is still a guest of the room")
+	}
+}
