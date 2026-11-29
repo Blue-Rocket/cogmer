@@ -538,6 +538,13 @@ func runDaemon() {
 	// identity.json (D-219, a user is a master key that certifies machines through a
 	// shared key).
 	d.storeOwnChain()
+	// The newest revocation list of operators this release carries, and then cogmer's,
+	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
+	// keys, which every daemon fetches daily and takes only when newer).
+	d.holdReleasedRevocations()
+	if u := revocationsURL(); u != "" {
+		go d.RunRevocations(context.Background(), u, revocationsEvery)
+	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
 	d.importMoved()
 	// A room left uncarried by a machine that stopped while becoming its user's is

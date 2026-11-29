@@ -220,6 +220,9 @@ func LoadIdentity() (*Identity, error) {
 		}
 		id.private = priv
 		id.PeerName = PeerName(id.PeerID)
+		// A hosted machine's operator puts its certificates beside identity.json (D-357, a
+		// hosted machine is marked by a certificate from its operator's key).
+		attachHosting(&id, homeDir())
 		return &id, nil
 	}
 	if !os.IsNotExist(rerr) {

@@ -151,10 +151,25 @@ func decodePart(name, s string) ([]byte, error) {
 	return raw, nil
 }
 
+// relyingParty is the site an assertion's authenticator data names and the one page
+// whose assertions count for it.
+type relyingParty struct{ site, origin string }
+
+// userParty is where a user's passkey signs (D-309, a user's master key is a passkey for
+// the site cogmer.ai).
+var userParty = relyingParty{site: passkeySite, origin: passkeyOrigin}
+
 // VerifyOver checks that the passkey whose key is pub signed hash on the signing page,
 // with the user verified (D-330). The signature counter is not read: a synced passkey
 // reports 0, and no receiver sees every assertion a passkey gives.
 func (a Assertion) VerifyOver(pub *ecdsa.PublicKey, hash [32]byte) error {
+	return a.verifyFor(userParty, pub, hash)
+}
+
+// verifyFor is VerifyOver for the relying party rp, which is the user's passkey or
+// cogmer's root key (D-355, cogmer's root key is two security keys for the site
+// root.cogmer.ai), so that both are checked by one verifier.
+func (a Assertion) verifyFor(rp relyingParty, pub *ecdsa.PublicKey, hash [32]byte) error {
 	authData, err := decodePart("authenticator data", a.AuthenticatorData)
 	if err != nil {
 		return err
@@ -170,9 +185,9 @@ func (a Assertion) VerifyOver(pub *ecdsa.PublicKey, hash [32]byte) error {
 	if len(authData) < 37 {
 		return fmt.Errorf("assertion authenticator data is %d bytes, fewer than the 37 every assertion has", len(authData))
 	}
-	site := sha256.Sum256([]byte(passkeySite))
+	site := sha256.Sum256([]byte(rp.site))
 	if !bytes.Equal(authData[:32], site[:]) {
-		return fmt.Errorf("assertion is for a site other than %s", passkeySite)
+		return fmt.Errorf("assertion is for a site other than %s", rp.site)
 	}
 	flags := authData[32]
 	if flags&flagUserPresent == 0 {
@@ -191,8 +206,8 @@ func (a Assertion) VerifyOver(pub *ecdsa.PublicKey, hash [32]byte) error {
 	if cd.Challenge != b64Strict.EncodeToString(hash[:]) {
 		return errors.New("assertion challenge is not the record's hash")
 	}
-	if cd.Origin != passkeyOrigin {
-		return fmt.Errorf("assertion was made on %.64q, not on %s", cd.Origin, passkeyOrigin)
+	if cd.Origin != rp.origin {
+		return fmt.Errorf("assertion was made on %.64q, not on %s", cd.Origin, rp.origin)
 	}
 	if cd.CrossOrigin != nil && *cd.CrossOrigin {
 		return errors.New("assertion was made in a frame of another site")

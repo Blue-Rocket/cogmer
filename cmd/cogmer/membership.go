@@ -301,6 +301,9 @@ func OpenMembership() (*Membership, error) {
 	if _, err := db.Exec(cloudSchema); err != nil {
 		return nil, fmt.Errorf("init lists versions: %w", err)
 	}
+	if _, err := db.Exec(operatorsSchema); err != nil {
+		return nil, fmt.Errorf("init operator revocations: %w", err)
+	}
 	m := &Membership{db: db}
 	m.ensureMarkers()
 	return m, nil
@@ -1623,6 +1626,10 @@ const (
 	RecordSession = "session"
 	RecordRemoval = "removal"
 	RecordList    = "list"
+	// RecordHosting is a hosted machine's two certificates, its operator's and the
+	// operator key's of the machine (D-357, a hosted machine is marked by a certificate
+	// from its operator's key).
+	RecordHosting = "hosting"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1678,6 +1685,14 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		if err = decodeExactly(body, &c); err == nil {
 			_, schemeErr = c.signingBytes()
 			user, hash = c.User, c.Hash()
+		}
+	case RecordHosting:
+		var h Hosting
+		if err = decodeExactly(body, &h); err == nil {
+			if _, schemeErr = h.Operator.signingBytes(); schemeErr == nil {
+				_, schemeErr = h.Machine.signingBytes()
+			}
+			user, hash = h.Machine.User, h.Hash()
 		}
 	default:
 		return "", [32]byte{}, fmt.Errorf("%q is not a kind of identity record", kind)

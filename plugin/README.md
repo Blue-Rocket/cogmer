@@ -180,6 +180,12 @@ it can say so when a command does not work.
   with your passkey after you lose every machine. These are public records your passkey signed:
   cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
   would stop a recovery, but cannot forge them.
+- Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
+  it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
+  reaching you within a day. cogmer sees your network address at each fetch and learns nothing
+  else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
+  `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
+  carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The

@@ -136,10 +136,16 @@ type Removal struct {
 // certificate is present only under a cloud key, since a cloud key never signs
 // an event itself, and each session numbers its own events (D-216, a cloud
 // session signs with a key of its own).
+//
+// Hosting is present only for a machine an operator hosts, and carries the operator's
+// certificate and the one the operator's key gave the machine (D-357, a hosted machine
+// is marked by a certificate from its operator's key). It is not signed with the event, so a relay can drop it and a
+// receiver then takes the machine for one its user runs.
 type Chain struct {
 	Shared  SharedKeyCert `json:"shared"`
 	Machine MachineCert   `json:"machine"`
 	Session *SessionCert  `json:"session,omitempty"`
+	Hosting *Hosting      `json:"hosting,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.
@@ -152,6 +158,8 @@ type ChainLink struct {
 	Serial        uint64
 	Signer        string // the key that signs: the machine key, or the session key
 	Expires       string // a session certificate's expiry, empty otherwise
+	// Hosted is the operator that hosts the machine, for a chain that carries one.
+	Hosted *HostedLink
 }
 
 // idBytes builds signing bytes in the encoding events use: a string is its
@@ -792,7 +800,17 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		if c.Session != nil {
 			return ChainLink{}, errors.New("session certificate under a machine key, which only a cloud key may issue")
 		}
+		if c.Hosting != nil {
+			h, err := c.Hosting.Verify(user, m.Machine)
+			if err != nil {
+				return ChainLink{}, fmt.Errorf("hosting: %w", err)
+			}
+			link.Hosted = &h
+		}
 	case KindCloud:
+		if c.Hosting != nil {
+			return ChainLink{}, errors.New("hosting certificates under a cloud key, which no operator hosts")
+		}
 		ss := c.Session
 		if ss == nil {
 			return ChainLink{}, errors.New("session certificate missing: a cloud key never signs for itself")
@@ -826,6 +844,9 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 // sync request or an admission proof. An expiry that does not parse is refused
 // rather than read as never expiring.
 func (l ChainLink) LiveAt(now time.Time) error {
+	if l.Hosted != nil {
+		return l.Hosted.LiveAt(now)
+	}
 	if l.Kind != KindCloud {
 		return nil
 	}
