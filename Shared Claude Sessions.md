@@ -888,9 +888,15 @@ backup, and every machine checks a hosted machine's operator against the root's 
 keys, which the released program carries, so that nobody who breaks into a server cogmer
 runs can make an operator that machines trust.
 
+cogmer's root keeps the power to revoke and to certify operators through the loss of either of
+its keys, since an AWS account fails by lockout or suspension and a security key by loss, so that
+a user stays protected from an operator that breaks cogmer's commitments after cogmer loses one
+of the keys.
+
 A user is told that AWS, anyone who gets into the AWS account that holds cogmer's root
 key, or anyone who holds its backup security key and PIN could make an operator that
-machines trust, so that the user knows whom the mark of a hosted machine rests on.
+machines trust, and what holding a key at AWS gains them, so that the user knows whom the mark
+of a hosted machine rests on and why.
 
 A machine refuses to connect or sync with a hosted machine whose operator cogmer has
 revoked, or whose operator's certificate has ended, so that an operator that breaks
@@ -931,6 +937,10 @@ A hosted user reads and acts on their rooms in a page at an address of their own
 cogmer.ai, which names nothing about them, so that a user with no computer that runs cogmer
 sees and takes part in their rooms from any browser, a phone's among them.
 
+The page learns which machine is the user's from the server at its own address, and never from a
+link, so that a link someone sends the user cannot connect the user's own page to another machine,
+which could show the user false rooms and receive what the user does there.
+
 A user who signs up for a hosted machine is sent to their new page, where their passkey and
 their identity are made, so that a user with no computer that runs cogmer makes their identity
 where they will use it.
@@ -945,7 +955,7 @@ machine cogmer does not count as theirs.
 
 The page signs in with the user's passkey once in each browser, and the browser keeps a key of
 its own that signs the page in after that, so that neither the operator nor whatever carries the
-page's traffic can read the user's rooms or act as the user.
+page's traffic can read the rooms on the user's machine or act there as the user.
 
 Anyone can rebuild the code of the hosted user's page from a release of cogmer and compare it
 with what the page's address serves, so that a hosted user need not take cogmer's word for the
