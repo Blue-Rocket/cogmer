@@ -58,8 +58,8 @@ func keptWhatever(e *Event) bool {
 	return isGuestEventType(e.EventType) || (e.PeerSequence == 1 && e.SigVersion != 4)
 }
 
-// sizeOf is the bytes a stored turn counts for against the bound: its text, its metadata and
-// its signer's certificate chain. A row an earlier program wrote has no size, and is measured.
+// sizeOf is the bytes a stored turn's row counts for against the bound: its text, its metadata
+// and its signer's certificate chain. windowCuts adds the images the turn names. A row an earlier program wrote has no size, and is measured.
 const sizeOf = `COALESCE(size, length(CAST(COALESCE(content,'') AS BLOB)) + length(CAST(COALESCE(metadata,'') AS BLOB)) + length(CAST(COALESCE(chain,'') AS BLOB)))`
 
 // Dropped is, for each signer of room, the sequence through which this machine deleted its
@@ -84,22 +84,33 @@ func (s *Store) Dropped(room string) (map[string]int64, error) {
 
 // windowCuts is, for each signer of room, the highest sequence of the signer's turns that falls
 // outside the newest bound bytes of the room's turns, in the order the room lists them, for each
-// signer that has one. The newest turn is always inside.
+// signer that has one. The newest turn is always inside. A turn also counts the size of each image
+// it names that a machine stores, as its signed metadata gives it, once for the newest turn that
+// names the image, whether or not the file has arrived, so that the machine that asks and the
+// machine that answers cut the same turns, and a cut does not move as images arrive.
 func (s *Store) windowCuts(room string, bound int64) (map[string]int64, error) {
-	rows, err := s.db.Query(`SELECT timestamp, `+sizeOf+` FROM events INDEXED BY idx_events_room_time
-		WHERE room_id = ? AND event_type IN `+turnTypesSQL+` ORDER BY timestamp DESC`, room)
+	rows, err := s.db.Query(`SELECT timestamp, `+sizeOf+`, CASE WHEN metadata LIKE '%"images"%' THEN metadata END
+		FROM events INDEXED BY idx_events_room_time WHERE room_id = ? AND event_type IN `+turnTypesSQL+` ORDER BY timestamp DESC`, room)
 	if err != nil {
 		return nil, err
 	}
 	var total int64
 	var cut string
 	kept := 0
+	counted := map[string]bool{}
 	for rows.Next() {
 		var ts string
 		var n int64
-		if err := rows.Scan(&ts, &n); err != nil {
+		var meta sql.NullString
+		if err := rows.Scan(&ts, &n, &meta); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		for _, ref := range imageRefs([]byte(meta.String)) {
+			if ref.stored() && !counted[ref.SHA256] {
+				counted[ref.SHA256] = true
+				n += ref.Size
+			}
 		}
 		total += n
 		if total > bound && kept > 0 {

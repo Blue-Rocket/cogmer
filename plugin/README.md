@@ -155,7 +155,7 @@ it can say so when a command does not work.
   A picture attached in a Cowork cloud task is sent with its turn, and a Cowork session on your
   computer sends the text of a turn and no picture.
 - A machine whose operator's configuration file, `/etc/cogmer/config.json`, sets a `retention`
-  keeps only that many bytes of each room's newest turns. It tells the colleagues' machines it
+  keeps only that many bytes of each room's newest turns, counting the images they name. It tells the colleagues' machines it
   syncs with how much it keeps, and, for each machine whose turns it deleted, the last turn it
   deleted. With no file, as on a
   computer of your own, your machine keeps every turn and says nothing of it.
