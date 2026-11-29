@@ -888,6 +888,10 @@ backup, and every machine checks a hosted machine's operator against the root's 
 keys, which the released program carries, so that nobody who breaks into a server cogmer
 runs can make an operator that machines trust.
 
+cogmer's root can sign a list of revoked operators within minutes, from any computer, with a
+second factor, so that an operator that breaks cogmer's commitments is shut out of users' machines
+sooner than a key kept offline would allow.
+
 cogmer's root keeps the power to revoke and to certify operators through the loss of either of
 its keys, since an AWS account fails by lockout or suspension and a security key by loss, so that
 a user stays protected from an operator that breaks cogmer's commitments after cogmer loses one
@@ -945,8 +949,11 @@ A user who signs up for a hosted machine is sent to their new page, where their 
 their identity are made, so that a user with no computer that runs cogmer makes their identity
 where they will use it.
 
-A new hosted machine makes its identity only for the browser that signed up for it, so that
-nobody who reaches a new machine before its user can make it theirs.
+A new hosted machine makes its identity only for a page that holds the code its operator sent to
+the browser that signed up for it, so that reaching a new machine before its user does not let
+anyone make it theirs. If the server in front of the page is taken over, the server can point the
+page at a machine of its own, receive that code when the page claims the machine there, and make
+the new machine's identity with a passkey of its own before the user does.
 
 A hosted user whose machine cogmer has not certified as one it hosts for them, because their
 page closed before cogmer took the machine's keys, is offered on their page to finish setting it
@@ -954,8 +961,9 @@ up with their passkey, so that a page closed at the wrong moment does not leave 
 machine cogmer does not count as theirs.
 
 The page signs in with the user's passkey once in each browser, and the browser keeps a key of
-its own that signs the page in after that, so that neither the operator nor whatever carries the
-page's traffic can read the rooms on the user's machine or act there as the user.
+its own that signs the page in after that, so that neither the operator's server nor anything else
+that carries the page's traffic can read the rooms on a machine whose identity the user has made,
+or act there as the user.
 
 Anyone can rebuild the code of the hosted user's page from a release of cogmer and compare it
 with what the page's address serves, so that a hosted user need not take cogmer's word for the
