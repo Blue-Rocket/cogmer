@@ -926,6 +926,13 @@ A hosted user reads and acts on their rooms in a page at an address of their own
 cogmer.ai, which names nothing about them, so that a user with no computer that runs cogmer
 sees and takes part in their rooms from any browser, a phone's among them.
 
+A user who signs up for a hosted machine is sent to their new page, where their passkey and
+their identity are made, so that a user with no computer that runs cogmer makes their identity
+where they will use it.
+
+A new hosted machine makes its identity only for the browser that signed up for it, so that
+nobody who reaches a new machine before its user can make it theirs.
+
 The page signs in with the user's passkey once in each browser, and the browser keeps a key of
 its own that signs the page in after that, so that neither the operator nor whatever carries the
 page's traffic can read the user's rooms or act as the user.

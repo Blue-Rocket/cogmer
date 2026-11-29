@@ -75,6 +75,38 @@ export async function signInLine(record, signed, pageKey, handshakeHash) {
   });
 }
 
+// ---- claiming a new machine (D-360) ----------------------------------------------------------
+//
+// A machine with no user yet answers only a session that opens with the claim token the sign-up
+// put in the page's address, and in it only the making of an identity with a passkey. Once the
+// identity exists the page sends the token and the machine's chain to the account service, which
+// has the operator certify the machine as hosted.
+
+// claimLine is the first line of a session from the page that holds the claim, with the page's key,
+// which the machine admits once the identity exists.
+export async function claimLine(claim, page, pageKey, handshakeHash) {
+  return 'claim ' + JSON.stringify({ claim, page, pageKey: pageKey.publicKey, proof: await proof(pageKey, handshakeHash) });
+}
+
+// createURL sends the user to the signing page to make the passkey, named name, and back to ret.
+export function createURL(signPage, name, ret) {
+  return signPage + '#' + new URLSearchParams({ mode: 'create', name, return: ret }).toString();
+}
+
+// claimMachine sends the account service the claim and the chain the machine gave once the identity
+// was made, and resolves to its answer, or rejects with the reason it gives.
+export async function claimMachine(account, claim, chain, fetchImpl = globalThis.fetch) {
+  const r = await fetchImpl(account.replace(/\/+$/, '') + '/api/claim', {
+    method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ claim, chain }),
+  });
+  let body = {};
+  try { body = await r.json(); } catch { /* the status says enough */ }
+  if (!r.ok) throw new Error(body.error || 'the account service answered ' + r.status);
+  return body;
+}
+
 // openMachine opens a session with the machine at key: at direct, the machine's own address, and
 // through the relay as well when direct has not connected within directFirst milliseconds or is
 // refused, keeping whichever connects first, as a machine dials another (D-338). It rejects with a

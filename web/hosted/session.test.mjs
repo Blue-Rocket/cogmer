@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RefusedError, makePageKey, proof, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay, b64u,
+  claimLine, createURL, claimMachine,
 } from './session.js';
 import { recordHash, unb64u } from './record.js';
 import { mine, begin, compare, confirm } from './pairing.js';
@@ -45,6 +46,28 @@ test('the page sends the user to the signing page with the record, the credentia
   assert.equal(p.get('id'), 'cred');
   assert.equal(p.get('return'), 'https://abc.cogmer.ai/');
   assert.deepEqual(JSON.parse(dec.decode(unb64u(p.get('record')))), record);
+});
+
+test('a page claims a new machine with the token and its key, and sends the account service the token and the chain', async () => {
+  const k = await makePageKey();
+  const hash = crypto.getRandomValues(new Uint8Array(32));
+  const l = await claimLine('tok', 'https://abc.cogmer.ai', k, hash);
+  assert.ok(l.startsWith('claim '));
+  const c = JSON.parse(l.slice(6));
+  assert.deepEqual(Object.keys(c).sort(), ['claim', 'page', 'pageKey', 'proof']);
+  assert.deepEqual([c.claim, c.page, c.pageKey], ['tok', 'https://abc.cogmer.ai', k.publicKey]);
+  assert.equal(c.proof.length, 86);
+
+  const u = new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.cogmer.ai/'));
+  const p = new URLSearchParams(u.hash.slice(1));
+  assert.deepEqual([p.get('mode'), p.get('name'), p.get('return')], ['create', 'Ann', 'https://abc.cogmer.ai/']);
+
+  const sent = [];
+  const ok = (url, init) => { sent.push([url, init.method, init.credentials, JSON.parse(init.body)]); return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'claimed' }) }); };
+  assert.deepEqual(await claimMachine('https://account.cogmer.ai/', 'tok', { shared: {} }, ok), { status: 'claimed' });
+  assert.deepEqual(sent, [['https://account.cogmer.ai/api/claim', 'POST', 'omit', { claim: 'tok', chain: { shared: {} } }]]);
+  const no = () => Promise.resolve({ ok: false, status: 403, json: async () => ({ error: 'that claim was used' }) });
+  await assert.rejects(claimMachine('https://account.cogmer.ai', 'tok', {}, no), /that claim was used/);
 });
 
 test('a page whose machine is asleep waits 30 to 60 seconds before it tries again', () => {
@@ -92,8 +115,8 @@ const live = { skip: !env.COGMER_TEST_RELAY && 'no hosted machine named' };
 
 // softPasskey signs as navigator.credentials.get does on the signing page at https://cogmer.ai, with a
 // P-256 key the test was given: over the authenticator data and the SHA-256 of the client data.
-async function softAssert(challenge) {
-  const key = await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+async function softAssert(challenge, passkey) {
+  const key = passkey || await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const site = new Uint8Array(await subtle.digest('SHA-256', enc.encode('cogmer.ai')));
   const authData = new Uint8Array(37);
   authData.set(site); authData[32] = 0x05;
@@ -206,5 +229,53 @@ test('a hosted user pairs with a colleague on the page', live, async () => {
   assert.equal(words.split(' ').length >= 2, true, words);
   writeFileSync(env.COGMER_TEST_WORDS, words);
   assert.equal((await confirm(api, p.pairId, true)).status, 'verified');
+  vc.close();
+});
+
+// ---- against a new hosted machine, which has no user yet ---------------------------------------
+
+const claimEnv = { skip: !env.COGMER_TEST_CLAIM_DIRECT && 'no new hosted machine named' };
+
+// claimStep is one step of making the identity, on a session of its own that opens with the claim,
+// as the page takes it after each return from the signing page.
+async function claimStep(token, key, path, body) {
+  const conn = await openMachine({ direct: env.COGMER_TEST_CLAIM_DIRECT, key: env.COGMER_TEST_CLAIM_KEY });
+  const vc = new ViewConn(conn, null);
+  try {
+    const r = await vc.ask(line(await claimLine(token, 'https://abc.cogmer.ai', key, conn.handshakeHash)));
+    if (r.status !== 200) return { refused: dec.decode(r.body).trim() };
+    const a = await vc.post(path, JSON.stringify(body));
+    return JSON.parse(dec.decode(a.body));
+  } finally {
+    vc.close();
+  }
+}
+
+test('a page claims a new machine: it makes the identity with a passkey and has the account service certify the machine', claimEnv, async () => {
+  const token = env.COGMER_TEST_CLAIM_TOKEN;
+  const key = await makePageKey();
+  assert.ok((await claimStep('not the token', key, '/identity/passkey/create', {})).refused, 'a wrong token is refused');
+
+  const start = await claimStep(token, key, '/identity/passkey/create', { displayName: 'Ann', machineName: 'hosted' });
+  assert.equal(start.status, 'create', JSON.stringify(start));
+  // What the signing page does in mode=create: the authenticator makes a P-256 key and the page
+  // hands back its credential and public key.
+  const passkey = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const spki = new Uint8Array(await subtle.exportKey('spki', passkey.publicKey));
+  const sign = await claimStep(token, key, '/identity/passkey/created', { id: 'Y3JlZA', publicKey: b64u(spki) });
+  assert.equal(sign.status, 'sign', JSON.stringify(sign));
+  const signed = await softAssert(await recordHash(sign.record), passkey.privateKey);
+  const done = await claimStep(token, key, '/identity/passkey/signed', { id: 'Y3JlZA', ...signed });
+  assert.equal(done.status, 'created', JSON.stringify(done));
+  assert.ok(done.chain && done.chain.shared && done.chain.machine);
+
+  assert.deepEqual(await claimMachine(env.COGMER_TEST_ACCOUNT, token, done.chain), { status: 'claimed' });
+  assert.ok((await claimStep(token, key, '/identity/passkey/create', {})).refused, 'a used token is refused');
+
+  // The page's key was admitted with the identity, so the page reads the rooms with no passkey.
+  const conn = await openMachine({ direct: env.COGMER_TEST_CLAIM_DIRECT, key: env.COGMER_TEST_CLAIM_KEY });
+  const vc = new ViewConn(conn, null);
+  assert.equal((await vc.ask(line(await keyLine(key, conn.handshakeHash)))).status, 200);
+  assert.equal((await vc.get('/rooms')).status, 200);
   vc.close();
 });

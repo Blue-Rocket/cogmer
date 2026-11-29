@@ -96,7 +96,7 @@ func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T)
 	fresh := newMachine(t)
 	var refused passkeyPage
 	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &refused)
-	if !strings.Contains(refused.Error, "cannot reach") {
+	if !strings.Contains(refused.Error, "none to reach") {
 		t.Fatalf("a machine with no directory started a recovery: %+v", refused)
 	}
 	fresh.d.directory = dir

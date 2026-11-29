@@ -1,0 +1,158 @@
+package main
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// --- a new hosted machine's first identity (D-360) ---
+//
+// A hosted machine is made before its user has an identity, and its page is what makes one. The
+// operator writes the SHA-256 of a one-time claim token, in hex, to the file `claim` in the
+// machine's state directory, and sends the browser that signed up to the page with the token after
+// `#`. Until the machine has a user, a session that does not open with that token is refused, and
+// one that does reaches only the routes that make an identity with a passkey. Once the identity
+// exists the machine deletes the file, so the token makes one identity and no second, and admits
+// the page key that the session proved, so the browser that made the identity reads the rooms
+// without signing in again.
+
+// claimFile holds the hash of the claim token in the state directory.
+const claimFile = "claim"
+
+// maxClaimToken bounds a token a page sends.
+const maxClaimToken = 256
+
+func (d *Daemon) claimPath() string { return filepath.Join(d.homeDirectory(), claimFile) }
+
+// pageClaimLine is what a page sends after "claim": the token, the page's address and key, and
+// the page key's signature over the session's handshake hash.
+type pageClaimLine struct {
+	Claim   string `json:"claim"`
+	Page    string `json:"page"`
+	PageKey string `json:"pageKey"`
+	Proof   string `json:"proof"`
+}
+
+// claimTokenHash is the hash the operator writes for token.
+func claimTokenHash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// claimMatches reports whether token is the one whose hash the operator wrote, on a machine that
+// has no user. A machine that has one deletes a claim file it still finds, which a stop between
+// making the identity and deleting the file leaves.
+func (d *Daemon) claimMatches(token string) bool {
+	if d.id.HasUser() {
+		_ = os.Remove(d.claimPath())
+		return false
+	}
+	if token == "" || len(token) > maxClaimToken {
+		return false
+	}
+	raw, err := os.ReadFile(d.claimPath())
+	if err != nil {
+		return false
+	}
+	want := strings.ToLower(strings.TrimSpace(string(raw)))
+	return len(want) == sha256.Size*2 && subtle.ConstantTimeCompare([]byte(want), []byte(claimTokenHash(token))) == 1
+}
+
+// checkPageClaim verifies a claim for the session whose handshake hash is hash.
+func (d *Daemon) checkPageClaim(c pageClaimLine, hash [32]byte) error {
+	if !hostedPageRe.MatchString(c.Page) {
+		return errors.New("the claim names no hosted page")
+	}
+	key, err := parsePageKey(c.PageKey)
+	if err != nil {
+		return err
+	}
+	if err := verifyPageProof(key, hash, c.Proof); err != nil {
+		return err
+	}
+	if !d.claimMatches(c.Claim) {
+		return errors.New("that claim is not this machine's, or it was used. Sign in at account.cogmer.ai for a new one.")
+	}
+	return nil
+}
+
+// unclaimedRefusal is what a machine with no user answers a session that does not open with a
+// claim.
+const unclaimedRefusal = "this machine has no user yet, and becomes yours only from the page cogmer.ai sent you to when you signed up"
+
+// claimMux is the routes a session that holds the claim reaches: making an identity with a
+// passkey through the signing page, as the daemon's own page on a computer makes one.
+func (d *Daemon) claimMux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/identity/passkey/create", sessionAction(d.handlePasskeyCreate))
+	mux.HandleFunc("/identity/passkey/created", sessionAction(d.handlePasskeyCreated))
+	mux.HandleFunc("/identity/passkey/signed", sessionAction(d.handlePasskeySigned))
+	return mux
+}
+
+// claimedResult is what the page is told once the identity exists: the user, and the machine's
+// chain, which the page sends the operator for the hosted machine's certificate.
+type claimedResult struct {
+	Status string `json:"status"`
+	User   string `json:"user"`
+	Chain  *Chain `json:"chain"`
+}
+
+// finishClaim deletes the claim and admits the page key of the session that made the identity,
+// and gives what the page is told.
+func (d *Daemon) finishClaim(c pageClaimLine) ([]byte, error) {
+	if err := os.Remove(d.claimPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("hosted page: the claim was not deleted: %v", err)
+	}
+	if err := d.admitPageKey(c.PageKey, c.Page); err != nil {
+		return nil, err
+	}
+	return json.Marshal(claimedResult{Status: "created", User: d.id.User, Chain: d.id.Chain})
+}
+
+// serveClaimConn serves a session that opened with the claim, until the identity exists or the
+// connection ends.
+func (d *Daemon) serveClaimConn(c net.Conn, r *bufio.Reader, claim pageClaimLine) {
+	mux := d.claimMux()
+	for {
+		_ = c.SetReadDeadline(time.Now().Add(viewIdle))
+		req, err := readSessionRequest(r)
+		if errors.Is(err, errBadSessionRequest) {
+			_ = writeViewReply(c, http.StatusBadRequest, "text/plain", []byte(err.Error()+"\n"))
+			return
+		}
+		if err != nil {
+			return
+		}
+		if d.id.HasUser() {
+			_ = writeViewReply(c, http.StatusUnauthorized, "text/plain", []byte("this machine has its user; sign in with your passkey\n"))
+			return
+		}
+		reply := &viewReply{header: http.Header{}, status: http.StatusOK}
+		mux.ServeHTTP(reply, req)
+		if d.id.HasUser() {
+			body, err := d.finishClaim(claim)
+			if err != nil {
+				_ = writeViewReply(c, http.StatusInternalServerError, "text/plain", []byte(err.Error()+"\n"))
+			} else {
+				_ = writeViewReply(c, http.StatusOK, "application/json", body)
+			}
+			return
+		}
+		mediaType := strings.TrimSpace(strings.SplitN(reply.header.Get("Content-Type"), ";", 2)[0])
+		if writeViewReply(c, reply.status, mediaType, reply.body.Bytes()) != nil {
+			return
+		}
+	}
+}
