@@ -84,7 +84,15 @@ func TestGitSkipsTheStateDirectoryInABulkAddAndRefusesAnExplicitOne(t *testing.T
 	git := func(args ...string) (string, error) {
 		cmd := exec.Command("git", append([]string{"-C", repo,
 			"-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.excludesFile=/dev/null"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		// A GIT_DIR inherited from a hook would make every command act on that repository, so
+		// none of git's own variables is passed on.
+		var env []string
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(kv, "GIT_") {
+				env = append(env, kv)
+			}
+		}
+		cmd.Env = append(env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
