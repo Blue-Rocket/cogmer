@@ -1,0 +1,576 @@
+package main
+
+// cogmer's relay, which `cogmer relay` runs on a server: it joins a dialer's WebSocket to one a
+// machine opens for it, and reads nothing it carries (§4, networking).
+//
+// A machine keeps a control connection at /serve?key=K, where K is its Ed25519 machine key in
+// base64url, and proves it holds K by signing the relay's challenge: relayRegisterLabel, the relay's
+// host and the challenge, each on a line. A dialer, a page or another machine, opens
+// /dial?key=K&proto=P; the relay tells the machine "dial <id> <P>", the machine opens
+// /accept?id=<id>, and the relay copies binary messages both ways. A dial to a key no machine has
+// registered is refused at once with 404 (D-337, the relay refuses a dial to a key no machine has
+// registered at once, and holds no dial). The two ends encrypt what passes: a machine with TLS
+// pinned to the other machine's key (D-101), a page with Noise to the machine key's X25519 form.
+//
+// The relay pings every connection it holds, closes one that does not answer, and limits
+// connections, new connections, dials to one key, message size and bytes (D-339, the relay limits
+// connections, new connections, dials to one key, message size and bytes). It keeps no log of
+// connections.
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// relayRegisterLabel begins what a machine signs to register. The relay's host and the challenge
+// follow it, each on a line, so a signature made for one relay or one connection is good for no
+// other.
+const relayRegisterLabel = "cogmer-relay-register-v1"
+
+// The protocols a dial names. A machine answers a dial for a protocol it does not speak by closing
+// it, so a later protocol is added beside these.
+const (
+	relayProtoTLS   = "tls1"   // peer TLS pinned to the machine's key (D-101)
+	relayProtoNoise = "noise1" // a page's Noise_NK handshake to the key's X25519 form
+)
+
+// relayMessage is what a machine signs to register with the relay at host, for the challenge text
+// the relay sent.
+func relayMessage(host, challenge string) []byte {
+	return []byte(relayRegisterLabel + "\n" + host + "\n" + challenge)
+}
+
+type relayConfig struct {
+	pingEvery, pingWait time.Duration
+	maxConns, maxPerIP  int
+	maxPerKey           int
+	newPerSecond        float64
+	newBurst            float64
+	readLimit           int64
+	// bytesPerSecond and bytesBurst bound what one relayed connection carries, both ways together,
+	// and keyBytesPerDay what all the relayed connections of one key carry in a UTC day.
+	bytesPerSecond, bytesBurst float64
+	keyBytesPerDay             int64
+	// forwardedFor reads a dialer's address from the last X-Forwarded-For entry, which the proxy that
+	// ends TLS in front of the relay sets. Without it, the address is the connection's.
+	forwardedFor bool
+	// answerWait is how long a dial waits for the machine to open its side.
+	answerWait time.Duration
+}
+
+func defaultRelayConfig() relayConfig {
+	return relayConfig{
+		pingEvery: 30 * time.Second, pingWait: 15 * time.Second,
+		maxConns: 20000, maxPerIP: 64, maxPerKey: 256,
+		newPerSecond: 5, newBurst: 40,
+		readLimit:      1 << 20,
+		bytesPerSecond: 256 << 10, bytesBurst: 8 << 20,
+		keyBytesPerDay: 2 << 30,
+		answerWait:     10 * time.Second,
+	}
+}
+
+type relayMachine struct{ c *websocket.Conn }
+
+type relayBucket struct {
+	tokens float64
+	at     time.Time
+}
+
+// take removes n tokens and says how long to wait before they are there, refilling at rate up to
+// burst.
+func (b *relayBucket) take(now time.Time, n, rate, burst float64) time.Duration {
+	b.tokens = min(burst, b.tokens+now.Sub(b.at).Seconds()*rate)
+	b.at = now
+	b.tokens -= n
+	if b.tokens >= 0 {
+		return 0
+	}
+	return time.Duration(-b.tokens / rate * float64(time.Second))
+}
+
+type relayDay struct {
+	day   int64
+	bytes int64
+}
+
+type relayServer struct {
+	cfg      relayConfig
+	mu       sync.Mutex
+	conns    int
+	perIP    map[string]int
+	buckets  map[string]*relayBucket
+	perKey   map[string]int
+	keyDays  map[string]*relayDay
+	machines map[string]*relayMachine
+	waiting  map[string]relayPending
+	relayed  int
+}
+
+func newRelayServer(cfg relayConfig) *relayServer {
+	return &relayServer{cfg: cfg, perIP: map[string]int{}, buckets: map[string]*relayBucket{},
+		perKey: map[string]int{}, keyDays: map[string]*relayDay{}, machines: map[string]*relayMachine{},
+		waiting: map[string]relayPending{}}
+}
+
+func (r *relayServer) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/serve", r.serve)
+	mux.HandleFunc("/accept", r.accept)
+	mux.HandleFunc("/dial", r.dial)
+	mux.HandleFunc("/healthz", r.health)
+	return mux
+}
+
+// runRelay is `cogmer relay`: it serves the relay on the address -listen names until it is stopped.
+func runRelay(args []string) {
+	fs := flag.NewFlagSet("relay", flag.ExitOnError)
+	addr := fs.String("listen", "127.0.0.1:8091", "address to listen on; a proxy in front ends TLS")
+	cfg := defaultRelayConfig()
+	fs.DurationVar(&cfg.pingEvery, "ping", cfg.pingEvery, "how often each connection is pinged")
+	fs.DurationVar(&cfg.pingWait, "ping-wait", cfg.pingWait, "how long a ping may wait for its answer")
+	fs.IntVar(&cfg.maxConns, "max-conns", cfg.maxConns, "connections in all")
+	fs.IntVar(&cfg.maxPerIP, "max-per-ip", cfg.maxPerIP, "connections from one address")
+	fs.IntVar(&cfg.maxPerKey, "max-per-key", cfg.maxPerKey, "dials relayed for one key at once")
+	fs.Float64Var(&cfg.newPerSecond, "new-per-second", cfg.newPerSecond, "new connections from one address each second, on average")
+	fs.Float64Var(&cfg.newBurst, "new-burst", cfg.newBurst, "new connections from one address at once")
+	fs.Int64Var(&cfg.readLimit, "read-limit", cfg.readLimit, "largest message, in bytes")
+	fs.Float64Var(&cfg.bytesPerSecond, "bytes-per-second", cfg.bytesPerSecond, "bytes one relayed connection carries each second, on average")
+	fs.Float64Var(&cfg.bytesBurst, "bytes-burst", cfg.bytesBurst, "bytes one relayed connection carries at once")
+	fs.Int64Var(&cfg.keyBytesPerDay, "key-bytes-per-day", cfg.keyBytesPerDay, "bytes the relayed connections of one key carry in a UTC day")
+	fs.BoolVar(&cfg.forwardedFor, "forwarded-for", false, "read a dialer's address from the last X-Forwarded-For entry, which the proxy in front sets")
+	_ = fs.Parse(args)
+	r := newRelayServer(cfg)
+	l, err := net.Listen("tcp", *addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cogmer relay: %v\n", err)
+		os.Exit(1)
+	}
+	// The relay logs its start and its failures, and nothing about any connection.
+	log.Printf("relay listening on %s", l.Addr())
+	srv := &http.Server{Handler: r.handler(), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.Serve(l))
+}
+
+// clientIP is the address the limits count a request against.
+func (r *relayServer) clientIP(req *http.Request) string {
+	if r.cfg.forwardedFor {
+		if v := req.Header.Values("X-Forwarded-For"); len(v) > 0 {
+			parts := strings.Split(v[len(v)-1], ",")
+			if ip := strings.TrimSpace(parts[len(parts)-1]); ip != "" {
+				return ip
+			}
+		}
+	}
+	ip, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		return req.RemoteAddr
+	}
+	return ip
+}
+
+// admit counts a new connection from the request's address against the limits, and returns the
+// function that releases it, or false with the response already written.
+func (r *relayServer) admit(w http.ResponseWriter, req *http.Request) (func(), bool) {
+	ip := r.clientIP(req)
+	now := time.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b := r.buckets[ip]
+	if b == nil {
+		b = &relayBucket{tokens: r.cfg.newBurst, at: now}
+		r.buckets[ip] = b
+	}
+	b.tokens = min(r.cfg.newBurst, b.tokens+now.Sub(b.at).Seconds()*r.cfg.newPerSecond)
+	b.at = now
+	switch {
+	case b.tokens < 1:
+		http.Error(w, "too many new connections from this address", http.StatusTooManyRequests)
+		return nil, false
+	case r.conns >= r.cfg.maxConns:
+		http.Error(w, "the relay is full", http.StatusServiceUnavailable)
+		return nil, false
+	case r.perIP[ip] >= r.cfg.maxPerIP:
+		http.Error(w, "too many connections from this address", http.StatusTooManyRequests)
+		return nil, false
+	}
+	b.tokens--
+	r.conns++
+	r.perIP[ip]++
+	return func() {
+		r.mu.Lock()
+		r.conns--
+		if r.perIP[ip]--; r.perIP[ip] == 0 {
+			delete(r.perIP, ip)
+			// A full bucket holds nothing the next connection from the address needs.
+			if bk := r.buckets[ip]; bk != nil && bk.tokens+time.Since(bk.at).Seconds()*r.cfg.newPerSecond >= r.cfg.newBurst {
+				delete(r.buckets, ip)
+			}
+		}
+		r.mu.Unlock()
+	}, true
+}
+
+func (r *relayServer) upgrade(w http.ResponseWriter, req *http.Request) (*websocket.Conn, error) {
+	// Any origin: the page that dials is served from elsewhere, and what it carries is encrypted end
+	// to end, so the relay has nothing an origin check would protect.
+	c, err := websocket.Accept(w, req, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err == nil {
+		c.SetReadLimit(r.cfg.readLimit)
+	}
+	return c, err
+}
+
+// keepalive pings c until ctx ends, and closes c when a ping is not answered. A ping is answered
+// only while something reads c, which every connection here has.
+func (r *relayServer) keepalive(ctx context.Context, c *websocket.Conn) {
+	t := time.NewTicker(r.cfg.pingEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			pctx, cancel := context.WithTimeout(ctx, r.cfg.pingWait)
+			err := c.Ping(pctx)
+			cancel()
+			if err != nil {
+				c.CloseNow() // a side that answers no ping would not answer a close either
+				return
+			}
+		}
+	}
+}
+
+// relayKeyFrom reads the key a request names: an Ed25519 public key in base64url.
+func relayKeyFrom(req *http.Request) (string, ed25519.PublicKey, bool) {
+	text := req.URL.Query().Get("key")
+	pub, err := base64.RawURLEncoding.DecodeString(text)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return "", nil, false
+	}
+	return text, ed25519.PublicKey(pub), true
+}
+
+func (r *relayServer) serve(w http.ResponseWriter, req *http.Request) {
+	keyText, pub, ok := relayKeyFrom(req)
+	if !ok {
+		http.Error(w, "the key is not an Ed25519 public key in base64url", http.StatusBadRequest)
+		return
+	}
+	release, ok := r.admit(w, req)
+	if !ok {
+		return
+	}
+	defer release()
+	c, err := r.upgrade(w, req)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+
+	// The machine proves it holds the key before anything is sent to it for that key.
+	var nonce [32]byte
+	_, _ = rand.Read(nonce[:])
+	challenge := base64.RawURLEncoding.EncodeToString(nonce[:])
+	hctx, hcancel := context.WithTimeout(ctx, 10*time.Second)
+	defer hcancel()
+	if err := c.Write(hctx, websocket.MessageText, []byte("challenge "+challenge)); err != nil {
+		return
+	}
+	_, sig, err := c.Read(hctx)
+	if err != nil {
+		return
+	}
+	if !ed25519.Verify(pub, relayMessage(req.Host, challenge), sig) {
+		c.Close(websocket.StatusPolicyViolation, "the signature does not prove the key")
+		return
+	}
+	if err := c.Write(hctx, websocket.MessageText, []byte("ok")); err != nil {
+		return
+	}
+
+	m := &relayMachine{c: c}
+	r.mu.Lock()
+	if old := r.machines[keyText]; old != nil {
+		go old.c.Close(websocket.StatusGoingAway, "replaced by a newer registration of the key")
+	}
+	r.machines[keyText] = m
+	r.mu.Unlock()
+	go r.keepalive(ctx, c)
+	for { // the machine sends nothing here; reading answers pings and notices when it goes
+		if _, _, err := c.Read(ctx); err != nil {
+			break
+		}
+	}
+	r.mu.Lock()
+	if r.machines[keyText] == m {
+		delete(r.machines, keyText)
+	}
+	r.mu.Unlock()
+}
+
+// relayPending is a dial waiting for the machine's side: the connection goes to conn, and done ends
+// when the dial does, which is when the machine's side has to close.
+type relayPending struct {
+	conn chan *websocket.Conn
+	done <-chan struct{}
+}
+
+func (r *relayServer) accept(w http.ResponseWriter, req *http.Request) {
+	id := req.URL.Query().Get("id")
+	r.mu.Lock()
+	p, found := r.waiting[id]
+	delete(r.waiting, id)
+	r.mu.Unlock()
+	if !found {
+		http.Error(w, "no such dial", http.StatusNotFound)
+		return
+	}
+	release, ok := r.admit(w, req)
+	if !ok {
+		return
+	}
+	defer release()
+	c, err := r.upgrade(w, req)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	select {
+	case p.conn <- c:
+	case <-p.done:
+		return
+	}
+	// The dial's handler reads and writes the connection from here. This request stays open until
+	// the dial ends, because returning would close the connection under it.
+	select {
+	case <-p.done:
+	case <-req.Context().Done():
+	}
+}
+
+// keyOverToday says whether key has carried its bytes for the day.
+func (r *relayServer) keyOverToday(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.keyDays[key]
+	return d != nil && d.day == relayToday() && d.bytes >= r.cfg.keyBytesPerDay
+}
+
+func relayToday() int64 { return time.Now().UTC().Unix() / 86400 }
+
+// countKeyBytes adds n to what key has carried today, and says whether it is still under the limit.
+// Each new day starts from nothing, and the days of other keys that ended are dropped as it starts.
+func (r *relayServer) countKeyBytes(key string, n int) bool {
+	today := relayToday()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.keyDays[key]
+	if d == nil || d.day != today {
+		for k, o := range r.keyDays {
+			if o.day != today {
+				delete(r.keyDays, k)
+			}
+		}
+		d = &relayDay{day: today}
+		r.keyDays[key] = d
+	}
+	d.bytes += int64(n)
+	return d.bytes <= r.cfg.keyBytesPerDay
+}
+
+func (r *relayServer) dial(w http.ResponseWriter, req *http.Request) {
+	key, _, ok := relayKeyFrom(req)
+	if !ok {
+		http.Error(w, "the key is not an Ed25519 public key in base64url", http.StatusBadRequest)
+		return
+	}
+	proto := req.URL.Query().Get("proto")
+	if proto == "" || len(proto) > 32 || strings.ContainsAny(proto, " \n") {
+		http.Error(w, "the dial names no protocol", http.StatusBadRequest)
+		return
+	}
+	r.mu.Lock()
+	m := r.machines[key]
+	busy := r.perKey[key] >= r.cfg.maxPerKey
+	r.mu.Unlock()
+	switch {
+	case m == nil:
+		// Refused at once and never held: a dialer whose machine is stopped dials again later.
+		http.Error(w, "that machine is not connected", http.StatusNotFound)
+		return
+	case busy:
+		http.Error(w, "too many dials to that key", http.StatusTooManyRequests)
+		return
+	case r.keyOverToday(key):
+		http.Error(w, "that key has carried what the relay allows it today", http.StatusTooManyRequests)
+		return
+	}
+	release, ok := r.admit(w, req)
+	if !ok {
+		return
+	}
+	defer release()
+	r.mu.Lock()
+	r.perKey[key]++
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		if r.perKey[key]--; r.perKey[key] == 0 {
+			delete(r.perKey, key)
+		}
+		r.mu.Unlock()
+	}()
+	b, err := r.upgrade(w, req)
+	if err != nil {
+		return
+	}
+	defer b.CloseNow()
+	ctx, stop := context.WithCancel(req.Context())
+	defer stop()
+	go r.keepalive(ctx, b)
+
+	// The dialer's messages are read from the start, so that its pings are answered while the
+	// machine opens its side, and kept until that side exists. A dialer that sends more than a
+	// handshake's worth before then waits, and stops answering pings, which ends it.
+	type message struct {
+		typ  websocket.MessageType
+		data []byte
+	}
+	fromB := make(chan message, 8)
+	go func() {
+		defer stop()
+		defer close(fromB)
+		for {
+			typ, data, err := b.Read(ctx)
+			if err != nil {
+				return
+			}
+			select {
+			case fromB <- message{typ, data}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+	id := hex.EncodeToString(raw[:])
+	ch := make(chan *websocket.Conn, 1)
+	r.mu.Lock()
+	r.waiting[id] = relayPending{conn: ch, done: ctx.Done()}
+	r.mu.Unlock()
+	wctx, cancel := context.WithTimeout(ctx, r.cfg.answerWait)
+	err = m.c.Write(wctx, websocket.MessageText, []byte("dial "+id+" "+proto))
+	cancel()
+	var dc *websocket.Conn
+	if err == nil {
+		select {
+		case dc = <-ch:
+		case <-time.After(r.cfg.answerWait):
+		case <-ctx.Done():
+		}
+	}
+	if dc == nil {
+		r.mu.Lock()
+		delete(r.waiting, id)
+		r.mu.Unlock()
+		b.Close(websocket.StatusTryAgainLater, "the machine did not answer")
+		return
+	}
+	defer dc.CloseNow()
+	go r.keepalive(ctx, dc)
+	r.mu.Lock()
+	r.relayed++
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.relayed--
+		r.mu.Unlock()
+	}()
+
+	// One bucket for both directions of this connection, and the key's count for the day.
+	var bucketMu sync.Mutex
+	bucket := &relayBucket{tokens: r.cfg.bytesBurst, at: time.Now()}
+	carry := func(n int) error {
+		if !r.countKeyBytes(key, n) {
+			return errRelayKeyDay
+		}
+		bucketMu.Lock()
+		wait := bucket.take(time.Now(), float64(n), r.cfg.bytesPerSecond, r.cfg.bytesBurst)
+		bucketMu.Unlock()
+		if wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	closeBoth := func(err error) {
+		if errors.Is(err, errRelayKeyDay) {
+			b.Close(websocket.StatusPolicyViolation, err.Error())
+			dc.Close(websocket.StatusPolicyViolation, err.Error())
+		}
+		stop()
+	}
+	go func() {
+		for msg := range fromB {
+			if err := carry(len(msg.data)); err != nil {
+				closeBoth(err)
+				return
+			}
+			if err := dc.Write(ctx, msg.typ, msg.data); err != nil {
+				stop()
+				return
+			}
+		}
+	}()
+	for {
+		typ, data, err := dc.Read(ctx)
+		if err != nil {
+			b.Close(websocket.StatusGoingAway, "the machine's side closed")
+			return
+		}
+		if err := carry(len(data)); err != nil {
+			closeBoth(err)
+			return
+		}
+		if err := b.Write(ctx, typ, data); err != nil {
+			return
+		}
+	}
+}
+
+var errRelayKeyDay = errors.New("the key has carried what the relay allows it today")
+
+// health answers that the relay is serving, with its counts, for whoever runs it.
+func (r *relayServer) health(w http.ResponseWriter, req *http.Request) {
+	r.mu.Lock()
+	s := map[string]int{"conns": r.conns, "machines": len(r.machines), "relayed": r.relayed}
+	r.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s)
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -136,6 +137,8 @@ func main() {
 		for _, b := range AllBehaviors() {
 			fmt.Printf("  %s  [%s]  %s\n", b.ID, b.Tier, b.Title)
 		}
+	case "relay":
+		runRelay(os.Args[2:])
 	case "probe-hook":
 		if len(os.Args) < 4 {
 			os.Exit(0)
@@ -159,6 +162,7 @@ func usage() {
   cogmer seed            Insert a simulated teammate conversation
   cogmer log             Print the room transcript
   cogmer version         Print the build version
+  cogmer relay           Run cogmer's relay on a server, behind a proxy that ends TLS
   cogmer where           Print the address to watch the room at
   cogmer whoami          Show this peer's identity and room
   cogmer machines        Open the page where your machines are added, renamed and recovered
@@ -587,11 +591,35 @@ func runDaemon() {
 	// daemon that cannot start it still serves TCP, because a peer on the same
 	// network is unaffected and saying nothing would be worse than saying less.
 	advertised := peerAddr()
-	var tcListener net.Listener
+	var tcListener, relayL net.Listener
+	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
+	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
+	// (D-342, a passkey identity is reached only through the relay, and a recovery-phrase identity
+	// keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
+	relayOnly := relayOnlyIdentity(d.id)
+	if relayOnly {
+		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
+	}
+	if relayEnabled() {
+		base := relayBaseURL()
+		rl := listenRelay(base, d.id.private, relayOnly && d.servesView())
+		relayL = rl
+		defer rl.Close()
+		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
+		if relayOnly {
+			advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
+			d.selfCheck = relaySelfCheck(rl)
+			d.relayNow = rl.Registered
+			if v := rl.View(); v != nil {
+				go d.ServeView(v)
+				log.Printf("  browser view  through the relay, for a page that holds the link's token")
+			}
+		}
+	}
 	// The page is served where the daemon is a cloud session's: in a cloud container, or when it read
 	// a cloud key, which it drops from its own environment once read, so a cloud host that does not set
 	// CLAUDE_CODE_REMOTE still gets it.
-	if tailcatEnabled() {
+	if tailcatEnabled() && !relayOnly {
 		l, endpoint, srv, viewL, err := StartTailcatWithView(d.servesView())
 		if err != nil {
 			log.Printf("  tailcat unavailable (%v) — reachable only at %s", err, peerAddr())
@@ -626,6 +654,9 @@ func runDaemon() {
 	if tcListener != nil {
 		tcListener = tls.NewListener(tcListener, serverTLS)
 	}
+	if relayL != nil {
+		relayL = tls.NewListener(relayL, serverTLS)
+	}
 
 	rooms, _ := members.Rooms()
 	log.Printf("cogmer daemon  peer=%s (%s)  serving %d room(s)",
@@ -648,7 +679,7 @@ func runDaemon() {
 		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
 	}
 	log.Printf("  peer sync     https://%s  (TLS, pinned to known peers)", peerAddr())
-	if tcListener != nil {
+	if tcListener != nil || relayOnly && relayL != nil {
 		log.Printf("  reachable at  %s", shortEndpoint(advertised))
 	}
 	if !isLoopback(peerAddr()) {
@@ -677,6 +708,13 @@ func runDaemon() {
 			}
 		}()
 	}
+	if relayL != nil {
+		go func() {
+			if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
+				log.Printf("relay server stopped: %v", err)
+			}
+		}()
+	}
 	// SIGTERM is how `stop` and a replacing daemon end this one (D-123). Closing the
 	// listeners ends the servers, and returning runs the deferred closes of the
 	// overlay and the stores.
@@ -697,6 +735,9 @@ func runDaemon() {
 		peer.Close()
 		if tcListener != nil {
 			tcListener.Close()
+		}
+		if relayL != nil {
+			relayL.Close()
 		}
 	}()
 	if commands != nil {
@@ -2884,7 +2925,7 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 	if err != nil {
 		return false, "that address cannot be read, so nobody can reach you at it.", ""
 	}
-	if e.Scheme == schemeTailcat {
+	if e.Scheme == schemeTailcat || e.Scheme == schemeRelay {
 		sc, up := queryDaemonSelf()
 		switch {
 		case !up:

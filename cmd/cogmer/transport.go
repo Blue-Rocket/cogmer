@@ -26,6 +26,8 @@ import (
 //
 //	tcp://198.51.100.7:4783   a direct address, and the bare form host:port
 //	tc://<tailcat address>    a path negotiated through DERP, then direct if it can be
+//	cr://<machine key>        the machine registered at that key with cogmer's relay, and
+//	cr://<key>@<host>         with the relay at host (relay.go)
 //
 // A transport carries bytes. Every decision about who may speak sits above it and
 // is unchanged: requests are signed (D-044), refused unless the peer is a guest
@@ -54,7 +56,7 @@ func ParseEndpoint(s string) (Endpoint, error) {
 	if i := strings.Index(s, "://"); i > 0 {
 		scheme, value := s[:i], s[i+3:]
 		switch scheme {
-		case schemeTCP, schemeTailcat:
+		case schemeTCP, schemeTailcat, schemeRelay:
 			if value == "" {
 				return Endpoint{}, fmt.Errorf("endpoint %q names a transport and no address", s)
 			}

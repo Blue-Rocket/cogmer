@@ -1,0 +1,539 @@
+package main
+
+// Reaching a machine through cogmer's relay (§4), the daemon's side of relayserver.go.
+//
+// A machine's relay address is cr://<key>, its Ed25519 machine key in base64url, which is the key
+// its TLS certificate carries (D-335, a machine's address is its machine key, and cogmer's relay
+// serves it unless the address names another). cr://<key>@<host> names a relay other than cogmer's.
+// The daemon registers its key with its relay by signing the relay's challenge and keeps that
+// registration for as long as it runs (D-336, a machine registers its key with the relay by signing
+// the relay's challenge), and the relay joins each dialer to a WebSocket the daemon opens for it.
+//
+// Peer TLS pinned to the other machine's key (D-101) runs inside the joined WebSocket as it runs
+// over TCP, so the relay listener is wrapped in the same tls.NewListener and serves the same routes.
+// A page's dial names the noise1 protocol and reaches the listener that serves the page (D-341, a
+// page uses the same relay and dial, with a Noise handshake to the machine key's X25519 form).
+//
+// A dialer that knows a public name for a machine dials it there first and, when no connection is
+// made within relayFallbackAfter, the relay as well, keeping whichever connects first, and dials a
+// machine that answered through the relay through the relay at once for relayRetryDirectAfter
+// (D-338, a dialer reaches a machine through the relay by its key, and first at a public name when
+// it knows one).
+
+import (
+	"context"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+const schemeRelay = "cr"
+
+// defaultRelayURL is cogmer's relay network, which an address that names no relay means.
+const defaultRelayURL = "wss://relay.cogmer.ai"
+
+var (
+	relayFallbackAfter    = time.Second
+	relayRetryDirectAfter = 10 * time.Minute
+	// relayDirectDial opens a direct connection to a machine's public name. A test replaces it.
+	relayDirectDial = func(ctx context.Context, hostport string) (net.Conn, error) {
+		reachGuard(hostport)
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", hostport)
+	}
+	// relayHTTPClient opens every WebSocket to a relay. It goes through the proxy the environment
+	// names, as a cloud session's and a Cowork sandbox's traffic has to, and a test replaces it with
+	// one that trusts its own relay's certificate or goes through a proxy of its own.
+	relayHTTPClient = &http.Client{Transport: &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		TLSHandshakeTimeout: 10 * time.Second,
+		IdleConnTimeout:     90 * time.Second,
+		// HTTP/1.1 only: a WebSocket opens with an HTTP/1.1 upgrade, which a connection the
+		// transport had agreed as HTTP/2 cannot carry.
+		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
+	}}
+	// relayRegisterEvery bounds the wait between attempts to register, which starts at a second and
+	// doubles while the relay cannot be reached.
+	relayRegisterEvery = 30 * time.Second
+)
+
+// relayEnabled reports whether this daemon registers with a relay and dials through one. On unless
+// the user turned it off, in which case the daemon is reached at its TCP address or
+// COGMER_PEER_ENDPOINT and contacts no relay of cogmer's.
+func relayEnabled() bool {
+	return !strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_RELAY")), "off")
+}
+
+// relayBaseURL is the relay this daemon registers with: COGMER_RELAY_URL, for a user who runs their
+// own, or cogmer's.
+func relayBaseURL() string {
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("COGMER_RELAY_URL")), "/"); v != "" {
+		return v
+	}
+	return defaultRelayURL
+}
+
+// relayHostOf is the host a relay's URL names, which is what an address that names that relay
+// carries and what a machine signs when it registers there.
+func relayHostOf(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+// relayKey is a machine's key as the relay and a relay address name it.
+func relayKey(pub ed25519.PublicKey) string { return base64.RawURLEncoding.EncodeToString(pub) }
+
+// relayEndpoint is the address at which a machine with key pub is reached through the relay at
+// base: cr://<key> for cogmer's relay, which an address names by naming none, and cr://<key>@<host>
+// for another.
+func relayEndpoint(pub ed25519.PublicKey, base string) string {
+	e := schemeRelay + "://" + relayKey(pub)
+	if base != defaultRelayURL {
+		e += "@" + relayHostOf(base)
+	}
+	return e
+}
+
+// relayURLFor is the URL of the relay an address names: cogmer's when it names none, the one this
+// daemon registers with when it names that one's host, so that the scheme the user gave holds, and
+// otherwise the named host over TLS.
+func relayURLFor(host string) string {
+	if host == "" {
+		return defaultRelayURL
+	}
+	if base := relayBaseURL(); relayHostOf(base) == host {
+		return base
+	}
+	return "wss://" + host
+}
+
+// splitRelayValue reads what follows cr://: the key, and the relay's host when the address names
+// one.
+func splitRelayValue(v string) (key, host string, err error) {
+	key, host, _ = strings.Cut(v, "@")
+	raw, derr := base64.RawURLEncoding.DecodeString(key)
+	if derr != nil || len(raw) != ed25519.PublicKeySize {
+		return "", "", fmt.Errorf("a relay address names a machine key in base64url, and %q is not one", key)
+	}
+	return key, host, nil
+}
+
+func init() {
+	RegisterDialer(schemeRelay, &relayDialer{viaRelay: map[string]time.Time{}, direct: map[string]string{}})
+}
+
+// theRelayDialer is the dialer every cr:// address is dialed with.
+func theRelayDialer() *relayDialer { return dialers[schemeRelay].(*relayDialer) }
+
+type relayDialer struct {
+	mu       sync.Mutex
+	viaRelay map[string]time.Time // key -> when a dial last connected through the relay and not directly
+	// direct holds the public name a machine's record carries, by key, which is dialed before the
+	// relay. A hosted machine has one, and a machine on a computer none.
+	direct map[string]string
+	// last records which path each key's last dial took, "direct" or "relay".
+	last map[string]string
+}
+
+// setDirectName records the public name, host:port, at which the machine with key is dialed
+// before the relay, or forgets it when hostport is "".
+func (d *relayDialer) setDirectName(key, hostport string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if hostport == "" {
+		delete(d.direct, key)
+		return
+	}
+	d.direct[key] = hostport
+}
+
+func (d *relayDialer) note(key, path string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.last == nil {
+		d.last = map[string]string{}
+	}
+	d.last[key] = path
+	if path == "relay" {
+		d.viaRelay[key] = time.Now()
+	} else {
+		delete(d.viaRelay, key)
+	}
+}
+
+func (d *relayDialer) lastPath(key string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.last[key]
+}
+
+func (d *relayDialer) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
+	key, host, err := splitRelayValue(e.Value)
+	if err != nil {
+		return nil, err
+	}
+	base := relayURLFor(host)
+	d.mu.Lock()
+	direct := d.direct[key]
+	recent := time.Since(d.viaRelay[key]) < relayRetryDirectAfter
+	d.mu.Unlock()
+	if direct == "" || recent {
+		c, err := dialThroughRelay(ctx, base, key, relayProtoTLS)
+		if err == nil {
+			d.note(key, "relay")
+		}
+		return c, err
+	}
+
+	type result struct {
+		c    net.Conn
+		path string
+		err  error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan result, 2)
+	go func() {
+		c, err := relayDirectDial(ctx, direct)
+		results <- result{c, "direct", err}
+	}()
+	timer := time.NewTimer(relayFallbackAfter)
+	defer timer.Stop()
+	started, pending := 1, 1
+	startRelay := func() {
+		if started == 2 {
+			return
+		}
+		started, pending = 2, pending+1
+		go func() {
+			c, err := dialThroughRelay(ctx, base, key, relayProtoTLS)
+			results <- result{c, "relay", err}
+		}()
+	}
+	var errs []error
+	for pending > 0 {
+		select {
+		case <-timer.C:
+			startRelay()
+		case r := <-results:
+			pending--
+			if r.err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", r.path, r.err))
+				startRelay() // a direct dial refused at once goes to the relay at once
+				continue
+			}
+			d.note(key, r.path)
+			// The slower path, if it connects, is closed: a dialer keeps one connection.
+			go func(left int) {
+				for ; left > 0; left-- {
+					if o := <-results; o.c != nil {
+						o.c.Close()
+					}
+				}
+			}(pending)
+			return r.c, nil
+		}
+	}
+	return nil, errors.Join(errs...)
+}
+
+// relayStatusError is a relay's refusal of a dial, such as 404 for a key no machine has registered.
+type relayStatusError struct{ status int }
+
+func (e relayStatusError) Error() string {
+	if e.status == http.StatusNotFound {
+		return "the relay has no machine registered at that key, so it is not running or cannot reach the relay"
+	}
+	return fmt.Sprintf("the relay refused the dial (%d %s)", e.status, http.StatusText(e.status))
+}
+
+// dialThroughRelay asks the relay at base for a connection to the machine registered at key, for
+// proto, and returns the joined WebSocket as a connection.
+func dialThroughRelay(ctx context.Context, base, key, proto string) (net.Conn, error) {
+	q := url.Values{"key": {key}, "proto": {proto}}
+	c, resp, err := websocket.Dial(ctx, base+"/dial?"+q.Encode(), &websocket.DialOptions{HTTPClient: relayHTTPClient})
+	if err != nil {
+		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+			return nil, relayStatusError{resp.StatusCode}
+		}
+		return nil, fmt.Errorf("the relay at %s: %w", relayHostOf(base), err)
+	}
+	c.SetReadLimit(1 << 20)
+	return websocket.NetConn(context.Background(), c, websocket.MessageBinary), nil
+}
+
+// relayListener is a machine's registration with a relay, as a net.Listener of the connections
+// dialers open through it for peer TLS. A page's dials go to the listener View returns, and a dial
+// for any other protocol is closed. It registers again whenever the relay connection ends.
+type relayListener struct {
+	base   string
+	conns  chan net.Conn
+	view   *connListener // nil when this daemon serves no page
+	closed chan struct{}
+	once   sync.Once
+	cancel context.CancelFunc
+	key    string
+	static *ecdh.PrivateKey // the machine key's X25519 form, which a page's handshake names
+
+	mu         sync.Mutex
+	registered bool
+	since      time.Time // when the registration began, or when it was last lost
+	lastErr    error
+	reported   time.Time
+	// first is closed the first time the relay accepts the registration.
+	first     chan struct{}
+	firstOnce sync.Once
+}
+
+// listenRelay registers priv's key with the relay at base and keeps the registration. With view
+// set, a page's dials are served on the listener View returns.
+func listenRelay(base string, priv ed25519.PrivateKey, view bool) *relayListener {
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &relayListener{base: base, conns: make(chan net.Conn), closed: make(chan struct{}), cancel: cancel,
+		key: relayKey(priv.Public().(ed25519.PublicKey)), first: make(chan struct{}), since: time.Now()}
+	if view {
+		l.static = x25519FromEd25519(priv)
+		l.view = &connListener{conns: make(chan net.Conn), closed: make(chan struct{}), addr: l.Addr()}
+	}
+	go func() {
+		wait := time.Second
+		for ctx.Err() == nil {
+			err := l.register(ctx, priv)
+			if ctx.Err() != nil {
+				return
+			}
+			l.lost(err)
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return
+			}
+			wait = min(2*wait, relayRegisterEvery)
+		}
+	}()
+	return l
+}
+
+// lost records that the registration ended or could not be made, and logs it at the start of an
+// outage and then at the slow repeat, since a daemon nobody can reach hands its turns to nobody.
+func (l *relayListener) lost(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.registered {
+		l.registered, l.since = false, time.Now()
+	}
+	l.lastErr = err
+	if time.Since(l.since) < 5*time.Second || time.Since(l.reported) < downRepeat {
+		return
+	}
+	l.reported = time.Now()
+	log.Printf("relay: not registered with %s for %s, so colleagues cannot reach this machine through it (%s)",
+		relayHostOf(l.base), roughDuration(time.Since(l.since)), shortReason(fmt.Sprint(err)))
+}
+
+func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) error {
+	c, _, err := websocket.Dial(ctx, l.base+"/serve?key="+l.key, &websocket.DialOptions{HTTPClient: relayHTTPClient})
+	if err != nil {
+		return err
+	}
+	defer c.CloseNow()
+	hctx, hcancel := context.WithTimeout(ctx, 15*time.Second)
+	defer hcancel()
+	_, msg, err := c.Read(hctx)
+	if err != nil {
+		return err
+	}
+	challenge, ok := strings.CutPrefix(string(msg), "challenge ")
+	if !ok {
+		return errors.New("the relay sent no challenge")
+	}
+	if err := c.Write(hctx, websocket.MessageBinary, ed25519.Sign(priv, relayMessage(relayHostOf(l.base), challenge))); err != nil {
+		return err
+	}
+	if _, msg, err = c.Read(hctx); err != nil {
+		return fmt.Errorf("the relay refused the registration: %w", err)
+	} else if string(msg) != "ok" {
+		return fmt.Errorf("the relay refused the registration: %q", msg)
+	}
+	l.mu.Lock()
+	if !l.registered && !l.reported.IsZero() {
+		log.Printf("relay: registered with %s again after %s", relayHostOf(l.base), roughDuration(time.Since(l.since)))
+	}
+	l.registered, l.since, l.lastErr, l.reported = true, time.Now(), nil, time.Time{}
+	l.mu.Unlock()
+	l.firstOnce.Do(func() { close(l.first) })
+	for {
+		_, msg, err := c.Read(ctx)
+		if err != nil {
+			return err
+		}
+		f := strings.Fields(string(msg))
+		if len(f) != 3 || f[0] != "dial" {
+			continue
+		}
+		go l.answer(ctx, f[1], f[2])
+	}
+}
+
+// answer opens this machine's side of one dial and hands it to the listener for its protocol.
+func (l *relayListener) answer(ctx context.Context, id, proto string) {
+	target := l.conns
+	switch {
+	case proto == relayProtoTLS:
+	case proto == relayProtoNoise && l.view != nil:
+		target = l.view.conns
+	default:
+		return // the dial is closed by the relay when this side never opens
+	}
+	a, _, err := websocket.Dial(ctx, l.base+"/accept?id="+url.QueryEscape(id), &websocket.DialOptions{HTTPClient: relayHTTPClient})
+	if err != nil {
+		return
+	}
+	a.SetReadLimit(1 << 20)
+	var nc net.Conn
+	if proto == relayProtoNoise {
+		// The handshake comes first, so that a dialer who does not hold the link's key never
+		// reaches the page's lines.
+		hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		nc, err = noiseRespond(hctx, a, l.static)
+		cancel()
+		if err != nil {
+			a.CloseNow()
+			return
+		}
+	} else {
+		nc = websocket.NetConn(context.Background(), a, websocket.MessageBinary)
+	}
+	select {
+	case target <- nc:
+	case <-l.closed:
+		nc.Close()
+	}
+}
+
+// Registered reports whether the relay holds this machine's registration now, and the relay's host,
+// which the daemon's watch reads every minute without opening a connection.
+func (l *relayListener) Registered() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.registered {
+		return ""
+	}
+	return relayHostOf(l.base)
+}
+
+// View is the listener a page's dials arrive on, or nil when this daemon serves no page.
+func (l *relayListener) View() net.Listener {
+	if l.view == nil {
+		return nil
+	}
+	return l.view
+}
+
+func (l *relayListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *relayListener) Close() error {
+	l.once.Do(func() {
+		close(l.closed)
+		l.cancel()
+		if l.view != nil {
+			l.view.Close()
+		}
+	})
+	return nil
+}
+
+type relayAddr string
+
+func (a relayAddr) Network() string { return schemeRelay }
+func (a relayAddr) String() string  { return string(a) }
+
+func (l *relayListener) Addr() net.Addr { return relayAddr(schemeRelay + "://" + l.key) }
+
+// relaySelfCheck dials this machine's own key through the relay, as a colleague does, once the
+// registration is held, so a pass means a colleague can get this far (D-196, an address is reachable
+// when a connection from outside gets through it). The dial reaches this daemon's own listener,
+// which ends it at the TLS handshake, since this side presents nothing.
+func relaySelfCheck(l *relayListener) func(context.Context) SelfCheck {
+	return func(ctx context.Context) SelfCheck {
+		sc := SelfCheck{Overlay: true}
+		for {
+			if sc.Relay = l.Registered(); sc.Relay != "" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				sc.Error = "not registered with the relay"
+				l.mu.Lock()
+				if l.lastErr != nil {
+					sc.Error += ": " + l.lastErr.Error()
+				}
+				l.mu.Unlock()
+				return sc
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		start := time.Now()
+		c, err := dialThroughRelay(ctx, l.base, l.key, relayProtoTLS)
+		sc.TookMs = time.Since(start).Milliseconds()
+		if err != nil {
+			sc.Error = err.Error()
+			return sc
+		}
+		_ = c.Close()
+		sc.Reached = true
+		return sc
+	}
+}
+
+// relayOnlyIdentity reports whether this machine's user advertises and dials only relay addresses,
+// which a user whose master key is a passkey does from the start (D-342, a passkey identity is
+// reached only through the relay, and a recovery-phrase identity keeps the overlay). A user whose
+// master key is a recovery phrase keeps the overlay. A variable, so that a test can make a machine
+// of either kind.
+var relayOnlyIdentity = func(id *Identity) bool { return strings.HasPrefix(id.User, "p256:") }
+
+// overlayByRelay is the dialer a relay-only machine gives an overlay address: it dials the machine
+// the address is recorded for at that machine's key through the relay, and starts no overlay. A
+// machine whose user keeps the overlay registers with the relay as well, so it answers there.
+type overlayByRelay struct {
+	machineAt func(endpoint string) string
+}
+
+func (o overlayByRelay) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
+	machine := o.machineAt(e.String())
+	if machine == "" {
+		return nil, errors.New("this machine reaches a colleague only through cogmer's relay, and no machine is recorded at that overlay address yet; it is reached once that machine has connected to this one")
+	}
+	pub, err := PublicFromPeerID(machine)
+	if err != nil {
+		return nil, err
+	}
+	// The machine registers with the relay its own daemon uses, which is cogmer's unless the user
+	// runs their own, and then so does this one.
+	at, _ := ParseEndpoint(relayEndpoint(pub, relayBaseURL()))
+	return dialers[schemeRelay].Dial(ctx, at)
+}

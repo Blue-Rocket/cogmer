@@ -180,12 +180,21 @@ it can say so when a command does not work.
   with your passkey after you lose every machine. These are public records your passkey signed:
   cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
   would stop a recovery, but cannot forge them.
-- A relay introduces two machines on different networks. cogmer uses the free relays that
-  Tailscale runs for its tailcat library. The conversation is encrypted between the two machines
-  and the relay cannot read it. The daemon holds a connection to the relay for as long as it
-  runs, so the relay sees this machine's network address and key whenever the daemon is up,
-  and which machines connect to it, when, and how much passes between them. `COGMER_TAILCAT=off`
-  stops the daemon using the relay, and colleagues then reach you only at the address in
+- cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
+  sandboxes, and carries what passes between them. The conversation is encrypted between the two
+  machines, and between a machine and a page that reads a room, so the relay cannot read it. The
+  daemon holds a connection to the relay for as long as it runs, so the relay sees this machine's
+  key and network address whenever the daemon is up. For each connection made through it, the
+  relay sees the network address it comes from, the key it reaches, whether it is a page or a
+  machine, when and for how long, and how many bytes pass each way. It does not see who is
+  connecting, or any room, name or turn. cogmer's relay keeps no log of connections, which you
+  cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
+  the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
+- If your identity comes from a recovery phrase, your machine is also reached through the free
+  relays that Tailscale runs for its tailcat library, which introduce two machines on different
+  networks. The relay sees this machine's network address and key whenever the daemon is up, and
+  which machines connect to it, when, and how much passes between them. `COGMER_TAILCAT=off` stops
+  the daemon using those relays. With both relays off, colleagues reach you only at the address in
   `COGMER_PEER_ENDPOINT`.
 
 ## Updating

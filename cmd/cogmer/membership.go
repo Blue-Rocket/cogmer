@@ -667,6 +667,20 @@ func (m *Membership) EndpointOwners() map[string]string {
 	return out
 }
 
+// MachineAt is the key of the machine an address is recorded for, or "" when none is. Only a row
+// that names a machine key apart from its user is a machine's for certain, and a row recorded under
+// one key for both is a machine's from before user identities or a user's bootstrap address, so the
+// first kind is preferred.
+func (m *Membership) MachineAt(endpoint string) string {
+	var key string
+	err := m.db.QueryRow(`SELECT machine_key FROM machines WHERE endpoint = ?
+		ORDER BY (machine_key = user), endpoint_at DESC LIMIT 1`, endpoint).Scan(&key)
+	if err != nil {
+		return ""
+	}
+	return key
+}
+
 // NameFree reports whether a label may be attached to this peer.
 //
 // A name must mean one key. Without that, recording a substituted key under a

@@ -3,6 +3,7 @@ module github.com/Blue-Rocket/cogmer
 go 1.27.1
 
 require (
+	github.com/coder/websocket v1.8.14
 	github.com/yuin/goldmark v1.8.6
 	modernc.org/sqlite v1.59.0
 )
@@ -11,7 +12,6 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
-	github.com/coder/websocket v1.8.14 // indirect
 	github.com/creachadair/msync v0.8.1 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20240119213807-a09d6be7affa // indirect
