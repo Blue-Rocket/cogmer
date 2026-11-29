@@ -81,10 +81,13 @@ stop.
 ## Your identity and your machines
 
 The first time you pair, create or join a room, cogmer opens a page in your browser to make
-your identity. It shows a recovery phrase of 18 words, which you write down and keep, and
-asks for the name colleagues will see. The phrase is the only way to recover if you lose
-every machine, and anyone who has it can speak as you, so it is typed only into that page,
-never into a session. A second machine is added from one you already have, by comparing two
+your identity, and asks for the name colleagues will see. Your identity is a passkey for the
+site `cogmer.ai`, which your device makes and keeps, as it keeps the passkeys of other sites,
+and syncs through your Apple or Google account. The page sends you to `cogmer.ai` twice, once
+to make the passkey and once to sign your first key with it, and again whenever you certify a
+new shared key; that page shows what you are signing before your device asks. You can instead
+make an identity from a recovery phrase of 18 words, which you write down and keep; anyone who
+has it can speak as you, so it is typed only into that page, never into a session. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 
@@ -161,6 +164,11 @@ it can say so when a command does not work.
   for the list of relays, connects to a relay, which sees your browser's network address as it sees a
   daemon's, and reads the room from your session while its daemon is awake. Anyone who has the link
   can read the room.
+- Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. Whoever serves it sees
+  your network address each time you sign, and supplies the script that chooses what your passkey
+  signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
+  could no longer certify a new shared key, though everything signed before still verifies. The
+  gain is that nobody, cogmer included, can copy your identity's key.
 - A relay introduces two machines on different networks. cogmer uses the free relays that
   Tailscale runs for its tailcat library. The conversation is encrypted between the two machines
   and the relay cannot read it. The daemon holds a connection to the relay for as long as it

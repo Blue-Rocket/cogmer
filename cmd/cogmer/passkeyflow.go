@@ -1,0 +1,383 @@
+package main
+
+import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+)
+
+// The daemon's half of the round trip through the signing page (D-309, a user's master
+// key is a passkey for the site cogmer.ai). The daemon's page sends the user to the
+// signing page with a record, the signing page shows it and has the passkey sign its
+// hash, and sends the user back to the daemon's page with the assertion, which the page
+// posts here. The daemon chooses every record, and a record it did not make waits for
+// nothing here, so an assertion over anything else is refused.
+
+// passkeyTTL bounds how long a record waits for the passkey to sign it.
+const passkeyTTL = 30 * time.Minute
+
+// passkeyAct is an act's records waiting for the passkey, one at a time, and what the
+// daemon does once all of them are signed.
+type passkeyAct struct {
+	created time.Time
+	// queue is the records still to sign, the first being the one on the page now.
+	queue []any
+	// signed is the records signed so far, in the order they were made.
+	signed []any
+	finish func(signed []any) (any, error)
+}
+
+// pendingPasskeyCreate is an identity waiting for its passkey to be made.
+type pendingPasskeyCreate struct {
+	created          time.Time
+	display, machine string
+}
+
+// passkeyPage is what the daemon's page needs to send the user to the signing page for
+// one record: the record, the certificate it disowns when it disowns one, and the
+// passkey's credential, so that the browser offers that passkey alone.
+type passkeyPage struct {
+	Status     string `json:"status,omitempty"`
+	Record     any    `json:"record,omitempty"`
+	Disowned   any    `json:"disowned,omitempty"`
+	Credential string `json:"credential,omitempty"`
+	Create     string `json:"create,omitempty"` // the passkey's name, when one is to be made
+	Error      string `json:"error,omitempty"`
+}
+
+func recordChallenge(rec any) (string, error) {
+	switch r := rec.(type) {
+	case SharedKeyCert:
+		return HashString(r.Hash()), nil
+	case Removal:
+		return HashString(r.Hash()), nil
+	}
+	return "", fmt.Errorf("%T is not a record a passkey signs", rec)
+}
+
+// awaitPasskey has the act wait for its first record's signature, and gives the page
+// what it sends the user to the signing page with.
+func (d *Daemon) awaitPasskey(act *passkeyAct, credential string) (passkeyPage, error) {
+	ch, err := recordChallenge(act.queue[0])
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	d.flows.mu.Lock()
+	if d.flows.passkey == nil {
+		d.flows.passkey = map[string]*passkeyAct{}
+	}
+	for k, v := range d.flows.passkey {
+		if time.Since(v.created) > passkeyTTL {
+			delete(d.flows.passkey, k)
+		}
+	}
+	d.flows.passkey[ch] = act
+	d.flows.mu.Unlock()
+	req := passkeyPage{Status: "sign", Record: act.queue[0], Credential: credential}
+	if c, ok := act.queue[0].(SharedKeyCert); ok && c.Disowns != "" {
+		if prev, ok := d.ownSharedCert(c.Disowns); ok {
+			req.Disowned = prev
+		}
+	}
+	return req, nil
+}
+
+// ownSharedCert is the user's shared-key certificate whose hash is h, as this machine
+// holds it.
+func (d *Daemon) ownSharedCert(h string) (SharedKeyCert, bool) {
+	rs, _, err := d.members.IdentityRecords(d.id.User)
+	if err != nil {
+		return SharedKeyCert{}, false
+	}
+	for _, c := range rs.Shared {
+		if HashString(c.Hash()) == h {
+			return c, true
+		}
+	}
+	return SharedKeyCert{}, false
+}
+
+// passkeySigned is what the signing page hands back, as the daemon's page posts it.
+type passkeySigned struct {
+	Credential        string `json:"id"`
+	AuthenticatorData string `json:"authenticatorData"`
+	ClientDataJSON    string `json:"clientDataJSON"`
+	Signature         string `json:"signature"`
+}
+
+// takeAssertion verifies an assertion over the record waiting for it, and gives the act
+// with that record signed. The act stops waiting under that record's hash either way.
+func (d *Daemon) takeAssertion(req passkeySigned, user string) (*passkeyAct, error) {
+	cdj, err := b64Strict.DecodeString(req.ClientDataJSON)
+	if err != nil {
+		return nil, errors.New("the signing page's answer does not read")
+	}
+	var cd clientData
+	if err := json.Unmarshal(cdj, &cd); err != nil {
+		return nil, errors.New("the signing page's answer does not read")
+	}
+	d.flows.mu.Lock()
+	act, ok := d.flows.passkey[cd.Challenge]
+	delete(d.flows.passkey, cd.Challenge)
+	d.flows.mu.Unlock()
+	if !ok || time.Since(act.created) > passkeyTTL {
+		return nil, errors.New("Nothing here was waiting for that signature. Start again from this page.")
+	}
+	a := &Assertion{AuthenticatorData: req.AuthenticatorData, ClientDataJSON: req.ClientDataJSON, Signature: req.Signature}
+	rec := act.queue[0]
+	switch r := rec.(type) {
+	case SharedKeyCert:
+		r.Assertion = a
+		if r.User != user {
+			return nil, errors.New("the record waiting is for another user")
+		}
+		if err := r.Verify(); err != nil {
+			return nil, fmt.Errorf("The passkey's signature was refused: %v. If your device offered more than one cogmer passkey, choose the one you made cogmer with.", err)
+		}
+		rec = r
+	case Removal:
+		r.Assertion = a
+		if err := r.Verify(); err != nil {
+			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
+		}
+		rec = r
+	}
+	act.queue = act.queue[1:]
+	act.signed = append(act.signed, rec)
+	return act, nil
+}
+
+// handlePasskeySigned takes what the signing page handed back. The act's next record
+// goes to the signing page in turn, and once the last is signed the act is done.
+func (d *Daemon) handlePasskeySigned(w http.ResponseWriter, r *http.Request) {
+	var req passkeySigned
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	user := d.id.User
+	d.flows.mu.Lock()
+	creating := d.flows.passkeyUser
+	d.flows.mu.Unlock()
+	if user == "" {
+		user = creating
+	}
+	act, err := d.takeAssertion(req, user)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	if len(act.queue) > 0 {
+		next, err := d.awaitPasskey(act, req.Credential)
+		if err != nil {
+			writeJSON(w, passkeyPage{Error: err.Error()})
+			return
+		}
+		writeJSON(w, next)
+		return
+	}
+	res, err := act.finish(act.signed)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	writeJSON(w, res)
+}
+
+// handlePasskeyCreate starts a user identity made with a passkey: the page sends the
+// user to the signing page to make the passkey, which hands back its public key.
+func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
+	var req createRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if d.isCloudSession() {
+		writeJSON(w, passkeyPage{Error: cloudNoPhrase})
+		return
+	}
+	if d.id.HasUser() {
+		writeJSON(w, passkeyPage{Error: "This machine speaks for a user already."})
+		return
+	}
+	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
+	if display == "" {
+		writeJSON(w, passkeyPage{Error: "Give the name your colleagues will see."})
+		return
+	}
+	if machine == "" {
+		writeJSON(w, passkeyPage{Error: "Give this machine a name."})
+		return
+	}
+	d.flows.mu.Lock()
+	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine}
+	d.flows.mu.Unlock()
+	writeJSON(w, passkeyPage{Status: "create", Create: display})
+}
+
+// passkeyCreated is the passkey's credential and public key, as the signing page hands
+// them back.
+type passkeyCreated struct {
+	Credential string `json:"id"`
+	PublicKey  string `json:"publicKey"`
+}
+
+// handlePasskeyCreated takes the passkey the signing page made, makes shared key 1
+// and its certificate, and sends the user to sign it: the identity is made when the
+// passkey signs its first certificate (D-309).
+func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
+	var req passkeyCreated
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	d.flows.mu.Lock()
+	pc := d.flows.passkeyCreate
+	d.flows.mu.Unlock()
+	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() {
+		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for a passkey. Start again from this page."})
+		return
+	}
+	user, err := userFromSPKI(req.PublicKey)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	if _, err := b64Strict.DecodeString(req.Credential); err != nil || req.Credential == "" {
+		writeJSON(w, passkeyPage{Error: "The signing page handed back no passkey."})
+		return
+	}
+	sharedPub, shared, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	cert := NewPasskeySharedCert(user, nil, nil, sharedPub)
+	credential := req.Credential
+	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
+		c := signed[0].(SharedKeyCert)
+		chain := Chain{Shared: c,
+			Machine: CertifyMachine(shared, user, 1, d.id.private.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1)}
+		d.flows.mu.Lock()
+		d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
+		d.flows.mu.Unlock()
+		d.members.markKeyNotice(user, c.Hash(), "made")
+		if err := d.becomeUser(user, pc.display, chain, shared, 1); err != nil {
+			return nil, err
+		}
+		if err := d.setPasskey(credential); err != nil {
+			return nil, err
+		}
+		log.Printf("identity: made user %.24s with a passkey", user)
+		d.notify()
+		return identityResult{Status: "created", User: user}, nil
+	}}
+	d.flows.mu.Lock()
+	d.flows.passkeyUser = user
+	d.flows.mu.Unlock()
+	next, err := d.awaitPasskey(act, credential)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	writeJSON(w, next)
+}
+
+// userFromSPKI is the user identifier of the public key a browser returned for a new
+// passkey, which is P-256 or refused.
+func userFromSPKI(s string) (string, error) {
+	raw, err := b64Strict.DecodeString(s)
+	if err != nil {
+		return "", errors.New("the signing page handed back no public key")
+	}
+	pk, err := x509.ParsePKIXPublicKey(raw)
+	if err != nil {
+		return "", errors.New("the passkey's public key does not read")
+	}
+	ec, ok := pk.(*ecdsa.PublicKey)
+	if !ok {
+		return "", errors.New("the passkey's key is not on P-256")
+	}
+	return P256IDFromPublic(ec)
+}
+
+// setPasskey records the passkey's credential in identity.json, so that the signing
+// page asks the browser for that passkey alone.
+func (d *Daemon) setPasskey(credential string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := *d.id
+	next.Passkey = credential
+	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
+		return err
+	}
+	d.id = &next
+	return nil
+}
+
+// passkeyNewKeyRequest is the machines page's request for a new shared key that the
+// passkey certifies, with whether the key it follows was one the user did not make
+// (D-314, a user can disown a shared key they did not make).
+type passkeyNewKeyRequest struct {
+	newKeyRequest
+	Disown bool `json:"disown"`
+}
+
+// handlePasskeyNewKey makes a new shared key for a passkey's user and sends the user to
+// sign its certificate, which follows the current one, and then each removal made in the
+// same act, one at a time.
+func (d *Daemon) handlePasskeyNewKey(w http.ResponseWriter, r *http.Request) {
+	var req passkeyNewKeyRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) {
+		writeJSON(w, passkeyPage{Error: "This machine's user has no passkey."})
+		return
+	}
+	plan, err := d.planNewKey(req.Keep, req.Machines, req.Remove)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	cur, ok := plan.st.SharedCerts[plan.st.Current]
+	if !ok {
+		writeJSON(w, passkeyPage{Error: "This machine holds no shared-key certificate of yours to follow."})
+		return
+	}
+	cert := SharedKeyCert{Scheme: passkeySharedScheme, User: id.User, Version: plan.version,
+		SharedKey: PeerIDFromPublic(plan.shared.Public().(ed25519.PublicKey)), Previous: HashString(cur)}
+	if req.Disown {
+		cert.Disowns = HashString(cur)
+	}
+	queue := []any{cert}
+	for _, rm := range plan.removals {
+		rem, err := NewPasskeyRemoval(id.User, rm.machine, rm.cutoffs)
+		if err != nil {
+			writeJSON(w, passkeyPage{Error: err.Error()})
+			return
+		}
+		queue = append(queue, rem)
+	}
+	act := &passkeyAct{created: time.Now(), queue: queue, finish: func(signed []any) (any, error) {
+		var removals []Removal
+		for _, s := range signed[1:] {
+			removals = append(removals, s.(Removal))
+		}
+		return d.finishNewKey(plan, signed[0].(SharedKeyCert), removals)
+	}}
+	next, err := d.awaitPasskey(act, id.Passkey)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	writeJSON(w, next)
+}

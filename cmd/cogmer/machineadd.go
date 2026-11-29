@@ -164,6 +164,9 @@ type machineDelivery struct {
 	Chain         Chain         `json:"chain"`
 	Records       []selfRecord  `json:"records"`
 	Machines      []machineAddr `json:"machines"`
+	// Passkey is the credential of the user's passkey, which the machine added keeps
+	// so that it asks the browser for that passkey alone.
+	Passkey string `json:"passkey,omitempty"`
 }
 
 // handleMachineAdd answers the adding machine's steps on the machine being added. It
@@ -294,7 +297,10 @@ func (d *Daemon) acceptDelivery(del machineDelivery, adderUser string) error {
 			log.Printf("add: a record of the user was not kept: %v", err)
 		}
 	}
-	if err := d.becomeUser(del.User, sanitizeName(del.DisplayName), del.Chain, shared, del.SharedVersion); err != nil {
+	if err := d.becomeUser(del.User, sanitizeName(del.DisplayName), del.Chain, shared, del.SharedVersion); err == nil && del.Passkey != "" {
+		err = d.setPasskey(del.Passkey)
+	}
+	if err != nil {
 		return err
 	}
 	d.recordMachineAddrs(del.Machines)
@@ -541,7 +547,7 @@ func (d *Daemon) deliveryFor(machine, name string) (machineDelivery, error) {
 		return machineDelivery{}, errors.New("this machine holds no certificate for its own shared key")
 	}
 	return machineDelivery{
-		User: id.User, DisplayName: id.UserDisplayName,
+		User: id.User, DisplayName: id.UserDisplayName, Passkey: id.Passkey,
 		SharedVersion: version, SharedKey: base64.RawURLEncoding.EncodeToString(shared),
 		Chain:    Chain{Shared: *sharedCert, Machine: cert},
 		Records:  d.members.selfRecords(id.User),

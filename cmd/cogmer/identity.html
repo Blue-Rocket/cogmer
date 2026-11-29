@@ -67,7 +67,50 @@ async function post(path, body){
 }
 function errorBox(msg){ return msg ? `<p class="err">${esc(msg)}</p>` : ''; }
 
+// --- the signing page (D-309, a user's master key is a passkey for the site cogmer.ai) ---
+//
+// The passkey belongs to cogmer.ai, so this page sends the user to the signing page there,
+// which makes the passkey or signs the record this daemon made, and sends the user back
+// here with the answer after #, which this page posts to the daemon.
+const SIGN_PAGE = 'https://cogmer.ai/sign/';
+function b64uText(s){
+  const b = new TextEncoder().encode(s);
+  let t = ''; b.forEach(c => { t += String.fromCharCode(c); });
+  return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function toSigningPage(fields){
+  fields.return = location.origin + '/identity';
+  location.assign(SIGN_PAGE + '#' + new URLSearchParams(fields).toString());
+}
+function afterPasskey(res){
+  if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
+  if(res.status === 'create'){ toSigningPage({mode: 'create', name: res.create}); return; }
+  if(res.status === 'sign'){
+    const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
+    if(res.disowned) f.disowned = b64uText(JSON.stringify(res.disowned));
+    if(res.credential) f.id = res.credential;
+    toSigningPage(f);
+    return;
+  }
+  if(res.status === 'created'){ done('Your identity is made, and your passkey is its key.'); return; }
+  load();
+}
+async function fromSigningPage(){
+  const f = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+  const mode = f.get('mode');
+  let res;
+  if(mode === 'created'){
+    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey')}).catch(e => ({error:e.message}));
+  } else {
+    res = await post('/identity/passkey/signed', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
+      clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
+  }
+  afterPasskey(res);
+}
+
 async function load(){
+  if(/^#mode=(created|signed)&/.test(location.hash)){ fromSigningPage(); return; }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It takes its
@@ -94,12 +137,33 @@ function ask(){
         <button id="none">Yes, but I no longer have any of them</button>
       </div>
     </div>`);
-  el('first').onclick = create;
+  el('first').onclick = passkeyForm;
   el('athand').onclick = joinName;
   el('none').onclick = recoverForm;
 }
 
 // --- creating a user ---
+
+function passkeyForm(msg){
+  show(`<p class="lead">Make your identity with a passkey.</p>
+    <div class="card">
+      <p style="margin:0 0 6px">Your identity is a passkey for <code>cogmer.ai</code>, which your device makes and keeps,
+      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at cogmer.ai twice:
+      once to make the passkey and once to sign your first key with it. That page is served by cogmer, which sees your
+      network address, and if cogmer.ai is ever lost no passkey made under it can sign again.</p>
+      <label for="display">The name your colleagues will see</label>
+      <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
+      <label for="machine">This machine's name</label>
+      <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
+      <div class="row"><button class="yes" id="make">Make my passkey</button>
+        <button id="phraseInstead">Use a recovery phrase instead</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
+  el('phraseInstead').onclick = create;
+  el('make').onclick = async () => {
+    const res = await post('/identity/passkey/create', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
+    if(res.error){ passkeyForm(res.error); return; }
+    afterPasskey(res);
+  };
+}
 
 let created = null;
 async function create(){
@@ -553,9 +617,14 @@ async function newKeyForm(msg, rm){
       <p class="hint" style="margin:0 0 6px">Untick any machine you do not recognize. A machine left out stops speaking as you
       until you add it again, and its turns are hidden until then.</p><table>${ms}</table></div>
     <div class="card">
+      ${state.passkey ? `<p style="margin:0 0 6px">Was the key this one follows, version ${esc(p.version - 1)}, one you made?</p>
+      <div class="row"><label style="width:auto"><input type="radio" name="own" id="mine" checked style="width:auto"> Yes, I made it</label>
+        <label style="width:auto"><input type="radio" name="own" id="notmine" style="width:auto"> No, I did not make it</label></div>
+      <p class="hint">If you did not make it, every machine only it certified is removed, and their turns are marked as
+      under a key you did not make. You will sign the new key with your passkey on cogmer.ai.</p>` : `
       <label for="phrase">Your recovery phrase, eighteen words</label>
       <textarea id="phrase" rows="4" autocomplete="off" spellcheck="false"></textarea>
-      <p class="hint">The phrase is used here and forgotten. Never type it into a session or a terminal.</p>
+      <p class="hint">The phrase is used here and forgotten. Never type it into a session or a terminal.</p>`}
       <div class="row"><button class="yes" id="go">${rm ? 'Remove it and certify the new key' : 'Certify the new key'}</button><button id="back">Back</button></div>
       ${errorBox(typeof msg === 'string' ? msg : '')}</div>`);
   el('back').onclick = () => machines();
@@ -563,14 +632,21 @@ async function newKeyForm(msg, rm){
   el('go').onclick = async () => {
     const keep = (p.removals||[]).filter((r, i) => r.carried && el('r'+i).checked).map(r => r.hash);
     const kept = (p.machines||[]).filter((m, i) => el('m'+i).checked).map(m => m.machine);
-    const phrase = el('phrase').value;
-    el('phrase').value = '';
-    const body = {phrase, keep, machines: kept};
+    const body = {keep, machines: kept};
     if(rm){
       const cutoffs = {};
       (rm.rooms||[]).forEach((r, i) => { cutoffs[r.room] = parseInt(el('c'+i).value, 10) || 0; });
       body.remove = [{machine: rm.machine, cutoffs}];
     }
+    if(state.passkey){
+      body.disown = el('notmine').checked;
+      const res = await post('/machines/newkey/passkey', body).catch(e => ({error:e.message}));
+      if(res.error){ newKeyForm(res.error, rm); return; }
+      afterPasskey(res);
+      return;
+    }
+    body.phrase = el('phrase').value;
+    el('phrase').value = '';
     const res = await post('/machines/newkey', body).catch(e => ({error:e.message}));
     if(res.error){ newKeyForm(res.error, rm); return; }
     state = await post('/identity/state');

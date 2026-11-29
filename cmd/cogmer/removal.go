@@ -543,69 +543,110 @@ func (d *Daemon) certifyNewKey(p Phrase, keep, machines []string, remove []newKe
 	if p.UserID() != id.User {
 		return newKeyResult{}, errors.New("that phrase is not the phrase of the user this machine speaks for")
 	}
-	rs, _, err := d.members.IdentityRecords(id.User)
+	plan, err := d.planNewKey(keep, machines, remove)
 	if err != nil {
 		return newKeyResult{}, err
 	}
-	st := Resolve(id.User, rs)
-	version := newKeyVersion(rs, st)
-
-	// The machines to remove in the same act are checked before the master key is
-	// made, so that a request that cannot be carried out never holds it. This machine
-	// is not removed here, since it takes the new key: it removes itself on its own.
-	// A cloud environment is removed on its own too, since its key never held the
-	// shared key and a new one gives its removal nothing (D-251).
-	type pendingRemoval struct {
-		machine string
-		cutoffs []RoomCutoff
+	master := p.MasterKey()
+	defer zero(master)
+	sharedCert := CertifySharedKey(master, plan.version, plan.shared.Public().(ed25519.PublicKey))
+	var masterRemovals []Removal
+	for _, r := range plan.removals {
+		rem, err := SignRemoval(master, LevelMaster, 0, id.User, r.machine, r.cutoffs)
+		if err != nil {
+			return newKeyResult{}, err
+		}
+		masterRemovals = append(masterRemovals, rem)
 	}
-	var removals []pendingRemoval
+	zero(master)
+	return d.finishNewKey(plan, sharedCert, masterRemovals)
+}
+
+// pendingRemoval is a machine removed by the master as a new key is certified, with the
+// cutoffs the user confirmed.
+type pendingRemoval struct {
+	machine string
+	cutoffs []RoomCutoff
+}
+
+// newKeyPlan is a new shared key made and checked, waiting for the master to sign its
+// certificate and the removals made with it: at once for an Ed25519 master, and on the
+// signing page for a passkey (D-309, a user's master key is a passkey for the site
+// cogmer.ai).
+type newKeyPlan struct {
+	rs       RecordSet
+	st       *UserState
+	version  uint64
+	shared   ed25519.PrivateKey
+	removals []pendingRemoval
+	keep     []string
+	machines []string
+}
+
+// planNewKey checks the machines to remove before any master signs, so that a request
+// that cannot be carried out is never signed, and makes the new shared key. This machine
+// is not removed here, since it takes the new key: it removes itself on its own. A cloud
+// environment is removed on its own too, since its key never held the shared key and a
+// new one gives its removal nothing (D-251).
+func (d *Daemon) planNewKey(keep, machines []string, remove []newKeyRemoval) (*newKeyPlan, error) {
+	id := d.id
+	if !id.HasUser() {
+		return nil, errors.New("this machine speaks for no user; recover instead")
+	}
+	rs, _, err := d.members.IdentityRecords(id.User)
+	if err != nil {
+		return nil, err
+	}
+	st := Resolve(id.User, rs)
+	plan := &newKeyPlan{rs: rs, st: st, version: newKeyVersion(rs, st), keep: keep, machines: machines}
+	if IsP256ID(id.User) {
+		// A passkey's certificate follows the current one, so its version is one more.
+		plan.version = st.Current + 1
+	}
 	removing := map[string]bool{}
 	for _, r := range remove {
 		cert, err := d.removableMachine(r.Machine)
 		switch {
 		case err != nil:
-			return newKeyResult{}, err
+			return nil, err
 		case removing[r.Machine]:
-			return newKeyResult{}, errors.New("a machine is named twice to be removed")
+			return nil, errors.New("a machine is named twice to be removed")
 		case r.Machine == id.PeerID:
-			return newKeyResult{}, errors.New("this machine takes the new key, so it cannot be removed in the same act; remove it from another of your machines")
+			return nil, errors.New("this machine takes the new key, so it cannot be removed in the same act; remove it from another of your machines")
 		case cert.Kind == KindCloud:
-			return newKeyResult{}, errors.New("a cloud environment is removed on its own, since its key never held the shared key")
+			return nil, errors.New("a cloud environment is removed on its own, since its key never held the shared key")
 		}
 		cutoffs, err := cutoffsFor(d.proposeRemoval(r.Machine, true), r.Cutoffs)
 		if err != nil {
-			return newKeyResult{}, err
+			return nil, err
 		}
 		removing[r.Machine] = true
-		removals = append(removals, pendingRemoval{r.Machine, cutoffs})
+		plan.removals = append(plan.removals, pendingRemoval{r.Machine, cutoffs})
 	}
-
-	master := p.MasterKey()
-	defer zero(master)
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
+	_, shared, err := ed25519.GenerateKey(nil)
 	if err != nil {
-		return newKeyResult{}, err
+		return nil, err
 	}
-	sharedCert := CertifySharedKey(master, version, sharedPub)
+	plan.shared = shared
+	return plan, nil
+}
 
+// finishNewKey keeps the new key's certificate and the master's removals, signs again
+// under the new key each removal the user confirmed and certifies again each machine the
+// user kept, and has this machine take the new key and its new chain.
+func (d *Daemon) finishNewKey(plan *newKeyPlan, sharedCert SharedKeyCert, masterRemovals []Removal) (newKeyResult, error) {
+	id := d.id
+	rs, st, version, shared := plan.rs, plan.st, plan.version, plan.shared
 	// The removals the user confirmed, signed again so that they count under the new
 	// key; one the user did not confirm is left to count for nothing (D-220).
 	kept := map[string]bool{}
-	for _, h := range keep {
+	for _, h := range plan.keep {
 		kept[h] = true
 	}
 	records := []pendingRecord{{RecordShared, sharedCert}}
-	for _, r := range removals {
-		rem, err := SignRemoval(master, LevelMaster, 0, id.User, r.machine, r.cutoffs)
-		if err != nil {
-			return newKeyResult{}, err
-		}
+	for _, rem := range masterRemovals {
 		records = append(records, pendingRecord{RecordRemoval, rem})
 	}
-	// Nothing below signs with the master key, so it is dropped here, and the deferred
-	// call only covers a return before this line.
-	zero(master)
 	carried, done := 0, map[[32]byte]bool{}
 	for _, r := range rs.Removals {
 		h := r.Hash()
@@ -625,11 +666,11 @@ func (d *Daemon) certifyNewKey(p Phrase, keep, machines []string, remove []newKe
 	// removed machine is certified again too when kept, since a suspended machine's
 	// turns count for nothing and a removed one's count up to its cutoff.
 	want := map[string]bool{id.PeerID: true}
-	for _, m := range machines {
+	for _, m := range plan.machines {
 		want[m] = true
 	}
-	for m := range removing {
-		want[m] = true
+	for _, r := range plan.removals {
+		want[r.machine] = true
 	}
 	var own MachineCert
 	certified, suspended := 0, 0
@@ -667,9 +708,9 @@ func (d *Daemon) certifyNewKey(p Phrase, keep, machines []string, remove []newKe
 		return newKeyResult{}, err
 	}
 	log.Printf("identity: certified shared key version %d, %d machine(s) certified again, %d removal(s) carried, %d machine(s) removed",
-		version, certified, carried, len(removals))
+		version, certified, carried, len(masterRemovals))
 	d.notify()
-	return newKeyResult{Status: "certified", Version: version, Machines: certified, Removals: carried, Removed: len(removals), Suspended: suspended}, nil
+	return newKeyResult{Status: "certified", Version: version, Machines: certified, Removals: carried, Removed: len(masterRemovals), Suspended: suspended}, nil
 }
 
 // --- the new shared key reaching the user's other machines ---

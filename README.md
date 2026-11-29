@@ -108,6 +108,14 @@ A conversation in Chat mode captures and shares nothing, since Chat mode does no
 Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a
 cogmer command or asks for a shell, and nothing before that turn is shared.
 
+## Your identity is a passkey
+
+The first time you pair or create a room, cogmer makes your identity with a passkey for the
+site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
+passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
+you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
+passkey made for it could sign again.
+
 ## Pair, once, on a call
 
 Send your colleague your pairing string, which this command prints:

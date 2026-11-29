@@ -812,7 +812,9 @@ func TestTheIdentityPagesRoutesRefuseARequestWithoutTheGuardHeader(t *testing.T)
 	m := newMachine(t)
 	for _, path := range []string{"/identity/state", "/identity/phrase", "/identity/create", "/identity/recover",
 		"/identity/join/start", "/identity/join/status", "/identity/join/confirm",
-		"/machines/add/start", "/machines/add/confirm", "/machines/rename"} {
+		"/machines/add/start", "/machines/add/confirm", "/machines/rename",
+		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
+		"/machines/newkey/passkey", "/identity/notice/dismiss"} {
 		w := httptest.NewRecorder()
 		m.d.LocalRoutes().ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
 		if w.Code != http.StatusForbidden {

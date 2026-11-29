@@ -48,6 +48,12 @@ type selfFlows struct {
 	creating map[string]*pendingCreate
 	join     *pendingJoin
 	adds     map[string]*pendingAdd
+	// passkey is each act waiting for the passkey to sign its next record, by that
+	// record's hash; passkeyCreate is an identity waiting for its passkey to be made,
+	// and passkeyUser the user that passkey is, once it is made.
+	passkey       map[string]*passkeyAct
+	passkeyCreate *pendingPasskeyCreate
+	passkeyUser   string
 	// acked is, for each of the user's other machines, the hashes of the records it
 	// has acknowledged, so a record is sent to each until it has (D-222, a machine
 	// sends its list to every machine it knows until each has acknowledged). It is in
@@ -102,6 +108,10 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
 	mux.HandleFunc("/machines/newkey/preview", guardLocal(d.handleNewKeyPreview))
 	mux.HandleFunc("/machines/newkey", guardLocal(d.handleNewKey))
+	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
+	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
+	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
+	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 
 func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
@@ -147,6 +157,9 @@ type identityState struct {
 	Hostname    string `json:"hostname"`
 	Machine     string `json:"machine"`
 	CanCertify  bool   `json:"canCertify"`
+	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
+	// key is a passkey for the site cogmer.ai), whose page signs on the signing page.
+	Passkey bool `json:"passkey,omitempty"`
 	// Cloud is true in a cloud session, whose page adds, removes and certifies nothing.
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
@@ -169,6 +182,7 @@ func (d *Daemon) identityState() identityState {
 	}
 	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
 	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
+	st.Passkey = IsP256ID(id.User)
 	st.Machines = d.machineViews()
 	return st
 }
