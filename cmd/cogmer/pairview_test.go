@@ -420,3 +420,35 @@ func TestATakenNameIsRefusedBeforeTheCeremony(t *testing.T) {
 		t.Error("the refused pairing recorded the peer anyway")
 	}
 }
+
+// The pairing page's address is answered as a path, so that it names the page wherever a
+// browser reaches the daemon, on loopback or through a proxy, and a command joins it to the
+// address the command reached the daemon at.
+func TestAPairingPageIsAnsweredAsAPathAndJoinedToTheDaemonsAddress(t *testing.T) {
+	d, _ := testDaemon(t)
+	peer := testIdentity(t).PeerID
+	body, _ := json.Marshal(pairNewRequest{Peer: peer, Name: "bob"})
+	req := httptest.NewRequest(http.MethodPost, "http://u1.example.net/pair/new", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	d.handlePairNew(rec, req)
+	var res pairNewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.Error != "" {
+		t.Fatalf("pair/new: %v %s", err, res.Error)
+	}
+	if !strings.HasPrefix(res.URL, "/pair/") {
+		t.Fatalf("the pairing page is %q, which is not a path on the daemon's own origin", res.URL)
+	}
+	if _, ok := d.peerForPairing(pairIDFromURL(res.URL)); !ok {
+		t.Fatalf("the path %q names no pairing", res.URL)
+	}
+
+	t.Setenv("COGMER_ADDR", "127.0.0.1:47999")
+	if got, want := localPageURL(res.URL), "http://127.0.0.1:47999"+res.URL; got != want {
+		t.Errorf("a command opens %q, want %q", got, want)
+	}
+	// A daemon of an earlier release answers the whole address.
+	whole := "http://127.0.0.1:4782/pair/abc"
+	if got := localPageURL(whole); got != whole {
+		t.Errorf("a whole address became %q", got)
+	}
+}

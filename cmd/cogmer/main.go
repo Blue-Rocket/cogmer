@@ -2378,6 +2378,7 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 		fmt.Println(res.Error)
 		return
 	}
+	res.URL = localPageURL(res.URL)
 	if !preferTerminal {
 		if err := openInBrowser(res.URL); err != nil {
 			// A machine with no browser. Say so once, then do the thing that works.
@@ -2393,6 +2394,21 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 	fmt.Printf("ask %s to run their side now (on their machine you are %s) — this waits %s.\n\n",
 		name, mine, verifyTimeout)
 	verifyWith(pairIDFromURL(res.URL), peerID, name)
+}
+
+// localPageURL joins a page's path, as the daemon answers it, to the address this
+// command reached the daemon at. An address that is already whole, as a daemon of an
+// earlier release answers, is returned as it is.
+func localPageURL(ref string) string {
+	base, err := url.Parse("http://" + addr() + "/")
+	if err != nil {
+		return ref
+	}
+	u, err := base.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return u.String()
 }
 
 // pairIDFromURL takes the id back off the URL the daemon minted, so the terminal
