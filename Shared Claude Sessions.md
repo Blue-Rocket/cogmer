@@ -896,6 +896,19 @@ room need not shut a hosted colleague out.
 Whether a room is for self-hosted machines only is set when the room is created and
 never changes, so that no guest can later open the room to an operator.
 
+A hosted user reads and acts on their rooms in a page at an address of their own under
+cogmer.ai, which names nothing about them, so that a user with no computer that runs cogmer
+sees and takes part in their rooms from any browser, a phone's among them.
+
+The page signs in with the user's passkey once in each browser, and the browser keeps a key of
+its own that signs the page in after that, so that neither the operator nor whatever carries the
+page's traffic can read the user's rooms or act as the user.
+
+A page left open does not keep its machine running. While the machine sleeps, the page shows
+what it last had, says that the machine is asleep and keeps trying, and a request the user makes
+on it wakes the machine, so that a user who never closes the page does not keep a machine running
+all day and night.
+
 A user's cloud session shows the machines certified in the user's name and points out
 one the user did not add, and a colleague's view shows each guest's machines, so that a
 machine added in a user's name by anyone else is seen from somewhere its operator does
@@ -2045,7 +2058,8 @@ found answers most of what a view would.
 
 Seeing a colleague's turn arrive without asking takes a view outside the agent
 session, and that view is a page in the browser, for reading an exchange properly,
-with code and formatting. It reads only from the daemon on the user's own machine.
+with code and formatting. It reads only from a daemon of the user's own, such as the one on the
+computer the browser runs on, or the user's hosted machine, which section 6 describes.
 cogmer works without it: a user who never opens it still has injection and asking.
 
 Each room has its own address:

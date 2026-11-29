@@ -71,9 +71,22 @@ export function dialURL(relay, key) {
 // when the relay refuses the dial, which it does at once for a machine that is not connected, or when
 // the machine does not hold the key. The connection's read() resolves to the next bytes, or to null
 // once the connection is closed, and write() sends bytes.
-export async function dial(relay, key, { WebSocketImpl = globalThis.WebSocket } = {}) {
+export function dial(relay, key, opts = {}) {
+  return connect(dialURL(relay, key), key, opts);
+}
+
+// RefusedError is a connection refused before the handshake began: the WebSocket did not open, as
+// when the relay has no machine at the key or whatever stands in front of a stopped machine refuses
+// it. A hosted page takes it to mean that its machine is asleep.
+export class RefusedError extends Error {}
+
+// connect opens a session with the machine whose key is given over a WebSocket at url, which is the
+// relay's dial or a hosted machine's own address, https://<id>.cogmer.ai/session, that the proxy in
+// front of hosted machines relays to the machine (D-345). The connection it resolves to also carries
+// the session's handshake hash, which a hosted page's key signs to prove it holds this session.
+export async function connect(url, key, { WebSocketImpl = globalThis.WebSocket } = {}) {
   const rs = x25519FromEd25519(fromBase64url(key));
-  const ws = new WebSocketImpl(dialURL(relay, key));
+  const ws = new WebSocketImpl(url);
   ws.binaryType = 'arraybuffer';
   const inbox = [];
   const waiters = [];
@@ -91,7 +104,7 @@ export async function dial(relay, key, { WebSocketImpl = globalThis.WebSocket } 
     : closed ? Promise.resolve(null) : new Promise(r => waiters.push(r));
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;
-    ws.onerror = () => reject(new Error('the relay refused the dial or could not be reached'));
+    ws.onerror = () => reject(new RefusedError('the machine was refused or could not be reached'));
   });
 
   let h = new Uint8Array(32);
@@ -124,6 +137,8 @@ export async function dial(relay, key, { WebSocketImpl = globalThis.WebSocket } 
     ws.close();
     throw new Error('the machine does not hold the key the link names');
   }
+  await mixHash(m2.slice(32));
+  const handshakeHash = h;
   const [sendRaw, recvRaw] = await hkdf2(ck, new Uint8Array(0));
   const sendKey = await aesKey(sendRaw);
   const recvKey = await aesKey(recvRaw);
@@ -132,6 +147,7 @@ export async function dial(relay, key, { WebSocketImpl = globalThis.WebSocket } 
   let rn = 0;
   let sending = Promise.resolve();
   return {
+    handshakeHash,
     async read() {
       const m = await next();
       if (m === null) return null;

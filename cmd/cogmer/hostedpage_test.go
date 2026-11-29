@@ -9,15 +9,21 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -410,4 +416,131 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// buildHostedPage runs scripts/build-hosted.sh into a directory of the test's own.
+func buildHostedPage(t *testing.T) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "page")
+	cmd := exec.Command("bash", filepath.Join("..", "..", "scripts", "build-hosted.sh"), out)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build-hosted.sh: %v\n%s", err, b)
+	}
+	return out
+}
+
+// The hosted page's own scripts, as scripts/build-hosted.sh builds them, sign in with a passkey,
+// read the room, poll it as the view does, take an action and sign in again with the key they keep,
+// against a hosted daemon over its session at /session and through the relay, in Node, so that the
+// page's JavaScript and the daemon's Go are checked against each other (D-345). The wake ping goes to
+// a stand-in for the wake endpoint. It needs Node and skips without it.
+func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs Node")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node on PATH")
+	}
+	h := newHostedMachine(t)
+	h.post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn the hosted page reads in node"})
+	direct := httptest.NewServer(h.d.SocketHandler())
+	t.Cleanup(direct.Close)
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	var wakes []string
+	var mu sync.Mutex
+	wakeStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		wakes = append(wakes, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+	}))
+	t.Cleanup(wakeStub.Close)
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(h.passkey.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absent, _, _ := ed25519.GenerateKey(rand.Reader)
+
+	dir := buildHostedPage(t)
+	for src, name := range map[string]string{"../../web/hosted/session.test.mjs": "session.test.mjs", "../../web/sign/record.js": "record.js"} {
+		if err := os.WriteFile(filepath.Join(dir, name), mustRead(t, src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	machine := h.d.ownMachineKey()
+	cmd := exec.Command(node, "--test", "--test-reporter=tap", "session.test.mjs")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"COGMER_TEST_RELAY="+h.relay,
+		"COGMER_TEST_DIRECT=ws"+strings.TrimPrefix(direct.URL, "http")+"/session",
+		"COGMER_TEST_DEAD=ws"+strings.TrimPrefix(dead.URL, "http")+"/session",
+		"COGMER_TEST_KEY="+machine,
+		"COGMER_TEST_ABSENT_KEY="+relayKey(absent),
+		"COGMER_TEST_PASSKEY="+b64Strict.EncodeToString(pkcs8),
+		"COGMER_TEST_WAKE="+wakeStub.URL,
+		"COGMER_TEST_ROOM="+h.room.RoomName,
+		"COGMER_TEST_PEER="+testIdentity(t).PeerID,
+		"COGMER_TEST_TEXT=a turn the hosted page reads in node")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "# pass 7") {
+		t.Fatalf("node --test: %v\n%s", err, out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(wakes) != 1 || wakes[0] != "POST /"+machine {
+		t.Errorf("the wake endpoint was sent %q, want one POST to the machine's key", wakes)
+	}
+}
+
+// The hosted page carries a policy that runs only its own scripts, loads no image from an address,
+// allows no style but its own and the table alignments the daemon writes, and contacts nothing but
+// its own address, the relay and the wake endpoint (D-346). The page holds no inline script and no
+// inline handler, so that markup a renderer let through could not run even if the policy did not
+// stop it.
+func TestTheHostedPageIsBuiltWithAStrictPolicyAndNoInlineScript(t *testing.T) {
+	dir := buildHostedPage(t)
+	page := string(mustRead(t, filepath.Join(dir, "index.html")))
+	policy := strings.TrimSpace(string(mustRead(t, "../../web/hosted/policy.txt")))
+	if want := "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"" + policy + "\">\n"; !strings.HasPrefix(page, want) {
+		t.Errorf("the page does not open with its policy, before anything it governs:\n%.400s", page)
+	}
+	for _, want := range []string{
+		"default-src 'none'", "script-src 'self';", "img-src blob:;", "base-uri 'none'", "form-action 'none'",
+		"connect-src 'self' wss://relay.cogmer.ai https://wake.cogmer.ai;",
+	} {
+		if !strings.Contains(policy, want) {
+			t.Errorf("the policy lacks %q: %s", want, policy)
+		}
+	}
+	for _, banned := range []string{"'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'", "*", "data:", "http:", "wss: ", "tailcat"} {
+		if strings.Contains(policy, banned) {
+			t.Errorf("the policy holds %q: %s", banned, policy)
+		}
+	}
+	// The only styles allowed in an attribute are the alignments the renderer writes in a table.
+	for _, align := range []string{"left", "center", "right"} {
+		sum := sha256.Sum256([]byte("text-align:" + align))
+		if h := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; !strings.Contains(policy, h) {
+			t.Errorf("the policy does not allow text-align:%s by its hash %s", align, h)
+		}
+	}
+	if n := strings.Count(policy, "'sha256-"); n != 3 {
+		t.Errorf("the policy allows %d hashed styles, want the 3 alignments", n)
+	}
+	scripts := regexp.MustCompile(`<script[^>]*>`).FindAllString(page, -1)
+	if len(scripts) != 3 {
+		t.Errorf("the page has %d scripts: %q", len(scripts), scripts)
+	}
+	for _, s := range scripts {
+		if !strings.Contains(s, ` src="`) {
+			t.Errorf("an inline script: %s", s)
+		}
+	}
+	if m := regexp.MustCompile(`(?i)\son[a-z]+=`).FindString(page); m != "" {
+		t.Errorf("the page holds an inline handler %q", m)
+	}
+	if strings.Contains(page, "<style") || strings.Contains(page, " style=") {
+		t.Error("the page holds a style of its own, which its policy refuses")
+	}
 }

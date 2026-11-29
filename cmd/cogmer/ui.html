@@ -227,7 +227,9 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   // named, asked about once with their claim offered as the name (D-316). Built from
   // text nodes, since names come from other machines.
   const namesEl=document.getElementById('names');
+  // A hosted user's page carries an action over its session with the machine (D-345).
   function post(path,body){
+    if(VIEW&&VIEW.post) return VIEW.post(path,body);
     return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
       .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
   }

@@ -119,6 +119,16 @@ passkey made for it could sign again. cogmer.ai also keeps a copy of your signed
 and your passkey's credential, so that you can recover with the passkey after losing every
 machine; it can withhold that copy, and cannot forge it.
 
+## A hosted machine's page
+
+If cogmer hosts a machine for you, you read and act on your rooms on a page at an address of your
+own under `cogmer.ai`, which names nothing about you. cogmer serves the page's files, so it sees
+your network address when you open the page and supplies the script that reads your rooms in your
+browser. The page signs in to your machine with your passkey, inside a session encrypted to the
+machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read
+your rooms or act as you; they see when your page connects and how much passes. Before a request
+you make on the page, it asks `wake.cogmer.ai` to start your machine, naming the machine's key.
+
 ## Pair, once, on a call
 
 Send your colleague your pairing string, which this command prints:

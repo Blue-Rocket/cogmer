@@ -11,12 +11,13 @@ import (
 // (D-302). Where no cogmerView exists the page opens an EventSource and links to /room/ as before.
 func TestTheViewPageHasTheHooksTheStaticPageFillsAndKeepsItsOwnWays(t *testing.T) {
 	for what, want := range map[string]string{
-		"the place the build adds the script": "<!-- cogmer:view-hooks -->",
-		"the view object":                     "window.cogmerView || null",
-		"the room":                            "const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/')",
-		"the stream of a room":                "VIEW ? VIEW.stream('/stream?room=' + encodeURIComponent(ROOM)) : new EventSource('/stream?room='",
-		"the stream of the rooms":             "VIEW ? VIEW.stream('/rooms/stream') : new EventSource('/rooms/stream')",
-		"the link to a room":                  "VIEW ? VIEW.roomHref(r.name) : '/room/'+encodeURIComponent(r.name)",
+		"the place the build adds the script":  "<!-- cogmer:view-hooks -->",
+		"the view object":                      "window.cogmerView || null",
+		"the room":                             "const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/')",
+		"the stream of a room":                 "VIEW ? VIEW.stream('/stream?room=' + encodeURIComponent(ROOM)) : new EventSource('/stream?room='",
+		"the stream of the rooms":              "VIEW ? VIEW.stream('/rooms/stream') : new EventSource('/rooms/stream')",
+		"the link to a room":                   "VIEW ? VIEW.roomHref(r.name) : '/room/'+encodeURIComponent(r.name)",
+		"an action in a hosted page's session": "if(VIEW&&VIEW.post) return VIEW.post(path,body);",
 	} {
 		if n := strings.Count(string(uiPage), want); n != 1 {
 			t.Errorf("%s: the page holds %q %d times, want once", what, want, n)
@@ -78,14 +79,25 @@ func TestTheRoomsPaneDoesNotSayThereAreNoRoomsBeforeItHasAList(t *testing.T) {
 	}
 }
 
+// staticPageScripts is the static page's own scripts, viewer.js and the polling it shares with a
+// hosted page, poll.js, as one text.
+func staticPageScripts(t *testing.T) string {
+	t.Helper()
+	var src string
+	for _, f := range []string{"../../web/view/viewer.js", "../../web/view/poll.js"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src += string(b)
+	}
+	return src
+}
+
 // The banner that holds the page's timings goes when the page connects, so the steps stay in a line
 // at the foot of the page once the first data arrives, for a user timing a first draw on a phone.
 func TestTheStaticPageKeepsItsTimingsOnceTheRoomHasDrawn(t *testing.T) {
-	b, err := os.ReadFile("../../web/view/viewer.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
+	src := staticPageScripts(t)
 	for what, want := range map[string]string{
 		"a line of its own for the timings": "timing.id = 'cogmerViewTiming'",
 		"the first data marks the trail":    "detail('first data'); showTiming();",
@@ -96,7 +108,7 @@ func TestTheStaticPageKeepsItsTimingsOnceTheRoomHasDrawn(t *testing.T) {
 		"the answer that nothing changed":   "got.unchanged && state",
 	} {
 		if n := strings.Count(src, want); n != 1 {
-			t.Errorf("%s: viewer.js holds %q %d times, want once", what, want, n)
+			t.Errorf("%s: the static page's scripts hold %q %d times, want once", what, want, n)
 		}
 	}
 }
@@ -104,21 +116,18 @@ func TestTheStaticPageKeepsItsTimingsOnceTheRoomHasDrawn(t *testing.T) {
 // A page that is sent some of a room's turns asks for the earlier ones, and the room's drawing counts
 // what it was told and does not take the turns the reader asked for as news (D-308).
 func TestThePagedStaticPageAsksForEarlierTurnsAndTheDrawingCountsWhatItWasTold(t *testing.T) {
-	b, err := os.ReadFile("../../web/view/viewer.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := staticPageScripts(t)
 	for what, want := range map[string]string{
 		"the request for earlier turns":      "'&before=' + encodeURIComponent(first)",
-		"the button above the feed":          "earlierButton.id = 'cogmerViewEarlier'",
+		"the button above the feed":          "b.id = 'cogmerViewEarlier'",
 		"a newer page in place of its turns": "loaded.filter((e) => e.o < win[0].o).concat(win)",
 		"an earlier page in front":           ".concat(loaded)",
 		"the reader's place kept":            "window.scrollTo(0, y + document.documentElement.scrollHeight - h)",
 		"the turns that appear nowhere go":   "loaded = loaded.filter((e) => !hidden.has(e.eventId))",
 		"the marks follow":                   "if (marks[e.eventId]) e.marked = marks[e.eventId]; else delete e.marked;",
 	} {
-		if n := strings.Count(string(b), want); n != 1 {
-			t.Errorf("%s: viewer.js holds %q %d times, want once", what, want, n)
+		if n := strings.Count(src, want); n != 1 {
+			t.Errorf("%s: the static page's scripts hold %q %d times, want once", what, want, n)
 		}
 	}
 	for what, want := range map[string]string{

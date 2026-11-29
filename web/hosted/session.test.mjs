@@ -1,0 +1,169 @@
+// Tests of a hosted user's page, run with `node --test` in a directory scripts/build-hosted.sh built,
+// beside the signing page's record.js, so that they run the page's own files. The tests that reach a
+// machine need a hosted daemon, a relay and a stand-in for the wake endpoint, which
+// TestTheHostedPagesScriptsSignInReadAndActInNode in cmd/cogmer/hostedpage_test.go starts and names
+// in the environment, and they skip without them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  RefusedError, makePageKey, proof, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay, b64u,
+} from './session.js';
+import { recordHash, unb64u } from './record.js';
+
+globalThis.window = globalThis;
+await import('./poll.js');
+const { ViewConn, stream } = window.cogmerPoll;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const subtle = globalThis.crypto.subtle;
+
+test('a page key proves a session with a signature over its handshake hash and nothing else', async () => {
+  const k = await makePageKey();
+  assert.equal(unb64u(k.publicKey).length, 65);
+  await assert.rejects(subtle.exportKey('pkcs8', k.privateKey), 'the page key cannot be exported');
+  const hash = crypto.getRandomValues(new Uint8Array(32));
+  const sig = unb64u(await proof(k, hash));
+  const pub = await subtle.importKey('raw', unb64u(k.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const label = enc.encode('peer-room/page-session/v1');
+  const signed = new Uint8Array(label.length + 32);
+  signed.set(label); signed.set(hash, label.length);
+  assert.equal(await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, signed), true);
+  const other = new Uint8Array(signed); other[other.length - 1] ^= 1;
+  assert.equal(await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, other), false);
+  assert.match(await keyLine(k, hash), /^key [A-Za-z0-9_-]{87} [A-Za-z0-9_-]{86}$/);
+});
+
+test('the page sends the user to the signing page with the record, the credential and its own address', () => {
+  const record = signInRecord({ user: 'p256:u', machine: 'm', challenge: 'c' }, 'https://abc.cogmer.ai', { publicKey: 'K' });
+  assert.deepEqual(record, { scheme: 5, user: 'p256:u', machine: 'm', page: 'https://abc.cogmer.ai', pageKey: 'K', challenge: 'c' });
+  const u = new URL(signURL('https://cogmer.ai/sign/', record, 'cred', 'https://abc.cogmer.ai/'));
+  const p = new URLSearchParams(u.hash.slice(1));
+  assert.equal(u.origin + u.pathname, 'https://cogmer.ai/sign/');
+  assert.equal(p.get('mode'), 'sign');
+  assert.equal(p.get('id'), 'cred');
+  assert.equal(p.get('return'), 'https://abc.cogmer.ai/');
+  assert.deepEqual(JSON.parse(dec.decode(unb64u(p.get('record')))), record);
+});
+
+test('a page whose machine is asleep waits 30 to 60 seconds before it tries again', () => {
+  assert.equal(retryDelay(() => 0), 30000);
+  assert.ok(retryDelay(() => 0.999999) < 60000);
+});
+
+test('the wake ping is a plain POST to the machine, and a failed one is no error', async () => {
+  const calls = [];
+  await wake('https://wake.cogmer.ai/', 'k-y_', (url, init) => { calls.push([url, init.method, init.body]); return Promise.resolve({}); });
+  assert.deepEqual(calls, [['https://wake.cogmer.ai/k-y_', 'POST', undefined]]);
+  await wake('https://wake.cogmer.ai', 'k', () => Promise.reject(new Error('offline')));
+});
+
+// The page's own script runs in a browser, so here it runs with as much of one as it touches while it
+// loads: it reads the machine and the room from the address, keeps the machine, and defines the view
+// object the view's script reads.
+test('the hosted page reads its address and defines the view the view script reads', async () => {
+  const listeners = {};
+  const element = () => ({
+    style: {}, hidden: false, append() {}, appendChild() {}, addEventListener() {}, set textContent(v) {},
+  });
+  const kept = {};
+  const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } };
+  Object.assign(globalThis, {
+    location: { hash: '#m=machine-key&r=misty-canyon', pathname: '/', origin: 'https://abc.cogmer.ai', host: 'abc.cogmer.ai' },
+    history: { replaceState() {} },
+    localStorage: storage,
+    sessionStorage: storage,
+    document: { hidden: false, createElement: element, addEventListener: (ev, f) => { (listeners[ev] ||= []).push(f); } },
+    addEventListener() {},
+  });
+  await import('./hosted.js');
+  assert.equal(window.cogmerView.room, 'misty-canyon');
+  assert.equal(typeof window.cogmerView.stream, 'function');
+  assert.equal(typeof window.cogmerView.post, 'function');
+  assert.equal(window.cogmerView.roomHref('a b'), '/#m=machine-key&r=a+b');
+  assert.equal(kept['cogmer.machine'], 'machine-key');
+});
+
+// ---- against a hosted daemon ----------------------------------------------------------------
+
+const env = process.env;
+const live = { skip: !env.COGMER_TEST_RELAY && 'no hosted machine named' };
+
+// softPasskey signs as navigator.credentials.get does on the signing page at https://cogmer.ai, with a
+// P-256 key the test was given: over the authenticator data and the SHA-256 of the client data.
+async function softAssert(challenge) {
+  const key = await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const site = new Uint8Array(await subtle.digest('SHA-256', enc.encode('cogmer.ai')));
+  const authData = new Uint8Array(37);
+  authData.set(site); authData[32] = 0x05;
+  const cdj = enc.encode(JSON.stringify({ type: 'webauthn.get', challenge: b64u(challenge), origin: 'https://cogmer.ai', crossOrigin: false }));
+  const cdHash = new Uint8Array(await subtle.digest('SHA-256', cdj));
+  const msg = new Uint8Array(37 + 32); msg.set(authData); msg.set(cdHash, 37);
+  const raw = new Uint8Array(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, msg));
+  return { mode: 'signed', authenticatorData: b64u(authData), clientDataJSON: b64u(cdj), signature: b64u(der(raw)) };
+}
+
+// der writes WebCrypto's r and s as the ASN.1 signature a passkey gives.
+function der(raw) {
+  const int = (b) => {
+    let i = 0;
+    while (i < b.length - 1 && b[i] === 0) i++;
+    b = b.slice(i);
+    if (b[0] & 0x80) b = Uint8Array.of(0, ...b);
+    return Uint8Array.of(2, b.length, ...b);
+  };
+  const r = int(raw.slice(0, 32)); const s = int(raw.slice(32));
+  return Uint8Array.of(0x30, r.length + s.length, ...r, ...s);
+}
+
+const line = (l) => enc.encode(l + '\n');
+
+test('a page that proves nothing is refused, and one whose machine is not there is told it is asleep', live, async () => {
+  const conn = await openMachine({ direct: env.COGMER_TEST_DIRECT, key: env.COGMER_TEST_KEY });
+  const r = await new ViewConn(conn, null).get('/rooms');
+  assert.equal(r.status, 401);
+  const start = performance.now();
+  await assert.rejects(openMachine({ direct: env.COGMER_TEST_DEAD, relay: env.COGMER_TEST_RELAY, key: env.COGMER_TEST_ABSENT_KEY }),
+    (err) => err instanceof RefusedError);
+  assert.ok(performance.now() - start < 5000, 'a refusal takes no longer than the dials');
+});
+
+test('a page signs in with the passkey, reads the room, acts, and signs in again with its key', live, async () => {
+  await wake(env.COGMER_TEST_WAKE, env.COGMER_TEST_KEY);
+  const key = await makePageKey();
+  const asked = new ViewConn(await openMachine({ direct: env.COGMER_TEST_DIRECT, relay: env.COGMER_TEST_RELAY, key: env.COGMER_TEST_KEY }), null);
+  const ch = await asked.ask(line('challenge'));
+  assert.equal(ch.status, 200);
+  asked.close();
+  const challenge = JSON.parse(dec.decode(ch.body));
+  const record = signInRecord(challenge, 'https://abc.cogmer.ai', key);
+  // What the signing page computes from the record it shows, and has the passkey sign.
+  const signed = await softAssert(await recordHash(record));
+
+  const conn = await openMachine({ direct: env.COGMER_TEST_DIRECT, key: env.COGMER_TEST_KEY });
+  const vc = new ViewConn(conn, null);
+  const r = await vc.ask(line(await signInLine(record, signed, key, conn.handshakeHash)));
+  assert.equal(r.status, 200, dec.decode(r.body));
+  const snap = await vc.get('/snapshot?room=' + encodeURIComponent(env.COGMER_TEST_ROOM));
+  assert.equal(snap.status, 200);
+  assert.ok(dec.decode(snap.body).includes(env.COGMER_TEST_TEXT));
+  const act = await vc.post('/pair/new', JSON.stringify({ peer: env.COGMER_TEST_PEER, name: 'Bob' }));
+  assert.equal(act.status, 200);
+  assert.match(dec.decode(act.body), /"url":"\/pair\//);
+
+  // The view's polling, over the session, as the page draws the room.
+  const got = await new Promise((resolve, reject) => {
+    const es = stream('/stream?room=' + encodeURIComponent(env.COGMER_TEST_ROOM), (p) => vc.get(p), {});
+    es.onmessage = (m) => { es.close(); resolve(JSON.parse(m.data)); };
+    es.onerror = (e) => { es.close(); reject(e); };
+  });
+  assert.ok(got.events.some((e) => (e.html || '').includes(env.COGMER_TEST_TEXT)));
+  vc.close();
+
+  const again = await openMachine({ relay: env.COGMER_TEST_RELAY, key: env.COGMER_TEST_KEY });
+  const vc2 = new ViewConn(again, null);
+  assert.equal((await vc2.ask(line(await keyLine(key, again.handshakeHash)))).status, 200);
+  const rooms = await vc2.get('/rooms');
+  assert.equal(rooms.status, 200);
+  assert.ok(dec.decode(rooms.body).includes(env.COGMER_TEST_ROOM));
+  vc2.close();
+});
