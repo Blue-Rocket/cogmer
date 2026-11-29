@@ -514,7 +514,7 @@ func relaySelfCheck(l *relayListener) func(context.Context) SelfCheck {
 // reached only through the relay, and a recovery-phrase identity keeps the overlay). A user whose
 // master key is a recovery phrase keeps the overlay. A variable, so that a test can make a machine
 // of either kind.
-var relayOnlyIdentity = func(id *Identity) bool { return strings.HasPrefix(id.User, "p256:") }
+var relayOnlyIdentity = func(id *Identity) bool { return IsP256ID(id.User) }
 
 // overlayByRelay is the dialer a relay-only machine gives an overlay address: it dials the machine
 // the address is recorded for at that machine's key through the relay, and starts no overlay. A

@@ -407,3 +407,74 @@ func TestARelayAddressIsCheckedByTheDaemonBeforeItIsHandedOut(t *testing.T) {
 		t.Errorf("a relay address with no daemon: %v %q", ok, why)
 	}
 }
+
+// A user made with a passkey is reached only through the relay, and reaches a colleague who keeps
+// the overlay at the key of that colleague's machine: the colleague receives the passkey user's turn
+// at the relay address, and the passkey user's machine receives the colleague's at the colleague's
+// overlay address, both through the relay (D-342, a passkey identity is reached only through the
+// relay, and a recovery-phrase identity keeps the overlay).
+func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleague(t *testing.T) {
+	_, _, base := useTestRelay(t)
+	a := newMachine(t)
+	user := makePasskeyUser(t, a, newSoftPasskey(t))
+	if !relayOnlyIdentity(a.d.id) {
+		t.Fatalf("a user made with a passkey, %s, is not reached only through the relay", user)
+	}
+	room := foundAndSay(t, a, "FROM THE PASSKEY")
+	ben := newTestUser(t)
+	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	if relayOnlyIdentity(bp.d.id) {
+		t.Fatal("a colleague whose master key is Ed25519 is taken as reached only through the relay")
+	}
+	for _, pair := range []struct {
+		m    *Membership
+		peer string
+	}{{a.d.members, ben.id}, {bp.d.members, user}} {
+		if err := pair.m.Allow(pair.peer, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := pair.m.MarkVerified(pair.peer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.use(t)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	store, err := a.d.storeFor(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ap := &offlinePeer{d: a.d, store: store, addr: a.addr}
+	atRelay := serveThroughRelay(t, base, ap)
+	serveThroughRelay(t, base, bp)
+
+	for i := 0; i < 3 && !has(t, bp, room.RoomID, "FROM THE PASSKEY"); i++ {
+		if _, err := bp.d.pullFrom(atRelay); err != nil {
+			t.Fatalf("the colleague's pull from the passkey user's relay address: %v", err)
+		}
+	}
+	if !has(t, bp, room.RoomID, "FROM THE PASSKEY") {
+		t.Fatal("the colleague did not receive the passkey user's turn through the relay")
+	}
+	if got := theRelayDialer().lastPath(keyOfRelayAddress(t, atRelay)); got != "relay" {
+		t.Errorf("the colleague reached the passkey user's machine by %q, want the relay", got)
+	}
+
+	const overlay = "tc://an-overlay-address-of-ben"
+	if err := a.d.members.RecordMachineAddress(bp.d.id.PeerID, bp.d.id.Peer(), overlay); err != nil {
+		t.Fatal(err)
+	}
+	saved := dialers[schemeTailcat]
+	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: a.d.members.MachineAt})
+	t.Cleanup(func() { RegisterDialer(schemeTailcat, saved) })
+	bp.say(t, room.RoomID, "sess-b", EventUserPrompt, "FROM THE OVERLAY")
+	for i := 0; i < 3 && !has(t, ap, room.RoomID, "FROM THE OVERLAY"); i++ {
+		if _, err := a.d.pullFrom(overlay); err != nil {
+			t.Fatalf("the passkey user's pull at the colleague's overlay address: %v", err)
+		}
+	}
+	if !has(t, ap, room.RoomID, "FROM THE OVERLAY") {
+		t.Fatal("the passkey user did not receive the colleague's turn through the relay")
+	}
+}
