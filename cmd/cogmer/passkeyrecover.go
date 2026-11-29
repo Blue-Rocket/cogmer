@@ -28,16 +28,21 @@ import (
 // user's passkey signed. WebAuthn signs no credential's identifier, so nothing proves to
 // the directory that the credential is that user's: a recovering machine takes the chain
 // whose user's key verifies the assertion the passkey gave it, and a chain filed under
-// another's credential is passed over rather than refusing the recovery.
+// another's credential is passed over rather than refusing the recovery. A machine publishes
+// with the chain the certificates of each of the user's hosted machines it holds, which the
+// directory files only when they verify and name the user, so that the signing page returns a
+// signature to a hosted machine's page for a passkey made elsewhere (D-309).
 type chainDirectory interface {
-	Publish(user, credential string, chain []SharedKeyCert) error
+	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting) error
 	Lookup(credential string) ([]filedChain, error)
 }
 
-// filedChain is one chain the directory holds under a credential.
+// filedChain is one chain the directory holds under a credential, with the certificates of
+// the user's hosted machines.
 type filedChain struct {
-	User  string          `json:"user"`
-	Chain []SharedKeyCert `json:"chain"`
+	User    string          `json:"user"`
+	Chain   []SharedKeyCert `json:"chain"`
+	Hosting []Hosting       `json:"hosting,omitempty"`
 }
 
 // assertionChallenge is the challenge an assertion's client data names, so that an
@@ -84,7 +89,7 @@ func (d *Daemon) publishChain() {
 		}
 		chain = append(chain, c)
 	}
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain); err != nil {
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User)); err != nil {
 		log.Printf("identity: the copy of your keys at cogmer.ai was not updated: %v", err)
 	}
 }

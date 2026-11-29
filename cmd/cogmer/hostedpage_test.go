@@ -242,7 +242,13 @@ func (h *hostedMachine) challenge(t *testing.T, ctx context.Context) pageChallen
 // signInLine is what a page sends after the user signed in with passkey p on the signing page.
 func signInLine(t *testing.T, ch pageChallengeReply, p *softPasskey, k pageKey, hash [32]byte) string {
 	t.Helper()
-	rec := PageSignIn{Scheme: pageSignInScheme, User: ch.User, Machine: ch.Machine, Page: "https://abc.cogmer.ai",
+	return signInLineFor(t, "https://abc.cogmer.ai", ch, p, k, hash)
+}
+
+// signInLineFor is signInLine for the page at page.
+func signInLineFor(t *testing.T, page string, ch pageChallengeReply, p *softPasskey, k pageKey, hash [32]byte) string {
+	t.Helper()
+	rec := PageSignIn{Scheme: pageSignInScheme, User: ch.User, Machine: ch.Machine, Page: page,
 		PageKey: k.public(), Challenge: ch.Challenge}
 	h := rec.Hash()
 	line, _ := json.Marshal(pageSignInLine{Record: rec, Assertion: p.assert(t, h[:]), Proof: k.proof(t, hash)})
@@ -375,6 +381,28 @@ func TestAHostedPagesSignInWithAWrongPasskeyIsRefused(t *testing.T) {
 	try("a challenge used once already", func(s *pageSession) string { return signInLine(t, ch, h.passkey, newPageKey(t), s.hash) })
 	if strings.Contains(string(mustRead(t, pageKeysPath())), "\"page\": \"\"") {
 		t.Error("a page key was admitted without its page")
+	}
+}
+
+// A machine whose operator's certificate names its public name takes a sign-in only for the page at
+// that name, so a sign-in signed for another user's page admits no key here (D-345).
+func TestAHostedMachineTakesASignInOnlyForThePageAtItsPublicName(t *testing.T) {
+	h := newHostedMachine(t)
+	h.d.mu.Lock()
+	chain := *h.d.id.Chain
+	chain.Hosting = &Hosting{Machine: HostedCert{PublicName: "k3x9q.cogmer.ai"}}
+	h.d.id.Chain = &chain
+	h.d.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	k := newPageKey(t)
+	s := h.dialSocket(t, ctx)
+	if status, body := s.get(signInLineFor(t, "https://abc.cogmer.ai", h.challenge(t, ctx), h.passkey, k, s.hash)); status != "401" {
+		t.Errorf("a sign-in for a page at another name was answered %s %s", status, body)
+	}
+	s = h.dialSocket(t, ctx)
+	if status, body := s.get(signInLineFor(t, "https://k3x9q.cogmer.ai", h.challenge(t, ctx), h.passkey, k, s.hash)); status != "200" {
+		t.Errorf("a sign-in for the page at the machine's public name was answered %s %s", status, body)
 	}
 }
 

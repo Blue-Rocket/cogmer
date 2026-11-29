@@ -177,7 +177,10 @@ function passkeyForm(msg){
       <p style="margin:0 0 6px">Your identity is a passkey for <code>cogmer.ai</code>, which your device makes and keeps,
       and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at cogmer.ai twice:
       once to make the passkey and once to sign your first key with it. That page is served by cogmer, which sees your
-      network address, and if cogmer.ai is ever lost no passkey made under it can sign again.</p>
+      network address, and if cogmer.ai is ever lost no passkey made under it can sign again. This machine also fetches
+      from cogmer.ai once a day the list of hosting operators cogmer has revoked, and before it sends a turn or a request
+      to a colleague's machine that an operator hosts, it asks that operator's wake host, <code>wake.cogmer.ai</code> for
+      cogmer, to start it; each sees this machine's network address.</p>
       <label for="display">The name your colleagues will see</label>
       <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
       <label for="machine">This machine's name</label>

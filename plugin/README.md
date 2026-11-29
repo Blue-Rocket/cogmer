@@ -176,9 +176,11 @@ it can say so when a command does not work.
   signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
   could no longer certify a new shared key, though everything signed before still verifies. The
   gain is that nobody, cogmer included, can copy your identity's key.
-- Each of your machines sends `cogmer.ai` the chain of your shared-key certificates and your
-  passkey's credential whenever a key is certified, so that a new machine can recover your identity
-  with your passkey after you lose every machine. These are public records your passkey signed:
+- Each of your machines sends `cogmer.ai` the chain of your shared-key certificates, your
+  passkey's credential and the certificates that name your hosted machines whenever a key is
+  certified, so that a new machine can recover your identity with your passkey after you lose every
+  machine, and so that the passkey page can send you back to a hosted machine's page your passkey
+  was not made on, which it checks against that copy. These are public records your passkey signed:
   cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
   would stop a recovery, but cannot forge them.
 - Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
