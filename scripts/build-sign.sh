@@ -7,7 +7,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: scripts/build-sign.sh <directory>}
 mkdir -p "$out"
-for f in index.html sign.js record.js; do
+for f in index.html sign.js record.js hosting.js; do
   cp "$root/web/sign/$f" "$out/$f"
 done
 echo "built the signing page into $out"

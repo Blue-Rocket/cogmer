@@ -9,8 +9,8 @@ import (
 )
 
 // fakeDirectory is the copy of each user's chain that cogmer.ai keeps, in memory, which
-// files a chain only when its head's assertion verifies under its user, as the directory
-// does.
+// files a chain only when its head's assertion verifies under its user, and a hosted
+// machine's certificates only when they verify and name that user, as the directory does.
 type fakeDirectory struct {
 	mu    sync.Mutex
 	filed map[string][]filedChain // by credential
@@ -18,7 +18,7 @@ type fakeDirectory struct {
 
 func newFakeDirectory() *fakeDirectory { return &fakeDirectory{filed: map[string][]filedChain{}} }
 
-func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert) error {
+func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting) error {
 	if len(chain) == 0 {
 		return errors.New("no chain")
 	}
@@ -27,15 +27,22 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert) 
 	if err != nil || head.User != user || head.Assertion == nil || head.Assertion.VerifyOver(pub, head.Hash()) != nil {
 		return errors.New("the chain's head carries no assertion of its user")
 	}
+	var hosted []Hosting
+	for _, h := range hosting {
+		if _, err := h.Verify(user, h.Machine.Machine); err == nil {
+			hosted = append(hosted, h)
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i, c := range f.filed[credential] {
 		if c.User == user {
 			f.filed[credential][i].Chain = append([]SharedKeyCert{}, chain...)
+			f.filed[credential][i].Hosting = hosted
 			return nil
 		}
 	}
-	f.filed[credential] = append(f.filed[credential], filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...)})
+	f.filed[credential] = append(f.filed[credential], filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...), Hosting: hosted})
 	return nil
 }
 
@@ -78,11 +85,11 @@ func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T)
 	// Somebody files the user's credential under a chain of their own, which the
 	// directory takes, since its head's assertion verifies under its own user.
 	eve := newPasskeyUser(t, "eve")
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}); err != nil {
+	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	unsigned := NewPasskeySharedCert(eve.id(t), nil, nil, eve.sharedKey("two").pub)
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}); err == nil {
+	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}, nil); err == nil {
 		t.Fatal("the directory filed a chain whose head carries no assertion")
 	}
 

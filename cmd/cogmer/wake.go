@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"io"
 	"log"
 	"net"
@@ -192,19 +191,12 @@ func (m *Membership) machineUser(key string) string {
 // this machine would not refuse it now for an ended operator certificate or a revoked
 // operator key.
 func (m *Membership) hostedLinkOf(user, key string, now time.Time) (HostedLink, bool) {
-	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordHosting)
-	if err != nil {
-		return HostedLink{}, false
-	}
 	var all []Hosting
-	for rows.Next() {
-		var body string
-		var h Hosting
-		if rows.Scan(&body) == nil && json.Unmarshal([]byte(body), &h) == nil && h.Machine.Machine == key {
+	for _, h := range m.HostingOf(user) {
+		if h.Machine.Machine == key {
 			all = append(all, h)
 		}
 	}
-	rows.Close()
 	if len(all) == 0 {
 		return HostedLink{}, false
 	}

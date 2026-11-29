@@ -366,7 +366,8 @@ cogmer's turns it off.
 
 A machine whose user's identity comes from a recovery phrase advertises an overlay address
 instead, and connects to cogmer's relay as well, so that a colleague whose identity is a
-passkey, whose machine dials only through the relay, reaches it there by its key. An overlay
+passkey reaches it there by its key. A passkey machine dials a hosted machine first at the
+public name its operator certified, and otherwise only through the relay. An overlay
 address names a node and where to find it. It carries the node's public keys and a relay
 through which an introduction can be made, after which the path upgrades to a direct one if
 the two machines can reach each other. The relay is a rendezvous, where a node can be found

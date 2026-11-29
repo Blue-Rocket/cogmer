@@ -18,7 +18,7 @@ export function unb64u(s) {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
-class Bytes {
+export class Bytes {
   constructor() { this.parts = []; }
   str(v) {
     const b = typeof v === "string" ? new TextEncoder().encode(v) : v;

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The signing page computes the challenge from the record it shows (D-330, a record the
@@ -80,5 +83,85 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("the signing page disagrees with the daemon: %v\n%s", err, out)
+	}
+}
+
+// A passkey made on the user's own computer carries no hosted page's <id>, and the signing page
+// returns its signature to a hosted page only when the user's chain, from the copy at cogmer.ai,
+// carries an operator's certificate naming that page's host name for a machine of this user,
+// which the page checks itself (D-309, a user's master key is a passkey for the site cogmer.ai;
+// D-357, a hosted machine is marked by a certificate from its operator's key). The user's machine
+// publishes the certificates with the chain, and the copy files only those that verify for the
+// user. This runs the page's check under node, when node is installed.
+func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed, so the signing page's script cannot run here")
+	}
+	now := time.Now()
+	root := newSoftRoot(t)
+	withRoots(t, root)
+	opKey := stateKeyFrom("operator/cogmer")
+	op := signOperator(t, root, "cogmer", "cogmer", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+	hosted := stateKeyFrom("ann/hosted")
+
+	dir := newFakeDirectory()
+	m := newMachine(t)
+	m.d.directory = dir
+	p := newSoftPasskey(t)
+	user := makePasskeyUser(t, m, p)
+	ann := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, "cogmer", user, hosted.pub, "k3x9q.cogmer.ai")}
+	if err := m.d.members.StoreHosting(user, ann); err != nil {
+		t.Fatal(err)
+	}
+	// A pair the operator gave another user, which the copy does not file under this user, and
+	// which the page refuses here even when it is handed one.
+	bob := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, "cogmer", newPasskeyUser(t, "bob").id(t), hosted.pub, "b0b.cogmer.ai")}
+	m.d.publishChain()
+	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 1 || f[0].Hosting[0].Machine.PublicName != "k3x9q.cogmer.ai" {
+		t.Fatalf("the machine published %+v", f)
+	}
+	if err := dir.Publish(user, m.d.id.Passkey, dir.filed[m.d.id.Passkey][0].Chain, []Hosting{ann, bob}); err != nil {
+		t.Fatal(err)
+	}
+	filed, err := dir.Lookup(m.d.id.Passkey)
+	if err != nil || len(filed) != 1 || len(filed[0].Hosting) != 1 || filed[0].Hosting[0].Machine.PublicName != "k3x9q.cogmer.ai" {
+		t.Fatalf("the copy filed %+v, %v", filed, err)
+	}
+	filed[0].Hosting = append(filed[0].Hosting, bob)
+
+	hash := sha256.Sum256([]byte("a record the passkey signs"))
+	raw, err := json.Marshal(map[string]any{
+		"filed":     filed,
+		"assertion": p.assert(t, hash[:]),
+		"hash":      b64Strict.EncodeToString(hash[:]),
+		"roots":     rootKeys,
+		"now":       now.UnixMilli(),
+		"hosts": [][2]any{
+			{"k3x9q.cogmer.ai", true},
+			{"b0b.cogmer.ai", false},
+			{"none.cogmer.ai", false},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "hosting.test.mjs", string(raw))
+	cmd.Dir = filepath.Join("..", "..", "web", "sign")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the signing page's check of a hosted page disagrees: %v\n%s", err, out)
+	}
+	// The page holds the root keys the program holds.
+	var got struct {
+		RootKeys []string `json:"rootKeys"`
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &got); err != nil {
+		t.Fatal(err)
+	}
+	withRoots(t)
+	if strings.Join(got.RootKeys, ",") != strings.Join(rootKeys, ",") {
+		t.Errorf("the signing page holds the root keys %v and the program %v", got.RootKeys, rootKeys)
 	}
 }

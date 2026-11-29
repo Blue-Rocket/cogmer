@@ -261,7 +261,9 @@ func (d *Daemon) reloadHosting(force bool) {
 	if changed && chain.Hosting != nil {
 		if err := d.members.StoreChain(chain); err != nil {
 			log.Printf("operators: this machine's hosting certificates were not kept: %v", err)
+			return
 		}
+		d.publishChain()
 	}
 }
 
@@ -293,15 +295,14 @@ func (m *Membership) StoreHosting(user string, h Hosting) error {
 	return err
 }
 
-// HostedBy is each operator that hosts a machine of user that counts now: one this
-// machine holds a current certificate for, from its user's shared key, that is not
-// removed. An operator whose certificate this machine would refuse is named with the
-// reason.
-func (m *Membership) HostedBy(user string, now time.Time) []uiHosted {
+// HostingOf is every pair of a hosted machine's certificates this machine keeps for user, as they
+// came in chains that verified.
+func (m *Membership) HostingOf(user string) []Hosting {
 	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordHosting)
 	if err != nil {
 		return nil
 	}
+	defer rows.Close()
 	var all []Hosting
 	for rows.Next() {
 		var body string
@@ -310,7 +311,15 @@ func (m *Membership) HostedBy(user string, now time.Time) []uiHosted {
 			all = append(all, h)
 		}
 	}
-	rows.Close()
+	return all
+}
+
+// HostedBy is each operator that hosts a machine of user that counts now: one this
+// machine holds a current certificate for, from its user's shared key, that is not
+// removed. An operator whose certificate this machine would refuse is named with the
+// reason.
+func (m *Membership) HostedBy(user string, now time.Time) []uiHosted {
+	all := m.HostingOf(user)
 	if len(all) == 0 {
 		return nil
 	}

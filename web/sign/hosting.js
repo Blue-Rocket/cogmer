@@ -1,0 +1,131 @@
+// Whether the signing page may return a passkey's signature to a hosted machine's page that the
+// passkey's user handle does not name, as for a passkey the user made on their own computer
+// (D-287, a user with a computer of their own can also have a machine hosted). It may when the
+// user's chain, fetched from the copy at cogmer.ai (D-309, a user's master key is a passkey for the
+// site cogmer.ai), carries an operator's certificate (D-357, a hosted machine is marked by a
+// certificate from its operator's key) that names that page's exact host name for a machine of
+// this user, under an operator the root certified (D-356, the root certifies an operator's
+// identifier, name and key for a period). The page checks every signature itself, so it trusts
+// nothing the page that sent the user here says, and nothing the copy says that no key signed.
+
+import { Bytes, b64u, unb64u } from "./record.js";
+
+// ROOT_KEYS are cogmer's root keys (D-355, cogmer's root key is two security keys for the site
+// root.cogmer.ai), as rootKeys in cmd/cogmer/operators.go holds them, and are empty until the
+// ceremony that makes them, so that until then no certificate verifies here.
+export const ROOT_KEYS = [];
+
+// CHAINS is where the copy at cogmer.ai answers with every chain filed under a credential.
+const CHAINS = "/chains/";
+
+const NS = "peer-room";
+const subtle = crypto.subtle;
+const enc = new TextEncoder();
+const sha256 = async (b) => new Uint8Array(await subtle.digest("SHA-256", b));
+
+// P-256's prime and the curve's b, to recover a point from its compressed form, which WebCrypto
+// does not import.
+const P = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n;
+const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+
+function modpow(b, e) {
+  let r = 1n;
+  for (b %= P; e > 0n; e >>= 1n, b = (b * b) % P) if (e & 1n) r = (r * b) % P;
+  return r;
+}
+
+function p256Key(id) {
+  if (!id.startsWith("p256:")) throw new Error("not a P-256 key");
+  const c = unb64u(id.slice(5));
+  if (c.length !== 33 || (c[0] !== 2 && c[0] !== 3)) throw new Error("not a compressed P-256 point");
+  const x = BigInt("0x" + Array.from(c.subarray(1), (v) => v.toString(16).padStart(2, "0")).join(""));
+  let y = modpow((((x * x * x - 3n * x + B) % P) + P) % P, (P + 1n) / 4n);
+  if ((y & 1n) !== BigInt(c[0] & 1)) y = P - y;
+  const raw = new Uint8Array(65);
+  raw[0] = 4;
+  raw.set(c.subarray(1), 1);
+  for (let i = 64; i >= 33; i--, y >>= 8n) raw[i] = Number(y & 0xffn);
+  // WebCrypto refuses a point off the curve, which is what an x with no y gives.
+  return subtle.importKey("raw", raw, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+}
+
+// rawSignature turns the DER signature a passkey gives into the r and s WebCrypto verifies.
+function rawSignature(der) {
+  if (der[0] !== 0x30 || der[1] !== der.length - 2) throw new Error("not a DER signature");
+  const out = new Uint8Array(64);
+  let i = 2;
+  for (const at of [0, 32]) {
+    if (der[i] !== 2) throw new Error("not a DER signature");
+    let v = der.subarray(i + 2, i + 2 + der[i + 1]);
+    i += 2 + der[i + 1];
+    while (v.length > 32 && v[0] === 0) v = v.subarray(1);
+    if (v.length > 32) throw new Error("not a P-256 signature");
+    out.set(v, at + 32 - v.length);
+  }
+  return out;
+}
+
+// verifyAssertion checks what the daemon's verifyFor checks: that the passkey or security key whose
+// key is id signed hash on origin, for site, with the user verified.
+async function verifyAssertion(site, origin, id, a, hash) {
+  const authData = unb64u(a.authenticatorData);
+  const cdj = unb64u(a.clientDataJSON);
+  if (authData.length < 37) return false;
+  const siteHash = await sha256(enc.encode(site));
+  if (siteHash.some((v, i) => authData[i] !== v) || (authData[32] & 0x05) !== 0x05) return false;
+  const cd = JSON.parse(new TextDecoder().decode(cdj));
+  if (cd.type !== "webauthn.get" || cd.challenge !== b64u(hash) || cd.origin !== origin) return false;
+  if (cd.crossOrigin === true || cd.topOrigin !== undefined) return false;
+  const signed = new Uint8Array(authData.length + 32);
+  signed.set(authData);
+  signed.set(await sha256(cdj), authData.length);
+  return subtle.verify({ name: "ECDSA", hash: "SHA-256" }, await p256Key(id), rawSignature(unb64u(a.signature)), signed);
+}
+
+// verifyHosting checks one pair of certificates as Hosting.Verify and LiveAt in
+// cmd/cogmer/operators.go do, for user and the public name host, at now.
+async function verifyHosting(h, user, host, roots, now) {
+  const op = h.operator, mc = h.machine;
+  if (op.scheme !== 1 || mc.scheme !== 1 || !roots.includes(op.root) || !op.assertion) return false;
+  if (mc.operator !== op.operator || mc.user !== user || mc.publicName !== host) return false;
+  if (!host.endsWith("." + op.domain)) return false;
+  if (!(Date.parse(op.notBefore) <= now && now < Date.parse(op.notAfter))) return false;
+  const b = new Bytes();
+  b.str(NS + "/operator-cert/v1");
+  b.num(op.scheme);
+  for (const f of [op.root, op.operator, op.name, op.key, op.domain, op.notBefore, op.notAfter]) b.str(f);
+  if (!(await verifyAssertion("root.cogmer.ai", "https://root.cogmer.ai", op.root, op.assertion, await sha256(b.done())))) return false;
+  if (!op.key.startsWith("ed25519:")) return false;
+  const m = new Bytes();
+  m.str(NS + "/hosted-machine/v1");
+  for (const f of [mc.operator, mc.user, mc.machine, mc.publicName]) m.str(f);
+  const key = await subtle.importKey("raw", unb64u(op.key.slice(8)), { name: "Ed25519" }, false, ["verify"]);
+  return subtle.verify({ name: "Ed25519" }, key, unb64u(mc.signature), m.done());
+}
+
+// certifiedFor reports whether one of the chains filed under the passkey's credential is the
+// user's whose key verifies the assertion the passkey just gave over hash, and carries a pair of
+// certificates that names host for a machine of that user. A chain another user filed under the
+// credential fails the assertion, and a pair that names another user or another name is passed
+// over.
+export async function certifiedFor(filed, assertion, hash, host, roots = ROOT_KEYS, now = Date.now()) {
+  for (const f of Array.isArray(filed) ? filed : []) {
+    try {
+      if (!(await verifyAssertion("cogmer.ai", "https://cogmer.ai", f.user, assertion, hash))) continue;
+      for (const h of f.hosting || []) {
+        if (await verifyHosting(h, f.user, host, roots, now)) return true;
+      }
+    } catch {
+      // A chain or pair that cannot be read certifies nothing.
+    }
+  }
+  return false;
+}
+
+// hostedPageOfUser fetches the chains filed under credential from the copy at cogmer.ai and
+// reports whether they certify the page at address for the user whose passkey gave assertion.
+export async function hostedPageOfUser(address, credential, assertion, hash) {
+  const res = await fetch(CHAINS + encodeURIComponent(credential), { credentials: "omit" });
+  if (!res.ok) return false;
+  return certifiedFor(await res.json(), assertion, hash, new URL(address).hostname);
+}

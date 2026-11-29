@@ -351,7 +351,13 @@ func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 	if r.Machine != d.ownMachineKey() {
 		return errors.New("the sign-in names another machine")
 	}
-	if !hostedPageRe.MatchString(r.Page) {
+	// A machine whose operator's certificate names its public name takes a sign-in only for the page
+	// at that name, and one with none yet takes any hosted page's address (D-345).
+	if c := d.id.Chain; c != nil && c.Hosting != nil {
+		if r.Page != "https://"+c.Hosting.Machine.PublicName {
+			return errors.New("the sign-in names a page other than this machine's public name")
+		}
+	} else if !hostedPageRe.MatchString(r.Page) {
 		return errors.New("the sign-in names no hosted page")
 	}
 	pageKey, err := parsePageKey(r.PageKey)

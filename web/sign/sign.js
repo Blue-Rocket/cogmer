@@ -6,6 +6,7 @@
 // sign that hash, so that what is shown is what is signed (D-330).
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, signInAllowed } from "./record.js";
+import { hostedPageOfUser } from "./hosting.js";
 
 const SITE = "cogmer.ai";
 const ask = document.getElementById("ask");
@@ -68,15 +69,18 @@ async function sign(challenge, id) {
   } });
   const r = a.response;
   const handle = r.userHandle ? new TextDecoder().decode(r.userHandle) : "";
-  if (!returnAllowed(ret, handle)) {
-    throw new Error("this passkey was not made for the page that sent you here, so its signature is not sent there");
-  }
-  return {
+  const signed = {
     mode: "signed", id: b64u(new Uint8Array(a.rawId)),
     authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
     clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)),
     signature: b64u(new Uint8Array(r.signature)),
   };
+  // A passkey made on the user's own computer names no hosted page, and the page returns to one
+  // only when the user's chain at cogmer.ai certifies it as a machine of this user (D-309).
+  if (!returnAllowed(ret, handle) && !(hostedID(ret) !== null && await hostedPageOfUser(ret, signed.id, signed, challenge))) {
+    throw new Error("this passkey was not made for the page that sent you here, and no hosted machine of yours is certified there, so its signature is not sent there");
+  }
+  return signed;
 }
 
 // identify has the passkey answer a random challenge, so that a machine that holds none of
