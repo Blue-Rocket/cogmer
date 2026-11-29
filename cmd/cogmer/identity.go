@@ -49,6 +49,10 @@ type Identity struct {
 	// in a file of its own).
 	User  string `json:"user,omitempty"`
 	Chain *Chain `json:"chain,omitempty"`
+	// Passkey is the credential of the user's passkey, when the user's master key is
+	// one (D-309, a user's master key is a passkey for the site cogmer.ai), so that the
+	// signing page asks the browser for that passkey alone. It is public.
+	Passkey string `json:"passkey,omitempty"`
 }
 
 // HasUser reports whether this machine speaks for a user: identity.json holds the
@@ -116,6 +120,7 @@ func resolvedHomeDir() string {
 // it only creates the directory there.
 func ensureStateDir() error {
 	dir := homeDir()
+	resumeMove(dir)
 	if err := ensureDir(dir); err != nil {
 		return err
 	}
@@ -175,6 +180,9 @@ func randomID() string {
 
 // LoadIdentity reads ~/.cogmer/identity.json, creating a default on first run.
 func LoadIdentity() (*Identity, error) {
+	// A move to a passkey that stopped between its renames is finished before anything
+	// is read, so that no fresh key is made in place of the moved identity's (D-331).
+	resumeMove(homeDir())
 	priv, err := loadOrCreateKey()
 	if err != nil {
 		return nil, err

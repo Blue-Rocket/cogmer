@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -702,23 +703,30 @@ func (p *boxPairing) wait(t *testing.T) string {
 	return p.text()
 }
 
-// createUser makes the machine's user identity on the identity page: the page draws
-// the phrase and shows it, the user writes it down and types back the words the page
-// asks for, and names themselves and this machine. It returns the user's identifier.
+// createUser makes the machine's user identity on the identity page with a passkey, the
+// software authenticator standing in for the browser and the signing page: the page makes
+// the passkey, and the passkey signs the first certificate. It returns the user's
+// identifier.
 func (m *box) createUser(display, machineName string) string {
 	t := m.c.t
 	t.Helper()
-	var ph phraseResponse
-	m.mustPost("/identity/phrase", struct{}{}, &ph)
-	if ph.Error != "" {
-		t.Fatalf("%s: the identity page drew no phrase: %s", m.name, ph.Error)
+	p := newSoftPasskey(t)
+	var start passkeyPage
+	m.mustPost("/identity/passkey/create", createRequest{DisplayName: display, MachineName: machineName}, &start)
+	if start.Error != "" {
+		t.Fatalf("%s: the identity page made no passkey: %s", m.name, start.Error)
 	}
-	typed := map[int]string{}
-	for _, pos := range ph.Confirm {
-		typed[pos] = ph.Words[pos-1]
+	spki, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first passkeyPage
+	m.mustPost("/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	if first.Error != "" {
+		t.Fatalf("%s: the identity page took no passkey: %s", m.name, first.Error)
 	}
 	var res identityResult
-	m.mustPost("/identity/create", createRequest{CreateID: ph.CreateID, Words: typed, DisplayName: display, MachineName: machineName}, &res)
+	m.mustPost("/identity/passkey/signed", signedBy(t, p, "Y3JlZA", first), &res)
 	if res.Error != "" || res.User == "" {
 		t.Fatalf("%s: the identity page made no user: %s", m.name, res.Error)
 	}

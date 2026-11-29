@@ -1,0 +1,141 @@
+// The signing page (D-309, a user's master key is a passkey for the site cogmer.ai).
+// A page of the user's own daemon, or a hosted user's own page, sends the user here
+// with what to do in the address after #, and gets back by navigation what the passkey
+// gave. In mode=create the page makes the passkey and hands back its public key; in
+// mode=sign it shows the record, computes the record's hash itself and has the passkey
+// sign that hash, so that what is shown is what is signed (D-330).
+
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID } from "./record.js";
+
+const SITE = "cogmer.ai";
+const ask = document.getElementById("ask");
+const what = document.getElementById("what");
+const go = document.getElementById("go");
+const out = document.getElementById("out");
+
+const params = new URLSearchParams(location.hash.slice(1));
+// The fragment holds what the page was asked to do; it is cleared at once, so that it is
+// not kept in the history entry for this page.
+history.replaceState(null, "", location.pathname);
+const mode = params.get("mode");
+const ret = params.get("return") || "";
+
+function back(fields) {
+  const u = new URL(ret);
+  u.hash = new URLSearchParams(fields).toString();
+  location.assign(u.href);
+}
+
+function show(lines) {
+  what.replaceChildren(...lines.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    return [dt, dd];
+  }));
+}
+
+function decodeRecord(s) {
+  return JSON.parse(new TextDecoder().decode(unb64u(s)));
+}
+
+// userHandle is the user handle a new passkey is made with: the <id> of the hosted page
+// it is made for, so that the page returns its signatures to that page alone, or random
+// bytes for a passkey made for a daemon on the user's own computer (D-309).
+function userHandle() {
+  const id = hostedID(ret);
+  return id ? new TextEncoder().encode(id) : crypto.getRandomValues(new Uint8Array(16));
+}
+
+async function create(name) {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rp: { id: SITE, name: "cogmer" },
+    user: { id: userHandle(), name, displayName: name },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
+    attestation: "none",
+  } });
+  const r = cred.response;
+  const spki = r.getPublicKey ? r.getPublicKey() : null;
+  if (!spki || r.getPublicKeyAlgorithm() !== -7) throw new Error("this browser did not return a P-256 public key");
+  return { mode: "created", id: b64u(new Uint8Array(cred.rawId)), publicKey: b64u(new Uint8Array(spki)) };
+}
+
+async function sign(challenge, id) {
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge, rpId: SITE, userVerification: "required",
+    allowCredentials: id ? [{ type: "public-key", id: unb64u(id) }] : undefined,
+  } });
+  const r = a.response;
+  const handle = r.userHandle ? new TextDecoder().decode(r.userHandle) : "";
+  if (!returnAllowed(ret, handle)) {
+    throw new Error("this passkey was not made for the page that sent you here, so its signature is not sent there");
+  }
+  return {
+    mode: "signed", id: b64u(new Uint8Array(a.rawId)),
+    authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
+    clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)),
+    signature: b64u(new Uint8Array(r.signature)),
+  };
+}
+
+// identify has the passkey answer a random challenge, so that a machine that holds none of
+// the user's records learns which passkey is the user's, by its credential.
+async function identify() {
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: SITE, userVerification: "required",
+  } });
+  const handle = a.response.userHandle ? new TextDecoder().decode(a.response.userHandle) : "";
+  if (!returnAllowed(ret, handle)) {
+    throw new Error("this passkey was not made for the page that sent you here");
+  }
+  const r = a.response;
+  return {
+    mode: "identified", id: b64u(new Uint8Array(a.rawId)),
+    authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
+    clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)),
+    signature: b64u(new Uint8Array(r.signature)),
+  };
+}
+
+async function main() {
+  if (!returnAllowed(ret, null)) {
+    ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
+    return;
+  }
+  const host = new URL(ret).host;
+  if (mode === "create") {
+    const name = (params.get("name") || "cogmer").slice(0, 64);
+    ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`;
+    go.textContent = "Make my passkey";
+  } else if (mode === "identify") {
+    ask.textContent = `${host} asks which of your passkeys is your cogmer passkey, to recover your identity on a new machine. Nothing is signed.`;
+    go.textContent = "Use my passkey";
+    go.onclick = async () => {
+      try { back(await identify()); } catch (e) { out.textContent = `The passkey did not answer: ${e.name}: ${e.message}`; }
+    };
+    go.hidden = false;
+    return;
+  } else if (mode === "sign" && params.get("record")) {
+    const record = decodeRecord(params.get("record"));
+    const disowned = params.get("disowned") ? decodeRecord(params.get("disowned")) : null;
+    const challenge = await recordHash(record);
+    show(await describe(record, disowned));
+    ask.textContent = `${host} asks your passkey to sign this. Sign only if you asked for it.`;
+    go.textContent = "Sign with my passkey";
+    go.onclick = async () => {
+      try { back(await sign(challenge, params.get("id"))); } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
+    };
+    go.hidden = false;
+    return;
+  } else {
+    ask.textContent = "Nothing to do: the page that sent you here asked for nothing this page does.";
+    return;
+  }
+  go.onclick = async () => {
+    try { back(await create(params.get("name") || "cogmer")); } catch (e) { out.textContent = `No passkey was made: ${e.name}: ${e.message}`; }
+  };
+  go.hidden = false;
+}
+
+main().catch((e) => { out.textContent = `This page could not read what it was asked to do: ${e.message}`; });

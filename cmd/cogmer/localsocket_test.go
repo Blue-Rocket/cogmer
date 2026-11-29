@@ -99,8 +99,11 @@ func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
 		"/", "/room/" + room.RoomName, "/events?room=" + room.RoomID, "/export?room=" + room.RoomID,
 		"/stream", "/rooms", "/rooms/stream", "/peers", "/self", "/image/x", "/identity",
 		"/hook/prompt", "/hook/stop", "/cloud/take", "/view/link", "/pair/new", "/offer/send",
-		"/room/guests", "/verify/start", "/verify/confirm", "/identity/state", "/identity/phrase",
-		"/identity/create", "/machines/cloud/add", "/machines/remove", "/machines/newkey",
+		"/room/guests", "/verify/start", "/verify/confirm", "/identity/state",
+		"/machines/cloud/add", "/machines/remove", "/machines/newkey",
+		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
+		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified",
+		"/identity/move/start", "/identity/move/finish", "/identity/move/afresh",
 		"/sync", "/blob",
 	} {
 		for _, method := range []string{"GET", "POST"} {

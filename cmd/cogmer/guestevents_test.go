@@ -466,3 +466,38 @@ func TestARoomWithoutAFoundingEventBehavesAsBefore(t *testing.T) {
 		t.Error("the stray change made the other machine's room keep its list as events")
 	}
 }
+
+// A guest invited after turns were written receives those earlier turns, from the
+// guest that invited them and from any other guest, since the room is one history and
+// an invitation admits to all of it (D-235, a room's one guest list decides whose events
+// count). Moving to a passkey relies on this: the new identity is invited into rooms
+// whose turns were all written before it existed.
+func TestAGuestInvitedAfterTurnsWereWrittenReceivesThem(t *testing.T) {
+	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	introduceUsers(t, a, b, room.RoomID)
+	introduceUsers(t, a, c, room.RoomID)
+	introduceUsers(t, b, c, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	a.say(t, room.RoomID, "s", EventUserPrompt, "written before cal was invited")
+	pull(t, b, a)
+	b.say(t, room.RoomID, "s", EventUserPrompt, "ben's turn, also before")
+	pull(t, a, b)
+
+	if err := a.d.InviteUser(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a) // ben learns of the invitation
+	// Cal reaches only ben, who holds the invitation and both earlier turns.
+	pull(t, c, b)
+	for _, text := range []string{"written before cal was invited", "ben's turn, also before"} {
+		if !has(t, c, room.RoomID, text) {
+			t.Errorf("the guest invited later did not receive %q", text)
+		}
+	}
+}

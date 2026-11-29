@@ -1,0 +1,121 @@
+package main
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// signedBy is what the signing page hands back for the record a page response names,
+// as softPasskey signs it.
+func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage) passkeySigned {
+	t.Helper()
+	raw, _ := json.Marshal(page.Record)
+	var probe struct{ Scheme int }
+	_ = json.Unmarshal(raw, &probe)
+	var h [32]byte
+	switch probe.Scheme {
+	case passkeySharedScheme:
+		var c SharedKeyCert
+		_ = json.Unmarshal(raw, &c)
+		h = c.Hash()
+	default:
+		var r Removal
+		_ = json.Unmarshal(raw, &r)
+		h = r.Hash()
+	}
+	a := p.assert(t, h[:])
+	return passkeySigned{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}
+}
+
+// A user is made on the daemon's page with a passkey: the signing page makes the
+// passkey and hands back its public key, the daemon makes shared key 1, and the
+// passkey's signature over its certificate makes the identity (D-309, a user's master key
+// is a passkey for the site cogmer.ai). The browser is the software authenticator.
+func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
+	t.Helper()
+	var start passkeyPage
+	m.local(t, "/identity/passkey/create", createRequest{DisplayName: "Ann", MachineName: "laptop"}, &start)
+	if start.Status != "create" || start.Create != "Ann" {
+		t.Fatalf("the page was not sent to make a passkey: %+v", start)
+	}
+	spki, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first passkeyPage
+	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: HashString([32]byte{}) + ""}, &first)
+	if first.Error == "" {
+		t.Fatal("a public key that is no key was taken")
+	}
+	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	if first.Status != "sign" || first.Credential != "Y3JlZA" {
+		t.Fatalf("the page was not sent to sign the first certificate: %+v", first)
+	}
+	var done identityResult
+	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", first), &done)
+	if done.Status != "created" || done.User != p.ID(t) {
+		t.Fatalf("the identity was not made: %+v", done)
+	}
+	return done.User
+}
+
+func TestAUserIsMadeWithAPasskeyThroughTheSigningPage(t *testing.T) {
+	m := newMachine(t)
+	p := newSoftPasskey(t)
+	user := makePasskeyUser(t, m, p)
+	id := m.d.id
+	if !id.HasUser() || id.User != user || id.Passkey != "Y3JlZA" || id.UserDisplayName != "Ann" || id.MachineID != "laptop" {
+		t.Fatalf("this machine is not the passkey's user: %+v", id)
+	}
+	if st := m.d.members.UserState(user, nil); st.Current != 1 || !st.Machines[id.PeerID].Current {
+		t.Fatalf("the first key and this machine are not current: %+v", st)
+	}
+	raw, err := os.ReadFile(filepath.Join(m.d.homeDirectory(), "identity.json"))
+	var saved Identity
+	if err != nil || json.Unmarshal(raw, &saved) != nil || saved.Passkey != "Y3JlZA" {
+		t.Fatalf("identity.json does not keep the passkey's credential: %s %v", raw, err)
+	}
+}
+
+// A new shared key for a passkey's user follows the current one, can disown it, and is
+// signed on the signing page, with the certificate it disowns shown there; a signature
+// from another passkey, or over a record nothing waits for, is refused.
+func TestAPasskeysNewKeyFollowsTheCurrentOneAndCanDisownIt(t *testing.T) {
+	m := newMachine(t)
+	p := newSoftPasskey(t)
+	user := makePasskeyUser(t, m, p)
+
+	var page passkeyPage
+	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{DisownFrom: 1}, &page)
+	if page.Status != "sign" || page.Disowned == nil || page.Credential != "Y3JlZA" {
+		t.Fatalf("the page was not sent to sign a disowning key with the key it disowns: %+v", page)
+	}
+	var refused passkeyPage
+	m.local(t, "/identity/passkey/signed", signedBy(t, newSoftPasskey(t), "other", page), &refused)
+	if !strings.Contains(refused.Error, "choose the one you made cogmer with") {
+		t.Fatalf("another passkey's signature was not refused as such: %+v", refused)
+	}
+	// The refused signature ended the wait, so the user starts again.
+	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{DisownFrom: 1}, &page)
+	var res newKeyResult
+	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &res)
+	if res.Status != "certified" || res.Version != 2 {
+		t.Fatalf("the new key was not certified: %+v", res)
+	}
+	st := m.d.members.UserState(user, nil)
+	if st.Current != 2 || !st.Disowned[1] || !st.Machines[m.d.id.PeerID].Current {
+		t.Fatalf("version 2 does not disown 1 with this machine current: current %d, disowned %v", st.Current, st.Disowned)
+	}
+	if notices := m.d.members.KeyNotices(m.d.id); len(notices) != 0 {
+		t.Fatalf("the machine that made the key announces it: %+v", notices)
+	}
+	var stale passkeyPage
+	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &stale)
+	if !strings.Contains(stale.Error, "Nothing here was waiting") {
+		t.Fatalf("a signature over a record nothing waits for was taken: %+v", stale)
+	}
+}

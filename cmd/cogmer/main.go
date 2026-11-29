@@ -534,6 +534,8 @@ func runDaemon() {
 	// identity.json (D-219, a user is a master key that certifies machines through a
 	// shared key).
 	d.storeOwnChain()
+	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
+	d.importMoved()
 	// A room left uncarried by a machine that stopped while becoming its user's is
 	// carried now (D-243, a room from before user identities takes one guest list).
 	d.mu.Lock()
@@ -807,10 +809,19 @@ func runHook(kind string, host Host) {
 
 	var out struct {
 		Context string `json:"context"`
+		// Notice is a line the daemon has for the person, such as a new shared key
+		// (D-311), shown after a first install's line when there are both.
+		Notice string `json:"notice"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		_, _ = os.Stdout.Write(promptHookOutput(host, notice, ""))
 		os.Exit(0)
+	}
+	if out.Notice != "" {
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += out.Notice
 	}
 	// What a prompt hook writes to stdout is appended to the pending turn's
 	// context, in the form the host reads (verified against Claude Code 2.1.273 and
@@ -991,7 +1002,7 @@ func explainNameTaken(err error) {
 // never something a user types, so it resolves nothing (D-317, a derived name is a
 // fingerprint that nobody types).
 func resolvePeer(m *Membership, arg string) (string, error) {
-	if _, err := PublicFromPeerID(arg); err == nil {
+	if err := CheckUserID(arg); err == nil {
 		return arg, nil
 	}
 	known, err := m.KnownPeers()
@@ -1138,7 +1149,7 @@ func runAllow(args []string) {
 		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		if _, err := PublicFromPeerID(args[0]); err != nil {
+		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
@@ -2058,6 +2069,13 @@ func runWhoami() {
 		writeIdentityNeeded(os.Stdout)
 	}
 	writeOwnMachines(os.Stdout, m, id)
+	if isPhraseUser(id) {
+		text := moveMarkText
+		if movedToIn(m, id.User) != "" {
+			text = movedMarkText
+		}
+		fmt.Printf("\n%s\n", commandText(text))
+	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
@@ -2275,7 +2293,7 @@ func runPair(args []string) {
 	// inside it, so the same command has to serve both halves — otherwise the
 	// second half has no name anybody would guess, and this one silently hashes
 	// "alice" into a peer nobody has ever met.
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		var pid, display, mine, since string
 		var done bool
 		withMembership(func(m *Membership, id *Identity) {

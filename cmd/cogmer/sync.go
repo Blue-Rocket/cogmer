@@ -115,6 +115,9 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.markPeerHeardFrom(req.PeerID)
+	// A guest that holds this machine's invitation of its user's passkey identity has it
+	// (D-331).
+	d.noteMoveDelivered(room.RoomID, req.PeerID, req.Have)
 	// A machine that polls this one has every nudge this machine owed it (D-306, a machine nudges the machines it shares a room with when it writes an event).
 	d.nudges.notePolled(req.Endpoint)
 	// A machine that asked for the room and was admitted has joined it, so it is a

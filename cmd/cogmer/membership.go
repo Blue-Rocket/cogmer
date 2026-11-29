@@ -79,6 +79,35 @@ CREATE TABLE IF NOT EXISTS naming_asked (
 -- names it whoever holds it. Nothing here decides whether a record is valid: a
 -- record that does not verify now may verify once another arrives, so every record
 -- is kept and Resolve decides each time it runs.
+-- Each of the user's shared-key certificates this machine has told the user of, or
+-- needs to tell nothing of: one it made itself, one it held when it first looked, or
+-- one the user dismissed the notice of (D-311, each of the user's machines tells the
+-- user when a new shared key is certified). A certificate of the user's winning chain
+-- with no row here is a notice still shown.
+CREATE TABLE IF NOT EXISTS key_notices (
+  hash  TEXT PRIMARY KEY,
+  user  TEXT NOT NULL,
+  state TEXT NOT NULL,
+  at    TEXT NOT NULL
+);
+
+-- Each Claude Code session a notice was shown in through a hook, so that it is shown
+-- once in each.
+-- Each room the identity made from a recovery phrase invited its passkey identity into,
+-- with the sequence of the invitation and whether a guest of another user holds it, for
+-- a move to a passkey (D-331).
+CREATE TABLE IF NOT EXISTS move_invitations (
+  room_id   TEXT PRIMARY KEY,
+  sequence  INTEGER NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS key_notice_sessions (
+  hash    TEXT NOT NULL,
+  session TEXT NOT NULL,
+  PRIMARY KEY (hash, session)
+);
+
 CREATE TABLE IF NOT EXISTS identity_records (
   hash        TEXT PRIMARY KEY,
   user        TEXT NOT NULL,
@@ -734,7 +763,7 @@ func (m *Membership) Allow(peerID, name string) error {
 // Record is Allow with where the colleague came from, which is written when the
 // colleague is first recorded.
 func (m *Membership) Record(peerID, name, origin string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
 	peerID = m.colleagueOf(peerID)
@@ -986,7 +1015,7 @@ func (m *Membership) FindRoom(nameOrID string) (Room, error) {
 // Invite admits a peer to a room. Nothing here issues a token: admission is a
 // record that this peer may enter, proved later by possession of its key (D-026).
 func (m *Membership) Invite(roomID, peerID string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to admit an identifier that names no key: %w", err)
 	}
 	_, err := m.db.Exec(`INSERT OR IGNORE INTO room_guests (room_id, peer_id) VALUES (?,?)`, roomID, peerID)

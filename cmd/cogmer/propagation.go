@@ -678,8 +678,8 @@ func pushedKind(kind string) bool { return kind == RecordRemoval || kind == Reco
 const maxPushedRecords = 1024
 
 // pushedRecordSigned refuses a pushed record whose signature does not verify against
-// the key it names: the master key for a shared-key certificate, and the signer for a
-// removal. Whether that key speaks for the user is Resolve's question, and needs the
+// the key it names: the master key, or the user's passkey, for a shared-key
+// certificate, and the signer for a removal. Whether that key speaks for the user is Resolve's question, and needs the
 // user's other records; a record no key signed is refused before it is kept.
 func pushedRecordSigned(kind string, body []byte) error {
 	switch kind {
@@ -694,11 +694,7 @@ func pushedRecordSigned(kind string, body []byte) error {
 		if err := json.Unmarshal(body, &r); err != nil {
 			return err
 		}
-		pub, err := PublicFromPeerID(r.Signer)
-		if err != nil {
-			return err
-		}
-		return r.VerifyBy(pub)
+		return r.Verify()
 	}
 	return fmt.Errorf("%q is not a record that is pushed", kind)
 }

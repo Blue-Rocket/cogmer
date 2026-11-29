@@ -535,8 +535,8 @@ one.
 # 6\. Identity
 
 Every user has a stable identity: a key, whose public half is the user's identifier; a
-name derived from that key; the name the user goes by; and a recovery phrase from which
-the identity can be made again. Each of the user's machines has a key of its own, which
+name derived from that key; and the name the user goes by. The key is a passkey's, or,
+for a user made before passkeys, one derived from a recovery phrase. Each of the user's machines has a key of its own, which
 the user's identity vouches for, and a name the user gave it. Every agent session also
 has its own identifier.
 
@@ -554,17 +554,27 @@ Each machine signs with a key of its own, never a copy of another machine's, so 
 losing one machine loses no other machine's key, and removing one leaves the rest
 speaking as the user.
 
-Whoever holds the recovery phrase is the user. The phrase is the only way back to an
-identity once every machine is gone, so a user who keeps it can always be recognized
-again, and anyone who obtains it can speak as the user.
+A user made before passkeys is told, in the view and in their status, to move to a
+passkey, which they do once on one machine. The move makes a passkey identity beside the
+old one and has the old identity invite it into every room, and finishes once another
+guest of each room holds that invitation, so that no room is left without the user. The
+user then pairs with each colleague again, who verifies the new identity, and the user's
+rooms come back from them, with the old identity's turns kept under a name the user gives
+it. The user's other machines are then told that the user moved, refuse to move again, and
+start afresh to be added to the passkey identity, so that one user is never two passkey
+identities.
+
+For a user made before passkeys, whoever holds the recovery phrase is the user. The
+phrase is the only way back to such an identity once every machine is gone, so a user who
+keeps it can always be recognized again, and anyone who obtains it can speak as the user.
 
 The recovery phrase is typed only into the daemon's page, never into an assistant, a
 command or a terminal, because anything typed into an assistant reaches the model and
 the service that runs it, and a phrase held there is the user's identity held by
 others.
 
-A phrase copied from the page that shows it, with the numbers of the list before its
-words, is read as the same phrase, so that copying it takes no editing.
+A phrase copied with the numbers of the list before its words is read as the same phrase,
+so that pasting it takes no editing.
 
 A session in a cloud environment speaks as its user as a machine does, and never asks
 for the recovery phrase, because its container is not a place the user controls.
@@ -787,13 +797,24 @@ taking part.
 The page first asks whether the user has used cogmer on another machine, so that a
 user who has is never made into a second peer by accident.
 
-A user who has not is given a new identity. The page shows the recovery phrase, has
-the user confirm words from it, and takes the name colleagues will see, so that the
-phrase is known to be kept before anything depends on it.
+A user who has not is given a new identity made with a passkey for the site cogmer.ai,
+which the user's device makes and keeps and syncs to the user's other devices, and which
+signs the vouching for the user's first machine. No page, machine or operator can copy
+the passkey's key from the device, so nobody but the user can speak as the user, and the
+user keeps it without writing anything down.
 
-The page that shows the recovery phrase copies the phrase on request and says to keep it
-in a password manager, so that the user keeps the phrase where it survives the loss of
-every machine and no assistant reads it.
+The passkey signs only on a page that cogmer serves at cogmer.ai, to which the user's
+machine sends the user and which sends the user back. That page shows what the passkey
+is to sign before the user answers the device's prompt, since the prompt itself names
+only the site, so that the user can refuse to sign something they did not ask for. It
+sends the passkey's answer back only to a page on the user's own computer or to the
+user's own hosted page, so that no other site can obtain a signature through it.
+
+Every passkey identity depends on the name cogmer.ai. Whoever serves the signing page
+sees the user's network address each time the user signs and supplies the script that
+chooses what is signed, and if the name is lost no passkey made under it signs again.
+The page that makes the passkey tells the user so before it is made, so that a user
+accepts the dependence knowing it.
 
 A user who has another machine at hand adds this machine from it. A user who has no
 machine left recovers from the phrase.
@@ -943,9 +964,19 @@ view, not in an export, and never to an assistant, so that a machine the user do
 recognize cannot pollute the conversation. If the machine was the user's after all,
 adding it again restores its turns.
 
-A user who has no machine left recovers by typing the recovery phrase into the daemon's
-page on a new machine. Colleagues recognize the recovered user with no new comparison,
-so that losing every machine does not cost a user their colleagues.
+Each of the user's machines tells the user when the vouching is renewed, in the room view
+and once in each Claude Code session, until the user says on that machine that they made
+the renewal, so that a renewal the user did not make is seen wherever the user works. A
+machine that the renewal no longer vouches for says so in the same notice, with how to add
+it again.
+
+A user who has no machine left recovers with their passkey on a new machine, from a copy
+of their signed keys that cogmer.ai keeps, or, for a user made before passkeys, by typing
+the recovery phrase into the daemon's page. Colleagues recognize the recovered user with
+no new comparison, so that losing every machine does not cost a user their colleagues.
+
+The copy cogmer.ai keeps holds only what the user's passkey signed, so that whoever keeps
+it can refuse a recovery and can never make a key speak for the user.
 
 ## An identifier must be safe to know
 
@@ -2717,7 +2748,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, the first time a command needs your identity
 /cogmer:self-status
 → points to the daemon's page: have you used cogmer on another machine?
-→ no: save the recovery phrase, confirm words from it, give your name
+→ no: give your name, then make your passkey and sign your first key on cogmer.ai
 
 # once with each colleague, on a call with them, both at the same time
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
@@ -2829,8 +2860,8 @@ refuses any request that changes something unless it carries the header a page f
 another origin cannot send (section 25).
 
 Making the user's identity, adding a machine and recovering happen in the daemon's
-page, because each shows or takes the recovery phrase or ends in a two-word
-comparison, and neither may pass through the model.
+page, because each has the user's passkey sign, takes the recovery phrase or ends in a
+two-word comparison, and none of these may pass through the model.
 
 Removing and renaming a machine happen in the same page, so that a user manages all
 their machines in one place. `/cogmer:self-machines` opens it.
