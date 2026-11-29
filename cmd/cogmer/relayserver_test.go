@@ -137,6 +137,29 @@ func TestTheRelayRefusesADialToAnAbsentKeyAtOnce(t *testing.T) {
 	}
 }
 
+// A machine that the relay has told "ok" is reached at once, however long the relay takes to enter
+// its key, since whoever the machine tells dials it straight away and would otherwise be refused
+// with 404 (D-337, the relay refuses a dial to a key no machine has registered at once).
+func TestAMachineIsReachedAsSoonAsTheRelayAcceptsItsRegistration(t *testing.T) {
+	r, _, base := startTestRelay(t, testRelayConfig())
+	r.beforeRegister = func() { time.Sleep(300 * time.Millisecond) }
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	l := listenRelay(base, priv, false)
+	t.Cleanup(func() { _ = l.Close() })
+	select {
+	case <-l.first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the machine did not register with the relay in 5s")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := testDial(ctx, base, keyText(priv.Public().(ed25519.PublicKey)), relayProtoTLS)
+	if err != nil {
+		t.Fatalf("a dial just after the machine was told it is registered: %v", err)
+	}
+	_ = c.Close()
+}
+
 // testDial dials key through the relay at base for proto, as a machine or a page does, and returns
 // the joined WebSocket as a connection.
 func testDial(ctx context.Context, base, key, proto string) (net.Conn, error) {

@@ -57,6 +57,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	forgetInheritedHome()
 	code := m.Run()
 	imagesMu.Lock()
 	for repo, tag := range imagesBuilt {
