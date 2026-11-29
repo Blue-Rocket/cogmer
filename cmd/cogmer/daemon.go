@@ -186,6 +186,8 @@ type Daemon struct {
 	// The certificate this daemon presents to peers, derived from the identity
 	// key and cached because that key never changes (D-101, peer connections are TLS pinned).
 	tls peerTLS
+	// hostingStamp is the state of the hosting file when it was last read, guarded by mu.
+	hostingStamp string
 	// The client kept for each address this machine polls (D-303).
 	peerConns peerConns
 	// When each room last stored an event, which sets how often its addresses are polled

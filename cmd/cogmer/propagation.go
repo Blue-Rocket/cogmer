@@ -326,6 +326,9 @@ func (m *Membership) setIdentityScanned(room string, through int64, eventID stri
 func (d *Daemon) RunIdentity(every time.Duration) {
 	for {
 		now := time.Now()
+		// A hosting file an operator changed is read within one interval (D-357, a hosted
+		// machine is marked by a certificate from its operator's key).
+		d.reloadHosting(false)
 		d.scanWithheld()
 		d.fetchIdentityWants(now)
 		d.pushIdentityRecords(now)

@@ -43,7 +43,7 @@ func certTime(t time.Time) string { return t.UTC().Truncate(time.Second).Format(
 func signOperator(t *testing.T, root *softPasskey, operator, name string, key stateKey, from, until time.Time) OperatorCert {
 	t.Helper()
 	c := OperatorCert{Scheme: operatorCertScheme, Root: root.ID(t), Operator: operator, Name: name,
-		Key: key.id, NotBefore: certTime(from), NotAfter: certTime(until)}
+		Key: key.id, Domain: "cogmer.ai", NotBefore: certTime(from), NotAfter: certTime(until)}
 	h := c.Hash()
 	a := root.assert(t, h[:])
 	c.Assertion = &a
@@ -187,6 +187,15 @@ func TestAHostedCertificateMustNameTheChainsMachineUserAndOperator(t *testing.T)
 		},
 		"a key the operator certificate does not name": func(h *Hosting) {
 			h.Machine = CertifyHosted(stateKeyFrom("not-the-operator").priv, "cogmer", f.user.id(), f.machine.pub, "k3x9q.cogmer.ai")
+		},
+		"a public name outside the operator's domain": func(h *Hosting) {
+			h.Machine = CertifyHosted(f.opKey.priv, "cogmer", f.user.id(), f.machine.pub, "k3x9q.example.com")
+		},
+		"a public name that only ends in the operator's domain": func(h *Hosting) {
+			h.Machine = CertifyHosted(f.opKey.priv, "cogmer", f.user.id(), f.machine.pub, "k3x9q.notcogmer.ai")
+		},
+		"the operator's domain itself": func(h *Hosting) {
+			h.Machine = CertifyHosted(f.opKey.priv, "cogmer", f.user.id(), f.machine.pub, "cogmer.ai")
 		},
 		"a public name that is not a host name": func(h *Hosting) {
 			h.Machine = CertifyHosted(f.opKey.priv, "cogmer", f.user.id(), f.machine.pub, "K3X9Q.cogmer.ai")
@@ -409,7 +418,7 @@ func TestThePluginCarriesTheRevocationListTheProgramCarries(t *testing.T) {
 // replaced).
 func TestOperatorRecordsSignTheBytesTheirSchemeFixed(t *testing.T) {
 	op := OperatorCert{Scheme: 1, Root: "p256:root", Operator: "cogmer", Name: "cogmer", Key: "ed25519:key",
-		NotBefore: "2026-12-01T00:00:00Z", NotAfter: "2027-12-01T00:00:00Z"}
+		Domain: "cogmer.ai", NotBefore: "2026-12-01T00:00:00Z", NotAfter: "2027-12-01T00:00:00Z"}
 	hc := HostedCert{Scheme: 1, Operator: "cogmer", User: "p256:user", Machine: "ed25519:machine", PublicName: "k3x9q.cogmer.ai"}
 	rl := RevocationList{Scheme: 1, Root: "p256:root", Version: 7, Issued: "2026-12-01T00:00:00Z", Revoked: []string{"ed25519:a", "ed25519:b"}}
 	for name, h := range map[string][32]byte{"operator": op.Hash(), "hosted": hc.Hash(), "revocations": rl.Hash()} {
@@ -421,7 +430,57 @@ func TestOperatorRecordsSignTheBytesTheirSchemeFixed(t *testing.T) {
 }
 
 var operatorVectors = map[string]string{
-	"operator":    "21d08ace8c3a78ecb78529f7d87fd0e996f510c5a3016745030913c1de3784bf",
+	"operator":    "3618054de15c90cf38ad0f497ad04d99ad420a3886fe20881c663190817984ec",
 	"hosted":      "7a2ceb6281942cb34d062546d6e565e89509ef17a47d25d8a8aa314cabfe79a8",
 	"revocations": "3a4ff3b9fc4692b5a9825689fd52c313cc7aa9a644c9ad333ab997b5ac4853e4",
+}
+
+func TestARunningDaemonReadsTheHostingFileAgainWhenItChanges(t *testing.T) {
+	now := time.Now()
+	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(time.Hour))
+	dir := t.TempDir()
+	chain := f.chain
+	chain.Hosting = nil
+	d := &Daemon{id: &Identity{PeerID: f.machine.id, User: f.user.id(), Chain: &chain},
+		members: testMembership(t), home: dir}
+	write := func(h Hosting) {
+		t.Helper()
+		raw, _ := json.Marshal(h)
+		if err := os.WriteFile(filepath.Join(dir, hostingFile), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	d.reloadHosting(false)
+	if d.id.Chain.Hosting != nil {
+		t.Fatal("a machine with no hosting file carries hosting certificates")
+	}
+
+	// The operator puts the certificates in place while the daemon runs.
+	write(*f.chain.Hosting)
+	d.reloadHosting(false)
+	if d.id.Chain.Hosting == nil {
+		t.Fatal("a hosting file written while the daemon ran was not read")
+	}
+	if got := d.members.HostedBy(f.user.id(), now); len(got) != 1 {
+		t.Errorf("the certificates read while running were not kept with the user's records: %v", got)
+	}
+
+	// The operator renews its certificate, and the machine carries the new one.
+	renewed := *f.chain.Hosting
+	renewed.Operator = signOperator(t, f.root, "cogmer", "cogmer", f.opKey, now.Add(-time.Hour), now.Add(48*time.Hour))
+	write(renewed)
+	d.reloadHosting(true)
+	if d.id.Chain.Hosting == nil || d.id.Chain.Hosting.Operator.NotAfter != renewed.Operator.NotAfter {
+		t.Error("a renewed operator certificate was not carried after the file was read again")
+	}
+
+	// The file removed, the machine speaks as one its user runs.
+	if err := os.Remove(filepath.Join(dir, hostingFile)); err != nil {
+		t.Fatal(err)
+	}
+	d.reloadHosting(false)
+	if d.id.Chain.Hosting != nil {
+		t.Error("the hosting certificates outlived the file that held them")
+	}
 }
