@@ -100,9 +100,11 @@ type UserState struct {
 	User       string
 	Current    uint64            // 0 when no shared-key certificate is valid
 	SharedKeys map[uint64]string // the winning shared key of each version
-	Machines   map[string]*MachineState
-	Removals   map[[32]byte]Removal // every valid removal, by hash
-	Discarded  []Discarded
+	// SharedCerts is the hash of the winning certificate of each version.
+	SharedCerts map[uint64][32]byte
+	Machines    map[string]*MachineState
+	Removals    map[[32]byte]Removal // every valid removal, by hash
+	Discarded   []Discarded
 	// Disowned holds each version of the winning chain whose key a later certificate
 	// on that chain disowns (D-314).
 	Disowned map[uint64]bool
@@ -125,11 +127,12 @@ func shortHash(h [32]byte) string { return hex.EncodeToString(h[:8]) }
 // one machine's own certificates).
 func Resolve(user string, rs RecordSet) *UserState {
 	s := &UserState{
-		User:       user,
-		SharedKeys: map[uint64]string{},
-		Machines:   map[string]*MachineState{},
-		Removals:   map[[32]byte]Removal{},
-		Disowned:   map[uint64]bool{},
+		User:        user,
+		SharedKeys:  map[uint64]string{},
+		SharedCerts: map[uint64][32]byte{},
+		Machines:    map[string]*MachineState{},
+		Removals:    map[[32]byte]Removal{},
+		Disowned:    map[uint64]bool{},
 	}
 	discard := func(h [32]byte, kind, reason string) {
 		s.Discarded = append(s.Discarded, Discarded{Hash: h, Kind: kind, Reason: reason})
@@ -303,6 +306,7 @@ func (s *UserState) resolveVersions(certs []SharedKeyCert, discard func([32]byte
 	for v, certs := range sharedByVersion {
 		win := bestHash(certs, func([32]byte) Claim { return Claim{Level: LevelMaster} })
 		s.SharedKeys[v] = certs[win].SharedKey
+		s.SharedCerts[v] = win
 		if v > s.Current {
 			s.Current = v
 		}
@@ -404,6 +408,7 @@ func (s *UserState) resolveChain(certs []SharedKeyCert, discard func([32]byte, s
 		c := valid[h]
 		onChain[h] = true
 		s.SharedKeys[c.Version] = c.SharedKey
+		s.SharedCerts[c.Version] = h
 		if c.Disowns != "" {
 			disowns = append(disowns, c.Disowns)
 		}

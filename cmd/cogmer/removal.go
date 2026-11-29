@@ -661,6 +661,8 @@ func (d *Daemon) certifyNewKey(p Phrase, keep, machines []string, remove []newKe
 			return newKeyResult{}, err
 		}
 	}
+	// The user made this key here, so this machine tells them nothing of it (D-311).
+	d.members.markKeyNotice(id.User, sharedCert.Hash(), "made")
 	if err := d.becomeUser(id.User, "", Chain{Shared: sharedCert, Machine: own}, shared, version); err != nil {
 		return newKeyResult{}, err
 	}

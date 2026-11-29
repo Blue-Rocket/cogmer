@@ -785,10 +785,19 @@ func runHook(kind string, host Host) {
 
 	var out struct {
 		Context string `json:"context"`
+		// Notice is a line the daemon has for the person, such as a new shared key
+		// (D-311), shown after a first install's line when there are both.
+		Notice string `json:"notice"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		_, _ = os.Stdout.Write(promptHookOutput(host, notice, ""))
 		os.Exit(0)
+	}
+	if out.Notice != "" {
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += out.Notice
 	}
 	// What a prompt hook writes to stdout is appended to the pending turn's
 	// context, in the form the host reads (verified against Claude Code 2.1.273 and

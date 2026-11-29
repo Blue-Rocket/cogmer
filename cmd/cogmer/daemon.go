@@ -255,6 +255,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/image/", d.handleImage)
 	mux.HandleFunc("/pair/new", guardLocal(d.handlePairNew))
 	mux.HandleFunc("/names/noticed", guardLocal(d.handleNamesNoticed))
+	mux.HandleFunc("/identity/notice/dismiss", guardLocal(d.handleKeyNoticeDismiss))
 	mux.HandleFunc("/names/name", guardLocal(d.handleNamesName))
 	mux.HandleFunc("/names/later", guardLocal(d.handleNamesLater))
 	mux.HandleFunc("/offer/send", guardLocal(d.handleSendOffer))
@@ -410,6 +411,8 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.hostCalls.note(host.Name())
+	// A new shared key is told once in each session, whatever the prompt (D-311).
+	keyNotice := d.keyNoticeForSession(host, req.SessionID)
 	d.takeNewerPluginValue()
 	req.Prompt = withoutHostReminders(req.Prompt)
 	// A prompt that is a command is answered before anything else, with no lock held
@@ -420,9 +423,9 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		d.commandPrompts.note(req.SessionID, req.PromptID)
 		log.Printf("COMMAND session=%.8s %s", req.SessionID, cmd.name)
 		if runner, ok := host.(typedCommandRunner); ok && runner.RunsTypedCommands() {
-			writeJSON(w, map[string]any{"context": d.runTypedCommand(host, rawSession, cmd)})
+			writeJSON(w, map[string]any{"context": d.runTypedCommand(host, rawSession, cmd), "notice": keyNotice})
 		} else {
-			writeJSON(w, map[string]any{"context": ""})
+			writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
 		}
 		return
 	}
@@ -436,7 +439,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// nothing injected, nothing shared (§12a).
 	room, ok := d.members.RoomForSession(req.SessionID)
 	if !ok {
-		writeJSON(w, map[string]any{"context": ""})
+		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
 		return
 	}
 	store, err := d.storeFor(room.RoomID)
@@ -468,7 +471,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		d.watchForLateImages(host, room, store, req, ev)
 		d.notify()
 		log.Printf("USER_PROMPT room=%s session=%.8s show-only, nothing offered", room.RoomName, req.SessionID)
-		writeJSON(w, map[string]any{"context": notice})
+		writeJSON(w, map[string]any{"context": notice, "notice": keyNotice})
 		return
 	}
 
@@ -515,7 +518,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	_ = store.PrunePending(req.SessionID, maxPendingPerSession)
 	d.notify()
 	log.Printf("USER_PROMPT room=%s session=%.8s offered=%d events", room.RoomName, req.SessionID, len(pending))
-	writeJSON(w, map[string]any{"context": text})
+	writeJSON(w, map[string]any{"context": text, "notice": keyNotice})
 }
 
 // handleStop reassembles and stores the completed assistant response (§15).

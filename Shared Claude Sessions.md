@@ -943,6 +943,12 @@ view, not in an export, and never to an assistant, so that a machine the user do
 recognize cannot pollute the conversation. If the machine was the user's after all,
 adding it again restores its turns.
 
+Each of the user's machines tells the user when the vouching is renewed, in the room view
+and once in each Claude Code session, until the user says on that machine that they made
+the renewal, so that a renewal the user did not make is seen wherever the user works. A
+machine that the renewal no longer vouches for says so in the same notice, with how to add
+it again.
+
 A user who has no machine left recovers by typing the recovery phrase into the daemon's
 page on a new machine. Colleagues recognize the recovered user with no new comparison,
 so that losing every machine does not cost a user their colleagues.
