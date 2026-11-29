@@ -182,7 +182,8 @@ it can say so when a command does not work.
   machine, and so that the passkey page can send you back to a hosted machine's page your passkey
   was not made on, which it checks against that copy. These are public records your passkey signed:
   cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
-  would stop a recovery, but cannot forge them.
+  would stop a recovery, but cannot forge them. `COGMER_CHAINS_URL` names another place to keep
+  that copy.
 - Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
   it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
   reaching you within a day. cogmer sees your network address at each fetch and learns nothing
@@ -201,7 +202,10 @@ it can say so when a command does not work.
   each browser you sign in on with your passkey keeps a key of its own, which your machine accepts
   until it goes unused for 30 days. The server and the relay see when the page connects and how
   many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your
-  browser's network address, before each request you make on the page.
+  browser's network address, before each request you make on the page. When your page has made
+  your identity on a new hosted machine, it sends `account.cogmer.ai` the code from your sign-up
+  and your machine's public keys, from your browser's network address, so that cogmer certifies
+  the machine as one it hosts for you.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The

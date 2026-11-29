@@ -66,7 +66,7 @@ func assertionChallenge(a Assertion) ([32]byte, error) {
 }
 
 // errNoDirectory is the answer of a daemon that has no directory to reach.
-var errNoDirectory = errors.New("Recovering with your passkey needs the copy of your keys that cogmer.ai keeps, which this build cannot reach yet.")
+var errNoDirectory = errors.New("Recovering with your passkey needs the copy of your keys that cogmer.ai keeps, and this machine has none to reach.")
 
 // publishChain sends the user's chain to the directory, when there is one, so that the
 // user can recover from it after losing every machine. A failure is logged and changes

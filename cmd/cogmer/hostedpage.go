@@ -48,7 +48,9 @@ import (
 //     a page key the machine admitted.
 //
 // "challenge" asks for a challenge to sign in with, and gets nothing else. A page that proves
-// nothing gets a refusal and the connection ends.
+// nothing gets a refusal and the connection ends. A machine with no user yet takes only
+// "claim <json>", with the token its operator wrote the hash of, and serves that session nothing
+// but the making of an identity (D-360, in hostedclaim.go).
 //
 // After the proof each line is a request, in the lines of D-301: a path is a read, and
 // "POST <path> <length>" followed by that many bytes of body is an action. The routes are the
@@ -390,17 +392,36 @@ type pageChallengeReply struct {
 }
 
 // hostedSignIn reads the session's first line and answers it. It reports whether the session
-// is the user's.
-func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) bool {
+// is the user's, and gives the claim a session that holds one opened with, on a machine with no
+// user yet (D-360).
+func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) (*pageClaimLine, bool) {
 	_ = c.SetReadDeadline(time.Now().Add(viewIdle))
 	line, err := readViewLine(r)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	verb, rest, _ := strings.Cut(line, " ")
-	refuse := func(why string) bool {
+	refuse := func(why string) (*pageClaimLine, bool) {
 		_ = writeViewReply(c, http.StatusUnauthorized, "text/plain", []byte(why+"\n"))
-		return false
+		return nil, false
+	}
+	// A machine with no user answers nothing but a claim, so the first page to reach a new machine
+	// cannot make it its own.
+	if !d.id.HasUser() {
+		if verb != "claim" {
+			return refuse(unclaimedRefusal)
+		}
+		var cl pageClaimLine
+		if err := json.Unmarshal([]byte(rest), &cl); err != nil {
+			return refuse("a claim does not read")
+		}
+		if err := d.checkPageClaim(cl, hash); err != nil {
+			return refuse(err.Error())
+		}
+		if writeViewReply(c, http.StatusOK, "text/plain", []byte("ok\n")) != nil {
+			return nil, false
+		}
+		return &cl, true
 	}
 	switch verb {
 	case "challenge":
@@ -413,7 +434,7 @@ func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) bool {
 		}
 		body, _ := json.Marshal(pageChallengeReply{Challenge: ch, User: d.id.User, Machine: d.ownMachineKey(), Credential: d.id.Passkey})
 		_ = writeViewReply(c, http.StatusOK, "application/json", body)
-		return false
+		return nil, false
 	case "signin":
 		var s pageSignInLine
 		if err := json.Unmarshal([]byte(rest), &s); err != nil {
@@ -437,7 +458,7 @@ func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) bool {
 	default:
 		return refuse("this page has to sign in")
 	}
-	return writeViewReply(c, http.StatusOK, "text/plain", []byte("ok\n")) == nil
+	return nil, writeViewReply(c, http.StatusOK, "text/plain", []byte("ok\n")) == nil
 }
 
 // sessionAction refuses anything but a POST, which keeps an action out of reach of a read.
@@ -523,7 +544,12 @@ var errBadSessionRequest = errors.New("a request is a path, or POST, a path and 
 func (d *Daemon) serveHostedConn(c net.Conn, hash [32]byte) {
 	defer c.Close()
 	r := bufio.NewReaderSize(c, hostedMaxLine)
-	if !d.hostedSignIn(c, r, hash) {
+	claim, ok := d.hostedSignIn(c, r, hash)
+	if !ok {
+		return
+	}
+	if claim != nil {
+		d.serveClaimConn(c, r, *claim)
 		return
 	}
 	mux := d.hostedMux()

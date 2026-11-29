@@ -475,7 +475,31 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	if err != nil {
 		t.Skip("no node on PATH")
 	}
+	var mu sync.Mutex
 	b, bAddr := pairingColleague(t)
+	// A new machine its operator has just made, which the page claims, and the account service the
+	// page then sends the claim and the chain to (D-360).
+	fresh := newUnclaimedMachine(t, "the token from the sign-up")
+	freshDirect := httptest.NewServer(fresh.d.SocketHandler())
+	t.Cleanup(freshDirect.Close)
+	var claims []string
+	account := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Claim string `json:"claim"`
+			Chain Chain  `json:"chain"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		defer mu.Unlock()
+		if _, err := req.Chain.Verify(req.Chain.Shared.User, fresh.d.id.PeerID); r.Method != http.MethodPost || r.URL.Path != "/api/claim" || err != nil {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s %s %v", r.Method, r.URL.Path, err)})
+			return
+		}
+		claims = append(claims, req.Claim)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
+	}))
+	t.Cleanup(account.Close)
 	h := newHostedMachine(t)
 	h.post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn the hosted page reads in node"})
 	theirWords := colleagueRunsTheirSide(t, b, h.d)
@@ -485,7 +509,6 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	var wakes []string
-	var mu sync.Mutex
 	wakeStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		wakes = append(wakes, r.Method+" "+r.URL.Path)
@@ -520,9 +543,13 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_TEXT=a turn the hosted page reads in node",
 		"COGMER_TEST_SELF="+h.d.id.Peer(),
 		"COGMER_TEST_PAIR_STRING="+pairingString(b.id.PeerID, bAddr, "Bob"),
-		"COGMER_TEST_WORDS="+wordsFile)
+		"COGMER_TEST_WORDS="+wordsFile,
+		"COGMER_TEST_CLAIM_DIRECT=ws"+strings.TrimPrefix(freshDirect.URL, "http")+"/session",
+		"COGMER_TEST_CLAIM_KEY="+fresh.d.ownMachineKey(),
+		"COGMER_TEST_CLAIM_TOKEN=the token from the sign-up",
+		"COGMER_TEST_ACCOUNT="+account.URL)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 8") {
+	if err != nil || !strings.Contains(string(out), "# pass 10") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 	mu.Lock()
@@ -535,6 +562,9 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	}
 	if !h.d.members.IsVerified(b.id.PeerID) {
 		t.Error("the colleague the page paired with is not verified")
+	}
+	if len(claims) != 1 || claims[0] != "the token from the sign-up" || !fresh.d.id.HasUser() {
+		t.Errorf("the account service was sent the claims %q, and the new machine has a user: %v", claims, fresh.d.id.HasUser())
 	}
 }
 
@@ -557,7 +587,7 @@ func TestTheHostedPageIsBuiltWithAStrictPolicyAndNoInlineScript(t *testing.T) {
 	}
 	for _, want := range []string{
 		"default-src 'none'", "script-src 'self';", "img-src blob:;", "base-uri 'none'", "form-action 'none'",
-		"connect-src 'self' wss://relay.cogmer.ai https://wake.cogmer.ai;",
+		"connect-src 'self' wss://relay.cogmer.ai https://wake.cogmer.ai https://account.cogmer.ai;",
 	} {
 		if !strings.Contains(policy, want) {
 			t.Errorf("the policy lacks %q: %s", want, policy)

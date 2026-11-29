@@ -132,7 +132,11 @@ and which hosted machine you reached.
 If cogmer hosts a machine for you, you read and act on your rooms on a page at an address of your
 own under `cogmer.ai`, which names nothing about you. cogmer serves the page's files, so it sees
 your network address when you open the page and supplies the script that reads your rooms in your
-browser. The page signs in to your machine with your passkey, inside a session encrypted to the
+browser. When you sign up for a hosted machine, cogmer sends you to your new page, which makes
+your passkey and your identity there; the machine takes its identity only from the browser that
+signed up. The page then sends `account.cogmer.ai` the code from your sign-up and your machine's
+public keys, so that cogmer certifies the machine as one it hosts for you. The page signs in to
+your machine with your passkey, inside a session encrypted to the
 machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read
 your rooms or act as you; they see when your page connects and how much passes. Before a request
 you make on the page, it asks `wake.cogmer.ai` to start your machine, naming your page's address.
