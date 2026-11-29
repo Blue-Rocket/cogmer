@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -21,16 +22,17 @@ import (
 // certificate of the machine names (D-357, a hosted machine is marked by a certificate
 // from its operator's key, carried in its chain with the operator's certificate).
 
-// wakeBaseDefault is where a hosted machine is woken: its public name, a host name,
-// follows it.
-const wakeBaseDefault = "https://wake.cogmer.ai/"
-
-// wakeBase is wakeBaseDefault, or the address COGMER_WAKE_URL names, which a test sets.
-func wakeBase() string {
+// wakeURL is where the machine at publicName is woken: the wake host under its operator's
+// domain, `wake.` and the domain, with the public name as the path, or the address
+// COGMER_WAKE_URL names in place of the host, which a test sets. The domain is one
+// cogmer's root certified for the operator (D-356, the root certifies an operator's
+// identifier, name and key for a period), so a ping goes to no host the root has not
+// named.
+func wakeURL(domain, publicName string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")); v != "" {
-		return strings.TrimRight(v, "/") + "/"
+		return strings.TrimRight(v, "/") + "/" + publicName
 	}
-	return wakeBaseDefault
+	return "https://wake." + domain + "/" + publicName
 }
 
 const (
@@ -77,24 +79,45 @@ var wakeLog struct {
 	failed map[string]bool
 }
 
-// hostedNameAt is the public name of the machine recorded at addr, as the certificate
-// its operator gave it names it (D-357, a hosted machine is marked by a certificate from
-// its operator's key, carried in its chain with the operator's certificate), or "" when
-// this machine holds no such certificate for it, or holds one it would refuse now.
-func (d *Daemon) hostedNameAt(addr string) string {
+// hostedAt is what the certificates its operator gave it say of the machine recorded at
+// addr (D-357, a hosted machine is marked by a certificate from its operator's key,
+// carried in its chain with the operator's certificate), and false when this machine
+// holds no such certificates for it, or holds ones it would refuse now.
+func (d *Daemon) hostedAt(addr string) (HostedLink, bool) {
 	key := d.members.MachineAt(addr)
 	if key == "" {
-		return ""
+		return HostedLink{}, false
 	}
+	return d.hostedMachine(key)
+}
+
+// hostedMachine is hostedAt for a machine key.
+func (d *Daemon) hostedMachine(key string) (HostedLink, bool) {
 	user := d.members.machineUser(key)
 	if user == "" {
-		return ""
+		return HostedLink{}, false
 	}
-	link, ok := d.members.hostedLinkOf(user, key, time.Now())
+	return d.members.hostedLinkOf(user, key, time.Now())
+}
+
+// hostedNameAt is the public name of the machine recorded at addr, or "" when it is not
+// hosted.
+func (d *Daemon) hostedNameAt(addr string) string {
+	link, _ := d.hostedAt(addr)
+	return link.PublicName
+}
+
+// directNameOf is the host and port at which the machine whose relay key is key is
+// dialed before the relay: its public name on port 443, where the proxy in front of
+// hosted machines listens, or "" for a machine that is not hosted (D-338, a dialer
+// reaches a machine through the relay by its key, and first at a public name when it
+// knows one). The relay dialer asks it before each dial.
+func (d *Daemon) directNameOf(key string) string {
+	link, ok := d.hostedMachine(keyPrefix + key)
 	if !ok {
 		return ""
 	}
-	return link.PublicName
+	return net.JoinHostPort(link.PublicName, "443")
 }
 
 // wakeFor pings the wake host for the machine at addr when its certificate names a
@@ -104,11 +127,11 @@ func (d *Daemon) wakeFor(addr string, usual time.Duration) time.Duration {
 	if !wakeOn() {
 		return usual
 	}
-	name := d.hostedNameAt(addr)
-	if name == "" {
+	link, ok := d.hostedAt(addr)
+	if !ok {
 		return usual
 	}
-	sendWake(name)
+	sendWake(link.Domain, link.PublicName)
 	if usual < wakeStartTimeout {
 		return wakeStartTimeout
 	}
@@ -118,13 +141,13 @@ func (d *Daemon) wakeFor(addr string, usual time.Duration) time.Duration {
 // sendWake posts nothing to the wake host at the path of the public name. A failure is logged and
 // the request that follows is sent all the same, since a machine that is running
 // answers it without a ping.
-func sendWake(name string) {
-	if checkPublicName(name) != nil {
+func sendWake(domain, name string) {
+	if checkPublicName(name) != nil || checkPublicName(domain) != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wakePingTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, wakeBase()+name, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, wakeURL(domain, name), nil)
 	if err != nil {
 		return
 	}

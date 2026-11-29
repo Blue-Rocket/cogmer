@@ -149,6 +149,17 @@ type relayDialer struct {
 	direct map[string]string
 	// last records which path each key's last dial took, "direct" or "relay".
 	last map[string]string
+	// nameOf gives the host and port a machine's key is dialed at before the relay, or ""
+	// for none, from what the daemon holds; it is asked before each dial and its answer
+	// set with setDirectName. Nil leaves the names setDirectName was given.
+	nameOf func(key string) string
+}
+
+// setNameOf has the dialer ask f for each key's public name before it dials.
+func (d *relayDialer) setNameOf(f func(key string) string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.nameOf = f
 }
 
 // setDirectName records the public name, host:port, at which the machine with key is dialed
@@ -189,6 +200,12 @@ func (d *relayDialer) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 		return nil, err
 	}
 	base := relayURLFor(host)
+	d.mu.Lock()
+	nameOf := d.nameOf
+	d.mu.Unlock()
+	if nameOf != nil {
+		d.setDirectName(key, nameOf(key))
+	}
 	d.mu.Lock()
 	direct := d.direct[key]
 	recent := time.Since(d.viaRelay[key]) < relayRetryDirectAfter

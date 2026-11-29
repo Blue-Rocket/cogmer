@@ -104,6 +104,60 @@ func TestARecordNotYetAcknowledgedIsOwed(t *testing.T) {
 	}
 }
 
+// A record owed to a target that never answers, such as a cloud session that has ended,
+// stops counting a week after it was first owed, however few attempts the machine made
+// while it ran (D-351, a hosted machine keeps a file that says whether any machine lacks
+// what it holds).
+func TestARecordOwedForAWeekStopsCountingWhateverItsAttempts(t *testing.T) {
+	hosted, _ := owedPeers(t)
+	m := hosted.d.members
+	if _, err := m.db.Exec(`INSERT INTO identity_push (hash, kind, target, target_kind) VALUES ('cd', ?, 'ed25519:ended-session', ?)`,
+		RecordShared, pushToMachine); err != nil {
+		t.Fatal(err)
+	}
+	queued := time.Now().Add(-8 * 24 * time.Hour)
+	if err := m.stampQueued(queued); err != nil {
+		t.Fatal(err)
+	}
+	var at string
+	if err := m.db.QueryRow(`SELECT queued_at FROM identity_push WHERE hash = 'cd'`).Scan(&at); err != nil || at == "" {
+		t.Fatalf("a row with no time first owed was not given one: %q %v", at, err)
+	}
+	if hosted.d.owesAnything() {
+		t.Error("a record first owed eight days ago, with one attempt made, still counts as owed")
+	}
+	if err := m.stampQueued(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`UPDATE identity_push SET queued_at = ?`, time.Now().Add(-6*24*time.Hour).UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	if !hosted.d.owesAnything() {
+		t.Error("a record first owed six days ago does not count as owed")
+	}
+}
+
+// A membership store made before the time a push was first owed gains the column.
+func TestAPushTableMadeBeforeQueuedAtGainsIt(t *testing.T) {
+	setHome(t, t.TempDir())
+	m, err := OpenMembership()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(`ALTER TABLE identity_push DROP COLUMN queued_at`); err != nil {
+		t.Fatal(err)
+	}
+	m.Close()
+	m, err = OpenMembership()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.stampQueued(time.Now()); err != nil {
+		t.Errorf("the column was not added to a store made before it: %v", err)
+	}
+}
+
 // A file that is missing, unreadable or holds anything but the answer "no" counts as
 // owing, so that a machine that never wrote it, or stopped while writing it, is woken
 // by a poll at the cost of one start.

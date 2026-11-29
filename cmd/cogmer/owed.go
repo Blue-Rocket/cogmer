@@ -31,6 +31,13 @@ var (
 	owedNo  = []byte("0\n")
 )
 
+// owedPushFor is how long after it was first owed a removal or a new shared key counts
+// as owed here. Attempts are made only while the machine runs, so a record owed to a
+// target that never answers, such as a cloud session that has ended, would otherwise
+// keep a machine that is mostly stopped owing for much longer than D-268's week of
+// attempts.
+const owedPushFor = 7 * 24 * time.Hour
+
 // owedSettle is how long a change waits before the answer is judged again, so that a
 // burst of polls and stored events costs one judgment.
 const owedSettle = 500 * time.Millisecond
@@ -151,15 +158,17 @@ func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have
 
 // owesAnything says whether any machine lacks something this machine holds. A record
 // owed to a target that has not acknowledged it counts until D-268 (a record is owed to
-// no removed machine and for no more than a week of failed attempts) ends it. An event
+// no removed machine and for no more than a week of failed attempts) ends it, or a week
+// after it was first owed, whichever is sooner. An event
 // counts when this machine holds and serves the next event of a signer after what
 // every machine of a user that has polled the room said it held, since one machine of
 // a user holding an event passes it to the user's others. A user no longer admitted to
 // the room and a removed machine count for nothing.
 func (d *Daemon) owesAnything() bool {
 	var one int
-	err := d.members.db.QueryRow(`SELECT 1 FROM identity_push WHERE acked_at IS NULL AND attempts < ? LIMIT 1`,
-		pushAttemptLimit).Scan(&one)
+	err := d.members.db.QueryRow(`SELECT 1 FROM identity_push WHERE acked_at IS NULL AND attempts < ?
+		AND (queued_at IS NULL OR queued_at > ?) LIMIT 1`,
+		pushAttemptLimit, time.Now().Add(-owedPushFor).UTC().Format(time.RFC3339)).Scan(&one)
 	if err == nil {
 		return true
 	}

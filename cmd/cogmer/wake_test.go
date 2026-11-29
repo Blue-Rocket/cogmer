@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -209,5 +211,67 @@ func TestWakeOffSendsNoPing(t *testing.T) {
 	}
 	if n := wake.count("0ff.cogmer.ai"); n != 0 {
 		t.Errorf("with COGMER_WAKE=off a nudge sent %d pings", n)
+	}
+}
+
+// The wake host is under the domain the root certified for the machine's operator, so
+// cogmer's own machines are woken at wake.cogmer.ai (D-350, a sender wakes a hosted
+// machine before a request that must reach it, and never before a poll).
+func TestTheWakeHostIsUnderTheOperatorsDomain(t *testing.T) {
+	t.Setenv("COGMER_WAKE_URL", "")
+	if got := wakeURL("cogmer.ai", "k3x9q.cogmer.ai"); got != "https://wake.cogmer.ai/k3x9q.cogmer.ai" {
+		t.Errorf("a machine cogmer hosts is woken at %s", got)
+	}
+	if got := wakeURL("hosting.example.net", "m1.hosting.example.net"); got != "https://wake.hosting.example.net/m1.hosting.example.net" {
+		t.Errorf("a machine another operator hosts is woken at %s", got)
+	}
+}
+
+// A hosted machine is dialed at the public name its operator's certificate gives it, on
+// port 443, before the relay, and a machine that is not hosted is dialed through the
+// relay (D-338, a dialer reaches a machine through the relay by its key, and first at a
+// public name when it knows one).
+func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
+	_, _, base := useTestRelay(t)
+	op := newTestOperator(t)
+	ana, ben, cai := newTestUser(t), newTestUser(t), newTestUser(t)
+	poller := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
+	hostedID := op.hostedMachine(t, ben, "hosted", "d1al.cogmer.ai")
+	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
+	hosted.d.home = t.TempDir()
+	selfID := cai.machine(t, "desktop")
+	introduceUsers(t, poller, hosted, trustRoom)
+	atRelay := serveThroughRelay(t, base, hosted)
+	keepRecords(t, poller, hostedID, atRelay)
+	keepRecords(t, poller, selfID, "127.0.0.1:1")
+
+	d := theRelayDialer()
+	var dialed []string
+	var mu sync.Mutex
+	saved := relayDirectDial
+	relayDirectDial = func(ctx context.Context, hostport string) (net.Conn, error) {
+		mu.Lock()
+		dialed = append(dialed, hostport)
+		mu.Unlock()
+		var nd net.Dialer
+		return nd.DialContext(ctx, "tcp", hosted.addr) // the proxy at the public name, standing in
+	}
+	d.setNameOf(poller.d.directNameOf)
+	key := keyOfRelayAddress(t, atRelay)
+	t.Cleanup(func() { relayDirectDial = saved; d.setNameOf(nil); d.setDirectName(key, "") })
+
+	if _, err := poller.d.pullFrom(atRelay); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.lastPath(key); got != "direct" {
+		t.Errorf("the hosted machine was reached by %q", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(dialed) == 0 || dialed[0] != "d1al.cogmer.ai:443" {
+		t.Errorf("the direct dials went to %v", dialed)
+	}
+	if got := poller.d.directNameOf(strings.TrimPrefix(selfID.PeerID, keyPrefix)); got != "" {
+		t.Errorf("a machine that is not hosted is given the public name %q", got)
 	}
 }

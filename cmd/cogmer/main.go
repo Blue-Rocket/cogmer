@@ -700,6 +700,12 @@ func runDaemon() {
 	// the answer changes (D-351, a hosted machine keeps a file that says whether any machine
 	// lacks what it holds).
 	d.owedChanged()
+	// A hosted machine is dialed at the public name its operator's certificate gives it
+	// before the relay (D-338, a dialer reaches a machine through the relay by its key,
+	// and first at a public name when it knows one).
+	if rd, ok := dialers[schemeRelay].(*relayDialer); ok {
+		rd.setNameOf(d.directNameOf)
+	}
 	go d.RunSync(peerList(), syncInterval())
 	go d.replaySpool()
 	go d.RunImages(2 * time.Second)

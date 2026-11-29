@@ -62,6 +62,10 @@ CREATE TABLE IF NOT EXISTS identity_push (
   attempts    INTEGER NOT NULL DEFAULT 0,
   next_try    TEXT NOT NULL DEFAULT '',
   acked_at    TEXT,
+  -- When the row was first owed, after which a hosted machine counts it as owed for a
+  -- week at most (D-351, a hosted machine keeps a file that says whether any machine
+  -- lacks what it holds). Set by stampQueued, and added to a table made before it.
+  queued_at   TEXT,
   PRIMARY KEY (hash, target)
 );
 -- How far the scan for lacking records has read each room's events: the row of the
@@ -810,9 +814,18 @@ func (m *Membership) oweToOwnMachines(hash, kind string, id *Identity, from stri
 		return nil
 	}
 	cond, extra := m.notRemoved(id.User, "machine_key")
-	_, err := m.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
+	if _, err := m.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
 		SELECT ?, ?, machine_key, ? FROM machines WHERE user = ? AND machine_key <> ? AND machine_key <> ?`+cond,
-		append([]any{hash, kind, pushToMachine, id.User, id.PeerID, from}, extra...)...)
+		append([]any{hash, kind, pushToMachine, id.User, id.PeerID, from}, extra...)...); err != nil {
+		return err
+	}
+	return m.stampQueued(time.Now())
+}
+
+// stampQueued records now as when each owed row that has no such time was first owed:
+// the rows just added, and those an earlier program added.
+func (m *Membership) stampQueued(now time.Time) error {
+	_, err := m.db.Exec(`UPDATE identity_push SET queued_at = ? WHERE queued_at IS NULL`, now.UTC().Format(time.RFC3339))
 	return err
 }
 
@@ -837,6 +850,9 @@ func (m *Membership) owePushes(id *Identity) error {
 		SELECT r.hash, r.kind, mc.machine_key, ? FROM identity_records r, machines mc
 		WHERE r.user = ? AND r.kind IN (?, ?) AND mc.user = ? AND mc.machine_key <> ?`+cond,
 		append([]any{pushToMachine, id.User, RecordRemoval, RecordShared, id.User, id.PeerID}, extra...)...); err != nil {
+		return err
+	}
+	if err := m.stampQueued(time.Now()); err != nil {
 		return err
 	}
 	// What was owed to a machine before a removal removed it is owed no more.
