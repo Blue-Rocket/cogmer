@@ -8,6 +8,6 @@
 - *Waking the machine for every connection of the page.* An open page connects again whenever the machine stops, so it would keep its machine running for as long as it is open.
 - *A ping that carries the user's identity or a proof.* Whatever answers the ping starts a machine and holds nothing to check a proof against, and a ping anyone sends at most starts a machine that then runs for its interval.
 
-**Limits.** Anyone who knows a machine's key can start it with the ping. A page opened on a stopped machine shows nothing until a request of the user's or a colleague's write starts it.
+**Limits.** Anyone who knows a page's name, `<id>.cogmer.ai`, can start its machine with the ping. The ping takes the page's host name to be its machine's public name, the name under which the machine is reached. A page opened on a stopped machine shows nothing until a request of the user's or a colleague's write starts it.
 
 **Revisit when** a hosted page is told of each change by the machine, or what starts a stopped machine needs a proof before it does.
