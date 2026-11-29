@@ -601,8 +601,8 @@ func runDaemon() {
 	var tcListener, relayL net.Listener
 	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
 	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
-	// (D-342, a passkey identity is reached only through the relay, and a recovery-phrase identity
-	// keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
+	// (D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's
+	// certified public name, and a recovery-phrase identity keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
 	relayOnly := relayOnlyIdentity(d.id)
 	if relayOnly {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})

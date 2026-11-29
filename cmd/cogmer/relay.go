@@ -155,6 +155,33 @@ type relayDialer struct {
 	nameOf func(key string) string
 }
 
+// serverNameFor is the public name a relay address's machine is dialed at, without its
+// port, or "" for an address of another kind or a machine with no public name.
+func serverNameFor(e Endpoint) string {
+	if e.Scheme != schemeRelay {
+		return ""
+	}
+	key, _, err := splitRelayValue(e.Value)
+	if err != nil {
+		return ""
+	}
+	d, ok := dialers[schemeRelay].(*relayDialer)
+	if !ok {
+		return ""
+	}
+	d.mu.Lock()
+	nameOf := d.nameOf
+	d.mu.Unlock()
+	if nameOf == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(nameOf(key))
+	if err != nil {
+		return ""
+	}
+	return host
+}
+
 // setNameOf has the dialer ask f for each key's public name before it dials.
 func (d *relayDialer) setNameOf(f func(key string) string) {
 	d.mu.Lock()
@@ -214,8 +241,25 @@ func (d *relayDialer) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 		c, err := dialThroughRelay(ctx, base, key, relayProtoTLS)
 		if err == nil {
 			d.note(key, "relay")
+			return c, nil
 		}
-		return c, err
+		// A machine with a public name that the relay does not have may be a hosted machine
+		// that is stopped, whose name can wake it while it owes something (D-351, a hosted
+		// machine keeps a file that says whether any machine lacks what it holds), so its
+		// name is dialed at once rather than after the window.
+		var refused relayStatusError
+		if direct == "" || !errors.As(err, &refused) || refused.status != http.StatusNotFound {
+			return nil, err
+		}
+		d.mu.Lock()
+		delete(d.viaRelay, key)
+		d.mu.Unlock()
+		dc, derr := relayDirectDial(ctx, direct)
+		if derr != nil {
+			return nil, errors.Join(fmt.Errorf("relay: %w", err), fmt.Errorf("direct: %w", derr))
+		}
+		d.note(key, "direct")
+		return dc, nil
 	}
 
 	type result struct {
@@ -528,7 +572,8 @@ func relaySelfCheck(l *relayListener) func(context.Context) SelfCheck {
 
 // relayOnlyIdentity reports whether this machine's user advertises and dials only relay addresses,
 // which a user whose master key is a passkey does from the start (D-342, a passkey identity is
-// reached only through the relay, and a recovery-phrase identity keeps the overlay). A user whose
+// reached through cogmer's relay or at a hosted machine's certified public name, and a
+// recovery-phrase identity keeps the overlay). A user whose
 // master key is a recovery phrase keeps the overlay. A variable, so that a test can make a machine
 // of either kind.
 var relayOnlyIdentity = func(id *Identity) bool { return IsP256ID(id.User) }

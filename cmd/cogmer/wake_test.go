@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -227,51 +228,141 @@ func TestTheWakeHostIsUnderTheOperatorsDomain(t *testing.T) {
 	}
 }
 
-// A hosted machine is dialed at the public name its operator's certificate gives it, on
-// port 443, before the relay, and a machine that is not hosted is dialed through the
-// relay (D-338, a dialer reaches a machine through the relay by its key, and first at a
-// public name when it knows one).
-func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
-	_, _, base := useTestRelay(t)
-	op := newTestOperator(t)
-	ana, ben, cai := newTestUser(t), newTestUser(t), newTestUser(t)
-	poller := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	hostedID := op.hostedMachine(t, ben, "hosted", "d1al.cogmer.ai")
-	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
-	hosted.d.home = t.TempDir()
-	selfID := cai.machine(t, "desktop")
-	introduceUsers(t, poller, hosted, trustRoom)
-	atRelay := serveThroughRelay(t, base, hosted)
-	keepRecords(t, poller, hostedID, atRelay)
-	keepRecords(t, poller, selfID, "127.0.0.1:1")
+// sniServer serves p's peer routes over TLS on a TCP listener of its own, as the proxy at
+// a hosted machine's public name passes a connection through to it, and records the name
+// each handshake asked for.
+type sniServer struct {
+	addr  string
+	mu    sync.Mutex
+	names []string
+}
 
-	d := theRelayDialer()
-	var dialed []string
+func newSNIServer(t *testing.T, p *offlinePeer) *sniServer {
+	t.Helper()
+	conf, err := p.d.serverConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &sniServer{}
+	withSNI := conf.Clone()
+	withSNI.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+		s.mu.Lock()
+		s.names = append(s.names, h.ServerName)
+		s.mu.Unlock()
+		return conf, nil
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := peerServer(p.d.PeerRoutes())
+	go func() { _ = srv.Serve(tls.NewListener(l, withSNI)) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	s.addr = l.Addr().String()
+	return s
+}
+
+func (s *sniServer) seen() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.names...)
+}
+
+// hostedDialFixture is a poller and a hosted machine, with the poller's dialer asking the
+// poller for public names and its direct dials going to the hosted machine's sniServer.
+type hostedDialFixture struct {
+	poller, hosted *offlinePeer
+	hostedID       *Identity
+	sni            *sniServer
+	dialed         *[]string
+}
+
+func newHostedDialFixture(t *testing.T, name string) *hostedDialFixture {
+	t.Helper()
+	op := newTestOperator(t)
+	ana, ben := newTestUser(t), newTestUser(t)
+	f := &hostedDialFixture{dialed: &[]string{}}
+	f.poller = newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
+	f.hostedID = op.hostedMachine(t, ben, "hosted", name)
+	f.hosted = newUserPeer(t, trustRoom, trustRoomName, f.hostedID, ben)
+	f.hosted.d.home = t.TempDir()
+	introduceUsers(t, f.poller, f.hosted, trustRoom)
+	f.sni = newSNIServer(t, f.hosted)
 	var mu sync.Mutex
 	saved := relayDirectDial
 	relayDirectDial = func(ctx context.Context, hostport string) (net.Conn, error) {
 		mu.Lock()
-		dialed = append(dialed, hostport)
+		*f.dialed = append(*f.dialed, hostport)
 		mu.Unlock()
 		var nd net.Dialer
-		return nd.DialContext(ctx, "tcp", hosted.addr) // the proxy at the public name, standing in
+		return nd.DialContext(ctx, "tcp", f.sni.addr) // the proxy at the public name, standing in
 	}
-	d.setNameOf(poller.d.directNameOf)
-	key := keyOfRelayAddress(t, atRelay)
-	t.Cleanup(func() { relayDirectDial = saved; d.setNameOf(nil); d.setDirectName(key, "") })
+	d := theRelayDialer()
+	d.setNameOf(f.poller.d.directNameOf)
+	t.Cleanup(func() { relayDirectDial = saved; d.setNameOf(nil) })
+	return f
+}
 
-	if _, err := poller.d.pullFrom(atRelay); err != nil {
+// A hosted machine is dialed at the public name its operator's certificate gives it, on
+// port 443, before the relay, and the handshake names it so that the proxy in front of
+// hosted machines can route by it; a machine that is not hosted has no name (D-338, a
+// dialer reaches a machine through the relay by its key, and first at a public name when
+// it knows one).
+func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
+	_, _, base := useTestRelay(t)
+	f := newHostedDialFixture(t, "d1al.cogmer.ai")
+	atRelay := serveThroughRelay(t, base, f.hosted)
+	keepRecords(t, f.poller, f.hostedID, atRelay)
+	key := keyOfRelayAddress(t, atRelay)
+	d := theRelayDialer()
+	t.Cleanup(func() { d.setDirectName(key, "") })
+
+	if _, err := f.poller.d.pullFrom(atRelay); err != nil {
 		t.Fatal(err)
 	}
 	if got := d.lastPath(key); got != "direct" {
 		t.Errorf("the hosted machine was reached by %q", got)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(dialed) == 0 || dialed[0] != "d1al.cogmer.ai:443" {
-		t.Errorf("the direct dials went to %v", dialed)
+	if got := *f.dialed; len(got) == 0 || got[0] != "d1al.cogmer.ai:443" {
+		t.Errorf("the direct dials went to %v", got)
 	}
-	if got := poller.d.directNameOf(strings.TrimPrefix(selfID.PeerID, keyPrefix)); got != "" {
+	if got := f.sni.seen(); len(got) == 0 || got[0] != "d1al.cogmer.ai" {
+		t.Errorf("the handshakes at the public name named %v", got)
+	}
+
+	cai := newTestUser(t)
+	selfID := cai.machine(t, "desktop")
+	keepRecords(t, f.poller, selfID, "127.0.0.1:1")
+	if got := f.poller.d.directNameOf(strings.TrimPrefix(selfID.PeerID, keyPrefix)); got != "" {
 		t.Errorf("a machine that is not hosted is given the public name %q", got)
+	}
+}
+
+// A machine with a public name that the relay refuses as unregistered is dialed at its
+// name at once, even within the window after a dial that went through the relay, so that
+// a poll of a stopped hosted machine reaches what can wake it (D-338, a dialer reaches a
+// machine through the relay by its key, and first at a public name when it knows one).
+func TestARelayRefusalSendsAHostedMachinesDialToItsNameAtOnce(t *testing.T) {
+	_, _, base := useTestRelay(t)
+	f := newHostedDialFixture(t, "st0pped.cogmer.ai")
+	pub, err := PublicFromPeerID(f.hostedID.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unregistered := relayEndpoint(pub, base) // the machine never registers, as a stopped one
+	keepRecords(t, f.poller, f.hostedID, unregistered)
+	key := keyOfRelayAddress(t, unregistered)
+	d := theRelayDialer()
+	d.note(key, "relay") // the last dial went through the relay a moment ago
+	t.Cleanup(func() { d.setDirectName(key, "") })
+
+	if _, err := f.poller.d.pullFrom(unregistered); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.lastPath(key); got != "direct" {
+		t.Errorf("after the relay refused, the hosted machine was reached by %q", got)
+	}
+	if got := *f.dialed; len(got) != 1 || got[0] != "st0pped.cogmer.ai:443" {
+		t.Errorf("the direct dials went to %v", got)
 	}
 }
