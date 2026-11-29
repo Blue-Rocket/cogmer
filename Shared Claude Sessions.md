@@ -955,7 +955,7 @@ machine cogmer does not count as theirs.
 
 The page signs in with the user's passkey once in each browser, and the browser keeps a key of
 its own that signs the page in after that, so that neither the operator nor whatever carries the
-page's traffic can read the user's rooms or act as the user.
+page's traffic can read the rooms on the user's machine or act there as the user.
 
 Anyone can rebuild the code of the hosted user's page from a release of cogmer and compare it
 with what the page's address serves, so that a hosted user need not take cogmer's word for the
