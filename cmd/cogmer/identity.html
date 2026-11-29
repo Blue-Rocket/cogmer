@@ -103,7 +103,8 @@ async function fromSigningPage(){
   const mode = f.get('mode');
   let res;
   if(mode === 'identified'){
-    res = await post('/identity/passkey/identified', {id: f.get('id')}).catch(e => ({error:e.message}));
+    res = await post('/identity/passkey/identified', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
+      clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
   } else if(mode === 'created'){
     res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey')}).catch(e => ({error:e.message}));
   } else {
@@ -343,6 +344,10 @@ function machines(msg){
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
     ${moveCard()}
+    ${state.suspended ? `<div class="card"><h2>This machine is suspended</h2><p style="margin:0 0 6px">Another key of yours is the
+      current one, and this machine is not certified under it, as happens when a key made here on recovery lost to one of
+      the same length. If you made that key, add this machine from a machine certified under it. Otherwise sign a new key
+      on top of it here with your passkey.</p><div class="row"><button class="yes" id="signAgain">Sign a new key here</button></div></div>` : ''}
     <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>
     <div class="card"><h2>Add a machine</h2>
       ${state.canCertify ? `<p style="margin:0 0 6px">On the new machine, run any cogmer command; its page asks whether you
@@ -365,6 +370,7 @@ function machines(msg){
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
       <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
   wireMove();
+  if(el('signAgain')) el('signAgain').onclick = () => newKeyForm();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
   if(el('add')) el('add').onclick = addStart;

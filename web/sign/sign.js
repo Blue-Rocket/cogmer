@@ -89,7 +89,13 @@ async function identify() {
   if (!returnAllowed(ret, handle)) {
     throw new Error("this passkey was not made for the page that sent you here");
   }
-  return { mode: "identified", id: b64u(new Uint8Array(a.rawId)) };
+  const r = a.response;
+  return {
+    mode: "identified", id: b64u(new Uint8Array(a.rawId)),
+    authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
+    clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)),
+    signature: b64u(new Uint8Array(r.signature)),
+  };
 }
 
 async function main() {

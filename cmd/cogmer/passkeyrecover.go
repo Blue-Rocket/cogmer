@@ -21,11 +21,43 @@ import (
 
 // chainDirectory is the copy of each passkey user's chain that cogmer.ai keeps. A
 // machine publishes its user's chain, with the passkey's credential so that a new
-// machine can find the user from the passkey alone, and a recovering machine looks the
-// user up by the credential the passkey answered with.
+// machine can find the user from the passkey alone, and a recovering machine looks up
+// every chain filed under the credential the passkey answered with. The directory files a
+// chain under a credential only when the passkey's assertion over the chain's head, which
+// the head carries, verifies under the chain's user, so every chain filed is one its
+// user's passkey signed. WebAuthn signs no credential's identifier, so nothing proves to
+// the directory that the credential is that user's: a recovering machine takes the chain
+// whose user's key verifies the assertion the passkey gave it, and a chain filed under
+// another's credential is passed over rather than refusing the recovery.
 type chainDirectory interface {
 	Publish(user, credential string, chain []SharedKeyCert) error
-	Lookup(credential string) (user string, chain []SharedKeyCert, err error)
+	Lookup(credential string) ([]filedChain, error)
+}
+
+// filedChain is one chain the directory holds under a credential.
+type filedChain struct {
+	User  string          `json:"user"`
+	Chain []SharedKeyCert `json:"chain"`
+}
+
+// assertionChallenge is the challenge an assertion's client data names, so that an
+// assertion over a challenge the signing page chose can be checked against a key.
+func assertionChallenge(a Assertion) ([32]byte, error) {
+	var h [32]byte
+	cdj, err := b64Strict.DecodeString(a.ClientDataJSON)
+	if err != nil {
+		return h, err
+	}
+	var cd clientData
+	if err := json.Unmarshal(cdj, &cd); err != nil {
+		return h, err
+	}
+	raw, err := b64Strict.DecodeString(cd.Challenge)
+	if err != nil || len(raw) != 32 {
+		return h, errors.New("the assertion's challenge is not 32 bytes")
+	}
+	copy(h[:], raw)
+	return h, nil
 }
 
 // errNoDirectory is the answer of a daemon that has no directory to reach.
@@ -99,9 +131,7 @@ func (d *Daemon) handlePasskeyRecover(w http.ResponseWriter, r *http.Request) {
 // certified under the new key is suspended (D-234, a machine not certified under the
 // current shared key is suspended until it is certified again).
 func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Credential string `json:"id"`
-	}
+	var req passkeySigned
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
@@ -113,13 +143,26 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for your passkey. Start again from this page."})
 		return
 	}
-	user, chain, err := d.directory.Lookup(req.Credential)
+	filed, err := d.directory.Lookup(req.Credential)
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: fmt.Sprintf("cogmer.ai has no copy of the keys of that passkey: %v", err)})
 		return
 	}
-	if !IsP256ID(user) {
-		writeJSON(w, passkeyPage{Error: "cogmer.ai named no passkey's user for that passkey."})
+	// The passkey's answer names its key only by verifying under it, so the chain taken is
+	// the one whose user's key verifies the answer.
+	answer := Assertion{AuthenticatorData: req.AuthenticatorData, ClientDataJSON: req.ClientDataJSON, Signature: req.Signature}
+	challenge, err := assertionChallenge(answer)
+	var user string
+	var chain []SharedKeyCert
+	for _, f := range filed {
+		pub, perr := P256FromID(f.User)
+		if err == nil && perr == nil && answer.VerifyOver(pub, challenge) == nil {
+			user, chain = f.User, f.Chain
+			break
+		}
+	}
+	if user == "" {
+		writeJSON(w, passkeyPage{Error: "cogmer.ai has no copy of the keys of that passkey."})
 		return
 	}
 	st := Resolve(user, RecordSet{Shared: chain})

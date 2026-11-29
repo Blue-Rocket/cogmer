@@ -24,6 +24,9 @@ type keyNotice struct {
 	ReceivedAt string `json:"receivedAt"`
 	// Suspended says this machine is not certified under the new key.
 	Suspended bool `json:"suspended,omitempty"`
+	// Passkey says the user's master key is a passkey, which can sign a new key on top
+	// of this one from this machine.
+	Passkey bool `json:"passkey,omitempty"`
 	// Disowns is the version of the key the certificate disowns, or 0 (D-314, a user
 	// can disown a shared key they did not make).
 	Disowns uint64 `json:"disowns,omitempty"`
@@ -62,7 +65,7 @@ func (m *Membership) KeyNotices(id *Identity) []keyNotice {
 		if err != sql.ErrNoRows {
 			return nil
 		}
-		n := keyNotice{Hash: hx, Version: v}
+		n := keyNotice{Hash: hx, Version: v, Passkey: IsP256ID(id.User)}
 		var body string
 		if err := m.db.QueryRow(`SELECT received_at, body FROM identity_records WHERE hash = ?`, hx).Scan(&n.ReceivedAt, &body); err != nil {
 			continue
@@ -100,7 +103,11 @@ func keyNoticeText(n keyNotice) string {
 		s += " It disowns " + which + ", so every machine only those keys certified is removed and its turns are marked."
 	}
 	if n.Suspended {
-		s += " This machine is not certified under it, so it is suspended until you add it again from one of your machines that is."
+		s += " This machine is not certified under it, so it is suspended until you add it again from one of your machines that is"
+		if n.Passkey {
+			s += ", or sign a new key on top of it on this machine's page (/cogmer:self-machines) with your passkey"
+		}
+		s += "."
 	}
 	return s + " If you did not make this key, sign a new one from a machine you trust, and say this one was not yours."
 }

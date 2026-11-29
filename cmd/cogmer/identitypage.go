@@ -150,6 +150,10 @@ type identityState struct {
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for the site cogmer.ai), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
+	// Suspended is true for a passkey's user when this machine is not certified under the
+	// current shared key, as after a recovery whose key lost to another of one length,
+	// and the page offers to sign a new key on the current one (D-309).
+	Suspended bool `json:"suspended,omitempty"`
 	// Cloud is true in a cloud session, whose page adds, removes and certifies nothing.
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
@@ -173,6 +177,11 @@ func (d *Daemon) identityState() identityState {
 	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
 	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
 	st.Passkey = IsP256ID(id.User)
+	if st.Passkey {
+		if ms, ok := d.members.UserState(id.User, nil).Machines[id.PeerID]; !ok || !ms.Current {
+			st.Suspended = true
+		}
+	}
 	st.Move = d.moveView()
 	st.Machines = d.machineViews()
 	return st
