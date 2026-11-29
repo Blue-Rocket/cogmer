@@ -42,5 +42,7 @@ under a familiar name, and a peer that presents a new key is an unknown peer, re
 without ceremony, which is the limit of self-certifying identifiers.
 
 **Revisit when** a user needs a new master key while colleagues keep the user's name and
-admissions. A user identity is created once and lives until its recovery phrase is lost or
-stolen (D-219), and a new master key would need a way for the old one to vouch for it.
+admissions. A user identity is created once and lives until its passkey is lost (D-309, a
+user's master key is a passkey for the site cogmer.ai), or, for an identity made from a
+recovery phrase, until its phrase is lost or stolen (D-219, a user is a master key that
+certifies machines through a shared key), and a new master key would need a way for the old one to vouch for it.
