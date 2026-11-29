@@ -881,6 +881,24 @@ Before a machine is hosted for a user, the user is told that its operator holds 
 lets it speak as them and keeps every turn of their rooms, so that the user chooses
 hosting knowing what they give the operator.
 
+cogmer certifies an operator with a root key that is kept offline on two security keys,
+and every machine checks a hosted machine's operator against the root's public keys, which
+the released program carries, so that nobody who breaks into a service cogmer runs online
+can make an operator that machines trust.
+
+A machine refuses to connect or sync with a hosted machine whose operator cogmer has
+revoked, or whose operator's certificate has ended, so that an operator that breaks
+cogmer's commitments loses its place in every room without each colleague having to
+notice.
+
+Every machine fetches the list of operators cogmer has revoked from cogmer.ai once a day,
+and each release carries the newest list, so that a revocation reaches a machine within a
+day whether or not its user updates.
+
+A machine takes a list of revoked operators only when cogmer's root key signed it and it
+is newer than the list the machine holds, so that whoever serves the list can hold back a
+newer one but cannot forge one or bring back an older one.
+
 Before a colleague joins a room, they are shown which of its guests have a hosted
 machine and which operator runs it, and a guest of the room is shown when another guest
 gains one, so that a colleague can decline to join, or leave, a room whose turns an

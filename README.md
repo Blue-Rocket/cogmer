@@ -117,7 +117,9 @@ passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your netwo
 you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
 passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys
 and your passkey's credential, so that you can recover with the passkey after losing every
-machine; it can withhold that copy, and cannot forge it.
+machine; it can withhold that copy, and cannot forge it. Your daemon also fetches from
+`cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
+network address and nothing else.
 
 ## Pair, once, on a call
 
