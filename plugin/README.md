@@ -85,9 +85,9 @@ your identity, and asks for the name colleagues will see. Your identity is a pas
 site `cogmer.ai`, which your device makes and keeps, as it keeps the passkeys of other sites,
 and syncs through your Apple or Google account. The page sends you to `cogmer.ai` twice, once
 to make the passkey and once to sign your first key with it, and again whenever you certify a
-new shared key; that page shows what you are signing before your device asks. You can instead
-make an identity from a recovery phrase of 18 words, which you write down and keep; anyone who
-has it can speak as you, so it is typed only into that page, never into a session. A second machine is added from one you already have, by comparing two
+new shared key; that page shows what you are signing before your device asks. An identity made
+before passkeys came from a recovery phrase of 18 words; anyone who has it can speak as you, so
+it is typed only into that page, never into a session. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 

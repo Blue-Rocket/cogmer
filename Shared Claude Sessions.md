@@ -535,8 +535,8 @@ one.
 # 6\. Identity
 
 Every user has a stable identity: a key, whose public half is the user's identifier; a
-name derived from that key; the name the user goes by; and a recovery phrase from which
-the identity can be made again. Each of the user's machines has a key of its own, which
+name derived from that key; and the name the user goes by. The key is a passkey's, or,
+for a user made before passkeys, one derived from a recovery phrase. Each of the user's machines has a key of its own, which
 the user's identity vouches for, and a name the user gave it. Every agent session also
 has its own identifier.
 
@@ -554,17 +554,17 @@ Each machine signs with a key of its own, never a copy of another machine's, so 
 losing one machine loses no other machine's key, and removing one leaves the rest
 speaking as the user.
 
-Whoever holds the recovery phrase is the user. The phrase is the only way back to an
-identity once every machine is gone, so a user who keeps it can always be recognized
-again, and anyone who obtains it can speak as the user.
+For a user made before passkeys, whoever holds the recovery phrase is the user. The
+phrase is the only way back to such an identity once every machine is gone, so a user who
+keeps it can always be recognized again, and anyone who obtains it can speak as the user.
 
 The recovery phrase is typed only into the daemon's page, never into an assistant, a
 command or a terminal, because anything typed into an assistant reaches the model and
 the service that runs it, and a phrase held there is the user's identity held by
 others.
 
-A phrase copied from the page that shows it, with the numbers of the list before its
-words, is read as the same phrase, so that copying it takes no editing.
+A phrase copied with the numbers of the list before its words is read as the same phrase,
+so that pasting it takes no editing.
 
 A session in a cloud environment speaks as its user as a machine does, and never asks
 for the recovery phrase, because its container is not a place the user controls.
@@ -805,14 +805,6 @@ sees the user's network address each time the user signs and supplies the script
 chooses what is signed, and if the name is lost no passkey made under it signs again.
 The page that makes the passkey tells the user so before it is made, so that a user
 accepts the dependence knowing it.
-
-A user may instead be given an identity made from a recovery phrase. The page shows the
-phrase, has the user confirm words from it, and takes the name colleagues will see, so
-that the phrase is known to be kept before anything depends on it.
-
-The page that shows the recovery phrase copies the phrase on request and says to keep it
-in a password manager, so that the user keeps the phrase where it survives the loss of
-every machine and no assistant reads it.
 
 A user who has another machine at hand adds this machine from it. A user who has no
 machine left recovers from the phrase.
@@ -2742,7 +2734,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, the first time a command needs your identity
 /cogmer:self-status
 → points to the daemon's page: have you used cogmer on another machine?
-→ no: save the recovery phrase, confirm words from it, give your name
+→ no: give your name, then make your passkey and sign your first key on cogmer.ai
 
 # once with each colleague, on a call with them, both at the same time
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
@@ -2854,8 +2846,8 @@ refuses any request that changes something unless it carries the header a page f
 another origin cannot send (section 25).
 
 Making the user's identity, adding a machine and recovering happen in the daemon's
-page, because each shows or takes the recovery phrase or ends in a two-word
-comparison, and neither may pass through the model.
+page, because each has the user's passkey sign, takes the recovery phrase or ends in a
+two-word comparison, and none of these may pass through the model.
 
 Removing and renaming a machine happen in the same page, so that a user manages all
 their machines in one place. `/cogmer:self-machines` opens it.

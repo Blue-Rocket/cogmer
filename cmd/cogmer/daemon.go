@@ -132,12 +132,10 @@ type Daemon struct {
 	// the user's records each of the user's machines has acknowledged (D-230, D-229,
 	// D-222). home is the state directory the page writes identity.json and shared.key
 	// into, which is homeDir() unless a test runs several machines in one process, and
-	// newPhrase draws a recovery phrase, which is NewPhrase unless a test fixes one.
 	// advertise is the address this machine tells the user's other machines, which is
 	// AdvertisedEndpoint unless a test runs several machines that share one.
 	flows     selfFlows
 	home      string
-	newPhrase func() (Phrase, error)
 	advertise string
 	// afterRetire runs once this machine has erased its keys at the request of another of the
 	// user's machines, which is to end the process unless a test replaces it (D-252).

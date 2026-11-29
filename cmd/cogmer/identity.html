@@ -155,64 +155,11 @@ function passkeyForm(msg){
       <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
       <label for="machine">This machine's name</label>
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <div class="row"><button class="yes" id="make">Make my passkey</button>
-        <button id="phraseInstead">Use a recovery phrase instead</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
-  el('phraseInstead').onclick = create;
+      <div class="row"><button class="yes" id="make">Make my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
   el('make').onclick = async () => {
     const res = await post('/identity/passkey/create', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
-  };
-}
-
-let created = null;
-async function create(){
-  show(`<p class="lead"><span class="spin"></span>Drawing your recovery phrase…</p>`);
-  try { created = await post('/identity/phrase'); } catch(e){ show(errorBox(e.message)); return; }
-  if(created.error){ show(errorBox(created.error)); return; }
-  const words = created.words.map(w => `<li>${esc(w)}</li>`).join('');
-  show(`<p class="lead">Save these eighteen words, in order.</p>
-    <div class="card"><ol class="phrase">${words}</ol>
-      <div class="row"><button id="copyPhrase">Copy the words</button></div>
-      <p class="hint">This is the only time they are shown. They are you: whoever holds them can
-      speak as you, and with them you can get your identity back if you lose every machine.
-      Copy them into your password manager as a secure note now. It survives the loss of every machine,
-      and no assistant reads it. Never put them in a chat or a note an assistant can read.
-      They stay on this computer's clipboard until you copy something else.</p>
-      <div class="row"><button class="yes" id="wrote">I have saved them</button></div></div>`);
-  el('copyPhrase').onclick = async () => {
-    const text = created.words.join(' ');
-    try { await navigator.clipboard.writeText(text); }
-    catch(e){
-      const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t);
-      t.select(); document.execCommand('copy'); t.remove();
-    }
-    el('copyPhrase').textContent = 'Copied';
-  };
-  el('wrote').onclick = confirmForm;
-}
-
-function confirmForm(msg){
-  const fields = created.confirm.map(n =>
-    `<label for="w${n}">Word ${n}</label><input id="w${n}" autocomplete="off" spellcheck="false">`).join('');
-  show(`<p class="lead">Type back three of the words, so you know you kept them.</p>
-    <div class="card">${fields}
-      <label for="display">The name your colleagues will see</label>
-      <input id="display" autocomplete="off">
-      <label for="machine">This machine's name</label>
-      <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <p class="hint">The machine's name is shown beside your turns, so you and your colleagues can tell
-      your machines apart. Keep the computer's own name or give it one.</p>
-      <div class="row"><button class="yes" id="make">Make my identity</button></div>
-      ${errorBox(typeof msg === 'string' ? msg : '')}</div>`);
-  el('make').onclick = async () => {
-    const words = {};
-    created.confirm.forEach(n => words[n] = el('w'+n).value);
-    const res = await post('/identity/create', {createId: created.createId, words,
-      displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
-    if(res.error){ confirmForm(res.error); return; }
-    created = null;
-    done('Your identity is made, and the phrase has been forgotten by this machine.');
   };
 }
 

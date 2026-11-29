@@ -2,10 +2,7 @@ package main
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	_ "embed"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,9 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
-	"time"
 )
 
 // --- the identity page: where a user identity is made, recovered and given machines ---
@@ -38,14 +33,9 @@ import (
 //go:embed identity.html
 var identityPageSrc string
 
-// createTTL bounds how long a drawn phrase waits for the user to confirm it. A phrase
-// not confirmed in that time is dropped, and the page draws another.
-const createTTL = 30 * time.Minute
-
 // selfFlows holds the identity page's work in progress.
 type selfFlows struct {
 	mu       sync.Mutex
-	creating map[string]*pendingCreate
 	join     *pendingJoin
 	adds     map[string]*pendingAdd
 	// passkey is each act waiting for the passkey to sign its next record, by that
@@ -59,14 +49,6 @@ type selfFlows struct {
 	// sends its list to every machine it knows until each has acknowledged). It is in
 	// memory, so a restarted daemon sends everything once more.
 	acked map[string]map[string]bool
-}
-
-// pendingCreate is a phrase drawn and shown, waiting for the user to type back the
-// words at the positions confirm names.
-type pendingCreate struct {
-	phrase  Phrase
-	confirm []int
-	created time.Time
 }
 
 func (d *Daemon) advertised() string {
@@ -88,8 +70,6 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// script asks the guarded routes below.
 	mux.HandleFunc("/identity", d.handleIdentityPage)
 	mux.HandleFunc("/identity/state", guardLocal(d.handleIdentityState))
-	mux.HandleFunc("/identity/phrase", guardLocal(d.handleIdentityPhrase))
-	mux.HandleFunc("/identity/create", guardLocal(d.handleIdentityCreate))
 	mux.HandleFunc("/identity/recover", guardLocal(d.handleIdentityRecover))
 	mux.HandleFunc("/identity/join/start", guardLocal(d.handleJoinStart))
 	mux.HandleFunc("/identity/join/status", guardLocal(d.handleJoinStatus))
@@ -257,89 +237,11 @@ func (m *Membership) highestSerial(user string) uint64 {
 
 // --- creating a user: the phrase, its confirmation, and the first machine ---
 
-type phraseResponse struct {
-	CreateID string   `json:"createId,omitempty"`
-	Words    []string `json:"words,omitempty"`
-	// Confirm is the positions, counted from 1, of the words the user types back.
-	Confirm []int  `json:"confirm,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-// handleIdentityPhrase draws the phrase of a new user and shows it. This response
-// is the only one that ever carries the words.
-func (d *Daemon) handleIdentityPhrase(w http.ResponseWriter, r *http.Request) {
-	if d.isCloudSession() {
-		writeJSON(w, phraseResponse{Error: cloudNoPhrase})
-		return
-	}
-	if d.id.HasUser() {
-		writeJSON(w, phraseResponse{Error: "this machine already speaks for a user"})
-		return
-	}
-	draw := d.newPhrase
-	if draw == nil {
-		draw = NewPhrase
-	}
-	p, err := draw()
-	if err != nil {
-		writeJSON(w, phraseResponse{Error: "could not draw a phrase from the system's random source"})
-		return
-	}
-	confirm, err := confirmPositions(3)
-	if err != nil {
-		writeJSON(w, phraseResponse{Error: "could not choose words to confirm"})
-		return
-	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		writeJSON(w, phraseResponse{Error: "could not draw an identifier for this page"})
-		return
-	}
-	cid := base64.RawURLEncoding.EncodeToString(raw)
-	d.flows.mu.Lock()
-	if d.flows.creating == nil {
-		d.flows.creating = map[string]*pendingCreate{}
-	}
-	for k, v := range d.flows.creating {
-		if time.Since(v.created) > createTTL {
-			v.phrase = Phrase{}
-			delete(d.flows.creating, k)
-		}
-	}
-	d.flows.creating[cid] = &pendingCreate{phrase: p, confirm: confirm, created: time.Now()}
-	d.flows.mu.Unlock()
-	out := phraseResponse{CreateID: cid, Words: p.Words()}
-	for _, c := range confirm {
-		out.Confirm = append(out.Confirm, c+1)
-	}
-	writeJSON(w, out)
-}
-
-// confirmPositions picks n distinct positions of the phrase, in order.
-func confirmPositions(n int) ([]int, error) {
-	seen := map[int]bool{}
-	var out []int
-	for len(out) < n {
-		var b [2]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			return nil, err
-		}
-		p := int(binary.BigEndian.Uint16(b[:])) % phraseWords
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
-	sort.Ints(out)
-	return out, nil
-}
-
+// createRequest is the name colleagues will see and this machine's name, asked for
+// before a passkey is made.
 type createRequest struct {
-	CreateID string `json:"createId"`
-	// Words maps a position, counted from 1, to the word the user typed for it.
-	Words       map[int]string `json:"words"`
-	DisplayName string         `json:"displayName"`
-	MachineName string         `json:"machineName"`
+	DisplayName string `json:"displayName"`
+	MachineName string `json:"machineName"`
 }
 
 type identityResult struct {
@@ -353,71 +255,6 @@ type identityResult struct {
 // is not a place the user controls (D-223) and its identity comes from its cloud value
 // (D-246).
 const cloudNoPhrase = "This is a cloud session, which never takes your recovery phrase and takes its identity from the cloud value in its environment."
-
-// handleIdentityCreate makes the user once the words typed back match the phrase:
-// the master key certifies shared key 1, the shared key certifies this machine, and
-// the master key and the phrase are dropped (D-230; D-219, a user is a master key that
-// certifies machines through a shared key). A wrong word refuses, naming its position
-// and never a word.
-func (d *Daemon) handleIdentityCreate(w http.ResponseWriter, r *http.Request) {
-	var req createRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
-	if display == "" {
-		writeJSON(w, identityResult{Error: "Give the name your colleagues will see."})
-		return
-	}
-	if machine == "" {
-		writeJSON(w, identityResult{Error: "Give this machine a name."})
-		return
-	}
-	d.flows.mu.Lock()
-	pc, ok := d.flows.creating[req.CreateID]
-	d.flows.mu.Unlock()
-	if !ok || time.Since(pc.created) > createTTL {
-		writeJSON(w, identityResult{Error: "This phrase is no longer waiting. Start again, and a new phrase is drawn."})
-		return
-	}
-	words := pc.phrase.Words()
-	for _, pos := range pc.confirm {
-		typed := strings.TrimSpace(req.Words[pos+1])
-		if !strings.EqualFold(typed, words[pos]) {
-			writeJSON(w, identityResult{Error: fmt.Sprintf(
-				"Word %d does not match the phrase. Check what you wrote down, since recovery needs every word.", pos+1)})
-			return
-		}
-	}
-	d.flows.mu.Lock()
-	delete(d.flows.creating, req.CreateID)
-	d.flows.mu.Unlock()
-	user, err := d.makeUser(pc.phrase, display, machine)
-	pc.phrase = Phrase{}
-	if err != nil {
-		writeJSON(w, identityResult{Error: err.Error()})
-		return
-	}
-	writeJSON(w, identityResult{Status: "created", User: user})
-}
-
-// makeUser derives the master key from p, certifies shared key 1 and this machine as
-// serial 1, writes shared.key and identity.json, and zeroes the master key.
-func (d *Daemon) makeUser(p Phrase, display, machine string) (string, error) {
-	master := p.MasterKey()
-	defer zero(master)
-	user := PeerIDFromPublic(master.Public().(ed25519.PublicKey))
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		return "", err
-	}
-	chain := Chain{
-		Shared:  CertifySharedKey(master, 1, sharedPub),
-		Machine: CertifyMachine(shared, user, 1, d.id.private.Public().(ed25519.PublicKey), KindMachine, machine, 1),
-	}
-	return user, d.becomeUser(user, display, chain, shared, 1)
-}
 
 // becomeUser makes this machine one of user's: the shared key in shared.key, the
 // chain in identity.json and membership.db, and the daemon presenting the chain from
