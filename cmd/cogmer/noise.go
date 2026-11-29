@@ -5,7 +5,8 @@ package main
 // the machine's static key from its link and holds none of its own (D-341, a page uses the same
 // relay and dial, with a Noise handshake to the machine key's X25519 form). The static key is the
 // X25519 form of the machine key, so one key is the address, the TLS pin and the page's handshake.
-// The page's side is web/view/relay-client.js.
+// The page's side is web/view/relay-client.js, and TestThePagesRelayClientReadsTheRoomInNode runs it
+// against this one.
 //
 // After the handshake each WebSocket message carries one sealed piece of a byte stream, which the
 // page's lines run over as they run over any connection.

@@ -9,6 +9,9 @@ import (
 	"crypto/rand"
 	"math/big"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -200,5 +203,43 @@ func TestAMachineThatServesNoPageClosesAPagesDial(t *testing.T) {
 			t.Errorf("a %s dial to a machine that does not speak it was answered", proto)
 		}
 		c.CloseNow()
+	}
+}
+
+// The page's client in web/view/relay-client.js reads a room through the relay from the daemon's side
+// in noise.go, run in Node, so the JavaScript and Go handshakes and key conversions are checked
+// against each other (D-341). It needs Node, which a machine that builds cogmer need not have, and
+// skips without it.
+func TestThePagesRelayClientReadsTheRoomInNode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs Node")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node on PATH")
+	}
+	_, _, base := useTestRelay(t)
+	d, room, post := promptRoom(t, false)
+	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(7, ed25519.SeedSize))}}
+	post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn read by the page in node"})
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	l := listenRelay(base, priv, true)
+	t.Cleanup(func() { _ = l.Close() })
+	go d.ServeView(l.View())
+	<-l.first
+	absent, _, _ := ed25519.GenerateKey(rand.Reader)
+
+	cmd := exec.Command(node, "--test", "--test-reporter=tap", "relay-client.test.mjs")
+	cmd.Dir = filepath.Join("..", "..", "web", "view")
+	cmd.Env = append(os.Environ(),
+		"COGMER_TEST_RELAY="+base,
+		"COGMER_TEST_KEY="+relayKey(priv.Public().(ed25519.PublicKey)),
+		"COGMER_TEST_ABSENT_KEY="+relayKey(absent),
+		"COGMER_TEST_TOKEN="+d.viewToken(),
+		"COGMER_TEST_ROOM="+room.RoomName,
+		"COGMER_TEST_TEXT=a turn read by the page in node")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "# pass 6") {
+		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
