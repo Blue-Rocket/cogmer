@@ -619,7 +619,6 @@ func (d *Daemon) handleHostedSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	c.SetReadLimit(1 << 20)
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	nc, err := noiseRespond(ctx, c, d.pageStatic)
 	cancel()

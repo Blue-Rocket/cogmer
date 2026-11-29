@@ -143,7 +143,7 @@ func (h *hostedMachine) dialRelay(t *testing.T, ctx context.Context) *pageSessio
 
 func (s *pageSession) write(b []byte) {
 	s.t.Helper()
-	if err := s.c.Write(context.Background(), websocket.MessageBinary, s.send.seal(b)); err != nil {
+	if err := s.c.Write(context.Background(), websocket.MessageBinary, s.send.mustSeal(b)); err != nil {
 		s.t.Fatal(err)
 	}
 }

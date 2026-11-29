@@ -24,6 +24,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"sync"
 	"time"
@@ -33,13 +34,35 @@ import (
 
 const noiseProtocolName = "Noise_NK_25519_AESGCM_SHA256"
 
-// noiseMaxPlain is the most plaintext one transport message carries: a Noise message is at most
-// 65535 bytes, and the tag takes 16.
-const noiseMaxPlain = 65535 - 16
+// noisePrologue is hashed into every handshake after the protocol's name, so that a handshake for
+// a page is bound to this use of the machine key and to this protocol's version. The page's client
+// hashes the same bytes.
+const noisePrologue = "cogmer/page/noise1"
+
+// noiseMaxMessage is the longest Noise message, and noiseMaxPlain the most plaintext one transport
+// message carries, since the tag takes 16 bytes.
+const (
+	noiseMaxMessage = 65535
+	noiseMaxPlain   = noiseMaxMessage - 16
+)
 
 // x25519FromEd25519 is the X25519 private key of an Ed25519 key: the first half of SHA-512 of the
 // seed, which is the scalar Ed25519 signs with. Its public key is the Montgomery form of the Ed25519
 // public key, which the page computes from the link.
+//
+// One scalar both signs and answers the page's Diffie-Hellman, which is safe only while each of
+// these holds:
+//
+//   - The raw Diffie-Hellman output never leaves HKDF. Nothing logs it, returns it or uses it as a
+//     key directly.
+//   - The scalar multiplication stays in crypto/ecdh, which is constant-time. Anyone who can reach
+//     the relay can make the machine multiply this scalar by a point they choose, so a hand-written
+//     ladder here would leak it.
+//   - The key signs only with standard Ed25519 (ed25519.Sign), never with a variant that takes a
+//     caller's nonce or a prehash.
+//   - A compromise of either use is a compromise of both: whoever learns this scalar can sign as
+//     the machine, and the page's handshake cannot move to a new key without the machine's
+//     identity moving with it.
 func x25519FromEd25519(priv ed25519.PrivateKey) *ecdh.PrivateKey {
 	h := sha512.Sum512(priv.Seed())
 	k, err := ecdh.X25519().NewPrivateKey(h[:32]) // X25519 clamps the scalar itself
@@ -59,7 +82,7 @@ func newNoiseSymmetric() *noiseSymmetric {
 	s := &noiseSymmetric{}
 	copy(s.h[:], noiseProtocolName) // the name is 28 bytes, so it is padded with zeros
 	s.ck = s.h
-	s.mixHash(nil) // an empty prologue
+	s.mixHash([]byte(noisePrologue))
 	return s
 }
 
@@ -131,13 +154,27 @@ type noiseCipher struct {
 	n    uint64
 }
 
-func (c *noiseCipher) seal(p []byte) []byte {
+// errNoiseExhausted is a direction that has used every nonce Noise allows, 2^64 - 1 of them, since
+// the last is reserved. Reusing one would expose what both messages say.
+var errNoiseExhausted = errors.New("the session has sent all the messages it can; connect again")
+
+func (c *noiseCipher) seal(p []byte) ([]byte, error) {
+	if c.n == math.MaxUint64 {
+		return nil, errNoiseExhausted
+	}
 	out := c.aead.Seal(nil, noiseNonce(c.n), p, nil)
 	c.n++
-	return out
+	return out, nil
 }
 
+// open reads the next message, and leaves the counter where it was when the message does not open.
 func (c *noiseCipher) open(m []byte) ([]byte, error) {
+	if len(m) > noiseMaxMessage {
+		return nil, errors.New("a Noise message is longer than 65535 bytes")
+	}
+	if c.n == math.MaxUint64 {
+		return nil, errNoiseExhausted
+	}
 	p, err := c.aead.Open(nil, noiseNonce(c.n), m, nil)
 	if err == nil {
 		c.n++
@@ -157,11 +194,22 @@ func noiseResponder(static *ecdh.PrivateKey, msg1 []byte) (msg2 []byte, recv, se
 	return msg2, recv, send, err
 }
 
-// noiseResponderHash is noiseResponder that also returns the handshake hash, which both sides
-// hold once the handshake ends and nobody else can, so that a key the page holds can sign for
-// this session alone (D-345, a hosted page gets its authority from its session and a sign-in that
-// admits a key the page keeps).
+// noiseResponderHash is noiseResponder that also returns the handshake hash, so that a key the page
+// holds can sign for this session alone (D-345, a hosted page gets its authority from its session and
+// a sign-in that admits a key the page keeps). The hash is public: it is computed from the messages
+// the relay carries and the machine's public key, so the relay can compute it too. It is unique to
+// the session, since each side's fresh ephemeral key goes into it, and it is never a secret.
 func noiseResponderHash(static *ecdh.PrivateKey, msg1 []byte) (msg2 []byte, recv, send *noiseCipher, hash [32]byte, err error) {
+	e, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, nil, hash, err
+	}
+	return noiseResponderWith(static, e, msg1)
+}
+
+// noiseResponderWith is noiseResponderHash with the responder's ephemeral key given, which only a
+// test chooses.
+func noiseResponderWith(static, e *ecdh.PrivateKey, msg1 []byte) (msg2 []byte, recv, send *noiseCipher, hash [32]byte, err error) {
 	if len(msg1) != 32+16 {
 		return nil, nil, nil, hash, errors.New("the first message of the handshake has the wrong length")
 	}
@@ -179,10 +227,6 @@ func noiseResponderHash(static *ecdh.PrivateKey, msg1 []byte) (msg2 []byte, recv
 	s.mixKey(dh)
 	if _, err := s.decryptAndHash(msg1[32:]); err != nil {
 		return nil, nil, nil, hash, errors.New("the first message of the handshake was made for another key")
-	}
-	e, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, nil, nil, hash, err
 	}
 	msg2 = append(msg2, e.PublicKey().Bytes()...)
 	s.mixHash(e.PublicKey().Bytes())
@@ -207,16 +251,19 @@ func newNoiseInitiator(rs *ecdh.PublicKey) *noiseInitiator {
 	return &noiseInitiator{s: newNoiseSymmetric(), rs: rs}
 }
 
+// first makes the first message, with a fresh ephemeral key unless a test gave one.
 func (i *noiseInitiator) first() ([]byte, error) {
 	i.s.mixHash(i.rs.Bytes())
-	e, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
+	if i.e == nil {
+		e, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		i.e = e
 	}
-	i.e = e
-	out := append([]byte(nil), e.PublicKey().Bytes()...)
+	out := append([]byte(nil), i.e.PublicKey().Bytes()...)
 	i.s.mixHash(out)
-	dh, err := e.ECDH(i.rs)
+	dh, err := i.e.ECDH(i.rs)
 	if err != nil {
 		return nil, err
 	}
@@ -250,11 +297,12 @@ func (i *noiseInitiator) hash() [32]byte { return i.s.h }
 
 // noiseRespond runs the machine's side of the handshake on c and returns the session as a
 // connection. A text message before the first is a relay's word to the dialer, which never reaches
-// a machine, and is skipped.
+// a machine, and is skipped. A WebSocket message longer than a Noise message closes c.
 func noiseRespond(ctx context.Context, c *websocket.Conn, static *ecdh.PrivateKey) (net.Conn, error) {
 	if static == nil {
 		return nil, errors.New("this machine serves no page")
 	}
+	c.SetReadLimit(noiseMaxMessage)
 	for {
 		typ, msg1, err := c.Read(ctx)
 		if err != nil {
@@ -338,7 +386,12 @@ func (n *noiseConn) Write(p []byte) (int, error) {
 	written := 0
 	for len(p) > 0 {
 		k := min(len(p), noiseMaxPlain)
-		if err := n.c.Write(ctx, websocket.MessageBinary, n.send.seal(p[:k])); err != nil {
+		m, err := n.send.seal(p[:k])
+		if err != nil {
+			n.c.Close(websocket.StatusPolicyViolation, err.Error())
+			return written, err
+		}
+		if err := n.c.Write(ctx, websocket.MessageBinary, m); err != nil {
 			return written, err
 		}
 		written += k

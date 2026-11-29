@@ -1,0 +1,37 @@
+{
+  "handshakeHash": "ea38faf25292ba3e91b96323c7641ce9dc2063f7ef78fac3e5ee1fa53da4803c",
+  "machineEphemeral": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+  "machineKey": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+  "machineSeed": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "machineStatic": "4a3807d064d077181cc070989e76891d20dca5559548dc2c77c1a50273882b38",
+  "message1": "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b8a06505c6b705667524a054a914416b6",
+  "message2": "64b101b1d0be5a8704bd078f9895001fc03e8e9f9522f188dd128d9846d48466ae8341bb274ed22cc51cfb4704c6942c",
+  "pageEphemeral": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+  "pageEphemeralPublic": "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b",
+  "prologue": "636f676d65722f706167652f6e6f69736531",
+  "protocol": "Noise_NK_25519_AESGCM_SHA256",
+  "toMachine": [
+    {
+      "plain": "746f6b656e0a",
+      "cipher": "3aeb07aad79981ba2093b93bba0ac02c4e35fdeed4c2"
+    },
+    {
+      "plain": "2f726f6f6d730a",
+      "cipher": "4bb06650f96536434647fd03247ba1131fe81bda2e01dc"
+    }
+  ],
+  "toPage": [
+    {
+      "plain": "32303020746578742f706c61696e20330a",
+      "cipher": "6df2e4827cd840e043b40901a47e14308d2a5cc6206ffb2a590a9cf966de642b01"
+    },
+    {
+      "plain": "6f6b0a",
+      "cipher": "9f1fe4d6b8705df3fbb1ea64aba8ed395d1117"
+    },
+    {
+      "plain": "61207468697264207265706c790a",
+      "cipher": "de35e07c2beab0230c102d02b2950aa6a0261ee723f8fec3c2839d9c67e7"
+    }
+  ]
+}

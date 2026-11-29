@@ -469,8 +469,10 @@ func (l *relayListener) answer(ctx context.Context, id, proto string) {
 	a.SetReadLimit(1 << 20)
 	var nc net.Conn
 	if proto == relayProtoNoise {
-		// The handshake comes first, so that a dialer who does not hold the link's key never
-		// reaches the page's lines.
+		// The handshake comes first, so that the page's lines run only inside a session with this
+		// machine's key. NK authenticates the machine and not the page: anyone who knows the
+		// machine key completes the handshake, and the token or a hosted page's sign-in decides
+		// what the session reads.
 		hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		nc, err = noiseRespond(hctx, a, l.static)
 		cancel()
