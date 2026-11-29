@@ -904,6 +904,10 @@ The page signs in with the user's passkey once in each browser, and the browser 
 its own that signs the page in after that, so that neither the operator nor whatever carries the
 page's traffic can read the user's rooms or act as the user.
 
+Anyone can rebuild the code of the hosted user's page from a release of cogmer and compare it
+with what the page's address serves, so that a hosted user need not take cogmer's word for the
+script that reads their rooms in their browser.
+
 A page left open does not keep its machine running. While the machine sleeps, the page shows
 what it last had, says that the machine is asleep and keeps trying, and a request the user makes
 on it wakes the machine, so that a user who never closes the page does not keep a machine running

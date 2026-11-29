@@ -129,6 +129,11 @@ machine's own key, so neither the server in front of hosted machines nor cogmer'
 your rooms or act as you; they see when your page connects and how much passes. Before a request
 you make on the page, it asks `wake.cogmer.ai` to start your machine, naming the machine's key.
 
+Each release publishes the SHA-256 of every file of that page in `plugin/page-checksums.txt`. From
+a clone of this repository, `scripts/check-page.sh v<version> https://<your address>` rebuilds the
+page from that release and compares it, and what your address serves, with those hashes. The page
+has no loader and cannot be installed, so what your address serves is the code that runs.
+
 ## Pair, once, on a call
 
 Send your colleague your pairing string, which this command prints:

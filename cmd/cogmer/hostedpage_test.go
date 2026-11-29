@@ -544,3 +544,116 @@ func TestTheHostedPageIsBuiltWithAStrictPolicyAndNoInlineScript(t *testing.T) {
 		t.Error("the page holds a style of its own, which its policy refuses")
 	}
 }
+
+// Two builds of the hosted page in different places are the same bytes, so the hashes a release
+// publishes name files anyone can rebuild (D-349).
+func TestTheHostedPageBuildsToTheSameBytesInAnotherPlace(t *testing.T) {
+	a, b := buildHostedPage(t), buildHostedPage(t)
+	files := func(dir string) map[string]string {
+		out := map[string]string{}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			sum := sha256.Sum256(mustRead(t, filepath.Join(dir, e.Name())))
+			out[e.Name()] = fmt.Sprintf("%x", sum)
+		}
+		return out
+	}
+	fa, fb := files(a), files(b)
+	if len(fa) != 7 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
+	}
+}
+
+// A release's hashes of the hosted page are checked by rebuilding the page from the release's commit,
+// and against what an address serves: scripts/check-page.sh passes for the page as built and served,
+// and fails for a served file that differs and for a commit whose page no longer matches its hashes.
+func TestCheckPageComparesARebuiltAndAServedPageWithTheReleasesHashes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the page and runs git")
+	}
+	repo := t.TempDir()
+	for _, f := range []string{
+		"scripts/build-hosted.sh", "scripts/check-page.sh", "scripts/page-checksums.sh", "cmd/cogmer/ui.html",
+		"web/view/poll.js", "web/view/relay-client.js", "web/hosted/session.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
+	} {
+		if err := os.MkdirAll(filepath.Join(repo, filepath.Dir(f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, f), mustRead(t, filepath.Join("..", "..", f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(name string, args ...string) (string, error) {
+		cmd := exec.Command(name, args...)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	must := func(name string, args ...string) string {
+		t.Helper()
+		out, err := run(name, args...)
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+		}
+		return out
+	}
+	commit := func(msg string) {
+		must("git", "add", "-A")
+		must("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", msg)
+	}
+	must("git", "init", "-q")
+	if err := os.MkdirAll(filepath.Join(repo, "plugin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sums := must("bash", "scripts/page-checksums.sh", "1.2.3")
+	if err := os.WriteFile(filepath.Join(repo, "plugin", "page-checksums.txt"), []byte(sums), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit("release")
+	if out := must("bash", "scripts/check-page.sh"); !strings.Contains(out, "matches") {
+		t.Errorf("the release's own page: %s", out)
+	}
+
+	if _, err := exec.LookPath("curl"); err == nil {
+		served := filepath.Join(t.TempDir(), "served")
+		must("bash", "scripts/build-hosted.sh", served)
+		srv := httptest.NewServer(http.FileServer(http.Dir(served)))
+		t.Cleanup(srv.Close)
+		if out := must("bash", "scripts/check-page.sh", "HEAD", srv.URL); !strings.Contains(out, "served   ok  index.html") {
+			t.Errorf("the page as served: %s", out)
+		}
+		f, _ := os.OpenFile(filepath.Join(served, "hosted.js"), os.O_APPEND|os.O_WRONLY, 0)
+		f.WriteString("\nfetch('https://elsewhere.example/');\n")
+		f.Close()
+		if out, err := run("bash", "scripts/check-page.sh", "HEAD", srv.URL); err == nil || !strings.Contains(out, "served   MISMATCH  hosted.js") {
+			t.Errorf("a served script that differs passed: %v\n%s", err, out)
+		}
+	}
+
+	ui := filepath.Join(repo, "cmd", "cogmer", "ui.html")
+	if err := os.WriteFile(ui, append(mustRead(t, ui), "<p>changed</p>\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit("a page its hashes do not name")
+	if out, err := run("bash", "scripts/check-page.sh"); err == nil || !strings.Contains(out, "built    MISMATCH  index.html") {
+		t.Errorf("a page that differs from its commit's hashes passed: %v\n%s", err, out)
+	}
+}
+
+// release.sh writes the hosted page's hashes beside the binaries' with the script that builds the
+// page twice, so a release cannot publish hashes of a page that does not rebuild to them.
+func TestReleaseWritesTheHostedPagesHashes(t *testing.T) {
+	src := string(mustRead(t, "../../scripts/release.sh"))
+	for _, want := range []string{`scripts/page-checksums.sh "$version"`, "> plugin/page-checksums.txt"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("release.sh lacks %q", want)
+		}
+	}
+	if !strings.Contains(string(mustRead(t, "../../scripts/page-checksums.sh")), `diff -r "$work/one" "$work/a/second/place"`) {
+		t.Error("page-checksums.sh does not compare two builds")
+	}
+}
