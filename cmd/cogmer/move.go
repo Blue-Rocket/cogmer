@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -26,15 +25,49 @@ import (
 // This file is for the installs that hold an identity made from a phrase, and is removed
 // once none is in use. Reading and verifying Ed25519 records stays for good.
 
-// movingDir is the subdirectory of the state directory that holds the new identity until
-// the move finishes, and movedPrefix starts the name of the archived old one.
+// movingSuffix names the directory beside the state directory that holds the new one,
+// complete, until the move finishes, and movedSuffix starts the name of the archived old
+// one beside it. Both are beside it, not in it, so that finishing is two renames of whole
+// directories (D-256, the databases are copied before the state directory is migrated, and
+// a program that cannot migrate it stops).
 const (
-	movingDir   = "moving"
-	movedPrefix = "phrase-identity-"
+	movingSuffix = ".moving"
+	movedSuffix  = ".phrase-identity-"
+	// entryMoved is the entry of the user's copied lists that names the passkey identity
+	// the user moved to, so that the user's other machines are added to it rather than
+	// moved again. A build that does not know it ignores it, as it does any entry in a
+	// form it does not know.
+	entryMoved = "moved"
 )
+
+// movingPath is the directory the new identity is staged in, beside home.
+func movingPath(home string) string { return home + movingSuffix }
+
+// moveRename renames one whole directory; a test replaces it to fail at a step.
+var moveRename = os.Rename
+
+// resumeMove finishes a move that stopped between its two renames, which leaves no state
+// directory and a complete new one beside it, by putting the new one in place. Anything
+// that reads the state directory calls it first, so that nothing makes a fresh one in the
+// meantime.
+func resumeMove(home string) {
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		return
+	}
+	if _, err := os.Stat(movingPath(home)); err != nil {
+		return
+	}
+	if err := moveRename(movingPath(home), home); err != nil {
+		log.Printf("move: the new identity beside %s could not be put in place: %v", home, err)
+	}
+}
 
 // moveMarkText is what the view and self-status tell a user whose identity came from a
 // phrase.
+// movedMarkText is what they are told on another of their machines once they moved.
+const movedMarkText = "You moved to a passkey identity on another machine. To add this machine to it, start this machine afresh on its page (/cogmer:self-machines), " +
+	"which archives the identity here, and then add it from a machine of your passkey identity."
+
 const moveMarkText = "Your identity was made from a recovery phrase, which cogmer no longer uses to certify keys. " +
 	"Move to a passkey on this machine's page (/cogmer:self-machines): it makes your passkey identity and invites it into your rooms, " +
 	"and then each colleague pairs with you again and verifies the new identity."
@@ -45,10 +78,12 @@ func isPhraseUser(id *Identity) bool { return id.HasUser() && !IsP256ID(id.User)
 // movedFrom is the identity the new one moved from, which the new identity takes as a
 // verified colleague: both were on this machine, so no key was substituted between
 // them, and the old identity's turns in the rooms are shown and given to the assistant
-// as a verified colleague's.
+// as a verified colleague's. Name is the label the user gave the earlier identity on the
+// move's page, with the user present (D-313, a colleague has a name only when the user
+// gives one).
 type movedFrom struct {
-	User        string `json:"user"`
-	DisplayName string `json:"displayName"`
+	User string `json:"user"`
+	Name string `json:"name"`
 }
 
 // movedRoom is a room the new identity is invited into, for it to join after the move.
@@ -60,12 +95,17 @@ type movedRoom struct {
 
 // moveState is how a move stands, for the page.
 type moveState struct {
-	Advice    string `json:"advice,omitempty"`
-	Started   bool   `json:"started,omitempty"`
-	NewUser   string `json:"newUser,omitempty"`
-	Rooms     int    `json:"rooms"`
-	Delivered int    `json:"delivered"`
-	Ready     bool   `json:"ready,omitempty"`
+	Advice string `json:"advice,omitempty"`
+	// MovedTo is the passkey identity the user moved to on another machine, which this
+	// machine is to be added to after starting afresh.
+	MovedTo string `json:"movedTo,omitempty"`
+	// FormerName is the label offered for the identity made from the phrase.
+	FormerName string `json:"formerName,omitempty"`
+	Started    bool   `json:"started,omitempty"`
+	NewUser    string `json:"newUser,omitempty"`
+	Rooms      int    `json:"rooms"`
+	Delivered  int    `json:"delivered"`
+	Ready      bool   `json:"ready,omitempty"`
 }
 
 // moveView is the move's state for a user whose identity came from a phrase, or nil.
@@ -75,9 +115,12 @@ func (d *Daemon) moveView() *moveState {
 	if !isPhraseUser(d.id) || d.isCloudSession() {
 		return nil
 	}
-	st := &moveState{Advice: moveMarkText}
-	raw, err := os.ReadFile(filepath.Join(d.homeDirectory(), movingDir, "identity.json"))
+	st := &moveState{Advice: moveMarkText, FormerName: sanitizeName(d.id.UserDisplayName + " (before the passkey)")}
+	raw, err := os.ReadFile(filepath.Join(movingPath(d.homeDirectory()), "identity.json"))
 	if err != nil {
+		if to := d.movedTo(); to != "" {
+			st.Advice, st.MovedTo = movedMarkText, to
+		}
 		return st
 	}
 	var next Identity
@@ -90,12 +133,44 @@ func (d *Daemon) moveView() *moveState {
 	return st
 }
 
-// prepareMove writes the new identity into the moving directory and has the old
-// identity invite it into every room the old one is a guest of, recording each
-// invitation so that its delivery can be told.
-func (d *Daemon) prepareMove(user, credential, display string, chain Chain, machine, shared ed25519.PrivateKey) error {
-	dir := filepath.Join(d.homeDirectory(), movingDir)
+// movedTo is the passkey identity the user's lists say the user moved to, or "".
+func (d *Daemon) movedTo() string { return movedToIn(d.members, d.id.User) }
+
+// movedToIn is movedTo for user, from m.
+func movedToIn(m *Membership, user string) string {
+	c, ok := m.UserLists(user)[entryMoved]
+	if !ok {
+		return ""
+	}
+	var to string
+	if json.Unmarshal([]byte(c.Value), &to) != nil || CheckUserID(to) != nil {
+		return ""
+	}
+	return to
+}
+
+// stageDir makes the directory beside home that a finish puts in place, holding the
+// data version, so that the new state directory is complete before anything is renamed.
+func stageDir(home string) (string, error) {
+	dir := movingPath(home)
 	if err := ensureDir(dir); err != nil {
+		return "", err
+	}
+	if raw, err := os.ReadFile(filepath.Join(home, dataVersionFile)); err == nil {
+		if err := os.WriteFile(filepath.Join(dir, dataVersionFile), raw, 0o600); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+// prepareMove stages the new identity beside the state directory and has the old
+// identity invite it into every room the old one is a guest of, recording each
+// invitation so that its delivery can be told, and says on the user's lists that the
+// user moved, so that the user's other machines are added to the new identity.
+func (d *Daemon) prepareMove(user, credential, display, former string, chain Chain, machine, shared ed25519.PrivateKey) error {
+	dir, err := stageDir(d.homeDirectory())
+	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "identity.key"),
@@ -146,7 +221,7 @@ func (d *Daemon) prepareMove(user, credential, display string, chain Chain, mach
 	if err := os.WriteFile(filepath.Join(dir, "rooms.json"), raw, 0o600); err != nil {
 		return err
 	}
-	raw, _ = json.Marshal(movedFrom{User: d.id.User, DisplayName: d.id.UserDisplayName})
+	raw, _ = json.Marshal(movedFrom{User: d.id.User, Name: former})
 	if err := os.WriteFile(filepath.Join(dir, "moved-from.json"), raw, 0o600); err != nil {
 		return err
 	}
@@ -163,7 +238,10 @@ func (d *Daemon) prepareMove(user, credential, display string, chain Chain, mach
 	if err := os.WriteFile(filepath.Join(dir, "records.json"), raw, 0o600); err != nil {
 		return err
 	}
-	log.Printf("move: made passkey identity %.24s in %s and invited it into %d room(s)", user, movingDir, len(moved))
+	if err := d.members.writeListChange(d.id, entryMoved, user); err != nil {
+		return err
+	}
+	log.Printf("move: made passkey identity %.24s beside the state directory and invited it into %d room(s)", user, len(moved))
 	d.notify()
 	return nil
 }
@@ -196,41 +274,46 @@ func (d *Daemon) finishMove() (string, error) {
 	if !st.Ready {
 		return "", fmt.Errorf("a guest holds the invitation of your passkey identity in %d of %d rooms; wait for the rest, so that no room is left without you", st.Delivered, st.Rooms)
 	}
+	return d.swapStateDir()
+}
+
+// swapStateDir puts the staged directory in place of the state directory with two
+// renames of whole directories: the state directory to its archive beside it, then the
+// staged one to the state directory. A failure at the first leaves the old directory in
+// place, and one at the second leaves no state directory and the new one complete beside
+// it, which resumeMove puts in place, so that a failure at any point leaves one directory
+// complete and never a mix (D-256). The databases are closed first, so that nothing is
+// written to the old directory after it is archived.
+func (d *Daemon) swapStateDir() (string, error) {
 	home := d.homeDirectory()
-	archive := movedPrefix + time.Now().UTC().Format("20060102T150405Z")
-	if err := os.Mkdir(filepath.Join(home, archive), 0o700); err != nil {
-		return "", err
-	}
-	// The databases are closed before the directory is read, since closing one removes
-	// its write-ahead files.
+	archive := home + movedSuffix + time.Now().UTC().Format("20060102T150405Z")
 	d.closeStores()
 	_ = d.members.Close()
-	entries, err := os.ReadDir(home)
-	if err != nil {
-		return "", err
+	if err := moveRename(home, archive); err != nil {
+		return "", fmt.Errorf("archiving the state directory: %w", err)
 	}
-	for _, e := range entries {
-		name := e.Name()
-		if name == movingDir || name == archive || strings.HasPrefix(name, movedPrefix) || name == dataVersionFile {
-			continue
-		}
-		if err := os.Rename(filepath.Join(home, name), filepath.Join(home, archive, name)); err != nil {
-			return "", fmt.Errorf("archiving %s: %w", name, err)
-		}
+	if err := moveRename(movingPath(home), home); err != nil {
+		return "", fmt.Errorf("putting the new state directory in place, which the next start finishes: %w", err)
 	}
-	moving, err := os.ReadDir(filepath.Join(home, movingDir))
-	if err != nil {
-		return "", err
-	}
-	for _, e := range moving {
-		if err := os.Rename(filepath.Join(home, movingDir, e.Name()), filepath.Join(home, e.Name())); err != nil {
-			return "", fmt.Errorf("putting the new identity in place: %w", err)
-		}
-	}
-	_ = os.Remove(filepath.Join(home, movingDir))
-	readOnly(filepath.Join(home, archive))
-	log.Printf("move: archived the identity made from a phrase in %s; this machine is now your passkey identity", archive)
+	readOnly(archive)
+	log.Printf("move: archived the identity made from a phrase in %s", archive)
 	return archive, nil
+}
+
+// startAfresh archives this machine's state directory, once the user moved to a passkey
+// on another machine, and puts an empty one in its place, so that the machine is added to
+// the passkey identity as a new machine with a new key (D-229, a machine is added from
+// another of the user's machines; D-141, a machine's key is created once and never leaves
+// the machine).
+func (d *Daemon) startAfresh() (string, error) {
+	st := d.moveView()
+	if st == nil || st.MovedTo == "" {
+		return "", errors.New("your lists do not say you moved to a passkey identity")
+	}
+	if _, err := stageDir(d.homeDirectory()); err != nil {
+		return "", err
+	}
+	return d.swapStateDir()
 }
 
 // readOnly takes write permission from every file under dir, so that the archived
@@ -272,8 +355,7 @@ func (d *Daemon) importMoved() {
 	if raw, err := os.ReadFile(fromPath); err == nil {
 		var f movedFrom
 		if json.Unmarshal(raw, &f) == nil && CheckUserID(f.User) == nil {
-			name := sanitizeName(f.DisplayName + " (before the passkey)")
-			if err := d.members.Allow(f.User, name); err != nil {
+			if err := d.members.Allow(f.User, sanitizeName(f.Name)); err != nil {
 				log.Printf("move: the identity moved from was not recorded: %v", err)
 			} else if err := d.members.MarkVerified(f.User); err != nil {
 				log.Printf("move: the identity moved from was not verified: %v", err)
@@ -298,7 +380,11 @@ func (d *Daemon) importMoved() {
 // the passkey, as making any user does, and the passkey identity is written into the
 // moving directory in place of this machine's.
 func (d *Daemon) handleMoveStart(w http.ResponseWriter, r *http.Request) {
-	var req createRequest
+	var req struct {
+		createRequest
+		// FormerName is what the user calls the turns of the identity made from the phrase.
+		FormerName string `json:"formerName"`
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
@@ -311,19 +397,33 @@ func (d *Daemon) handleMoveStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "A move to a passkey is under way on this machine already."})
 		return
 	}
+	if d.movedTo() != "" {
+		writeJSON(w, passkeyPage{Error: "You moved to a passkey identity on another machine. Start this machine afresh, and add it to that identity."})
+		return
+	}
+	former := sanitizeName(req.FormerName)
+	if former == "" {
+		writeJSON(w, passkeyPage{Error: "Say what to call the turns of the identity made from your phrase."})
+		return
+	}
 	display := firstNonEmpty(sanitizeName(req.DisplayName), d.id.UserDisplayName)
 	machine := firstNonEmpty(sanitizeName(req.MachineName), d.id.MachineID)
 	d.flows.mu.Lock()
-	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, move: true}
+	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, move: true, former: former}
 	d.flows.mu.Unlock()
 	writeJSON(w, passkeyPage{Status: "create", Create: display})
 }
 
-// handleMoveFinish finishes the move and ends the daemon, which the next command or hook
-// starts again as the new identity.
+// handleMoveFinish finishes the move, or starts afresh a machine whose user moved on
+// another, and ends the daemon, which the next command or hook starts again in the new
+// state directory.
 func (d *Daemon) handleMoveFinish(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxRequestBody))
-	archive, err := d.finishMove()
+	finish := d.finishMove
+	if r.URL.Path == "/identity/move/afresh" {
+		finish = d.startAfresh
+	}
+	archive, err := finish()
 	if err != nil {
 		writeJSON(w, identityResult{Error: err.Error()})
 		return

@@ -2048,7 +2048,11 @@ func runWhoami() {
 	}
 	writeOwnMachines(os.Stdout, m, id)
 	if isPhraseUser(id) {
-		fmt.Printf("\n%s\n", commandText(moveMarkText))
+		text := moveMarkText
+		if movedToIn(m, id.User) != "" {
+			text = movedMarkText
+		}
+		fmt.Printf("\n%s\n", commandText(text))
 	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)

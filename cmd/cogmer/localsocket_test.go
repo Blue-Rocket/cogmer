@@ -103,7 +103,7 @@ func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
 		"/machines/cloud/add", "/machines/remove", "/machines/newkey",
 		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
 		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified",
-		"/identity/move/start", "/identity/move/finish",
+		"/identity/move/start", "/identity/move/finish", "/identity/move/afresh",
 		"/sync", "/blob",
 	} {
 		for _, method := range []string{"GET", "POST"} {

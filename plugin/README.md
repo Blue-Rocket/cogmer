@@ -90,7 +90,10 @@ before passkeys came from a recovery phrase of 18 words; anyone who has it can s
 it is typed only into that page, never into a session. Such an identity moves to a passkey once,
 from "Move to a passkey" on `/cogmer:self-machines`: the page makes your passkey identity and
 invites it into your rooms, and when a colleague's machine holds each invitation you finish, the
-old identity is archived read-only in your state directory, and you pair with each colleague again. A second machine is added from one you already have, by comparing two
+old identity is archived read-only beside your state directory, and you pair with each colleague again.
+The page asks what to call the turns you wrote before, which stay under the old identity. Your other
+machines then offer to start afresh, archiving the old identity there too, so that you add each to
+your passkey identity as a new machine. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 

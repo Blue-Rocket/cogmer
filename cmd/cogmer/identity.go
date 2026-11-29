@@ -120,6 +120,7 @@ func resolvedHomeDir() string {
 // it only creates the directory there.
 func ensureStateDir() error {
 	dir := homeDir()
+	resumeMove(dir)
 	if err := ensureDir(dir); err != nil {
 		return err
 	}
@@ -179,6 +180,9 @@ func randomID() string {
 
 // LoadIdentity reads ~/.cogmer/identity.json, creating a default on first run.
 func LoadIdentity() (*Identity, error) {
+	// A move to a passkey that stopped between its renames is finished before anything
+	// is read, so that no fresh key is made in place of the moved identity's (D-331).
+	resumeMove(homeDir())
 	priv, err := loadOrCreateKey()
 	if err != nil {
 		return nil, err

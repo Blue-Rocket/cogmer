@@ -40,6 +40,8 @@ type pendingPasskeyCreate struct {
 	// move is set when an identity made from a recovery phrase moves to the passkey, which
 	// then makes a new identity with a machine key of its own in place of this one (D-331).
 	move bool
+	// former is what the user calls the identity a move leaves, as they confirmed it.
+	former string
 }
 
 // passkeyPage is what the daemon's page needs to send the user to the signing page for
@@ -281,7 +283,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
 		d.flows.mu.Unlock()
 		if pc.move {
-			if err := d.prepareMove(user, credential, pc.display, chain, machinePriv, shared); err != nil {
+			if err := d.prepareMove(user, credential, pc.display, pc.former, chain, machinePriv, shared); err != nil {
 				return nil, err
 			}
 			return identityResult{Status: "moving", User: user}, nil

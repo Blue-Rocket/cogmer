@@ -49,7 +49,7 @@ func TestAPhraseIdentityMovesToAPasskeyAndItsRoomsFollow(t *testing.T) {
 	// The move makes the passkey identity through the signing page.
 	p := newSoftPasskey(t)
 	var start passkeyPage
-	a.local(t, "/identity/move/start", createRequest{}, &start)
+	a.local(t, "/identity/move/start", moveStartRequest{FormerName: "Dana's phrase"}, &start)
 	if start.Status != "create" {
 		t.Fatalf("the move did not start making a passkey: %+v", start)
 	}
@@ -89,7 +89,7 @@ func TestAPhraseIdentityMovesToAPasskeyAndItsRoomsFollow(t *testing.T) {
 	if fin.Status != "moved" || !moved {
 		t.Fatalf("the move did not finish: %+v", fin)
 	}
-	archive := filepath.Join(a.d.home, fin.User)
+	archive := fin.User
 	info, err := os.Stat(filepath.Join(archive, "shared.key"))
 	if err != nil || info.Mode().Perm()&0o222 != 0 {
 		t.Fatalf("the old identity's shared key is not archived read-only: %v %v", info, err)
@@ -113,6 +113,9 @@ func TestAPhraseIdentityMovesToAPasskeyAndItsRoomsFollow(t *testing.T) {
 	n.importMoved()
 	if _, ok := n.members.RoomByID(room.RoomID); !ok {
 		t.Fatal("the new identity does not hold the room it was invited into")
+	}
+	if got := n.members.Label(old); got != "Dana's phrase" {
+		t.Errorf("the identity moved from is called %q, not the name the user gave it", got)
 	}
 	nAddr := servePeerTLSHandler(t, n, n.PeerRoutes())
 	n.advertise = nAddr
@@ -163,7 +166,7 @@ func TestAMoveDoesNotWaitOnARoomWithNoOtherGuest(t *testing.T) {
 	foundAndSay(t, a, "ALONE")
 	p := newSoftPasskey(t)
 	var start passkeyPage
-	a.local(t, "/identity/move/start", createRequest{}, &start)
+	a.local(t, "/identity/move/start", moveStartRequest{FormerName: "Dana's phrase"}, &start)
 	spki, _ := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
 	var first passkeyPage
 	a.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
@@ -173,5 +176,128 @@ func TestAMoveDoesNotWaitOnARoomWithNoOtherGuest(t *testing.T) {
 	a.local(t, "/identity/state", struct{}{}, &st)
 	if st.Move == nil || st.Move.Rooms != 1 || !st.Move.Ready {
 		t.Fatalf("a move waits on a room with no other guest: %+v", st.Move)
+	}
+}
+
+// moveStartRequest is the move page's request, with the name the user gives the turns of
+// the identity made from the phrase.
+type moveStartRequest struct {
+	DisplayName string `json:"displayName,omitempty"`
+	MachineName string `json:"machineName,omitempty"`
+	FormerName  string `json:"formerName"`
+}
+
+// startMove makes the passkey identity of a move on m, up to the old identity's
+// invitations.
+func startMove(t *testing.T, m *machine) string {
+	t.Helper()
+	p := newSoftPasskey(t)
+	var start passkeyPage
+	m.local(t, "/identity/move/start", moveStartRequest{FormerName: "before"}, &start)
+	if start.Status != "create" {
+		t.Fatalf("the move did not start: %+v", start)
+	}
+	spki, _ := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
+	var first passkeyPage
+	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	var made identityResult
+	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", first), &made)
+	if made.Status != "moving" {
+		t.Fatalf("the move made no passkey identity: %+v", made)
+	}
+	return made.User
+}
+
+// The move's page asks what to call the earlier identity, and a move without a name is
+// refused (D-313, a colleague has a name only when the user gives one).
+func TestAMoveAsksWhatToCallTheEarlierIdentity(t *testing.T) {
+	a := newMachine(t)
+	createUser(t, a, fixedPhrase(), "Dana", "laptop")
+	var st identityState
+	a.local(t, "/identity/state", struct{}{}, &st)
+	if st.Move == nil || st.Move.FormerName != "Dana (before the passkey)" {
+		t.Fatalf("the page offers no name for the earlier identity: %+v", st.Move)
+	}
+	var res passkeyPage
+	a.local(t, "/identity/move/start", moveStartRequest{}, &res)
+	if res.Error == "" {
+		t.Fatal("a move started with no name for the earlier identity")
+	}
+}
+
+// Finishing a move is two renames of whole directories, so a failure at either leaves one
+// state directory complete: the old one in place after the first, and after the second a
+// new one beside it that the next start puts in place (D-256; D-331).
+func TestAMoveThatFailsAtEitherRenameLeavesOneCompleteStateDirectory(t *testing.T) {
+	for step := 1; step <= 2; step++ {
+		a := newMachine(t)
+		createUser(t, a, fixedPhrase(), "Dana", "laptop")
+		old := a.d.id.User
+		newUser := startMove(t, a)
+		n := 0
+		moveRename = func(from, to string) error {
+			n++
+			if n == step {
+				return os.ErrPermission
+			}
+			return os.Rename(from, to)
+		}
+		_, err := a.d.finishMove()
+		moveRename = os.Rename
+		if err == nil {
+			t.Fatalf("step %d: the move finished through a failed rename", step)
+		}
+		a.use(t)
+		raw, _ := os.ReadFile(filepath.Join(a.d.home, "identity.json"))
+		switch step {
+		case 1:
+			if !strings.Contains(string(raw), old) {
+				t.Fatalf("after a failed archive the state directory is not the old identity's: %s", raw)
+			}
+			if _, err := os.Stat(movingPath(a.d.home)); err != nil {
+				t.Fatalf("after a failed archive the new identity is not still staged: %v", err)
+			}
+		case 2:
+			if _, err := os.Stat(a.d.home); !os.IsNotExist(err) {
+				t.Fatalf("after a failed second rename the state directory is there: %v", err)
+			}
+			id, err := LoadIdentity()
+			if err != nil || id.User != newUser {
+				t.Fatalf("the next start did not put the new identity in place: %+v %v", id, err)
+			}
+		}
+	}
+}
+
+// Once the user moved on one machine, the user's other machines of the identity made from
+// the phrase are told so through the user's lists, refuse a second move, and start afresh
+// to be added to the passkey identity as new machines (D-229; D-331).
+func TestAnotherMachineOfAMovedIdentityStartsAfreshAndRefusesASecondMove(t *testing.T) {
+	a, b := twoMachines(t)
+	newUser := startMove(t, a)
+	a.d.exchangeSelfLists()
+	var st identityState
+	b.local(t, "/identity/state", struct{}{}, &st)
+	if st.Move == nil || st.Move.MovedTo != newUser || !strings.Contains(st.Move.Advice, "start this machine afresh") {
+		t.Fatalf("the other machine is not told the user moved: %+v", st.Move)
+	}
+	var second passkeyPage
+	b.local(t, "/identity/move/start", moveStartRequest{FormerName: "x"}, &second)
+	if !strings.Contains(second.Error, "another machine") {
+		t.Fatalf("a second move was not refused: %+v", second)
+	}
+	b.d.afterMove = func() {}
+	var res identityResult
+	b.local(t, "/identity/move/afresh", struct{}{}, &res)
+	if res.Status != "moved" {
+		t.Fatalf("the machine did not start afresh: %+v", res)
+	}
+	b.use(t)
+	id, err := LoadIdentity()
+	if err != nil || id.HasUser() {
+		t.Fatalf("the machine started afresh still speaks for a user: %+v %v", id, err)
+	}
+	if _, err := os.Stat(filepath.Join(res.User, "identity.json")); err != nil {
+		t.Fatalf("the earlier identity is not archived: %v", err)
 	}
 }

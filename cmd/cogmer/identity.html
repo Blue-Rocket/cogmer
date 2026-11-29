@@ -298,7 +298,11 @@ function reachText(m){
 function moveCard(){
   const m = state.move;
   if(!m) return '';
+  if(m.movedTo) return `<div class="card"><h2>Add this machine to your passkey identity</h2><p style="margin:0 0 6px">${esc(m.advice)}</p>
+    <div class="row"><button class="yes" id="moveAfresh">Start this machine afresh</button></div></div>`;
   if(!m.started) return `<div class="card"><h2>Move to a passkey</h2><p style="margin:0 0 6px">${esc(m.advice)}</p>
+    <label for="formerName">What to call the turns written as you so far, which stay under the identity made from your phrase</label>
+    <input id="formerName" autocomplete="off" value="${esc(m.formerName)}">
     <div class="row"><button class="yes" id="moveStart">Move to a passkey</button></div></div>`;
   return `<div class="card"><h2>Moving to a passkey</h2><p style="margin:0 0 6px">Your passkey identity is made, and
     invited into your rooms. A guest holds the invitation in ${esc(m.delivered)} of ${esc(m.rooms)} rooms.
@@ -308,8 +312,14 @@ function moveCard(){
 }
 function wireMove(){
   if(el('moveStart')) el('moveStart').onclick = async () => {
-    const res = await post('/identity/move/start', {}).catch(e => ({error:e.message}));
+    const res = await post('/identity/move/start', {formerName: el('formerName').value}).catch(e => ({error:e.message}));
+    if(res.error){ machines(res.error); return; }
     afterPasskey(res);
+  };
+  if(el('moveAfresh')) el('moveAfresh').onclick = async () => {
+    const res = await post('/identity/move/afresh', {}).catch(e => ({error:e.message}));
+    if(res.error){ machines(res.error); return; }
+    done('This machine starts afresh, and its earlier identity is archived. Run any cogmer command, and on its page answer that you have a machine of your passkey identity with you, to add this one to it.');
   };
   if(el('moveFinish')) el('moveFinish').onclick = async () => {
     const res = await post('/identity/move/finish', {}).catch(e => ({error:e.message}));

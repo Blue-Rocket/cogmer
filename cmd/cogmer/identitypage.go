@@ -97,6 +97,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
 	mux.HandleFunc("/identity/move/start", guardLocal(d.handleMoveStart))
 	mux.HandleFunc("/identity/move/finish", guardLocal(d.handleMoveFinish))
+	mux.HandleFunc("/identity/move/afresh", guardLocal(d.handleMoveFinish))
 	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 

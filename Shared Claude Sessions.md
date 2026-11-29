@@ -559,7 +559,10 @@ passkey, which they do once on one machine. The move makes a passkey identity be
 old one and has the old identity invite it into every room, and finishes once another
 guest of each room holds that invitation, so that no room is left without the user. The
 user then pairs with each colleague again, who verifies the new identity, and the user's
-rooms come back from them, with the old identity's turns kept under its name.
+rooms come back from them, with the old identity's turns kept under a name the user gives
+it. The user's other machines are then told that the user moved, refuse to move again, and
+start afresh to be added to the passkey identity, so that one user is never two passkey
+identities.
 
 For a user made before passkeys, whoever holds the recovery phrase is the user. The
 phrase is the only way back to such an identity once every machine is gone, so a user who
