@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/ed25519"
-	"crypto/tls"
 	"net"
 	"net/http"
 	"strings"
@@ -35,7 +34,7 @@ func serveCounted(t *testing.T, d *Daemon, addr string) *countedServer {
 			cs.conns.Add(1)
 		}
 	}}
-	go func() { _ = cs.server.Serve(tls.NewListener(raw, conf)) }()
+	go func() { _ = cs.server.Serve(peerListener(raw, conf)) }()
 	t.Cleanup(func() { _ = cs.server.Close() })
 	return cs
 }

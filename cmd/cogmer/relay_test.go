@@ -35,7 +35,7 @@ func serveThroughRelay(t *testing.T, base string, p *offlinePeer) string {
 	}
 	l := listenRelay(base, p.d.id.private, false)
 	srv := peerServer(p.d.PeerRoutes())
-	go func() { _ = srv.Serve(tls.NewListener(l, conf)) }()
+	go func() { _ = srv.Serve(peerListener(l, conf)) }()
 	t.Cleanup(func() { _ = srv.Close(); _ = l.Close() })
 	select {
 	case <-l.first:
@@ -346,7 +346,7 @@ func TestTheSelfCheckDialsTheMachinesOwnKeyThroughTheRelay(t *testing.T) {
 	l := listenRelay(base, a.d.id.private, false)
 	t.Cleanup(func() { _ = l.Close() })
 	srv := peerServer(a.d.PeerRoutes())
-	go func() { _ = srv.Serve(tls.NewListener(l, conf)) }()
+	go func() { _ = srv.Serve(peerListener(l, conf)) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	check := relaySelfCheck(l)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

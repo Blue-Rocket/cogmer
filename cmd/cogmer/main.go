@@ -1,10 +1,9 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"bytes"
 	"context"
-	"crypto/tls"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -664,12 +663,12 @@ func runDaemon() {
 	if terr != nil {
 		log.Fatalf("peer tls: %v", terr)
 	}
-	peer = tls.NewListener(peer, serverTLS)
+	peer = peerListener(peer, serverTLS)
 	if tcListener != nil {
-		tcListener = tls.NewListener(tcListener, serverTLS)
+		tcListener = peerListener(tcListener, serverTLS)
 	}
 	if relayL != nil {
-		relayL = tls.NewListener(relayL, serverTLS)
+		relayL = peerListener(relayL, serverTLS)
 	}
 
 	rooms, _ := members.Rooms()
