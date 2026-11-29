@@ -154,6 +154,11 @@ it can say so when a command does not work.
   `~/.cogmer`, and cogmer gives their model the turn's text and not the image.
   A picture attached in a Cowork cloud task is sent with its turn, and a Cowork session on your
   computer sends the text of a turn and no picture.
+- A machine whose operator's configuration file, `/etc/cogmer/config.json`, sets a `retention`
+  keeps only that many bytes of each room's newest turns. It tells the colleagues' machines it
+  syncs with how much it keeps, and, for each machine whose turns it deleted, the last turn it
+  deleted. With no file, as on a
+  computer of your own, your machine keeps every turn and says nothing of it.
 - Everything your machine sends carries the certificates that tie it to you: your identifier, the
   version of your machines' shared key, and this machine's name and number. Your own machines
   also send each other the shared key, your list of colleagues with their labels and whether you

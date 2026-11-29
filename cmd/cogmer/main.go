@@ -715,6 +715,10 @@ func runDaemon() {
 	if rd, ok := dialers[schemeRelay].(*relayDialer); ok {
 		rd.setNameOf(d.directNameOf)
 	}
+	// The operator's retention is read before the first poll, so that no poll asks for the
+	// turns it would delete (D-364).
+	d.retainPass()
+	go d.RunRetention(retentionEvery)
 	go d.RunSync(peerList(), syncInterval())
 	go d.replaySpool()
 	go d.RunImages(2 * time.Second)

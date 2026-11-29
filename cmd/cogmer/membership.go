@@ -298,6 +298,9 @@ func OpenMembership() (*Membership, error) {
 	if err := addColumnIfMissing(db, "identity_push", "queued_at", "TEXT"); err != nil {
 		return nil, fmt.Errorf("migrate propagation: %w", err)
 	}
+	if err := addColumnIfMissing(db, "identity_scanned", "store_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return nil, fmt.Errorf("migrate propagation: %w", err)
+	}
 	if _, err := db.Exec(machineLinksSchema); err != nil {
 		return nil, fmt.Errorf("init machine links: %w", err)
 	}

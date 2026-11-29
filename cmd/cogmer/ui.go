@@ -156,6 +156,10 @@ type uiState struct {
 	Hidden []string          `json:"hidden,omitempty"`
 	Marks  map[string]string `json:"marks,omitempty"`
 	hidden []string
+	// Kept is what the page says above the oldest turn this machine holds, when earlier turns
+	// are not here: that this machine deleted them under its retention and which colleagues'
+	// machines hold them, or that they have not reached it (D-364).
+	Kept *keptView `json:"kept,omitempty"`
 }
 
 // subscribe registers a channel woken whenever the room changes.
@@ -222,6 +226,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st := uiState{Room: cur.RoomID, RoomName: cur.RoomName, SelfPeerID: self, Peers: d.roomPeerStatus(cur.RoomID),
 		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID))}
 	st.Guests = d.guestView(store, cur.RoomID)
+	st.Kept = d.keptFor(store, cur.RoomID)
 	st.Lists = d.cloudListsView()
 	st.Names = d.namesView()
 	st.KeyNotices = d.members.KeyNotices(d.id)
@@ -619,6 +624,11 @@ func exportMarkdown(st uiState, at time.Time) string {
 		}
 	}
 	fmt.Fprintf(&b, "# %s\n\nExported %s from cogmer. %d turns.\n", title, at.Local().Format("2006-01-02 15:04"), counted)
+	// A machine that does not hold the room's earliest turns says so, as the page does, so
+	// that a part of a room is never taken for the whole (D-218, D-364).
+	if t := keptText(st); t != "" {
+		fmt.Fprintf(&b, "\n%s\n", t)
+	}
 	for _, e := range st.Events {
 		who := firstNonEmpty(e.Label, e.Display)
 		if e.EventType == "ASSISTANT_MESSAGE" {
