@@ -33,8 +33,7 @@ Measured or read:
 
 Measured: what a daemon costs with colleagues and turns, and which part of the design each part of that cost
 comes from, in the results below. Not known: what a colleague on another machine costs in bytes on the network,
-what the overlay costs with turns, how the store and memory grow over hours of turns, what an OS user or a
-container adds, and what an ARM server does.
+what the overlay costs with turns, and how the store and memory grow over hours of turns.
 
 ## Servers
 
@@ -340,9 +339,9 @@ not delivered within ten intervals, or a daemon's log has a line "is unreachable
     whether memory, the cost of an idle poll and the time a hook takes grow with the store. Turns written
     at the reference rate would reach a quarter of a day in 6 hours, so the fill replaces waiting with
     writing. A user's store at a year would hold about 1.6 million turns, which no run here reaches.
-11. Isolation. Measurement 6 repeated with each daemon run as an OS user of its own and then with each in a
-    container of its own, built `FROM scratch` as the container tests' images are. The answer is what each adds
-    for one daemon. OS users need root to make, and the user makes them. Docker runs here under `sg docker`.
+11. Isolation. Measured on 2026-11-28 with each daemon run as an OS user of its own in the systemd sandbox of
+    D-363 (a hosted user's daemon runs under an account of its own in a systemd sandbox on an ordinary virtual machine),
+    in `docs/work/gvisor-spike-2026-11-28.md`.
 
 12. A user on the current build, for choosing between a process for each user and one process for many
     (the open item "Nothing decides how hosted machines run or how each one's page gets its address").
@@ -368,8 +367,7 @@ not delivered within ten intervals, or a daemon's log has a line "is unreachable
 
 The results become one table of the terms with their units, the reference user's cost an hour from them, and,
 for each server in the table above, the users it holds by memory and by CPU and the cost of one user a month.
-The droplet's numbers stand for the x86 servers. The ARM servers are priced from the same numbers until one is
-measured, which is a question below.
+The droplet's numbers stand for the x86 servers. The ARM servers in the table are priced from the same numbers.
 
 Each result goes in a commit that says when, on what machine and build, and what was seen (W-91 in
 `docs/writing.md`, a commit that records evidence says how it was run), and the item is rewritten from them.
@@ -401,18 +399,11 @@ Each result goes in a commit that says when, on what machine and build, and what
 - The terms are small. One poll may cost well under one tick of CPU, so CPU for a term comes from the total
   over a run divided by the polls, never from one sample.
 
-### Order
+### Order and questions
 
 1. Measurement 12, about an hour, and measurement 10, at a quarter, a half, one and two days of turns,
    which takes about an hour and makes the stores measurement 13 starts from.
 2. Measurement 13, on the stores measurement 10 leaves.
-3. Measurement 11, which needs the harness to run a daemon as an OS user of its own and in a container of its
-   own, which it cannot yet do.
-4. An ARM server, once the question below is answered.
 
-### Questions
-
-- Is there a pair of builds where the newer migrates the older's stores, so that a start after an upgrade can
-  be measured? Measurement 9 measures a start with nothing to migrate.
-- Should an ARM server be rented for the measurements, since the cheapest servers in the table are ARM and
-  the droplet is not?
+Not known: whether a pair of builds exists where the newer migrates the older's stores, so that a start after
+an upgrade can be measured. Measurement 9 measures a start with nothing to migrate.

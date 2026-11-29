@@ -1,9 +1,9 @@
 # The systemd sandbox and gVisor on the measurement droplet, 2026-11-28
 
-Material for the open item "Nothing decides how hosted machines run or how each one's page gets its address" in
+Material for the open item "A hosted machine's cost is measured for one daemon over minutes" in
 `docs/open.md`. Delete this with it.
 
-A daemon in the systemd sandbox chosen provisionally for hosted machines costs what a bare daemon costs: the same
+A daemon in the systemd sandbox in which D-363 (a hosted user's daemon runs under an account of its own in a systemd sandbox on an ordinary virtual machine) runs hosted machines costs what a bare daemon costs: the same
 memory, CPU, delivery time within measurement noise, and a start about 0.035s slower. Every option of the sandbox
 applied, and none stopped the daemon from working. A daemon under gVisor's systrap platform with no rooms held 12MB
 to 19MB more PSS than a bare daemon and took 12 to 17 CPU seconds an hour more, and its system calls cost about 8
