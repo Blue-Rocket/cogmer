@@ -882,10 +882,15 @@ Before a machine is hosted for a user, the user is told that its operator holds 
 lets it speak as them and keeps every turn of their rooms, so that the user chooses
 hosting knowing what they give the operator.
 
-cogmer certifies an operator with a root key that is kept offline on two security keys,
-and every machine checks a hosted machine's operator against the root's public keys, which
-the released program carries, so that nobody who breaks into a service cogmer runs online
-can make an operator that machines trust.
+cogmer certifies an operator with a root key held apart from every server cogmer runs, as
+a key in an AWS account used for nothing else, with a security key kept offline as its
+backup, and every machine checks a hosted machine's operator against the root's public
+keys, which the released program carries, so that nobody who breaks into a server cogmer
+runs can make an operator that machines trust.
+
+A user is told that AWS, anyone who gets into the AWS account that holds cogmer's root
+key, or anyone who holds its backup security key and PIN could make an operator that
+machines trust, so that the user knows whom the mark of a hosted machine rests on.
 
 A machine refuses to connect or sync with a hosted machine whose operator cogmer has
 revoked, or whose operator's certificate has ended, so that an operator that breaks

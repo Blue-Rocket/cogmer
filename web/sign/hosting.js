@@ -10,9 +10,9 @@
 
 import { Bytes, b64u, unb64u } from "./record.js";
 
-// ROOT_KEYS are cogmer's root keys (D-355, cogmer's root key is two security keys for the site
-// root.cogmer.ai), as rootKeys in cmd/cogmer/operators.go holds them, and are empty until the
-// ceremony that makes them, so that until then no certificate verifies here.
+// ROOT_KEYS are cogmer's root keys (D-361, cogmer's root is an AWS KMS key and a security key
+// kept offline, either of which signs), as rootKeys in cmd/cogmer/operators.go holds them, and
+// are empty until the two keys are made, so that until then no certificate verifies here.
 export const ROOT_KEYS = [];
 
 // CHAINS is where the copy at cogmer.ai answers with every chain filed under a credential.
@@ -65,7 +65,7 @@ function rawSignature(der) {
   return out;
 }
 
-// verifyAssertion checks what the daemon's verifyFor checks: that the passkey or security key whose
+// verifyAssertion checks what the daemon's verifyFor checks: that the passkey or root key whose
 // key is id signed hash on origin, for site, with the user verified.
 async function verifyAssertion(site, origin, id, a, hash) {
   const authData = unb64u(a.authenticatorData);

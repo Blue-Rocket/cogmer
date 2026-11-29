@@ -190,6 +190,11 @@ it can say so when a command does not work.
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
   `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
   carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
+- cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
+  in an AWS account cogmer uses for nothing else, with a security key cogmer keeps offline as its
+  backup. AWS, anyone who gets into that account, or anyone who holds the security key and its PIN
+  could sign a list or certify an operator, and your daemon would then show a machine as hosted by
+  that operator.
 - Before your daemon sends a turn, an invitation or a verification step to a machine that an
   operator hosts, it sends an empty request naming that machine to the operator's wake host,
   `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The

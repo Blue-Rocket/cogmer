@@ -11,9 +11,10 @@ import (
 
 // --- operators: who may run a hosted machine, and how every daemon knows ---
 //
-// cogmer's root key, two security keys kept offline, signs each operator's
-// certificate and the list of revoked operator keys (D-355, cogmer's root key is two
-// security keys for the site root.cogmer.ai). An operator's key certifies each machine
+// cogmer's root, an AWS KMS key with a security key kept offline as its backup,
+// signs each operator's certificate and the list of revoked operator keys (D-361,
+// cogmer's root is an AWS KMS key and a security key kept offline, either of which
+// signs). An operator's key certifies each machine
 // it hosts (D-357, a hosted machine is marked by a certificate from its operator's
 // key), and the machine carries both
 // certificates in its chain. Every record the root signs carries its scheme among the
@@ -21,13 +22,15 @@ import (
 // signs does (D-330, a record the passkey signs is a WebAuthn assertion over the hash of
 // its fields, its scheme among them).
 
-// rootParty is the relying party of the root's two security keys. No user's passkey
-// belongs to it, so no assertion a user gives can pass as the root's.
+// rootParty is the relying party the root's two keys sign for: the security key's
+// credential belongs to it, and the KMS key's signing tool writes the authenticator data
+// and client data a security key would give for it. No user's passkey belongs to it, so
+// no assertion a user gives can pass as the root's.
 var rootParty = relyingParty{site: "root.cogmer.ai", origin: "https://root.cogmer.ai"}
 
 // rootKeys are the public keys of cogmer's root, written as a passkey user is, and a
-// record either one signs counts. It is empty until the ceremony that makes the keys,
-// so until then no operator certificate and no revocation list verifies. A test sets
+// record either one signs counts. It is empty until the two keys are made, so until
+// then no operator certificate and no revocation list verifies. A test sets
 // it to keys of its own.
 var rootKeys = []string{}
 
@@ -130,7 +133,7 @@ func (c OperatorCert) signingBytes() ([]byte, error) {
 	}
 }
 
-// Hash is the record's hash, which is the challenge the root's security key signs.
+// Hash is the record's hash, which is the challenge of the root's assertion.
 func (c OperatorCert) Hash() [32]byte { return recordHash(c.signingBytes()) }
 
 // rootKey finds the root key a record names among the program's.

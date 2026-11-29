@@ -3,6 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -15,10 +21,10 @@ import (
 	"time"
 )
 
-// Software keys stand in for the root's two security keys: a softPasskey for the
-// root's site signs as a security key does once the ceremony's tool has written the
-// client data (D-355, cogmer's root key is two security keys for the site
-// root.cogmer.ai).
+// Software keys stand in for the root's two keys: a softPasskey for the root's site
+// signs as the security key does once the signing tool has written the client data,
+// and kmsDigestSign signs as the KMS key does (D-361, cogmer's root is an AWS KMS key
+// and a security key kept offline, either of which signs).
 
 func newSoftRoot(t testing.TB) *softPasskey {
 	t.Helper()
@@ -102,6 +108,72 @@ func TestAnOperatorCertificateVerifiesUnderEitherRootKey(t *testing.T) {
 	}
 }
 
+// kmsDigestSign signs hash as the root's signing tool has the KMS key sign it: the tool
+// writes the authenticator data a security key would give for root.cogmer.ai, with the
+// user present and verified and a counter of 0, and the client data with the hash as its
+// challenge, and KMS signs the SHA-256 of the two (ECDSA_SHA_256, message type DIGEST)
+// and returns the signature DER-encoded, as ecdsa.SignASN1 does here.
+func kmsDigestSign(t *testing.T, key *ecdsa.PrivateKey, hash [32]byte) Assertion {
+	t.Helper()
+	site := sha256.Sum256([]byte("root.cogmer.ai"))
+	authData := append(append([]byte{}, site[:]...), 0x01|0x04)
+	authData = binary.BigEndian.AppendUint32(authData, 0)
+	cdj := []byte(`{"type":"webauthn.get","challenge":"` + base64.RawURLEncoding.EncodeToString(hash[:]) + `","origin":"https://root.cogmer.ai"}`)
+	cdHash := sha256.Sum256(cdj)
+	digest := sha256.Sum256(append(append([]byte{}, authData...), cdHash[:]...))
+	der, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	return Assertion{AuthenticatorData: enc(authData), ClientDataJSON: enc(cdj), Signature: enc(der)}
+}
+
+// A record the root's KMS key signs through the signing tool verifies with the verifier
+// every receiver runs, beside one the security key signs, and a signature from another
+// key under the KMS key's name does not.
+func TestARecordTheKMSKeySignsVerifiesAsTheRoots(t *testing.T) {
+	kms, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kmsID, err := P256IDFromPublic(&kms.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := newSoftRoot(t)
+	old := rootKeys
+	rootKeys = []string{kmsID, backup.ID(t)}
+	t.Cleanup(func() { rootKeys = old })
+	now := time.Now()
+
+	c := OperatorCert{Scheme: operatorCertScheme, Root: kmsID, Operator: "cogmer", Name: "cogmer",
+		Key: stateKeyFrom("op").id, Domain: "cogmer.ai", NotBefore: certTime(now), NotAfter: certTime(now.Add(time.Hour))}
+	a := kmsDigestSign(t, kms, c.Hash())
+	c.Assertion = &a
+	if err := c.Verify(); err != nil {
+		t.Errorf("an operator certificate the KMS key signed is refused: %v", err)
+	}
+
+	l := RevocationList{Scheme: revocationsScheme, Root: kmsID, Version: 1, Issued: certTime(now),
+		Revoked: []string{stateKeyFrom("revoked").id}}
+	la := kmsDigestSign(t, kms, l.Hash())
+	l.Assertion = &la
+	if err := l.Verify(); err != nil {
+		t.Errorf("a revocation list the KMS key signed is refused: %v", err)
+	}
+
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := kmsDigestSign(t, other, c.Hash())
+	c.Assertion = &forged
+	if err := c.Verify(); err == nil {
+		t.Error("a certificate naming the KMS key and signed by another key verified")
+	}
+}
+
 func TestAnOperatorCertificateNotSignedByTheRootIsRefused(t *testing.T) {
 	root, stranger := newSoftRoot(t), newSoftRoot(t)
 	withRoots(t, root)
@@ -142,7 +214,7 @@ func TestAnUnverifiedRootSignatureIsRefused(t *testing.T) {
 	now := time.Now()
 	c := signOperator(t, root, "cogmer", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
 	if err := c.Verify(); err == nil || !strings.Contains(err.Error(), "did not verify the user") {
-		t.Errorf("a root signature given without the security key's PIN was accepted, or refused for another reason: %v", err)
+		t.Errorf("a root signature that says the user was not verified was accepted, or refused for another reason: %v", err)
 	}
 }
 

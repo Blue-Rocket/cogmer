@@ -167,8 +167,8 @@ func (a Assertion) VerifyOver(pub *ecdsa.PublicKey, hash [32]byte) error {
 }
 
 // verifyFor is VerifyOver for the relying party rp, which is the user's passkey or
-// cogmer's root key (D-355, cogmer's root key is two security keys for the site
-// root.cogmer.ai), so that both are checked by one verifier.
+// cogmer's root (D-361, cogmer's root is an AWS KMS key and a security key kept
+// offline, either of which signs), so that both are checked by one verifier.
 func (a Assertion) verifyFor(rp relyingParty, pub *ecdsa.PublicKey, hash [32]byte) error {
 	authData, err := decodePart("authenticator data", a.AuthenticatorData)
 	if err != nil {
