@@ -121,7 +121,7 @@
     let firstState = true;
     let noArrival = false;
     function composed() {
-      const s = Object.assign({}, state, { events: loaded, noArrival: noArrival });
+      const s = Object.assign({}, state, { events: loaded, noArrival: noArrival, atStart: !more });
       noArrival = false;
       return JSON.stringify(s);
     }

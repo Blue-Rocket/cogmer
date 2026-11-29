@@ -113,6 +113,11 @@ CREATE TABLE IF NOT EXISTS events (
   chain             TEXT,
   identity_version  INTEGER,
   removals_seen     TEXT,
+  -- The bytes of the event's text, metadata and certificate chain, which a turn counts for
+  -- against a retention (D-364, a daemon keeps of each room only the newest history its
+  -- operator's configuration file allows). NULL in a row an earlier program wrote, which is
+  -- measured where it is read.
+  size              INTEGER,
   -- An event is identified by its signer, room and sequence, since each machine of a
   -- user numbers its own events (D-239, an event a machine signs for its user names the signing key; D-027, a sequence conflict is quarantined).
   -- For a v3 event the signer is the peer, so this is the old (peer_id,
@@ -238,6 +243,9 @@ func OpenStore(room string) (*Store, error) {
 	if _, err := db.Exec(refusalSchema); err != nil {
 		return nil, fmt.Errorf("init refusals: %w", err)
 	}
+	if _, err := db.Exec(retentionSchema); err != nil {
+		return nil, fmt.Errorf("init retention: %w", err)
+	}
 	return &Store{db: db, imageDir: filepath.Join(dir, room+".images")}, nil
 }
 
@@ -300,7 +308,7 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	for _, c := range []string{"signer TEXT", "chain TEXT", "identity_version INTEGER", "removals_seen TEXT"} {
+	for _, c := range []string{"signer TEXT", "chain TEXT", "identity_version INTEGER", "removals_seen TEXT", "size INTEGER"} {
 		name, typ, _ := strings.Cut(c, " ")
 		if err := addColumnIfMissing(db, "events", name, typ); err != nil {
 			return fmt.Errorf("migrate %s: %w", name, err)
@@ -329,8 +337,21 @@ func migrate(db *sql.DB) error {
 	// neither reads the content of every event the room holds or sorts the room's
 	// history on every poll. It is made after the rekey, which rebuilds the table
 	// without it.
-	_, err = db.Exec(`CREATE INDEX IF NOT EXISTS idx_events_room_signer ON events(room_id, signer, peer_sequence)`)
-	return err
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_events_room_signer ON events(room_id, signer, peer_sequence)`); err != nil {
+		return err
+	}
+	// A retention reads a room's turns from the newest back, with their sizes, and the last
+	// event of each signer at or before a time, through these, so that neither reads the
+	// content of the room's history (D-364).
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_events_room_time ON events(room_id, timestamp, event_type, size)`,
+		`CREATE INDEX IF NOT EXISTS idx_events_room_signer_time ON events(room_id, signer, timestamp, peer_sequence)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rekeyEventsOnSigner rebuilds an events table whose uniqueness is on (peer_id,
@@ -597,11 +618,12 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		INSERT INTO events
 		  (event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
 		   user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-		   signature, sig_version, signer, chain, identity_version, removals_seen)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   signature, sig_version, signer, chain, identity_version, removals_seen, size)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID,
 		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content,
-		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, version, removals); err != nil {
+		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, version, removals,
+		len(ev.Content)+len(ev.Metadata)+len(chain.String)); err != nil {
 		return InsertStored, err
 	}
 	return InsertStored, tx.Commit()
@@ -1016,12 +1038,22 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 	// Each signer's run of stored events starts from where held_runs says an earlier
 	// poll found it ended, so a poll reads only the events stored since, and nothing of
 	// a room whose events have not changed but one probe for each signer. held_runs
-	// counts stored events alone, which are never removed, so it only ever rises; the
-	// refused and quarantined sequences, which a refusal cleared can remove, are added
-	// here at each poll.
+	// only ever rises; the refused and quarantined sequences, which a refusal cleared can
+	// remove, are added here at each poll. The turns a retention deleted count as held up
+	// to the sequence it recorded for each signer, which is where the signer's run starts,
+	// so that sync never asks for them again (D-364).
 	signers, err := s.signers(room)
 	if err != nil {
 		return nil, err
+	}
+	dropped, err := s.Dropped(room)
+	if err != nil {
+		return nil, err
+	}
+	for k := range dropped {
+		if !slices.Contains(signers, k) {
+			signers = append(signers, k)
+		}
 	}
 	runs := map[string]int64{}
 	rows, err := s.db.Query(`SELECT signer, through FROM held_runs WHERE room_id = ?`, room)
@@ -1043,7 +1075,8 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 	}
 	state := map[string]int64{}
 	for _, k := range signers {
-		stored, err := s.runFrom(room, k, runs[k])
+		from := max(runs[k], dropped[k])
+		stored, err := s.runFrom(room, k, from)
 		if err != nil {
 			return nil, err
 		}

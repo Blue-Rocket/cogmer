@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -44,6 +45,15 @@ type syncRequest struct {
 	// it to the user, which is not signed and proves itself (D-044, sync requests are signed; D-219, a user is a master key that certifies machines through a shared key).
 	Signer string `json:"signer,omitempty"`
 	Chain  *Chain `json:"chain,omitempty"`
+	// Window is the bytes of the room's newest turns the asker keeps, under its operator's
+	// retention, and 0 when it keeps everything (D-364, a daemon keeps of each room only the
+	// newest history its operator's configuration file allows). The answer leaves out the
+	// turns outside it and says where they end for each signer.
+	Window int64 `json:"window,omitempty"`
+	// Skip is, for each signer whose turns the answering machine deleted past what the asker
+	// holds from the start, the run the asker holds after them, so that the answer starts
+	// past it while Have still says what the asker holds from the start.
+	Skip map[string]int64 `json:"skip,omitempty"`
 }
 
 type syncResponse struct {
@@ -53,6 +63,12 @@ type syncResponse struct {
 	// More says that the page left out events the asker lacks, which it asks for again
 	// from what it then holds (D-366).
 	More bool `json:"more,omitempty"`
+	// Dropped is, for each signer, the sequence through which the answering machine deleted
+	// its turns under its own retention, which the asker does not count as held (D-364).
+	Dropped map[string]int64 `json:"dropped,omitempty"`
+	// Outside is, for each signer, the sequence through which its turns fall outside the
+	// window the asker keeps, which the asker records as deleted and never asks for again.
+	Outside map[string]int64 `json:"outside,omitempty"`
 }
 
 // handleSync answers with what the caller is missing. It is a pull: a peer asks,
@@ -139,19 +155,67 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// What the poll says it holds is what a hosted machine judges, when it stops, whether
 	// the machine lacks anything by (D-351, a hosted machine keeps a file that says whether
 	// any machine lacks what it holds).
-	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have)
-	// Every answer is a page (D-366, a sync answer carries a bounded page of events).
-	evs, more, err := store.EventsPage(room.RoomID, req.Have, nil)
+	//
+	// A machine that lacks turns this machine deleted names the run it holds past them,
+	// which is what it holds of what this machine can send (D-364, a daemon keeps of each
+	// room only the newest history its operator's configuration file allows).
+	from := map[string]int64{}
+	held := map[string]int64{}
+	for k, v := range req.Have {
+		held[k] = v
+	}
+	for k, v := range req.Skip {
+		if v > held[k] {
+			held[k], from[k] = v, v
+		}
+	}
+	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, held)
+	dropped, err := store.Dropped(room.RoomID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	d.noteDroppedHolder(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have, dropped)
+	// Every answer is a page (D-366, a sync answer carries a bounded page of events).
+	evs, more, err := store.EventsPage(room.RoomID, req.Have, from)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// An asker that keeps a window of the room is sent none of the turns outside it, and is
+	// told where they end for each signer, so that it records them as deleted. The window is
+	// cut only when the page holds a turn, so that a poll with nothing to send costs nothing.
+	var outside map[string]int64
+	if req.Window > 0 && slices.ContainsFunc(evs, func(e Event) bool { return isTurnType(e.EventType) }) {
+		cuts, err := store.windowCuts(room.RoomID, req.Window)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for k, c := range cuts {
+			if c > req.Have[k] && c > from[k] {
+				if outside == nil {
+					outside = map[string]int64{}
+				}
+				outside[k], from[k] = c, c
+			}
+		}
+		if outside != nil {
+			if evs, more, err = store.EventsPage(room.RoomID, req.Have, from); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 	evs = d.onlyServed(room.RoomID, evs)
 	out := make([]wireEvent, 0, len(evs))
 	for _, e := range evs {
 		out = append(out, toWire(e))
 	}
-	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more})
+	if len(dropped) == 0 {
+		dropped = nil
+	}
+	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more, Dropped: dropped, Outside: outside})
 }
 
 func peerList() []string {
@@ -475,10 +539,15 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	if err != nil {
 		return 0, false, err
 	}
+	skip, err := d.skipFor(store, addr, room.RoomID, have)
+	if err != nil {
+		return 0, false, err
+	}
 	body, _ := json.Marshal(syncRequest{
 		Protocol: wireVersion, RoomID: room.RoomID, Have: have,
 		PeerID: cred.PeerID, Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature,
 		Endpoint: cred.Endpoint, Signer: cred.Signer, Chain: cred.Chain,
+		Window: d.retentionBytes(), Skip: skip,
 	})
 	resp, err := client.Post(peerURL("/sync"), "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -539,9 +608,21 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 
 	d.markPeerSeen(addr)
 	d.noteRoomAnswered(room.RoomID)
+	d.notePeerDropped(addr, room.RoomID, out.Dropped)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// The turns outside the window this machine keeps are recorded as deleted, and a turn
+	// at or below what this machine deleted is never stored again (D-364).
+	if len(out.Outside) > 0 && d.retentionBytes() > 0 {
+		if _, err := store.RecordDropped(room.RoomID, out.Outside); err != nil {
+			return 0, false, err
+		}
+	}
+	ownDropped, err := store.Dropped(room.RoomID)
+	if err != nil {
+		return 0, false, err
+	}
 	stored, rejected, unverified, notCounting, notGuest := 0, 0, 0, 0, 0
 	ownStored := 0 // events this machine's own user wrote on another of their machines
 	late, oldest := 0, time.Duration(0)
@@ -584,6 +665,9 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	defer readList()
 	for i := range events {
 		ev := events[i]
+		if isTurnType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
+			continue
+		}
 		guestChange := isGuestEventType(ev.EventType)
 		if !guestChange {
 			readList()

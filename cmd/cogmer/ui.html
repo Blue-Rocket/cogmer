@@ -67,6 +67,9 @@
   #notice{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #notice p{margin:0;padding:8px 12px;border-left:3px solid var(--warn);background:var(--card)}
   #notice[hidden]{display:none}
+  #kept{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
+  #kept p{margin:0;padding:8px 12px;border-left:3px solid var(--line);background:var(--card)}
+  #kept[hidden]{display:none}
   #notice code{background:var(--code);padding:1px 5px;border-radius:3px;white-space:nowrap}
   .machine{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:3px;padding:0 4px}
   .marked{font-size:10px;color:var(--warn);border:1px dashed var(--warn);border-radius:3px;padding:0 4px}
@@ -129,6 +132,7 @@
 <div id="names" hidden></div>
 <details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
 <div id="notice" hidden></div>
+<div id="kept" hidden></div>
 <main id="feed"><div class="empty">Waiting for the room…</div></main>
 <button id="jump" hidden></button>
 <!-- cogmer:view-hooks -->
@@ -358,10 +362,35 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     listsEl.textContent=t;
   }
 
+  // Above the oldest turn this machine holds, the page says when earlier turns are not here:
+  // that this machine deleted them under the retention its operator set, and which colleagues'
+  // machines said they hold them, or that they have not reached this machine (D-364). A page
+  // sent only some of the turns says it once it holds the oldest.
+  const kept=document.getElementById('kept');
+  function showKept(state){
+    const k=state.kept;
+    const atStart=!state.paged||state.atStart;
+    kept.hidden=!k||!atStart;
+    if(kept.hidden) return;
+    const names=new Map((state.guests||[]).map(g=>[g.peerId,g.name]));
+    const who=u=>u===state.selfPeerId?'another machine of yours':(names.get(u)||'a colleague');
+    let t;
+    if(k.dropped){
+      t='Earlier turns of this room are not kept on this machine, which keeps the newest '+(k.retention||'part')+' of each room. ';
+      t+=k.heldBy&&k.heldBy.length?'They are held by the machines of: '+k.heldBy.map(who).join(', ')+'.':'No machine that has asked this one for the room says it holds them.';
+    }else{
+      t='Earlier turns of this room have not reached this machine.';
+    }
+    const p=document.createElement('p');
+    p.textContent=t;
+    kept.replaceChildren(p);
+  }
+
   function draw(state){
     roomTitle=state.roomName||state.room;
     showLists(state);
     showNotice(state);
+    showKept(state);
     showRemoved(state);
     showNames(state);
     showKeyNotices(state);

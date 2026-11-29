@@ -86,6 +86,15 @@ type Daemon struct {
 	stores   map[string]*Store
 	storesMu sync.Mutex
 
+	// configPath is the operator's configuration file, which is operatorConfigPath unless a
+	// test runs several machines in one process, and opSettings logs what is wrong with it
+	// once for each version of it. retention is what the last pass read of its retention
+	// (D-364, a daemon keeps of each room only the newest history its operator's
+	// configuration file allows).
+	configPath string
+	opSettings operatorSettings
+	retention  retentionState
+
 	// Verification sessions, one per peer, held only while a person has asked
 	// for one. Nothing here is created by an incoming request (D-162).
 	verifying map[string]*verifySession

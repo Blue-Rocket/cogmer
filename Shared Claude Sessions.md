@@ -875,12 +875,22 @@ finds the user's identity.
 
 A hosted machine joins every room its user's sessions join and keeps the room's turns,
 so that a turn sent from a cloud session that ends before a colleague's machine has the
-turn is not lost, and a new cloud session has the room's history while every colleague's
-machine is off.
+turn is not lost, and a new cloud session has the room's recent history while every
+colleague's machine is off.
+
+A hosted machine keeps of each room only its newest turns, up to an amount its operator
+sets for every machine it runs, and the machine deletes the older turns itself, so that
+the operator can bound what a room costs without learning whose rooms are busy.
+
+A page that shows the oldest turn its machine holds says, when earlier turns are not kept
+on that machine, how much of each room the machine keeps and which colleagues' machines
+said they hold the earlier turns, so that a user never takes the room to begin where their
+machine's turns do.
 
 Before a machine is hosted for a user, the user is told that its operator holds what
-lets it speak as them and keeps every turn of their rooms, so that the user chooses
-hosting knowing what they give the operator.
+lets it speak as them and keeps the newest turns of their rooms, up to an amount the
+operator sets, and that older turns are deleted, so that the user chooses hosting knowing
+what they give the operator and what they give up.
 
 cogmer certifies an operator with a root key held apart from every server cogmer runs, as
 a key in an AWS account used for nothing else, with a security key kept offline as its
@@ -2410,8 +2420,7 @@ Injected context is never summarized by a model.
 
 # 22\. Persistence
 
-Each machine keeps a complete local database of every room a session on it has joined,
-in SQLite:
+Each machine keeps a local database of every room a session on it has joined, in SQLite:
 
 ```
 ~/.cogmer/
@@ -2426,6 +2435,10 @@ in SQLite:
 
 A room's database is named by the room's identifier, never by its name, because names
 may collide and identifiers do not.
+
+A machine keeps every turn of its rooms unless its operator's configuration sets how much
+of each room to keep, so that a user's own computer holds the whole of each room's history
+and an operator who runs machines for many users can bound what each room costs.
 
 A cogmer that finds a machine's stored state in a form newer than it can read neither reads
 nor changes it, and says that the plugin needs updating, so that running an older cogmer never
@@ -2826,6 +2839,11 @@ user's turns, which the user is told when they choose it, and the user's own tur
 still shared with the room.
 
 Nothing a user configures for reaching other machines is committed to a repository.
+
+A machine reads its operator's configuration from one file that only whoever administers
+the computer can change, and follows that file and never whether it is hosted, so that an
+operator sets one value for every machine it runs, a hosted user cannot change it, and a
+user who writes the same file on their own computer gets the same behavior.
 
 ---
 
