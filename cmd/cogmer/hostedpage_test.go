@@ -495,7 +495,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 
 // The hosted page carries a policy that runs only its own scripts, loads no image from an address,
 // allows no style but its own and the table alignments the daemon writes, and contacts nothing but
-// its own address, the relay and the wake endpoint (D-346). The page holds no inline script and no
+// its own address, the relay and the wake endpoint (D-348). The page holds no inline script and no
 // inline handler, so that markup a renderer let through could not run even if the policy did not
 // stop it.
 func TestTheHostedPageIsBuiltWithAStrictPolicyAndNoInlineScript(t *testing.T) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a hosted user's page, which cogmer serves at https://<id>.cogmer.ai, into <output
-# directory> (D-346, a hosted user's page is a static build that each release hashes and anyone can
-# rebuild to the same bytes).
+# directory> (D-348, a hosted user's page is the view built as static files whose policy runs only
+# the page's own scripts; D-349, each release publishes the hashes of a hosted user's page).
 #
 # The page is the view the daemon serves, cmd/cogmer/ui.html, with its style and its script moved
 # into files of their own, so that the page's policy allows no inline script, and with

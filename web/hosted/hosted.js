@@ -3,7 +3,7 @@
 // hosted machine: it opens the session, signs in, polls the room as the static page of a cloud
 // session does (poll.js), and carries the user's actions. A page that only watches never wakes the
 // machine, and is told the machine is asleep and tries again while it sleeps; a request the user makes
-// sends the wake ping first (D-348).
+// sends the wake ping first (D-347).
 
 import { supported } from './relay-client.js';
 import {
@@ -189,11 +189,28 @@ async function wakeUp() {
   await wake(WAKE, machine);
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// whileWaking runs attempt again every few seconds while it finds the machine asleep and the machine
+// is still starting after a wake ping.
+async function whileWaking(attempt) {
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (err) {
+      const asleep = err instanceof AsleepError || err instanceof RefusedError;
+      if (!asleep || Date.now() + WAKING_EVERY > wakingUntil) throw err;
+      await pause(WAKING_EVERY);
+      asleepUntil = 0;
+    }
+  }
+}
+
 // post carries an action the user takes, as the view's own post() does on the user's own computer.
 async function post(path, body) {
   await wakeUp();
   try {
-    const h = await open();
+    const h = await whileWaking(open);
     const r = await withTimeout(h.post(path, JSON.stringify(body)));
     try { return JSON.parse(dec.decode(r.body)); } catch { return { error: dec.decode(r.body).trim() || 'status ' + r.status }; }
   } catch (err) {
@@ -209,7 +226,7 @@ async function signIn() {
   try {
     await wakeUp();
     needsSignIn = false;
-    const conn = await dialMachine();
+    const conn = await whileWaking(dialMachine);
     const vc = new ViewConn(conn, null);
     const r = await vc.ask(new TextEncoder().encode('challenge\n'));
     vc.close();
