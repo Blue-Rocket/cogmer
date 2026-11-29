@@ -123,8 +123,18 @@ func (d *Daemon) prepareMove(user, credential, display string, chain Chain, mach
 		if err != nil {
 			return fmt.Errorf("inviting your passkey identity into %s: %w", r.RoomName, err)
 		}
-		if _, err := d.members.db.Exec(`INSERT OR REPLACE INTO move_invitations (room_id, sequence, delivered) VALUES (?,?,0)`,
-			r.RoomID, ev.PeerSequence); err != nil {
+		// A room with no other guest has nobody to hold the invitation, so nothing is
+		// waited for there; its turns are kept only in the archive.
+		delivered := 1
+		if guests, err := d.members.Guests(r.RoomID); err == nil {
+			for _, g := range guests {
+				if g != d.id.User && g != user {
+					delivered = 0
+				}
+			}
+		}
+		if _, err := d.members.db.Exec(`INSERT OR REPLACE INTO move_invitations (room_id, sequence, delivered) VALUES (?,?,?)`,
+			r.RoomID, ev.PeerSequence, delivered); err != nil {
 			return err
 		}
 		moved = append(moved, movedRoom{RoomID: r.RoomID, RoomName: r.RoomName, ShowOnly: r.ShowOnly})

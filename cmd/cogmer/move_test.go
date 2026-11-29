@@ -154,3 +154,24 @@ func TestAPhraseIdentityMovesToAPasskeyAndItsRoomsFollow(t *testing.T) {
 		t.Fatalf("the new identity did not receive the room's earlier turn; it holds %d events", len(evs))
 	}
 }
+
+// A room whose only guest is the identity that moves has nobody to hold its invitation,
+// so the move does not wait on it (D-331).
+func TestAMoveDoesNotWaitOnARoomWithNoOtherGuest(t *testing.T) {
+	a := newMachine(t)
+	createUser(t, a, fixedPhrase(), "Dana", "laptop")
+	foundAndSay(t, a, "ALONE")
+	p := newSoftPasskey(t)
+	var start passkeyPage
+	a.local(t, "/identity/move/start", createRequest{}, &start)
+	spki, _ := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
+	var first passkeyPage
+	a.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	var made identityResult
+	a.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", first), &made)
+	var st identityState
+	a.local(t, "/identity/state", struct{}{}, &st)
+	if st.Move == nil || st.Move.Rooms != 1 || !st.Move.Ready {
+		t.Fatalf("a move waits on a room with no other guest: %+v", st.Move)
+	}
+}
