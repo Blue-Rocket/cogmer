@@ -74,10 +74,10 @@ func TestTheNoiseHandshakeAgreesAndRefusesAnotherKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := rRecv.open(iSend.seal([]byte("token\n"))); err != nil || string(p) != "token\n" {
+	if p, err := rRecv.open(iSend.mustSeal([]byte("token\n"))); err != nil || string(p) != "token\n" {
 		t.Fatalf("page to machine: %q %v", p, err)
 	}
-	if p, err := iRecv.open(rSend.seal([]byte("200\n"))); err != nil || string(p) != "200\n" {
+	if p, err := iRecv.open(rSend.mustSeal([]byte("200\n"))); err != nil || string(p) != "200\n" {
 		t.Fatalf("machine to page: %q %v", p, err)
 	}
 	other, _ := ecdh.X25519().GenerateKey(rand.Reader)
@@ -114,7 +114,7 @@ func pageThroughRelay(t *testing.T, ctx context.Context, base string, priv ed255
 		t.Fatal(err)
 	}
 	send = func(line string) {
-		if err := c.Write(ctx, websocket.MessageBinary, ws.seal([]byte(line+"\n"))); err != nil {
+		if err := c.Write(ctx, websocket.MessageBinary, ws.mustSeal([]byte(line+"\n"))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -239,7 +239,7 @@ func TestThePagesRelayClientReadsTheRoomInNode(t *testing.T) {
 		"COGMER_TEST_ROOM="+room.RoomName,
 		"COGMER_TEST_TEXT=a turn read by the page in node")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 6") {
+	if err != nil || !strings.Contains(string(out), "# pass 10") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
