@@ -908,6 +908,10 @@ Anyone can rebuild the code of the hosted user's page from a release of cogmer a
 with what the page's address serves, so that a hosted user need not take cogmer's word for the
 script that reads their rooms in their browser.
 
+A hosted user pairs with a colleague on that page: it shows the user's own pairing string, takes
+the colleague's, and runs the comparison of two words, so that a user with no computer that runs
+cogmer can pair at all.
+
 A page left open does not keep its machine running. While the machine sleeps, the page shows
 what it last had, says that the machine is asleep and keeps trying, and a request the user makes
 on it wakes the machine, so that a user who never closes the page does not keep a machine running

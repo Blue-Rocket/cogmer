@@ -19,11 +19,11 @@ other account can. The daemon refuses to start when the directory belongs to ano
 account, when any account outside the group can enter it, or when the group can write it.
 
 The proxy relays bytes to the socket and is never the user. A connection gets no authority
-from reaching the socket: the user's page is to make a session with the daemon end to end,
-through the proxy, so that the proxy cannot read the user's rooms or act as the user. Until
-that session is built, the socket answers `GET /healthz` with whether the daemon is running
-and its version, and answers 503 to everything else. Put nothing in the group but the
-proxy.
+from reaching the socket: the user's page makes a session with the daemon end to end at
+`/session`, through the proxy, and signs in inside it, so that the proxy cannot read the
+user's rooms or act as the user. The socket answers `GET /healthz` with whether the daemon is
+running and its version, takes the page's WebSocket at `/session`, and answers 503 to
+everything else. Put nothing in the group but the proxy.
 
 The daemon also listens on `commands.sock` in its state directory, which only the account
 can enter, and serves there what a daemon on a user's own computer serves on loopback. A
@@ -47,6 +47,16 @@ The sandbox gives each daemon:
   and the daemon is reachable only at its peer address;
 - the system calls of `@system-service`, no new privileges or capabilities, no namespaces,
   and no memory that is both writable and executable, none of which the daemon uses.
+
+## Serving the user's page
+
+The proxy serves each user's page at `https://<id>.cogmer.ai` and relays that name's
+`/session` WebSocket to the user's socket, without reading it. The page is the files
+`scripts/build-hosted.sh` builds from the release's commit, which `scripts/check-page.sh`
+checks against the release's `plugin/page-checksums.txt`. Serve them unchanged, with the
+release's `web/hosted/policy.txt` as the `Content-Security-Policy` header of every response.
+The header carries `frame-ancestors 'none'`, so that no other page can frame the user's,
+which the policy in the page's own meta tag cannot say.
 
 ## Before starting one
 

@@ -9,6 +9,8 @@ import {
   RefusedError, makePageKey, proof, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay, b64u,
 } from './session.js';
 import { recordHash, unb64u } from './record.js';
+import { mine, begin, compare, confirm } from './pairing.js';
+import { writeFileSync } from 'node:fs';
 
 globalThis.window = globalThis;
 await import('./poll.js');
@@ -116,6 +118,17 @@ function der(raw) {
 }
 
 const line = (l) => enc.encode(l + '\n');
+// The page key the sign-in test admits, which the pairing test signs in with.
+let signedKey = null;
+
+// session opens a session signed in with the page's key, as the page does after its first sign-in.
+async function session(key, path) {
+  const conn = await openMachine({ ...path, key: env.COGMER_TEST_KEY });
+  const vc = new ViewConn(conn, null);
+  const r = await vc.ask(line(await keyLine(key, conn.handshakeHash)));
+  assert.equal(r.status, 200, dec.decode(r.body));
+  return vc;
+}
 
 test('a page that proves nothing is refused, and one whose machine is not there is told it is asleep', live, async () => {
   const conn = await openMachine({ direct: env.COGMER_TEST_DIRECT, key: env.COGMER_TEST_KEY });
@@ -146,7 +159,7 @@ test('a page signs in with the passkey, reads the room, acts, and signs in again
   const snap = await vc.get('/snapshot?room=' + encodeURIComponent(env.COGMER_TEST_ROOM));
   assert.equal(snap.status, 200);
   assert.ok(dec.decode(snap.body).includes(env.COGMER_TEST_TEXT));
-  const act = await vc.post('/pair/new', JSON.stringify({ peer: env.COGMER_TEST_PEER, name: 'Bob' }));
+  const act = await vc.post('/pair/new', JSON.stringify({ peer: env.COGMER_TEST_PEER, name: 'Cleo' }));
   assert.equal(act.status, 200);
   assert.match(dec.decode(act.body), /"url":"\/pair\//);
 
@@ -159,6 +172,7 @@ test('a page signs in with the passkey, reads the room, acts, and signs in again
   assert.ok(got.events.some((e) => (e.html || '').includes(env.COGMER_TEST_TEXT)));
   vc.close();
 
+  signedKey = key;
   const again = await openMachine({ relay: env.COGMER_TEST_RELAY, key: env.COGMER_TEST_KEY });
   const vc2 = new ViewConn(again, null);
   assert.equal((await vc2.ask(line(await keyLine(key, again.handshakeHash)))).status, 200);
@@ -166,4 +180,31 @@ test('a page signs in with the passkey, reads the room, acts, and signs in again
   assert.equal(rooms.status, 200);
   assert.ok(dec.decode(rooms.body).includes(env.COGMER_TEST_ROOM));
   vc2.close();
+});
+
+test('a hosted user pairs with a colleague on the page', live, async () => {
+  assert.ok(signedKey, 'the sign-in test ran first');
+  const vc = await session(signedKey, { direct: env.COGMER_TEST_DIRECT });
+  const json = (r) => JSON.parse(dec.decode(r.body));
+  // The calls pairing.js makes, as hosted.js gives them: the exchange, which waits for the
+  // colleague, on a session of its own.
+  const api = {
+    get: async (p) => json(await vc.get(p)),
+    post: async (p, b) => json(await vc.post(p, JSON.stringify(b))),
+    postLong: async (p, b) => {
+      const own = await session(signedKey, { relay: env.COGMER_TEST_RELAY });
+      try { return json(await own.post(p, JSON.stringify(b))); } finally { own.close(); }
+    },
+  };
+  assert.ok((await mine(api)).startsWith(env.COGMER_TEST_SELF));
+  const asked = await begin(api, env.COGMER_TEST_PAIR_STRING, '');
+  assert.deepEqual([asked.needName, asked.claim], [true, 'Bob']);
+  await assert.rejects(begin(api, 'not a pairing string', 'Bob'));
+  const p = await begin(api, env.COGMER_TEST_PAIR_STRING, 'Bob');
+  assert.equal(p.peer, 'Bob');
+  const words = await compare(api, p.pairId);
+  assert.equal(words.split(' ').length >= 2, true, words);
+  writeFileSync(env.COGMER_TEST_WORDS, words);
+  assert.equal((await confirm(api, p.pairId, true)).status, 'verified');
+  vc.close();
 });

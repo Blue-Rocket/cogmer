@@ -9,11 +9,14 @@ import { supported } from './relay-client.js';
 import {
   RefusedError, makePageKey, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay,
 } from './session.js';
+import { openPairing } from './pairing.js';
 
 const RELAY = 'wss://relay.cogmer.ai';
 const WAKE = 'https://wake.cogmer.ai';
 const SIGN = 'https://cogmer.ai/sign/';
 const REQUEST_WITHIN = 10000;
+// The two-word exchange waits up to 90 seconds for the colleague.
+const EXCHANGE_WITHIN = 150000;
 const POLL_EVERY = 3000;
 // After a wake ping the page tries every few seconds for this long, since the machine is starting.
 const WAKING_FOR = 60000;
@@ -164,10 +167,10 @@ function open() {
   return opening;
 }
 
-function withTimeout(promise) {
+function withTimeout(promise, within = REQUEST_WITHIN) {
   let timer;
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('the machine did not answer')), REQUEST_WITHIN);
+    timer = setTimeout(() => reject(new Error('the machine did not answer')), within);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
@@ -180,13 +183,13 @@ function request(path) {
 }
 
 // wakeUp sends the wake ping before a request the user makes, and has the page try every few seconds
-// while the machine starts.
+// while the machine starts. The ping names the page's own host, which is its machine's public name.
 async function wakeUp() {
   if (!machine) return;
   wakingUntil = Date.now() + WAKING_FOR;
   try { sessionStorage.setItem('cogmer.waking', String(wakingUntil)); } catch { /* the next page waits longer */ }
   asleepUntil = 0;
-  await wake(WAKE, machine);
+  await wake(WAKE, location.host);
 }
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -211,13 +214,39 @@ async function post(path, body) {
   await wakeUp();
   try {
     const h = await whileWaking(open);
-    const r = await withTimeout(h.post(path, JSON.stringify(body)));
-    try { return JSON.parse(dec.decode(r.body)); } catch { return { error: dec.decode(r.body).trim() || 'status ' + r.status }; }
+    return parse(await withTimeout(h.post(path, JSON.stringify(body))));
   } catch (err) {
     if (http) { http.close(); http = null; }
     return { error: err instanceof AsleepError ? 'your machine is asleep; try again in a moment' : err.message };
   }
 }
+
+const parse = (r) => { try { return JSON.parse(dec.decode(r.body)); } catch { return { error: dec.decode(r.body).trim() || 'status ' + r.status }; } };
+
+// postLong carries an action that waits for someone, the two-word exchange, on a session of its own,
+// so that the room's polling on the page's session is not held behind it.
+async function postLong(path, body) {
+  await wakeUp();
+  let vc = null;
+  try {
+    const conn = await whileWaking(dialMachine);
+    vc = new ViewConn(conn, null);
+    const r = await vc.ask(new TextEncoder().encode(await keyLine(await pageKey(), conn.handshakeHash) + '\n'));
+    if (r.status !== 200) return { error: dec.decode(r.body).trim() };
+    return parse(await withTimeout(vc.post(path, JSON.stringify(body)), EXCHANGE_WITHIN));
+  } catch (err) {
+    return { error: err instanceof RefusedError ? 'your machine is asleep; try again in a moment' : err.message };
+  } finally {
+    if (vc) vc.close();
+  }
+}
+
+// The calls the pairing screens make.
+const pairingAPI = {
+  get: (path) => request(path).then(parse),
+  post,
+  postLong,
+};
 
 // signIn asks the machine for a challenge and sends the user to the signing page with the record
 // that admits this browser's key, to come back here with what the passkey gave.
@@ -265,6 +294,17 @@ function stream(path) {
 document.addEventListener('DOMContentLoaded', () => {
   const feed = document.getElementById('feed');
   if (feed) new MutationObserver(() => window.cogmerPoll.showImages(feed, request)).observe(feed, { childList: true, subtree: true });
+  // Pairing happens on the page, since a hosted user may have no computer to run a command on.
+  const status = document.querySelector('header .status');
+  if (status && machine) {
+    const pair = document.createElement('button');
+    pair.type = 'button';
+    pair.id = 'cogmerPair';
+    pair.textContent = 'Pair with a colleague';
+    pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer';
+    pair.addEventListener('click', () => openPairing(pairingAPI));
+    status.prepend(pair);
+  }
   // Opening a room is a request the user makes, so it wakes the machine on its way.
   const list = document.getElementById('roomList');
   if (list) list.addEventListener('click', (ev) => { if (ev.target.closest('a')) wakeUp(); });

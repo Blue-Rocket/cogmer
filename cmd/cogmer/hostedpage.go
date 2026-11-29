@@ -473,6 +473,8 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/room/guests", sessionAction(d.handleGuestChange))
 	mux.HandleFunc("/offer/send", sessionAction(d.handleSendOffer))
 	mux.HandleFunc("/pair/new", sessionAction(d.handlePairNew))
+	mux.HandleFunc("/pair/mine", sessionRead(d.handlePairMine))
+	mux.HandleFunc("/pair/string", sessionAction(d.handlePairString))
 	mux.HandleFunc("/verify/start", sessionAction(d.handleVerifyStart))
 	mux.HandleFunc("/verify/confirm", sessionAction(d.handleVerifyConfirm))
 	return mux
@@ -593,4 +595,82 @@ func (d *Daemon) handleHostedSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.serveHostedSlot(nc, nc.(*noiseConn).hash)
+}
+
+// --- pairing on a hosted user's page ---
+//
+// A hosted user with no computer pairs on the page, which has no command to parse a pairing
+// string or print the user's own, so the session serves both: the user's own string, and a
+// colleague's string read as `/cogmer:peer-pair` reads it, which records the colleague and holds a
+// pairing open for the two-word comparison of /verify/start and /verify/confirm.
+
+// handlePairMine answers the user's own pairing string, which the user sends a colleague.
+func (d *Daemon) handlePairMine(w http.ResponseWriter, r *http.Request) {
+	if !d.id.HasUser() {
+		writeJSON(w, map[string]string{"error": "this machine has no user identity yet"})
+		return
+	}
+	writeJSON(w, map[string]string{"string": pairingString(d.id.Peer(), d.advertised(), chosenName(d.id))})
+}
+
+type pairStringRequest struct {
+	String string `json:"string"`
+	Name   string `json:"name"`
+}
+
+type pairStringResponse struct {
+	// PairID names the pairing held open, with the colleague as the page shows them.
+	PairID      string `json:"pairId,omitempty"`
+	Peer        string `json:"peer,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// NeedName says the user has to give the colleague a name, offering what they call
+	// themselves, which is given only when the user gives it (D-313).
+	NeedName bool   `json:"needName,omitempty"`
+	Claim    string `json:"claim,omitempty"`
+	// Paired says the colleague is verified already, under Name.
+	Paired bool   `json:"paired,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// handlePairString reads a colleague's pairing string and the name the user gives them, as
+// `/cogmer:peer-pair` does, and holds a pairing open.
+func (d *Daemon) handlePairString(w http.ResponseWriter, r *http.Request) {
+	var req pairStringRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if !d.id.HasUser() {
+		writeJSON(w, pairStringResponse{Error: "this machine has no user identity yet"})
+		return
+	}
+	peerID, endpoint, claim := parsePairing(strings.TrimSpace(req.String))
+	if CheckUserID(peerID) != nil {
+		writeJSON(w, pairStringResponse{Error: "that is not a pairing string; ask your colleague for the whole string their cogmer shows"})
+		return
+	}
+	if peerID == d.id.Peer() {
+		writeJSON(w, pairStringResponse{Error: "that is your own pairing string; send it to your colleague, and enter theirs here"})
+		return
+	}
+	if d.members.IsVerified(peerID) {
+		writeJSON(w, pairStringResponse{Paired: true, Name: d.members.calledOrKey(peerID)})
+		return
+	}
+	recorded, known := d.members.Knows(d.members.colleagueOf(peerID)), d.members.Label(peerID)
+	name := sanitizeName(req.Name)
+	switch {
+	case recorded && known != "":
+		name = "" // a colleague recorded keeps their name
+	case name == "" && !recorded:
+		writeJSON(w, pairStringResponse{NeedName: true, Claim: claim})
+		return
+	}
+	id, problem := d.pairNew(pairNewRequest{Peer: peerID, Name: name, Endpoint: endpoint})
+	if problem != "" {
+		writeJSON(w, pairStringResponse{Error: problem})
+		return
+	}
+	writeJSON(w, pairStringResponse{PairID: id, Peer: d.members.calledOrKey(peerID), Fingerprint: PeerName(peerID)})
 }

@@ -127,7 +127,7 @@ your network address when you open the page and supplies the script that reads y
 browser. The page signs in to your machine with your passkey, inside a session encrypted to the
 machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read
 your rooms or act as you; they see when your page connects and how much passes. Before a request
-you make on the page, it asks `wake.cogmer.ai` to start your machine, naming the machine's key.
+you make on the page, it asks `wake.cogmer.ai` to start your machine, naming your page's address.
 
 Each release publishes the SHA-256 of every file of that page in `plugin/page-checksums.txt`. From
 a clone of this repository, `scripts/check-page.sh v<version> https://<your address>` rebuilds the

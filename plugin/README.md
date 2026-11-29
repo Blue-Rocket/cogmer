@@ -184,7 +184,7 @@ it can say so when a command does not work.
   server in front of hosted machines or through cogmer's relay, encrypted to the machine's key, and
   each browser you sign in on with your passkey keeps a key of its own, which your machine accepts
   until it goes unused for 30 days. The server and the relay see when the page connects and how
-  many bytes pass. `wake.cogmer.ai` receives a request naming your machine's key, from your
+  many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your
   browser's network address, before each request you make on the page.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two

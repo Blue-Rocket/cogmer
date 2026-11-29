@@ -5,8 +5,8 @@
 #
 # The page is the view the daemon serves, cmd/cogmer/ui.html, with its style and its script moved
 # into files of their own, so that the page's policy allows no inline script, and with
-# web/view/poll.js, web/view/relay-client.js, web/hosted/session.js and web/hosted/hosted.js added at
-# the place the view marks. The build reads only files of this tree and writes only text it copies
+# web/view/poll.js, web/view/relay-client.js and the scripts of web/hosted/ added at the place
+# the view marks. The build reads only files of this tree and writes only text it copies
 # or fixed lines, so the same commit builds the same bytes on any machine. Nothing in it is secret.
 #
 #   scripts/build-hosted.sh <output directory>
@@ -23,7 +23,10 @@ for line in '<style>' '</style>' '<script>' '</script>' '<!-- cogmer:view-hooks 
     exit 1
   fi
 done
-policy=$(cat "$root/web/hosted/policy.txt")
+# web/hosted/policy.txt is the policy whoever serves the page sends as its Content-Security-Policy
+# header. A policy in a meta tag cannot say which pages may frame this one, so the meta tag carries
+# the same policy without frame-ancestors, which only the header can.
+policy=$(sed -E "s/; *frame-ancestors [^;]*//" "$root/web/hosted/policy.txt")
 
 mkdir -p "$out"
 awk '$0 == "</style>" { on = 0 } on { print } $0 == "<style>" { on = 1 }' "$ui" > "$out/view.css"
@@ -50,5 +53,6 @@ awk -v policy="$policy" '
   $0 == "</script>" { skip = 0; next }
   !skip { print }
 ' "$ui" > "$out/index.html"
-cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/hosted/session.js" "$root/web/hosted/hosted.js" "$out/"
+cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/hosted/session.js" "$root/web/hosted/pairing.js" \
+  "$root/web/hosted/hosted.js" "$out/"
 echo "built the hosted page in $out"
