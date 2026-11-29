@@ -209,7 +209,7 @@ func TestTheSessionStartHookMarksThatADaemonIsStarting(t *testing.T) {
 		t.Skip("the hook is a shell script")
 	}
 	standIn := filepath.Join(t.TempDir(), "cogmer")
-	if err := os.WriteFile(standIn, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := writeExecutable(standIn, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_, home := runStartIn(t, "COGMER_BIN="+standIn)

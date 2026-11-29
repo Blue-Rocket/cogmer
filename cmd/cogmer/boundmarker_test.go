@@ -27,7 +27,7 @@ func hookHarness(t *testing.T) (root, home string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, f), src, 0o755); err != nil {
+		if err := writeExecutable(filepath.Join(root, f), src, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -35,7 +35,7 @@ func hookHarness(t *testing.T) (root, home string) {
 		t.Fatal(err)
 	}
 	stub := "#!/usr/bin/env bash\ncat > \"$COGMER_HOME/ran\"\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "cogmer"), []byte(stub), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("COGMER_HOME", home)

@@ -29,12 +29,12 @@ func cliHarness(t *testing.T) (root, home string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, f), src, 0o755); err != nil {
+		if err := writeExecutable(filepath.Join(root, f), src, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	stub := "#!/usr/bin/env bash\necho started > \"$COGMER_HOME/started\"\n"
-	if err := os.WriteFile(filepath.Join(root, "hooks-handlers/install.sh"), []byte(stub), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(root, "hooks-handlers/install.sh"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return root, home
@@ -89,7 +89,7 @@ func TestACommandWithABinaryPrintsEverythingAndExitsZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := "#!/usr/bin/env bash\necho \"said on stdout\"\necho \"said on stderr\" >&2\nexit 3\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "cogmer"), []byte(bin), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), []byte(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	out, code := runCLI(t, root, home, "guests")
@@ -194,7 +194,7 @@ func TestARestartStopsThenStartsAndSaysWhenNothingAnswers(t *testing.T) {
 	}
 	log := filepath.Join(home, "calls")
 	bin := "#!/usr/bin/env bash\necho \"$@\" >> \"" + log + "\"\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "cogmer"), []byte(bin), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), []byte(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// What the daemon would have recorded when it could not bind.
@@ -299,7 +299,7 @@ func olderProgramHarness(t *testing.T, installed, plugin, subcommandStatus strin
 		t.Fatal(err)
 	}
 	bin := "#!/usr/bin/env bash\n[ \"$1\" = version ] && { echo " + installed + "; exit 0; }\necho \"cogmer -- the usage\" >&2\nexit " + subcommandStatus + "\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "cogmer"), []byte(bin), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), []byte(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte(plugin+"\n"), 0o644); err != nil {

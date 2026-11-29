@@ -17,10 +17,15 @@ import "encoding/json"
 // Version 3 carries events signed for a user (D-239, an event a machine signs for
 // its user names the signing key) and sync requests signed under v5 with a chain,
 // which a version 2 reader cannot judge, so a machine on version 2 is told to upgrade
-// rather than handed events it would refuse one by one. A version 2 request is
-// still read, so a machine not yet upgraded is answered and reads that it is the
-// older side.
-const wireVersion = 3
+// rather than handed events it would refuse one by one.
+//
+// Version 4 answers a poll a page at a time (D-366, a sync answer carries a bounded page
+// of events and the asker asks again from what it then holds). Every earlier version
+// answers and expects a whole room at once, which can exceed a hosted daemon's limit on
+// memory, so the floor is 4. A poll of an earlier version is answered with version 4 and
+// no events, which every earlier version reports by telling its user to upgrade the older
+// side, and its other requests are refused.
+const wireVersion = 4
 
 // minWireVersion is the oldest a peer may speak and still be read.
 //
@@ -30,8 +35,9 @@ const wireVersion = 3
 // both sides and intolerable the moment somebody else runs this (D-065).
 //
 // Raise this only when an older version can no longer be understood — which is a
-// statement about the events on the wire, not about tidiness.
-const minWireVersion = 1
+// statement about the events on the wire, not about tidiness — or, as for version 4, when
+// reading it would keep a failure for every machine that still speaks it (D-366).
+const minWireVersion = 4
 
 // speaks reports whether a version is one this build can read. Zero means a peer
 // that predates the field, which spoke v1.

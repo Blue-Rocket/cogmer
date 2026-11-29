@@ -154,6 +154,11 @@ it can say so when a command does not work.
   `~/.cogmer`, and cogmer gives their model the turn's text and not the image.
   A picture attached in a Cowork cloud task is sent with its turn, and a Cowork session on your
   computer sends the text of a turn and no picture.
+- A machine whose operator's configuration file, `/etc/cogmer/config.json`, sets a `retention`
+  keeps only that many bytes of each room's newest turns, counting the images they name. It tells the colleagues' machines it
+  syncs with how much it keeps, and, for each machine whose turns it deleted, the last turn it
+  deleted. With no file, as on a
+  computer of your own, your machine keeps every turn and says nothing of it.
 - Everything your machine sends carries the certificates that tie it to you: your identifier, the
   version of your machines' shared key, and this machine's name and number. Your own machines
   also send each other the shared key, your list of colleagues with their labels and whether you
@@ -196,11 +201,10 @@ it can say so when a command does not work.
   could sign a list or certify an operator, and your daemon would then show a machine as hosted by
   that operator. The gain is yours: cogmer can sign the revocation of an operator that breaks cogmer's
   commitments within minutes, from any computer, with a second factor, where a key kept in a
-  safe could sign it only when someone could reach the safe, so your daemon stops trusting such
-  an operator sooner. cogmer can also still revoke an operator, and certify operators, after
+  safe could sign it only when someone could reach the safe, so your daemon, which fetches the
+  list of revoked operators once a day, stops trusting such an operator sooner. cogmer can also still revoke an operator, and certify operators, after
   losing either key, since an AWS account fails by lockout or suspension and a security key by
-  loss. A single security key could be lost, and cogmer could then revoke no operator until a
-  release carried a new root.
+  loss.
 - Before your daemon sends a turn, an invitation or a verification step to a machine that an
   operator hosts, it sends an empty request naming that machine to the operator's wake host,
   `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The
