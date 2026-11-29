@@ -163,13 +163,16 @@ func TestAnAddressIsPolledAtMostEveryIntervalHoweverOftenItNudges(t *testing.T) 
 	d.pace.quietCap, d.pace.dormantCap = time.Hour, time.Hour
 	go d.RunSync(nil, 50*time.Millisecond)
 	time.Sleep(20 * time.Millisecond)
-	start := polls.count()
+	start, began := polls.count(), time.Now()
 	for i := 0; i < 100; i++ {
 		d.nudgedBy("ana", "peer")
 		time.Sleep(3 * time.Millisecond)
 	}
-	if n := polls.count() - start; n > 8 {
-		t.Errorf("100 nudges in 300ms polled the address %d times at an interval of 50ms", n)
+	// The bound is the intervals that actually passed, plus one at each end, since a loaded
+	// machine sleeps longer than asked: 8 for the 300ms the nudges take on an idle one.
+	elapsed := time.Since(began)
+	if n, most := polls.count()-start, int(elapsed/(50*time.Millisecond))+2; n > most {
+		t.Errorf("100 nudges in %v polled the address %d times at an interval of 50ms, more than %d", elapsed.Round(time.Millisecond), n, most)
 	}
 }
 
