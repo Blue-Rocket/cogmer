@@ -17,7 +17,7 @@ func fakeBrowsers(t *testing.T) (pathValue, marker string) {
 	marker = filepath.Join(dir, "opened")
 	script := "#!/bin/sh\necho \"$@\" >> " + marker + "\n"
 	for _, name := range []string{"open", "xdg-open", "rundll32"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

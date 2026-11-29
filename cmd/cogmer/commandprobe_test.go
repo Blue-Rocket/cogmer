@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -45,7 +44,7 @@ func fakeClaude(t *testing.T, failingRunsATurn bool) string {
 		"*probe-ok*) echo 'Warning: this sign-in ends between 2026-11-25 and 2026-11-28'; echo TURN-RAN ;;\n" +
 		"esac\n"
 	path := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := writeExecutable(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path

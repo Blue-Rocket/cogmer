@@ -315,7 +315,7 @@ func TestCliDeclaresTheHostUnlessAWrapperAlreadyDid(t *testing.T) {
 		t.Fatal(err)
 	}
 	stand := "#!/usr/bin/env bash\necho \"host=$COGMER_HOST\"\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "cogmer"), []byte(stand), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), []byte(stand), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	run := func(extra ...string) string {

@@ -58,7 +58,7 @@ func standInForTheWholeCheck(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "cogmer")
 	script := "#!/bin/sh\necho 'cogmer doctor'\necho '  ok    B11  a hook fails open'\necho '  FAIL  B20  injected output is recorded'\n[ \"$COGMER_EXTENDED_RUN\" = 1 ] && echo '" + extendedDone + "'\nexit 0\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := writeExecutable(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	old := extendedProgram
