@@ -89,9 +89,13 @@ type HostedLink struct {
 	Operator     string
 	OperatorName string
 	OperatorKey  string
-	PublicName   string
-	NotBefore    time.Time
-	NotAfter     time.Time
+	// Domain is the domain the operator's certificate names, under which its machines'
+	// public names fall and at whose wake host they are woken (D-350, a sender wakes a
+	// hosted machine before a request that must reach it, and never before a poll).
+	Domain     string
+	PublicName string
+	NotBefore  time.Time
+	NotAfter   time.Time
 }
 
 // RevocationList is the root's list of operator keys that count for nothing (D-358, the
@@ -310,7 +314,7 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	from, _ := parseCertTime("start", op.NotBefore)
 	until, _ := parseCertTime("end", op.NotAfter)
 	return HostedLink{Operator: op.Operator, OperatorName: op.Name, OperatorKey: op.Key,
-		PublicName: mc.PublicName, NotBefore: from, NotAfter: until}, nil
+		Domain: op.Domain, PublicName: mc.PublicName, NotBefore: from, NotAfter: until}, nil
 }
 
 // LiveAt refuses a hosted machine whose operator's certificate has not started or has

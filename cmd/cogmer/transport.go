@@ -135,6 +135,16 @@ func clientFor(endpoint string, timeout time.Duration, tlsConf *tls.Config) (*ht
 	if !ok {
 		return nil, fmt.Errorf("this build cannot reach a %s endpoint", e.Scheme)
 	}
+	// A hosted machine is dialed at its public name, and the handshake names it, so that
+	// the proxy in front of hosted machines routes the connection by name without ending
+	// its TLS. The key is pinned as for any peer, so the name decides nothing of trust
+	// (D-338, a dialer reaches a machine through the relay by its key, and first at a
+	// public name when it knows one; D-101, peer connections are TLS pinned to a key this
+	// machine has recorded).
+	if sn := serverNameFor(e); sn != "" && tlsConf != nil {
+		tlsConf = tlsConf.Clone()
+		tlsConf.ServerName = sn
+	}
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{

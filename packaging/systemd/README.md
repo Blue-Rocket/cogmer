@@ -61,6 +61,13 @@ The sandbox gives each daemon:
 5. Copy the unit to `/etc/systemd/system/`, then run `systemctl daemon-reload` and
    `systemctl enable --now cogmer@<account>.service`.
 
+A daemon whose chain carries its operator's certificates writes `owed` in its state
+directory: `0` and a newline when no machine lacks anything it holds, and `1` and a newline
+when one does. It writes the file whenever the answer changes and as it stops. Whatever
+stops the daemon reads it then, as root or as the account, since the state directory admits no
+other, and treats a file that is missing, unreadable or holds
+anything else as `1`, which means a poll should wake the daemon.
+
 The daemon writes its log to its standard error, which systemd keeps in the journal:
 `journalctl -u cogmer@<account>.service`.
 

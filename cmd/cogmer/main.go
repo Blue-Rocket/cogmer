@@ -601,8 +601,8 @@ func runDaemon() {
 	var tcListener, relayL net.Listener
 	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
 	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
-	// (D-342, a passkey identity is reached only through the relay, and a recovery-phrase identity
-	// keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
+	// (D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's
+	// certified public name, and a recovery-phrase identity keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
 	relayOnly := relayOnlyIdentity(d.id)
 	if relayOnly {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
@@ -696,6 +696,16 @@ func runDaemon() {
 		log.Printf("        worth knowing about.")
 	}
 
+	// A hosted machine says at once whether it owes anything, and from then on whenever
+	// the answer changes (D-351, a hosted machine keeps a file that says whether any machine
+	// lacks what it holds).
+	d.owedChanged()
+	// A hosted machine is dialed at the public name its operator's certificate gives it
+	// before the relay (D-338, a dialer reaches a machine through the relay by its key,
+	// and first at a public name when it knows one).
+	if rd, ok := dialers[schemeRelay].(*relayDialer); ok {
+		rd.setNameOf(d.directNameOf)
+	}
 	go d.RunSync(peerList(), syncInterval())
 	go d.replaySpool()
 	go d.RunImages(2 * time.Second)
@@ -735,16 +745,18 @@ func runDaemon() {
 		close(stopWatch)
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
-		local.Close()
-		if commands != nil {
-			commands.Close()
-		}
 		peer.Close()
 		if tcListener != nil {
 			tcListener.Close()
 		}
 		if relayL != nil {
 			relayL.Close()
+		}
+		// With no poll coming in, and before the local listener's close ends the daemon.
+		d.writeOwedAtStop()
+		local.Close()
+		if commands != nil {
+			commands.Close()
 		}
 	}()
 	if commands != nil {

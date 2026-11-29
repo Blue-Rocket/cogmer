@@ -187,6 +187,13 @@ it can say so when a command does not work.
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
   `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
   carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
+- Before your daemon sends a turn, an invitation or a verification step to a machine that an
+  operator hosts, it sends an empty request naming that machine to the operator's wake host,
+  `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The
+  operator sees your network address, when you did so, and which hosted machine you reached, and
+  nothing of what you send it. Your daemon's
+  polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
+  your turns only while something else keeps it running.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The

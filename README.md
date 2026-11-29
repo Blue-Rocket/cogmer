@@ -120,7 +120,10 @@ passkey made for it could sign again. cogmer.ai also keeps a copy of your signed
 and your passkey's credential, so that you can recover with the passkey after losing every
 machine; it can withhold that copy, and cannot forge it. Your daemon also fetches from
 `cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
-network address and nothing else.
+network address and nothing else. When your daemon sends a turn or a request to a colleague's
+machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
+cogmer, to start the machine, which shows the operator your network address, when you did so,
+and which hosted machine you reached.
 
 ## Pair, once, on a call
 

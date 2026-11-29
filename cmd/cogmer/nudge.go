@@ -175,7 +175,8 @@ func (d *Daemon) pollsFor(addr, roomID string) bool {
 }
 
 // sendNudge sends one nudge on the connection kept for polling the address (D-303, a
-// machine keeps one connection to each address it polls). A machine on a version that
+// machine keeps one connection to each address it polls), after waking the machine there
+// when it is hosted. A machine on a version that
 // takes no nudges answers 404, which is not an error. final says that sending it again
 // would be refused again: the receiver refused it, or this machine cannot sign one.
 func (d *Daemon) sendNudge(addr, roomID string) (final bool, err error) {
@@ -194,7 +195,15 @@ func (d *Daemon) sendNudge(addr, roomID string) (final bool, err error) {
 		PeerID: cred.PeerID, Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature,
 		Endpoint: cred.Endpoint, Signer: cred.Signer, Chain: cred.Chain,
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), nudgeTimeout)
+	// A hosted machine is woken first, and its answer waits for its start (D-350, a sender
+	// wakes a hosted machine before a request that must reach it, and never before a poll).
+	timeout := d.wakeFor(addr, nudgeTimeout)
+	if timeout > client.Timeout && client.Timeout != 0 {
+		longer := *client
+		longer.Timeout = timeout
+		client = &longer
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, peerURL("/nudge"), bytes.NewReader(body))
 	if err != nil {
