@@ -6,6 +6,6 @@
 
 **Rejected.**
 - *Holding a page's dial while its machine is not registered, and passing it on when the machine registers.* An open page would show a turn as soon as its machine woke, and the relay would hold a connection for every page whose machine sleeps, 51.1KB and 0.012 CPU seconds an hour each at 1,000 pages before TLS (`ae9afa0`), for a gain of up to a minute.
-- *Holding a machine's dial.* Polls arrive every 20 to 60 seconds (D-305, an address is polled less often while its rooms are quiet), so held polls of a stopped machine would pile up.
+- *Holding a machine's dial.* A machine that does not answer is polled every 15 to 60 seconds (D-305, an address is polled less often while its rooms are quiet), so held polls of a stopped machine would pile up.
 
 **Limits.** An open page shows a turn written while its machine slept up to a minute after the machine wakes and registers.

@@ -11,7 +11,7 @@ sees which network addresses connect to which machine keys, when and how much).
 
 **Support.**
 - D-115 (a centralized component must trace to a disclosed tradeoff that benefits the person)
-  asks three questions. The relay traces to D-068 (tailcat is the cross-network transport). It
+  asks three questions. The relay traces to D-342 (a recovery-phrase identity keeps the overlay). It
   benefits the user, since two people behind separate routers cannot otherwise connect, and the
   first pair is remote. It is disclosed in `plugin/README.md`.
   `f288913:docs/decisions/D-063-the-first-pair-is-remote-so-cross-network-reach-comes.md`.
@@ -29,7 +29,9 @@ sees which network addresses connect to which machine keys, when and how much).
   listener admits any dialer), D-044 (sync requests are signed), D-045 (rooms are records with a
   guest list), D-054 (verification gates synchronization and injection).
 - §4 (networking) makes no provider a prerequisite. With `COGMER_TAILCAT=off` the daemon
-  advertises its TCP address, or `COGMER_PEER_ENDPOINT`, and contacts no relay.
+  contacts none of tailcat's relays, and with `COGMER_RELAY=off` as well it advertises its TCP
+  address, or `COGMER_PEER_ENDPOINT`, and contacts no relay (D-340, cogmer's relay sees which
+  network addresses connect to which machine keys).
   `cmd/cogmer/tailcat.go`, `tailcatEnabled`, and `cmd/cogmer/main.go`, the daemon's start.
 - A relay outage ends collaboration across networks and affects nothing else in a session, which
   is the whole of the loss §3.1 (first, do no harm) allows.

@@ -31,4 +31,4 @@ registers its key with the relay by signing the relay's challenge, and the relay
 **Limits.** The evaluation that led to adopting tailcat, with its measured sizes, its
 dependency count and its risks, is
 `f288913:docs/decisions/D-062-tailcat-evaluated-for-phase-15-a-good-fit-adopted-behind-an.md`.
-D-068 (tailcat is the cross-network transport, behind our own dialer) holds the adoption.
+D-342 (a passkey identity is reached only through the relay, and a recovery-phrase identity keeps the overlay and registers with the relay) holds which machines run it.

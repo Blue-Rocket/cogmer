@@ -24,6 +24,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -60,6 +61,9 @@ var (
 		Proxy:               http.ProxyFromEnvironment,
 		TLSHandshakeTimeout: 10 * time.Second,
 		IdleConnTimeout:     90 * time.Second,
+		// HTTP/1.1 only: a WebSocket opens with an HTTP/1.1 upgrade, which a connection the
+		// transport had agreed as HTTP/2 cannot carry.
+		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
 	}}
 	// relayRegisterEvery bounds the wait between attempts to register, which starts at a second and
 	// doubles while the relay cannot be reached.

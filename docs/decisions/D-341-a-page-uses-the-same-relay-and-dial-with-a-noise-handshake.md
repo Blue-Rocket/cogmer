@@ -9,6 +9,6 @@
 - *TLS in the page over the relayed WebSocket.* The page would carry a TLS implementation, which is more code in the browser than Noise is.
 - *Telling a page from a machine by its first message.* A Noise first message is 48 bytes and a TLS ClientHello is longer, which would work, but nothing would name a version.
 
-**Limits.** The same Ed25519 key signs and, in its X25519 form, answers a Diffie-Hellman handshake. This is the use libsodium's conversion functions are for, and no published attack combines the two uses, but the conversion needs a cryptographer's review before a release that ships it. A page's dial tells the relay that a page is reading.
+**Limits.** This decision leaves the static page of D-302 (a cloud session's room is read on a static page, the daemon's own view served from GitHub Pages) as it is: that page reads a room through the overlay with tailcat's browser build. The same Ed25519 key signs and, in its X25519 form, answers a Diffie-Hellman handshake. This is the use libsodium's conversion functions are for, and no published attack combines the two uses, but the conversion needs a cryptographer's review before a release that ships it. A page's dial tells the relay that a page is reading.
 
 **Revisit when** that review finds the two uses of one key unsafe, or WebCrypto offers Ed25519 to X25519 conversion itself.
