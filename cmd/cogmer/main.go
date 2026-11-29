@@ -195,7 +195,8 @@ Environment:
   COGMER_ADDR        hooks and UI address (loopback only, default 127.0.0.1:4782)
   COGMER_PEER_ADDR   peer sync address (default 127.0.0.1:4783)
   COGMER_SOCKET      listen on this Unix socket, for a hosted machine's proxy, and
-                     not on COGMER_ADDR (off by default)
+                     not on COGMER_ADDR (off by default); commands then reach the
+                     daemon on commands.sock in COGMER_HOME
   COGMER_PREFLIGHT   set to "off" to skip behavior checks on new rooms
   COGMER_IDENTITY_PAGE  set to "off" to run a command on a machine with no user identity (tests)
   COGMER_PEERS       comma-separated peer addresses to synchronize with
@@ -541,7 +542,7 @@ func runDaemon() {
 
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
 	// nothing on loopback, which every account on its server reaches (D-325).
-	var local net.Listener
+	var local, commands net.Listener
 	var localHandler http.Handler
 	if path := localSocketPath(); path != "" {
 		l, served, err := listenLocalSocket(path)
@@ -554,6 +555,14 @@ func runDaemon() {
 			return
 		}
 		local, localHandler = l, d.SocketHandler()
+		// Commands run as the user's account reach the daemon on a socket only that account
+		// can open (D-327). Without it the daemon still serves its user's colleagues, so a
+		// failure costs the commands and nothing else.
+		if c, err := listenCommandSocket(); err != nil {
+			log.Printf("  commands cannot reach this daemon: %v", err)
+		} else {
+			commands = c
+		}
 	} else {
 		l, ok := listenLoopback()
 		if !ok {
@@ -629,7 +638,10 @@ func runDaemon() {
 		log.Printf("%s", commandText("  rooms         none yet — /cogmer:room-create in a session makes one"))
 	}
 	if path := localSocketPath(); path != "" {
-		log.Printf("  socket        unix:%s  (health only; no loopback port, so hooks reach nothing here)", path)
+		log.Printf("  socket        unix:%s  (health only; no loopback port)", path)
+		if commands != nil {
+			log.Printf("  commands      unix:%s  (this account only)", commands.Addr())
+		}
 	} else {
 		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
 	}
@@ -677,11 +689,21 @@ func runDaemon() {
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
 		local.Close()
+		if commands != nil {
+			commands.Close()
+		}
 		peer.Close()
 		if tcListener != nil {
 			tcListener.Close()
 		}
 	}()
+	if commands != nil {
+		go func() {
+			if err := http.Serve(commands, d.LocalHandler()); err != nil && !stopping.Load() {
+				log.Printf("command socket stopped: %v", err)
+			}
+		}()
+	}
 	go func() {
 		if err := peerServer(routes).Serve(peer); err != nil && !stopping.Load() {
 			log.Fatalf("peer server: %v", err)
@@ -765,7 +787,7 @@ func runHook(kind string, host Host) {
 		notice = noticeFor(host)
 	}
 	body, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := localClient(3 * time.Second)
 	resp, err := localPost(client, "http://"+addr()+endpoint, body)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer: daemon unreachable (%v); continuing without collaboration\n", err)
@@ -1667,7 +1689,7 @@ func coworkLine(sessions []string, calls map[string]string, daemonUp bool) strin
 
 // fetchHostCalls asks the running daemon when each host last called it.
 func fetchHostCalls() map[string]string {
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := localClient(2 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/peers")
 	if err != nil {
 		return nil
@@ -1725,7 +1747,7 @@ func renderRemoval(w io.Writer, s removalSummary, removed, refusing bool) {
 // which is the process that tries, so a command that is a separate process has to ask
 // it. The third result is false when no daemon answered.
 func fetchPeers(roomID string) (peers []uiPeer, self *uiSelf, up, refusing, fromBeforeUsers bool) {
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := localClient(2 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/peers?room=" + url.QueryEscape(roomID))
 	if err != nil {
 		return nil, nil, false, false, false
@@ -2123,7 +2145,7 @@ func postLocal(path string, body, out any) error {
 	}
 	// The exchange waits up to verifyTimeout for the other person to type the
 	// command, so the client must outlast it.
-	client := &http.Client{Timeout: verifyTimeout + 30*time.Second}
+	client := localClient(verifyTimeout + 30*time.Second)
 	resp, err := localPost(client, "http://"+addr()+path, raw)
 	if err != nil {
 		return err
@@ -2378,6 +2400,7 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 		fmt.Println(res.Error)
 		return
 	}
+	res.URL = localPageURL(res.URL)
 	if !preferTerminal {
 		if err := openInBrowser(res.URL); err != nil {
 			// A machine with no browser. Say so once, then do the thing that works.
@@ -2393,6 +2416,21 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 	fmt.Printf("ask %s to run their side now (on their machine you are %s) — this waits %s.\n\n",
 		name, mine, verifyTimeout)
 	verifyWith(pairIDFromURL(res.URL), peerID, name)
+}
+
+// localPageURL joins a page's path, as the daemon answers it, to the address this
+// command reached the daemon at. An address that is already whole, as a daemon of an
+// earlier release answers, is returned as it is.
+func localPageURL(ref string) string {
+	base, err := url.Parse("http://" + addr() + "/")
+	if err != nil {
+		return ref
+	}
+	u, err := base.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return u.String()
 }
 
 // pairIDFromURL takes the id back off the URL the daemon minted, so the terminal
@@ -2472,7 +2510,7 @@ func daemonAlreadyServing(address string) bool {
 // and whether a cogmer daemon answered at all. A daemon built before /healthz
 // carried a version answers with none, which reads as "".
 func daemonVersionAt(address string) (string, bool) {
-	c := &http.Client{Timeout: 700 * time.Millisecond}
+	c := localClient(700 * time.Millisecond)
 	resp, err := c.Get("http://" + address + "/healthz")
 	if err != nil {
 		return "", false
@@ -2797,7 +2835,7 @@ var queryDaemonSelf = fetchSelfCheck
 // fetchSelfCheck asks the daemon over its own address. The second result is false
 // when no daemon answered. The wait covers a check that has to time out.
 func fetchSelfCheck() (SelfCheck, bool) {
-	c := &http.Client{Timeout: 12 * time.Second}
+	c := localClient(12 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/self")
 	if err != nil {
 		return SelfCheck{}, false

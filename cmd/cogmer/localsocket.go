@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -94,6 +95,14 @@ func listenLocalSocket(path string) (l net.Listener, served bool, err error) {
 	if err := checkSocketDir(filepath.Dir(path)); err != nil {
 		return nil, false, err
 	}
+	// The group needs write permission on the socket to connect on Linux, and the
+	// directory already keeps every other account out.
+	return listenSocketAt(path, 0o660)
+}
+
+// listenSocketAt listens on the socket at path, whose directory has been checked, and gives
+// the socket mode perm. served reports that a daemon is answering there already.
+func listenSocketAt(path string, perm os.FileMode) (l net.Listener, served bool, err error) {
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode().Type() != os.ModeSocket {
 			return nil, false, fmt.Errorf("%s exists and is not a socket, so it is left alone", path)
@@ -111,9 +120,7 @@ func listenLocalSocket(path string) (l net.Listener, served bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	// The group needs write permission on the socket to connect on Linux, and the
-	// directory already keeps every other account out.
-	if err := os.Chmod(path, 0o660); err != nil {
+	if err := os.Chmod(path, perm); err != nil {
 		l.Close()
 		return nil, false, err
 	}
@@ -139,4 +146,109 @@ func (d *Daemon) SocketHandler() http.Handler {
 		http.Error(w, socketUnavailable, http.StatusServiceUnavailable)
 	})
 	return mux
+}
+
+// --- the socket a hosted machine's commands reach it on (D-327) ---
+//
+// A command on a hosted server, such as an operator's `cogmer status` run as the user's
+// account, has no daemon to reach at the loopback address, since a hosted daemon listens
+// on none (D-325). So the daemon also listens on commandSocketName in its state directory,
+// which only the user's account can enter, and serves there what it serves on loopback on
+// a user's own computer. The authority comes from the account: the kernel refuses every
+// other account at connect(), as it does for the proxy's socket, and a connection that
+// gets through is the account's own, as one to loopback is on a computer of one user.
+//
+// A command and the hook client dial the socket in place of the loopback address whenever
+// the state directory holds one. The daemon leaves the file when it stops, so that a
+// command run while it is down finds nothing answering, never whatever else listens on the
+// loopback address of a server many accounts share.
+
+// commandSocketName is the socket's name in the state directory.
+const commandSocketName = "commands.sock"
+
+// accountDirModeError says what is wrong with a directory's mode and owner for holding the
+// command socket, or nil when only its owner can enter it.
+func accountDirModeError(dir string, perm os.FileMode, uid, self int) error {
+	if uid != self {
+		return fmt.Errorf("%s belongs to account %d, not to this daemon's account %d", dir, uid, self)
+	}
+	if perm&0o077 != 0 {
+		return fmt.Errorf("%s has mode %04o, which lets other accounts reach the daemon as its user; it must be 0700", dir, perm)
+	}
+	return nil
+}
+
+// listenCommandSocket listens on the command socket in the state directory, which it
+// refuses unless only this account can enter it.
+func listenCommandSocket() (net.Listener, error) {
+	if err := ensureStateDir(); err != nil {
+		return nil, err
+	}
+	dir := homeDir()
+	path := filepath.Join(dir, commandSocketName)
+	if len(path) > maxSocketPath {
+		return nil, fmt.Errorf("%s is %d bytes long, and a socket's path can be at most %d", path, len(path), maxSocketPath)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	uid, ok := fileOwner(fi)
+	if !ok {
+		return nil, errors.New("this system cannot say who owns a directory, so a socket cannot be served safely here")
+	}
+	if err := accountDirModeError(dir, fi.Mode().Perm(), uid, os.Getuid()); err != nil {
+		return nil, err
+	}
+	l, served, err := listenSocketAt(path, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if served {
+		return nil, fmt.Errorf("another daemon answers on %s", path)
+	}
+	// Left in place when the daemon stops, so that commands keep reaching for this socket
+	// and never fall back to the loopback address.
+	if ul, ok := l.(*net.UnixListener); ok {
+		ul.SetUnlinkOnClose(false)
+	}
+	return l, nil
+}
+
+// commandSocket is the command socket in the state directory, and whether there is one.
+// It never resolves a state directory this build refuses, since a command's request goes
+// through it before the command has reached anything that would say why.
+func commandSocket() (string, bool) {
+	dir := resolvedHomeDir()
+	if refusedHome(dir) != nil {
+		return "", false
+	}
+	path := filepath.Join(dir, commandSocketName)
+	fi, err := os.Lstat(path)
+	return path, err == nil && fi.Mode().Type() == os.ModeSocket
+}
+
+// localTransport carries this program's requests to its own daemon. A request to the
+// daemon's loopback address goes to the command socket instead when the state directory
+// holds one, so that the address in the request, and the Host the daemon checks (D-087),
+// are the same either way.
+var localTransport http.RoundTripper = newLocalTransport()
+
+func newLocalTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	tcp := t.DialContext
+	t.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == addr() {
+			if path, ok := commandSocket(); ok {
+				return (&net.Dialer{}).DialContext(ctx, "unix", path)
+			}
+		}
+		return tcp(ctx, network, address)
+	}
+	return t
+}
+
+// localClient is an HTTP client for this program's own daemon.
+func localClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: localTransport}
 }

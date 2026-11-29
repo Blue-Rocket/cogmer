@@ -406,6 +406,20 @@ func loadTailcatRegion() (*tailcfg.DERPRegion, error) {
 			return &r, nil
 		}
 	}
+	r, err := chooseRelayRegionSafely()
+	if err != nil {
+		return nil, err
+	}
+	if buf, err := json.MarshalIndent(r, "", "  "); err == nil {
+		_ = ensureStateDir()
+		_ = os.WriteFile(path, buf, 0o600)
+	}
+	return r, nil
+}
+
+// chooseRelayRegion measures the relays from this machine and returns the nearest. A
+// variable, so that a test can make it fail the way a sandbox makes it fail.
+var chooseRelayRegion = func() (*tailcfg.DERPRegion, error) {
 	ci := &tailcat.ConnInfo{RegionID: -1}
 	if err := ci.Expand(context.Background(), tailcat.ExpandForServer); err != nil {
 		return nil, err
@@ -413,12 +427,21 @@ func loadTailcatRegion() (*tailcfg.DERPRegion, error) {
 	if len(ci.Region) == 0 {
 		return nil, errors.New("no relay region could be chosen")
 	}
-	r := ci.Region[0]
-	if buf, err := json.MarshalIndent(r, "", "  "); err == nil {
-		_ = ensureStateDir()
-		_ = os.WriteFile(path, buf, 0o600)
-	}
-	return r, nil
+	return ci.Region[0], nil
+}
+
+// chooseRelayRegionSafely turns a panic in the choice into an error. Where the machine's
+// network interfaces cannot be read, as in a sandbox that denies netlink sockets, the
+// relay library's measurement dereferences the interface state it could not read, and
+// the panic would end the daemon. An error leaves the daemon serving at its TCP address
+// without the overlay, as any other failure to start the overlay does.
+func chooseRelayRegionSafely() (r *tailcfg.DERPRegion, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			r, err = nil, fmt.Errorf("choosing a relay region panicked: %v", p)
+		}
+	}()
+	return chooseRelayRegion()
 }
 
 // SelfCheck says whether this daemon can be reached through its relay. The pairing

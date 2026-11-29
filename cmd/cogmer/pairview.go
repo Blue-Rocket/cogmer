@@ -110,6 +110,9 @@ type pairNewRequest struct {
 }
 
 type pairNewResponse struct {
+	// URL is the pairing page's path, which the caller joins to the address it reached the
+	// daemon at. A path names the page wherever the page is served, on loopback or behind a
+	// proxy, and an address the daemon wrote would name only the listener it guessed.
 	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
 }
@@ -156,7 +159,7 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pairNewResponse{Error: "could not generate a pairing link"})
 		return
 	}
-	writeJSON(w, pairNewResponse{URL: "http://" + addr() + "/pair/" + id})
+	writeJSON(w, pairNewResponse{URL: "/pair/" + id})
 }
 
 // handlePairPage serves the ceremony. A GET a person navigated to, so it is not
