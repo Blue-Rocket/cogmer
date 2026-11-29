@@ -390,3 +390,67 @@ func TestAMachineSpeaksForAPasskeysUserThroughItsChain(t *testing.T) {
 		t.Fatalf("a machine of the superseded key was not suspended: %v", err)
 	}
 }
+
+// A certificate that disowns a shared key removes from the start every machine that
+// key alone certified, and leaves a machine the user's own key certified: a hostile
+// key that certified the user's own machine too does not get it removed when the user
+// disowns that key (D-314, a user can disown a shared key they did not make, and its
+// machines are removed from the start).
+func TestDisowningAKeyRemovesOnlyTheMachinesItAloneCertified(t *testing.T) {
+	u := newPasskeyUser(t, "ann")
+	c1 := u.cert(t, "one", nil, nil)
+	hostile := u.cert(t, "hostile", &c1, nil)
+	mine, theirs := stateKeyFrom("ann/laptop"), stateKeyFrom("eve/box")
+	machines := []MachineCert{
+		u.certify(t, "one", 1, mine, "laptop", 1),
+		u.certify(t, "hostile", 2, mine, "renamed by a hostile key", 9),
+		u.certify(t, "hostile", 2, theirs, "box", 2),
+	}
+	hh := hostile.Hash()
+
+	plain := u.cert(t, "next", &hostile, nil)
+	s := Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1, hostile, plain}, Machines: machines})
+	if ms := s.Machines[theirs.id]; ms == nil || ms.Removed || ms.Current {
+		t.Fatalf("superseded without disowning, the hostile key's machine is not only suspended: %+v", ms)
+	}
+
+	disowning := u.cert(t, "next", &hostile, &hh)
+	s = Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1, hostile, disowning}, Machines: machines})
+	if !s.Disowned[2] || len(s.Disowned) != 1 {
+		t.Fatalf("the disowned versions are %v, want version 2 alone", s.Disowned)
+	}
+	th := s.Machines[theirs.id]
+	if th == nil || !th.Removed || !th.Disowned || len(th.Cutoffs) != 0 {
+		t.Fatalf("the machine the disowned key alone certified is not removed from the start: %+v", th)
+	}
+	if th.counts(theirs.id, "r", 1) {
+		t.Fatal("a turn of the disowned key's machine counts")
+	}
+	my := s.Machines[mine.id]
+	if my == nil || my.Removed || my.Disowned {
+		t.Fatalf("the user's own machine, which the hostile key certified too, was removed: %+v", my)
+	}
+	if my.Cert.Name != "laptop" || my.Cert.SharedVersion != 1 {
+		t.Fatalf("the user's machine is named by the disowned key's certificate: %+v", my.Cert)
+	}
+	if my.Current {
+		t.Fatal("the user's machine is current before the user certifies it under the new key")
+	}
+	if _, err := s.Check(Chain{Shared: hostile, Machine: machines[2]}, theirs.id); err == nil || !strings.Contains(err.Error(), "disowned") {
+		t.Fatalf("the disowned key's machine was not refused as disowned: %v", err)
+	}
+	if standingDisowned.markText() == "" {
+		t.Fatal("a disowned machine's turn is shown with no mark")
+	}
+
+	// The user's machine certified again under the new key is current, and the disowned
+	// key's machine certified under it is restored by nothing.
+	again := append(machines, u.certify(t, "next", 3, mine, "laptop", 1), u.certify(t, "next", 3, theirs, "box", 3))
+	s = Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1, hostile, disowning}, Machines: again})
+	if ms := s.Machines[mine.id]; !ms.Current || ms.Removed {
+		t.Fatalf("the user's machine certified under the new key is not current: %+v", ms)
+	}
+	if ms := s.Machines[theirs.id]; !ms.Removed || !ms.Disowned {
+		t.Fatalf("a later certificate restored the disowned key's machine: %+v", ms)
+	}
+}

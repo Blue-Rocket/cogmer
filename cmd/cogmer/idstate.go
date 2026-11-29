@@ -60,6 +60,10 @@ type MachineState struct {
 	// sessions sign its turns (D-250, a removal of a cloud key names a cutoff for each
 	// of its session keys in each room). A session key absent counts nothing.
 	SessionCutoffs map[string]map[string]int64
+	// Disowned is set for a machine whose every certificate is under a shared key the
+	// user disowned, which is removed from the start (D-314, a user can disown a
+	// shared key they did not make, and its machines are removed from the start).
+	Disowned bool
 }
 
 // counts reports whether the event with this sequence in room, signed by signer,
@@ -99,6 +103,9 @@ type UserState struct {
 	Machines   map[string]*MachineState
 	Removals   map[[32]byte]Removal // every valid removal, by hash
 	Discarded  []Discarded
+	// Disowned holds each version of the winning chain whose key a later certificate
+	// on that chain disowns (D-314).
+	Disowned map[uint64]bool
 }
 
 // shortHash names a record in a reason. Eight bytes tell records apart for a
@@ -122,6 +129,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 		SharedKeys: map[uint64]string{},
 		Machines:   map[string]*MachineState{},
 		Removals:   map[[32]byte]Removal{},
+		Disowned:   map[uint64]bool{},
 	}
 	discard := func(h [32]byte, kind, reason string) {
 		s.Discarded = append(s.Discarded, Discarded{Hash: h, Kind: kind, Reason: reason})
@@ -163,6 +171,39 @@ func Resolve(user string, rs RecordSet) *UserState {
 		keepLeastSigned(certsByMachine[c.Machine], c.Hash(), c, func(c MachineCert) string { return c.Signature })
 	}
 	for machine, certs := range certsByMachine {
+		// A machine certified under a key the user did not disown, before the first
+		// disowned key that certified it, is the user's, since only a key the user holds
+		// signs such a certificate, so a disowned key's certificates of it are set aside
+		// and remove nothing; this keeps a hostile key that certified the user's own
+		// machines from having them removed when the user disowns it. Any other machine
+		// a disowned key certified is removed from the start, and a later certificate of
+		// it restores nothing, as no later certificate restores a removed machine
+		// (D-314; D-224, a conflict between identity records goes to the higher level).
+		var first uint64
+		own := map[[32]byte]MachineCert{}
+		for h, c := range certs {
+			if s.Disowned[c.SharedVersion] {
+				if first == 0 || c.SharedVersion < first {
+					first = c.SharedVersion
+				}
+				continue
+			}
+			own[h] = c
+		}
+		disowned := first > 0
+		for _, c := range own {
+			if first > 0 && c.SharedVersion < first {
+				disowned = false
+			}
+		}
+		if first > 0 && !disowned {
+			for h := range certs {
+				if _, ok := own[h]; !ok {
+					discard(h, "machine", fmt.Sprintf("certified under the shared key of version %d, which the user disowned", certs[h].SharedVersion))
+				}
+			}
+			certs = own
+		}
 		// The highest version is the user's latest word on the machine. Under one
 		// version every certificate is a shared-level addition of the same
 		// machine, so they are not rivals as D-224 means them but successive
@@ -181,7 +222,11 @@ func Resolve(user string, rs RecordSet) *UserState {
 			}
 		}
 		cert := certs[win]
-		s.Machines[machine] = &MachineState{Cert: cert, Current: cert.SharedVersion == s.Current}
+		ms := &MachineState{Cert: cert, Current: cert.SharedVersion == s.Current}
+		if disowned {
+			ms.Removed, ms.Disowned, ms.Cutoffs = true, true, map[string]int64{}
+		}
+		s.Machines[machine] = ms
 		for h := range certs {
 			if h != win {
 				discard(h, "machine", fmt.Sprintf("superseded by certificate %s for the same machine", shortHash(win)))
@@ -354,14 +399,22 @@ func (s *UserState) resolveChain(certs []SharedKeyCert, discard func([32]byte, s
 	}
 	s.Current = valid[tip].Version
 	onChain := map[[32]byte]bool{}
+	var disowns []string
 	for h := tip; ; {
 		c := valid[h]
 		onChain[h] = true
 		s.SharedKeys[c.Version] = c.SharedKey
+		if c.Disowns != "" {
+			disowns = append(disowns, c.Disowns)
+		}
 		if c.Previous == "" {
 			break
 		}
 		h = namedHash(c.Previous)
+	}
+	for _, d := range disowns {
+		// A certificate disowns only one before it on its own chain, which is this one.
+		s.Disowned[valid[namedHash(d)].Version] = true
 	}
 	for h, c := range valid {
 		if !onChain[h] {
@@ -617,6 +670,9 @@ func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
 	link, err := s.CheckEvent(c, signer)
 	if err != nil {
 		return ChainLink{}, err
+	}
+	if m, ok := s.Machines[link.Machine]; ok && m.Disowned {
+		return ChainLink{}, fmt.Errorf("machine %.24s was certified only under a shared key its user disowned", link.Machine)
 	}
 	if link.SharedVersion < s.Current {
 		if m, ok := s.Machines[link.Machine]; !ok || !m.Current {

@@ -33,6 +33,10 @@ const (
 	standingRemovedGuest
 	// standingHidden is a turn of a suspended machine, which appears nowhere (D-234).
 	standingHidden
+	// standingDisowned is a turn of a machine certified only under a shared key its
+	// user disowned, shown marked as written under a key the user says was not theirs
+	// and never given to an assistant (D-314).
+	standingDisowned
 )
 
 // markText is what the view and the export say of a marked turn.
@@ -42,6 +46,8 @@ func (s standing) markText() string {
 		return "from a removed machine"
 	case standingRemovedGuest:
 		return "from a removed guest"
+	case standingDisowned:
+		return "under a key its user disowned"
 	}
 	return ""
 }
@@ -70,6 +76,9 @@ func (s *standings) of(e Event) standing {
 			s.states[key] = st
 		}
 		ms, ok := st.Machines[e.machineKey()]
+		if ok && ms.Disowned {
+			return standingDisowned
+		}
 		if !ok || !ms.Current {
 			return standingHidden
 		}
