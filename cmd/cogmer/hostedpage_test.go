@@ -573,8 +573,23 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	wordsFile := filepath.Join(t.TempDir(), "words")
 	direct := httptest.NewServer(h.d.SocketHandler())
 	t.Cleanup(direct.Close)
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
+	// dead is an address where no WebSocket opens: a listener that closes every connection it takes.
+	// It holds its port for the whole test, where a closed server's port can be given to the next
+	// server the test starts, such as the wake endpoint's, which then answers the page's dial.
+	dead, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dead.Close() })
+	go func() {
+		for {
+			c, err := dead.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
 	var wakes []string
 	wakeStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -600,7 +615,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	cmd.Env = append(os.Environ(),
 		"COGMER_TEST_RELAY="+h.relay,
 		"COGMER_TEST_DIRECT=ws"+strings.TrimPrefix(direct.URL, "http")+"/session",
-		"COGMER_TEST_DEAD=ws"+strings.TrimPrefix(dead.URL, "http")+"/session",
+		"COGMER_TEST_DEAD=ws://"+dead.Addr().String()+"/session",
 		"COGMER_TEST_KEY="+machine,
 		"COGMER_TEST_ABSENT_KEY="+relayKey(absent),
 		"COGMER_TEST_PASSKEY="+b64Strict.EncodeToString(pkcs8),
