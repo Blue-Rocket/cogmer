@@ -177,6 +177,7 @@ func (d *Daemon) fetchRevocations(ctx context.Context, client *http.Client, url 
 func (d *Daemon) RunRevocations(ctx context.Context, url string, every time.Duration) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	for {
+		d.reloadHosting(true)
 		if err := d.fetchRevocations(ctx, client, url); err != nil && ctx.Err() == nil {
 			log.Printf("operators: fetching the revocation list: %v", err)
 		}
@@ -194,14 +195,15 @@ func (d *Daemon) RunRevocations(ctx context.Context, url string, every time.Dura
 // state directory.
 const hostingFile = "hosting.json"
 
-// attachHosting adds to a machine's own chain the certificates its operator put in its
-// state directory, when they verify for this machine and its user. A machine with no
-// such file is one its user runs, and a file that does not verify is left out, with
+// attachHosting sets a machine's own chain to carry the certificates its operator put
+// in its state directory, when they verify for this machine and its user. A machine with
+// no such file is one its user runs, and a file that does not verify is left out, with
 // the reason, so that the machine speaks for its user as an ordinary one.
 func attachHosting(id *Identity, dir string) {
 	if !id.HasUser() || id.Chain.Session != nil {
 		return
 	}
+	id.Chain.Hosting = nil
 	raw, err := os.ReadFile(filepath.Join(dir, hostingFile))
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -219,6 +221,55 @@ func attachHosting(id *Identity, dir string) {
 		return
 	}
 	id.Chain.Hosting = &h
+}
+
+// hostingStamp names the hosting file's state in dir, its time and size, or "" when
+// there is none, so that a change to it is noticed without reading it.
+func hostingStamp(dir string) string {
+	fi, err := os.Stat(filepath.Join(dir, hostingFile))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d %d", fi.ModTime().UnixNano(), fi.Size())
+}
+
+// reloadHosting reads the hosting file again, when it changed since the last read or
+// when force is set, so that an operator renews a machine's certificates without
+// restarting it (D-357, a hosted machine is marked by a certificate from its
+// operator's key). The daemon's identity is replaced whole, as becomeUser replaces it,
+// and the chain is kept with the user's records when it carries new certificates.
+func (d *Daemon) reloadHosting(force bool) {
+	home := d.homeDirectory()
+	stamp := hostingStamp(home)
+	d.mu.Lock()
+	if (!force && stamp == d.hostingStamp) || !d.id.HasUser() || d.id.Chain.Session != nil {
+		d.hostingStamp = stamp
+		d.mu.Unlock()
+		return
+	}
+	d.hostingStamp = stamp
+	next := *d.id
+	chain := *next.Chain
+	next.Chain = &chain
+	attachHosting(&next, home)
+	changed := hostingHash(d.id.Chain.Hosting) != hostingHash(chain.Hosting)
+	if changed {
+		d.id = &next
+		d.tls.reset()
+	}
+	d.mu.Unlock()
+	if changed && chain.Hosting != nil {
+		if err := d.members.StoreChain(chain); err != nil {
+			log.Printf("operators: this machine's hosting certificates were not kept: %v", err)
+		}
+	}
+}
+
+func hostingHash(h *Hosting) [32]byte {
+	if h == nil {
+		return [32]byte{}
+	}
+	return h.Hash()
 }
 
 // --- the operators a colleague's view shows ---

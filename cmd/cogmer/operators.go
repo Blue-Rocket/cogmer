@@ -50,7 +50,8 @@ const (
 
 // OperatorCert is the root's certificate of an operator: the operator's identifier,
 // which never changes, the name a colleague is shown, the key that certifies the
-// machines it hosts, and when the certificate counts (D-356, the root certifies
+// machines it hosts, the domain their public names fall under, and when the
+// certificate counts (D-356, the root certifies
 // an operator's identifier, name and key for a period).
 type OperatorCert struct {
 	Scheme    int        `json:"scheme"`
@@ -58,6 +59,7 @@ type OperatorCert struct {
 	Operator  string     `json:"operator"`
 	Name      string     `json:"name"`
 	Key       string     `json:"key"`
+	Domain    string     `json:"domain"`
 	NotBefore string     `json:"notBefore"`
 	NotAfter  string     `json:"notAfter"`
 	Assertion *Assertion `json:"assertion,omitempty"`
@@ -115,6 +117,7 @@ func (c OperatorCert) signingBytes() ([]byte, error) {
 		b.str(c.Operator)
 		b.str(c.Name)
 		b.str(c.Key)
+		b.str(c.Domain)
 		b.str(c.NotBefore)
 		b.str(c.NotAfter)
 		return b, nil
@@ -200,6 +203,9 @@ func (c OperatorCert) Verify() error {
 	}
 	if _, err := PublicFromPeerID(c.Key); err != nil {
 		return fmt.Errorf("operator key: %w", err)
+	}
+	if err := checkPublicName(c.Domain); err != nil {
+		return fmt.Errorf("operator domain: %w", err)
 	}
 	from, err := parseCertTime("start", c.NotBefore)
 	if err != nil {
@@ -293,6 +299,9 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	}
 	if err := checkPublicName(mc.PublicName); err != nil {
 		return HostedLink{}, err
+	}
+	if !strings.HasSuffix(mc.PublicName, "."+op.Domain) {
+		return HostedLink{}, fmt.Errorf("public name %.64q is not under %s, the domain of operator %.32q", mc.PublicName, op.Domain, op.Operator)
 	}
 	key, _ := PublicFromPeerID(op.Key)
 	if err := checkID(key, msg, mc.Signature, fmt.Sprintf("the key of operator %.32q", op.Operator)); err != nil {
