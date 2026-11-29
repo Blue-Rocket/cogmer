@@ -274,9 +274,10 @@ func TestARecordCheckedAgainstTheWrongKeyFails(t *testing.T) {
 
 func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 	k := testIDKeys(t)
-	// Scheme 2 is known for a removal (D-250, a removal of a cloud key names a cutoff
-	// for each of its session keys in each room), so 3 is the first unknown to all.
-	for _, scheme := range []int{0, 3} {
+	// Schemes 2 to 4 are known for a removal (D-250, a removal of a cloud key names a
+	// cutoff for each of its session keys in each room; D-330, a record the passkey signs
+	// is a WebAuthn assertion over the hash of its fields), so 5 is the first unknown to all.
+	for _, scheme := range []int{0, 5} {
 		sc, mc, ss, r, lc := k.sharedCert(), k.machineCert(), k.sessionCert(), k.removal(t), k.listChange()
 		sc.Scheme, mc.Scheme, ss.Scheme, r.Scheme, lc.Scheme = scheme, scheme, scheme, scheme, scheme
 		for name, err := range map[string]error{

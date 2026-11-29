@@ -127,36 +127,15 @@ func Resolve(user string, rs RecordSet) *UserState {
 		s.Discarded = append(s.Discarded, Discarded{Hash: h, Kind: kind, Reason: reason})
 	}
 
-	// 1. Shared-key certificates. Two for one version with different keys are
-	// both from the master, so D-224 comes down to the lowest hash.
-	sharedByVersion := map[uint64]map[[32]byte]SharedKeyCert{}
-	for _, c := range rs.Shared {
-		if c.User != user {
-			discard(c.Hash(), "shared", "certificate is for another user")
-			continue
-		}
-		if err := c.Verify(); err != nil {
-			discard(c.Hash(), "shared", err.Error())
-			continue
-		}
-		if sharedByVersion[c.Version] == nil {
-			sharedByVersion[c.Version] = map[[32]byte]SharedKeyCert{}
-		}
-		keepLeastSigned(sharedByVersion[c.Version], c.Hash(), c, func(c SharedKeyCert) string { return c.Signature })
-	}
-	for v, certs := range sharedByVersion {
-		win := bestHash(certs, func([32]byte) Claim { return Claim{Level: LevelMaster} })
-		s.SharedKeys[v] = certs[win].SharedKey
-		if v > s.Current {
-			s.Current = v
-		}
-		for h := range certs {
-			if h != win {
-				discard(h, "shared", fmt.Sprintf(
-					"lost to shared-key certificate %s for version %d under D-224 (a conflict goes to the higher level, then a removal, then the lowest hash)",
-					shortHash(win), v))
-			}
-		}
+	// 1. Shared-key certificates. An Ed25519 master chooses each version, and two
+	// for one version with different keys are both from the master, so D-224 comes
+	// down to the lowest hash. A passkey's certificates form a chain, whose longest
+	// valid branch wins (D-310, a shared key's version is the length of the chain of
+	// certificates that leads to it).
+	if IsP256ID(user) {
+		s.resolveChain(rs.Shared, discard)
+	} else {
+		s.resolveVersions(rs.Shared, discard)
 	}
 
 	// 2. Machine certificates, each checked against the winning shared key of
@@ -219,12 +198,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 			discard(h, "removal", "removal is for another user")
 			continue
 		}
-		pub, err := PublicFromPeerID(r.Signer)
-		if err != nil {
-			discard(h, "removal", fmt.Sprintf("signer: %v", err))
-			continue
-		}
-		if err := r.VerifyBy(pub); err != nil {
+		if err := r.Verify(); err != nil {
 			discard(h, "removal", err.Error())
 			continue
 		}
@@ -261,6 +235,174 @@ func Resolve(user string, rs RecordSet) *UserState {
 		return a.Reason < b.Reason
 	})
 	return s
+}
+
+// resolveVersions settles an Ed25519 master's shared-key certificates, each of which
+// names its own version: of two for one version, the lowest hash wins.
+func (s *UserState) resolveVersions(certs []SharedKeyCert, discard func([32]byte, string, string)) {
+	sharedByVersion := map[uint64]map[[32]byte]SharedKeyCert{}
+	for _, c := range certs {
+		if c.User != s.User {
+			discard(c.Hash(), "shared", "certificate is for another user")
+			continue
+		}
+		if err := c.Verify(); err != nil {
+			discard(c.Hash(), "shared", err.Error())
+			continue
+		}
+		if sharedByVersion[c.Version] == nil {
+			sharedByVersion[c.Version] = map[[32]byte]SharedKeyCert{}
+		}
+		keepLeastSigned(sharedByVersion[c.Version], c.Hash(), c, func(c SharedKeyCert) string { return c.Signature })
+	}
+	for v, certs := range sharedByVersion {
+		win := bestHash(certs, func([32]byte) Claim { return Claim{Level: LevelMaster} })
+		s.SharedKeys[v] = certs[win].SharedKey
+		if v > s.Current {
+			s.Current = v
+		}
+		for h := range certs {
+			if h != win {
+				discard(h, "shared", fmt.Sprintf(
+					"lost to shared-key certificate %s for version %d under D-224 (a conflict goes to the higher level, then a removal, then the lowest hash)",
+					shortHash(win), v))
+			}
+		}
+	}
+}
+
+// resolveChain settles a passkey's shared-key certificates. A certificate counts only
+// when every certificate before it is held and counts, and its version is one more
+// than the one it names, so a version is the length of a chain and no signer chooses
+// it, and one it disowns is before it in its chain. Of the certificates that count,
+// the one with the highest version wins, then the lowest hash, and the certificates
+// that lead to it are the shared keys of each version. A certificate whose chain does
+// not lead to the winner is discarded, and so is every machine certificate under it,
+// since step 2 checks each against the key of its version on the winning chain.
+func (s *UserState) resolveChain(certs []SharedKeyCert, discard func([32]byte, string, string)) {
+	byHash := map[[32]byte]SharedKeyCert{}
+	for _, c := range certs {
+		if c.User != s.User {
+			discard(c.Hash(), "shared", "certificate is for another user")
+			continue
+		}
+		if c.Scheme != passkeySharedScheme {
+			discard(c.Hash(), "shared", "a passkey's user has only certificates its passkey signs")
+			continue
+		}
+		if err := c.Verify(); err != nil {
+			discard(c.Hash(), "shared", err.Error())
+			continue
+		}
+		keepLeastSigned(byHash, c.Hash(), c, func(c SharedKeyCert) string { return assertionOrder(c.Assertion) })
+	}
+	// counts gives each certificate's verdict, following the chain back. A chain
+	// cannot loop, since each link's version is one below the version of the link
+	// after it, and a loop would need a link of a version above its own.
+	verdict := map[[32]byte]string{}
+	var counts func(h [32]byte) string
+	counts = func(h [32]byte) string {
+		if v, ok := verdict[h]; ok {
+			return v
+		}
+		c := byHash[h]
+		reason := ""
+		if c.Previous != "" {
+			prev := namedHash(c.Previous)
+			p, held := byHash[prev]
+			switch {
+			case !held:
+				reason = fmt.Sprintf("the certificate before it, %s, is not held", shortHash(prev))
+			case p.Version+1 != c.Version:
+				reason = fmt.Sprintf("its version %d is not one more than %d, the version of the certificate before it",
+					c.Version, p.Version)
+			default:
+				if r := counts(prev); r != "" {
+					reason = fmt.Sprintf("the certificate before it does not count: %s", r)
+				}
+			}
+		}
+		if reason == "" && c.Disowns != "" && !s.disownsBefore(byHash, c) {
+			reason = "the certificate it disowns is not before it in its chain"
+		}
+		verdict[h] = reason
+		return reason
+	}
+	valid := map[[32]byte]SharedKeyCert{}
+	for h, c := range byHash {
+		if r := counts(h); r != "" {
+			discard(h, "shared", r)
+			continue
+		}
+		valid[h] = c
+	}
+	if len(valid) == 0 {
+		return
+	}
+	var tip [32]byte
+	found := false
+	for h, c := range valid {
+		if !found {
+			tip, found = h, true
+			continue
+		}
+		t := valid[tip]
+		if c.Version > t.Version || c.Version == t.Version &&
+			Prevails(Claim{Level: LevelMaster, Hash: h}, Claim{Level: LevelMaster, Hash: tip}) {
+			tip = h
+		}
+	}
+	s.Current = valid[tip].Version
+	onChain := map[[32]byte]bool{}
+	for h := tip; ; {
+		c := valid[h]
+		onChain[h] = true
+		s.SharedKeys[c.Version] = c.SharedKey
+		if c.Previous == "" {
+			break
+		}
+		h = namedHash(c.Previous)
+	}
+	for h, c := range valid {
+		if !onChain[h] {
+			discard(h, "shared", fmt.Sprintf(
+				"its chain, of length %d, does not lead to the winning certificate %s, of length %d, under D-310 (the longest chain wins, then the lowest hash)",
+				c.Version, shortHash(tip), s.Current))
+		}
+	}
+}
+
+// disownsBefore reports whether the certificate c disowns is one before it in its own
+// chain, which byHash holds once c's chain counts.
+func (s *UserState) disownsBefore(byHash map[[32]byte]SharedKeyCert, c SharedKeyCert) bool {
+	for cur := c.Previous; cur != ""; {
+		if cur == c.Disowns {
+			return true
+		}
+		p, ok := byHash[namedHash(cur)]
+		if !ok {
+			return false
+		}
+		cur = p.Previous
+	}
+	return false
+}
+
+// namedHash reads a hash a certificate names, which its Verify has checked.
+func namedHash(s string) [32]byte {
+	var h [32]byte
+	raw, _ := b64Strict.DecodeString(s)
+	copy(h[:], raw)
+	return h
+}
+
+// assertionOrder writes an assertion as one string, so that of two copies of one
+// certificate whose assertions differ the lesser is kept, whichever came first.
+func assertionOrder(a *Assertion) string {
+	if a == nil {
+		return ""
+	}
+	return a.AuthenticatorData + "." + a.ClientDataJSON + "." + a.Signature
 }
 
 // mayRemove decides whether a verified removal's signer has the authority it
