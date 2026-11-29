@@ -23,6 +23,11 @@ export function b64u(bytes) {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+export function unb64u(s) {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
 function cat(a, b) {
   const out = new Uint8Array(a.length + b.length);
   out.set(a, 0);
@@ -79,8 +84,10 @@ export async function signInLine(record, signed, pageKey, handshakeHash) {
 //
 // A machine with no user yet answers only a session that opens with the claim token the sign-up
 // put in the page's address, and in it only the making of an identity with a passkey. Once the
-// identity exists the page sends the token and the machine's chain to the account service, which
-// has the operator certify the machine as hosted.
+// identity exists the page sends the token and what the machine gave to the account service, which
+// has the operator certify the machine as hosted. A page that lost that answer before the account
+// service had it finishes from a signed-in session instead: it reads the same from the machine and
+// sends it to the account service with an assertion of the user's passkey in place of the token.
 
 // claimLine is the first line of a session from the page that holds the claim, with the page's key,
 // which the machine admits once the identity exists.
@@ -93,18 +100,69 @@ export function createURL(signPage, name, ret) {
   return signPage + '#' + new URLSearchParams({ mode: 'create', name, return: ret }).toString();
 }
 
-// claimMachine sends the account service the claim and the chain the machine gave once the identity
-// was made, and resolves to its answer, or rejects with the reason it gives.
-export async function claimMachine(account, claim, chain, fetchImpl = globalThis.fetch) {
-  const r = await fetchImpl(account.replace(/\/+$/, '') + '/api/claim', {
-    method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ claim, chain }),
+// The account service's routes: the claim, which the token admits, and finishing a claim, which an
+// assertion of the user's passkey admits: begin gives the challenge, and passkey takes the chains
+// with the assertion over it. The account service takes both only from the machine's own page.
+export const ACCOUNT_CLAIM = '/api/claim';
+export const ACCOUNT_CLAIM_BEGIN = '/api/claim/begin';
+export const ACCOUNT_CLAIM_PASSKEY = '/api/claim/passkey';
+
+// CertifiedError is the account service's answer that the machine has its operator's
+// certificates, so that there is nothing to finish.
+export class CertifiedError extends Error {}
+
+// certifying is what the account service needs from the machine's answer: the machine's chain, the
+// user's shared-key certificates from version 1, and the passkey's credential in base64url.
+function certifying(m) {
+  return { chain: m.chain, sharedChain: m.sharedChain, credential: m.credential };
+}
+
+async function accountPost(account, path, body, fetchImpl) {
+  const init = { method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store' };
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  const r = await fetchImpl(account.replace(/\/+$/, '') + path, init);
+  let answer = {};
+  try { answer = await r.json(); } catch { /* the status says enough */ }
+  if (r.status === 409) throw new CertifiedError(answer.error || 'this machine is certified');
+  if (!r.ok) throw new Error(answer.error || 'the account service answered ' + r.status);
+  return answer;
+}
+
+// claimMachine sends the account service the claim and what the machine gave once the identity was
+// made, and resolves to its answer, or rejects with the reason it gives.
+export function claimMachine(account, claim, machine, fetchImpl = globalThis.fetch) {
+  return accountPost(account, ACCOUNT_CLAIM, { claim, ...certifying(machine) }, fetchImpl);
+}
+
+// passkeyAssertion has the user's passkey sign challenge on this page, for the site cogmer.ai. The
+// assertion is made at the page's own origin, so it never counts as a record of the user's, which
+// only one made at https://cogmer.ai does (D-330); it shows the account service only that the
+// user holds the passkey.
+export async function passkeyAssertion(challenge, rpId, credential) {
+  const got = await navigator.credentials.get({
+    publicKey: {
+      challenge: unb64u(challenge), rpId, userVerification: 'required',
+      allowCredentials: credential ? [{ type: 'public-key', id: unb64u(credential) }] : [],
+    },
   });
-  let body = {};
-  try { body = await r.json(); } catch { /* the status says enough */ }
-  if (!r.ok) throw new Error(body.error || 'the account service answered ' + r.status);
-  return body;
+  const a = got.response;
+  return {
+    authenticatorData: b64u(new Uint8Array(a.authenticatorData)),
+    clientDataJSON: b64u(new Uint8Array(a.clientDataJSON)),
+    signature: b64u(new Uint8Array(a.signature)),
+  };
+}
+
+// finishClaim has the account service certify a machine whose claim's answer was lost: it asks for a
+// challenge, has the passkey sign it, and sends what the machine answers at /hosted/chain with the
+// assertion. It rejects with a CertifiedError when the machine has its certificates.
+export async function finishClaim(account, machine, { fetchImpl = globalThis.fetch, assert = passkeyAssertion } = {}) {
+  const begun = await accountPost(account, ACCOUNT_CLAIM_BEGIN, undefined, fetchImpl);
+  const assertion = await assert(begun.challenge, begun.rpId, machine.credential);
+  return accountPost(account, ACCOUNT_CLAIM_PASSKEY, { ...certifying(machine), assertion }, fetchImpl);
 }
 
 // openMachine opens a session with the machine at key: at direct, the machine's own address, and

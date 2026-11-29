@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RefusedError, makePageKey, proof, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay, b64u,
-  claimLine, createURL, claimMachine,
+  claimLine, createURL, claimMachine, finishClaim, CertifiedError, ACCOUNT_CLAIM_BEGIN, ACCOUNT_CLAIM_PASSKEY,
 } from './session.js';
 import { recordHash, unb64u } from './record.js';
 import { mine, begin, compare, confirm } from './pairing.js';
@@ -48,7 +48,7 @@ test('the page sends the user to the signing page with the record, the credentia
   assert.deepEqual(JSON.parse(dec.decode(unb64u(p.get('record')))), record);
 });
 
-test('a page claims a new machine with the token and its key, and sends the account service the token and the chain', async () => {
+test('a page claims a new machine with the token and its key, and sends the account service the token, the chains and the credential', async () => {
   const k = await makePageKey();
   const hash = crypto.getRandomValues(new Uint8Array(32));
   const l = await claimLine('tok', 'https://abc.cogmer.ai', k, hash);
@@ -64,10 +64,40 @@ test('a page claims a new machine with the token and its key, and sends the acco
 
   const sent = [];
   const ok = (url, init) => { sent.push([url, init.method, init.credentials, JSON.parse(init.body)]); return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'claimed' }) }); };
-  assert.deepEqual(await claimMachine('https://account.cogmer.ai/', 'tok', { shared: {} }, ok), { status: 'claimed' });
-  assert.deepEqual(sent, [['https://account.cogmer.ai/api/claim', 'POST', 'omit', { claim: 'tok', chain: { shared: {} } }]]);
+  // What the machine answers once the identity is made, of which the account service is sent all
+  // but the status and the user.
+  const made = { status: 'created', user: 'p256:u', chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA' };
+  assert.deepEqual(await claimMachine('https://account.cogmer.ai/', 'tok', made, ok), { status: 'claimed' });
+  assert.deepEqual(sent, [['https://account.cogmer.ai/api/claim', 'POST', 'omit',
+    { claim: 'tok', chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA' }]]);
   const no = () => Promise.resolve({ ok: false, status: 403, json: async () => ({ error: 'that claim was used' }) });
-  await assert.rejects(claimMachine('https://account.cogmer.ai', 'tok', {}, no), /that claim was used/);
+  await assert.rejects(claimMachine('https://account.cogmer.ai', 'tok', made, no), /that claim was used/);
+});
+
+test('a page finishes a claim with the machine\'s chains and an assertion over the account service\'s challenge', async () => {
+  assert.deepEqual([ACCOUNT_CLAIM_BEGIN, ACCOUNT_CLAIM_PASSKEY], ['/api/claim/begin', '/api/claim/passkey']);
+  const read = { hosted: false, user: 'p256:u', chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA' };
+  const sent = [];
+  const account = (answers) => (url, init) => {
+    sent.push([url, init.method, init.credentials, init.body === undefined ? undefined : JSON.parse(init.body)]);
+    const [status, body] = answers[new URL(url).pathname];
+    return Promise.resolve({ ok: status < 300, status, json: async () => body });
+  };
+  const asked = [];
+  const assertWith = async (challenge, rpId, credential) => { asked.push([challenge, rpId, credential]); return { authenticatorData: 'A', clientDataJSON: 'C', signature: 'S' }; };
+  const ok = account({ '/api/claim/begin': [200, { challenge: 'Q2g', rpId: 'cogmer.ai' }], '/api/claim/passkey': [200, { status: 'claimed' }] });
+  assert.deepEqual(await finishClaim('https://account.cogmer.ai/', read, { fetchImpl: ok, assert: assertWith }), { status: 'claimed' });
+  assert.deepEqual(asked, [['Q2g', 'cogmer.ai', 'Y3JlZA']]);
+  assert.deepEqual(sent, [
+    ['https://account.cogmer.ai/api/claim/begin', 'POST', 'omit', undefined],
+    ['https://account.cogmer.ai/api/claim/passkey', 'POST', 'omit',
+      { chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA', assertion: { authenticatorData: 'A', clientDataJSON: 'C', signature: 'S' } }],
+  ]);
+  const certified = account({ '/api/claim/begin': [409, { error: 'certified' }] });
+  await assert.rejects(finishClaim('https://account.cogmer.ai', read, { fetchImpl: certified, assert: assertWith }), (err) => err instanceof CertifiedError);
+  const refused = account({ '/api/claim/begin': [200, { challenge: 'Q2g', rpId: 'cogmer.ai' }], '/api/claim/passkey': [403, { error: 'not this page' }] });
+  await assert.rejects(finishClaim('https://account.cogmer.ai', read, { fetchImpl: refused, assert: assertWith }),
+    (err) => !(err instanceof CertifiedError) && /not this page/.test(err.message));
 });
 
 test('a page whose machine is asleep waits 30 to 60 seconds before it tries again', () => {
@@ -115,12 +145,12 @@ const live = { skip: !env.COGMER_TEST_RELAY && 'no hosted machine named' };
 
 // softPasskey signs as navigator.credentials.get does on the signing page at https://cogmer.ai, with a
 // P-256 key the test was given: over the authenticator data and the SHA-256 of the client data.
-async function softAssert(challenge, passkey) {
+async function softAssert(challenge, passkey, origin = 'https://cogmer.ai') {
   const key = passkey || await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const site = new Uint8Array(await subtle.digest('SHA-256', enc.encode('cogmer.ai')));
   const authData = new Uint8Array(37);
   authData.set(site); authData[32] = 0x05;
-  const cdj = enc.encode(JSON.stringify({ type: 'webauthn.get', challenge: b64u(challenge), origin: 'https://cogmer.ai', crossOrigin: false }));
+  const cdj = enc.encode(JSON.stringify({ type: 'webauthn.get', challenge: b64u(challenge), origin, crossOrigin: false }));
   const cdHash = new Uint8Array(await subtle.digest('SHA-256', cdj));
   const msg = new Uint8Array(37 + 32); msg.set(authData); msg.set(cdHash, 37);
   const raw = new Uint8Array(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, msg));
@@ -268,8 +298,9 @@ test('a page claims a new machine: it makes the identity with a passkey and has 
   const done = await claimStep(token, key, '/identity/passkey/signed', { id: 'Y3JlZA', ...signed });
   assert.equal(done.status, 'created', JSON.stringify(done));
   assert.ok(done.chain && done.chain.shared && done.chain.machine);
+  assert.ok(done.sharedChain.length > 0 && done.credential === 'Y3JlZA', JSON.stringify(done));
 
-  assert.deepEqual(await claimMachine(env.COGMER_TEST_ACCOUNT, token, done.chain), { status: 'claimed' });
+  assert.deepEqual(await claimMachine(env.COGMER_TEST_ACCOUNT, token, done), { status: 'claimed' });
   assert.ok((await claimStep(token, key, '/identity/passkey/create', {})).refused, 'a used token is refused');
 
   // The page's key was admitted with the identity, so the page reads the rooms with no passkey.
@@ -278,4 +309,37 @@ test('a page claims a new machine: it makes the identity with a passkey and has 
   assert.equal((await vc.ask(line(await keyLine(key, conn.handshakeHash)))).status, 200);
   assert.equal((await vc.get('/rooms')).status, 200);
   vc.close();
+  claimed = { key, passkey: passkey.privateKey };
+});
+
+// The page key the claim test admitted, which the finishing test signs in with, and the passkey.
+let claimed = null;
+
+// A page that lost the account service's answer to the claim finishes it from a signed-in session:
+// it reads the machine's chain, which carries no operator's certificates, asks the account service
+// for a challenge, has the passkey sign it on the page's own origin, as navigator.credentials.get
+// does there, and sends the chains with the assertion. The account service takes both only from the
+// machine's own page, which this test's fetch names as a browser on that page would.
+test('a page whose claim\'s answer was lost finishes it from a signed-in session', claimEnv, async () => {
+  assert.ok(claimed, 'the claim test ran first');
+  const conn = await openMachine({ direct: env.COGMER_TEST_CLAIM_DIRECT, key: env.COGMER_TEST_CLAIM_KEY });
+  const vc = new ViewConn(conn, null);
+  assert.equal((await vc.ask(line(await keyLine(claimed.key, conn.handshakeHash)))).status, 200);
+  const r = await vc.get('/hosted/chain');
+  assert.equal(r.status, 200);
+  const read = JSON.parse(dec.decode(r.body));
+  vc.close();
+  assert.equal(read.hosted, false);
+  assert.ok(read.chain && read.sharedChain.length > 0 && read.credential === 'Y3JlZA', JSON.stringify(read));
+
+  const page = env.COGMER_TEST_CLAIM_PAGE;
+  const onPage = (url, init) => fetch(url, { ...init, headers: { ...init.headers, Origin: page } });
+  const onPasskey = async (challenge, rpId, credential) => {
+    assert.deepEqual([rpId, credential], ['cogmer.ai', 'Y3JlZA']);
+    const { mode, ...a } = await softAssert(unb64u(challenge), claimed.passkey, page);
+    return a;
+  };
+  await assert.rejects(finishClaim(env.COGMER_TEST_ACCOUNT, read, { assert: onPasskey }), /own page/);
+  assert.deepEqual(await finishClaim(env.COGMER_TEST_ACCOUNT, read, { fetchImpl: onPage, assert: onPasskey }), { status: 'claimed' });
+  await assert.rejects(finishClaim(env.COGMER_TEST_ACCOUNT, read, { fetchImpl: onPage, assert: onPasskey }), (err) => err instanceof CertifiedError);
 });

@@ -5,12 +5,13 @@
 // machine, and is told the machine is asleep and tries again while it sleeps; a request the user makes
 // sends the wake ping first (D-347). A new machine, which has no user yet, is claimed here: the page
 // that holds the claim token from the sign-up makes the user's identity with a passkey and has the
-// account service certify the machine (D-360).
+// account service certify the machine, and a signed-in page whose machine the account service never
+// certified offers to finish that (D-360).
 
 import { supported } from './relay-client.js';
 import {
   RefusedError, makePageKey, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay,
-  claimLine, createURL, claimMachine,
+  claimLine, createURL, claimMachine, finishClaim, CertifiedError,
 } from './session.js';
 import { openPairing } from './pairing.js';
 
@@ -36,11 +37,19 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* the page then needs the address again */ } },
 };
 // The claim of a new machine, kept in this browser until the account service has certified the
-// machine: the token from the sign-up's address, and the machine's chain once the identity is made.
+// machine: the token from the sign-up's address, and what the machine answered once the identity was
+// made, which the account service needs.
 const claimKept = {
   get() { try { return JSON.parse(localStorage.getItem('cogmer.claim') || 'null'); } catch { return null; } },
   set(v) { try { localStorage.setItem('cogmer.claim', JSON.stringify(v)); } catch { /* the claim then ends with this page */ } },
   clear() { try { localStorage.removeItem('cogmer.claim'); } catch { /* nothing kept */ } },
+};
+// When the account service last took this machine's chain. The operator's certificates reach the
+// machine a little after that, and until then the page does not offer to finish again.
+const CERTIFYING_FOR = 600000;
+const certifiedAt = {
+  recent() { try { return Date.now() - Number(localStorage.getItem('cogmer.certified') || 0) < CERTIFYING_FOR; } catch { return false; } },
+  set() { try { localStorage.setItem('cogmer.certified', String(Date.now())); } catch { /* the page may offer again */ } },
 };
 const pending = {
   get() { try { return JSON.parse(sessionStorage.getItem('cogmer.signin') || 'null'); } catch { return null; } },
@@ -114,10 +123,17 @@ signInButton.type = 'button';
 signInButton.textContent = 'Sign in with your passkey';
 signInButton.style.cssText = 'margin-left:.75em;font:inherit';
 signInButton.hidden = true;
-banner.append(bannerText, signInButton);
-function say(text, offerSignIn) {
+const finishButton = document.createElement('button');
+finishButton.type = 'button';
+finishButton.textContent = 'Finish setting up this machine';
+finishButton.style.cssText = signInButton.style.cssText;
+finishButton.hidden = true;
+banner.append(bannerText, signInButton, finishButton);
+// say shows text in the banner, with the button offer names, 'signin' or 'finish', after it.
+function say(text, offer) {
   bannerText.textContent = text || '';
-  signInButton.hidden = !offerSignIn;
+  signInButton.hidden = offer !== 'signin';
+  finishButton.hidden = offer !== 'finish';
   banner.hidden = !text;
 }
 document.addEventListener('DOMContentLoaded', () => {
@@ -181,11 +197,12 @@ function open() {
     if (r.status !== 200) {
       vc.close();
       needsSignIn = true;
-      say('Sign in on this browser to read your rooms. ' + dec.decode(r.body).trim(), true);
+      say('Sign in on this browser to read your rooms. ' + dec.decode(r.body).trim(), 'signin');
       throw new SignInError('sign in');
     }
     say('');
     http = vc;
+    setTimeout(checkSetUp, 0);
     return vc;
   })().finally(() => { opening = null; });
   return opening;
@@ -290,12 +307,53 @@ async function signIn() {
     location.assign(signURL(SIGN, record, ch.credential, location.origin + '/'));
   } catch (err) {
     needsSignIn = true;
-    say('Could not start signing in: ' + (err instanceof RefusedError ? 'your machine is still asleep; try again in a moment' : err.message), true);
+    say('Could not start signing in: ' + (err instanceof RefusedError ? 'your machine is still asleep; try again in a moment' : err.message), 'signin');
   } finally {
     signInButton.disabled = false;
   }
 }
 signInButton.addEventListener('click', signIn);
+
+// ---- finishing a claim whose answer was lost -----------------------------------------------------
+
+// checkSetUp reads the machine's chain in a signed-in session and offers to finish setting the
+// machine up when the operator's certificates are not in it, which is a claim whose answer never
+// reached the account service.
+let finishingNow = false;
+async function checkSetUp() {
+  if (finishingNow) return;
+  let m;
+  try { m = await request('/hosted/chain').then(parse); } catch { return; }
+  if (m.error || m.hosted || certifiedAt.recent()) return;
+  say('Setting up this machine did not finish: cogmer has not certified it as a machine it hosts for you.', 'finish');
+}
+
+// finishSetUp sends the account service the machine's chain with an assertion of the user's passkey
+// over the account service's challenge, which the passkey makes on this page.
+async function finishSetUp() {
+  if (finishingNow) return;
+  finishingNow = true;
+  finishButton.disabled = true;
+  say('Finishing setting up this machine…');
+  try {
+    await wakeUp();
+    await whileWaking(open);
+    const m = await request('/hosted/chain').then(parse);
+    if (m.error) throw new Error(m.error);
+    let done = m.hosted;
+    if (!done) {
+      try { await finishClaim(ACCOUNT, m); } catch (err) { if (!(err instanceof CertifiedError)) throw err; done = true; }
+    }
+    certifiedAt.set();
+    say(done ? '' : 'cogmer is certifying this machine as one it hosts for you.');
+  } catch (err) {
+    say('Setting up this machine did not finish: ' + (err instanceof AsleepError ? 'your machine is asleep; try again in a moment' : err.message), 'finish');
+  } finally {
+    finishingNow = false;
+    finishButton.disabled = false;
+  }
+}
+finishButton.addEventListener('click', finishSetUp);
 
 // ---- claiming a new machine ----------------------------------------------------------------------
 
@@ -308,7 +366,7 @@ async function claimStep(path, body) {
     const conn = await whileWaking(dialMachine);
     vc = new ViewConn(conn, null);
     const r = await vc.ask(new TextEncoder().encode(await claimLine(claiming.token, location.origin, await pageKey(), conn.handshakeHash) + '\n'));
-    if (r.status !== 200) return { error: dec.decode(r.body).trim() };
+    if (r.status !== 200) return { refused: dec.decode(r.body).trim() };
     return parse(await withTimeout(vc.post(path, JSON.stringify(body))));
   } catch (err) {
     return { error: err instanceof RefusedError ? 'your machine is still starting; try again in a moment' : err.message };
@@ -343,7 +401,12 @@ function claimCard() {
 async function claimMachineNow() {
   const { el, show, button } = claimCard();
   const failed = (msg, retry) => show(el('p', msg), button('Try again', retry));
+  // A machine that refuses the claim has its user already, or was never this claim's, so the page
+  // drops the claim and opens the machine as its user's page, which a browser whose key the machine
+  // admitted when it made the identity reads at once, and which offers to finish setting up.
+  const dropClaim = () => { claimKept.clear(); location.reload(); };
   const next = (res) => {
+    if (res.refused) { show(el('p', 'Your machine did not take this page\'s claim: ' + res.refused), button('Continue', dropClaim)); return; }
     if (res.error) { failed(res.error, form); return; }
     if (res.status === 'create') { location.assign(createURL(SIGN, res.create, location.origin + '/')); return; }
     if (res.status === 'sign') { location.assign(signURL(SIGN, res.record, res.credential, location.origin + '/')); return; }
@@ -352,12 +415,13 @@ async function claimMachineNow() {
   async function certify() {
     show(el('p', 'Your identity is made. Asking cogmer to certify this machine as one it hosts for you…'));
     try {
-      await claimMachine(ACCOUNT, claiming.token, claiming.chain);
+      await claimMachine(ACCOUNT, claiming.token, claiming.machine);
     } catch (err) {
       failed('cogmer did not certify this machine yet: ' + err.message, certify);
       return;
     }
     claimKept.clear();
+    certifiedAt.set();
     claiming = null;
     location.reload();
   }
@@ -372,10 +436,10 @@ async function claimMachineNow() {
     });
     show(
       el('p', 'Your identity is a passkey for cogmer.ai, which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at cogmer.ai twice: once to make the passkey and once to sign your first key with it. That page is served by cogmer, which sees your network address, and if cogmer.ai is ever lost no passkey made under it can sign again.'),
-      el('p', 'Your machine sends cogmer.ai a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends account.cogmer.ai the code from your sign-up and your machine\'s public keys, so that cogmer certifies this machine as one it hosts for you.'),
+      el('p', 'Your machine sends cogmer.ai a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends account.cogmer.ai the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that cogmer certifies this machine as one it hosts for you.'),
       el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
   }
-  if (claiming.chain) { certify(); return; }
+  if (claiming.machine) { certify(); return; }
   if (created) {
     show(el('p', 'Asking your machine…'));
     next(await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey }));
@@ -388,7 +452,7 @@ async function claimMachineNow() {
     });
     signed = null;
     if (res.status === 'created' && res.chain) {
-      claiming = { token: claiming.token, chain: res.chain };
+      claiming = { token: claiming.token, machine: { chain: res.chain, sharedChain: res.sharedChain, credential: res.credential } };
       claimKept.set(claiming);
       certify();
       return;

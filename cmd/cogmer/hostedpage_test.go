@@ -478,26 +478,76 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	var mu sync.Mutex
 	b, bAddr := pairingColleague(t)
 	// A new machine its operator has just made, which the page claims, and the account service the
-	// page then sends the claim and the chain to (D-360).
+	// page then sends the claim, the chains and the credential to, or, for a claim whose answer was
+	// lost, the chains and the credential with an assertion the passkey made on the page over the
+	// account service's challenge, which the account service takes only from the machine's own page
+	// (D-360).
 	fresh := newUnclaimedMachine(t, "the token from the sign-up")
 	freshDirect := httptest.NewServer(fresh.d.SocketHandler())
 	t.Cleanup(freshDirect.Close)
-	var claims []string
+	const freshPage = "https://abc.cogmer.ai"
+	var claims, finished []string
+	var challenge [32]byte
 	account := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Claim string `json:"claim"`
-			Chain Chain  `json:"chain"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
 		mu.Lock()
 		defer mu.Unlock()
-		if _, err := req.Chain.Verify(req.Chain.Shared.User, fresh.d.id.PeerID); r.Method != http.MethodPost || r.URL.Path != "/api/claim" || err != nil {
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s %s %v", r.Method, r.URL.Path, err)})
+		refuse := func(code int, why string) {
+			w.WriteHeader(code)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": why})
+		}
+		if r.Method != http.MethodPost {
+			refuse(http.StatusMethodNotAllowed, r.Method)
 			return
 		}
-		claims = append(claims, req.Claim)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
+		if r.URL.Path == "/api/claim/begin" {
+			switch {
+			case r.Header.Get("Origin") != freshPage:
+				refuse(http.StatusForbidden, "only the machine's own page begins a claim")
+			case len(finished) > 0:
+				refuse(http.StatusConflict, "this machine is certified")
+			default:
+				_, _ = rand.Read(challenge[:])
+				_ = json.NewEncoder(w).Encode(map[string]string{"challenge": b64Strict.EncodeToString(challenge[:]), "rpId": "cogmer.ai"})
+			}
+			return
+		}
+		var req struct {
+			Claim       string          `json:"claim"`
+			Chain       Chain           `json:"chain"`
+			SharedChain []SharedKeyCert `json:"sharedChain"`
+			Credential  string          `json:"credential"`
+			Assertion   Assertion       `json:"assertion"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_, err := req.Chain.Verify(req.Chain.Shared.User, fresh.d.id.PeerID)
+		n := len(req.SharedChain)
+		switch {
+		case err != nil:
+			refuse(http.StatusForbidden, err.Error())
+		case n == 0 || req.SharedChain[0].Version != 1 || req.SharedChain[n-1].Hash() != req.Chain.Shared.Hash() || req.Credential != fresh.d.id.Passkey:
+			refuse(http.StatusForbidden, "the shared chain or the credential is not the machine's")
+		case r.URL.Path == "/api/claim":
+			claims = append(claims, req.Claim)
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
+		case r.URL.Path == "/api/claim/passkey":
+			pub, err := P256FromID(req.Chain.Shared.User)
+			if err == nil {
+				err = req.Assertion.verifyFor(relyingParty{site: passkeySite, origin: freshPage}, pub, challenge)
+			}
+			switch {
+			case r.Header.Get("Origin") != freshPage:
+				refuse(http.StatusForbidden, "only the machine's own page finishes a claim")
+			case err != nil:
+				refuse(http.StatusForbidden, "the assertion: "+err.Error())
+			case req.Assertion.VerifyOver(pub, challenge) == nil:
+				refuse(http.StatusInternalServerError, "an assertion made on the page counted as a record of the user's")
+			default:
+				finished = append(finished, req.Credential)
+				_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
+			}
+		default:
+			refuse(http.StatusNotFound, r.URL.Path)
+		}
 	}))
 	t.Cleanup(account.Close)
 	h := newHostedMachine(t)
@@ -547,9 +597,10 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_CLAIM_DIRECT=ws"+strings.TrimPrefix(freshDirect.URL, "http")+"/session",
 		"COGMER_TEST_CLAIM_KEY="+fresh.d.ownMachineKey(),
 		"COGMER_TEST_CLAIM_TOKEN=the token from the sign-up",
-		"COGMER_TEST_ACCOUNT="+account.URL)
+		"COGMER_TEST_ACCOUNT="+account.URL,
+		"COGMER_TEST_CLAIM_PAGE="+freshPage)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 10") {
+	if err != nil || !strings.Contains(string(out), "# pass 12") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 	mu.Lock()
@@ -565,6 +616,9 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	}
 	if len(claims) != 1 || claims[0] != "the token from the sign-up" || !fresh.d.id.HasUser() {
 		t.Errorf("the account service was sent the claims %q, and the new machine has a user: %v", claims, fresh.d.id.HasUser())
+	}
+	if len(finished) != 1 {
+		t.Errorf("the account service finished the claims of %q, want one", finished)
 	}
 }
 

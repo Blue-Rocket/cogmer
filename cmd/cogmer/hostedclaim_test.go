@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -158,6 +159,14 @@ func TestAClaimMakesAHostedMachinesFirstIdentityOnce(t *testing.T) {
 	if _, err := done.Chain.Verify(p.ID(t), h.d.id.PeerID); err != nil {
 		t.Fatalf("the chain the page was given does not certify this machine for the user: %v", err)
 	}
+	// The account service is also given the shared-key certificates from version 1 to the head the
+	// chain carries, and the credential the copy at cogmer.ai files them under.
+	if n := len(done.SharedChain); n == 0 || done.SharedChain[0].Version != 1 || done.SharedChain[n-1].Hash() != done.Chain.Shared.Hash() {
+		t.Errorf("the page was given the shared chain %+v for the head %+v", done.SharedChain, done.Chain.Shared)
+	}
+	if done.Credential != "Y3JlZA" {
+		t.Errorf("the page was given the credential %q", done.Credential)
+	}
 	if next, _ := s.get("/rooms"); next != "closed" {
 		t.Errorf("the session that made the identity went on: %s", next)
 	}
@@ -304,5 +313,73 @@ func TestAMachineWithAUserTakesNoClaim(t *testing.T) {
 	}
 	if _, err := os.Stat(h.d.claimPath()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the claim is still there: %v", err)
+	}
+}
+
+// A page reads its machine's chain only in a session that signed in as the user: a session that
+// proves nothing is refused before it asks, and a session that holds a claim reaches no such route.
+// The answer says whether the operator's certificates are in the chain yet, which is when a page
+// offers to finish setting the machine up (D-360).
+func TestTheHostedChainIsReadOnlyInASignedInSession(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	k := newPageKey(t)
+
+	unclaimed := newUnclaimedMachine(t, "the right token")
+	if status, _ := unclaimed.claimed(t, ctx, "the right token", k).get("/hosted/chain"); status != "404" {
+		t.Errorf("a session that holds the claim read the chain: %s", status)
+	}
+
+	h := newHostedMachine(t)
+	if err := h.d.members.StoreChain(*h.d.id.Chain); err != nil {
+		t.Fatal(err)
+	}
+	for name, dial := range map[string]func(*testing.T, context.Context) *pageSession{"socket": h.dialSocket, "relay": h.dialRelay} {
+		s := dial(t, ctx)
+		if status, body := s.get("/hosted/chain"); status != "401" || bytes.Contains(body, []byte(h.d.id.User)) {
+			t.Errorf("%s: a session that proved nothing asked for the chain and got %s %s", name, status, body)
+		}
+		if next, _ := s.get("/hosted/chain"); next != "closed" {
+			t.Errorf("%s: after a refusal the chain was answered %s", name, next)
+		}
+		s = dial(t, ctx)
+		if status, _ := s.get("key " + k.public() + " " + k.proof(t, s.hash)); status != "401" {
+			t.Errorf("%s: a key the machine never admitted was answered %s", name, status)
+		}
+	}
+
+	s := h.dialSocket(t, ctx)
+	if status, body := s.get(signInLine(t, h.challenge(t, ctx), h.passkey, k, s.hash)); status != "200" {
+		t.Fatalf("sign-in: %s %s", status, body)
+	}
+	read := func() hostedChain {
+		t.Helper()
+		status, body := s.get("/hosted/chain")
+		var got hostedChain
+		if err := json.Unmarshal(body, &got); status != "200" || err != nil {
+			t.Fatalf("a signed-in page asked for the chain and got %s %s", status, body)
+		}
+		return got
+	}
+	got := read()
+	if got.Hosted || got.User != h.d.id.User || got.Credential != h.d.id.Passkey || got.Chain == nil || len(got.SharedChain) == 0 {
+		t.Errorf("a machine with no operator's certificates answered %+v", got)
+	}
+	if _, err := got.Chain.Verify(h.d.id.User, h.d.id.PeerID); err != nil {
+		t.Errorf("the chain read does not certify this machine: %v", err)
+	}
+	if status, _ := s.postJSON("/hosted/chain", struct{}{}); status != "405" {
+		t.Errorf("the chain asked for as an action was answered %s", status)
+	}
+
+	h.d.mu.Lock()
+	chain := *h.d.id.Chain
+	chain.Hosting = &Hosting{Machine: HostedCert{PublicName: "k3x9q.cogmer.ai"}}
+	next := *h.d.id
+	next.Chain = &chain
+	h.d.id = &next
+	h.d.mu.Unlock()
+	if !read().Hosted {
+		t.Error("a machine whose chain carries its operator's certificates answered that it is not hosted")
 	}
 }
