@@ -58,6 +58,10 @@ var outboundCalls = map[site]struct {
 	{"localguard.go", "http.NewRequest"}:           {1, "the same request"},
 	{"transport.go", "http.Transport"}:             {1, "the same client"},
 	{"transport.go", "net.Dialer"}:                 {1, "a peer's TCP address"},
+	{"relay.go", "net.Dialer"}:                     {1, "a machine's public name, which a hosted machine's record carries, before its key through the relay (D-338)"},
+	{"relay.go", "http.Client"}:                    {1, "cogmer's relay, or the one COGMER_RELAY_URL or an address names, through the proxy the environment names (D-338, D-340)"},
+	{"relay.go", "http.Transport"}:                 {1, "the same client"},
+	{"relay.go", "websocket.Dial"}:                 {3, "the relay, on the same client: the machine's registration, a dial of a machine's key, and this machine's side of a dial the relay announces"},
 	{"localsocket.go", "net.DialTimeout"}:          {1, "the daemon's own socket on this machine, to find whether a daemon answers there before taking it (D-325)"},
 	{"localsocket.go", "http.Client"}:              {2, "the daemon on loopback, or on the command socket in the state directory when it holds one (D-327), for the hooks, the commands, the Cowork bridge's relay of a hook's call, and a health probe of one address"},
 	{"localsocket.go", "http.Transport"}:           {2, "the same client"},
@@ -137,7 +141,7 @@ var knownDependencies = map[string]string{
 	"github.com/yuin/goldmark/util":          "renders text to HTML locally; its packages import no network or process package",
 	"modernc.org/sqlite":                     "the local stores",
 	"golang.org/x/term":                      "reads a terminal",
-	"github.com/coder/websocket":             "WebSockets to and from cogmer's relay, which `cogmer relay` serves on a server (relayserver.go)",
+	"github.com/coder/websocket":             "WebSockets to cogmer's relay from the daemon (relay.go), and the relay's own, which `cogmer relay` serves on a server (relayserver.go)",
 }
 
 func TestEveryDependencyIsOneWeKnowTheReachOf(t *testing.T) {

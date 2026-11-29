@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-18 · **Status:** active · **Areas:** transport
 
-**Decision.** A daemon whose environment has `CLAUDE_CODE_REMOTE=true` sets Tailscale's
+**Decision.** A daemon that runs the overlay, which only a machine whose user's master key comes from a recovery phrase does (D-342, a passkey identity is reached only through the relay, and a recovery-phrase identity keeps the overlay and registers with the relay), and whose environment has `CLAUDE_CODE_REMOTE=true`, sets Tailscale's
 `TS_DEBUG_DERP_WS_CLIENT` before it makes any relay connection, and every release is
 built with the `ts_debug_websockets` tag that compiles in the WebSocket relay client.
 A Claude Code cloud session's proxy breaks the relay's own protocol upgrade and passes
@@ -10,9 +10,10 @@ the same connection carried as a WebSocket, which reached a daemon on another ma
 in an environment at the Full network level (e415f1d). A value the user set for the variable is left as it is.
 
 **Rejected.**
-- *WebSocket everywhere.* A daemon outside a cloud session works with the relay's own
-  protocol, and every user's daemon would then depend on a Tailscale debug setting,
-  rather than only the daemons in cloud sessions.
+- *WebSocket everywhere.* A daemon outside a cloud session works with the overlay relay's own
+  protocol, and every overlay daemon would then depend on a Tailscale debug setting,
+  rather than only the daemons in cloud sessions. cogmer's relay is a WebSocket for every daemon
+  (D-338, a dialer reaches a machine through the relay by its key), and needs no such setting.
 - *Switching whenever `HTTPS_PROXY` is set.* A proxy on a user's own machine may pass the
   relay's upgrade, and nothing observed says which proxies break it.
 - *Trying the relay's own protocol first and falling back.* Each connection in a cloud

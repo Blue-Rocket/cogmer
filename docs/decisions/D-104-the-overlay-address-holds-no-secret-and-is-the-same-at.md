@@ -3,7 +3,12 @@
 **Date:** 2026-09-21 · **Status:** active · **Areas:** transport, trust
 
 **Decision.** The overlay runs with its pre-shared key disabled, so its published address
-carries three public keys and a relay and is the same at every start.
+carries three public keys and a relay and is the same at every start. A machine advertises an
+overlay address only when its user's master key comes from a recovery phrase (D-342, a passkey
+identity is reached only through the relay, and a recovery-phrase identity keeps the overlay and
+registers with the relay). A relay address is the machine's public key, so it holds no secret and
+is the same at every start with nothing to disable (D-335, a machine's relay address is its
+machine key).
 
 **Support.**
 - An overlay address encodes three keys and a relay. Two of the keys derive from the node key,

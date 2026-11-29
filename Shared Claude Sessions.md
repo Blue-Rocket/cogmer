@@ -320,7 +320,7 @@ same network, direct
 private network provider (for example Tailscale)
       │
       ▼
-internet peer-to-peer
+the machine's public name, when it has one
       │
       ▼
 relay
@@ -343,9 +343,9 @@ A daemon that cannot determine a reachable address says so, rather than offering
 invitation that cannot be used.
 
 An address is reachable when a connection from outside gets through it, and having the
-right form does not show that. Before a daemon offers an overlay address it checks, by
-making a connection to it through its relay as a colleague would, and when none gets
-through it says so, and whether the daemon is attached to its relay at all.
+right form does not show that. Before a daemon offers an address that goes through a
+relay it checks, by making a connection to it through the relay as a colleague would, and
+when none gets through it says so, and whether the daemon is connected to its relay at all.
 
 A daemon keeps checking while it runs, and says when it has stopped being reachable and
 when it is reachable again. A user is told when they ask about a room or about
@@ -357,16 +357,25 @@ nobody and its user would not otherwise know.
 Addresses differ in what they name, and that decides how long each stays true and
 who may be told it.
 
-An overlay address names a node and where to find it. It carries the node's public
-keys and a relay through which an introduction can be made, after which the path
-upgrades to a direct one if the two machines can reach each other. The relay is a
-rendezvous, where a node can be found and not where it is, so moving a machine does
-not change its overlay address.
+A relay address names a machine by its key alone. The machine connects to cogmer's relay
+network wherever it is, and the relay joins anyone who dials the key to it, so moving the
+machine, restarting it and changing the relay's servers all leave the address as it was,
+and the key it names is the one the machine's connections are checked against. A user who
+runs a relay of their own has addresses that name it, and a user who would rather not use
+cogmer's turns it off.
 
-Everything an overlay address is built from, the node key and the relay once chosen,
-is persisted with the identity, so the address survives both moving and restarting.
-An address assembled afresh at each start would silently invalidate every pairing
-string and invitation the machine had issued.
+A machine whose user's identity comes from a recovery phrase advertises an overlay address
+instead, and connects to cogmer's relay as well, so that a colleague whose identity is a
+passkey, whose machine dials only through the relay, reaches it there by its key. An overlay
+address names a node and where to find it. It carries the node's public keys and a relay
+through which an introduction can be made, after which the path upgrades to a direct one if
+the two machines can reach each other. The relay is a rendezvous, where a node can be found
+and not where it is, so moving a machine does not change its overlay address.
+
+Everything an address is built from, the machine key, and for an overlay address the node
+key and the relay once chosen, is persisted with the identity, so the address survives both
+moving and restarting. An address assembled afresh at each start would silently invalidate
+every pairing string and invitation the machine had issued.
 
 A change to the servers that carry cogmer's traffic asks nothing of a user. No pairing
 string, invitation or colleague's record of a machine stops working because a relay
@@ -413,8 +422,8 @@ far it can be trusted:
 - from discovery on the network in use, the only source that reports where a machine
   is rather than where it was.
 
-Only an address that identifies a machine is advertised. An overlay address may
-appear in a pairing string, an invitation or a stored record. A private address may
+Only an address that identifies a machine is advertised. A relay address or an overlay
+address may appear in a pairing string, an invitation or a stored record. A private address may
 not appear in any of them, because an advertisement outlives the network it was true
 on. A private address enters only from discovery, where it is a fact about the
 network in use.
@@ -445,8 +454,8 @@ machine's, and it is invalidated at once.
 
 An address that is not refreshed grows less likely to be true, at a rate that depends
 on what it names. A private address does not outlive the network it was learned on.
-A public address may be tried for longer. The keys in an overlay address do not age,
-and the relay network keeps its rendezvous current.
+A public address may be tried for longer. The key in a relay address and the keys in an
+overlay address do not age, and the relay network keeps its rendezvous current.
 
 A machine that advertises a different address has moved, and the new address replaces
 the old one. The old one is superseded rather than disproved, since the machine may
@@ -1511,7 +1520,7 @@ is the moment a user should be deciding.
 ## The endpoint is a bootstrap hint
 
 An endpoint is opaque to the collaboration protocol. It is whatever the transport in
-use can reach, such as a direct address or an overlay address (section 4), and
+use can reach, such as a direct address, a relay address or an overlay address (section 4), and
 synchronization never depends on its form.
 
 An endpoint needs to be correct only once. Having joined, a machine learns the

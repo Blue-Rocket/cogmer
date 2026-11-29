@@ -3,8 +3,10 @@
 **Date:** 2026-10-01 · **Status:** active · **Areas:** transport, trust
 
 **Decision.** The overlay listener accepts a tunnel from a dialer whatever key the
-dialer presents. Whether the other side is a machine of a recorded peer is decided above the tunnel, by the
-TLS pin and the signed request, as on every other transport.
+dialer presents, and the relay listener accepts every dial the relay joins to this machine's key,
+from a dialer the relay never names (D-338, a dialer reaches a machine through the relay by its key).
+Whether the other side is a machine of a recorded peer is decided above the tunnel or the relayed
+WebSocket, by the TLS pin and the signed request, as on every other transport.
 
 **Support.**
 - A tailcat client given no key generates one at its first use, and cogmer's dialer
@@ -45,7 +47,8 @@ TLS pin and the signed request, as on every other transport.
   `cmd/cogmer/main.go`, which prints the string and takes no recipient.
 
 **Limits.** Anybody holding this machine's overlay address can open a tunnel and make
-the listener perform a TLS handshake. An unrecorded key is refused there, and the
+the listener perform a TLS handshake, and anybody who knows its machine key can do the same
+through the relay. An unrecorded key is refused there, and the
 dialer receives a TLS error. This decides nothing about the post-quantum hedge the
 pre-shared key provided (D-104, the overlay address holds no secret and is the same at every start).
 

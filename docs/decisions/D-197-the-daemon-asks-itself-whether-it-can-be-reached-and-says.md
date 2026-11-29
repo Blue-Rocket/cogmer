@@ -2,7 +2,9 @@
 
 **Date:** 2026-10-12 · **Status:** active · **Areas:** transport, daemon, commands
 
-**Decision.** While it runs, a daemon with an overlay reads the relay it is attached to every minute and
+**Decision.** While it runs, a daemon that advertises an overlay address or a relay address reads whether
+it is attached to its relay every minute, which for a relay address is whether the relay holds its
+registration (D-336, a machine registers its key with the relay by signing the relay's challenge), and
 makes a connection to its own address through the relay every twelve minutes, with a random offset. A failed
 connection is tried again 30 seconds later and counts only if it fails again. The daemon logs when it stops
 being reachable, at a slow repeat while that continues, and when it is reachable again, and

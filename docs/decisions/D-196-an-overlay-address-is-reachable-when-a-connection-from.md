@@ -2,11 +2,13 @@
 
 **Date:** 2026-10-12 · **Status:** active · **Areas:** transport, commands, trust
 
-**Decision.** `/cogmer:self-status` calls an overlay address reachable only when the running daemon is
-attached to its relay and a connection made to that address through the relay, by a client of its own, gets
-through. Otherwise it prints no string and says which of four things is the case: no daemon is running, the
-daemon runs no overlay, it is not attached to a relay, or it is attached and the test connection did not get
-through.
+**Decision.** `/cogmer:self-status` calls an overlay address or a relay address reachable only when the
+running daemon is attached to its relay, which for a relay address is holding its registration with the
+relay (D-336, a machine registers its key with the relay by signing the relay's challenge), and a connection
+made to that address through the relay, by a client of its own, gets through. For a relay address the
+connection is a dial of the machine's own key. Otherwise it prints no string and says which of four things
+is the case: no daemon is running, the daemon runs no connection to a relay, it is not attached to a relay,
+or it is attached and the test connection did not get through.
 
 **Support.**
 - The check called any overlay address reachable because it had the right form, so a daemon that never
