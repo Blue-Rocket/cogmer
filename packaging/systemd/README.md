@@ -37,7 +37,7 @@ The sandbox gives each daemon:
 - sockets of four families only: `AF_UNIX`, `AF_INET` and `AF_INET6` for the socket, the
   peer listener, the overlay and the relay, and `AF_NETLINK`, through which the overlay
   reads the server's interfaces and routes, and without which the overlay does not start
-  and a first start crashes;
+  and the daemon is reachable only at its peer address;
 - the system calls of `@system-service`, no new privileges or capabilities, no namespaces,
   and no memory that is both writable and executable, none of which the daemon uses.
 
