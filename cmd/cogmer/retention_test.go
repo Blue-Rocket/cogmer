@@ -498,3 +498,90 @@ func TestTheIdentityScanReadsARoomDatabaseMadeAgainFromItsStart(t *testing.T) {
 		t.Fatalf("the scan of a database made again starts after row %d (%v), want its first event", got, err)
 	}
 }
+
+// retainImage is the size the image retention tests give each image, twice a big turn's text.
+const retainImage = 2 * retainTurn
+
+// sayWithImage writes a short turn naming its number and an image of retainImage bytes whose hash
+// is made from key, so that turns given the same key name the same image. The image's file is
+// never stored on any machine.
+func sayWithImage(t *testing.T, p *offlinePeer, room string, i int, key string) {
+	t.Helper()
+	sha := fmt.Sprintf("%064x", key)
+	if len(sha) > 64 {
+		sha = sha[:64]
+	}
+	meta := map[string]any{"images": []map[string]any{{"n": 1, "sha256": sha, "type": "image/png", "size": retainImage}}}
+	if _, err := p.d.appendLocal(p.store, Room{RoomID: room}, "s", EventUserPrompt, fmt.Sprintf("turn %03d [Image #1]", i), meta); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// retainedImageRoom is retainedRoom's two machines, whose founder wrote 30 short turns each naming an
+// image, which is a different image for each turn when distinct is set and the same one otherwise.
+func retainedImageRoom(t *testing.T, distinct bool) (full, other *offlinePeer, room Room) {
+	t.Helper()
+	ana, ben := newTestUser(t), newTestUser(t)
+	full, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room = rooms[0]
+	other = newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "hosted"), ben)
+	introduceUsers(t, full, other, room.RoomID)
+	if err := full.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	noConfig(t, full)
+	full.d.retainPass()
+	for i := 0; i < 30; i++ {
+		key := "the same image"
+		if distinct {
+			key = fmt.Sprintf("image %03d", i)
+		}
+		sayWithImage(t, full, room.RoomID, i, key)
+	}
+	return full, other, room
+}
+
+// A turn counts the images it names against the bound, so a room of short turns with an image
+// each keeps no more than the bound's worth of images, and an image that several turns name
+// counts once (D-364, a daemon keeps of each room only the newest history its operator's
+// configuration file allows).
+func TestAnImageHeavyRoomIsCutAtTheBoundCountingItsImages(t *testing.T) {
+	full, _, room := retainedImageRoom(t, true)
+	writeConfig(t, full, `{"retention": "1MB"}`)
+	full.d.retainPass()
+	turns, _ := turnsHeld(t, full, room.RoomID)
+	if len(turns) == 0 || len(turns) > 1_000_000/retainImage || turns[len(turns)-1] != "029" {
+		t.Fatalf("a retention of 1MB left turns %v of short turns with an image of %d bytes each", turns, retainImage)
+	}
+
+	same, _, room2 := retainedImageRoom(t, false)
+	writeConfig(t, same, `{"retention": "1MB"}`)
+	same.d.retainPass()
+	if turns, _ := turnsHeld(t, same, room2.RoomID); len(turns) != 30 {
+		t.Fatalf("30 short turns naming one image kept %d turns, so the image counted more than once", len(turns))
+	}
+}
+
+// The machine that asks and the machine that answers count images alike, so the asker is sent
+// only the turns inside its window, though it holds none of their images' files, and its own
+// pass then deletes nothing more.
+func TestTheAskerAndTheAnswererAgreeOnAWindowWithImages(t *testing.T) {
+	full, kept, room := retainedImageRoom(t, true)
+	writeConfig(t, kept, `{"retention": "1MB"}`)
+	kept.d.retainPass()
+
+	counter := &syncCounter{}
+	counted := counter.wrap(t, full)
+	pull(t, kept, &offlinePeer{d: full.d, store: full.store, addr: counted})
+	turns, _ := turnsHeld(t, kept, room.RoomID)
+	if len(turns) == 0 || len(turns) > 1_000_000/retainImage || turns[len(turns)-1] != "029" {
+		t.Fatalf("the machine with a retention took turns %v", turns)
+	}
+	if got := counter.turnsSent(); got != len(turns) {
+		t.Fatalf("the machine was sent %d turns and kept %d, so the answer's window was not the asker's", got, len(turns))
+	}
+	kept.d.retainPass()
+	if after, _ := turnsHeld(t, kept, room.RoomID); len(after) != len(turns) {
+		t.Fatalf("the asker's pass cut %v to %v, so the two machines' windows differ", turns, after)
+	}
+}

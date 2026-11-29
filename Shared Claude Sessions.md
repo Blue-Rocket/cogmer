@@ -879,8 +879,8 @@ turn is not lost, and a new cloud session has the room's recent history while ev
 colleague's machine is off.
 
 When its operator's configuration sets how much of each room to keep, a hosted machine
-keeps of each room only its newest turns, up to that amount, which the operator sets for
-every machine it runs, and the machine deletes the older turns itself, so that the
+keeps of each room only its newest turns, up to that amount counting the images they
+name, which the operator sets for every machine it runs, and the machine deletes the older turns itself, so that the
 operator can bound what a room costs without learning whose rooms are busy.
 
 A page that shows the oldest turn its machine holds says, when earlier turns are not kept
