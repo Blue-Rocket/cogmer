@@ -71,7 +71,8 @@ var outboundSelectors = map[string]map[string]bool{
 		"ListenPacket": true, "ListenUDP": true, "LookupHost": true, "LookupIP": true, "LookupAddr": true,
 		"LookupTXT": true, "Resolver": true},
 	"tls":  {"Dial": true, "DialWithDialer": true, "Dialer": true},
-	"exec": {"Command": true, "CommandContext": true},
+	"exec":      {"Command": true, "CommandContext": true},
+	"websocket": {"Dial": true},
 }
 
 func parseSources(t *testing.T) map[string]*ast.File {
@@ -136,6 +137,7 @@ var knownDependencies = map[string]string{
 	"github.com/yuin/goldmark/util":          "renders text to HTML locally; its packages import no network or process package",
 	"modernc.org/sqlite":                     "the local stores",
 	"golang.org/x/term":                      "reads a terminal",
+	"github.com/coder/websocket":             "WebSockets to and from cogmer's relay, which `cogmer relay` serves on a server (relayserver.go)",
 }
 
 func TestEveryDependencyIsOneWeKnowTheReachOf(t *testing.T) {

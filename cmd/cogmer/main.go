@@ -136,6 +136,8 @@ func main() {
 		for _, b := range AllBehaviors() {
 			fmt.Printf("  %s  [%s]  %s\n", b.ID, b.Tier, b.Title)
 		}
+	case "relay":
+		runRelay(os.Args[2:])
 	case "probe-hook":
 		if len(os.Args) < 4 {
 			os.Exit(0)
@@ -159,6 +161,7 @@ func usage() {
   cogmer seed            Insert a simulated teammate conversation
   cogmer log             Print the room transcript
   cogmer version         Print the build version
+  cogmer relay           Run cogmer's relay on a server, behind a proxy that ends TLS
   cogmer where           Print the address to watch the room at
   cogmer whoami          Show this peer's identity and room
   cogmer machines        Open the page where your machines are added, renamed and recovered

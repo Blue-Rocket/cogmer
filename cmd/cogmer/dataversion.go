@@ -126,9 +126,10 @@ func writeDataVersion(v int) error {
 }
 
 // noDataEntryPoints are the subcommands that never touch the state directory: they
-// print what is built in, or write only to the directory a behavior check gives them.
+// print what is built in, write only to the directory a behavior check gives them, or
+// serve cogmer's relay on a server, which keeps no state.
 var noDataEntryPoints = map[string]bool{
-	"version": true, "behaviors": true,
+	"version": true, "behaviors": true, "relay": true,
 	"probe-hook": true, "probe-mcp": true, "codex-probe-hook": true, "probe-bighook": true,
 }
 
