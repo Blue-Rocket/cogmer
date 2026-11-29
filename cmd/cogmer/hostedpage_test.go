@@ -482,8 +482,9 @@ func buildHostedPage(t *testing.T) string {
 // The hosted page's own scripts, as scripts/build-hosted.sh builds them, sign in with a passkey,
 // read the room, poll it as the view does, take an action and sign in again with the key they keep,
 // against a hosted daemon over its session at /session and through the relay, in Node, so that the
-// page's JavaScript and the daemon's Go are checked against each other (D-345). The wake ping goes to
-// a stand-in for the wake endpoint. It needs Node and skips without it.
+// page's JavaScript and the daemon's Go are checked against each other (D-345). The page learns its
+// machine from a stand-in for the proxy that serves it, and the wake ping goes to a stand-in for the
+// wake endpoint. It needs Node and skips without it.
 func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs Node")
@@ -610,6 +611,21 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		}
 	}
 	machine := h.d.ownMachineKey()
+	// A stand-in for the proxy that serves the page, which names the machine for the page's host
+	// name at the page's fixed path (D-362, a hosted page asks its own server for its machine's key).
+	var machineAsked int
+	pageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/cogmer-machine" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		machineAsked++
+		mu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]string{"machine": machine, "name": r.Host})
+	}))
+	t.Cleanup(pageServer.Close)
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "session.test.mjs")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
@@ -617,6 +633,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_DIRECT=ws"+strings.TrimPrefix(direct.URL, "http")+"/session",
 		"COGMER_TEST_DEAD=ws://"+dead.Addr().String()+"/session",
 		"COGMER_TEST_KEY="+machine,
+		"COGMER_TEST_PAGE="+pageServer.URL,
 		"COGMER_TEST_ABSENT_KEY="+relayKey(absent),
 		"COGMER_TEST_PASSKEY="+b64Strict.EncodeToString(pkcs8),
 		"COGMER_TEST_WAKE="+wakeStub.URL,
@@ -632,11 +649,14 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_ACCOUNT="+account.URL,
 		"COGMER_TEST_CLAIM_PAGE="+freshPage)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 12") {
+	if err != nil || !strings.Contains(string(out), "# pass 16") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if machineAsked != 2 {
+		t.Errorf("the page's server was asked for the machine %d times, want twice: for its own host name and for another", machineAsked)
+	}
 	if len(wakes) != 1 || wakes[0] != "POST /"+machine {
 		t.Errorf("the wake endpoint was sent %q, want one POST naming the machine", wakes)
 	}

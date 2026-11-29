@@ -1,0 +1,14 @@
+# D-362 — A hosted page asks its own server for its machine's key, and no link carries it
+
+**Date:** 2026-11-29 · **Status:** active · **Areas:** view, trust
+
+**Decision.** A hosted user's page at `https://<id>.cogmer.ai` (D-346, a hosted user's page is at `<id>.cogmer.ai`, a name that tells nothing of the user, under one wildcard certificate) learns its machine's key only by asking its own origin, at `GET /.well-known/cogmer-machine` with the browser's cache bypassed, each time it loads. The proxy that serves the page answers from the hosting service's record of the machine at that name, with `Cache-Control: no-store` and JSON holding `machine`, the machine's Ed25519 key in base64url, and `name`, the page's host name. It answers 404 for a name that has no machine. The page uses the key only when `name` is its own host name and the key is one a machine can have, and every session it opens, the claim of D-360 (a new hosted machine makes its first identity only for the page that holds its claim token) among them, is to that key. The page reads no key from its address and keeps none in the browser, and no link to the page carries one, so a link to the user's own page cannot send the page to another machine. That machine could show the user rooms of its choosing, receive what the user does there, and receive a new machine's claim token, with which it could make the new machine's identity with its own passkey.
+
+**Rejected.**
+- *The machine's key in the link, after `#`, which the page keeps in the browser.* Anyone can write a link to the user's own page, and the page would trust whatever key the latest link carried.
+- *The page keeping the first key it sees and refusing a different one after.* A browser's first visit takes whatever key its link carries, and a rebuilt machine has a new key, so the page would need a way to accept a new key, and a link could talk the user into using it.
+- *The page verifying its machine's operator certificate (D-357, a hosted machine is marked by a certificate from its operator's key, carried in its chain with the operator's certificate) and the operator's certificate to cogmer's root before it trusts the machine.* It is the most code in the page, and nothing verifies until the root's keys are in the released program. It can be added on top of this decision, as a check of the key the page's server gives.
+
+**Limits.** The page trusts its proxy for the key as it trusts the proxy for the page's code. A proxy that is taken over can point a page at another machine with the page's code unchanged, so the published hashes of the page (D-349, each release publishes the hashes of a hosted user's page, which anyone can rebuild to the same bytes) do not show that the page was pointed elsewhere. A page whose server does not answer reaches no machine, and says so.
+
+**Revisit when** the released program carries cogmer's root keys, so that a page can check its machine's operator certificate to the root.

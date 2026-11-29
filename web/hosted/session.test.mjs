@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import {
   RefusedError, makePageKey, proof, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay, b64u,
   claimLine, createURL, claimMachine, finishClaim, CertifiedError, ACCOUNT_CLAIM_BEGIN, ACCOUNT_CLAIM_PASSKEY,
+  pageMachine, MACHINE_PATH,
 } from './session.js';
+import { dialURL } from './relay-client.js';
 import { recordHash, unb64u } from './record.js';
 import { mine, begin, compare, confirm } from './pairing.js';
 import { writeFileSync } from 'node:fs';
@@ -112,30 +114,126 @@ test('the wake ping is a plain POST to the machine, and a failed one is no error
   await wake('https://wake.cogmer.ai', 'k', () => Promise.reject(new Error('offline')));
 });
 
-// The page's own script runs in a browser, so here it runs with as much of one as it touches while it
-// loads: it reads the machine and the room from the address, keeps the machine, and defines the view
-// object the view's script reads.
-test('the hosted page reads its address and defines the view the view script reads', async () => {
+test('a page takes its machine only from its own server, and only for its own name', async () => {
+  const key = await machineKey();
+  const asked = [];
+  const answering = (status, body) => (url, init) => {
+    asked.push([url, init.cache, init.credentials]);
+    return Promise.resolve({ ok: status < 300, status, json: async () => body });
+  };
+  assert.equal(await pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: key, name: 'abc.cogmer.ai' })), key);
+  assert.deepEqual(asked, [['https://abc.cogmer.ai' + MACHINE_PATH, 'no-store', 'omit']]);
+  assert.equal(MACHINE_PATH, '/.well-known/cogmer-machine');
+  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: key, name: 'xyz.cogmer.ai' })), /another page/);
+  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: key })), /another page/);
+  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(404, {})), /no machine/);
+  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: 'not a key', name: 'abc.cogmer.ai' })), /no machine key/);
+  // A key of small order, which any party can complete a handshake with, is no machine's.
+  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: b64u(Uint8Array.of(1, ...new Uint8Array(31))), name: 'abc.cogmer.ai' })), /small order/);
+});
+
+// machineKey makes an Ed25519 public key in base64url, as a machine's key is written.
+async function machineKey() {
+  const k = await subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  return b64u(new Uint8Array(await subtle.exportKey('raw', k.publicKey)));
+}
+
+// loadPage runs the page's own script, hosted.js, as a browser would at https://abc.cogmer.ai with
+// hash as its address, with as much of a browser as the script touches. The page's server answers
+// its machine with answer, and every WebSocket the page opens is recorded and ends its handshake
+// unanswered. Each call loads a new instance of the script, and the test's end puts back the
+// globals it replaced, so that the tests against a hosted daemon use the real fetch and WebSocket.
+let loads = 0;
+async function loadPage(t, { hash, kept = {}, answer }) {
   const listeners = {};
+  const said = [];
   const element = () => ({
-    style: {}, hidden: false, append() {}, appendChild() {}, addEventListener() {}, set textContent(v) {},
+    style: {}, hidden: false, append() {}, appendChild() {}, prepend() {}, replaceChildren() {}, addEventListener() {},
+    set textContent(v) { said.push(String(v)); },
   });
-  const kept = {};
   const storage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } };
+  const fetched = [];
+  const dialed = [];
+  class StandInSocket {
+    constructor(url) { dialed.push(url); setTimeout(() => this.onopen && this.onopen(), 0); }
+    send() { setTimeout(() => this.onclose && this.onclose({ reason: 'a stand-in' }), 0); }
+    close() {}
+  }
+  const replaced = ['location', 'history', 'localStorage', 'sessionStorage', 'document', 'addEventListener', 'WebSocket', 'fetch'];
+  const before = Object.fromEntries(replaced.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  t.after(() => {
+    for (const k of replaced) {
+      if (before[k]) Object.defineProperty(globalThis, k, before[k]); else delete globalThis[k];
+    }
+  });
   Object.assign(globalThis, {
-    location: { hash: '#m=machine-key&r=misty-canyon', pathname: '/', origin: 'https://abc.cogmer.ai', host: 'abc.cogmer.ai' },
+    location: { hash, pathname: '/', origin: 'https://abc.cogmer.ai', host: 'abc.cogmer.ai', assign() {}, reload() {} },
     history: { replaceState() {} },
     localStorage: storage,
     sessionStorage: storage,
-    document: { hidden: false, createElement: element, addEventListener: (ev, f) => { (listeners[ev] ||= []).push(f); } },
+    document: {
+      hidden: false, createElement: element, addEventListener: (ev, f) => { (listeners[ev] ||= []).push(f); },
+      body: element(), getElementById: () => null, querySelector: () => null,
+    },
     addEventListener() {},
+    WebSocket: StandInSocket,
+    fetch: (url, init) => {
+      fetched.push([url, init.cache]);
+      if (url.endsWith(MACHINE_PATH)) return Promise.resolve({ ok: true, status: 200, json: async () => answer });
+      return Promise.resolve({ ok: true, status: 200 });
+    },
   });
-  await import('./hosted.js');
+  await import('./hosted.js?' + ++loads);
+  const ready = async () => { for (const f of listeners.DOMContentLoaded || []) await f(); };
+  return { kept, said, fetched, dialed, ready };
+}
+
+const until = async (done, what) => {
+  for (const end = Date.now() + 5000; !done();) {
+    if (Date.now() > end) assert.fail(what);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
+test('a machine key in a link changes nothing, and the page keeps no machine key', async (t) => {
+  const theirs = await machineKey();
+  const ours = await machineKey();
+  const page = await loadPage(t, { hash: '#m=' + theirs + '&r=misty-canyon', kept: { 'cogmer.machine': theirs }, answer: { machine: ours, name: 'abc.cogmer.ai' } });
   assert.equal(window.cogmerView.room, 'misty-canyon');
   assert.equal(typeof window.cogmerView.stream, 'function');
   assert.equal(typeof window.cogmerView.post, 'function');
-  assert.equal(window.cogmerView.roomHref('a b'), '/#m=machine-key&r=a+b');
-  assert.equal(kept['cogmer.machine'], 'machine-key');
+  assert.equal(window.cogmerView.roomHref('a b'), '/#r=a+b');
+  assert.equal(page.kept['cogmer.machine'], undefined, 'a key an earlier page kept is removed');
+  assert.deepEqual(page.fetched, [['https://abc.cogmer.ai' + MACHINE_PATH, 'no-store']]);
+  await page.ready();
+  assert.ok(!Object.values(page.kept).some((v) => v.includes(theirs)), 'the link\'s key is kept nowhere');
+});
+
+test('a claim goes only to the machine the page\'s own server names, whatever key the link carries', async (t) => {
+  const theirs = await machineKey();
+  const ours = await machineKey();
+  const page = await loadPage(t, {
+    hash: '#m=' + theirs + '&mode=created&id=Y3JlZA&publicKey=UEs',
+    kept: { 'cogmer.claim': JSON.stringify({ token: 'the token from the sign-up' }) },
+    answer: { machine: ours, name: 'abc.cogmer.ai' },
+  });
+  await page.ready();
+  await until(() => page.dialed.length === 2, 'the page dialed ' + JSON.stringify(page.dialed));
+  assert.deepEqual(page.dialed, ['wss://abc.cogmer.ai/session', dialURL('wss://relay.cogmer.ai', ours)]);
+  assert.ok(!page.dialed.some((u) => u.includes(theirs)), 'the link\'s key was dialed');
+});
+
+test('a page whose server names another page\'s machine dials nothing and says so', async (t) => {
+  const page = await loadPage(t, {
+    hash: '#mode=created&id=Y3JlZA&publicKey=UEs',
+    kept: { 'cogmer.claim': JSON.stringify({ token: 'the token from the sign-up' }) },
+    answer: { machine: await machineKey(), name: 'xyz.cogmer.ai' },
+  });
+  await page.ready();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(page.dialed, []);
+  assert.ok(page.said.some((t) => t.includes('could not learn which machine is yours')), JSON.stringify(page.said));
+  assert.equal(page.fetched.length, 1, 'the page sent a wake ping or another request: ' + JSON.stringify(page.fetched));
 });
 
 // ---- against a hosted daemon ----------------------------------------------------------------
@@ -191,6 +289,18 @@ test('a page that proves nothing is refused, and one whose machine is not there 
   await assert.rejects(openMachine({ direct: env.COGMER_TEST_DEAD, relay: env.COGMER_TEST_RELAY, key: env.COGMER_TEST_ABSENT_KEY }),
     (err) => err instanceof RefusedError);
   assert.ok(performance.now() - start < 5000, 'a refusal takes no longer than the dials');
+});
+
+// The page's server, a stand-in for the proxy in front of hosted machines, names the machine for the
+// page's host name, and the page opens a session with the machine at that key.
+test('a page learns its machine from its own server and opens a session with it', { skip: !env.COGMER_TEST_PAGE && 'no page server named' }, async () => {
+  const key = await pageMachine(env.COGMER_TEST_PAGE, new URL(env.COGMER_TEST_PAGE).host);
+  assert.equal(key, env.COGMER_TEST_KEY);
+  const conn = await openMachine({ direct: env.COGMER_TEST_DIRECT, key });
+  const r = await new ViewConn(conn, null).get('/rooms');
+  assert.equal(r.status, 401, 'the machine answered, and asked for the proof');
+  conn.close();
+  await assert.rejects(pageMachine(env.COGMER_TEST_PAGE, 'abc.cogmer.ai'), /another page/);
 });
 
 test('a page signs in with the passkey, reads the room, acts, and signs in again with its key', live, async () => {

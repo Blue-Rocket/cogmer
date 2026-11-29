@@ -8,9 +8,32 @@
 // line that it is the user's: with the key it keeps, or with a sign-in the user's passkey signed on
 // the signing page, which admits that key.
 
-import { connect, dialURL, RefusedError } from './relay-client.js';
+import { connect, dialURL, RefusedError, fromBase64url, x25519FromEd25519 } from './relay-client.js';
 
 export { RefusedError };
+
+// MACHINE_PATH is where the page's own server answers which machine the page's name belongs to.
+// The proxy that serves https://<id>.cogmer.ai answers it from the host agent's record of the
+// machine at <id>, as JSON {"machine": <key in base64url>, "name": <the page's host name>}.
+export const MACHINE_PATH = '/.well-known/cogmer-machine';
+
+// pageMachine asks the page's own server for its machine's key, and resolves to the key only when
+// the answer names host, the page's own host name, and the key is one a machine can have. It is the
+// only place the page learns which machine it talks to: a key in a link is never read, so a link
+// cannot point the user's own page at another machine.
+export async function pageMachine(origin, host, fetchImpl = globalThis.fetch) {
+  const r = await fetchImpl(origin.replace(/\/+$/, '') + MACHINE_PATH, {
+    method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
+  });
+  if (r.status === 404) throw new Error('cogmer hosts no machine at ' + host);
+  if (!r.ok) throw new Error('this page\'s server answered ' + r.status + ' when asked for its machine');
+  let a;
+  try { a = await r.json(); } catch { throw new Error('this page\'s server did not answer with its machine'); }
+  if (!a || a.name !== host) throw new Error('this page\'s server named another page\'s machine');
+  if (typeof a.machine !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(a.machine)) throw new Error('this page\'s server gave no machine key');
+  x25519FromEd25519(fromBase64url(a.machine));
+  return a.machine;
+}
 
 export const SIGN_IN_SCHEME = 5;
 const SESSION_LABEL = 'peer-room/page-session/v1';

@@ -1,6 +1,7 @@
 // A hosted user's page at https://<id>.cogmer.ai (D-345, D-347). It runs before the view's own script,
 // defines the cogmerView object that script looks for, and fills it with a session to the user's
-// hosted machine: it opens the session, signs in, polls the room as the static page of a cloud
+// hosted machine, whose key it asks its own server for (D-362, a hosted page asks its own server for
+// its machine's key): it opens the session, signs in, polls the room as the static page of a cloud
 // session does (poll.js), and carries the user's actions. A page that only watches never wakes the
 // machine, and is told the machine is asleep and tries again while it sleeps; a request the user makes
 // sends the wake ping first (D-347). A new machine, which has no user yet, is claimed here: the page
@@ -11,7 +12,7 @@
 import { supported } from './relay-client.js';
 import {
   RefusedError, makePageKey, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay,
-  claimLine, createURL, claimMachine, finishClaim, CertifiedError,
+  claimLine, createURL, claimMachine, finishClaim, CertifiedError, pageMachine,
 } from './session.js';
 import { openPairing } from './pairing.js';
 
@@ -30,12 +31,10 @@ const WAKING_EVERY = 3000;
 const { ViewConn } = window.cogmerPoll;
 const dec = new TextDecoder();
 
-// What the page keeps in this browser: the machine's key, which cogmer.ai names in the address it
-// sends the user to, and the sign-in waiting for the signing page while the user is there.
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch { /* the page then needs the address again */ } },
-};
+// The page keeps no machine key in this browser: it asks its own server each time it loads (D-362, a
+// hosted page asks its own server for its machine's key). A key an earlier page kept is removed, so
+// that nothing reads it.
+try { localStorage.removeItem('cogmer.machine'); } catch { /* nothing kept */ }
 // The claim of a new machine, kept in this browser until the account service has certified the
 // machine: the token from the sign-up's address, and what the machine answered once the identity was
 // made, which the account service needs.
@@ -86,8 +85,9 @@ async function pageKey() {
   return k;
 }
 
-// The address the page was opened at: cogmer.ai sends the user here with the machine's key, and a
-// room's link carries the room. The signing page sends the user back with what the passkey gave.
+// The address the page was opened at: a room's link carries the room, and the address the sign-up
+// sends the user to carries the claim token. The signing page sends the user back with what the
+// passkey gave. A machine key in the address is never read.
 const params = new URLSearchParams(location.hash.slice(1));
 let signed = null;
 let created = null;
@@ -99,7 +99,6 @@ if (params.get('mode') === 'signed') {
   history.replaceState(null, '', location.pathname);
 }
 const waiting = pending.get();
-if (params.get('m')) store.set('cogmer.machine', params.get('m'));
 // The claim token is kept in this browser and taken out of the address, so that it is not left in
 // the history or copied with a room's link.
 if (params.get('claim')) {
@@ -108,7 +107,11 @@ if (params.get('claim')) {
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();
-const machine = params.get('m') || store.get('cogmer.machine') || (waiting && waiting.record.machine) || '';
+// The machine is the one the page's own server names for the page's host name, and every session the
+// page opens, the claim's among them, is to that key and no other.
+let machineError = null;
+const machineKnown = pageMachine(location.origin, location.host).catch((err) => { machineError = err; throw err; });
+machineKnown.catch(() => { /* open() and the page's message say why */ });
 const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
 
 // ---- what the page says ----------------------------------------------------------------------
@@ -154,8 +157,8 @@ let needsSignIn = false;
 class AsleepError extends Error {}
 class SignInError extends Error {}
 
-function dialMachine() {
-  return openMachine({ direct: 'wss://' + location.host + '/session', relay: RELAY, key: machine });
+async function dialMachine() {
+  return openMachine({ direct: 'wss://' + location.host + '/session', relay: RELAY, key: await machineKnown });
 }
 
 // open gives a signed-in session, opening one when there is none. While the machine is asleep it
@@ -163,7 +166,7 @@ function dialMachine() {
 // holds and says it is reconnecting, and nothing is sent.
 function open() {
   if (http) return Promise.resolve(http);
-  if (!machine) return Promise.reject(new Error('no machine'));
+  if (machineError) return Promise.reject(machineError);
   if (claiming) return Promise.reject(new SignInError('the machine is being claimed'));
   if (needsSignIn) return Promise.reject(new SignInError('sign in'));
   if (opening) return opening;
@@ -226,7 +229,7 @@ function request(path) {
 // wakeUp sends the wake ping before a request the user makes, and has the page try every few seconds
 // while the machine starts. The ping names the page's own host, which is its machine's public name.
 async function wakeUp() {
-  if (!machine) return;
+  if (!(await machineKnown.catch(() => ''))) return;
   wakingUntil = Date.now() + WAKING_FOR;
   try { sessionStorage.setItem('cogmer.waking', String(wakingUntil)); } catch { /* the next page waits longer */ }
   asleepUntil = 0;
@@ -486,7 +489,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (feed) new MutationObserver(() => window.cogmerPoll.showImages(feed, request)).observe(feed, { childList: true, subtree: true });
   // Pairing happens on the page, since a hosted user may have no computer to run a command on.
   const status = document.querySelector('header .status');
-  if (status && machine) {
+  if (status) machineKnown.then(() => {
     const pair = document.createElement('button');
     pair.type = 'button';
     pair.id = 'cogmerPair';
@@ -494,7 +497,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer';
     pair.addEventListener('click', () => openPairing(pairingAPI));
     status.prepend(pair);
-  }
+  }, () => { /* no machine, so nothing to pair */ });
   // Opening a room is a request the user makes, so it wakes the machine on its way.
   const list = document.getElementById('roomList');
   if (list) list.addEventListener('click', (ev) => { if (ev.target.closest('a')) wakeUp(); });
@@ -518,14 +521,18 @@ window.cogmerView = {
   stream,
   post,
   roomHref(name) {
-    return location.pathname + '#' + new URLSearchParams({ m: machine, r: name }).toString();
+    return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
   },
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
-  if (!machine) {
-    say('Open your page from cogmer.ai, which sends you here with the address of your machine.');
-  } else if (!(await supported())) {
+  try {
+    await machineKnown;
+  } catch (err) {
+    say('This page could not learn which machine is yours: ' + err.message + '. Reload it to try again.');
+    return;
+  }
+  if (!(await supported())) {
     say('This browser cannot open a session with your machine. A current Chrome, Safari, Firefox or Edge can.');
   } else if (claiming) {
     claimMachineNow();
