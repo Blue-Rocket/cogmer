@@ -230,11 +230,12 @@ func TestTheWakeHostIsUnderTheOperatorsDomain(t *testing.T) {
 
 // sniServer serves p's peer routes over TLS on a TCP listener of its own, as the proxy at
 // a hosted machine's public name passes a connection through to it, and records the name
-// each handshake asked for.
+// and the ALPN protocols each handshake asked for.
 type sniServer struct {
-	addr  string
-	mu    sync.Mutex
-	names []string
+	addr   string
+	mu     sync.Mutex
+	names  []string
+	protos [][]string
 }
 
 func newSNIServer(t *testing.T, p *offlinePeer) *sniServer {
@@ -248,6 +249,7 @@ func newSNIServer(t *testing.T, p *offlinePeer) *sniServer {
 	withSNI.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
 		s.mu.Lock()
 		s.names = append(s.names, h.ServerName)
+		s.protos = append(s.protos, append([]string{}, h.SupportedProtos...))
 		s.mu.Unlock()
 		return conf, nil
 	}
@@ -256,7 +258,7 @@ func newSNIServer(t *testing.T, p *offlinePeer) *sniServer {
 		t.Fatal(err)
 	}
 	srv := peerServer(p.d.PeerRoutes())
-	go func() { _ = srv.Serve(tls.NewListener(l, withSNI)) }()
+	go func() { _ = srv.Serve(peerListener(l, withSNI)) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	s.addr = l.Addr().String()
 	return s
@@ -266,6 +268,12 @@ func (s *sniServer) seen() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string{}, s.names...)
+}
+
+func (s *sniServer) offered() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string{}, s.protos...)
 }
 
 // hostedDialFixture is a poller and a hosted machine, with the poller's dialer asking the
@@ -335,6 +343,36 @@ func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
 	keepRecords(t, f.poller, selfID, "127.0.0.1:1")
 	if got := f.poller.d.directNameOf(strings.TrimPrefix(selfID.PeerID, keyPrefix)); got != "" {
 		t.Errorf("a machine that is not hosted is given the public name %q", got)
+	}
+}
+
+// A direct dial at a hosted machine's public name offers the peer ALPN protocol and only it,
+// so that the proxy at that name passes it through to the machine rather than ending its TLS
+// for the user's page (D-338, a dialer reaches a machine through the relay by its key, and
+// first at a public name when it knows one).
+func TestADirectDialOffersThePeerProtocol(t *testing.T) {
+	_, _, base := useTestRelay(t)
+	f := newHostedDialFixture(t, "alpn.cogmer.ai")
+	atRelay := serveThroughRelay(t, base, f.hosted)
+	keepRecords(t, f.poller, f.hostedID, atRelay)
+	key := keyOfRelayAddress(t, atRelay)
+	d := theRelayDialer()
+	t.Cleanup(func() { d.setDirectName(key, "") })
+
+	if _, err := f.poller.d.pullFrom(atRelay); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.lastPath(key); got != "direct" {
+		t.Fatalf("the hosted machine was reached by %q", got)
+	}
+	got := f.sni.offered()
+	if len(got) == 0 {
+		t.Fatal("no handshake reached the public name")
+	}
+	for _, p := range got {
+		if len(p) != 1 || p[0] != peerALPN {
+			t.Errorf("a direct dial offered %v, want only %q", p, peerALPN)
+		}
 	}
 }
 

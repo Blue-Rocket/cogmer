@@ -10,7 +10,7 @@ package main
 // the relay's challenge), and the relay joins each dialer to a WebSocket the daemon opens for it.
 //
 // Peer TLS pinned to the other machine's key (D-101) runs inside the joined WebSocket as it runs
-// over TCP, so the relay listener is wrapped in the same tls.NewListener and serves the same routes.
+// over TCP, so the relay listener is wrapped in the same peerListener and serves the same routes.
 // A page's dial names the noise1 protocol and reaches the listener that serves the page (D-341, a
 // page uses the same relay and dial, with a Noise handshake to the machine key's X25519 form).
 //
