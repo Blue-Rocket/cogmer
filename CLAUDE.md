@@ -181,6 +181,10 @@ install from `Blue-Rocket/cogmer-staging` as `README.md` says. Then push the com
   that string moves. A test fails if it and `plugin/VERSION` disagree.
 - **Publishing without rerunning `release.sh` leaves the installer refusing the new
   asset.** That is the correct failure, not a bug to work around.
+- **Move the `toolchain` line in `go.mod` to each Go security release before the next
+  release.** `TestNoKnownVulnerabilityIsInCodeThisModuleCalls` runs govulncheck in the
+  whole suite and fails on a known vulnerability in code cogmer calls, but it skips when
+  the vulnerability database cannot be reached, and nothing checks a release built then.
 - **`publish.sh` reads the version, the hashes and the address from the commit it
   is given, requires `dist/`**, and publishes to the repository that
   `plugin/release-url.txt` names in that commit.
