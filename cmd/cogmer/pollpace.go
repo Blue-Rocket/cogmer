@@ -73,6 +73,9 @@ func (d *Daemon) roomStored(roomID string, wake bool) {
 	if wake {
 		p.wakeLocked(roomID, now)
 	}
+	// An event stored here may be one that a machine that polls this one lacks (D-351, a
+	// hosted machine keeps a file that says whether any machine lacks what it holds).
+	d.owedChanged()
 }
 
 // roomOpened wakes the addresses a room is asked of, because somebody opened its view and

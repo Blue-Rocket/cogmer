@@ -16,6 +16,7 @@ User=%i
 UMask=0077
 
 # The state directory, made by systemd, owned by the account and closed to every other.
+# It holds commands.sock, on which commands run as the account reach the daemon.
 StateDirectory=cogmer/%i
 StateDirectoryMode=0700
 Environment=COGMER_HOME=/var/lib/cogmer/%i
@@ -50,8 +51,8 @@ ProcSubset=pid
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 # AF_NETLINK is how Tailscale's code in the daemon reads the machine's interfaces and
-# routes. Without it the overlay does not start, and a first start crashes choosing a
-# relay region.
+# routes. Without it the overlay does not start, and the daemon is reachable only at its
+# peer address.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM

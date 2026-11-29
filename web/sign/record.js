@@ -1,0 +1,164 @@
+// The records the signing page has the user's passkey sign, encoded as the daemon
+// encodes them (D-330, a record the passkey signs is a WebAuthn assertion over the hash
+// of its fields, its scheme among them), so that the page computes the challenge from
+// the record it shows and never takes a challenge it cannot show. Each string is its
+// 4-byte big-endian length and its bytes, and each number 8 bytes big-endian.
+
+const NS = "peer-room";
+
+export function b64u(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function unb64u(s) {
+  if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new Error("not base64url");
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+export class Bytes {
+  constructor() { this.parts = []; }
+  str(v) {
+    const b = typeof v === "string" ? new TextEncoder().encode(v) : v;
+    const len = new Uint8Array(4);
+    new DataView(len.buffer).setUint32(0, b.length);
+    this.parts.push(len, b);
+  }
+  num(n) {
+    const b = new Uint8Array(8);
+    new DataView(b.buffer).setBigUint64(0, BigInt(n));
+    this.parts.push(b);
+  }
+  done() {
+    const out = new Uint8Array(this.parts.reduce((a, p) => a + p.length, 0));
+    let i = 0;
+    for (const p of this.parts) { out.set(p, i); i += p.length; }
+    return out;
+  }
+}
+
+function hashField(s) {
+  if (!s) return new Uint8Array(0);
+  const b = unb64u(s);
+  if (b.length !== 32) throw new Error("a hash the record names is not 32 bytes");
+  return b;
+}
+
+// signingBytes is the bytes of a record under one of the passkey's schemes, or throws
+// for any other record, which the page refuses to sign.
+export function signingBytes(r) {
+  const b = new Bytes();
+  switch (r.scheme) {
+    case 2:
+      b.str(NS + "/shared-key-cert/v2");
+      b.num(2);
+      b.str(r.user);
+      b.num(r.version);
+      b.str(hashField(r.previous));
+      b.str(hashField(r.disowns));
+      b.str(r.sharedKey);
+      return b.done();
+    case 3:
+      b.str(NS + "/removal/v3");
+      b.num(3);
+      b.str(r.user); b.str(r.machine); b.num(r.signerLevel); b.str(r.signer); b.num(r.signerVersion);
+      b.num(r.cutoffs.length);
+      for (const c of r.cutoffs) { b.str(c.room); b.num(c.sequence); }
+      return b.done();
+    case 4:
+      b.str(NS + "/cloud-removal/v4");
+      b.num(4);
+      b.str(r.user); b.str(r.machine); b.num(r.signerLevel); b.str(r.signer); b.num(r.signerVersion);
+      b.num(r.sessionCutoffs.length);
+      for (const c of r.sessionCutoffs) { b.str(c.room); b.str(c.session); b.num(c.sequence); }
+      return b.done();
+    case 5:
+      // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
+      b.str(NS + "/page-sign-in/v5");
+      b.num(5);
+      b.str(r.user); b.str(r.machine); b.str(r.page); b.str(r.pageKey); b.str(r.challenge);
+      return b.done();
+  }
+  throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
+}
+
+export async function recordHash(r) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", signingBytes(r)));
+}
+
+// describe is what the page shows of a record before the passkey signs it: its kind,
+// the user, the version, the key it certifies or the machine it removes, and the key it
+// disowns, given the certificate it disowns when the daemon sent it and it hashes to the
+// hash the record names.
+export async function describe(r, disowned) {
+  const lines = [];
+  if (r.scheme === 2) {
+    lines.push(["What", r.version === 1 ? "your first shared key" : "a new shared key"]);
+    lines.push(["You", r.user]);
+    lines.push(["Version", String(r.version)]);
+    lines.push(["Key it certifies", r.sharedKey]);
+    if (r.disowns) {
+      let which = "a key whose certificate hashes to " + r.disowns;
+      if (disowned && b64u(await recordHash(disowned)) === r.disowns) {
+        which = `version ${disowned.version}, ${disowned.sharedKey}, and every key after it`;
+      }
+      lines.push(["Keys you say you did not make", which]);
+    }
+  } else if (r.scheme === 3 || r.scheme === 4) {
+    lines.push(["What", r.scheme === 3 ? "removing a machine" : "removing a cloud environment"]);
+    lines.push(["You", r.user]);
+    lines.push(["Machine it removes", r.machine]);
+    const n = r.scheme === 3 ? r.cutoffs.length : r.sessionCutoffs.length;
+    lines.push(["Rooms where some of its turns still count", String(n)]);
+  } else if (r.scheme === 5) {
+    lines.push(["What", "signing in to your page on this browser"]);
+    lines.push(["You", r.user]);
+    lines.push(["Page", r.page]);
+    lines.push(["Machine", r.machine]);
+  } else {
+    throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
+  }
+  return lines;
+}
+
+// signInAllowed reports whether the page may sign a hosted page's sign-in for the page at
+// address: only one that names that page, which is a hosted page, so that a sign-in is
+// signed for the page it returns to and no other.
+export function signInAllowed(record, address) {
+  if (record.scheme !== 5) return true;
+  if (hostedID(address) === null) return false;
+  return record.page === new URL(address).origin;
+}
+
+// hostedID is the <id> of a hosted user's page at https://<id>.cogmer.ai, or null for
+// any other address.
+export function hostedID(address) {
+  let u;
+  try { u = new URL(address); } catch { return null; }
+  if (u.username || u.password || u.protocol !== "https:" || u.port !== "") return null;
+  const m = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.cogmer\.ai$/.exec(u.hostname);
+  return m ? m[1] : null;
+}
+
+function loopback(address) {
+  let u;
+  try { u = new URL(address); } catch { return false; }
+  if (u.username || u.password) return false;
+  return (u.protocol === "http:" || u.protocol === "https:") && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+}
+
+// returnAllowed reports whether the page may hand what the passkey gave to address: a
+// daemon on the user's own computer, at a loopback address on any port, or the hosted
+// page at <id>.cogmer.ai whose <id> the passkey's user handle names, which a passkey made
+// for a hosted page carries. handle is the user handle as text, or null before the
+// passkey has answered, when a hosted address is allowed only so far as its form. Any
+// other address is refused, so that no page elsewhere, another user's hosted page among
+// them, can send the user here and receive a signature.
+export function returnAllowed(address, handle) {
+  if (loopback(address)) return true;
+  const id = hostedID(address);
+  if (id === null) return false;
+  return handle === null || handle === id;
+}

@@ -3,7 +3,9 @@
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity, pairing
 
 **Decision.** A name a user gives a peer belongs to one master key, which is the peer's
-identifier (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name a different key holds,
+identifier: a passkey's P-256 key for a user made now (D-309, a user's master key is a
+passkey for the site cogmer.ai), and an Ed25519 key for an identity made from a recovery
+phrase (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name a different key holds,
 returning a `NameTakenError` that carries both keys. Its explanation says
 that a changed key is indistinguishable from somebody else's key sent in their name, so the
 user should check on a call before recording it, and that the way to record a new key is to
@@ -42,5 +44,9 @@ under a familiar name, and a peer that presents a new key is an unknown peer, re
 without ceremony, which is the limit of self-certifying identifiers.
 
 **Revisit when** a user needs a new master key while colleagues keep the user's name and
-admissions. A user identity is created once and lives until its recovery phrase is lost or
-stolen (D-219), and a new master key would need a way for the old one to vouch for it.
+admissions. A user identity is created once and lives until its passkey is lost (D-309, a
+user's master key is a passkey for the site cogmer.ai), or, for an identity made from a
+recovery phrase, until its phrase is lost or stolen (D-219, a user is a master key that
+certifies machines through a shared key) or its user moves to a passkey identity, which
+colleagues verify again and its rooms invite (D-331, an identity made from a recovery
+phrase moves to a new passkey identity, which its rooms invite).

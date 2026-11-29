@@ -79,6 +79,35 @@ CREATE TABLE IF NOT EXISTS naming_asked (
 -- names it whoever holds it. Nothing here decides whether a record is valid: a
 -- record that does not verify now may verify once another arrives, so every record
 -- is kept and Resolve decides each time it runs.
+-- Each of the user's shared-key certificates this machine has told the user of, or
+-- needs to tell nothing of: one it made itself, one it held when it first looked, or
+-- one the user dismissed the notice of (D-311, each of the user's machines tells the
+-- user when a new shared key is certified). A certificate of the user's winning chain
+-- with no row here is a notice still shown.
+CREATE TABLE IF NOT EXISTS key_notices (
+  hash  TEXT PRIMARY KEY,
+  user  TEXT NOT NULL,
+  state TEXT NOT NULL,
+  at    TEXT NOT NULL
+);
+
+-- Each Claude Code session a notice was shown in through a hook, so that it is shown
+-- once in each.
+-- Each room the identity made from a recovery phrase invited its passkey identity into,
+-- with the sequence of the invitation and whether a guest of another user holds it, for
+-- a move to a passkey (D-331).
+CREATE TABLE IF NOT EXISTS move_invitations (
+  room_id   TEXT PRIMARY KEY,
+  sequence  INTEGER NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS key_notice_sessions (
+  hash    TEXT NOT NULL,
+  session TEXT NOT NULL,
+  PRIMARY KEY (hash, session)
+);
+
 CREATE TABLE IF NOT EXISTS identity_records (
   hash        TEXT PRIMARY KEY,
   user        TEXT NOT NULL,
@@ -266,11 +295,17 @@ func OpenMembership() (*Membership, error) {
 	if _, err := db.Exec(propagationSchema); err != nil {
 		return nil, fmt.Errorf("init propagation: %w", err)
 	}
+	if err := addColumnIfMissing(db, "identity_push", "queued_at", "TEXT"); err != nil {
+		return nil, fmt.Errorf("migrate propagation: %w", err)
+	}
 	if _, err := db.Exec(machineLinksSchema); err != nil {
 		return nil, fmt.Errorf("init machine links: %w", err)
 	}
 	if _, err := db.Exec(cloudSchema); err != nil {
 		return nil, fmt.Errorf("init lists versions: %w", err)
+	}
+	if _, err := db.Exec(operatorsSchema); err != nil {
+		return nil, fmt.Errorf("init operator revocations: %w", err)
 	}
 	m := &Membership{db: db}
 	m.ensureMarkers()
@@ -638,6 +673,20 @@ func (m *Membership) EndpointOwners() map[string]string {
 	return out
 }
 
+// MachineAt is the key of the machine an address is recorded for, or "" when none is. Only a row
+// that names a machine key apart from its user is a machine's for certain, and a row recorded under
+// one key for both is a machine's from before user identities or a user's bootstrap address, so the
+// first kind is preferred.
+func (m *Membership) MachineAt(endpoint string) string {
+	var key string
+	err := m.db.QueryRow(`SELECT machine_key FROM machines WHERE endpoint = ?
+		ORDER BY (machine_key = user), endpoint_at DESC LIMIT 1`, endpoint).Scan(&key)
+	if err != nil {
+		return ""
+	}
+	return key
+}
+
 // NameFree reports whether a label may be attached to this peer.
 //
 // A name must mean one key. Without that, recording a substituted key under a
@@ -734,7 +783,7 @@ func (m *Membership) Allow(peerID, name string) error {
 // Record is Allow with where the colleague came from, which is written when the
 // colleague is first recorded.
 func (m *Membership) Record(peerID, name, origin string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
 	peerID = m.colleagueOf(peerID)
@@ -986,7 +1035,7 @@ func (m *Membership) FindRoom(nameOrID string) (Room, error) {
 // Invite admits a peer to a room. Nothing here issues a token: admission is a
 // record that this peer may enter, proved later by possession of its key (D-026).
 func (m *Membership) Invite(roomID, peerID string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to admit an identifier that names no key: %w", err)
 	}
 	_, err := m.db.Exec(`INSERT OR IGNORE INTO room_guests (room_id, peer_id) VALUES (?,?)`, roomID, peerID)
@@ -1580,6 +1629,10 @@ const (
 	RecordSession = "session"
 	RecordRemoval = "removal"
 	RecordList    = "list"
+	// RecordHosting is a hosted machine's two certificates, its operator's and the
+	// operator key's of the machine (D-357, a hosted machine is marked by a certificate
+	// from its operator's key).
+	RecordHosting = "hosting"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1635,6 +1688,14 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		if err = decodeExactly(body, &c); err == nil {
 			_, schemeErr = c.signingBytes()
 			user, hash = c.User, c.Hash()
+		}
+	case RecordHosting:
+		var h Hosting
+		if err = decodeExactly(body, &h); err == nil {
+			if _, schemeErr = h.Operator.signingBytes(); schemeErr == nil {
+				_, schemeErr = h.Machine.signingBytes()
+			}
+			user, hash = h.Machine.User, h.Hash()
 		}
 	default:
 		return "", [32]byte{}, fmt.Errorf("%q is not a kind of identity record", kind)

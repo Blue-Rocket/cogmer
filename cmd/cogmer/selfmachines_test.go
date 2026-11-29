@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -83,22 +82,25 @@ func fixedPhrase() Phrase {
 	return p
 }
 
-// createUser makes the user on m through the page, with the phrase fixed.
-func createUser(t *testing.T, m *machine, p Phrase, display, name string) []string {
+// createUser makes m a user whose master key is derived from the phrase p, as a user made
+// before passkeys was, with shared key 1 and m as serial 1. No page makes such a user any
+// more; a machine that is one keeps its phrase for recovery and new keys.
+func createUser(t *testing.T, m *machine, p Phrase, display, name string) {
 	t.Helper()
-	m.d.newPhrase = func() (Phrase, error) { return p, nil }
-	var ph phraseResponse
-	bodies := []string{m.local(t, "/identity/phrase", struct{}{}, &ph)}
-	words := map[int]string{}
-	for _, n := range ph.Confirm {
-		words[n] = ph.Words[n-1]
+	master := p.MasterKey()
+	defer zero(master)
+	user := PeerIDFromPublic(master.Public().(ed25519.PublicKey))
+	sharedPub, shared, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var res identityResult
-	bodies = append(bodies, m.local(t, "/identity/create", createRequest{CreateID: ph.CreateID, Words: words, DisplayName: display, MachineName: name}, &res))
-	if res.Status != "created" {
-		t.Fatalf("the user was not created: %+v", res)
+	chain := Chain{
+		Shared:  CertifySharedKey(master, 1, sharedPub),
+		Machine: CertifyMachine(shared, user, 1, m.d.id.private.Public().(ed25519.PublicKey), KindMachine, name, 1),
 	}
-	return bodies
+	if err := m.d.becomeUser(user, display, chain, shared, 1); err != nil {
+		t.Fatalf("the user was not made: %v", err)
+	}
 }
 
 // addMachine adds b to a's user through both pages, and returns the words each page
@@ -147,27 +149,18 @@ func hasWord(text, word string) bool {
 	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(word) + `([^A-Za-z0-9_]|$)`).MatchString(text)
 }
 
-func TestCreatingAUserThroughThePageWritesTheIdentityAndThePhraseLeaksNowhere(t *testing.T) {
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-
+func TestCreatingAUserWithAPasskeyWritesTheIdentityAndKeepsTheSharedKeyApart(t *testing.T) {
 	m := newMachine(t)
-	p := fixedPhrase()
-	bodies := createUser(t, m, p, "Dana", "laptop")
-	bodies = append(bodies, m.local(t, "/identity/state", struct{}{}, nil))
-
-	if !m.d.id.HasUser() || m.d.id.User != p.UserID() {
-		t.Fatalf("the machine does not speak for the phrase's user: %+v", m.d.id)
-	}
+	p := newSoftPasskey(t)
+	user := makePasskeyUser(t, m, p)
 	c := m.d.id.Chain
 	if c.Shared.Version != 1 || c.Machine.Serial != 1 || c.Machine.Name != "laptop" || c.Machine.Kind != KindMachine {
 		t.Errorf("the chain is %+v", c)
 	}
-	if _, err := c.Verify(p.UserID(), m.d.id.PeerID); err != nil {
+	if _, err := c.Verify(user, m.d.id.PeerID); err != nil {
 		t.Errorf("the chain does not verify: %v", err)
 	}
-	if m.d.id.UserDisplayName != "Dana" || !m.d.id.NameChosen || m.d.id.MachineID != "laptop" {
+	if m.d.id.UserDisplayName != "Ann" || !m.d.id.NameChosen {
 		t.Errorf("the identity is %+v", m.d.id)
 	}
 	idFile, err := os.ReadFile(filepath.Join(m.d.home, "identity.json"))
@@ -175,7 +168,7 @@ func TestCreatingAUserThroughThePageWritesTheIdentityAndThePhraseLeaksNowhere(t 
 		t.Fatal(err)
 	}
 	var onDisk Identity
-	if err := json.Unmarshal(idFile, &onDisk); err != nil || onDisk.User != p.UserID() || onDisk.Chain == nil || !onDisk.NameChosen {
+	if err := json.Unmarshal(idFile, &onDisk); err != nil || onDisk.User != user || onDisk.Chain == nil || !onDisk.NameChosen {
 		t.Errorf("identity.json holds %s", idFile)
 	}
 	shared, version, ok, err := loadSharedKeyIn(m.d.home)
@@ -185,67 +178,12 @@ func TestCreatingAUserThroughThePageWritesTheIdentityAndThePhraseLeaksNowhere(t 
 	if bytes.Contains(idFile, []byte(base64.RawURLEncoding.EncodeToString(shared))) {
 		t.Error("identity.json holds the shared key")
 	}
-
-	// The phrase is in the one response that shows it, and nowhere else.
-	words := p.Words()
-	if !hasWord(bodies[0], words[0]) {
-		t.Fatalf("the phrase response does not show the words: %s", bodies[0])
-	}
-	for _, w := range words {
-		for i, b := range bodies[1:] {
-			if hasWord(b, w) {
-				t.Errorf("response %d holds a word of the phrase: %s", i+1, b)
-			}
-		}
-		if hasWord(string(idFile), w) {
-			t.Errorf("identity.json holds a word of the phrase")
-		}
-		if hasWord(logs.String(), w) {
-			t.Errorf("the daemon's log holds a word of the phrase:\n%s", logs.String())
-		}
-	}
 	// The machine's own certificates are among the user's records (D-219).
-	rs, _, err := m.d.members.IdentityRecords(p.UserID())
+	rs, _, err := m.d.members.IdentityRecords(user)
 	if err != nil || len(rs.Shared) != 1 || len(rs.Machines) != 1 ||
 		rs.Shared[0].Hash() != c.Shared.Hash() || rs.Machines[0].Hash() != c.Machine.Hash() {
 		t.Errorf("the user's records hold %d shared and %d machine certificates, not this machine's own chain: %v",
 			len(rs.Shared), len(rs.Machines), err)
-	}
-	m.d.flows.mu.Lock()
-	left := len(m.d.flows.creating)
-	m.d.flows.mu.Unlock()
-	if left != 0 {
-		t.Errorf("%d phrases are still held after the user was made", left)
-	}
-}
-
-func TestAWrongConfirmationWordRefusesCreation(t *testing.T) {
-	m := newMachine(t)
-	p := fixedPhrase()
-	m.d.newPhrase = func() (Phrase, error) { return p, nil }
-	var ph phraseResponse
-	m.local(t, "/identity/phrase", struct{}{}, &ph)
-	words := map[int]string{}
-	for _, n := range ph.Confirm {
-		words[n] = ph.Words[n-1]
-	}
-	wrong := ph.Confirm[1]
-	words[wrong] = ph.Words[(wrong)%phraseWords] // the next word along
-	var res identityResult
-	m.local(t, "/identity/create", createRequest{CreateID: ph.CreateID, Words: words, DisplayName: "Dana", MachineName: "laptop"}, &res)
-	if res.Status == "created" || !strings.Contains(res.Error, "Word ") {
-		t.Fatalf("a wrong word was accepted: %+v", res)
-	}
-	for _, w := range p.Words() {
-		if hasWord(res.Error, w) {
-			t.Errorf("the refusal quotes a word of the phrase: %q", res.Error)
-		}
-	}
-	if m.d.id.HasUser() {
-		t.Error("the machine speaks for a user after a refused confirmation")
-	}
-	if _, err := os.Stat(filepath.Join(m.d.home, "shared.key")); !os.IsNotExist(err) {
-		t.Error("a shared key was written after a refused confirmation")
 	}
 }
 
@@ -810,9 +748,12 @@ func TestSelfMachinesExistsAndOpensThePageAtItsMachines(t *testing.T) {
 // reads what only the user's page should (D-087).
 func TestTheIdentityPagesRoutesRefuseARequestWithoutTheGuardHeader(t *testing.T) {
 	m := newMachine(t)
-	for _, path := range []string{"/identity/state", "/identity/phrase", "/identity/create", "/identity/recover",
+	for _, path := range []string{"/identity/state", "/identity/recover",
 		"/identity/join/start", "/identity/join/status", "/identity/join/confirm",
-		"/machines/add/start", "/machines/add/confirm", "/machines/rename"} {
+		"/machines/add/start", "/machines/add/confirm", "/machines/rename",
+		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
+		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified",
+		"/identity/move/start", "/identity/move/finish", "/identity/move/afresh"} {
 		w := httptest.NewRecorder()
 		m.d.LocalRoutes().ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
 		if w.Code != http.StatusForbidden {

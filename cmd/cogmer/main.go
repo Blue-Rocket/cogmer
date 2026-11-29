@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -136,6 +136,8 @@ func main() {
 		for _, b := range AllBehaviors() {
 			fmt.Printf("  %s  [%s]  %s\n", b.ID, b.Tier, b.Title)
 		}
+	case "relay":
+		runRelay(os.Args[2:])
 	case "probe-hook":
 		if len(os.Args) < 4 {
 			os.Exit(0)
@@ -159,6 +161,7 @@ func usage() {
   cogmer seed            Insert a simulated teammate conversation
   cogmer log             Print the room transcript
   cogmer version         Print the build version
+  cogmer relay           Run cogmer's relay on a server, behind a proxy that ends TLS
   cogmer where           Print the address to watch the room at
   cogmer whoami          Show this peer's identity and room
   cogmer machines        Open the page where your machines are added, renamed and recovered
@@ -195,7 +198,8 @@ Environment:
   COGMER_ADDR        hooks and UI address (loopback only, default 127.0.0.1:4782)
   COGMER_PEER_ADDR   peer sync address (default 127.0.0.1:4783)
   COGMER_SOCKET      listen on this Unix socket, for a hosted machine's proxy, and
-                     not on COGMER_ADDR (off by default)
+                     not on COGMER_ADDR (off by default); commands then reach the
+                     daemon on commands.sock in COGMER_HOME
   COGMER_PREFLIGHT   set to "off" to skip behavior checks on new rooms
   COGMER_IDENTITY_PAGE  set to "off" to run a command on a machine with no user identity (tests)
   COGMER_PEERS       comma-separated peer addresses to synchronize with
@@ -516,6 +520,9 @@ func runDaemon() {
 
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
+	// The copy of the user's chain at cogmer.ai, which each certificate is filed with and a
+	// recovery reads (D-309, a user's master key is a passkey for the site cogmer.ai).
+	d.directory = newHTTPDirectory(chainsURL())
 	// A cloud session's daemon speaks for its user with a session key the cloud key in
 	// its environment certifies (D-216, D-247). The variable is dropped from this
 	// process's environment once read, so that nothing the daemon starts inherits it.
@@ -533,6 +540,15 @@ func runDaemon() {
 	// identity.json (D-219, a user is a master key that certifies machines through a
 	// shared key).
 	d.storeOwnChain()
+	// The newest revocation list of operators this release carries, and then cogmer's,
+	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
+	// keys, which every daemon fetches daily and takes only when newer).
+	d.holdReleasedRevocations()
+	if u := revocationsURL(); u != "" {
+		go d.RunRevocations(context.Background(), u, revocationsEvery)
+	}
+	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
+	d.importMoved()
 	// A room left uncarried by a machine that stopped while becoming its user's is
 	// carried now (D-243, a room from before user identities takes one guest list).
 	d.mu.Lock()
@@ -541,7 +557,7 @@ func runDaemon() {
 
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
 	// nothing on loopback, which every account on its server reaches (D-325).
-	var local net.Listener
+	var local, commands net.Listener
 	var localHandler http.Handler
 	if path := localSocketPath(); path != "" {
 		l, served, err := listenLocalSocket(path)
@@ -553,7 +569,18 @@ func runDaemon() {
 			log.Printf("a cogmer daemon is already serving %s; leaving it to it", path)
 			return
 		}
+		// The user's page signs in over a session to the machine key's X25519 form, at
+		// /session on this socket or through the relay (D-345).
+		d.pageStatic = x25519FromEd25519(d.id.private)
 		local, localHandler = l, d.SocketHandler()
+		// Commands run as the user's account reach the daemon on a socket only that account
+		// can open (D-327). Without it the daemon still serves its user's colleagues, so a
+		// failure costs the commands and nothing else.
+		if c, err := listenCommandSocket(); err != nil {
+			log.Printf("  commands cannot reach this daemon: %v", err)
+		} else {
+			commands = c
+		}
 	} else {
 		l, ok := listenLoopback()
 		if !ok {
@@ -576,11 +603,39 @@ func runDaemon() {
 	// daemon that cannot start it still serves TCP, because a peer on the same
 	// network is unaffected and saying nothing would be worse than saying less.
 	advertised := peerAddr()
-	var tcListener net.Listener
+	var tcListener, relayL net.Listener
+	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
+	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
+	// (D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's
+	// certified public name, and a recovery-phrase identity keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
+	relayOnly := relayOnlyIdentity(d.id)
+	if relayOnly {
+		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
+	}
+	if relayEnabled() {
+		base := relayBaseURL()
+		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
+		relayL = rl
+		defer rl.Close()
+		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
+		if relayOnly {
+			advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
+			d.selfCheck = relaySelfCheck(rl)
+			d.relayNow = rl.Registered
+			if v := rl.View(); v != nil && d.pageStatic == nil {
+				go d.ServeView(v)
+				log.Printf("  browser view  through the relay, for a page that holds the link's token")
+			}
+		}
+		if v := rl.View(); v != nil && d.pageStatic != nil {
+			go d.ServeHostedView(v)
+			log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
+		}
+	}
 	// The page is served where the daemon is a cloud session's: in a cloud container, or when it read
 	// a cloud key, which it drops from its own environment once read, so a cloud host that does not set
 	// CLAUDE_CODE_REMOTE still gets it.
-	if tailcatEnabled() {
+	if tailcatEnabled() && !relayOnly {
 		l, endpoint, srv, viewL, err := StartTailcatWithView(d.servesView())
 		if err != nil {
 			log.Printf("  tailcat unavailable (%v) — reachable only at %s", err, peerAddr())
@@ -611,9 +666,12 @@ func runDaemon() {
 	if terr != nil {
 		log.Fatalf("peer tls: %v", terr)
 	}
-	peer = tls.NewListener(peer, serverTLS)
+	peer = peerListener(peer, serverTLS)
 	if tcListener != nil {
-		tcListener = tls.NewListener(tcListener, serverTLS)
+		tcListener = peerListener(tcListener, serverTLS)
+	}
+	if relayL != nil {
+		relayL = peerListener(relayL, serverTLS)
 	}
 
 	rooms, _ := members.Rooms()
@@ -629,12 +687,15 @@ func runDaemon() {
 		log.Printf("%s", commandText("  rooms         none yet — /cogmer:room-create in a session makes one"))
 	}
 	if path := localSocketPath(); path != "" {
-		log.Printf("  socket        unix:%s  (health only; no loopback port, so hooks reach nothing here)", path)
+		log.Printf("  socket        unix:%s  (health, and the page's session; no loopback port)", path)
+		if commands != nil {
+			log.Printf("  commands      unix:%s  (this account only)", commands.Addr())
+		}
 	} else {
 		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
 	}
 	log.Printf("  peer sync     https://%s  (TLS, pinned to known peers)", peerAddr())
-	if tcListener != nil {
+	if tcListener != nil || relayOnly && relayL != nil {
 		log.Printf("  reachable at  %s", shortEndpoint(advertised))
 	}
 	if !isLoopback(peerAddr()) {
@@ -644,6 +705,16 @@ func runDaemon() {
 		log.Printf("        worth knowing about.")
 	}
 
+	// A hosted machine says at once whether it owes anything, and from then on whenever
+	// the answer changes (D-351, a hosted machine keeps a file that says whether any machine
+	// lacks what it holds).
+	d.owedChanged()
+	// A hosted machine is dialed at the public name its operator's certificate gives it
+	// before the relay (D-338, a dialer reaches a machine through the relay by its key,
+	// and first at a public name when it knows one).
+	if rd, ok := dialers[schemeRelay].(*relayDialer); ok {
+		rd.setNameOf(d.directNameOf)
+	}
 	go d.RunSync(peerList(), syncInterval())
 	go d.replaySpool()
 	go d.RunImages(2 * time.Second)
@@ -663,6 +734,13 @@ func runDaemon() {
 			}
 		}()
 	}
+	if relayL != nil {
+		go func() {
+			if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
+				log.Printf("relay server stopped: %v", err)
+			}
+		}()
+	}
 	// SIGTERM is how `stop` and a replacing daemon end this one (D-123). Closing the
 	// listeners ends the servers, and returning runs the deferred closes of the
 	// overlay and the stores.
@@ -676,12 +754,27 @@ func runDaemon() {
 		close(stopWatch)
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
-		local.Close()
 		peer.Close()
 		if tcListener != nil {
 			tcListener.Close()
 		}
+		if relayL != nil {
+			relayL.Close()
+		}
+		// With no poll coming in, and before the local listener's close ends the daemon.
+		d.writeOwedAtStop()
+		local.Close()
+		if commands != nil {
+			commands.Close()
+		}
 	}()
+	if commands != nil {
+		go func() {
+			if err := http.Serve(commands, d.LocalHandler()); err != nil && !stopping.Load() {
+				log.Printf("command socket stopped: %v", err)
+			}
+		}()
+	}
 	go func() {
 		if err := peerServer(routes).Serve(peer); err != nil && !stopping.Load() {
 			log.Fatalf("peer server: %v", err)
@@ -765,7 +858,7 @@ func runHook(kind string, host Host) {
 		notice = noticeFor(host)
 	}
 	body, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := localClient(3 * time.Second)
 	resp, err := localPost(client, "http://"+addr()+endpoint, body)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer: daemon unreachable (%v); continuing without collaboration\n", err)
@@ -785,10 +878,19 @@ func runHook(kind string, host Host) {
 
 	var out struct {
 		Context string `json:"context"`
+		// Notice is a line the daemon has for the person, such as a new shared key
+		// (D-311), shown after a first install's line when there are both.
+		Notice string `json:"notice"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		_, _ = os.Stdout.Write(promptHookOutput(host, notice, ""))
 		os.Exit(0)
+	}
+	if out.Notice != "" {
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += out.Notice
 	}
 	// What a prompt hook writes to stdout is appended to the pending turn's
 	// context, in the form the host reads (verified against Claude Code 2.1.273 and
@@ -969,7 +1071,7 @@ func explainNameTaken(err error) {
 // never something a user types, so it resolves nothing (D-317, a derived name is a
 // fingerprint that nobody types).
 func resolvePeer(m *Membership, arg string) (string, error) {
-	if _, err := PublicFromPeerID(arg); err == nil {
+	if err := CheckUserID(arg); err == nil {
 		return arg, nil
 	}
 	known, err := m.KnownPeers()
@@ -1116,7 +1218,7 @@ func runAllow(args []string) {
 		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		if _, err := PublicFromPeerID(args[0]); err != nil {
+		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
@@ -1667,7 +1769,7 @@ func coworkLine(sessions []string, calls map[string]string, daemonUp bool) strin
 
 // fetchHostCalls asks the running daemon when each host last called it.
 func fetchHostCalls() map[string]string {
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := localClient(2 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/peers")
 	if err != nil {
 		return nil
@@ -1725,7 +1827,7 @@ func renderRemoval(w io.Writer, s removalSummary, removed, refusing bool) {
 // which is the process that tries, so a command that is a separate process has to ask
 // it. The third result is false when no daemon answered.
 func fetchPeers(roomID string) (peers []uiPeer, self *uiSelf, up, refusing, fromBeforeUsers bool) {
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := localClient(2 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/peers?room=" + url.QueryEscape(roomID))
 	if err != nil {
 		return nil, nil, false, false, false
@@ -2036,6 +2138,13 @@ func runWhoami() {
 		writeIdentityNeeded(os.Stdout)
 	}
 	writeOwnMachines(os.Stdout, m, id)
+	if isPhraseUser(id) {
+		text := moveMarkText
+		if movedToIn(m, id.User) != "" {
+			text = movedMarkText
+		}
+		fmt.Printf("\n%s\n", commandText(text))
+	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
@@ -2123,7 +2232,7 @@ func postLocal(path string, body, out any) error {
 	}
 	// The exchange waits up to verifyTimeout for the other person to type the
 	// command, so the client must outlast it.
-	client := &http.Client{Timeout: verifyTimeout + 30*time.Second}
+	client := localClient(verifyTimeout + 30*time.Second)
 	resp, err := localPost(client, "http://"+addr()+path, raw)
 	if err != nil {
 		return err
@@ -2253,7 +2362,7 @@ func runPair(args []string) {
 	// inside it, so the same command has to serve both halves — otherwise the
 	// second half has no name anybody would guess, and this one silently hashes
 	// "alice" into a peer nobody has ever met.
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		var pid, display, mine, since string
 		var done bool
 		withMembership(func(m *Membership, id *Identity) {
@@ -2378,6 +2487,7 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 		fmt.Println(res.Error)
 		return
 	}
+	res.URL = localPageURL(res.URL)
 	if !preferTerminal {
 		if err := openInBrowser(res.URL); err != nil {
 			// A machine with no browser. Say so once, then do the thing that works.
@@ -2393,6 +2503,21 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 	fmt.Printf("ask %s to run their side now (on their machine you are %s) — this waits %s.\n\n",
 		name, mine, verifyTimeout)
 	verifyWith(pairIDFromURL(res.URL), peerID, name)
+}
+
+// localPageURL joins a page's path, as the daemon answers it, to the address this
+// command reached the daemon at. An address that is already whole, as a daemon of an
+// earlier release answers, is returned as it is.
+func localPageURL(ref string) string {
+	base, err := url.Parse("http://" + addr() + "/")
+	if err != nil {
+		return ref
+	}
+	u, err := base.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return u.String()
 }
 
 // pairIDFromURL takes the id back off the URL the daemon minted, so the terminal
@@ -2472,7 +2597,7 @@ func daemonAlreadyServing(address string) bool {
 // and whether a cogmer daemon answered at all. A daemon built before /healthz
 // carried a version answers with none, which reads as "".
 func daemonVersionAt(address string) (string, bool) {
-	c := &http.Client{Timeout: 700 * time.Millisecond}
+	c := localClient(700 * time.Millisecond)
 	resp, err := c.Get("http://" + address + "/healthz")
 	if err != nil {
 		return "", false
@@ -2797,7 +2922,7 @@ var queryDaemonSelf = fetchSelfCheck
 // fetchSelfCheck asks the daemon over its own address. The second result is false
 // when no daemon answered. The wait covers a check that has to time out.
 func fetchSelfCheck() (SelfCheck, bool) {
-	c := &http.Client{Timeout: 12 * time.Second}
+	c := localClient(12 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/self")
 	if err != nil {
 		return SelfCheck{}, false
@@ -2828,7 +2953,7 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 	if err != nil {
 		return false, "that address cannot be read, so nobody can reach you at it.", ""
 	}
-	if e.Scheme == schemeTailcat {
+	if e.Scheme == schemeTailcat || e.Scheme == schemeRelay {
 		sc, up := queryDaemonSelf()
 		switch {
 		case !up:

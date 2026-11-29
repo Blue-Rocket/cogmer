@@ -59,6 +59,9 @@ func (m *Membership) StoreChain(c Chain) error {
 	if c.Session != nil {
 		return put(RecordSession, *c.Session)
 	}
+	if c.Hosting != nil {
+		return m.StoreHosting(c.Shared.User, *c.Hosting)
+	}
 	return nil
 }
 
@@ -79,7 +82,10 @@ func (m *Membership) RemovalsSeen(user string) []string {
 // checkLiveChain is the check for a live act, which is a connection, a sync request
 // or a verification step: the chain verifies to user and ends at signer, and the
 // machine is neither removed nor suspended in what this machine holds for the user,
-// and a session certificate has not expired (D-101, peer connections are TLS pinned
+// a hosted machine's operator certificate is current and its key not revoked (D-356,
+// the root certifies an operator's identifier, name and key for a period; D-358, the
+// root signs a numbered list of revoked operator keys), and a session
+// certificate has not expired (D-101, peer connections are TLS pinned
 // to a key this machine has recorded, and refuse a removed machine).
 func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time) (ChainLink, error) {
 	if c.Shared.User != user {
@@ -90,6 +96,9 @@ func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time)
 		return ChainLink{}, err
 	}
 	if err := link.LiveAt(now); err != nil {
+		return ChainLink{}, err
+	}
+	if err := m.checkOperator(link.Hosted); err != nil {
 		return ChainLink{}, err
 	}
 	return link, nil

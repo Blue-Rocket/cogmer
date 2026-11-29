@@ -225,6 +225,14 @@ func freeAddr(t *testing.T) string {
 	return l.Addr().String()
 }
 
+// forgetInheritedHome unsets the COGMER_HOME the tests' process was started with. A test names its
+// state directory with setHome, which moves HOME, and COGMER_HOME takes precedence over HOME, so an
+// inherited one would give every machine the tests make one state directory. A test that wants
+// COGMER_HOME sets it itself.
+func forgetInheritedHome() {
+	_ = os.Unsetenv("COGMER_HOME")
+}
+
 // setHome points the account's home at dir for the test, as the operating system names it: HOME
 // where there is one, and USERPROFILE on Windows, where os.UserHomeDir reads that instead and a
 // test that set only HOME would reach the account's real state directory.

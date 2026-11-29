@@ -133,6 +133,21 @@ CREATE TABLE IF NOT EXISTS held_runs (
   PRIMARY KEY (room_id, signer)
 );
 
+-- For each machine that polled the room, the sequence of each signer up to which its
+-- last poll said it held the signer's events, kept only on a hosted machine, which
+-- judges from it whether any machine lacks an event it holds (D-351, a hosted machine
+-- keeps a file that says whether any machine lacks what it holds). A row whose signer
+-- is empty says that the machine polled, which a poll that holds nothing shows by no
+-- other row. A store made before this table gains it when it opens, empty.
+CREATE TABLE IF NOT EXISTS polled_held (
+  room_id TEXT NOT NULL,
+  machine TEXT NOT NULL,
+  user    TEXT NOT NULL,
+  signer  TEXT NOT NULL,
+  through INTEGER NOT NULL,
+  PRIMARY KEY (room_id, machine, signer)
+);
+
 -- Events that could not be stored because their (peer_id, peer_sequence) was
 -- already held by a DIFFERENT event. Quarantined rather than dropped: discarding
 -- one destroys the evidence needed to tell lost peer state from forgery.

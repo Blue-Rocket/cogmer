@@ -5,8 +5,10 @@
 **Decision.** No network provider is part of a room's identity, its membership or
 replication, and none is a prerequisite: cogmer works with no virtual private network
 when machines can reach each other. A connection tries the same network, then a private
-network provider, then internet peer-to-peer, then a relay, and which one connected
-appears in no room's identity and no event.
+network provider, then a machine's public name, then a relay, and which one connected
+appears in no room's identity and no event. cogmer's relay is the relay, and a user who
+would rather not use it turns it off (D-335, a machine's relay address is its machine key, and
+cogmer's relay serves it unless the address names another).
 
 **Support.**
 - Tailscale's free plan is for personal use, so a team evaluating cogmer could read it

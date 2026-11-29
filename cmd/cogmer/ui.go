@@ -132,6 +132,12 @@ type uiState struct {
 	// a name the user gave more than one key (D-315), and a colleague the user has not
 	// named, to be named (D-316).
 	Names *namesView `json:"names,omitempty"`
+	// KeyNotices tells the user of each new shared key certified for them that they have
+	// not dismissed on this machine (D-311).
+	KeyNotices []keyNotice `json:"keyNotices,omitempty"`
+	// Move tells a user whose identity came from a recovery phrase to move to a passkey,
+	// and how the move stands (D-331).
+	Move *moveState `json:"move,omitempty"`
 	// Etag is a hash of the rest of the state without Lists, which only a poll of the static page asks for
 	// (D-307), so that a page can say what it already holds.
 	Etag string `json:"etag,omitempty"`
@@ -194,7 +200,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	if cur.RoomID == "" {
 		// No room. Showing an empty feed would imply a quiet room rather than no
 		// room, which are different things to a person looking at it.
-		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView()}, nil
+		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView(), KeyNotices: d.members.KeyNotices(d.id), Move: d.moveView()}, nil
 	}
 	store, err := d.storeFor(cur.RoomID)
 	if err != nil {
@@ -218,6 +224,8 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st.Guests = d.guestView(store, cur.RoomID)
 	st.Lists = d.cloudListsView()
 	st.Names = d.namesView()
+	st.KeyNotices = d.members.KeyNotices(d.id)
+	st.Move = d.moveView()
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
 	}

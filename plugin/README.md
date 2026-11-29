@@ -81,10 +81,19 @@ stop.
 ## Your identity and your machines
 
 The first time you pair, create or join a room, cogmer opens a page in your browser to make
-your identity. It shows a recovery phrase of 18 words, which you write down and keep, and
-asks for the name colleagues will see. The phrase is the only way to recover if you lose
-every machine, and anyone who has it can speak as you, so it is typed only into that page,
-never into a session. A second machine is added from one you already have, by comparing two
+your identity, and asks for the name colleagues will see. Your identity is a passkey for the
+site `cogmer.ai`, which your device makes and keeps, as it keeps the passkeys of other sites,
+and syncs through your Apple or Google account. The page sends you to `cogmer.ai` twice, once
+to make the passkey and once to sign your first key with it, and again whenever you certify a
+new shared key; that page shows what you are signing before your device asks. An identity made
+before passkeys came from a recovery phrase of 18 words; anyone who has it can speak as you, so
+it is typed only into that page, never into a session. Such an identity moves to a passkey once,
+from "Move to a passkey" on `/cogmer:self-machines`: the page makes your passkey identity and
+invites it into your rooms, and when a colleague's machine holds each invitation you finish, the
+old identity is archived read-only beside your state directory, and you pair with each colleague again.
+The page asks what to call the turns you wrote before, which stay under the old identity. Your other
+machines then offer to start afresh, archiving the old identity there too, so that you add each to
+your passkey identity as a new machine. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 
@@ -154,19 +163,71 @@ it can say so when a command does not work.
   your list of colleagues with their labels, addresses and whether you verified them, your list of
   rooms, and your machines' names and addresses, but never the shared key. Anything that runs in
   that session, including the model's shell, can read the value and these lists.
-- The link that a cloud session prints for reading its room opens a page that GitHub serves, at
-  `blue-rocket.github.io`. GitHub sees your network address and that you opened the page, and serves it
+- A cloud session of an identity that came from a recovery phrase prints a link for reading its
+  room, which opens a page that GitHub serves, at `blue-rocket.github.io`. A passkey identity's
+  cloud session prints no such link until the page reads rooms through `relay.cogmer.ai`. GitHub sees your network address and that you opened the page, and serves it
   the page's script and a module of 27 MB, which GitHub sends as 6.5 MB compressed. It does not receive the address of your
   session or the token, which are the part of the link after the `#`. The page then asks `tailcat.dev`
   for the list of relays, connects to a relay, which sees your browser's network address as it sees a
   daemon's, and reads the room from your session while its daemon is awake. Anyone who has the link
   can read the room.
-- A relay introduces two machines on different networks. cogmer uses the free relays that
-  Tailscale runs for its tailcat library. The conversation is encrypted between the two machines
-  and the relay cannot read it. The daemon holds a connection to the relay for as long as it
-  runs, so the relay sees this machine's network address and key whenever the daemon is up,
-  and which machines connect to it, when, and how much passes between them. `COGMER_TAILCAT=off`
-  stops the daemon using the relay, and colleagues then reach you only at the address in
+- Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. Whoever serves it sees
+  your network address each time you sign, and supplies the script that chooses what your passkey
+  signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
+  could no longer certify a new shared key, though everything signed before still verifies. The
+  gain is that nobody, cogmer included, can copy your identity's key.
+- Each of your machines sends `cogmer.ai` the chain of your shared-key certificates, your
+  passkey's credential and the certificates that name your hosted machines whenever a key is
+  certified, so that a new machine can recover your identity with your passkey after you lose every
+  machine, and so that the passkey page can send you back to a hosted machine's page your passkey
+  was not made on, which it checks against that copy. These are public records your passkey signed:
+  cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
+  would stop a recovery, but cannot forge them. `COGMER_CHAINS_URL` names another place to keep
+  that copy.
+- Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
+  it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
+  reaching you within a day. cogmer sees your network address at each fetch and learns nothing
+  else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
+  `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
+  carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
+- cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
+  in an AWS account cogmer uses for nothing else, with a security key cogmer keeps offline as its
+  backup. AWS, anyone who gets into that account, or anyone who holds the security key and its PIN
+  could sign a list or certify an operator, and your daemon would then show a machine as hosted by
+  that operator.
+- Before your daemon sends a turn, an invitation or a verification step to a machine that an
+  operator hosts, it sends an empty request naming that machine to the operator's wake host,
+  `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The
+  operator sees your network address, when you did so, and which hosted machine you reached, and
+  nothing of what you send it. Your daemon's
+  polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
+  your turns only while something else keeps it running.
+- If you have a hosted machine, its page at your address under `cogmer.ai` reaches it through the
+  server in front of hosted machines or through cogmer's relay, encrypted to the machine's key, and
+  each browser you sign in on with your passkey keeps a key of its own, which your machine accepts
+  until it goes unused for 30 days. The server and the relay see when the page connects and how
+  many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your
+  browser's network address, before each request you make on the page. When your page has made
+  your identity on a new hosted machine, it sends `account.cogmer.ai` the code from your sign-up,
+  your machine's public keys and your passkey's identifier, from your browser's network address,
+  so that cogmer certifies the machine as one it hosts for you. When you finish setting up a
+  machine from its page, the page sends the same keys and identifier to `account.cogmer.ai` with
+  your passkey's signature over a challenge from it.
+- cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
+  sandboxes, and carries what passes between them. The conversation is encrypted between the two
+  machines, and between a machine and a page that reads a room, so the relay cannot read it. The
+  daemon holds a connection to the relay for as long as it runs, so the relay sees this machine's
+  key and network address whenever the daemon is up. For each connection made through it, the
+  relay sees the network address it comes from, the key it reaches, whether it is a page or a
+  machine, when and for how long, and how many bytes pass each way. It does not see who is
+  connecting, or any room, name or turn. cogmer's relay keeps no log of connections, which you
+  cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
+  the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
+- If your identity comes from a recovery phrase, your machine is also reached through the free
+  relays that Tailscale runs for its tailcat library, which introduce two machines on different
+  networks. The relay sees this machine's network address and key whenever the daemon is up, and
+  which machines connect to it, when, and how much passes between them. `COGMER_TAILCAT=off` stops
+  the daemon using those relays. With both relays off, colleagues reach you only at the address in
   `COGMER_PEER_ENDPOINT`.
 
 ## Updating

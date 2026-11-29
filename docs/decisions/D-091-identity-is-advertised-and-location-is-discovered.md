@@ -2,7 +2,8 @@
 
 **Date:** 2026-09-20 · **Status:** not built · **Areas:** transport, identity
 
-**Decision.** An address that names a node, such as an overlay address, is advertised and
+**Decision.** An address that names a node, such as a relay address, which is a machine key
+(D-335, a machine's relay address is its machine key), or an overlay address, is advertised and
 stored durably. A location, an IP address and port, enters only as a candidate found on the
 network this machine is on now, with an expiry. A private range never appears in a pairing
 string, an invitation or a durable record.

@@ -124,6 +124,8 @@
   </div>
 </header>
 <div id="removed" hidden></div>
+<div id="move" hidden></div>
+<div id="keys" hidden></div>
 <div id="names" hidden></div>
 <details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
 <div id="notice" hidden></div>
@@ -225,7 +227,9 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   // named, asked about once with their claim offered as the name (D-316). Built from
   // text nodes, since names come from other machines.
   const namesEl=document.getElementById('names');
+  // A hosted user's page carries an action over its session with the machine (D-345).
   function post(path,body){
+    if(VIEW&&VIEW.post) return VIEW.post(path,body);
     return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
       .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
   }
@@ -266,6 +270,34 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     namesEl.replaceChildren(...blocks);
   }
 
+  // A user whose identity came from a recovery phrase is told to move to a passkey, and
+  // how the move stands (D-331).
+  const moveEl=document.getElementById('move');
+  function showMove(state){
+    const m=state.move;
+    moveEl.hidden=!m;
+    if(!m) return;
+    const p=document.createElement('p'); p.style.margin='0';
+    const a=document.createElement('a'); a.href='/identity'; a.textContent=m.started?'Finish moving':'Move to a passkey';
+    p.append((m.started?`Moving to a passkey: a guest holds the invitation in ${m.delivered} of ${m.rooms} rooms. `:m.advice+' '),a);
+    moveEl.replaceChildren(p);
+  }
+
+  // A new shared key certified for the user, told until the user dismisses it on this
+  // machine (D-311).
+  const keysEl=document.getElementById('keys');
+  function showKeyNotices(state){
+    const list=state.keyNotices||[];
+    keysEl.hidden=list.length===0;
+    keysEl.replaceChildren(...list.map(n=>{
+      const p=document.createElement('p'); p.style.margin='0';
+      const ok=document.createElement('button'); ok.type='button'; ok.textContent='I made this key';
+      ok.onclick=()=>post('/identity/notice/dismiss',{hash:n.hash});
+      p.append(n.text+' ',ok);
+      return p;
+    }));
+  }
+
   // The room's guest list, with who invited and who revoked each guest (D-235). A guest
   // this user does not know, such as one they forgot, is shown by the name they claim with
   // the fingerprint beside it and marked unverified (D-073), and a user an invitation counted for whom the list does not
@@ -280,6 +312,9 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       if(!g.self&&!g.verified) line+=' <span class="unverified">unverified</span>';
       const how=[];
       if(g.founder) how.push('founded the room');
+      // A guest with a machine an operator hosts is shown with the operator, whose server
+      // keeps the room's turns (D-285), and with why this machine refuses it, when it does.
+      (g.hostedBy||[]).forEach(h=>how.push('hosted by '+esc(h.operator)+(h.refused?' (refused: '+esc(h.refused)+')':'')));
       if(g.invitedBy&&g.invitedBy.length) how.push('invited by '+g.invitedBy.map(esc).join(', '));
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.state==='removed') how.push('not a guest now');
@@ -329,6 +364,8 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     showNotice(state);
     showRemoved(state);
     showNames(state);
+    showKeyNotices(state);
+    showMove(state);
     showGuests(state);
     document.getElementById('room').textContent=roomTitle;
     document.getElementById('export').href='/export?room='+encodeURIComponent(ROOM);

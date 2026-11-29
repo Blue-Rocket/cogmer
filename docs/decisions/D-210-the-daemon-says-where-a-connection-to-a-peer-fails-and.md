@@ -14,6 +14,6 @@
 - *Discarding the connection at every failed poll.* A first connection costs seconds, so the poll would never finish paying it. `cmd/cogmer/tailcat.go`, `tailcatDialer`.
 - *Diagnosing inside the poll.* It waits up to fifteen seconds on the network, which would hold every poll behind it.
 
-**Limits.** Only the overlay has a diagnosis, and a plain TCP address has neither. The reading is an inference from three pings, and it says nothing of the other machine's own dial to this one, which that machine's daemon diagnoses. Whether discarding a held connection recovers a machine that has stopped answering has not been observed.
+**Limits.** Only the overlay has a diagnosis, and a plain TCP address and a relay address have neither. A dial through cogmer's relay to a machine that is not registered is refused at once, and the daemon logs that the relay has no machine registered at that key (D-337, the relay refuses a dial to a key no machine has registered at once). The reading is an inference from three pings, and it says nothing of the other machine's own dial to this one, which that machine's daemon diagnoses. Whether discarding a held connection recovers a machine that has stopped answering has not been observed.
 
 **Revisit when** a log shows a discarded connection recovering a machine, or failing to, or the diagnosis proves too slow or too noisy.

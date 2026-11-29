@@ -115,6 +115,9 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.markPeerHeardFrom(req.PeerID)
+	// A guest that holds this machine's invitation of its user's passkey identity has it
+	// (D-331).
+	d.noteMoveDelivered(room.RoomID, req.PeerID, req.Have)
 	// A machine that polls this one has every nudge this machine owed it (D-306, a machine nudges the machines it shares a room with when it writes an event).
 	d.nudges.notePolled(req.Endpoint)
 	// A machine that asked for the room and was admitted has joined it, so it is a
@@ -130,6 +133,10 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// What the poll says it holds is what a hosted machine judges, when it stops, whether
+	// the machine lacks anything by (D-351, a hosted machine keeps a file that says whether
+	// any machine lacks what it holds).
+	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have)
 	evs, err := store.EventsSince(room.RoomID, req.Have)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

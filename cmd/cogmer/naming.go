@@ -21,7 +21,7 @@ import (
 // never names them (D-313). A colleague already recorded keeps the name they have. It
 // returns the name written.
 func (m *Membership) RecordUnattended(id *Identity, peerID, candidate, origin string) (string, error) {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return "", fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
 	peerID = m.colleagueOf(peerID)
@@ -77,7 +77,7 @@ func standIn(name, peer string, n int) string {
 
 // keyEnd is the last n characters of a key as it is written, without its prefix.
 func keyEnd(peer string, n int) string {
-	body := strings.TrimPrefix(peer, keyPrefix)
+	body := keyBody(peer)
 	if n > len(body) {
 		n = len(body)
 	}
@@ -140,7 +140,7 @@ func (m *Membership) ShownNames() map[string]string {
 				continue
 			}
 			for _, peer := range peers {
-				if n, ok := chars[peer]; ok && n < len(strings.TrimPrefix(peer, keyPrefix)) {
+				if n, ok := chars[peer]; ok && n < len(keyBody(peer)) {
 					chars[peer], longer = n+1, true
 				}
 			}
@@ -239,7 +239,7 @@ func (m *Membership) resolveStandIn(known []KnownPeer, arg string) []string {
 	claims := reportedNames(unnamed)
 	var out []string
 	for _, p := range known {
-		if (p.Name == name || (p.Name == "" && claims[p.PeerID] == name)) && strings.HasSuffix(strings.TrimPrefix(p.PeerID, keyPrefix), end) {
+		if (p.Name == name || (p.Name == "" && claims[p.PeerID] == name)) && strings.HasSuffix(keyBody(p.PeerID), end) {
 			out = append(out, p.PeerID)
 		}
 	}

@@ -477,7 +477,7 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 	// afresh records them in one order whatever order a map happens to give.
 	for _, peer := range listOrder(l) {
 		v := l.colleagues[peer]
-		if _, err := PublicFromPeerID(peer); err != nil || peer == id.User {
+		if err := CheckUserID(peer); err != nil || peer == id.User {
 			continue
 		}
 		if err := m.applyColleague(id, l, peer, v); err != nil {

@@ -110,6 +110,9 @@ type pairNewRequest struct {
 }
 
 type pairNewResponse struct {
+	// URL is the pairing page's path, which the caller joins to the address it reached the
+	// daemon at. A path names the page wherever the page is served, on loopback or behind a
+	// proxy, and an address the daemon wrote would name only the listener it guessed.
 	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
 }
@@ -122,6 +125,17 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	id, problem := d.pairNew(req)
+	if problem != "" {
+		writeJSON(w, pairNewResponse{Error: problem})
+		return
+	}
+	writeJSON(w, pairNewResponse{URL: "/pair/" + id})
+}
+
+// pairNew records the colleague a pairing is with and holds the pairing open, and gives
+// its id, or what stopped it.
+func (d *Daemon) pairNew(req pairNewRequest) (id, problem string) {
 	// The colleague is recorded with the name the user gives them now, before the
 	// ceremony, and is unverified until the words match (D-313, a colleague has a name
 	// only when the user gives one). An unverified
@@ -132,15 +146,13 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 	if createdPeer || d.members.Label(req.Peer) == "" {
 		name := sanitizeName(req.Name)
 		if name == "" && createdPeer {
-			writeJSON(w, pairNewResponse{Error: "pairing records a colleague under a name, and none was given"})
-			return
+			return "", "pairing records a colleague under a name, and none was given"
 		}
 		if name != "" {
 			// A name the user gives goes to the user's other machines when it is given
 			// (D-228; D-313).
 			if err := d.members.RecordGiven(d.id, req.Peer, name, "your pairing with them"); err != nil {
-				writeJSON(w, pairNewResponse{Error: err.Error()})
-				return
+				return "", err.Error()
 			}
 		}
 	}
@@ -148,15 +160,12 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 	// before the peer exists it matches nothing, returns nil, and loses the only
 	// address anybody had for them.
 	if err := d.members.SetPeerEndpoint(req.Peer, req.Endpoint); err != nil {
-		writeJSON(w, pairNewResponse{Error: err.Error()})
-		return
+		return "", err.Error()
 	}
-	id := d.newPairing(req.Peer)
-	if id == "" {
-		writeJSON(w, pairNewResponse{Error: "could not generate a pairing link"})
-		return
+	if id = d.newPairing(req.Peer); id == "" {
+		return "", "could not generate a pairing link"
 	}
-	writeJSON(w, pairNewResponse{URL: "http://" + addr() + "/pair/" + id})
+	return id, ""
 }
 
 // handlePairPage serves the ceremony. A GET a person navigated to, so it is not

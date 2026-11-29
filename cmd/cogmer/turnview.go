@@ -33,6 +33,10 @@ const (
 	standingRemovedGuest
 	// standingHidden is a turn of a suspended machine, which appears nowhere (D-234).
 	standingHidden
+	// standingDisowned is a turn of a machine certified only under a shared key its
+	// user disowned, shown marked as written under a key the user says was not theirs
+	// and never given to an assistant (D-314).
+	standingDisowned
 )
 
 // markText is what the view and the export say of a marked turn.
@@ -42,6 +46,8 @@ func (s standing) markText() string {
 		return "from a removed machine"
 	case standingRemovedGuest:
 		return "from a removed guest"
+	case standingDisowned:
+		return "under a key its user disowned"
 	}
 	return ""
 }
@@ -70,6 +76,9 @@ func (s *standings) of(e Event) standing {
 			s.states[key] = st
 		}
 		ms, ok := st.Machines[e.machineKey()]
+		if ok && ms.Disowned {
+			return standingDisowned
+		}
 		if !ok || !ms.Current {
 			return standingHidden
 		}
@@ -222,6 +231,10 @@ type uiGuest struct {
 	InvitedBy []string `json:"invitedBy,omitempty"`
 	RevokedBy []string `json:"revokedBy,omitempty"`
 	Founder   bool     `json:"founder,omitempty"`
+	// HostedBy is each operator that hosts a machine of the guest, which the view shows
+	// beside the guest (D-285, a user with no computer of their own has a machine hosted
+	// for them; D-357, a hosted machine is marked by a certificate from its operator's key).
+	HostedBy []uiHosted `json:"hostedBy,omitempty"`
 }
 
 // guestView is the room's list as its events compute it, for a room that keeps its
@@ -252,7 +265,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
 		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
-			Verified: u == self || d.members.IsVerified(u)}
+			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now())}
 		// The fingerprint is shown beside a guest who is not verified or has no label,
 		// and nowhere else (D-198).
 		// A guest known by nothing but the fingerprint is shown by it once (D-073).
