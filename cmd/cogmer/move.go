@@ -125,12 +125,15 @@ func (d *Daemon) prepareMove(user, credential, display string, chain Chain, mach
 		}
 		// A room with no other guest has nobody to hold the invitation, so nothing is
 		// waited for there; its turns are kept only in the archive.
+		// A list that cannot be read is waited on, as a room with another guest is.
 		delivered := 1
-		if guests, err := d.members.Guests(r.RoomID); err == nil {
-			for _, g := range guests {
-				if g != d.id.User && g != user {
-					delivered = 0
-				}
+		guests, err := d.members.Guests(r.RoomID)
+		if err != nil {
+			delivered = 0
+		}
+		for _, g := range guests {
+			if g != d.id.User && g != user {
+				delivered = 0
 			}
 		}
 		if _, err := d.members.db.Exec(`INSERT OR REPLACE INTO move_invitations (room_id, sequence, delivered) VALUES (?,?,?)`,
