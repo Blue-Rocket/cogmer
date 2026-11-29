@@ -48,6 +48,7 @@ var outboundCalls = map[site]struct {
 	{"stop_windows.go", "exec.Command"}:               {2, "netstat and tasklist, which read this machine's processes"},
 	{"main.go", "http.Get"}:                           {0, ""},
 	{"viewer.go", "http.NewRequest"}:                  {1, "a request made in memory to run one of the daemon's own read routes for a page, which sends nothing"},
+	{"hostedpage.go", "http.NewRequest"}:              {2, "a request made in memory to run one of the daemon's own routes for a hosted page's session, a read or an action, which sends nothing"},
 	{"transport.go", "http.Client"}:                   {2, "a peer, over TLS pinned to its key, by TCP or the overlay"},
 	{"sync.go", "http.Client"}:                        {1, "the peer client it is handed, which is the one above"},
 	{"peerconns.go", "http.Client"}:                   {2, "the peer client above, kept from one poll of an address to the next (D-303)"},

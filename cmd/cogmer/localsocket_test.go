@@ -76,6 +76,8 @@ func TestASocketPathTooLongIsRefusedWithItsLength(t *testing.T) {
 // Reaching the socket proves nothing about who is connecting, since the proxy only relays
 // bytes to it (D-325). So the socket answers whether the daemon is up and nothing of the
 // user's: no room, no identity, no route that changes something, whatever a request carries.
+// The page's session at /session gives nothing before the page signs in inside it, which
+// TestAnUnauthenticatedHostedSessionGetsNothing checks.
 func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
 	d, room := testDaemon(t)
 	h := d.SocketHandler()

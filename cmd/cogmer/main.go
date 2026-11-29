@@ -567,6 +567,9 @@ func runDaemon() {
 			log.Printf("a cogmer daemon is already serving %s; leaving it to it", path)
 			return
 		}
+		// The user's page signs in over a session to the machine key's X25519 form, at
+		// /session on this socket or through the relay (D-345).
+		d.pageStatic = x25519FromEd25519(d.id.private)
 		local, localHandler = l, d.SocketHandler()
 		// Commands run as the user's account reach the daemon on a socket only that account
 		// can open (D-327). Without it the daemon still serves its user's colleagues, so a
@@ -609,7 +612,7 @@ func runDaemon() {
 	}
 	if relayEnabled() {
 		base := relayBaseURL()
-		rl := listenRelay(base, d.id.private, relayOnly && d.servesView())
+		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
 		relayL = rl
 		defer rl.Close()
 		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
@@ -617,10 +620,14 @@ func runDaemon() {
 			advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
 			d.selfCheck = relaySelfCheck(rl)
 			d.relayNow = rl.Registered
-			if v := rl.View(); v != nil {
+			if v := rl.View(); v != nil && d.pageStatic == nil {
 				go d.ServeView(v)
 				log.Printf("  browser view  through the relay, for a page that holds the link's token")
 			}
+		}
+		if v := rl.View(); v != nil && d.pageStatic != nil {
+			go d.ServeHostedView(v)
+			log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
 		}
 	}
 	// The page is served where the daemon is a cloud session's: in a cloud container, or when it read
@@ -678,7 +685,7 @@ func runDaemon() {
 		log.Printf("%s", commandText("  rooms         none yet — /cogmer:room-create in a session makes one"))
 	}
 	if path := localSocketPath(); path != "" {
-		log.Printf("  socket        unix:%s  (health only; no loopback port)", path)
+		log.Printf("  socket        unix:%s  (health, and the page's session; no loopback port)", path)
 		if commands != nil {
 			log.Printf("  commands      unix:%s  (this account only)", commands.Addr())
 		}

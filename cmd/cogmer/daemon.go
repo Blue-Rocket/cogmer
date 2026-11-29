@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ecdh"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -175,9 +176,13 @@ type Daemon struct {
 	// viewAddr is the overlay address a page in a browser dials to read the room, set when this
 	// daemon serves the page's port (D-301).
 	viewAddr string
-	selfMu   sync.Mutex
-	selfLast SelfCheck
-	selfAt   time.Time
+	// pageStatic is the machine key's X25519 form, set on a hosted machine, whose user's page
+	// signs in over a Noise session to it (D-345). hostedPage is what that page's sign-in holds.
+	pageStatic *ecdh.PrivateKey
+	hostedPage hostedState
+	selfMu     sync.Mutex
+	selfLast   SelfCheck
+	selfAt     time.Time
 
 	// What the watcher has confirmed about reachability through the relay, in memory
 	// like the peer states. failSince is zero while the daemon is reachable.

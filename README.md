@@ -125,6 +125,21 @@ machine that an operator hosts, it first asks that operator's wake host, `wake.c
 cogmer, to start the machine, which shows the operator your network address, when you did so,
 and which hosted machine you reached.
 
+## A hosted machine's page
+
+If cogmer hosts a machine for you, you read and act on your rooms on a page at an address of your
+own under `cogmer.ai`, which names nothing about you. cogmer serves the page's files, so it sees
+your network address when you open the page and supplies the script that reads your rooms in your
+browser. The page signs in to your machine with your passkey, inside a session encrypted to the
+machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read
+your rooms or act as you; they see when your page connects and how much passes. Before a request
+you make on the page, it asks `wake.cogmer.ai` to start your machine, naming your page's address.
+
+Each release publishes the SHA-256 of every file of that page in `plugin/page-checksums.txt`. From
+a clone of this repository, `scripts/check-page.sh v<version> https://<your address>` rebuilds the
+page from that release and compares it, and what your address serves, with those hashes. The page
+has no loader and cannot be installed, so what your address serves is the code that runs.
+
 ## Pair, once, on a call
 
 Send your colleague your pairing string, which this command prints:

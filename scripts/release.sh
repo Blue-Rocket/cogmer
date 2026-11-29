@@ -4,9 +4,10 @@
 # Usage: scripts/release.sh 0.1.0
 #
 # Writes dist/ and rewrites every file that names the version: plugin/checksums.txt,
-# plugin/VERSION, and the version fields in both plugin manifests. The checksums file is
-# what the installer checks a download against, so producing it here -- from the
-# bytes just built -- is the only point at which the two are known to agree.
+# plugin/page-checksums.txt, plugin/VERSION, and the version fields in both plugin
+# manifests. The checksums file is what the installer checks a download against, so
+# producing it here -- from the bytes just built -- is the only point at which the two
+# are known to agree.
 # Publishing a release without rerunning this leaves the installer refusing the new
 # asset, which is the correct failure: it will not run what it cannot verify.
 set -euo pipefail
@@ -53,6 +54,12 @@ done
   done
 } > plugin/checksums.txt
 
+# The page cogmer serves a hosted user, built twice and hashed beside the binaries, so that
+# anyone can rebuild it from this commit and compare (D-349). page-checksums.sh fails when the
+# two builds differ, and a release then publishes no hashes nobody could reproduce.
+pagesums="$(scripts/page-checksums.sh "$version")"
+printf '%s\n' "$pagesums" > plugin/page-checksums.txt
+
 echo "$version" > plugin/VERSION
 
 # A manifest's version is not decoration: each host pins an installed plugin to
@@ -76,5 +83,5 @@ for manifest in plugin/.claude-plugin/plugin.json plugin/.codex-plugin/plugin.js
 done
 
 echo
-echo "wrote plugin/checksums.txt, plugin/VERSION and both manifest versions for v${version}"
+echo "wrote plugin/checksums.txt, plugin/page-checksums.txt, plugin/VERSION and both manifest versions for v${version}"
 echo "commit these files, then publish dist/* as release v${version}"

@@ -194,6 +194,12 @@ it can say so when a command does not work.
   nothing of what you send it. Your daemon's
   polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
   your turns only while something else keeps it running.
+- If you have a hosted machine, its page at your address under `cogmer.ai` reaches it through the
+  server in front of hosted machines or through cogmer's relay, encrypted to the machine's key, and
+  each browser you sign in on with your passkey keeps a key of its own, which your machine accepts
+  until it goes unused for 30 days. The server and the relay see when the page connects and how
+  many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your
+  browser's network address, before each request you make on the page.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The
