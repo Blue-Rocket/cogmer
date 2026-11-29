@@ -5,7 +5,7 @@
 **Decision.** cogmer does not set tailcat's `AllowedClients`. Whether anyone may enter is
 decided by the guest list and by verification, and by nothing in the transport. The overlay
 runs only on a machine whose user's master key comes from a recovery phrase (D-342, a passkey
-identity is reached only through the relay, and a recovery-phrase identity keeps the overlay and
+identity is reached through cogmer's relay or at a hosted machine's certified public name, and a recovery-phrase identity keeps the overlay and
 registers with the relay), and cogmer's relay admits any key that proves itself (D-336, a machine
 registers its key with the relay by signing the relay's challenge, and the relay asks nothing else).
 
