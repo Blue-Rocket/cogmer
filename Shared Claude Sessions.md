@@ -888,9 +888,15 @@ backup, and every machine checks a hosted machine's operator against the root's 
 keys, which the released program carries, so that nobody who breaks into a server cogmer
 runs can make an operator that machines trust.
 
+cogmer's root keeps the power to revoke and to certify operators through the loss of either of
+its keys, since an AWS account fails by lockout or suspension and a security key by loss, so that
+a user stays protected from an operator that breaks cogmer's commitments after cogmer loses one
+of the keys.
+
 A user is told that AWS, anyone who gets into the AWS account that holds cogmer's root
 key, or anyone who holds its backup security key and PIN could make an operator that
-machines trust, so that the user knows whom the mark of a hosted machine rests on.
+machines trust, and what holding a key at AWS gains them, so that the user knows whom the mark
+of a hosted machine rests on and why.
 
 A machine refuses to connect or sync with a hosted machine whose operator cogmer has
 revoked, or whose operator's certificate has ended, so that an operator that breaks
