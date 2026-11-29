@@ -328,3 +328,65 @@ var frozenPasskeyHashes = map[string]string{
 	"r3": "660d6d6a40cb8a58ef7707d82cc9237055cd4edd3764c3e376e1e0c0657bcbc6",
 	"r4": "c531bf7ac6fe69f3903980a5d4518615906d5b5d36300948c574582747619ca0",
 }
+
+// A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to
+// a room, found by name and by identifier, and shown with the end of their key, which
+// is written without its prefix (D-309, a user's master key is a passkey for the site
+// cogmer.ai).
+func TestAPasskeysUserIsRecordedAdmittedAndShownAsAnyUserIs(t *testing.T) {
+	m := testMembership(t)
+	ann := newPasskeyUser(t, "ann").id(t)
+	if err := CheckUserID(ann); err != nil {
+		t.Fatalf("a passkey's identifier is not a user: %v", err)
+	}
+	if err := CheckUserID("p256:" + strings.Repeat("A", 44)); err == nil {
+		t.Fatal("an identifier that is no point on P-256 was taken as a user")
+	}
+	if err := m.Allow(ann, "ann"); err != nil {
+		t.Fatalf("recording a passkey's user: %v", err)
+	}
+	if !m.Knows(ann) || m.Label(ann) != "ann" {
+		t.Fatalf("the user is not known as ann: knows %v, label %q", m.Knows(ann), m.Label(ann))
+	}
+	room, err := m.CreateRoom(stateKeyFrom("me").id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Invite(room.RoomID, ann); err != nil {
+		t.Fatalf("admitting a passkey's user: %v", err)
+	}
+	for _, arg := range []string{"ann", ann} {
+		if got, err := resolvePeer(m, arg); err != nil || got != ann {
+			t.Errorf("%q resolved to %q, %v", arg, got, err)
+		}
+	}
+	if end := keyEnd(ann, 6); strings.Contains(end, ":") || !strings.HasSuffix(ann, end) {
+		t.Errorf("the end of the key is %q", end)
+	}
+	if strings.HasPrefix(Fingerprint(ann), "p256") {
+		t.Errorf("the fingerprint shows the prefix: %q", Fingerprint(ann))
+	}
+}
+
+// A machine speaks for a passkey's user with the chain it sends, as it does for an
+// Ed25519 master, and a machine of the shared key a longer chain superseded is
+// suspended.
+func TestAMachineSpeaksForAPasskeysUserThroughItsChain(t *testing.T) {
+	u := newPasskeyUser(t, "ann")
+	c1 := u.cert(t, "one", nil, nil)
+	laptop := stateKeyFrom("ann/laptop")
+	mc := u.certify(t, "one", 1, laptop, "laptop", 1)
+	chain := Chain{Shared: c1, Machine: mc}
+	if _, err := chain.Verify(u.id(t), laptop.id); err != nil {
+		t.Fatalf("the chain does not verify: %v", err)
+	}
+	s := Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1}, Machines: []MachineCert{mc}})
+	if _, err := s.Check(chain, laptop.id); err != nil {
+		t.Fatalf("the state refuses the machine: %v", err)
+	}
+	c2 := u.cert(t, "two", &c1, nil)
+	s = Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1, c2}, Machines: []MachineCert{mc}})
+	if _, err := s.Check(chain, laptop.id); err == nil || !strings.Contains(err.Error(), "suspended") {
+		t.Fatalf("a machine of the superseded key was not suspended: %v", err)
+	}
+}

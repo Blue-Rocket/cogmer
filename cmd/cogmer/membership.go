@@ -734,7 +734,7 @@ func (m *Membership) Allow(peerID, name string) error {
 // Record is Allow with where the colleague came from, which is written when the
 // colleague is first recorded.
 func (m *Membership) Record(peerID, name, origin string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
 	peerID = m.colleagueOf(peerID)
@@ -986,7 +986,7 @@ func (m *Membership) FindRoom(nameOrID string) (Room, error) {
 // Invite admits a peer to a room. Nothing here issues a token: admission is a
 // record that this peer may enter, proved later by possession of its key (D-026).
 func (m *Membership) Invite(roomID, peerID string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to admit an identifier that names no key: %w", err)
 	}
 	_, err := m.db.Exec(`INSERT OR IGNORE INTO room_guests (room_id, peer_id) VALUES (?,?)`, roomID, peerID)

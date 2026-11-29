@@ -70,7 +70,7 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 	if err := dec.Decode(&c); err != nil || dec.More() || c.Format != guestFormat {
 		return GuestEvent{}, false
 	}
-	if _, err := PublicFromPeerID(c.User); err != nil {
+	if err := CheckUserID(c.User); err != nil {
 		return GuestEvent{}, false
 	}
 	g := GuestEvent{
@@ -286,7 +286,7 @@ func (d *Daemon) eventListedRoom(roomID string) (Room, *Store, error) {
 // invitation would count for nothing past their cutoff, and a user cannot invite
 // themselves, since a self-invitation counts only at founding (D-240).
 func (d *Daemon) InviteUser(roomID, user string) error {
-	if _, err := PublicFromPeerID(user); err != nil {
+	if err := CheckUserID(user); err != nil {
 		return fmt.Errorf("refusing to invite an identifier that names no key: %w", err)
 	}
 	d.mu.Lock()
@@ -323,7 +323,7 @@ func (d *Daemon) InviteUser(roomID, user string) error {
 // (D-236, a revocation names the last turn of each of the revoked user's machines
 // that counts).
 func (d *Daemon) RevokeUser(roomID, user string) error {
-	if _, err := PublicFromPeerID(user); err != nil {
+	if err := CheckUserID(user); err != nil {
 		return fmt.Errorf("refusing to revoke an identifier that names no key: %w", err)
 	}
 	d.mu.Lock()

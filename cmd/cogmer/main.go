@@ -969,7 +969,7 @@ func explainNameTaken(err error) {
 // never something a user types, so it resolves nothing (D-317, a derived name is a
 // fingerprint that nobody types).
 func resolvePeer(m *Membership, arg string) (string, error) {
-	if _, err := PublicFromPeerID(arg); err == nil {
+	if err := CheckUserID(arg); err == nil {
 		return arg, nil
 	}
 	known, err := m.KnownPeers()
@@ -1116,7 +1116,7 @@ func runAllow(args []string) {
 		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		if _, err := PublicFromPeerID(args[0]); err != nil {
+		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
@@ -2253,7 +2253,7 @@ func runPair(args []string) {
 	// inside it, so the same command has to serve both halves — otherwise the
 	// second half has no name anybody would guess, and this one silently hashes
 	// "alice" into a peer nobody has ever met.
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		var pid, display, mine, since string
 		var done bool
 		withMembership(func(m *Membership, id *Identity) {

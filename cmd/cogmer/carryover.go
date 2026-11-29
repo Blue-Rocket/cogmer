@@ -410,7 +410,7 @@ func (d *Daemon) carryRoom(room Room) error {
 		if u == d.id.User || invited[u] {
 			continue
 		}
-		if _, err := PublicFromPeerID(u); err != nil {
+		if err := CheckUserID(u); err != nil {
 			continue
 		}
 		if _, _, err := d.appendGuestEvent(store, room, GuestInvite, guestContent{User: u}); err != nil {

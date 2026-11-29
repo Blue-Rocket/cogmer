@@ -377,7 +377,7 @@ func (e *Event) verifyV4() error {
 // satisfies it. This exists for the one place a person genuinely reads an
 // identifier -- when a key has changed and there are two of them side by side.
 func Fingerprint(peerID string) string {
-	body := strings.TrimPrefix(peerID, keyPrefix)
+	body := keyBody(peerID)
 	var out []string
 	for i := 0; i < len(body); i += 4 {
 		end := i + 4

@@ -48,6 +48,27 @@ var b64Strict = base64.RawURLEncoding.Strict()
 // IsP256ID reports whether id is written as a P-256 key, without checking the key.
 func IsP256ID(id string) bool { return strings.HasPrefix(id, p256Prefix) }
 
+// CheckUserID reports whether id names a key a user can be: an Ed25519 master key, or
+// the P-256 key of a passkey (D-309, a user's master key is a passkey for the site
+// cogmer.ai). A machine, a shared key, a cloud key and a session key are only ever
+// Ed25519, and are read with PublicFromPeerID.
+func CheckUserID(id string) error {
+	if IsP256ID(id) {
+		_, err := P256FromID(id)
+		return err
+	}
+	_, err := PublicFromPeerID(id)
+	return err
+}
+
+// keyBody is an identifier as written without the prefix that names its kind of key.
+func keyBody(id string) string {
+	if IsP256ID(id) {
+		return strings.TrimPrefix(id, p256Prefix)
+	}
+	return strings.TrimPrefix(id, keyPrefix)
+}
+
 // P256IDFromPublic writes pub as an identifier: the prefix and the 33-byte compressed
 // point in base64url.
 func P256IDFromPublic(pub *ecdsa.PublicKey) (string, error) {
