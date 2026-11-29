@@ -76,22 +76,32 @@ func (d *Daemon) publishChain() {
 	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {
 		return
 	}
+	chain, ok := d.sharedChain()
+	if !ok {
+		return
+	}
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User)); err != nil {
+		log.Printf("identity: the copy of your keys at cogmer.ai was not updated: %v", err)
+	}
+}
+
+// sharedChain is the user's chain of shared-key certificates from version 1 to the head, as
+// this machine holds it, and false when it lacks one of them.
+func (d *Daemon) sharedChain() ([]SharedKeyCert, bool) {
 	st := d.members.UserState(d.id.User, nil)
 	var chain []SharedKeyCert
 	for v := uint64(1); v <= st.Current; v++ {
 		h, ok := st.SharedCerts[v]
 		if !ok {
-			return
+			return nil, false
 		}
 		c, ok := d.ownSharedCert(HashString(h))
 		if !ok {
-			return
+			return nil, false
 		}
 		chain = append(chain, c)
 	}
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User)); err != nil {
-		log.Printf("identity: the copy of your keys at cogmer.ai was not updated: %v", err)
-	}
+	return chain, len(chain) > 0
 }
 
 // pendingRecover is a recovery waiting for the passkey to say which it is.

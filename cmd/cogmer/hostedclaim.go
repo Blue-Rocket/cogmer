@@ -101,12 +101,45 @@ func (d *Daemon) claimMux() http.Handler {
 	return mux
 }
 
-// claimedResult is what the page is told once the identity exists: the user, and the machine's
-// chain, which the page sends the operator for the hosted machine's certificate.
+// machineChain is what the account service needs to have the operator certify this machine as
+// hosted: the user, the machine's chain, the user's shared-key certificates from version 1 to the
+// head, which show the account service that the head is the user's, and the passkey's credential
+// in base64url, under which the copy at cogmer.ai files the chain.
+type machineChain struct {
+	User        string          `json:"user"`
+	Chain       *Chain          `json:"chain"`
+	SharedChain []SharedKeyCert `json:"sharedChain"`
+	Credential  string          `json:"credential"`
+}
+
+func (d *Daemon) machineChain() machineChain {
+	id := d.id
+	shared, _ := d.sharedChain()
+	return machineChain{User: id.User, Chain: id.Chain, SharedChain: shared, Credential: id.Passkey}
+}
+
+// claimedResult is what the page is told once the identity exists, which the page sends the
+// account service with the claim token.
 type claimedResult struct {
 	Status string `json:"status"`
-	User   string `json:"user"`
-	Chain  *Chain `json:"chain"`
+	machineChain
+}
+
+// hostedChain is what a signed-in page reads at /hosted/chain: the machine's chain, and whether it
+// carries its operator's certificates. A page whose machine has none sends the chain to the account
+// service, which a page that lost the claim's answer has no other way to do (D-360).
+type hostedChain struct {
+	Hosted bool `json:"hosted"`
+	machineChain
+}
+
+func (d *Daemon) handleHostedChain(w http.ResponseWriter, r *http.Request) {
+	id := d.id
+	if !id.HasUser() {
+		http.Error(w, "this machine has no user identity yet", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, hostedChain{Hosted: id.Chain.Hosting != nil, machineChain: d.machineChain()})
 }
 
 // finishClaim deletes the claim and admits the page key of the session that made the identity,
@@ -118,7 +151,7 @@ func (d *Daemon) finishClaim(c pageClaimLine) ([]byte, error) {
 	if err := d.admitPageKey(c.PageKey, c.Page); err != nil {
 		return nil, err
 	}
-	return json.Marshal(claimedResult{Status: "created", User: d.id.User, Chain: d.id.Chain})
+	return json.Marshal(claimedResult{Status: "created", machineChain: d.machineChain()})
 }
 
 // serveClaimConn serves a session that opened with the claim, until the identity exists or the

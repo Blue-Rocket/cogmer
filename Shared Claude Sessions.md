@@ -933,6 +933,11 @@ where they will use it.
 A new hosted machine makes its identity only for the browser that signed up for it, so that
 nobody who reaches a new machine before its user can make it theirs.
 
+A hosted user whose machine cogmer has not certified as one it hosts for them, because their
+page closed before cogmer took the machine's keys, is offered on their page to finish setting it
+up with their passkey, so that a page closed at the wrong moment does not leave the user with a
+machine cogmer does not count as theirs.
+
 The page signs in with the user's passkey once in each browser, and the browser keeps a key of
 its own that signs the page in after that, so that neither the operator nor whatever carries the
 page's traffic can read the user's rooms or act as the user.

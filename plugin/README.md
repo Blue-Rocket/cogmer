@@ -203,9 +203,11 @@ it can say so when a command does not work.
   until it goes unused for 30 days. The server and the relay see when the page connects and how
   many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your
   browser's network address, before each request you make on the page. When your page has made
-  your identity on a new hosted machine, it sends `account.cogmer.ai` the code from your sign-up
-  and your machine's public keys, from your browser's network address, so that cogmer certifies
-  the machine as one it hosts for you.
+  your identity on a new hosted machine, it sends `account.cogmer.ai` the code from your sign-up,
+  your machine's public keys and your passkey's identifier, from your browser's network address,
+  so that cogmer certifies the machine as one it hosts for you. When you finish setting up a
+  machine from its page, the page sends the same keys and identifier to `account.cogmer.ai` with
+  your passkey's signature over a challenge from it.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The

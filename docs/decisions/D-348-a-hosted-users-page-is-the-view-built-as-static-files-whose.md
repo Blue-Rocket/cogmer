@@ -9,6 +9,6 @@
 - *Showing each turn's text with no Markdown.* The view renders Markdown because a rendered turn is easier to read, and the daemon's renderer, not the page, decides what markup a turn produces, so the hosted page shows what the user's own computer shows.
 - *Allowing inline styles.* The renderer writes a style attribute only for a table's alignment, and allowing every inline style would let markup a fault let through restyle the page.
 
-**Limits.** No browser has run the built page: its scripts are run in Node against a hosted daemon, and the parts that need a browser, the passkey's round trip through the signing page, IndexedDB and the page's drawing, are not.
+**Limits.** No browser has run the built page: its scripts are run in Node against a hosted daemon, and the parts that need a browser, the passkey's round trip through the signing page, the page's own call to `navigator.credentials.get` that finishes a claim (D-360, a new hosted machine makes its first identity only for the page that holds its claim token), IndexedDB and the page's drawing, are not.
 
 **Revisit when** a browser runs the built page against a hosted machine, or a hosted page is told of each change in place of polling.
