@@ -304,6 +304,10 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	if err := saveIdentityIn(home, &next); err != nil {
 		return err
 	}
+	// A hosted machine's new chain carries its operator's certificates, which are kept
+	// beside identity.json and never in it (D-357).
+	attachHosting(&next, home)
+	d.hostingStamp = hostingStamp(home)
 	d.id = &next
 	d.tls.reset()
 	// The rooms this machine joined before it had a user identity are carried into it,
@@ -317,6 +321,10 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 // user, adding a machine and recovering keep it in becomeUser; this is for a daemon
 // starting with a chain already in identity.json.
 func (d *Daemon) storeOwnChain() {
+	// The hosting file is read again whenever the chain is kept, so that it carries the
+	// operator's newest certificates (D-357, a hosted machine is marked by a certificate
+	// from its operator's key).
+	d.reloadHosting(true)
 	if !d.id.HasUser() {
 		return
 	}

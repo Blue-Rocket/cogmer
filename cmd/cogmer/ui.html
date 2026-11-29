@@ -310,6 +310,9 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       if(!g.self&&!g.verified) line+=' <span class="unverified">unverified</span>';
       const how=[];
       if(g.founder) how.push('founded the room');
+      // A guest with a machine an operator hosts is shown with the operator, whose server
+      // keeps the room's turns (D-285), and with why this machine refuses it, when it does.
+      (g.hostedBy||[]).forEach(h=>how.push('hosted by '+esc(h.operator)+(h.refused?' (refused: '+esc(h.refused)+')':'')));
       if(g.invitedBy&&g.invitedBy.length) how.push('invited by '+g.invitedBy.map(esc).join(', '));
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.state==='removed') how.push('not a guest now');
