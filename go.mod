@@ -5,6 +5,8 @@ go 1.27.1
 toolchain go1.27.4
 
 require (
+	github.com/chromedp/cdproto v0.160.1
+	github.com/chromedp/chromedp v0.23.1
 	github.com/coder/websocket v1.8.14
 	github.com/flynn/noise v1.1.0
 	github.com/yuin/goldmark v1.8.6
