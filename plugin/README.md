@@ -87,7 +87,10 @@ and syncs through your Apple or Google account. The page sends you to `cogmer.ai
 to make the passkey and once to sign your first key with it, and again whenever you certify a
 new shared key; that page shows what you are signing before your device asks. An identity made
 before passkeys came from a recovery phrase of 18 words; anyone who has it can speak as you, so
-it is typed only into that page, never into a session. A second machine is added from one you already have, by comparing two
+it is typed only into that page, never into a session. Such an identity moves to a passkey once,
+from "Move to a passkey" on `/cogmer:self-machines`: the page makes your passkey identity and
+invites it into your rooms, and when a colleague's machine holds each invitation you finish, the
+old identity is archived read-only in your state directory, and you pair with each colleague again. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 

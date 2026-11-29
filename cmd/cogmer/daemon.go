@@ -143,6 +143,9 @@ type Daemon struct {
 	// afterRetire runs once this machine has erased its keys at the request of another of the
 	// user's machines, which is to end the process unless a test replaces it (D-252).
 	afterRetire func()
+	// afterMove runs once a move to a passkey has put the new identity in place, which is
+	// to end the process unless a test replaces it (D-331).
+	afterMove func()
 
 	// cloud is a cloud session's setup and the state of its lists, nil on a machine of
 	// the user's own (D-216, D-245). cloudEnv says the environment holds a cloud value,

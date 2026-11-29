@@ -533,6 +533,8 @@ func runDaemon() {
 	// identity.json (D-219, a user is a master key that certifies machines through a
 	// shared key).
 	d.storeOwnChain()
+	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
+	d.importMoved()
 	// A room left uncarried by a machine that stopped while becoming its user's is
 	// carried now (D-243, a room from before user identities takes one guest list).
 	d.mu.Lock()
@@ -2045,6 +2047,9 @@ func runWhoami() {
 		writeIdentityNeeded(os.Stdout)
 	}
 	writeOwnMachines(os.Stdout, m, id)
+	if isPhraseUser(id) {
+		fmt.Printf("\n%s\n", commandText(moveMarkText))
+	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}

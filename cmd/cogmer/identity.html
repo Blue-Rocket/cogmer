@@ -94,6 +94,7 @@ function afterPasskey(res){
     return;
   }
   if(res.status === 'created'){ done('Your identity is made, and your passkey is its key.'); return; }
+  if(res.status === 'moving'){ load(); return; }
   load();
 }
 async function fromSigningPage(){
@@ -293,6 +294,30 @@ function reachText(m){
   return m.reach || '';
 }
 
+// A user whose identity came from a recovery phrase moves to a passkey here, once (D-331).
+function moveCard(){
+  const m = state.move;
+  if(!m) return '';
+  if(!m.started) return `<div class="card"><h2>Move to a passkey</h2><p style="margin:0 0 6px">${esc(m.advice)}</p>
+    <div class="row"><button class="yes" id="moveStart">Move to a passkey</button></div></div>`;
+  return `<div class="card"><h2>Moving to a passkey</h2><p style="margin:0 0 6px">Your passkey identity is made, and
+    invited into your rooms. A guest holds the invitation in ${esc(m.delivered)} of ${esc(m.rooms)} rooms.
+    ${m.ready ? 'Every room has it, so you can finish: this machine becomes your passkey identity, and the identity made from your phrase is archived here, read-only.'
+      : 'Wait until every room has it, so that no room is left without you; a colleague\'s machine takes it the next time it syncs.'}</p>
+    <div class="row"><button class="yes" id="moveFinish" ${m.ready ? '' : 'disabled'}>Finish moving</button></div></div>`;
+}
+function wireMove(){
+  if(el('moveStart')) el('moveStart').onclick = async () => {
+    const res = await post('/identity/move/start', {}).catch(e => ({error:e.message}));
+    afterPasskey(res);
+  };
+  if(el('moveFinish')) el('moveFinish').onclick = async () => {
+    const res = await post('/identity/move/finish', {}).catch(e => ({error:e.message}));
+    if(res.error){ machines(res.error); return; }
+    done('This machine is now your passkey identity. Pair with each colleague again, so that they verify it, and your rooms come back from them.');
+  };
+}
+
 function machines(msg){
   if(state.cloud){
     show(`<p class="lead">This is a cloud session of ${esc(state.displayName)} (${esc(state.userName)}).</p>
@@ -307,6 +332,7 @@ function machines(msg){
       <td><button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
+    ${moveCard()}
     <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>
     <div class="card"><h2>Add a machine</h2>
       ${state.canCertify ? `<p style="margin:0 0 6px">On the new machine, run any cogmer command; its page asks whether you
@@ -328,6 +354,7 @@ function machines(msg){
       a new shared key, certified with your recovery phrase, vouches again for the machines you keep, and any
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
       <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
+  wireMove();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
   if(el('add')) el('add').onclick = addStart;

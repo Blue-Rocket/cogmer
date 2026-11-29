@@ -95,6 +95,8 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
 	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
 	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
+	mux.HandleFunc("/identity/move/start", guardLocal(d.handleMoveStart))
+	mux.HandleFunc("/identity/move/finish", guardLocal(d.handleMoveFinish))
 	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 
@@ -141,6 +143,9 @@ type identityState struct {
 	Hostname    string `json:"hostname"`
 	Machine     string `json:"machine"`
 	CanCertify  bool   `json:"canCertify"`
+	// Move is how a move to a passkey stands, for a user whose identity came from a
+	// recovery phrase (D-331).
+	Move *moveState `json:"move,omitempty"`
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for the site cogmer.ai), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
@@ -167,6 +172,7 @@ func (d *Daemon) identityState() identityState {
 	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
 	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
 	st.Passkey = IsP256ID(id.User)
+	st.Move = d.moveView()
 	st.Machines = d.machineViews()
 	return st
 }

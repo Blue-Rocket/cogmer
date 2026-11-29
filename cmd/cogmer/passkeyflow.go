@@ -37,6 +37,9 @@ type passkeyAct struct {
 type pendingPasskeyCreate struct {
 	created          time.Time
 	display, machine string
+	// move is set when an identity made from a recovery phrase moves to the passkey, which
+	// then makes a new identity with a machine key of its own in place of this one (D-331).
+	move bool
 }
 
 // passkeyPage is what the daemon's page needs to send the user to the signing page for
@@ -161,13 +164,14 @@ func (d *Daemon) handlePasskeySigned(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	// A passkey being made, for a new user, a recovery or a move, signs for the user it
+	// is; any other act signs for this machine's user.
 	user := d.id.User
 	d.flows.mu.Lock()
-	creating := d.flows.passkeyUser
-	d.flows.mu.Unlock()
-	if user == "" {
-		user = creating
+	if d.flows.passkeyUser != "" {
+		user = d.flows.passkeyUser
 	}
+	d.flows.mu.Unlock()
 	act, err := d.takeAssertion(req, user)
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
@@ -240,7 +244,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	d.flows.mu.Lock()
 	pc := d.flows.passkeyCreate
 	d.flows.mu.Unlock()
-	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() {
+	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() != pc.move {
 		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for a passkey. Start again from this page."})
 		return
 	}
@@ -260,13 +264,28 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	}
 	cert := NewPasskeySharedCert(user, nil, nil, sharedPub)
 	credential := req.Credential
+	// A machine key never changes user, so a move makes the new identity a machine key of
+	// its own (D-331); a new user takes this machine's.
+	machinePriv := d.id.private
+	if pc.move {
+		if _, machinePriv, err = ed25519.GenerateKey(nil); err != nil {
+			writeJSON(w, passkeyPage{Error: err.Error()})
+			return
+		}
+	}
 	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
 		c := signed[0].(SharedKeyCert)
 		chain := Chain{Shared: c,
-			Machine: CertifyMachine(shared, user, 1, d.id.private.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1)}
+			Machine: CertifyMachine(shared, user, 1, machinePriv.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1)}
 		d.flows.mu.Lock()
 		d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
 		d.flows.mu.Unlock()
+		if pc.move {
+			if err := d.prepareMove(user, credential, pc.display, chain, machinePriv, shared); err != nil {
+				return nil, err
+			}
+			return identityResult{Status: "moving", User: user}, nil
+		}
 		d.members.markKeyNotice(user, c.Hash(), "made")
 		if err := d.becomeUser(user, pc.display, chain, shared, 1); err != nil {
 			return nil, err

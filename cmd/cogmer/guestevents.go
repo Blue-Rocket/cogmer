@@ -286,25 +286,31 @@ func (d *Daemon) eventListedRoom(roomID string) (Room, *Store, error) {
 // invitation would count for nothing past their cutoff, and a user cannot invite
 // themselves, since a self-invitation counts only at founding (D-240).
 func (d *Daemon) InviteUser(roomID, user string) error {
+	_, err := d.inviteUserEvent(roomID, user)
+	return err
+}
+
+// inviteUserEvent is InviteUser, giving the invitation's event.
+func (d *Daemon) inviteUserEvent(roomID, user string) (*Event, error) {
 	if err := CheckUserID(user); err != nil {
-		return fmt.Errorf("refusing to invite an identifier that names no key: %w", err)
+		return nil, fmt.Errorf("refusing to invite an identifier that names no key: %w", err)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	room, store, err := d.eventListedRoom(roomID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	user = d.userOf(user)
 	if user == d.id.User {
-		return errors.New("you cannot invite yourself; another guest can invite you back")
+		return nil, errors.New("you cannot invite yourself; another guest can invite you back")
 	}
 	g, _, err := d.resolveRoomGuests(store, roomID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !g.Admitted[d.id.User] {
-		return fmt.Errorf("you are not on the guest list of %s, so an invitation of yours would not count", room.RoomName)
+		return nil, fmt.Errorf("you are not on the guest list of %s, so an invitation of yours would not count", room.RoomName)
 	}
 	var lifts []string
 	for _, c := range g.Changes {
@@ -313,8 +319,8 @@ func (d *Daemon) InviteUser(roomID, user string) error {
 		}
 	}
 	sort.Strings(lifts)
-	_, _, err = d.appendGuestEvent(store, room, GuestInvite, guestContent{User: user, Lifts: lifts})
-	return err
+	ev, _, err := d.appendGuestEvent(store, room, GuestInvite, guestContent{User: user, Lifts: lifts})
+	return ev, err
 }
 
 // RevokeUser expels user from a room with a revocation whose cutoff for each machine
