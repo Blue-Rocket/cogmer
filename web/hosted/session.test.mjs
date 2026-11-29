@@ -221,6 +221,9 @@ test('a claim goes only to the machine the page\'s own server names, whatever ke
   await until(() => page.dialed.length === 2, 'the page dialed ' + JSON.stringify(page.dialed));
   assert.deepEqual(page.dialed, ['wss://abc.cogmer.ai/session', dialURL('wss://relay.cogmer.ai', ours)]);
   assert.ok(!page.dialed.some((u) => u.includes(theirs)), 'the link\'s key was dialed');
+  // The claim ends by offering to try again once the second handshake has failed. The test's end
+  // takes the page's globals away, and a claim still running then fails on them after the test.
+  await until(() => page.said.includes('Try again'), 'the claim did not end: ' + JSON.stringify(page.said));
 });
 
 test('a page whose server names another page\'s machine dials nothing and says so', async (t) => {

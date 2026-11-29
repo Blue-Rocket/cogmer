@@ -248,12 +248,16 @@ func TestADaemonRefusesASocketDirectoryOtherAccountsCanEnter(t *testing.T) {
 		"COGMER_HOME="+filepath.Join(dir, "home"), "COGMER_SOCKET="+sock,
 		"COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
 		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
-	done := make(chan []byte, 1)
-	go func() { out, _ := daemon.CombinedOutput(); done <- out }()
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() { out, err := daemon.CombinedOutput(); done <- result{out, err} }()
 	select {
-	case out := <-done:
-		if !strings.Contains(string(out), "lets every account on the machine reach the daemon") {
-			t.Errorf("the daemon did not say why it refused the directory:\n%s", out)
+	case r := <-done:
+		if !strings.Contains(string(r.out), "lets every account on the machine reach the daemon") {
+			t.Errorf("the daemon did not say why it refused the directory (%v):\n%s", r.err, r.out)
 		}
 	case <-time.After(20 * time.Second):
 		_ = daemon.Process.Kill()

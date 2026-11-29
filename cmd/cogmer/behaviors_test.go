@@ -355,7 +355,7 @@ func TestCodexOffersTheCogmerSkillFromThePluginAsShipped(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return os.WriteFile(to, b, 0o755)
+			return writeExecutable(to, b, 0o755)
 		}); err != nil {
 			t.Skipf("the plugin is not readable from here: %v", err)
 		}
