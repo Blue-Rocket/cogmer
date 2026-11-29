@@ -218,8 +218,9 @@ site, so one passkey under `cogmer.ai` serves every page under it, and one made 
 
 The page decrypts a hosted machine's room traffic in the browser, since the page and the machine
 encrypt it end to end inside TLS (the hosting item's provisional choice of 2026-11-28), so the code
-`cogmer.ai` serves is what a user trusts with their rooms. Whether each page is pinned to a published
-build, so that a changed page is seen before it runs, is not decided.
+`cogmer.ai` serves is what a user trusts with their rooms. Each release publishes the hashes of the
+page's files, which anyone can check against what `cogmer.ai` serves (D-349, each release publishes
+the hashes of a hosted user's page), and nothing makes a browser check them before the page runs.
 
 Rejected.
 - *Keeping the page on GitHub Pages.* Its passkeys would belong to `blue-rocket.github.io`, which
