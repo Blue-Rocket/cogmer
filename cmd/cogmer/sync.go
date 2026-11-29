@@ -133,6 +133,10 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// What the poll says it holds is what a hosted machine judges, when it stops, whether
+	// the machine lacks anything by (D-351, a hosted machine keeps a file that says whether
+	// any machine lacks what it holds).
+	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have)
 	evs, err := store.EventsSince(room.RoomID, req.Have)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -784,7 +784,9 @@ func (d *Daemon) fetchListsFrom(m cloudMachine) error {
 	if err != nil {
 		return err
 	}
-	client, err := clientFor(m.Endpoint, 30*time.Second, conf)
+	// A hosted machine is woken first (D-350, a sender wakes a hosted machine before a
+	// request that must reach it, and never before a poll).
+	client, err := clientFor(m.Endpoint, d.wakeFor(m.Endpoint, 30*time.Second), conf)
 	if err != nil {
 		return err
 	}

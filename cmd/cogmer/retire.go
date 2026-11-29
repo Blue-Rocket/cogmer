@@ -147,7 +147,10 @@ func (d *Daemon) askToRetire(machine string) error {
 	if err != nil {
 		return err
 	}
-	client, err := clientFor(addr, retireAskTimeout, conf)
+	// A hosted machine is woken first, and asked again while it starts (D-350, a sender
+	// wakes a hosted machine before a request that must reach it, and never before a poll).
+	timeout := d.wakeFor(addr, retireAskTimeout)
+	client, err := clientFor(addr, timeout, conf)
 	if err != nil {
 		return err
 	}
@@ -155,7 +158,12 @@ func (d *Daemon) askToRetire(machine string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := client.Post(peerURL("/self/retire"), "application/json", bytes.NewReader(body))
+	var resp *http.Response
+	err = whileStarting(timeout != retireAskTimeout, func() error {
+		var perr error
+		resp, perr = client.Post(peerURL("/self/retire"), "application/json", bytes.NewReader(body))
+		return perr
+	})
 	if err != nil {
 		return err
 	}

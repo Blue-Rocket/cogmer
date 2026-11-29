@@ -228,12 +228,21 @@ func (d *Daemon) deliverOfferTo(peerID, addr string, r Room) error {
 	if err != nil {
 		return err
 	}
-	client, err := clientFor(addr, 10*time.Second, conf)
+	// A hosted guest's machine is woken first, and the offer is sent again while it
+	// starts (D-350, a sender wakes a hosted machine before a request that must reach it,
+	// and never before a poll).
+	timeout := d.wakeFor(addr, 10*time.Second)
+	client, err := clientFor(addr, timeout, conf)
 	if err != nil {
 		return err
 	}
 	body, _ := json.Marshal(req)
-	resp, err := client.Post(peerURL("/offer"), "application/json", bytes.NewReader(body))
+	var resp *http.Response
+	err = whileStarting(timeout != 10*time.Second, func() error {
+		var perr error
+		resp, perr = client.Post(peerURL("/offer"), "application/json", bytes.NewReader(body))
+		return perr
+	})
 	if err != nil {
 		return err
 	}

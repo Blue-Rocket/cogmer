@@ -696,6 +696,10 @@ func runDaemon() {
 		log.Printf("        worth knowing about.")
 	}
 
+	// A hosted machine says at once whether it owes anything, and from then on whenever
+	// the answer changes (D-351, a hosted machine keeps a file that says whether any machine
+	// lacks what it holds).
+	d.owedChanged()
 	go d.RunSync(peerList(), syncInterval())
 	go d.replaySpool()
 	go d.RunImages(2 * time.Second)
@@ -735,16 +739,18 @@ func runDaemon() {
 		close(stopWatch)
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
-		local.Close()
-		if commands != nil {
-			commands.Close()
-		}
 		peer.Close()
 		if tcListener != nil {
 			tcListener.Close()
 		}
 		if relayL != nil {
 			relayL.Close()
+		}
+		// With no poll coming in, and before the local listener's close ends the daemon.
+		d.writeOwedAtStop()
+		local.Close()
+		if commands != nil {
+			commands.Close()
 		}
 	}()
 	if commands != nil {

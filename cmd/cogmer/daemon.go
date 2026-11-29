@@ -162,6 +162,11 @@ type Daemon struct {
 	cloudLoop   sync.Once
 	noCloudLoop bool
 
+	// owed is what a hosted machine keeps to say whether any machine lacks what it holds
+	// (D-351, a hosted machine keeps a file that says whether any machine lacks what it
+	// holds).
+	owed owedState
+
 	// selfCheck asks whether this daemon can be reached through its relay. Nil when
 	// the daemon runs no overlay. It lives in tailcat.go, which is the only place
 	// that knows what the overlay is (D-068).

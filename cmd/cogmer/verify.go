@@ -307,7 +307,9 @@ func (d *Daemon) RunVerification(peerID string, addrs []string) (string, error) 
 			if cerr != nil {
 				return "", cerr
 			}
-			client, err := clientFor(addr, 10*time.Second, conf)
+			// A hosted machine is woken first (D-350, a sender wakes a hosted machine
+			// before a request that must reach it, and never before a poll).
+			client, err := clientFor(addr, d.wakeFor(addr, 10*time.Second), conf)
 			if err != nil {
 				lastErr = err
 				continue

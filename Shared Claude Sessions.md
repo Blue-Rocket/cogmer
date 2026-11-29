@@ -899,6 +899,13 @@ A machine takes a list of revoked operators only when cogmer's root key signed i
 is newer than the list the machine holds, so that whoever serves the list can hold back a
 newer one but cannot forge one or bring back an older one.
 
+A machine asks cogmer's wake host to start a hosted machine before it sends that machine a
+turn or a request the hosted machine has to answer, and never before a poll, so that a
+hosted machine can stop while nobody needs it and its user loses no turn.
+
+A hosted machine tells whatever stops it whether any machine lacks something it holds, so
+that a colleague who comes back after a turn was written receives it at their first poll.
+
 Before a colleague joins a room, they are shown which of its guests have a hosted
 machine and which operator runs it, and a guest of the room is shown when another guest
 gains one, so that a colleague can decline to join, or leave, a room whose turns an

@@ -602,7 +602,7 @@ func (d *Daemon) requestIdentity(addr, user string, wants []identityWant) ([]ide
 		req.Hashes = append(req.Hashes, w.Want)
 	}
 	var out identityFetchResponse
-	if err := d.postSigned(addr, "/identity/fetch", identityFetchScope, &req, func(c requestCreds) {
+	if err := d.postSigned(addr, "/identity/fetch", identityFetchScope, false, &req, func(c requestCreds) {
 		req.RoomID, req.PeerID, req.Timestamp, req.Nonce, req.Signature = identityFetchScope, c.PeerID, c.Timestamp, c.Nonce, c.Signature
 		req.Endpoint, req.Signer, req.Chain = c.Endpoint, c.Signer, c.Chain
 	}, &out); err != nil {
@@ -612,13 +612,20 @@ func (d *Daemon) requestIdentity(addr, user string, wants []identityWant) ([]ide
 }
 
 // postSigned signs a request for scope, posts it to path at addr and decodes the
-// answer. fill writes the credentials into the request before it is encoded.
-func (d *Daemon) postSigned(addr, path, scope string, body any, fill func(requestCreds), out any) error {
+// answer. fill writes the credentials into the request before it is encoded. wake says
+// to wake a hosted machine first, which a record pushed to it needs and a fetch from it,
+// a poll for records, does not (D-350, a sender wakes a hosted machine before a request
+// that must reach it, and never before a poll).
+func (d *Daemon) postSigned(addr, path, scope string, wake bool, body any, fill func(requestCreds), out any) error {
 	conf, err := d.clientConfig("")
 	if err != nil {
 		return err
 	}
-	client, err := clientFor(addr, 20*time.Second, conf)
+	timeout := 20 * time.Second
+	if wake {
+		timeout = d.wakeFor(addr, timeout)
+	}
+	client, err := clientFor(addr, timeout, conf)
 	if err != nil {
 		return err
 	}
@@ -917,6 +924,12 @@ func (d *Daemon) pushIdentityRecords(now time.Time) int {
 		}
 		_ = d.members.pushFailed(p, now)
 	}
+	// A record owed, acknowledged or given up on changes whether this machine owes
+	// anything (D-351, a hosted machine keeps a file that says whether any machine lacks
+	// what it holds).
+	if len(due) > 0 {
+		d.owedChanged()
+	}
 	return acked
 }
 
@@ -935,7 +948,7 @@ func (d *Daemon) pushOne(p owedPush) bool {
 	for _, addr := range d.pushTargets(p) {
 		req := identityPushRequest{Protocol: wireVersion, Kind: kind, Record: body}
 		var out identityPushResponse
-		err := d.postSigned(addr, "/identity/push", identityPushScope, &req, func(c requestCreds) {
+		err := d.postSigned(addr, "/identity/push", identityPushScope, true, &req, func(c requestCreds) {
 			req.RoomID, req.PeerID, req.Timestamp, req.Nonce, req.Signature = identityPushScope, c.PeerID, c.Timestamp, c.Nonce, c.Signature
 			req.Endpoint, req.Signer, req.Chain = c.Endpoint, c.Signer, c.Chain
 		}, &out)
