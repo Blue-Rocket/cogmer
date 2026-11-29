@@ -50,6 +50,9 @@ type syncResponse struct {
 	Protocol int         `json:"protocol"`
 	RoomID   string      `json:"roomId"`
 	Events   []wireEvent `json:"events"`
+	// More says that the page left out events the asker lacks, which it asks for again
+	// from what it then holds (D-366).
+	More bool `json:"more,omitempty"`
 }
 
 // handleSync answers with what the caller is missing. It is a pull: a peer asks,
@@ -137,7 +140,8 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// the machine lacks anything by (D-351, a hosted machine keeps a file that says whether
 	// any machine lacks what it holds).
 	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have)
-	evs, err := store.EventsSince(room.RoomID, req.Have)
+	// Every answer is a page (D-366, a sync answer carries a bounded page of events).
+	evs, more, err := store.EventsPage(room.RoomID, req.Have, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -147,7 +151,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	for _, e := range evs {
 		out = append(out, toWire(e))
 	}
-	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out})
+	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more})
 }
 
 func peerList() []string {
@@ -423,23 +427,53 @@ func (d *Daemon) roomsToAsk(addr string, rooms []Room) []Room {
 	return out
 }
 
+// syncPagesPerPoll is the most pages one poll of a room asks for, after which the next
+// poll continues from what this machine then holds.
+const syncPagesPerPoll = 1000
+
+// pullRoom asks a peer for what this machine lacks of a room, a page at a time, until the
+// peer says nothing more is waiting or a page leaves this machine holding what it held
+// before (D-366, a sync answer carries a bounded page of events and the asker asks again
+// from what it then holds).
 func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, error) {
+	total := 0
+	var last map[string]int64
+	for i := 0; i < syncPagesPerPoll; i++ {
+		n, have, more, err := d.pullRoomPage(client, addr, room)
+		total += n
+		if err != nil || !more || (last != nil && sameHave(have, last)) {
+			return total, err
+		}
+		last = have
+	}
+	return total, nil
+}
+
+// pullRoomPage asks a peer once, and says what this machine held when it asked and
+// whether the peer left events out.
+func (d *Daemon) pullRoomPage(client *http.Client, addr string, room Room) (int, map[string]int64, bool, error) {
 	// addr is carried for reporting and for marking the peer seen. Where the
 	// request actually goes was decided when the client was built.
 	store, err := d.storeFor(room.RoomID)
 	if err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	d.mu.Lock()
 	d.reviewRefusals(store, room.RoomID)
 	have, err := store.SyncState(room.RoomID)
 	d.mu.Unlock()
 	if err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
+	stored, more, err := d.pullRoomFrom(client, addr, room, store, have)
+	return stored, have, more, err
+}
+
+// pullRoomFrom sends one request, from have, and stores what the answer carries.
+func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store *Store, have map[string]int64) (int, bool, error) {
 	cred, err := signRequestAs(d.id, room.RoomID, AdvertisedEndpoint())
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	body, _ := json.Marshal(syncRequest{
 		Protocol: wireVersion, RoomID: room.RoomID, Have: have,
@@ -448,7 +482,7 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 	})
 	resp, err := client.Post(peerURL("/sync"), "application/json", bytes.NewReader(body))
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden {
@@ -457,12 +491,12 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 		// expelled user is told, through the refusal that carries the revocation).
 		var refusal revocationRefusal
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&refusal); err != nil || refusal.RoomID != room.RoomID {
-			return 0, nil
+			return 0, false, nil
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		d.keepGuestEvents(store, room, addr, refusal.GuestEvents)
-		return 0, nil
+		return 0, false, nil
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		// Not a guest there, or no such room. Both are ordinary when a peer hosts
@@ -470,7 +504,7 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 		// It is remembered for the room, whose status says the guests are refusing
 		// this machine when that is the last word from them (D-241).
 		d.noteRoomRefused(room.RoomID)
-		return 0, nil
+		return 0, false, nil
 	}
 	if resp.StatusCode == http.StatusBadRequest {
 		// An older build refuses a protocol newer than it reads with a sentence that
@@ -478,21 +512,28 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 		// (D-065, the daemon reads a range of wire versions).
 		why, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		if strings.Contains(string(why), "reads protocol") {
-			return 0, fmt.Errorf("peer %s — upgrade the older side", strings.TrimSpace(string(why)))
+			return 0, false, fmt.Errorf("peer %s — upgrade the older side", strings.TrimSpace(string(why)))
 		}
-		return 0, fmt.Errorf("peer refused the request: %s", strings.TrimSpace(string(why)))
+		return 0, false, fmt.Errorf("peer refused the request: %s", strings.TrimSpace(string(why)))
 	}
 
+	// An answer past the backstop is refused rather than read into memory, since a
+	// daemon with a limit on its memory would be stopped while reading it at every poll
+	// (D-366). A page is far smaller, so only a peer that does not page reaches it.
 	var out syncResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return 0, err
+	limited := &io.LimitedReader{R: resp.Body, N: syncAnswerLimit + 1}
+	if err := json.NewDecoder(limited).Decode(&out); err != nil {
+		if limited.N <= 0 {
+			return 0, false, fmt.Errorf("peer answered with more than %d bytes, which this machine does not read", syncAnswerLimit)
+		}
+		return 0, false, err
 	}
 	// A peer speaking a protocol we cannot read is a condition to report, not to
 	// guess at. Silently accepting unknown-shaped events is how a field means two
 	// things. But an OLDER version we still understand is read, so that upgrading
 	// is not a flag day for everyone at once (D-065).
 	if !speaks(out.Protocol) {
-		return 0, fmt.Errorf("peer speaks protocol v%d; this daemon reads v%d to v%d — upgrade the older side",
+		return 0, false, fmt.Errorf("peer speaks protocol v%d; this daemon reads v%d to v%d — upgrade the older side",
 			out.Protocol, minWireVersion, wireVersion)
 	}
 
@@ -593,7 +634,7 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 			}
 			res, err := store.Insert(&ev)
 			if err != nil {
-				return stored, err
+				return stored, false, err
 			}
 			switch res {
 			case InsertStored:
@@ -666,7 +707,7 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 		// invalidate the signature, which is now how that rule is enforced.
 		res, err := store.Insert(&ev)
 		if err != nil {
-			return stored, err
+			return stored, false, err
 		}
 		switch res {
 		case InsertStored:
@@ -721,7 +762,7 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 		// (D-306, a machine nudges the machines it shares a room with when it writes an event).
 		go d.nudgeRoomExcept(room.RoomID, addr)
 	}
-	return stored, nil
+	return stored, out.More, nil
 }
 
 // refuse records that this machine refused an event whose machine is past a cutoff

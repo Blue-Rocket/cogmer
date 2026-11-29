@@ -50,7 +50,7 @@ var outboundCalls = map[site]struct {
 	{"viewer.go", "http.NewRequest"}:                    {1, "a request made in memory to run one of the daemon's own read routes for a page, which sends nothing"},
 	{"hostedpage.go", "http.NewRequest"}:                {2, "a request made in memory to run one of the daemon's own routes for a hosted page's session, a read or an action, which sends nothing"},
 	{"transport.go", "http.Client"}:                     {2, "a peer, over TLS pinned to its key, by TCP or the overlay"},
-	{"sync.go", "http.Client"}:                          {1, "the peer client it is handed, which is the one above"},
+	{"sync.go", "http.Client"}:                          {3, "the peer client it is handed, which is the one above, passed on to each page of a poll"},
 	{"peerconns.go", "http.Client"}:                     {2, "the peer client above, kept from one poll of an address to the next (D-303)"},
 	{"nudge.go", "http.NewRequestWithContext"}:          {1, "a nudge to a machine this machine polls, on the peer client above, carrying a room's identifier and this machine's signature (D-306, a machine nudges the machines it shares a room with when it writes an event)"},
 	{"verify.go", "http.Client"}:                        {1, "the peer client it is handed, which is the one above"},
@@ -259,7 +259,7 @@ func TestEveryFetchInThePluginScriptsIsAccountedFor(t *testing.T) {
 func TestWhatAPeerReceivesIsTheseFieldsAndNoOthers(t *testing.T) {
 	want := map[string][]string{
 		"syncRequest":   {"Protocol", "RoomID", "Have", "PeerID", "Timestamp", "Nonce", "Signature", "Endpoint", "Signer", "Chain"},
-		"syncResponse":  {"Protocol", "RoomID", "Events"},
+		"syncResponse":  {"Protocol", "RoomID", "Events", "More"},
 		"wireEvent":     {"EventID", "PeerID", "PeerSequence", "RoomID", "Timestamp", "UserID", "UserDisplayName", "MachineID", "OriginSessionID", "EventType", "Content", "Metadata", "Signature", "SigVersion", "Signer", "IdentityVersion", "RemovalsSeen", "Chain"},
 		"offerRequest":  {"Protocol", "PeerID", "RoomID", "RoomName", "Endpoint", "Timestamp", "Nonce", "Signature", "Signer", "Chain"},
 		"verifyMessage": {"Step", "PeerID", "Payload", "Signature", "Signer", "Chain"},

@@ -1,0 +1,162 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+)
+
+// A poll is answered a page at a time (D-366, a sync answer carries a bounded page of
+// events and the asker asks again from what it then holds), and a peer of a wire version
+// before the one that pages is refused, since it would answer or expect a whole room at once. The page holds the changes to the guest list first, since the receiver judges
+// every other event by the list they make (D-235, a room's one guest list), and then the
+// other events in the order the room lists them, each signer's from the sequence after the
+// one the asker holds, so that every signer's part of a page continues the asker's run.
+// The asker stores the page and asks again from what it then holds, until an answer says
+// nothing more is waiting.
+
+// The bounds of a page, which a test makes small.
+var (
+	syncPageEvents = 500
+	syncPageBytes  = 2 << 20
+)
+
+// syncAnswerLimit is the most a poll reads of one answer, as a backstop against a peer
+// that answers a whole room in one. Past it the answer is refused, and the room is asked
+// of the other machines that hold it.
+var syncAnswerLimit int64 = 32 << 20
+
+// pageChunk is how many events of one signer are read from the store at a time while a
+// page is cut, so that a page never reads more of a signer than it can send.
+const pageChunk = 64
+
+// guestTypesSQL is the event types that change a room's guest list.
+var guestTypesSQL = fmt.Sprintf("('%s','%s')", GuestInvite, GuestRevoke)
+
+// eventSize is what an event counts for against a page's bytes: its text, its metadata
+// and its certificate chain, which are what grow with a turn.
+func eventSize(e *Event) int {
+	n := len(e.Content) + len(e.Metadata) + 300
+	if e.Chain != nil {
+		n += 600
+	}
+	return n
+}
+
+// signerCursor reads one signer's events after a sequence, a chunk at a time.
+type signerCursor struct {
+	s      *Store
+	room   string
+	signer string
+	after  int64
+	buf    []Event
+	done   bool
+}
+
+func (c *signerCursor) head() (*Event, error) {
+	if len(c.buf) == 0 && !c.done {
+		rows, err := c.s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND signer = ?
+			AND peer_sequence > ? AND event_type NOT IN `+guestTypesSQL+` ORDER BY peer_sequence LIMIT ?`,
+			c.room, c.signer, c.after, pageChunk)
+		if err != nil {
+			return nil, err
+		}
+		evs, err := scanEvents(rows)
+		if err != nil {
+			return nil, err
+		}
+		c.buf = evs
+		if len(evs) < pageChunk {
+			c.done = true
+		}
+		if len(evs) > 0 {
+			c.after = evs[len(evs)-1].PeerSequence
+		}
+	}
+	if len(c.buf) == 0 {
+		return nil, nil
+	}
+	return &c.buf[0], nil
+}
+
+// EventsPage is a page of what an asker that holds have is missing from room: the changes
+// to the guest list after have, then the other events, each signer's from the sequence
+// from[signer] names when it is past have, merged in the room's order. more says that
+// events were left out.
+func (s *Store) EventsPage(room string, have, from map[string]int64) ([]Event, bool, error) {
+	signers, err := s.signers(room)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []Event
+	size := 0
+	full := func() bool { return len(out) >= syncPageEvents || size >= syncPageBytes }
+	// The guest list's changes are few and small, and every one after what the asker holds
+	// is sent whatever the page's bounds, since a page that stopped among them could hold
+	// the same ones at every poll while the asker's run of their signer waits on a turn.
+	// Each signer's are read through the index on the signer and sequence.
+	var guests []Event
+	for _, k := range signers {
+		rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND signer = ?
+			AND peer_sequence > ? AND event_type IN `+guestTypesSQL+` ORDER BY peer_sequence`,
+			room, k, have[k])
+		if err != nil {
+			return nil, false, err
+		}
+		evs, err := scanEvents(rows)
+		if err != nil {
+			return nil, false, err
+		}
+		guests = append(guests, evs...)
+	}
+	sort.SliceStable(guests, func(i, j int) bool { return orderKey(guests[i]) < orderKey(guests[j]) })
+	for i := range guests {
+		out = append(out, guests[i])
+		size += eventSize(&guests[i])
+	}
+	cursors := make([]*signerCursor, 0, len(signers))
+	for _, k := range signers {
+		after := have[k]
+		if from[k] > after {
+			after = from[k]
+		}
+		cursors = append(cursors, &signerCursor{s: s, room: room, signer: k, after: after})
+	}
+	for {
+		var next *signerCursor
+		var nextKey string
+		for _, c := range cursors {
+			h, err := c.head()
+			if err != nil {
+				return nil, false, err
+			}
+			if h == nil {
+				continue
+			}
+			if k := orderKey(*h); next == nil || k < nextKey {
+				next, nextKey = c, k
+			}
+		}
+		if next == nil {
+			return out, false, nil
+		}
+		if len(out) > 0 && full() {
+			return out, true, nil
+		}
+		out = append(out, next.buf[0])
+		size += eventSize(&next.buf[0])
+		next.buf = next.buf[1:]
+	}
+}
+
+// sameHave says whether two polls asked from the same place.
+func sameHave(a, b map[string]int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
+}
