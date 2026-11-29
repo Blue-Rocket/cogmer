@@ -85,9 +85,10 @@ does not reach it. On claude.ai, under Settings, Customize, Plugins, add the mar
 offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
 nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,
 including the model's shell, can read it. The sandbox then needs to reach the relays cogmer uses, which an owner
-of your organization allows under Organization settings, Capabilities, by adding `relay.cogmer.ai`,
-`tailcat.dev`, `tc301a.ipn.dev`, `tc302a.ipn.dev`, `tc303a.ipn.dev` and `tc304a.ipn.dev` as allowed
-domains. That
+of your organization allows under Organization settings, Capabilities, as allowed domains. If you made
+your identity with a passkey, the one domain is `relay.cogmer.ai`. If your identity came from a
+recovery phrase, the domains are `relay.cogmer.ai`, `tailcat.dev`, `tc301a.ipn.dev`, `tc302a.ipn.dev`,
+`tc303a.ipn.dev` and `tc304a.ipn.dev`, until you move to a passkey. That
 setting applies to every member of the organization. A task shares nothing until one of your own
 machines is awake to send it your colleagues and rooms. Whether a Pro or Max plan can allow those
 domains is not yet known.
