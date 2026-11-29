@@ -5,7 +5,7 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID } from "./record.js";
 
 const SITE = "cogmer.ai";
 const ask = document.getElementById("ask");
@@ -38,11 +38,19 @@ function decodeRecord(s) {
   return JSON.parse(new TextDecoder().decode(unb64u(s)));
 }
 
+// userHandle is the user handle a new passkey is made with: the <id> of the hosted page
+// it is made for, so that the page returns its signatures to that page alone, or random
+// bytes for a passkey made for a daemon on the user's own computer (D-309).
+function userHandle() {
+  const id = hostedID(ret);
+  return id ? new TextEncoder().encode(id) : crypto.getRandomValues(new Uint8Array(16));
+}
+
 async function create(name) {
   const cred = await navigator.credentials.create({ publicKey: {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     rp: { id: SITE, name: "cogmer" },
-    user: { id: crypto.getRandomValues(new Uint8Array(16)), name, displayName: name },
+    user: { id: userHandle(), name, displayName: name },
     pubKeyCredParams: [{ type: "public-key", alg: -7 }],
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
     attestation: "none",
@@ -59,6 +67,10 @@ async function sign(challenge, id) {
     allowCredentials: id ? [{ type: "public-key", id: unb64u(id) }] : undefined,
   } });
   const r = a.response;
+  const handle = r.userHandle ? new TextDecoder().decode(r.userHandle) : "";
+  if (!returnAllowed(ret, handle)) {
+    throw new Error("this passkey was not made for the page that sent you here, so its signature is not sent there");
+  }
   return {
     mode: "signed", id: b64u(new Uint8Array(a.rawId)),
     authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
@@ -68,7 +80,7 @@ async function sign(challenge, id) {
 }
 
 async function main() {
-  if (!returnAllowed(ret)) {
+  if (!returnAllowed(ret, null)) {
     ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
     return;
   }

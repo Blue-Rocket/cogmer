@@ -40,19 +40,25 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
 			{Name: "cloud removal", Record: r4, Hash: hx(r4.Hash()), Shows: []string{"removing a cloud environment"}},
 		},
-		"returns": [][2]any{
-			{"http://127.0.0.1:4782/identity", true},
-			{"http://localhost:51234/identity", true},
-			{"https://k3x9.cogmer.ai/identity", true},
-			{"https://cogmer.ai/identity", false},
-			{"https://a.b.cogmer.ai/", false},
-			{"http://k3x9.cogmer.ai/", false},
-			{"https://k3x9.cogmer.ai:8443/", false},
-			{"https://evil.example/", false},
-			{"https://cogmer.ai.evil.example/", false},
-			{"https://user@127.0.0.1/", false},
-			{"javascript:alert(1)", false},
-			{"", false},
+		// Each address, the passkey's user handle (nil before the passkey answers), and
+		// whether the page returns there: a hosted page only when the handle names it.
+		"returns": [][3]any{
+			{"http://127.0.0.1:4782/identity", nil, true},
+			{"http://127.0.0.1:4782/identity", "random", true},
+			{"http://localhost:51234/identity", "", true},
+			{"https://k3x9.cogmer.ai/identity", nil, true},
+			{"https://k3x9.cogmer.ai/identity", "k3x9", true},
+			{"https://k3x9.cogmer.ai/identity", "other", false},
+			{"https://k3x9.cogmer.ai/identity", "", false},
+			{"https://cogmer.ai/identity", nil, false},
+			{"https://a.b.cogmer.ai/", nil, false},
+			{"http://k3x9.cogmer.ai/", "k3x9", false},
+			{"https://k3x9.cogmer.ai:8443/", "k3x9", false},
+			{"https://evil.example/", nil, false},
+			{"https://cogmer.ai.evil.example/", nil, false},
+			{"https://user@127.0.0.1/", nil, false},
+			{"javascript:alert(1)", nil, false},
+			{"", nil, false},
 		},
 	}
 	raw, err := json.Marshal(cases)

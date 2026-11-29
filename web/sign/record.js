@@ -112,16 +112,33 @@ export async function describe(r, disowned) {
   return lines;
 }
 
-// returnAllowed reports whether the page may hand what the passkey gave to address:
-// a daemon on the user's own computer, at a loopback address on any port, or a hosted
-// user's own page at <id>.cogmer.ai. Any other address is refused, so that no page
-// elsewhere can send the user here and receive a signature.
-export function returnAllowed(address) {
+// hostedID is the <id> of a hosted user's page at https://<id>.cogmer.ai, or null for
+// any other address.
+export function hostedID(address) {
+  let u;
+  try { u = new URL(address); } catch { return null; }
+  if (u.username || u.password || u.protocol !== "https:" || u.port !== "") return null;
+  const m = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.cogmer\.ai$/.exec(u.hostname);
+  return m ? m[1] : null;
+}
+
+function loopback(address) {
   let u;
   try { u = new URL(address); } catch { return false; }
   if (u.username || u.password) return false;
-  if ((u.protocol === "http:" || u.protocol === "https:") && (u.hostname === "127.0.0.1" || u.hostname === "localhost")) {
-    return true;
-  }
-  return u.protocol === "https:" && u.port === "" && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.cogmer\.ai$/.test(u.hostname);
+  return (u.protocol === "http:" || u.protocol === "https:") && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+}
+
+// returnAllowed reports whether the page may hand what the passkey gave to address: a
+// daemon on the user's own computer, at a loopback address on any port, or the hosted
+// page at <id>.cogmer.ai whose <id> the passkey's user handle names, which a passkey made
+// for a hosted page carries. handle is the user handle as text, or null before the
+// passkey has answered, when a hosted address is allowed only so far as its form. Any
+// other address is refused, so that no page elsewhere, another user's hosted page among
+// them, can send the user here and receive a signature.
+export function returnAllowed(address, handle) {
+  if (loopback(address)) return true;
+  const id = hostedID(address);
+  if (id === null) return false;
+  return handle === null || handle === id;
 }
