@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -336,8 +337,9 @@ func TestAnUnauthenticatedHostedSessionGetsNothing(t *testing.T) {
 	}
 }
 
-// A sign-in is refused when another passkey signed it, when its challenge was used or never issued,
-// when it names another machine, or when its page key's proof is for another session.
+// A sign-in is refused when another passkey signed it, when its challenge was used, expired, altered
+// or never issued, when it names another machine, or when its page key's proof is for another
+// session.
 func TestAHostedPagesSignInWithAWrongPasskeyIsRefused(t *testing.T) {
 	h := newHostedMachine(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -356,6 +358,21 @@ func TestAHostedPagesSignInWithAWrongPasskeyIsRefused(t *testing.T) {
 	try("a challenge never issued", func(s *pageSession) string {
 		ch := h.challenge(t, ctx)
 		ch.Challenge = b64Strict.EncodeToString(make([]byte, 32))
+		return signInLine(t, ch, h.passkey, k, s.hash)
+	})
+	try("an expired challenge", func(s *pageSession) string {
+		ch := h.challenge(t, ctx)
+		var err error
+		if ch.Challenge, err = h.d.makePageChallenge(time.Now().Add(-time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		return signInLine(t, ch, h.passkey, k, s.hash)
+	})
+	try("a challenge whose expiry was moved", func(s *pageSession) string {
+		ch := h.challenge(t, ctx)
+		raw, _ := b64Strict.DecodeString(ch.Challenge)
+		raw[6]++ // about 18 hours later
+		ch.Challenge = b64Strict.EncodeToString(raw)
 		return signInLine(t, ch, h.passkey, k, s.hash)
 	})
 	try("another machine", func(s *pageSession) string {
@@ -857,5 +874,109 @@ func TestAHostedUserPairsInTheSession(t *testing.T) {
 	}
 	if _, body = s.postJSON("/verify/confirm", map[string]any{"pairId": r.PairID, "matched": true}); !h.d.members.IsVerified(b.id.PeerID) {
 		t.Errorf("a match was answered %s and recorded nothing", body)
+	}
+}
+
+// Asking for challenges takes none away, since the machine holds nothing for a challenge it issued:
+// 33 asked for after the user's leave the user's usable (D-345, a hosted page gets its authority
+// from its session with the machine and a passkey sign-in that admits a key the page keeps).
+func TestManyChallengesLeaveTheFirstUsable(t *testing.T) {
+	h := newHostedMachine(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	first := h.challenge(t, ctx)
+	for i := 0; i < 33; i++ {
+		h.challenge(t, ctx)
+	}
+	s := h.dialSocket(t, ctx)
+	if status, body := s.get(signInLine(t, first, h.passkey, newPageKey(t), s.hash)); status != "200" {
+		t.Errorf("after 33 more challenges the first was answered %s %s", status, body)
+	}
+}
+
+// A sign-in whose passkey assertion fails spends nothing, so its challenge still signs the user in,
+// and a sign-in that admits a key spends it.
+func TestASignInWhosePasskeyFailsLeavesItsChallenge(t *testing.T) {
+	h := newHostedMachine(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ch := h.challenge(t, ctx)
+	k := newPageKey(t)
+	s := h.dialSocket(t, ctx)
+	if status, body := s.get(signInLine(t, ch, newSoftPasskey(t), k, s.hash)); status != "401" {
+		t.Fatalf("a sign-in by another passkey was answered %s %s", status, body)
+	}
+	s = h.dialSocket(t, ctx)
+	if status, body := s.get(signInLine(t, ch, h.passkey, k, s.hash)); status != "200" {
+		t.Fatalf("the challenge a failed sign-in named was answered %s %s", status, body)
+	}
+	s = h.dialSocket(t, ctx)
+	if status, body := s.get(signInLine(t, ch, h.passkey, k, s.hash)); status != "401" {
+		t.Errorf("a challenge used once already was answered %s %s", status, body)
+	}
+}
+
+// The secret challenges are made under is a file of its own, readable only by the account, and
+// appears neither in what the machine sends a page that asks for a challenge nor in the admitted
+// page keys.
+func TestTheChallengeSecretIsAFileOfItsOwnThatNothingSends(t *testing.T) {
+	h := newHostedMachine(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ch := h.challenge(t, ctx)
+	s := h.dialSocket(t, ctx)
+	if status, body := s.get(signInLine(t, ch, h.passkey, newPageKey(t), s.hash)); status != "200" {
+		t.Fatalf("a sign-in was answered %s %s", status, body)
+	}
+	path := filepath.Join(h.d.homeDirectory(), pageChallengeKeyFile)
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 || fi.Size() != 32 {
+		t.Fatalf("the challenge secret is %v %v", fi, err)
+	}
+	secret := mustRead(t, path)
+	reply, _ := json.Marshal(ch)
+	encodings := []string{hex.EncodeToString(secret), base64.RawURLEncoding.EncodeToString(secret),
+		base64.StdEncoding.EncodeToString(secret), base64.RawStdEncoding.EncodeToString(secret)}
+	for name, text := range map[string]string{"the challenge reply": string(reply), pageKeysFile: string(mustRead(t, pageKeysPath()))} {
+		for _, enc := range encodings {
+			if strings.Contains(text, enc) {
+				t.Errorf("%s carries the challenge secret", name)
+			}
+		}
+	}
+}
+
+// A page key's proof holds only for the session whose handshake hash it signs: made in one session
+// and sent in another to the same machine, it is refused for a sign-in, for a key the machine
+// admitted and for a claim, and the session it was made for is then answered.
+func TestAProofFromOneSessionIsRefusedInAnother(t *testing.T) {
+	h := newHostedMachine(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	k := newPageKey(t)
+	ch := h.challenge(t, ctx)
+	made, sent := h.dialSocket(t, ctx), h.dialSocket(t, ctx)
+	if status, body := sent.get(signInLine(t, ch, h.passkey, k, made.hash)); status != "401" {
+		t.Errorf("a sign-in with another session's proof was answered %s %s", status, body)
+	}
+	if status, body := made.get(signInLine(t, ch, h.passkey, k, made.hash)); status != "200" {
+		t.Fatalf("the sign-in in its own session was answered %s %s", status, body)
+	}
+
+	made, sent = h.dialSocket(t, ctx), h.dialRelay(t, ctx)
+	if status, body := sent.get("key " + k.public() + " " + k.proof(t, made.hash)); status != "401" {
+		t.Errorf("an admitted key with another session's proof was answered %s %s", status, body)
+	}
+	if status, body := made.get("key " + k.public() + " " + k.proof(t, made.hash)); status != "200" {
+		t.Errorf("an admitted key in its own session was answered %s %s", status, body)
+	}
+
+	u := newUnclaimedMachine(t, "the right token")
+	made, sent = u.dialSocket(t, ctx), u.dialSocket(t, ctx)
+	if status, body := sent.get(claimLine(t, "the right token", k, made.hash)); status != "401" {
+		t.Errorf("a claim with another session's proof was answered %s %s", status, body)
+	}
+	if status, body := made.get(claimLine(t, "the right token", k, made.hash)); status != "200" {
+		t.Errorf("a claim in its own session was answered %s %s", status, body)
 	}
 }

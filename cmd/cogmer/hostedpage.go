@@ -7,8 +7,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,9 +70,12 @@ const (
 	// pageChallengeTTL bounds how long a challenge waits for the user to sign in with it, which
 	// includes a trip to the signing page and back.
 	pageChallengeTTL = 10 * time.Minute
-	// pageChallengesHeld bounds the challenges waiting at once, so that a page that only asks
-	// for challenges cannot make the daemon hold many.
-	pageChallengesHeld = 32
+	// pageChallengeLabel separates the MAC over a challenge from anything else the secret in
+	// pageChallengeKeyFile might be used for.
+	pageChallengeLabel = protocolNamespace + "/page-challenge/v1"
+	// pageChallengeKeyFile holds the secret this machine makes its challenges under, in a file of
+	// its own, which nothing prints or sends.
+	pageChallengeKeyFile = "page-challenge.key"
 	// pageKeyUnused is how long an admitted page key counts without being used. A page that
 	// connects again within it signs in with its key, and one that does not signs in with
 	// the passkey again.
@@ -139,14 +144,15 @@ type pageKeyRecord struct {
 	Used  time.Time `json:"used"`
 }
 
-// hostedState is what a hosted daemon holds for its page: the challenges waiting, and the page
-// keys it admitted, read from disk once.
+// hostedState is what a hosted daemon holds for its page: the secret it makes challenges under,
+// the challenges spent and not yet expired, and the page keys it admitted, read from disk once.
 type hostedState struct {
-	mu         sync.Mutex
-	challenges map[string]time.Time
-	keys       []pageKeyRecord
-	loaded     bool
-	slots      chan struct{}
+	mu           sync.Mutex
+	challengeKey []byte
+	spent        map[string]time.Time
+	keys         []pageKeyRecord
+	loaded       bool
+	slots        chan struct{}
 }
 
 func (d *Daemon) hostedSlots() chan struct{} {
@@ -158,46 +164,138 @@ func (d *Daemon) hostedSlots() chan struct{} {
 	return d.hostedPage.slots
 }
 
-// issuePageChallenge makes a challenge for a sign-in and holds it for pageChallengeTTL.
-func (d *Daemon) issuePageChallenge() (string, error) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
+// A challenge is its expiry time, 16 random bytes and a MAC over both under the machine's secret,
+// so the machine holds nothing for a challenge it issued and asking for many takes none away. Only
+// a challenge a sign-in has spent is held, until it expires, so that each is used once.
+const (
+	pageChallengeRandom = 16
+	pageChallengeLen    = 8 + pageChallengeRandom + sha256.Size
+)
+
+// pageChallengeKeyLocked reads the secret challenges are made under, making it the first time,
+// under h.mu.
+func (d *Daemon) pageChallengeKeyLocked() ([]byte, error) {
+	h := &d.hostedPage
+	if h.challengeKey != nil {
+		return h.challengeKey, nil
 	}
-	c := b64Strict.EncodeToString(raw)
+	path := filepath.Join(d.homeDirectory(), pageChallengeKeyFile)
+	key, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		key = make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, err
+		}
+		if err := ensureDir(d.homeDirectory()); err != nil {
+			return nil, err
+		}
+		var f *os.File
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		switch {
+		case errors.Is(err, os.ErrExist):
+			key, err = os.ReadFile(path)
+		case err == nil:
+			_, err = f.Write(key)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("%s is not a key of 32 bytes", pageChallengeKeyFile)
+	}
+	h.challengeKey = key
+	return key, nil
+}
+
+func pageChallengeMAC(key, body []byte) []byte {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte(pageChallengeLabel))
+	m.Write(body)
+	return m.Sum(nil)
+}
+
+// makePageChallenge makes a challenge that expires at expiry.
+func (d *Daemon) makePageChallenge(expiry time.Time) (string, error) {
 	h := &d.hostedPage
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.challenges == nil {
-		h.challenges = map[string]time.Time{}
+	key, err := d.pageChallengeKeyLocked()
+	if err != nil {
+		return "", err
 	}
-	for k, at := range h.challenges {
-		if time.Since(at) > pageChallengeTTL {
-			delete(h.challenges, k)
-		}
+	body := make([]byte, 8+pageChallengeRandom)
+	binary.BigEndian.PutUint64(body, uint64(expiry.Unix()))
+	if _, err := rand.Read(body[8:]); err != nil {
+		return "", err
 	}
-	for len(h.challenges) >= pageChallengesHeld {
-		oldest, at := "", time.Time{}
-		for k, t := range h.challenges {
-			if oldest == "" || t.Before(at) {
-				oldest, at = k, t
-			}
-		}
-		delete(h.challenges, oldest)
-	}
-	h.challenges[c] = time.Now()
-	return c, nil
+	return b64Strict.EncodeToString(append(body, pageChallengeMAC(key, body)...)), nil
 }
 
-// takePageChallenge reports whether c is a challenge this machine issued and holds, and forgets
-// it, so that each is used once.
+// issuePageChallenge makes a challenge for a sign-in, good for pageChallengeTTL.
+func (d *Daemon) issuePageChallenge() (string, error) {
+	return d.makePageChallenge(time.Now().Add(pageChallengeTTL))
+}
+
+// pageChallengeExpiryLocked gives the expiry of c when this machine made it and it has not
+// expired, under h.mu.
+func (d *Daemon) pageChallengeExpiryLocked(c string, now time.Time) (time.Time, bool) {
+	raw, err := b64Strict.DecodeString(c)
+	if err != nil || len(raw) != pageChallengeLen {
+		return time.Time{}, false
+	}
+	key, err := d.pageChallengeKeyLocked()
+	if err != nil {
+		return time.Time{}, false
+	}
+	body := raw[:8+pageChallengeRandom]
+	if !hmac.Equal(raw[len(body):], pageChallengeMAC(key, body)) {
+		return time.Time{}, false
+	}
+	expiry := time.Unix(int64(binary.BigEndian.Uint64(body)), 0)
+	return expiry, now.Before(expiry)
+}
+
+// pageChallengeUsable reports whether c is a challenge this machine made that has neither expired
+// nor been spent, and spends nothing.
+func (d *Daemon) pageChallengeUsable(c string) bool {
+	h := &d.hostedPage
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := d.pageChallengeExpiryLocked(c, time.Now()); !ok {
+		return false
+	}
+	_, spent := h.spent[c]
+	return !spent
+}
+
+// takePageChallenge reports whether c is a challenge this machine made that has neither expired
+// nor been spent, and spends it, so that each is used once.
 func (d *Daemon) takePageChallenge(c string) bool {
 	h := &d.hostedPage
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	at, ok := h.challenges[c]
-	delete(h.challenges, c)
-	return ok && time.Since(at) <= pageChallengeTTL
+	now := time.Now()
+	expiry, ok := d.pageChallengeExpiryLocked(c, now)
+	if !ok {
+		return false
+	}
+	for k, at := range h.spent {
+		if !now.Before(at) {
+			delete(h.spent, k)
+		}
+	}
+	if _, spent := h.spent[c]; spent {
+		return false
+	}
+	if h.spent == nil {
+		h.spent = map[string]time.Time{}
+	}
+	h.spent[c] = expiry
+	return true
 }
 
 func pageKeysPath() string { return filepath.Join(homeDir(), pageKeysFile) }
@@ -340,8 +438,9 @@ func (d *Daemon) ownMachineKey() string {
 }
 
 // checkPageSignIn verifies a sign-in for the session whose handshake hash is hash, and admits the
-// page key it names. Every check is made before the challenge is spent, except the challenge's own,
-// so that a record that fails for another reason leaves a page nothing to retry with.
+// page key it names. Every check, the passkey's assertion among them, is made before the challenge
+// is spent, so that a sign-in that fails spends nothing and only one that admits a key uses its
+// challenge up.
 func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 	r := s.Record
 	if r.Scheme != pageSignInScheme {
@@ -369,8 +468,9 @@ func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 	if err := verifyPageProof(pageKey, hash, s.Proof); err != nil {
 		return err
 	}
-	if !d.takePageChallenge(r.Challenge) {
-		return errors.New("this machine is not waiting for that sign-in; sign in again")
+	notWaiting := errors.New("this machine is not waiting for that sign-in; sign in again")
+	if !d.pageChallengeUsable(r.Challenge) {
+		return notWaiting
 	}
 	user, err := P256FromID(d.id.User)
 	if err != nil {
@@ -378,6 +478,9 @@ func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 	}
 	if err := s.Assertion.VerifyOver(user, r.Hash()); err != nil {
 		return fmt.Errorf("the passkey's sign-in does not verify: %w", err)
+	}
+	if !d.takePageChallenge(r.Challenge) {
+		return notWaiting
 	}
 	return d.admitPageKey(r.PageKey, r.Page)
 }
