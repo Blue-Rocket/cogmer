@@ -1,7 +1,7 @@
 # The systemd sandbox and gVisor on the measurement droplet, 2026-11-28
 
-Material for the open items "Nothing measures what gVisor would cost a hosted user" and "Nothing decides how
-hosted machines run or how each one's page gets its address" in `docs/open.md`. Delete this with them.
+Material for the open item "Nothing decides how hosted machines run or how each one's page gets its address" in
+`docs/open.md`. Delete this with it.
 
 A daemon in the systemd sandbox chosen provisionally for hosted machines costs what a bare daemon costs: the same
 memory, CPU, delivery time within measurement noise, and a start about 0.035s slower. Every option of the sandbox
