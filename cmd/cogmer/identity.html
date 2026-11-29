@@ -617,11 +617,11 @@ async function newKeyForm(msg, rm){
       <p class="hint" style="margin:0 0 6px">Untick any machine you do not recognize. A machine left out stops speaking as you
       until you add it again, and its turns are hidden until then.</p><table>${ms}</table></div>
     <div class="card">
-      ${state.passkey ? `<p style="margin:0 0 6px">Was the key this one follows, version ${esc(p.version - 1)}, one you made?</p>
-      <div class="row"><label style="width:auto"><input type="radio" name="own" id="mine" checked style="width:auto"> Yes, I made it</label>
-        <label style="width:auto"><input type="radio" name="own" id="notmine" style="width:auto"> No, I did not make it</label></div>
-      <p class="hint">If you did not make it, every machine only it certified is removed, and their turns are marked as
-      under a key you did not make. You will sign the new key with your passkey on cogmer.ai.</p>` : `
+      ${state.passkey ? `<label for="lastOwn">Which was the last shared key you made yourself?</label>
+      <select id="lastOwn">${Array.from({length: p.version - 1}, (_, i) => p.version - 1 - i).map(v =>
+        `<option value="${v}">version ${v}${v === p.version - 1 ? ', the current one' : ''}</option>`).join('')}</select>
+      <p class="hint">Every key after the last one you made is disowned: every machine only those keys certified is removed,
+      and their turns are marked as under a key you did not make. You will sign the new key with your passkey on cogmer.ai.</p>` : `
       <label for="phrase">Your recovery phrase, eighteen words</label>
       <textarea id="phrase" rows="4" autocomplete="off" spellcheck="false"></textarea>
       <p class="hint">The phrase is used here and forgotten. Never type it into a session or a terminal.</p>`}
@@ -639,7 +639,8 @@ async function newKeyForm(msg, rm){
       body.remove = [{machine: rm.machine, cutoffs}];
     }
     if(state.passkey){
-      body.disown = el('notmine').checked;
+      const last = parseInt(el('lastOwn').value, 10);
+      body.disownFrom = last < p.version - 1 ? last + 1 : 0;
       const res = await post('/machines/newkey/passkey', body).catch(e => ({error:e.message}));
       if(res.error){ newKeyForm(res.error, rm); return; }
       afterPasskey(res);

@@ -90,7 +90,7 @@ func TestAPasskeysNewKeyFollowsTheCurrentOneAndCanDisownIt(t *testing.T) {
 	user := makePasskeyUser(t, m, p)
 
 	var page passkeyPage
-	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{Disown: true}, &page)
+	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{DisownFrom: 1}, &page)
 	if page.Status != "sign" || page.Disowned == nil || page.Credential != "Y3JlZA" {
 		t.Fatalf("the page was not sent to sign a disowning key with the key it disowns: %+v", page)
 	}
@@ -100,7 +100,7 @@ func TestAPasskeysNewKeyFollowsTheCurrentOneAndCanDisownIt(t *testing.T) {
 		t.Fatalf("another passkey's signature was not refused as such: %+v", refused)
 	}
 	// The refused signature ended the wait, so the user starts again.
-	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{Disown: true}, &page)
+	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{DisownFrom: 1}, &page)
 	var res newKeyResult
 	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &res)
 	if res.Status != "certified" || res.Version != 2 {

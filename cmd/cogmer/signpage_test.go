@@ -36,7 +36,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	cases := map[string]any{
 		"records": []rec{
 			{Name: "first", Record: c1, Hash: hx(c1.Hash()), Shows: []string{"your first shared key", u.id(t), u.sharedKey("one").id}},
-			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id}},
+			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id + ", and every key after it"}},
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
 			{Name: "cloud removal", Record: r4, Hash: hx(r4.Hash()), Shows: []string{"removing a cloud environment"}},
 		},

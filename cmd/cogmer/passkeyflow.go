@@ -81,8 +81,8 @@ func (d *Daemon) awaitPasskey(act *passkeyAct, credential string) (passkeyPage, 
 	d.flows.mu.Unlock()
 	req := passkeyPage{Status: "sign", Record: act.queue[0], Credential: credential}
 	if c, ok := act.queue[0].(SharedKeyCert); ok && c.Disowns != "" {
-		if prev, ok := d.ownSharedCert(c.Disowns); ok {
-			req.Disowned = prev
+		if first, ok := d.ownSharedCert(c.Disowns); ok {
+			req.Disowned = first
 		}
 	}
 	return req, nil
@@ -322,11 +322,12 @@ func (d *Daemon) setPasskey(credential string) error {
 }
 
 // passkeyNewKeyRequest is the machines page's request for a new shared key that the
-// passkey certifies, with whether the key it follows was one the user did not make
-// (D-314, a user can disown a shared key they did not make).
+// passkey certifies, with the version of the first key the user did not make, after
+// the last one they did: the new certificate disowns that key and every one after it
+// (D-314, a user can disown a shared key they did not make). 0 disowns nothing.
 type passkeyNewKeyRequest struct {
 	newKeyRequest
-	Disown bool `json:"disown"`
+	DisownFrom uint64 `json:"disownFrom"`
 }
 
 // handlePasskeyNewKey makes a new shared key for a passkey's user and sends the user to
@@ -355,8 +356,13 @@ func (d *Daemon) handlePasskeyNewKey(w http.ResponseWriter, r *http.Request) {
 	}
 	cert := SharedKeyCert{Scheme: passkeySharedScheme, User: id.User, Version: plan.version,
 		SharedKey: PeerIDFromPublic(plan.shared.Public().(ed25519.PublicKey)), Previous: HashString(cur)}
-	if req.Disown {
-		cert.Disowns = HashString(cur)
+	if req.DisownFrom > 0 {
+		first, ok := plan.st.SharedCerts[req.DisownFrom]
+		if !ok || req.DisownFrom > plan.st.Current {
+			writeJSON(w, passkeyPage{Error: fmt.Sprintf("You have no key of version %d to disown.", req.DisownFrom)})
+			return
+		}
+		cert.Disowns = HashString(first)
 	}
 	queue := []any{cert}
 	for _, rm := range plan.removals {

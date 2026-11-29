@@ -93,7 +93,11 @@ func keyNoticeText(n keyNotice) string {
 	}
 	s := fmt.Sprintf("cogmer: a new shared key, version %d, was certified for you with your passkey, and reached this machine on %s.", n.Version, at)
 	if n.Disowns > 0 {
-		s += fmt.Sprintf(" It disowns the key of version %d, so every machine only that key certified is removed and its turns are marked.", n.Disowns)
+		which := fmt.Sprintf("the key of version %d", n.Disowns)
+		if n.Disowns < n.Version-1 {
+			which = fmt.Sprintf("the keys of versions %d to %d", n.Disowns, n.Version-1)
+		}
+		s += " It disowns " + which + ", so every machine only those keys certified is removed and its turns are marked."
 	}
 	if n.Suspended {
 		s += " This machine is not certified under it, so it is suspended until you add it again from one of your machines that is."

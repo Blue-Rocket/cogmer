@@ -96,9 +96,9 @@ export async function describe(r, disowned) {
     if (r.disowns) {
       let which = "a key whose certificate hashes to " + r.disowns;
       if (disowned && b64u(await recordHash(disowned)) === r.disowns) {
-        which = `version ${disowned.version}, ${disowned.sharedKey}`;
+        which = `version ${disowned.version}, ${disowned.sharedKey}, and every key after it`;
       }
-      lines.push(["Key you say you did not make", which]);
+      lines.push(["Keys you say you did not make", which]);
     }
   } else if (r.scheme === 3 || r.scheme === 4) {
     lines.push(["What", r.scheme === 3 ? "removing a machine" : "removing a cloud environment"]);

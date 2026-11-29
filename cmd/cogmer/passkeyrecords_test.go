@@ -454,3 +454,29 @@ func TestDisowningAKeyRemovesOnlyTheMachinesItAloneCertified(t *testing.T) {
 		t.Fatalf("a later certificate restored the disowned key's machine: %+v", ms)
 	}
 }
+
+// A certificate disowns the key it names and every key after it before itself, so a
+// user who finds two keys in a row that they did not make disowns both with one
+// certificate, and the machines of the earlier one are removed too (D-314).
+func TestDisowningAKeyDisownsEveryKeyAfterIt(t *testing.T) {
+	u := newPasskeyUser(t, "ann")
+	c1 := u.cert(t, "one", nil, nil)
+	h1 := u.cert(t, "hostile-1", &c1, nil)
+	h2 := u.cert(t, "hostile-2", &h1, nil)
+	first, second := stateKeyFrom("eve/first"), stateKeyFrom("eve/second")
+	machines := []MachineCert{
+		u.certify(t, "hostile-1", 2, first, "first", 2),
+		u.certify(t, "hostile-2", 3, second, "second", 3),
+	}
+	from := h1.Hash()
+	mine := u.cert(t, "mine", &h2, &from)
+	s := Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1, h1, h2, mine}, Machines: machines})
+	if !s.Disowned[2] || !s.Disowned[3] || s.Disowned[1] || s.Disowned[4] {
+		t.Fatalf("disowned %v, want versions 2 and 3", s.Disowned)
+	}
+	for _, m := range []stateKey{first, second} {
+		if ms := s.Machines[m.id]; ms == nil || !ms.Removed || !ms.Disowned {
+			t.Errorf("a machine of a disowned key in the run is not removed: %+v", ms)
+		}
+	}
+}

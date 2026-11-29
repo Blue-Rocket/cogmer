@@ -74,8 +74,9 @@ type SharedKeyCert struct {
 	SharedKey string `json:"sharedKey"`
 	Signature string `json:"signature"`
 	// Previous is the hash of the certificate before this one in base64url, and
-	// Disowns the hash of a certificate before it that the user did not make (D-314, a
-	// user can disown a shared key they did not make), each empty when there is none.
+	// Disowns the hash of the first of the certificates before it that the user did not
+	// make, which disowns that one and every one after it before this one (D-314, a user
+	// can disown a shared key they did not make), each empty when there is none.
 	// Only a certificate the passkey signs has them, or the assertion.
 	Previous  string     `json:"previous,omitempty"`
 	Disowns   string     `json:"disowns,omitempty"`

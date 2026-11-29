@@ -106,7 +106,8 @@ type UserState struct {
 	Removals    map[[32]byte]Removal // every valid removal, by hash
 	Discarded   []Discarded
 	// Disowned holds each version of the winning chain whose key a later certificate
-	// on that chain disowns (D-314).
+	// on that chain disowns: the one it names and every one after it before itself
+	// (D-314).
 	Disowned map[uint64]bool
 }
 
@@ -403,23 +404,28 @@ func (s *UserState) resolveChain(certs []SharedKeyCert, discard func([32]byte, s
 	}
 	s.Current = valid[tip].Version
 	onChain := map[[32]byte]bool{}
-	var disowns []string
+	var disowning []SharedKeyCert
 	for h := tip; ; {
 		c := valid[h]
 		onChain[h] = true
 		s.SharedKeys[c.Version] = c.SharedKey
 		s.SharedCerts[c.Version] = h
 		if c.Disowns != "" {
-			disowns = append(disowns, c.Disowns)
+			disowning = append(disowning, c)
 		}
 		if c.Previous == "" {
 			break
 		}
 		h = namedHash(c.Previous)
 	}
-	for _, d := range disowns {
-		// A certificate disowns only one before it on its own chain, which is this one.
-		s.Disowned[valid[namedHash(d)].Version] = true
+	for _, c := range disowning {
+		// A certificate disowns the one it names and every one after it before itself,
+		// all of which are on its own chain, which is this one, so that a user who finds
+		// several keys they did not make in a row disowns them all at once (D-314).
+		first := valid[namedHash(c.Disowns)].Version
+		for v := first; v < c.Version; v++ {
+			s.Disowned[v] = true
+		}
 	}
 	for h, c := range valid {
 		if !onChain[h] {
