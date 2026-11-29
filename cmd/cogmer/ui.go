@@ -624,6 +624,11 @@ func exportMarkdown(st uiState, at time.Time) string {
 		}
 	}
 	fmt.Fprintf(&b, "# %s\n\nExported %s from cogmer. %d turns.\n", title, at.Local().Format("2006-01-02 15:04"), counted)
+	// A machine that does not hold the room's earliest turns says so, as the page does, so
+	// that a part of a room is never taken for the whole (D-218, D-364).
+	if t := keptText(st); t != "" {
+		fmt.Fprintf(&b, "\n%s\n", t)
+	}
 	for _, e := range st.Events {
 		who := firstNonEmpty(e.Label, e.Display)
 		if e.EventType == "ASSISTANT_MESSAGE" {

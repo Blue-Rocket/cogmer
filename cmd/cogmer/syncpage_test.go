@@ -48,10 +48,11 @@ func TestALargeRoomArrivesInPagesUnderTheAnswerLimit(t *testing.T) {
 	}
 }
 
-// A poll from a machine of a wire version before the one that pages is refused with the
-// sentence that says which side to upgrade, since that machine expects a whole room in one
-// answer (D-366, a sync answer carries a bounded page of events).
-func TestAnOlderVersionsPollIsRefusedWithWhichSideToUpgrade(t *testing.T) {
+// A poll from a machine of a wire version before the one that pages is answered with this
+// machine's version and no events, which every earlier version reports as a peer whose older
+// side is to upgrade, since none reads the sentence of a refusal (D-366, a sync answer carries a
+// bounded page of events).
+func TestAnOlderVersionsPollIsAnsweredWithTheNewerVersionAndNothingElse(t *testing.T) {
 	a, b, room := syncPagedRoom(t, 1)
 	body, _ := json.Marshal(map[string]any{"protocol": minWireVersion - 1, "roomId": room.RoomID, "have": map[string]int64{}})
 	resp, err := mustClient(t, b, a.addr).Post(peerURL("/sync"), "application/json", bytes.NewReader(body))
@@ -59,9 +60,24 @@ func TestAnOlderVersionsPollIsRefusedWithWhichSideToUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	why, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(why), "reads protocol") {
-		t.Fatalf("a poll of protocol v%d was answered %d: %s", minWireVersion-1, resp.StatusCode, why)
+	raw, _ := io.ReadAll(resp.Body)
+	var out syncResponse
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &out) != nil || out.Protocol != wireVersion || len(out.Events) != 0 {
+		t.Fatalf("a poll of protocol v%d was answered %d: %s", minWireVersion-1, resp.StatusCode, raw)
+	}
+	if speaks(minWireVersion - 1) {
+		t.Fatal("this test needs a version below the floor")
+	}
+	// A newer version than this machine speaks is refused with which side to upgrade.
+	body, _ = json.Marshal(map[string]any{"protocol": wireVersion + 1, "roomId": room.RoomID, "have": map[string]int64{}})
+	resp2, err := mustClient(t, b, a.addr).Post(peerURL("/sync"), "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	why, _ := io.ReadAll(resp2.Body)
+	if resp2.StatusCode != http.StatusBadRequest || !strings.Contains(string(why), "reads protocol") {
+		t.Fatalf("a poll of protocol v%d was answered %d: %s", wireVersion+1, resp2.StatusCode, why)
 	}
 }
 

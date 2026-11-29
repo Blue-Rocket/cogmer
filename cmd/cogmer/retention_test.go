@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The retention tests use turns of 100,000 bytes, so that a retention of 1MB keeps about ten.
@@ -258,6 +260,14 @@ func TestAMachineLackingDeletedTurnsIsNotSentTheRestAgainAndThePageSaysWhoHoldsT
 	if st3.Kept == nil || !st3.Kept.Missing || st3.Kept.Dropped {
 		t.Fatalf("the third machine's page is told %+v, want that earlier turns have not reached it", st3.Kept)
 	}
+	// The export says the same as the page, so that a part of the room is never taken for
+	// the whole (D-218, the export is the whole room as text-only Markdown).
+	if out := exportMarkdown(st, time.Now()); !strings.Contains(out, "Earlier turns of this room are not kept on this machine, which keeps the newest 1MB") {
+		t.Errorf("the export of the machine with a retention does not say where its turns begin:\n%.400s", out)
+	}
+	if out := exportMarkdown(st3, time.Now()); !strings.Contains(out, "Earlier turns of this room have not reached this machine.") {
+		t.Errorf("the export of the machine that lacks earlier turns does not say so:\n%.400s", out)
+	}
 
 	// The founder's machine is never told of a boundary.
 	stf, _ := full.d.snapshot(room)
@@ -327,4 +337,123 @@ func (c *syncCounter) wrap(t *testing.T, p *offlinePeer) string {
 		w.WriteHeader(rec.Code)
 		_, _ = io.Copy(w, bytes.NewReader(body))
 	}))
+}
+
+// A machine that deleted the earliest turns of a room from before user identities computes the
+// same guest list as one that holds every turn, since each signer's first event from before
+// them, which makes its user a founder, is never deleted (D-243, a room from before user
+// identities takes one guest list, founded by the users whose machines wrote its turns).
+func TestAPrunedMachineFoundsACarriedRoomAsAnUnprunedOneDoes(t *testing.T) {
+	a := newOfflinePeer(t, oldRoom, oldRoomName)
+	b := newOfflinePeer(t, oldRoom, oldRoomName)
+	introduce(t, a, b, oldRoom)
+	named(t, a, b, "bob")
+	named(t, b, a, "alice")
+	a.say(t, oldRoom, "s", EventUserPrompt, "before a")
+	b.say(t, oldRoom, "s", EventUserPrompt, "before b")
+	settle(t, a, b, Room{RoomID: oldRoom})
+	becomeTestUser(t, b, "bob-desktop")
+	becomeTestUser(t, a, "alice-laptop")
+	sayBig(t, a, oldRoom, 0, 30)
+	settle(t, a, b, Room{RoomID: oldRoom})
+	noConfig(t, a)
+	writeConfig(t, b, `{"retention": "1MB"}`)
+	b.d.retainPass()
+	if turns, _ := turnsHeld(t, b, oldRoom); len(turns) > 10 {
+		t.Fatalf("the machine with a retention holds %d turns", len(turns))
+	}
+	list := func(p *offlinePeer) string {
+		t.Helper()
+		g, _, err := p.d.resolveRoomGuests(p.store, oldRoom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var users []string
+		for u, ok := range g.Admitted {
+			if ok {
+				users = append(users, u)
+			}
+		}
+		sort.Strings(users)
+		return strings.Join(users, ",")
+	}
+	if pruned, full := list(b), list(a); pruned != full || strings.Count(full, ",") != 1 {
+		t.Fatalf("the pruned machine admits %q and the unpruned one %q, want the same two users", pruned, full)
+	}
+
+	// A machine that keeps a window is sent each signer's first event from before user
+	// identities however far outside the window it falls.
+	signers, _ := a.store.signers(oldRoom)
+	from := map[string]int64{}
+	for _, k := range signers {
+		from[k] = 1 << 40
+	}
+	page, _, err := a.store.EventsPage(oldRoom, map[string]int64{}, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var firsts []string
+	for _, e := range page {
+		if e.PeerSequence == 1 && e.SigVersion != 4 {
+			firsts = append(firsts, e.Content)
+		}
+	}
+	sort.Strings(firsts)
+	if strings.Join(firsts, ",") != "before a,before b" {
+		t.Fatalf("a page past every turn carries the first events %q", firsts)
+	}
+}
+
+// A room whose machine deleted every turn it wrote, under its retention, is not reported as a
+// lost room when it is opened (D-169, a lost room state is reported when the room is opened).
+func TestDeletedOwnTurnsAreNotReportedAsALostRoom(t *testing.T) {
+	full, kept, room := retainedRoom(t)
+	for i := 0; i < 3; i++ {
+		kept.say(t, room.RoomID, "s", EventUserPrompt, "an early turn of the machine with a retention")
+	}
+	writeConfig(t, kept, `{"retention": "1MB"}`)
+	kept.d.retainPass()
+	for i := 0; i < 3; i++ {
+		sayBig(t, full, room.RoomID, 30+5*i, 5)
+		pull(t, kept, full)
+		kept.d.retainPass()
+	}
+	if top, _ := kept.store.HighestSequence(kept.d.id.PeerID); top != 0 {
+		t.Fatalf("the machine still holds its own turns through %d, so this test shows nothing", top)
+	}
+	buf := captureLog(t)
+	if _, err := restarted(t, kept.d).storeFor(room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "ROOM STATE LOST") {
+		t.Fatalf("a room whose own turns a retention deleted was reported lost:\n%s", buf.String())
+	}
+}
+
+// The identity scan's record of where its last pass stopped names a row, and a retention that
+// deletes that row leaves the scan continuing from it rather than reading the room again from
+// its first event (D-320, the scan for identity records reads only the events stored since its
+// last pass).
+func TestTheIdentityScanContinuesPastARowARetentionDeleted(t *testing.T) {
+	full, _, room := retainedRoom(t)
+	evs, err := full.store.ListRoom(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row int64
+	var id string
+	if err := full.store.db.QueryRow(`SELECT rowid_alias, event_id FROM events WHERE content LIKE 'turn 001 %'`).Scan(&row, &id); err != nil {
+		t.Fatalf("setup: %v (%d events)", err, len(evs))
+	}
+	if err := full.d.members.setIdentityScanned(room.RoomID, row, id); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, full, `{"retention": "1MB"}`)
+	full.d.retainPass()
+	if held, _ := full.store.eventAtRow(row); held != "" {
+		t.Fatal("the retention kept the row the scan stopped at, so this test shows nothing")
+	}
+	if got, err := full.d.members.identityScannedThrough(room.RoomID, full.store); err != nil || got != row {
+		t.Fatalf("the scan starts after row %d (%v), want %d", got, err, row)
+	}
 }

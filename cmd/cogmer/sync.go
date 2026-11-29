@@ -85,6 +85,14 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// up by id alone: FindRoom also accepts a name, and accepting one here would
 	// let a caller address a room by an identifier that is not unique.
 	if !speaks(req.Protocol) {
+		// A machine of an earlier version is answered with this machine's version and no
+		// events, which it reports as a peer to upgrade the older side for, since every
+		// earlier version reads an answer's version and none reads the sentence of a refusal
+		// (D-366, a sync answer carries a bounded page of events).
+		if req.Protocol < minWireVersion {
+			writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: req.RoomID, Events: []wireEvent{}})
+			return
+		}
 		http.Error(w, fmt.Sprintf("this daemon reads protocol v%d to v%d, not v%d",
 			minWireVersion, wireVersion, req.Protocol), http.StatusBadRequest)
 		return
@@ -665,7 +673,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	defer readList()
 	for i := range events {
 		ev := events[i]
-		if isTurnType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
+		if isTurnType(ev.EventType) && !keptWhatever(&ev) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
 			continue
 		}
 		guestChange := isGuestEventType(ev.EventType)

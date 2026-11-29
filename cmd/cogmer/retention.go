@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,6 +44,18 @@ var turnTypesSQL = fmt.Sprintf("('%s','%s','%s')", EventUserPrompt, EventAssista
 
 func isTurnType(t string) bool {
 	return t == EventUserPrompt || t == EventAssistantMessage || t == EventUserImage
+}
+
+// A signer's first event, when it was signed under a scheme from before user identities, is
+// what makes the signer's user a founder of a room from before them (D-243, a room from before
+// user identities takes one guest list, founded by the users whose machines wrote its turns),
+// so it is never deleted and always sent, and every machine computes the same founders.
+const legacyFirstSQL = `(peer_sequence = 1 AND COALESCE(sig_version, 0) <> 4)`
+
+// keptWhatever says whether an event is kept and sent whatever a retention says: a change to
+// the guest list, or a signer's first event under a scheme from before user identities.
+func keptWhatever(e *Event) bool {
+	return isGuestEventType(e.EventType) || (e.PeerSequence == 1 && e.SigVersion != 4)
 }
 
 // sizeOf is the bytes a stored turn counts for against the bound: its text, its metadata and
@@ -138,7 +151,7 @@ func (s *Store) RecordDropped(room string, cuts map[string]int64) (int, error) {
 	deleted := 0
 	for k, through := range cuts {
 		res, err := tx.Exec(`DELETE FROM events WHERE room_id = ? AND signer = ? AND peer_sequence <= ?
-			AND event_type IN `+turnTypesSQL, room, k, through)
+			AND event_type IN `+turnTypesSQL+` AND NOT `+legacyFirstSQL, room, k, through)
 		if err != nil {
 			return 0, err
 		}
@@ -390,6 +403,42 @@ type keptView struct {
 	// Missing says earlier turns of the room, which this machine did not delete, have not
 	// reached it.
 	Missing bool `json:"missing,omitempty"`
+}
+
+// keptText is what a page or an export says of the turns before the oldest this machine holds,
+// or "" when it holds every one. The page writes the same sentences in ui.html.
+func keptText(st uiState) string {
+	k := st.Kept
+	if k == nil {
+		return ""
+	}
+	if !k.Dropped {
+		return "Earlier turns of this room have not reached this machine."
+	}
+	retention := k.Retention
+	if retention == "" {
+		retention = "part"
+	}
+	t := "Earlier turns of this room are not kept on this machine, which keeps the newest " + retention + " of each room. "
+	if len(k.HeldBy) == 0 {
+		return t + "No machine that has asked this one for the room says it holds them."
+	}
+	names := map[string]string{}
+	for _, g := range st.Guests {
+		names[g.PeerID] = g.Name
+	}
+	var who []string
+	for _, u := range k.HeldBy {
+		switch {
+		case u == st.SelfPeerID:
+			who = append(who, "another machine of yours")
+		case names[u] != "":
+			who = append(who, names[u])
+		default:
+			who = append(who, "a colleague")
+		}
+	}
+	return t + "They are held by the machines of: " + strings.Join(who, ", ") + "."
 }
 
 // keptFor is what the page is told of the turns before the oldest this machine holds of room,

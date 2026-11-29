@@ -1056,7 +1056,16 @@ func (d *Daemon) reportLostState(room Room, store *Store) {
 		return
 	}
 	held, err := store.HighestSequence(signer)
-	if err != nil || held >= issued {
+	if err != nil {
+		return
+	}
+	// The events a retention deleted were held, and say nothing of a lost room (D-364, a
+	// daemon keeps of each room only the newest history its operator's configuration file
+	// allows).
+	if dropped, err := store.Dropped(room.RoomID); err == nil {
+		held = max(held, dropped[signer])
+	}
+	if held >= issued {
 		return
 	}
 	log.Printf("ROOM STATE LOST: %s holds your events up to %d, but you issued %d.",

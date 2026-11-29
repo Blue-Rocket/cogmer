@@ -878,9 +878,10 @@ so that a turn sent from a cloud session that ends before a colleague's machine 
 turn is not lost, and a new cloud session has the room's recent history while every
 colleague's machine is off.
 
-A hosted machine keeps of each room only its newest turns, up to an amount its operator
-sets for every machine it runs, and the machine deletes the older turns itself, so that
-the operator can bound what a room costs without learning whose rooms are busy.
+When its operator's configuration sets how much of each room to keep, a hosted machine
+keeps of each room only its newest turns, up to that amount, which the operator sets for
+every machine it runs, and the machine deletes the older turns itself, so that the
+operator can bound what a room costs without learning whose rooms are busy.
 
 A page that shows the oldest turn its machine holds says, when earlier turns are not kept
 on that machine, how much of each room the machine keeps and which colleagues' machines
@@ -1753,7 +1754,9 @@ because a room that began when the session did would give the first person invit
 hours of work, disclosed by an act that looks like saying hello.
 
 Throughout this specification, "from its beginning" means the beginning of the room,
-never the beginning of a session that belongs to it.
+never the beginning of a session that belongs to it. On a machine whose operator's
+configuration sets how much of each room to keep, it means the oldest turn the machine
+keeps, since the machine has no earlier turn to give.
 
 Before a room exists, a session is an ordinary agent session: nothing is
 captured, injected or shared. Collaboration is something a user starts, not a state
@@ -2296,7 +2299,9 @@ at every prompt of that session.
 
 The whole room is never injected again. The exception is a session that joins a room
 already in progress, which receives the room from its beginning, the room's and not
-any member session's, because a room is bounded by the work it was created for.
+any member session's, because a room is bounded by the work it was created for. On a
+machine that keeps only part of each room, the session receives the room from the oldest
+turn the machine keeps.
 
 ---
 

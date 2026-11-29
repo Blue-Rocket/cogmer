@@ -312,6 +312,14 @@ func (m *Membership) identityScannedThrough(room string, s *Store) (int64, error
 	if err != nil {
 		return 0, err
 	}
+	// A retention deletes old rows and never renumbers one, so a row it deleted is still
+	// where the pass stopped in a database that records a deletion, which a database made
+	// again does not (D-320, D-364).
+	if held == "" {
+		if dropped, err := s.Dropped(room); err == nil && len(dropped) > 0 {
+			return through, nil
+		}
+	}
 	if held != id {
 		return 0, nil
 	}
