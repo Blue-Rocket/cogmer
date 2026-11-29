@@ -134,7 +134,10 @@ type Daemon struct {
 	// into, which is homeDir() unless a test runs several machines in one process, and
 	// advertise is the address this machine tells the user's other machines, which is
 	// AdvertisedEndpoint unless a test runs several machines that share one.
-	flows     selfFlows
+	flows selfFlows
+	// directory is the copy of each passkey user's chain that cogmer.ai keeps, from
+	// which a user who lost every machine recovers (D-309), or nil where there is none.
+	directory chainDirectory
 	home      string
 	advertise string
 	// afterRetire runs once this machine has erased its keys at the request of another of the

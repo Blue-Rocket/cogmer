@@ -114,7 +114,9 @@ The first time you pair or create a room, cogmer makes your identity with a pass
 site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
 passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
 you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
-passkey made for it could sign again.
+passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys
+and your passkey's credential, so that you can recover with the passkey after losing every
+machine; it can withhold that copy, and cannot forge it.
 
 ## Pair, once, on a call
 

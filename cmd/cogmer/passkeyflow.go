@@ -274,6 +274,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		if err := d.setPasskey(credential); err != nil {
 			return nil, err
 		}
+		d.publishChain()
 		log.Printf("identity: made user %.24s with a passkey", user)
 		d.notify()
 		return identityResult{Status: "created", User: user}, nil
@@ -378,7 +379,11 @@ func (d *Daemon) handlePasskeyNewKey(w http.ResponseWriter, r *http.Request) {
 		for _, s := range signed[1:] {
 			removals = append(removals, s.(Removal))
 		}
-		return d.finishNewKey(plan, signed[0].(SharedKeyCert), removals)
+		res, err := d.finishNewKey(plan, signed[0].(SharedKeyCert), removals)
+		if err == nil {
+			d.publishChain()
+		}
+		return res, err
 	}}
 	next, err := d.awaitPasskey(act, id.Passkey)
 	if err != nil {

@@ -1,0 +1,179 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+)
+
+// A passkey's user who has lost every machine recovers on a new one from a copy of the
+// user's chain of shared-key certificates that cogmer.ai keeps (D-309, a user's master key
+// is a passkey for the site cogmer.ai). A new certificate names the current one (D-310, a
+// shared key's version is the length of the chain of certificates that leads to it), so a
+// machine that holds none of the user's records cannot certify a key that outranks the
+// chain without first fetching it. The copy holds only records the passkey signed, which
+// the directory can withhold or serve stale and cannot forge, since a receiver accepts a
+// certificate only when its chain verifies and the longest valid chain wins.
+
+// chainDirectory is the copy of each passkey user's chain that cogmer.ai keeps. A
+// machine publishes its user's chain, with the passkey's credential so that a new
+// machine can find the user from the passkey alone, and a recovering machine looks the
+// user up by the credential the passkey answered with.
+type chainDirectory interface {
+	Publish(user, credential string, chain []SharedKeyCert) error
+	Lookup(credential string) (user string, chain []SharedKeyCert, err error)
+}
+
+// errNoDirectory is the answer of a daemon that has no directory to reach.
+var errNoDirectory = errors.New("Recovering with your passkey needs the copy of your keys that cogmer.ai keeps, which this build cannot reach yet.")
+
+// publishChain sends the user's chain to the directory, when there is one, so that the
+// user can recover from it after losing every machine. A failure is logged and changes
+// nothing here: the chain is the user's own records, which every machine holds, and the
+// next certificate publishes it again.
+func (d *Daemon) publishChain() {
+	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {
+		return
+	}
+	st := d.members.UserState(d.id.User, nil)
+	var chain []SharedKeyCert
+	for v := uint64(1); v <= st.Current; v++ {
+		h, ok := st.SharedCerts[v]
+		if !ok {
+			return
+		}
+		c, ok := d.ownSharedCert(HashString(h))
+		if !ok {
+			return
+		}
+		chain = append(chain, c)
+	}
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain); err != nil {
+		log.Printf("identity: the copy of your keys at cogmer.ai was not updated: %v", err)
+	}
+}
+
+// pendingRecover is a recovery waiting for the passkey to say which it is.
+type pendingRecover struct {
+	created          time.Time
+	display, machine string
+}
+
+// handlePasskeyRecover starts a recovery on a machine with no identity: the page sends
+// the user to the signing page to have the passkey answer, which names its credential.
+func (d *Daemon) handlePasskeyRecover(w http.ResponseWriter, r *http.Request) {
+	var req createRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	switch {
+	case d.isCloudSession():
+		writeJSON(w, passkeyPage{Error: cloudNoPhrase})
+		return
+	case d.id.HasUser():
+		writeJSON(w, passkeyPage{Error: "This machine speaks for a user already."})
+		return
+	case d.directory == nil:
+		writeJSON(w, passkeyPage{Error: errNoDirectory.Error()})
+		return
+	}
+	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
+	if display == "" || machine == "" {
+		writeJSON(w, passkeyPage{Error: "Give the name your colleagues will see and this machine's name."})
+		return
+	}
+	d.flows.mu.Lock()
+	d.flows.passkeyRecover = &pendingRecover{created: time.Now(), display: display, machine: machine}
+	d.flows.mu.Unlock()
+	writeJSON(w, passkeyPage{Status: "identify"})
+}
+
+// handlePasskeyIdentified takes the credential the passkey answered with, fetches the
+// user's chain from the directory, verifies it, and sends the user to sign a new shared
+// key on top of its head, which certifies this machine. Every machine of the user's not
+// certified under the new key is suspended (D-234, a machine not certified under the
+// current shared key is suspended until it is certified again).
+func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Credential string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	d.flows.mu.Lock()
+	pr := d.flows.passkeyRecover
+	d.flows.mu.Unlock()
+	if pr == nil || time.Since(pr.created) > passkeyTTL || d.id.HasUser() || d.directory == nil {
+		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for your passkey. Start again from this page."})
+		return
+	}
+	user, chain, err := d.directory.Lookup(req.Credential)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: fmt.Sprintf("cogmer.ai has no copy of the keys of that passkey: %v", err)})
+		return
+	}
+	if !IsP256ID(user) {
+		writeJSON(w, passkeyPage{Error: "cogmer.ai named no passkey's user for that passkey."})
+		return
+	}
+	st := Resolve(user, RecordSet{Shared: chain})
+	head, ok := st.SharedCerts[st.Current]
+	if !ok {
+		writeJSON(w, passkeyPage{Error: "The copy of your keys at cogmer.ai holds no certificate that verifies."})
+		return
+	}
+	for _, c := range chain {
+		raw, err := json.Marshal(c)
+		if err == nil {
+			_, _, _ = d.members.PutIdentityRecord(RecordShared, user, raw)
+		}
+	}
+	sharedPub, shared, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	version := st.Current + 1
+	cert := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: version,
+		SharedKey: PeerIDFromPublic(sharedPub), Previous: HashString(head)}
+	credential := req.Credential
+	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
+		c := signed[0].(SharedKeyCert)
+		chain := Chain{Shared: c,
+			Machine: CertifyMachine(shared, user, version, d.id.private.Public().(ed25519.PublicKey), KindMachine, pr.machine, 1)}
+		d.flows.mu.Lock()
+		d.flows.passkeyRecover, d.flows.passkeyUser = nil, ""
+		d.flows.mu.Unlock()
+		// The keys before it were the user's before this machine was, and this one the
+		// user made here, so none of them is a notice here (D-311).
+		for _, h := range st.SharedCerts {
+			d.members.markKeyNotice(user, h, "held")
+		}
+		d.members.markKeyNotice(user, c.Hash(), "made")
+		if err := d.becomeUser(user, pr.display, chain, shared, version); err != nil {
+			return nil, err
+		}
+		if err := d.setPasskey(credential); err != nil {
+			return nil, err
+		}
+		d.publishChain()
+		log.Printf("identity: recovered user %.24s with a passkey, shared key version %d", user, version)
+		d.notify()
+		return identityResult{Status: "created", User: user}, nil
+	}}
+	d.flows.mu.Lock()
+	d.flows.passkeyUser = user
+	d.flows.mu.Unlock()
+	next, err := d.awaitPasskey(act, credential)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	writeJSON(w, next)
+}

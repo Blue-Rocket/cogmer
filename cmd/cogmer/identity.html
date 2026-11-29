@@ -85,6 +85,7 @@ function toSigningPage(fields){
 function afterPasskey(res){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
   if(res.status === 'create'){ toSigningPage({mode: 'create', name: res.create}); return; }
+  if(res.status === 'identify'){ toSigningPage({mode: 'identify'}); return; }
   if(res.status === 'sign'){
     const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
     if(res.disowned) f.disowned = b64uText(JSON.stringify(res.disowned));
@@ -100,7 +101,9 @@ async function fromSigningPage(){
   history.replaceState(null, '', location.pathname);
   const mode = f.get('mode');
   let res;
-  if(mode === 'created'){
+  if(mode === 'identified'){
+    res = await post('/identity/passkey/identified', {id: f.get('id')}).catch(e => ({error:e.message}));
+  } else if(mode === 'created'){
     res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey')}).catch(e => ({error:e.message}));
   } else {
     res = await post('/identity/passkey/signed', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
@@ -110,7 +113,7 @@ async function fromSigningPage(){
 }
 
 async function load(){
-  if(/^#mode=(created|signed)&/.test(location.hash)){ fromSigningPage(); return; }
+  if(/^#mode=(created|signed|identified)&/.test(location.hash)){ fromSigningPage(); return; }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It takes its
@@ -139,7 +142,29 @@ function ask(){
     </div>`);
   el('first').onclick = passkeyForm;
   el('athand').onclick = joinName;
-  el('none').onclick = recoverForm;
+  el('none').onclick = passkeyRecoverForm;
+}
+
+// --- recovering with the passkey, after losing every machine ---
+
+function passkeyRecoverForm(msg){
+  show(`<p class="lead">Recover your identity with your passkey.</p>
+    <div class="card">
+      <p style="margin:0 0 6px">cogmer.ai keeps a copy of your signed keys. Your passkey says which identity is yours, this
+      machine fetches the copy, and your passkey signs a new key for this machine. Your other machines are suspended until
+      you add them again from this one.</p>
+      <label for="display">The name your colleagues will see</label>
+      <input id="display" autocomplete="off">
+      <label for="machine">This machine's name</label>
+      <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
+      <div class="row"><button class="yes" id="go">Recover with my passkey</button>
+        <button id="phrase">My identity came from a recovery phrase</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
+  el('phrase').onclick = recoverForm;
+  el('go').onclick = async () => {
+    const res = await post('/identity/passkey/recover', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
+    if(res.error){ passkeyRecoverForm(res.error); return; }
+    afterPasskey(res);
+  };
 }
 
 // --- creating a user ---

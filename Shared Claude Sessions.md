@@ -960,9 +960,13 @@ the renewal, so that a renewal the user did not make is seen wherever the user w
 machine that the renewal no longer vouches for says so in the same notice, with how to add
 it again.
 
-A user who has no machine left recovers by typing the recovery phrase into the daemon's
-page on a new machine. Colleagues recognize the recovered user with no new comparison,
-so that losing every machine does not cost a user their colleagues.
+A user who has no machine left recovers with their passkey on a new machine, from a copy
+of their signed keys that cogmer.ai keeps, or, for a user made before passkeys, by typing
+the recovery phrase into the daemon's page. Colleagues recognize the recovered user with
+no new comparison, so that losing every machine does not cost a user their colleagues.
+
+The copy cogmer.ai keeps holds only what the user's passkey signed, so that whoever keeps
+it can refuse a recovery and can never make a key speak for the user.
 
 ## An identifier must be safe to know
 

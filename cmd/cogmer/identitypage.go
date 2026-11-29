@@ -35,15 +35,17 @@ var identityPageSrc string
 
 // selfFlows holds the identity page's work in progress.
 type selfFlows struct {
-	mu       sync.Mutex
-	join     *pendingJoin
-	adds     map[string]*pendingAdd
+	mu   sync.Mutex
+	join *pendingJoin
+	adds map[string]*pendingAdd
 	// passkey is each act waiting for the passkey to sign its next record, by that
 	// record's hash; passkeyCreate is an identity waiting for its passkey to be made,
 	// and passkeyUser the user that passkey is, once it is made.
 	passkey       map[string]*passkeyAct
 	passkeyCreate *pendingPasskeyCreate
 	passkeyUser   string
+	// passkeyRecover is a recovery waiting for the passkey to say which it is.
+	passkeyRecover *pendingRecover
 	// acked is, for each of the user's other machines, the hashes of the records it
 	// has acknowledged, so a record is sent to each until it has (D-222, a machine
 	// sends its list to every machine it knows until each has acknowledged). It is in
@@ -91,6 +93,8 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
+	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
+	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
 	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 

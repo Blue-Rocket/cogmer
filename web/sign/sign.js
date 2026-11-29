@@ -79,6 +79,19 @@ async function sign(challenge, id) {
   };
 }
 
+// identify has the passkey answer a random challenge, so that a machine that holds none of
+// the user's records learns which passkey is the user's, by its credential.
+async function identify() {
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: SITE, userVerification: "required",
+  } });
+  const handle = a.response.userHandle ? new TextDecoder().decode(a.response.userHandle) : "";
+  if (!returnAllowed(ret, handle)) {
+    throw new Error("this passkey was not made for the page that sent you here");
+  }
+  return { mode: "identified", id: b64u(new Uint8Array(a.rawId)) };
+}
+
 async function main() {
   if (!returnAllowed(ret, null)) {
     ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
@@ -89,6 +102,14 @@ async function main() {
     const name = (params.get("name") || "cogmer").slice(0, 64);
     ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`;
     go.textContent = "Make my passkey";
+  } else if (mode === "identify") {
+    ask.textContent = `${host} asks which of your passkeys is your cogmer passkey, to recover your identity on a new machine. Nothing is signed.`;
+    go.textContent = "Use my passkey";
+    go.onclick = async () => {
+      try { back(await identify()); } catch (e) { out.textContent = `The passkey did not answer: ${e.name}: ${e.message}`; }
+    };
+    go.hidden = false;
+    return;
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));
     const disowned = params.get("disowned") ? decodeRecord(params.get("disowned")) : null;
