@@ -253,6 +253,13 @@ The options, each with its cost:
 - Read the alert the machine sent after a write fails, and count the failure as a refusal when one is there. That needs the connection's TLS layer in cogmer's hands, and every peer connection goes through it: `clientFor` in `cmd/cogmer/transport.go` lets `http.Transport` do TLS, and `cloud.go` and `peerconns.go` read the machine's certificate from `resp.TLS`.
 - Count a broken pipe or a reset right after a completed handshake as a refusal. That is a change to `fetchListsFrom` alone, and it calls a real network drop at that moment a refusal, which tells the user that every machine refused the session when one only lost its connection.
 
+**A machine whose move to a passkey finished before it saw another machine's move keeps running as a passkey identity the user does not keep.** When two of a user's machines move at once, the user's copied lists settle the `moved` entry on one new identity (D-331, an identity made from a recovery phrase moves to a new passkey identity, which its rooms invite), and the machine whose move lost withdraws its own new identity. It withdraws it only while the move is still staged: `moveView` in `cmd/cogmer/move.go` compares the `moved` entry with the staged identity and calls `withdrawMove`, which revokes the staged identity from the rooms it was invited into (read on 2026-11-29). A machine that finished its renames before the lists settled already runs as its own passkey identity, which nothing withdraws, so that identity stays a guest of the user's rooms, its colleagues are asked to verify a second identity of the same user, and the user's turns from that machine go out under it. The consistency check of the decisions at `e7d0ec3` found it. It needs two of the user's machines to finish a move within the time the lists take to settle, and three installs hold an identity made from a phrase.
+
+The options, each with its cost:
+
+- The losing identity, on seeing the `moved` entry name another identity, revokes itself from its rooms and offers to start afresh. The finished machine no longer runs the old identity, so it has to keep reading the old identity's lists from the user's other machines after the move, which is code kept only for the three installs that move.
+- The user revokes the extra identity from the view, and starts the machine afresh by hand. Nothing is added, and the user has to notice two identities of their own in a room and know which one to remove.
+
 ## Somebody else uses it
 
 A colleague who did not write cogmer installs it, pairs, joins a room and works in it.
