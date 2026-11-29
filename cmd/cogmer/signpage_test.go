@@ -25,6 +25,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	m := stateKeyFrom("ann/lost")
 	r3, _ := NewPasskeyRemoval(u.id(t), m.id, []RoomCutoff{{Room: "room-b", Sequence: 5}, {Room: "room-a", Sequence: 0}})
 	r4, _ := NewPasskeyCloudRemoval(u.id(t), m.id, []SessionCutoff{{Room: "room-a", Session: stateKeyFrom("s").id, Sequence: 3}})
+	signIn := PageSignIn{Scheme: pageSignInScheme, User: u.id(t), Machine: relayKey(stateKeyFrom("ann/hosted").pub),
+		Page: "https://k3x9.cogmer.ai", PageKey: "BPageKey", Challenge: "Y2hhbGxlbmdl"}
 	hx := func(h [32]byte) string { return hex.EncodeToString(h[:]) }
 	type rec struct {
 		Name     string   `json:"name"`
@@ -39,6 +41,15 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id + ", and every key after it"}},
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
 			{Name: "cloud removal", Record: r4, Hash: hx(r4.Hash()), Shows: []string{"removing a cloud environment"}},
+			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
+		},
+		// A sign-in, an address the page would return to, and whether the page signs it: only for
+		// the hosted page it returns to (D-345).
+		"signIns": [][3]any{
+			{signIn, "https://k3x9.cogmer.ai/", true},
+			{signIn, "https://other.cogmer.ai/", false},
+			{signIn, "http://127.0.0.1:4782/identity", false},
+			{c1, "http://127.0.0.1:4782/identity", true},
 		},
 		// Each address, the passkey's user handle (nil before the passkey answers), and
 		// whether the page returns there: a hosted page only when the handle names it.

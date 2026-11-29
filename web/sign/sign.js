@@ -5,7 +5,7 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, signInAllowed } from "./record.js";
 
 const SITE = "cogmer.ai";
 const ask = document.getElementById("ask");
@@ -118,6 +118,10 @@ async function main() {
     return;
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));
+    if (!signInAllowed(record, ret)) {
+      ask.textContent = "Nothing to do: this asks to sign you in to a page other than the one that sent you here.";
+      return;
+    }
     const disowned = params.get("disowned") ? decodeRecord(params.get("disowned")) : null;
     const challenge = await recordHash(record);
     show(await describe(record, disowned));

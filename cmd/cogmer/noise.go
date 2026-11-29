@@ -153,38 +153,47 @@ func (s *noiseSymmetric) split() (*noiseCipher, *noiseCipher) {
 // noiseResponder answers the first message of a handshake with the second, under static, and
 // returns the ciphers for receiving from and sending to the initiator.
 func noiseResponder(static *ecdh.PrivateKey, msg1 []byte) (msg2 []byte, recv, send *noiseCipher, err error) {
+	msg2, recv, send, _, err = noiseResponderHash(static, msg1)
+	return msg2, recv, send, err
+}
+
+// noiseResponderHash is noiseResponder that also returns the handshake hash, which both sides
+// hold once the handshake ends and nobody else can, so that a key the page holds can sign for
+// this session alone (D-345, a hosted page gets its authority from its session and a sign-in that
+// admits a key the page keeps).
+func noiseResponderHash(static *ecdh.PrivateKey, msg1 []byte) (msg2 []byte, recv, send *noiseCipher, hash [32]byte, err error) {
 	if len(msg1) != 32+16 {
-		return nil, nil, nil, errors.New("the first message of the handshake has the wrong length")
+		return nil, nil, nil, hash, errors.New("the first message of the handshake has the wrong length")
 	}
 	s := newNoiseSymmetric()
 	s.mixHash(static.PublicKey().Bytes())
 	re, err := ecdh.X25519().NewPublicKey(msg1[:32])
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, hash, err
 	}
 	s.mixHash(msg1[:32])
 	dh, err := static.ECDH(re)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, hash, err
 	}
 	s.mixKey(dh)
 	if _, err := s.decryptAndHash(msg1[32:]); err != nil {
-		return nil, nil, nil, errors.New("the first message of the handshake was made for another key")
+		return nil, nil, nil, hash, errors.New("the first message of the handshake was made for another key")
 	}
 	e, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, hash, err
 	}
 	msg2 = append(msg2, e.PublicKey().Bytes()...)
 	s.mixHash(e.PublicKey().Bytes())
 	dh, err = e.ECDH(re)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, hash, err
 	}
 	s.mixKey(dh)
 	msg2 = append(msg2, s.encryptAndHash(nil)...)
 	recv, send = s.split()
-	return msg2, recv, send, nil
+	return msg2, recv, send, s.h, nil
 }
 
 // noiseInitiator is the page's side, here so that the tests run both ends in Go.
@@ -236,6 +245,9 @@ func (i *noiseInitiator) second(msg2 []byte) (send, recv *noiseCipher, err error
 	return send, recv, nil
 }
 
+// hash is the handshake hash once second has run.
+func (i *noiseInitiator) hash() [32]byte { return i.s.h }
+
 // noiseRespond runs the machine's side of the handshake on c and returns the session as a
 // connection. A text message before the first is a relay's word to the dialer, which never reaches
 // a machine, and is skipped.
@@ -251,20 +263,22 @@ func noiseRespond(ctx context.Context, c *websocket.Conn, static *ecdh.PrivateKe
 		if typ != websocket.MessageBinary {
 			continue
 		}
-		msg2, recv, send, err := noiseResponder(static, msg1)
+		msg2, recv, send, hash, err := noiseResponderHash(static, msg1)
 		if err != nil {
 			return nil, err
 		}
 		if err := c.Write(ctx, websocket.MessageBinary, msg2); err != nil {
 			return nil, err
 		}
-		return &noiseConn{c: c, recv: recv, send: send}, nil
+		return &noiseConn{c: c, recv: recv, send: send, hash: hash}, nil
 	}
 }
 
 // noiseConn is a Noise session over a WebSocket, as a byte stream.
 type noiseConn struct {
 	c *websocket.Conn
+	// hash is the handshake hash, which a hosted page's key signs to prove it holds this session.
+	hash [32]byte
 
 	rmu  sync.Mutex
 	recv *noiseCipher

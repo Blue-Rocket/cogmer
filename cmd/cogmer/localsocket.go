@@ -20,11 +20,12 @@ import (
 // local API. The proxy in front of the hosted machines relays bytes to the socket.
 //
 // Reaching the socket gives a connection no authority. The proxy is not the user, and
-// must not read the user's rooms or act as the user: a hosted page's authority is to
-// come only from a session the page makes with the daemon itself, end to end through
-// the proxy, to the machine's own key and then the user's sign-in. Until that session
-// exists the socket answers /healthz, with nothing in it about the user, and refuses
-// every other request. It serves none of the routes of LocalRoutes.
+// must not read the user's rooms or act as the user: a hosted page's authority comes
+// only from the session the page makes with the daemon itself at /session, end to end
+// through the proxy, to the machine's own key and then the user's sign-in (D-345,
+// hostedpage.go). Besides that session the socket answers /healthz, with nothing in it
+// about the user, and refuses every other request. It serves none of the routes of
+// LocalRoutes.
 //
 // Who may connect at all is decided by the directory the socket is in, not by the
 // daemon reading the caller's credentials. The kernel checks search permission on the
@@ -127,12 +128,13 @@ func listenSocketAt(path string, perm os.FileMode) (l net.Listener, served bool,
 	return l, false, nil
 }
 
-// socketUnavailable is what the socket answers to every request but /healthz.
-const socketUnavailable = "this machine's page is not available here until it reaches the machine end to end"
+// socketUnavailable is what the socket answers to every request but /healthz and /session.
+const socketUnavailable = "this machine's page is reached only through its session with the machine"
 
 // SocketHandler is what the socket serves: whether the daemon is up and its version, for
-// whatever runs the hosted machines, and a refusal for everything else. A connection to
-// the socket has proved nothing, so it is given nothing of the user's.
+// whatever runs the hosted machines, the page's session, and a refusal for everything
+// else. A connection to the socket has proved nothing, so it is given nothing of the
+// user's until it signs in inside the session.
 func (d *Daemon) SocketHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -142,6 +144,7 @@ func (d *Daemon) SocketHandler() http.Handler {
 		}
 		writeJSON(w, map[string]any{"ok": true, "version": version})
 	})
+	mux.HandleFunc("/session", d.handleHostedSession)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, socketUnavailable, http.StatusServiceUnavailable)
 	})

@@ -74,6 +74,12 @@ export function signingBytes(r) {
       b.num(r.sessionCutoffs.length);
       for (const c of r.sessionCutoffs) { b.str(c.room); b.str(c.session); b.num(c.sequence); }
       return b.done();
+    case 5:
+      // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
+      b.str(NS + "/page-sign-in/v5");
+      b.num(5);
+      b.str(r.user); b.str(r.machine); b.str(r.page); b.str(r.pageKey); b.str(r.challenge);
+      return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
 }
@@ -106,10 +112,24 @@ export async function describe(r, disowned) {
     lines.push(["Machine it removes", r.machine]);
     const n = r.scheme === 3 ? r.cutoffs.length : r.sessionCutoffs.length;
     lines.push(["Rooms where some of its turns still count", String(n)]);
+  } else if (r.scheme === 5) {
+    lines.push(["What", "signing in to your page on this browser"]);
+    lines.push(["You", r.user]);
+    lines.push(["Page", r.page]);
+    lines.push(["Machine", r.machine]);
   } else {
     throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
   }
   return lines;
+}
+
+// signInAllowed reports whether the page may sign a hosted page's sign-in for the page at
+// address: only one that names that page, which is a hosted page, so that a sign-in is
+// signed for the page it returns to and no other.
+export function signInAllowed(record, address) {
+  if (record.scheme !== 5) return true;
+  if (hostedID(address) === null) return false;
+  return record.page === new URL(address).origin;
 }
 
 // hostedID is the <id> of a hosted user's page at https://<id>.cogmer.ai, or null for

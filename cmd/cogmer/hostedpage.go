@@ -1,0 +1,596 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// --- a hosted user's page and its session with the machine (D-345) ---
+//
+// A hosted user reads and acts on their rooms from a page at https://<id>.cogmer.ai. The proxy in
+// front of the hosted machines relays the page's WebSocket to the daemon's socket at /session, or
+// the page dials the machine's key through the relay, and either way the page and the daemon run
+// the Noise handshake of D-341 to the X25519 form of the machine key. Reaching the socket or the
+// relay gives a connection nothing (D-325): authority comes only from what the page proves inside
+// the session.
+//
+// The page proves it is the user's in one of two ways, on the session's first line:
+//
+//   - "signin <json>": a record of the user's passkey sign-in, which names this machine, the page,
+//     a P-256 key the page made and keeps, and a challenge this machine issued, with the passkey's
+//     WebAuthn assertion over the record's hash and the page key's signature over this session's
+//     handshake hash. The machine admits the page key.
+//   - "key <page key> <proof>": the page key's signature over this session's handshake hash, from
+//     a page key the machine admitted.
+//
+// "challenge" asks for a challenge to sign in with, and gets nothing else. A page that proves
+// nothing gets a refusal and the connection ends.
+//
+// After the proof each line is a request, in the lines of D-301: a path is a read, and
+// "POST <path> <length>" followed by that many bytes of body is an action. The routes are the
+// view's reads and the actions the user takes on the page, and an action must be a POST, as on
+// loopback. The session's proof takes the place of the header and the Host and Origin checks of
+// D-087, which guard a listener any page in the browser can reach and have nothing to guard here.
+
+const (
+	// pageSignInScheme is the scheme of the sign-in record, among the records the signing page
+	// shows and has the passkey sign (D-330).
+	pageSignInScheme = 5
+	// pageSessionLabel separates a page key's signature over a handshake hash from anything
+	// else a P-256 key might sign.
+	pageSessionLabel = protocolNamespace + "/page-session/v1"
+	// pageChallengeTTL bounds how long a challenge waits for the user to sign in with it, which
+	// includes a trip to the signing page and back.
+	pageChallengeTTL = 10 * time.Minute
+	// pageChallengesHeld bounds the challenges waiting at once, so that a page that only asks
+	// for challenges cannot make the daemon hold many.
+	pageChallengesHeld = 32
+	// pageKeyUnused is how long an admitted page key counts without being used. A page that
+	// connects again within it signs in with its key, and one that does not signs in with
+	// the passkey again.
+	pageKeyUnused = 30 * 24 * time.Hour
+	// pageKeysHeld bounds the page keys admitted at once, the least recently used going first.
+	pageKeysHeld = 16
+	// pageKeyTouchEvery bounds how often a page key's last use is written to disk.
+	pageKeyTouchEvery = time.Hour
+	// hostedMaxLine is the longest line a page sends, which a sign-in with its assertion fits.
+	hostedMaxLine = 16 << 10
+	// hostedMaxBody is the largest body of an action.
+	hostedMaxBody = 1 << 20
+	// pageKeysFile holds the admitted page keys in the state directory.
+	pageKeysFile = "page-keys.json"
+)
+
+// hostedPageRe is the form of a hosted page's address, https://<id>.cogmer.ai, as the signing page
+// reads it (hostedID in web/sign/record.js).
+var hostedPageRe = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.cogmer\.ai$`)
+
+// PageSignIn is the record a user's passkey signs to admit a page key on this machine. The signing
+// page shows its fields and has the passkey sign its hash, as for every record the passkey signs.
+type PageSignIn struct {
+	Scheme int `json:"scheme"`
+	// User is the user's identifier, the passkey's P-256 key.
+	User string `json:"user"`
+	// Machine is the machine key the page reached, as a relay address writes it.
+	Machine string `json:"machine"`
+	// Page is the page's address, https://<id>.cogmer.ai.
+	Page string `json:"page"`
+	// PageKey is the P-256 key the page made, as its uncompressed point in base64url.
+	PageKey string `json:"pageKey"`
+	// Challenge is the challenge this machine issued, in base64url.
+	Challenge string `json:"challenge"`
+}
+
+func (r PageSignIn) signingBytes() []byte {
+	var b idBytes
+	b.str(protocolNamespace + "/page-sign-in/v5")
+	b.num(pageSignInScheme)
+	b.str(r.User)
+	b.str(r.Machine)
+	b.str(r.Page)
+	b.str(r.PageKey)
+	b.str(r.Challenge)
+	return b
+}
+
+// Hash is what the passkey signs.
+func (r PageSignIn) Hash() [32]byte { return sha256.Sum256(r.signingBytes()) }
+
+// pageSignInLine is what a page sends after "signin".
+type pageSignInLine struct {
+	Record    PageSignIn `json:"record"`
+	Assertion Assertion  `json:"assertion"`
+	// Proof is the page key's signature over the handshake hash, as WebCrypto gives it: r and s,
+	// 32 bytes each, in base64url.
+	Proof string `json:"proof"`
+}
+
+// pageKeyRecord is an admitted page key, as page-keys.json holds it.
+type pageKeyRecord struct {
+	Key   string    `json:"key"`
+	Page  string    `json:"page"`
+	Added time.Time `json:"added"`
+	Used  time.Time `json:"used"`
+}
+
+// hostedState is what a hosted daemon holds for its page: the challenges waiting, and the page
+// keys it admitted, read from disk once.
+type hostedState struct {
+	mu         sync.Mutex
+	challenges map[string]time.Time
+	keys       []pageKeyRecord
+	loaded     bool
+	slots      chan struct{}
+}
+
+func (d *Daemon) hostedSlots() chan struct{} {
+	d.hostedPage.mu.Lock()
+	defer d.hostedPage.mu.Unlock()
+	if d.hostedPage.slots == nil {
+		d.hostedPage.slots = make(chan struct{}, viewMaxConns)
+	}
+	return d.hostedPage.slots
+}
+
+// issuePageChallenge makes a challenge for a sign-in and holds it for pageChallengeTTL.
+func (d *Daemon) issuePageChallenge() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	c := b64Strict.EncodeToString(raw)
+	h := &d.hostedPage
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.challenges == nil {
+		h.challenges = map[string]time.Time{}
+	}
+	for k, at := range h.challenges {
+		if time.Since(at) > pageChallengeTTL {
+			delete(h.challenges, k)
+		}
+	}
+	for len(h.challenges) >= pageChallengesHeld {
+		oldest, at := "", time.Time{}
+		for k, t := range h.challenges {
+			if oldest == "" || t.Before(at) {
+				oldest, at = k, t
+			}
+		}
+		delete(h.challenges, oldest)
+	}
+	h.challenges[c] = time.Now()
+	return c, nil
+}
+
+// takePageChallenge reports whether c is a challenge this machine issued and holds, and forgets
+// it, so that each is used once.
+func (d *Daemon) takePageChallenge(c string) bool {
+	h := &d.hostedPage
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	at, ok := h.challenges[c]
+	delete(h.challenges, c)
+	return ok && time.Since(at) <= pageChallengeTTL
+}
+
+func pageKeysPath() string { return filepath.Join(homeDir(), pageKeysFile) }
+
+// loadPageKeys reads the admitted page keys once, under h.mu.
+func (h *hostedState) loadPageKeys() {
+	if h.loaded {
+		return
+	}
+	h.loaded = true
+	raw, err := os.ReadFile(pageKeysPath())
+	if err != nil {
+		return
+	}
+	var keys []pageKeyRecord
+	if json.Unmarshal(raw, &keys) == nil {
+		h.keys = keys
+	}
+}
+
+// savePageKeys writes the admitted page keys, under h.mu, before anything relies on them.
+func (h *hostedState) savePageKeys() error {
+	if err := ensureStateDir(); err != nil {
+		return err
+	}
+	buf, err := json.MarshalIndent(h.keys, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(homeDir(), "."+pageKeysFile+"-*")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(buf); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), pageKeysPath())
+}
+
+// pruneLocked drops the page keys unused for pageKeyUnused, under h.mu.
+func (h *hostedState) pruneLocked(now time.Time) {
+	kept := h.keys[:0]
+	for _, k := range h.keys {
+		if now.Sub(k.Used) <= pageKeyUnused {
+			kept = append(kept, k)
+		}
+	}
+	h.keys = kept
+}
+
+// admitPageKey records key as a page key that speaks for the user, and writes it to disk before
+// the page is told.
+func (d *Daemon) admitPageKey(key, page string) error {
+	h := &d.hostedPage
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.loadPageKeys()
+	now := time.Now().UTC()
+	h.pruneLocked(now)
+	kept := h.keys[:0]
+	for _, k := range h.keys {
+		if k.Key != key {
+			kept = append(kept, k)
+		}
+	}
+	h.keys = append(kept, pageKeyRecord{Key: key, Page: page, Added: now, Used: now})
+	if len(h.keys) > pageKeysHeld {
+		sort.Slice(h.keys, func(i, j int) bool { return h.keys[i].Used.After(h.keys[j].Used) })
+		h.keys = h.keys[:pageKeysHeld]
+	}
+	return h.savePageKeys()
+}
+
+// pageKeyAdmitted reports whether key is an admitted page key that has been used within
+// pageKeyUnused, and records its use.
+func (d *Daemon) pageKeyAdmitted(key string) bool {
+	h := &d.hostedPage
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.loadPageKeys()
+	now := time.Now().UTC()
+	for i, k := range h.keys {
+		if k.Key != key {
+			continue
+		}
+		if now.Sub(k.Used) > pageKeyUnused {
+			return false
+		}
+		if now.Sub(k.Used) > pageKeyTouchEvery {
+			h.keys[i].Used = now
+			if err := h.savePageKeys(); err != nil {
+				log.Printf("hosted page: could not record a page key's use: %v", err)
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// parsePageKey reads a page key: an uncompressed P-256 point in base64url, as WebCrypto exports it.
+func parsePageKey(s string) (*ecdsa.PublicKey, error) {
+	raw, err := b64Strict.DecodeString(s)
+	if err != nil || len(raw) != 65 {
+		return nil, errors.New("a page key is an uncompressed P-256 point in base64url")
+	}
+	return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
+}
+
+// pageSessionMessage is what a page key signs to prove it holds the session whose handshake hash
+// is hash.
+func pageSessionMessage(hash [32]byte) []byte {
+	return append([]byte(pageSessionLabel), hash[:]...)
+}
+
+// verifyPageProof checks a page key's signature over the handshake hash, as WebCrypto's ECDSA
+// with SHA-256 gives it: r and s, 32 bytes each.
+func verifyPageProof(key *ecdsa.PublicKey, hash [32]byte, proof string) error {
+	sig, err := b64Strict.DecodeString(proof)
+	if err != nil || len(sig) != 64 {
+		return errors.New("the page's proof is not a P-256 signature")
+	}
+	digest := sha256.Sum256(pageSessionMessage(hash))
+	r := new(big.Int).SetBytes(sig[:32])
+	s := new(big.Int).SetBytes(sig[32:])
+	if !ecdsa.Verify(key, digest[:], r, s) {
+		return errors.New("the page's proof does not verify under its key")
+	}
+	return nil
+}
+
+// ownMachineKey is this machine's key as a relay address and a sign-in record write it.
+func (d *Daemon) ownMachineKey() string {
+	return relayKey(d.id.private.Public().(ed25519.PublicKey))
+}
+
+// checkPageSignIn verifies a sign-in for the session whose handshake hash is hash, and admits the
+// page key it names. Every check is made before the challenge is spent, except the challenge's own,
+// so that a record that fails for another reason leaves a page nothing to retry with.
+func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
+	r := s.Record
+	if r.Scheme != pageSignInScheme {
+		return fmt.Errorf("a sign-in is under scheme %d, not %d", r.Scheme, pageSignInScheme)
+	}
+	if !IsP256ID(d.id.User) || r.User != d.id.User {
+		return errors.New("the sign-in is not for this machine's user")
+	}
+	if r.Machine != d.ownMachineKey() {
+		return errors.New("the sign-in names another machine")
+	}
+	if !hostedPageRe.MatchString(r.Page) {
+		return errors.New("the sign-in names no hosted page")
+	}
+	pageKey, err := parsePageKey(r.PageKey)
+	if err != nil {
+		return err
+	}
+	if err := verifyPageProof(pageKey, hash, s.Proof); err != nil {
+		return err
+	}
+	if !d.takePageChallenge(r.Challenge) {
+		return errors.New("this machine is not waiting for that sign-in; sign in again")
+	}
+	user, err := P256FromID(d.id.User)
+	if err != nil {
+		return err
+	}
+	if err := s.Assertion.VerifyOver(user, r.Hash()); err != nil {
+		return fmt.Errorf("the passkey's sign-in does not verify: %w", err)
+	}
+	return d.admitPageKey(r.PageKey, r.Page)
+}
+
+// pageChallengeReply is what a page that asks for a challenge is sent: the challenge, and what
+// the sign-in record names besides the page's own address and key.
+type pageChallengeReply struct {
+	Challenge  string `json:"challenge"`
+	User       string `json:"user"`
+	Machine    string `json:"machine"`
+	Credential string `json:"credential,omitempty"`
+}
+
+// hostedSignIn reads the session's first line and answers it. It reports whether the session
+// is the user's.
+func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) bool {
+	_ = c.SetReadDeadline(time.Now().Add(viewIdle))
+	line, err := readViewLine(r)
+	if err != nil {
+		return false
+	}
+	verb, rest, _ := strings.Cut(line, " ")
+	refuse := func(why string) bool {
+		_ = writeViewReply(c, http.StatusUnauthorized, "text/plain", []byte(why+"\n"))
+		return false
+	}
+	switch verb {
+	case "challenge":
+		if !IsP256ID(d.id.User) {
+			return refuse("this machine's user has no passkey to sign in with")
+		}
+		ch, err := d.issuePageChallenge()
+		if err != nil {
+			return refuse("this machine could not make a challenge")
+		}
+		body, _ := json.Marshal(pageChallengeReply{Challenge: ch, User: d.id.User, Machine: d.ownMachineKey(), Credential: d.id.Passkey})
+		_ = writeViewReply(c, http.StatusOK, "application/json", body)
+		return false
+	case "signin":
+		var s pageSignInLine
+		if err := json.Unmarshal([]byte(rest), &s); err != nil {
+			return refuse("a sign-in does not read")
+		}
+		if err := d.checkPageSignIn(s, hash); err != nil {
+			return refuse(err.Error())
+		}
+	case "key":
+		key, proof, _ := strings.Cut(rest, " ")
+		pub, err := parsePageKey(key)
+		if err != nil {
+			return refuse(err.Error())
+		}
+		if err := verifyPageProof(pub, hash, proof); err != nil {
+			return refuse(err.Error())
+		}
+		if !d.pageKeyAdmitted(key) {
+			return refuse("this page is not signed in on this machine; sign in with your passkey")
+		}
+	default:
+		return refuse("this page has to sign in")
+	}
+	return writeViewReply(c, http.StatusOK, "text/plain", []byte("ok\n")) == nil
+}
+
+// sessionAction refuses anything but a POST, which keeps an action out of reach of a read.
+func sessionAction(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// sessionRead refuses anything but a GET.
+func sessionRead(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// hostedMux is the routes a signed-in page reaches: the view's reads, polled as the static page
+// polls them (D-307, D-308), and the actions the user takes on the page, pairing among them. A
+// hosted machine runs no sessions, so no hook route is here.
+func (d *Daemon) hostedMux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", sessionRead(d.health))
+	mux.HandleFunc("/snapshot", sessionRead(d.handleSnapshot))
+	mux.HandleFunc("/rooms", sessionRead(d.handleRooms))
+	mux.HandleFunc("/image/", sessionRead(d.handleImage))
+	mux.HandleFunc("/export", sessionRead(d.handleExport))
+	mux.HandleFunc("/names/noticed", sessionAction(d.handleNamesNoticed))
+	mux.HandleFunc("/names/name", sessionAction(d.handleNamesName))
+	mux.HandleFunc("/names/later", sessionAction(d.handleNamesLater))
+	mux.HandleFunc("/identity/notice/dismiss", sessionAction(d.handleKeyNoticeDismiss))
+	mux.HandleFunc("/room/guests", sessionAction(d.handleGuestChange))
+	mux.HandleFunc("/offer/send", sessionAction(d.handleSendOffer))
+	mux.HandleFunc("/pair/new", sessionAction(d.handlePairNew))
+	mux.HandleFunc("/verify/start", sessionAction(d.handleVerifyStart))
+	mux.HandleFunc("/verify/confirm", sessionAction(d.handleVerifyConfirm))
+	return mux
+}
+
+// readSessionRequest reads one request of a signed-in session: a path, which is a read, or
+// "POST <path> <length>" and the body.
+func readSessionRequest(r *bufio.Reader) (*http.Request, error) {
+	line, err := readViewLine(r)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(line, "/") {
+		return http.NewRequest(http.MethodGet, line, nil)
+	}
+	f := strings.Fields(line)
+	if len(f) != 3 || f[0] != http.MethodPost || !strings.HasPrefix(f[1], "/") {
+		return nil, errBadSessionRequest
+	}
+	n, err := strconv.Atoi(f[2])
+	if err != nil || n < 0 || n > hostedMaxBody {
+		return nil, errBadSessionRequest
+	}
+	body := make([]byte, n)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, f[1], bytes.NewReader(body))
+	if err != nil {
+		return nil, errBadSessionRequest
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return req, nil
+}
+
+var errBadSessionRequest = errors.New("a request is a path, or POST, a path and the body's length")
+
+// serveHostedConn serves one page session whose handshake hash is hash: the sign-in, then the
+// page's requests until the connection ends.
+func (d *Daemon) serveHostedConn(c net.Conn, hash [32]byte) {
+	defer c.Close()
+	r := bufio.NewReaderSize(c, hostedMaxLine)
+	if !d.hostedSignIn(c, r, hash) {
+		return
+	}
+	mux := d.hostedMux()
+	for {
+		_ = c.SetReadDeadline(time.Now().Add(viewIdle))
+		req, err := readSessionRequest(r)
+		if errors.Is(err, errBadSessionRequest) {
+			_ = writeViewReply(c, http.StatusBadRequest, "text/plain", []byte(err.Error()+"\n"))
+			return
+		}
+		if err != nil {
+			return
+		}
+		reply := &viewReply{header: http.Header{}, status: http.StatusOK}
+		mux.ServeHTTP(reply, req)
+		if reply.over {
+			reply = &viewReply{header: http.Header{"Content-Type": {"text/plain"}}, status: http.StatusRequestEntityTooLarge}
+			reply.body.WriteString("the answer is too large for the page\n")
+		}
+		mediaType := strings.TrimSpace(strings.SplitN(reply.header.Get("Content-Type"), ";", 2)[0])
+		if writeViewReply(c, reply.status, mediaType, reply.body.Bytes()) != nil {
+			return
+		}
+	}
+}
+
+// serveHostedSlot serves a session when a slot is free, at most viewMaxConns at a time, and
+// closes it otherwise.
+func (d *Daemon) serveHostedSlot(c net.Conn, hash [32]byte) {
+	slots := d.hostedSlots()
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+		d.serveHostedConn(c, hash)
+	default:
+		c.Close()
+	}
+}
+
+// ServeHostedView serves the page sessions that arrive through the relay on l, whose handshakes
+// the relay listener has run.
+func (d *Daemon) ServeHostedView(l net.Listener) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		nc, ok := c.(*noiseConn)
+		if !ok {
+			c.Close()
+			continue
+		}
+		go d.serveHostedSlot(nc, nc.hash)
+	}
+}
+
+// handleHostedSession takes a page's WebSocket at /session on the socket, which the proxy relays
+// from https://<id>.cogmer.ai/session, runs the handshake and serves the session. Any origin may
+// open it, since the session's proof and not where it came from is what admits a page.
+func (d *Daemon) handleHostedSession(w http.ResponseWriter, r *http.Request) {
+	if d.pageStatic == nil {
+		http.Error(w, socketUnavailable, http.StatusServiceUnavailable)
+		return
+	}
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	c.SetReadLimit(1 << 20)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	nc, err := noiseRespond(ctx, c, d.pageStatic)
+	cancel()
+	if err != nil {
+		c.CloseNow()
+		return
+	}
+	d.serveHostedSlot(nc, nc.(*noiseConn).hash)
+}
