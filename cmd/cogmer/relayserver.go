@@ -86,7 +86,12 @@ func defaultRelayConfig() relayConfig {
 	}
 }
 
-type relayMachine struct{ c *websocket.Conn }
+// relayMachine is a registered machine's control connection. ready is closed once the machine has
+// been sent "ok", or the attempt to send it has failed, and a dial writes to c only after it.
+type relayMachine struct {
+	c     *websocket.Conn
+	ready chan struct{}
+}
 
 type relayBucket struct {
 	tokens float64
@@ -121,6 +126,9 @@ type relayServer struct {
 	machines map[string]*relayMachine
 	waiting  map[string]relayPending
 	relayed  int
+	// beforeRegister, when a test sets it, runs after a machine has proved its key and before the
+	// key is entered in machines.
+	beforeRegister func()
 }
 
 func newRelayServer(cfg relayConfig) *relayServer {
@@ -304,28 +312,39 @@ func (r *relayServer) serve(w http.ResponseWriter, req *http.Request) {
 		c.Close(websocket.StatusPolicyViolation, "the signature does not prove the key")
 		return
 	}
-	if err := c.Write(hctx, websocket.MessageText, []byte("ok")); err != nil {
-		return
-	}
 
-	m := &relayMachine{c: c}
+	// The key is in the table before the machine is told "ok", since a machine that has its "ok"
+	// is reached at once by whoever it tells, and a dial that found no key would be refused with
+	// 404 (D-337). A dial that finds the key first waits for ready, so that the machine reads "ok"
+	// before any "dial".
+	if r.beforeRegister != nil {
+		r.beforeRegister()
+	}
+	m := &relayMachine{c: c, ready: make(chan struct{})}
 	r.mu.Lock()
 	if old := r.machines[keyText]; old != nil {
 		go old.c.Close(websocket.StatusGoingAway, "replaced by a newer registration of the key")
 	}
 	r.machines[keyText] = m
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		if r.machines[keyText] == m {
+			delete(r.machines, keyText)
+		}
+		r.mu.Unlock()
+	}()
+	err = c.Write(hctx, websocket.MessageText, []byte("ok"))
+	close(m.ready)
+	if err != nil {
+		return
+	}
 	go r.keepalive(ctx, c)
 	for { // the machine sends nothing here; reading answers pings and notices when it goes
 		if _, _, err := c.Read(ctx); err != nil {
-			break
+			return
 		}
 	}
-	r.mu.Lock()
-	if r.machines[keyText] == m {
-		delete(r.machines, keyText)
-	}
-	r.mu.Unlock()
 }
 
 // relayPending is a dial waiting for the machine's side: the connection goes to conn, and done ends
@@ -481,7 +500,12 @@ func (r *relayServer) dial(w http.ResponseWriter, req *http.Request) {
 	r.waiting[id] = relayPending{conn: ch, done: ctx.Done()}
 	r.mu.Unlock()
 	wctx, cancel := context.WithTimeout(ctx, r.cfg.answerWait)
-	err = m.c.Write(wctx, websocket.MessageText, []byte("dial "+id+" "+proto))
+	select {
+	case <-m.ready:
+		err = m.c.Write(wctx, websocket.MessageText, []byte("dial "+id+" "+proto))
+	case <-wctx.Done():
+		err = wctx.Err()
+	}
 	cancel()
 	var dc *websocket.Conn
 	if err == nil {
