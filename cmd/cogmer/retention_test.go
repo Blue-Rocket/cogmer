@@ -445,7 +445,7 @@ func TestTheIdentityScanContinuesPastARowARetentionDeleted(t *testing.T) {
 	if err := full.store.db.QueryRow(`SELECT rowid_alias, event_id FROM events WHERE content LIKE 'turn 001 %'`).Scan(&row, &id); err != nil {
 		t.Fatalf("setup: %v (%d events)", err, len(evs))
 	}
-	if err := full.d.members.setIdentityScanned(room.RoomID, row, id); err != nil {
+	if err := full.d.members.setIdentityScanned(room.RoomID, row, id, full.store.id); err != nil {
 		t.Fatal(err)
 	}
 	writeConfig(t, full, `{"retention": "1MB"}`)
@@ -455,5 +455,46 @@ func TestTheIdentityScanContinuesPastARowARetentionDeleted(t *testing.T) {
 	}
 	if got, err := full.d.members.identityScannedThrough(room.RoomID, full.store); err != nil || got != row {
 		t.Fatalf("the scan starts after row %d (%v), want %d", got, err, row)
+	}
+}
+
+// A room database made again in place of one the scan read is read from its first event, even
+// on a machine whose retention has recorded deletions in the new database, since the scan's
+// record names the database it was made in (D-320).
+func TestTheIdentityScanReadsARoomDatabaseMadeAgainFromItsStart(t *testing.T) {
+	full, _, room := retainedRoom(t)
+	var row int64
+	var id string
+	if err := full.store.db.QueryRow(`SELECT rowid_alias, event_id FROM events ORDER BY rowid_alias DESC LIMIT 1`).Scan(&row, &id); err != nil {
+		t.Fatal(err)
+	}
+	if err := full.d.members.setIdentityScanned(room.RoomID, row, id, full.store.id); err != nil {
+		t.Fatal(err)
+	}
+	var path string
+	if err := full.store.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	full.d.storesMu.Lock()
+	delete(full.d.stores, room.RoomID)
+	full.d.storesMu.Unlock()
+	full.store.Close()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	setHome(t, filepath.Dir(filepath.Dir(path)))
+	again, err := full.d.storeFor(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One answer that carries the turns outside the machine's window records deletions in
+	// the new database before anything is stored in it.
+	if _, err := again.RecordDropped(room.RoomID, map[string]int64{full.d.id.PeerID: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := full.d.members.identityScannedThrough(room.RoomID, again); err != nil || got != 0 {
+		t.Fatalf("the scan of a database made again starts after row %d (%v), want its first event", got, err)
 	}
 }

@@ -17,14 +17,14 @@ import "encoding/json"
 // Version 3 carries events signed for a user (D-239, an event a machine signs for
 // its user names the signing key) and sync requests signed under v5 with a chain,
 // which a version 2 reader cannot judge, so a machine on version 2 is told to upgrade
-// rather than handed events it would refuse one by one. A version 2 request is
-// still read, so a machine not yet upgraded is answered and reads that it is the
-// older side.
+// rather than handed events it would refuse one by one.
 //
 // Version 4 answers a poll a page at a time (D-366, a sync answer carries a bounded page
 // of events and the asker asks again from what it then holds). Every earlier version
 // answers and expects a whole room at once, which can exceed a hosted daemon's limit on
-// memory, so the floor is 4 and a machine of an earlier version is told to upgrade.
+// memory, so the floor is 4. A poll of an earlier version is answered with version 4 and
+// no events, which every earlier version reports by telling its user to upgrade the older
+// side, and its other requests are refused.
 const wireVersion = 4
 
 // minWireVersion is the oldest a peer may speak and still be read.

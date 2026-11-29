@@ -69,15 +69,19 @@ CREATE TABLE IF NOT EXISTS identity_push (
   PRIMARY KEY (hash, target)
 );
 -- How far the scan for lacking records has read each room's events: the row of the
--- last event it read and that event's identifier. It is kept here, beside the wants,
--- so that a want lost with membership.db is lost with the record of the scan that
--- made it, and the room's events are read again. The identifier says whether the room
--- database holds the event the scan stopped at, and a room database made again, which
--- does not, is read from its first event.
+-- last event it read, that event's identifier, and the identifier of the room database
+-- it read, which each room database makes when it is made (D-320). It is kept here,
+-- beside the wants, so that a want lost with membership.db is lost with the record of
+-- the scan that made it, and the room's events are read again. A room database made
+-- again has another identifier, and is read from its first event. A record an earlier
+-- program wrote has no database identifier, and the event's identifier says whether the
+-- room database holds the event the scan stopped at. store_id is added to a table made
+-- before it.
 CREATE TABLE IF NOT EXISTS identity_scanned (
   room_id  TEXT PRIMARY KEY,
   through  INTEGER NOT NULL,
-  event_id TEXT NOT NULL
+  event_id TEXT NOT NULL,
+  store_id TEXT NOT NULL DEFAULT ''
 );`
 
 const (
@@ -289,36 +293,36 @@ func (d *Daemon) scanWithheld() {
 		if err != nil || last <= after {
 			continue
 		}
-		if err := d.members.setIdentityScanned(room.RoomID, last, lastID); err != nil {
+		if err := d.members.setIdentityScanned(room.RoomID, last, lastID, store.id); err != nil {
 			log.Printf("identity: could not record how far %s's events were read: %v", room.RoomName, err)
 		}
 	}
 }
 
 // identityScannedThrough is the row after which the scan reads room's events: where
-// the last pass stopped, or 0 when no pass has read the room or the room's database
-// does not hold the event it stopped at, which is a database made again.
+// the last pass stopped in this room database, or 0 when no pass has read the room or
+// the pass read another database, one this database was made again in place of. A
+// database never numbers a row again, and a retention deletes rows without renumbering
+// any, so the row a pass stopped at needs no event there (D-320, D-364).
 func (m *Membership) identityScannedThrough(room string, s *Store) (int64, error) {
 	var through int64
-	var id string
-	err := m.db.QueryRow(`SELECT through, event_id FROM identity_scanned WHERE room_id = ?`, room).Scan(&through, &id)
+	var id, storeID string
+	err := m.db.QueryRow(`SELECT through, event_id, store_id FROM identity_scanned WHERE room_id = ?`, room).Scan(&through, &id, &storeID)
 	if err == sql.ErrNoRows {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
+	if storeID != "" {
+		if storeID != s.id {
+			return 0, nil
+		}
+		return through, nil
+	}
 	held, err := s.eventAtRow(through)
 	if err != nil {
 		return 0, err
-	}
-	// A retention deletes old rows and never renumbers one, so a row it deleted is still
-	// where the pass stopped in a database that records a deletion, which a database made
-	// again does not (D-320, D-364).
-	if held == "" {
-		if dropped, err := s.Dropped(room); err == nil && len(dropped) > 0 {
-			return through, nil
-		}
 	}
 	if held != id {
 		return 0, nil
@@ -326,10 +330,10 @@ func (m *Membership) identityScannedThrough(room string, s *Store) (int64, error
 	return through, nil
 }
 
-func (m *Membership) setIdentityScanned(room string, through int64, eventID string) error {
-	_, err := m.db.Exec(`INSERT INTO identity_scanned (room_id, through, event_id) VALUES (?,?,?)
-		ON CONFLICT(room_id) DO UPDATE SET through = excluded.through, event_id = excluded.event_id`,
-		room, through, eventID)
+func (m *Membership) setIdentityScanned(room string, through int64, eventID, storeID string) error {
+	_, err := m.db.Exec(`INSERT INTO identity_scanned (room_id, through, event_id, store_id) VALUES (?,?,?,?)
+		ON CONFLICT(room_id) DO UPDATE SET through = excluded.through, event_id = excluded.event_id, store_id = excluded.store_id`,
+		room, through, eventID, storeID)
 	return err
 }
 

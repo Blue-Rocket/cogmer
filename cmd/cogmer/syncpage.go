@@ -6,9 +6,13 @@ import (
 )
 
 // A poll is answered a page at a time (D-366, a sync answer carries a bounded page of
-// events and the asker asks again from what it then holds), and a peer of a wire version
-// before the one that pages is refused, since it would answer or expect a whole room at once. The page holds the changes to the guest list first, since the receiver judges
-// every other event by the list they make (D-235, a room's one guest list), and then the
+// events and the asker asks again from what it then holds). A poll of a wire version before
+// the one that pages is answered with this version and no events, which tells its user to
+// upgrade, since that version would answer or expect a whole room at once.
+//
+// The page holds the changes to the guest list first, with each signer's first event from
+// before user identities (D-364), since the receiver judges every other event by the list
+// they make (D-235, a room's one guest list), and then the
 // other events in the order the room lists them, each signer's from the sequence after the
 // one the asker holds, so that every signer's part of a page continues the asker's run.
 // The asker stores the page and asks again from what it then holds, until an answer says

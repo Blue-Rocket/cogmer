@@ -78,7 +78,17 @@ type Store struct {
 	// imageDir holds the room's pasted images as files named by their hash (D-213). It is
 	// fixed when the store opens, since the state directory is resolved from the environment.
 	imageDir string
+	// id is the identifier the database made when it was made, which a database made
+	// again in its place does not share (D-320).
+	id string
 }
+
+// storeIdentitySchema holds the identifier a room database makes for itself when it is
+// made, or when it is first opened by a program that has the table, so that a record
+// kept elsewhere of a row in it can tell this database from one made again in its place.
+const storeIdentitySchema = `
+CREATE TABLE IF NOT EXISTS store_identity (id TEXT NOT NULL);
+INSERT INTO store_identity (id) SELECT lower(hex(randomblob(16))) WHERE NOT EXISTS (SELECT 1 FROM store_identity);`
 
 const schema = `
 CREATE TABLE IF NOT EXISTS events (
@@ -246,7 +256,14 @@ func OpenStore(room string) (*Store, error) {
 	if _, err := db.Exec(retentionSchema); err != nil {
 		return nil, fmt.Errorf("init retention: %w", err)
 	}
-	return &Store{db: db, imageDir: filepath.Join(dir, room+".images")}, nil
+	if _, err := db.Exec(storeIdentitySchema); err != nil {
+		return nil, fmt.Errorf("init the database's identifier: %w", err)
+	}
+	var id string
+	if err := db.QueryRow(`SELECT id FROM store_identity LIMIT 1`).Scan(&id); err != nil {
+		return nil, fmt.Errorf("read the database's identifier: %w", err)
+	}
+	return &Store{db: db, imageDir: filepath.Join(dir, room+".images"), id: id}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
