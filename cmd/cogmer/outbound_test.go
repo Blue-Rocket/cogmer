@@ -46,11 +46,8 @@ var outboundCalls = map[site]struct {
 	{"probe.go", "exec.Command"}:                   {5, "runs the user's own claude and this binary on fixed test prompts, and launchctl"},
 	{"stop_unix.go", "exec.Command"}:               {2, "lsof and ps, which read this machine's processes"},
 	{"stop_windows.go", "exec.Command"}:            {2, "netstat and tasklist, which read this machine's processes"},
-	{"bridge.go", "http.Client"}:                   {1, "the daemon on loopback, for the Cowork bridge's relay of a hook's call"},
-	{"main.go", "http.Client"}:                     {6, "the daemon on loopback, for the hooks, the commands, its list of peers and its self-check, when each host last called, and a health probe of one address"},
 	{"main.go", "http.Get"}:                        {0, ""},
 	{"viewer.go", "http.NewRequest"}:               {1, "a request made in memory to run one of the daemon's own read routes for a page, which sends nothing"},
-	{"viewer.go", "http.Client"}:                   {1, "the daemon on loopback, for a cloud session's command to ask for the link to its room"},
 	{"transport.go", "http.Client"}:                {2, "a peer, over TLS pinned to its key, by TCP or the overlay"},
 	{"sync.go", "http.Client"}:                     {1, "the peer client it is handed, which is the one above"},
 	{"peerconns.go", "http.Client"}:                {2, "the peer client above, kept from one poll of an address to the next (D-303)"},
@@ -58,11 +55,13 @@ var outboundCalls = map[site]struct {
 	{"verify.go", "http.Client"}:                   {1, "the peer client it is handed, which is the one above"},
 	{"machineadd.go", "http.Client"}:               {3, "the peer client it is handed, to a machine being added, pinned to the key in the string the user entered"},
 	{"localguard.go", "http.Client"}:               {1, "the daemon on loopback, with the guard header attached in one place"},
-	{"selfcommands.go", "http.Client"}:             {1, "the daemon on loopback, asking a cloud session's daemon to read the plugin files before a command reads the identity"},
 	{"localguard.go", "http.NewRequest"}:           {1, "the same request"},
 	{"transport.go", "http.Transport"}:             {1, "the same client"},
 	{"transport.go", "net.Dialer"}:                 {1, "a peer's TCP address"},
 	{"localsocket.go", "net.DialTimeout"}:          {1, "the daemon's own socket on this machine, to find whether a daemon answers there before taking it (D-325)"},
+	{"localsocket.go", "http.Client"}:              {2, "the daemon on loopback, or on the command socket in the state directory when it holds one (D-327), for the hooks, the commands, the Cowork bridge's relay of a hook's call, and a health probe of one address"},
+	{"localsocket.go", "http.Transport"}:           {2, "the same client"},
+	{"localsocket.go", "net.Dialer"}:               {1, "the command socket in the state directory, in place of the daemon's loopback address (D-327)"},
 }
 
 var outboundSelectors = map[string]map[string]bool{

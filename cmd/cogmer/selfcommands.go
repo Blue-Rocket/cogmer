@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"time"
 )
@@ -56,7 +55,7 @@ func askDaemonToTakeCloudValue() {
 	if os.Getenv("CLAUDE_CODE_REMOTE") != "true" || os.Getenv(cloudKeyVar) != "" {
 		return
 	}
-	resp, err := localPost(&http.Client{Timeout: 3 * time.Second}, "http://"+addr()+"/cloud/take", []byte("{}"))
+	resp, err := localPost(localClient(3*time.Second), "http://"+addr()+"/cloud/take", []byte("{}"))
 	if err != nil {
 		return
 	}

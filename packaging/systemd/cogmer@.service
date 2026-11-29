@@ -16,6 +16,7 @@ User=%i
 UMask=0077
 
 # The state directory, made by systemd, owned by the account and closed to every other.
+# It holds commands.sock, on which commands run as the account reach the daemon.
 StateDirectory=cogmer/%i
 StateDirectoryMode=0700
 Environment=COGMER_HOME=/var/lib/cogmer/%i

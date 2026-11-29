@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -231,7 +230,7 @@ func (b *bridge) waitAnswering(limit time.Duration) bool {
 
 // postToDaemon sends one hook call to the local daemon.
 func postToDaemon(path string, body []byte, deadline time.Duration) ([]byte, error) {
-	resp, err := localPost(&http.Client{Timeout: deadline}, "http://"+addr()+path, body)
+	resp, err := localPost(localClient(deadline), "http://"+addr()+path, body)
 	if err != nil {
 		return nil, err
 	}

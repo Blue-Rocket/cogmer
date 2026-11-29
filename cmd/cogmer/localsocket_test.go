@@ -258,3 +258,143 @@ func TestADaemonRefusesASocketDirectoryOtherAccountsCanEnter(t *testing.T) {
 		t.Error("the daemon made its socket in a directory every account can enter")
 	}
 }
+
+// The command socket gives a connection the user's own authority, so only the user's account
+// may enter the directory it is in (D-327): not the proxy's group, and no other account.
+func TestTheCommandSocketDirectoryAdmitsOnlyItsAccount(t *testing.T) {
+	const self, other = 1001, 1002
+	for _, tc := range []struct {
+		perm os.FileMode
+		uid  int
+		ok   bool
+	}{
+		{0o700, self, true},
+		{0o750, self, false},
+		{0o710, self, false},
+		{0o701, self, false},
+		{0o755, self, false},
+		{0o700, other, false},
+		{0o700, 0, false},
+	} {
+		err := accountDirModeError("/var/lib/cogmer/alice", tc.perm, tc.uid, self)
+		if (err == nil) != tc.ok {
+			t.Errorf("mode %04o owned by %d: error %v, want ok=%v", tc.perm, tc.uid, err, tc.ok)
+		}
+	}
+}
+
+// A hosted daemon listens on no loopback port, so a command run on its server as the user's
+// account reaches it through the command socket in the state directory (D-327), which serves
+// the user's routes where the proxy's socket serves none. A command reaches only that socket
+// while the state directory holds it, even after the daemon stops, and never whatever answers
+// on the loopback address of a server many accounts share.
+func TestACommandReachesAHostedDaemonThroughItsAccountsSocket(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary and runs the daemon")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the socket is refused on Windows")
+	}
+	t.Parallel()
+	dir := t.TempDir()
+	bin := buildVersion(t, dir, "0.0.1")
+	short := func(prefix string, perm os.FileMode) string {
+		d, err := os.MkdirTemp("", prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(d) })
+		if err := os.Chmod(d, perm); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	sock := filepath.Join(short("cgs", 0o750), "daemon.sock")
+	home := short("cgh", 0o700)
+	commands := filepath.Join(home, commandSocketName)
+
+	// Something else answers as a daemon on the loopback address a command would otherwise
+	// try, as another account's daemon could on a shared server.
+	decoy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer decoy.Close()
+	go func() {
+		_ = http.Serve(decoy, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, map[string]any{"ok": true, "peerId": "someone-else", "version": "9.9.9"})
+		}))
+	}()
+	hooks := decoy.Addr().String()
+	env := append(os.Environ(),
+		"COGMER_HOME="+home, "COGMER_SOCKET="+sock,
+		"COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+freeAddr(t),
+		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+
+	daemon := exec.Command(bin, "daemon")
+	daemon.Env = env
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = daemon.Process.Kill(); _ = daemon.Wait() }()
+
+	c := unixClient(commands)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		resp, err := c.Get("http://" + hooks + "/healthz")
+		if err == nil {
+			resp.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no daemon answered on %s within 20s: %v", commands, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	fi, err := os.Stat(commands)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got&0o077 != 0 {
+		t.Errorf("the command socket has mode %04o, open to other accounts", got)
+	}
+	// The user's routes are served here, with the loopback listener's guard: the Host a
+	// command sends passes, and a write without the header is refused.
+	resp, err := c.Get("http://" + hooks + "/peers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("/peers on the command socket answered %d", resp.StatusCode)
+	}
+	resp, err = c.Post("http://"+hooks+"/verify/confirm", "text/plain", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a write with no X-Cogmer on the command socket answered %d, want %d", resp.StatusCode, http.StatusForbidden)
+	}
+
+	health := func() string {
+		cmd := exec.Command(bin, "health")
+		cmd.Env = append(env, "COGMER_HOST=claude")
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	if out := health(); !strings.Contains(out, "daemon  0.0.1") {
+		t.Errorf("a command did not reach the hosted daemon through the command socket:\n%s", out)
+	}
+
+	if err := daemon.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	_ = daemon.Wait()
+	if _, err := os.Lstat(commands); err != nil {
+		t.Fatalf("the daemon removed its command socket when it stopped: %v", err)
+	}
+	if out := health(); !strings.Contains(out, "daemon  not running") {
+		t.Errorf("with the hosted daemon stopped, a command reached something else:\n%s", out)
+	}
+}

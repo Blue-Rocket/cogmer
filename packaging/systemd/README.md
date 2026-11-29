@@ -25,7 +25,14 @@ that session is built, the socket answers `GET /healthz` with whether the daemon
 and its version, and answers 503 to everything else. Put nothing in the group but the
 proxy.
 
-The daemon runs no sessions, so no hook reaches it.
+The daemon also listens on `commands.sock` in its state directory, which only the account
+can enter, and serves there what a daemon on a user's own computer serves on loopback. A
+`cogmer` command run as the account with the account's `COGMER_HOME` reaches the daemon
+through it, such as
+`sudo -u <account> env COGMER_HOME=/var/lib/cogmer/<account> cogmer health`. A connection
+there has the user's authority, so the state directory admits no group. The socket stays
+when the daemon stops, so that a command then finds nothing answering and never another
+account's daemon on loopback.
 
 The sandbox gives each daemon:
 
