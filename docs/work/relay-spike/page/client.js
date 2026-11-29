@@ -13,19 +13,38 @@ const aes = k => subtle.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decry
 async function seal(k, n, ad, p) { return new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: nonce(n), additionalData: ad }, await aes(k), p)); }
 async function open(k, n, ad, c) { return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: nonce(n), additionalData: ad }, await aes(k), c)); }
 
+// The link names a machine by its Ed25519 public key, and the handshake is to that key's X25519 form,
+// u = (1 + y) / (1 - y) mod 2^255 - 19, where y is the Edwards point's y coordinate.
+const P = (1n << 255n) - 19n;
+const modpow = (b, e) => { let r = 1n; b %= P; while (e > 0n) { if (e & 1n) r = r * b % P; b = b * b % P; e >>= 1n; } return r; };
+export function x25519FromEd25519(pub) {
+  let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(i === 31 ? pub[i] & 0x7f : pub[i]);
+  const u = (1n + y) * modpow((1n - y + P) % P, P - 2n) % P;
+  const out = new Uint8Array(32);
+  let v = u;
+  for (let i = 0; i < 32; i++) { out[i] = Number(v & 0xffn); v >>= 8n; }
+  return out;
+}
+
 export function b64url(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
 
 export async function supported() {
   try { await subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']); return true; } catch { return false; }
 }
 
-// connect dials the daemon whose static public key is rs through the relay at url, and returns a
-// function that sends a request path and resolves to its status line and body.
-export async function connect(url, rs, token, mark = () => {}) {
+// connect dials the machine whose Ed25519 public key is edPub through the relay at url, and returns a
+// function that sends a request path and resolves to its status line and body. A text message is the
+// relay's own word, "waiting" while the machine is not connected, and is not part of the session.
+export async function connect(url, edPub, token, mark = () => {}) {
+  const rs = x25519FromEd25519(edPub);
   const ws = new WebSocket(url);
   ws.binaryType = 'arraybuffer';
   const inbox = [], waiters = [];
-  ws.onmessage = ev => { const m = new Uint8Array(ev.data); waiters.length ? waiters.shift()(m) : inbox.push(m); };
+  ws.onmessage = ev => {
+    if (typeof ev.data === 'string') { mark('relay: ' + ev.data); return; }
+    const m = new Uint8Array(ev.data); waiters.length ? waiters.shift()(m) : inbox.push(m);
+  };
   let failed = null;
   ws.onclose = ev => { failed = new Error('the relay closed the connection: ' + (ev.reason || ev.code)); while (waiters.length) waiters.shift()(null); };
   const next = () => inbox.length ? Promise.resolve(inbox.shift()) : new Promise(r => waiters.push(r));

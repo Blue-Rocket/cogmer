@@ -33,7 +33,7 @@ const relay = params.get('relay') || 'wss://relay.probe.cogmer.ai';
 try {
   if (!key) throw new Error('the link carries no key after #key=');
   if (!(await supported())) throw new Error('this browser has no X25519 in WebCrypto');
-  const conn = await connect(relay + '/dial?key=' + key, b64url(key), 'spike', mark);
+  const conn = await connect(relay + '/dial?hold=1&key=' + key, b64url(key), 'spike', mark);
   const { status, body } = await conn.request('/room');
   mark('first data');
   if (!status.startsWith('200')) throw new Error('the daemon answered ' + status);

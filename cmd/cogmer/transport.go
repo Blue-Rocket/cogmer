@@ -53,15 +53,15 @@ func ParseEndpoint(s string) (Endpoint, error) {
 	}
 	if i := strings.Index(s, "://"); i > 0 {
 		scheme, value := s[:i], s[i+3:]
-		switch scheme {
-		case schemeTCP, schemeTailcat:
-			if value == "" {
-				return Endpoint{}, fmt.Errorf("endpoint %q names a transport and no address", s)
-			}
-			return Endpoint{Scheme: scheme, Value: value}, nil
-		default:
+		// A scheme is a transport this build registered a dialer for: TCP and the overlay, and in a
+		// build with the relayspike tag the spike's relay.
+		if _, ok := dialers[scheme]; !ok {
 			return Endpoint{}, fmt.Errorf("no transport called %q", scheme)
 		}
+		if value == "" {
+			return Endpoint{}, fmt.Errorf("endpoint %q names a transport and no address", s)
+		}
+		return Endpoint{Scheme: scheme, Value: value}, nil
 	}
 	return Endpoint{Scheme: schemeTCP, Value: s}, nil
 }

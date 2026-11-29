@@ -62,6 +62,7 @@ var outboundCalls = map[site]struct {
 	{"localguard.go", "http.NewRequest"}:           {1, "the same request"},
 	{"transport.go", "http.Transport"}:             {1, "the same client"},
 	{"transport.go", "net.Dialer"}:                 {1, "a peer's TCP address"},
+	{"relayspike.go", "net.Dialer"}:                {1, "a machine's direct name, in a build with the relayspike tag only, which no release has"},
 	{"localsocket.go", "net.DialTimeout"}:          {1, "the daemon's own socket on this machine, to find whether a daemon answers there before taking it (D-325)"},
 }
 
@@ -137,6 +138,7 @@ var knownDependencies = map[string]string{
 	"github.com/yuin/goldmark/util":          "renders text to HTML locally; its packages import no network or process package",
 	"modernc.org/sqlite":                     "the local stores",
 	"golang.org/x/term":                      "reads a terminal",
+	"github.com/coder/websocket":             "the relay spike's WebSocket to the relay COGMER_RELAY_URL names, in a build with the relayspike tag only, which no release has",
 }
 
 func TestEveryDependencyIsOneWeKnowTheReachOf(t *testing.T) {
