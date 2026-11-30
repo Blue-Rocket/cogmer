@@ -3,14 +3,21 @@
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity, trust
 
 **Decision.** Every signature covers a domain-separation tag that begins with
-`protocolNamespace`, which is `peer-room`, arbitrary on purpose, and never changes. Apart
-from a WebAuthn site name, the product name appears in no signed bytes. A record that a
-passkey or the root signs covers the SHA-256 of the site the signing credential belongs to,
-`cogmer.ai` or `root.cogmer.ai`, and that site's origin (D-309, a user's master key is a
-passkey for the site cogmer.ai; D-330, a record the passkey signs is a WebAuthn assertion
-over the hash of its fields; D-361, cogmer's root is an AWS KMS key and a security key kept
-offline, either of which signs). WebAuthn binds a credential to one site for life, so a site
-name cannot be an arbitrary constant as `protocolNamespace` is.
+`protocolNamespace`, which is `peer-room`, arbitrary on purpose, and never changes, so that
+no signing tag names the product. A signed record can still carry the domain `cogmer.ai` as
+data, which this decision does not govern. A record that a passkey or the root signs covers
+the SHA-256 and the origin of the WebAuthn site the signing credential belongs to,
+`cogmer.ai` or `root.cogmer.ai` (D-309, a user's master key is a passkey for the site
+cogmer.ai; D-330, a record the passkey signs is a WebAuthn assertion over the hash of its
+fields; D-361, cogmer's root is an AWS KMS key and a security key kept offline, either of
+which signs). An operator's certificate carries the domain of its machines' public names,
+and a hosted machine's certificate carries its public name (D-356, the root certifies an
+operator's identifier, name and key for a period; D-357, a hosted machine is marked by a
+certificate from its operator's key). A hosted page's sign-in record carries the page's
+address (D-345, a hosted page gets its authority from its session with the machine and a
+passkey sign-in). WebAuthn binds a credential to one site for life, and a host name says
+where a machine or a page is reached, so none of these can be an arbitrary constant as
+`protocolNamespace` is.
 
 **Support.**
 - Domain separation needs stability and uniqueness and does not need meaning. A tag that
