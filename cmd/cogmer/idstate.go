@@ -60,6 +60,11 @@ type MachineState struct {
 	// sessions sign its turns (D-250, a removal of a cloud key names a cutoff for each
 	// of its session keys in each room). A session key absent counts nothing.
 	SessionCutoffs map[string]map[string]int64
+	// Retired is set for a removed machine whose every removal is a retirement, which
+	// names no cutoff, so that every event it signed counts (D-367, a machine restored
+	// from a copy taken while it ran is given a new key, and its old key is retired with
+	// every event it signed still counting).
+	Retired bool
 	// Disowned is set for a machine whose every certificate is under a shared key the
 	// user disowned, which is removed from the start (D-314, a user can disown a
 	// shared key they did not make, and its machines are removed from the start).
@@ -75,7 +80,7 @@ func (m *MachineState) counts(signer, room string, sequence int64) bool {
 	if !m.Current {
 		return false
 	}
-	if !m.Removed {
+	if !m.Removed || m.Retired {
 		return true
 	}
 	var cutoff int64
@@ -271,6 +276,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 		}
 		m.Removed = true
 		m.Cutoffs, m.SessionCutoffs = removalCutoffs(r.Machine, s.Removals)
+		m.Retired = onlyRetired(r.Machine, s.Removals)
 	}
 
 	sort.Slice(s.Discarded, func(i, j int) bool {
@@ -516,12 +522,15 @@ func (s *UserState) mayRemove(r Removal) error {
 // session, and one under the cloud scheme no room, so a removal of a cloud key under
 // the machine scheme leaves every session of it counting nothing. A cutoff whose
 // lowest is 0 is left out, which reads the same as a cutoff of 0.
+//
+// A retirement names no cutoff and limits nothing, so it is left out here, and a machine
+// that only retirements remove counts every event (onlyRetired).
 func removalCutoffs(machine string, removals map[[32]byte]Removal) (map[string]int64, map[string]map[string]int64) {
 	var mine []Removal
 	rooms := map[string]bool{}
 	sessions := map[[2]string]bool{}
 	for _, r := range removals {
-		if r.Machine != machine {
+		if r.Machine != machine || r.Retires() {
 			continue
 		}
 		mine = append(mine, r)
@@ -572,6 +581,26 @@ func removalCutoffs(machine string, removals map[[32]byte]Removal) (map[string]i
 		}
 	}
 	return out, bySession
+}
+
+// onlyRetired reports whether every removal of machine is a retirement, so that every
+// event it signed counts (D-367, a machine restored from a copy taken while it ran is
+// given a new key, and its old key is retired with every event it signed still
+// counting). A removal with cutoffs beside a retirement limits the machine as it would
+// alone, since a cutoff only moves earlier (D-220, a removal names the last event of a
+// machine that counts).
+func onlyRetired(machine string, removals map[[32]byte]Removal) bool {
+	found := false
+	for _, r := range removals {
+		if r.Machine != machine {
+			continue
+		}
+		if !r.Retires() {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // certSupersedes reports whether machine certificate a, with hash ha, is the

@@ -333,6 +333,30 @@ func (d *Daemon) storeOwnChain() {
 	}
 }
 
+// chainFromRecords is the chain the user's records in members give the key machine: its
+// winning certificate and the winning shared-key certificate of that certificate's
+// version, which verify together. A renaming and a restored machine's new key take their
+// chain from it.
+func chainFromRecords(members *Membership, user, machine string) (Chain, bool) {
+	certs, _ := members.displayCerts(user)
+	cert, ok := certs[machine]
+	if !ok {
+		return Chain{}, false
+	}
+	rs, _, _ := members.IdentityRecords(user)
+	st := Resolve(user, rs)
+	for _, c := range rs.Shared {
+		if c.Version == cert.SharedVersion && c.SharedKey == st.SharedKeys[c.Version] {
+			chain := Chain{Shared: c, Machine: cert}
+			if _, err := chain.Verify(user, machine); err != nil {
+				return Chain{}, false
+			}
+			return chain, true
+		}
+	}
+	return Chain{}, false
+}
+
 // saveIdentityIn writes identity.json into dir. The private key is never in it.
 func saveIdentityIn(dir string, id *Identity) error {
 	buf, err := json.MarshalIndent(id, "", "  ")
@@ -470,28 +494,41 @@ func (d *Daemon) certifyMachine(machine, name string) error {
 	if !id.HasUser() {
 		return errors.New("this machine speaks for no user")
 	}
-	pub, err := PublicFromPeerID(machine)
-	if err != nil {
-		return err
-	}
-	shared, version, ok, err := loadSharedKeyIn(d.homeDirectory())
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("this machine holds no shared key, so it cannot certify a machine")
-	}
 	kind := KindMachine
 	if certs, _ := d.members.displayCerts(id.User); certs[machine].Kind != "" {
 		kind = certs[machine].Kind
 	}
-	cert := CertifyMachine(shared, id.User, version, pub, kind, name, d.members.highestSerial(id.User)+1)
+	_, err := certifyMachineIn(d.homeDirectory(), d.members, id.User, machine, name, kind)
+	return err
+}
+
+// certifyMachineIn signs a certificate for machine, one of user's machines, under name
+// and kind and the next serial, with the shared key held in the state directory dir,
+// and keeps it with the user's records in members. A renaming, an addition and a
+// restored machine's new key (D-367, a machine restored from a copy taken while it ran
+// is given a new key, and its old key is retired with every event it signed still
+// counting) all certify through it.
+func certifyMachineIn(dir string, members *Membership, user, machine, name, kind string) (MachineCert, error) {
+	pub, err := PublicFromPeerID(machine)
+	if err != nil {
+		return MachineCert{}, err
+	}
+	shared, version, ok, err := loadSharedKeyIn(dir)
+	if err != nil {
+		return MachineCert{}, err
+	}
+	if !ok {
+		return MachineCert{}, errors.New("this machine holds no shared key, so it cannot certify a machine")
+	}
+	cert := CertifyMachine(shared, user, version, pub, kind, name, members.highestSerial(user)+1)
 	body, err := json.Marshal(cert)
 	if err != nil {
-		return err
+		return MachineCert{}, err
 	}
-	_, _, err = d.members.PutIdentityRecord(RecordMachine, id.User, body)
-	return err
+	if _, _, err := members.PutIdentityRecord(RecordMachine, user, body); err != nil {
+		return MachineCert{}, err
+	}
+	return cert, nil
 }
 
 // refreshOwnChain takes as this machine's chain the certificate its user's records
@@ -502,32 +539,15 @@ func (d *Daemon) refreshOwnChain() {
 	if !id.HasUser() {
 		return
 	}
-	certs, _ := d.members.displayCerts(id.User)
-	cert, ok := certs[id.PeerID]
-	if !ok || cert.Hash() == id.Chain.Machine.Hash() {
-		return
-	}
-	rs, _, _ := d.members.IdentityRecords(id.User)
-	st := Resolve(id.User, rs)
-	var shared *SharedKeyCert
-	for i, c := range rs.Shared {
-		if c.Version == cert.SharedVersion && c.SharedKey == st.SharedKeys[c.Version] {
-			shared = &rs.Shared[i]
-			break
-		}
-	}
-	if shared == nil {
-		return
-	}
-	chain := Chain{Shared: *shared, Machine: cert}
-	if _, err := chain.Verify(id.User, id.PeerID); err != nil {
+	chain, ok := chainFromRecords(d.members, id.User, id.PeerID)
+	if !ok || chain.Machine.Hash() == id.Chain.Machine.Hash() {
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := *d.id
 	next.Chain = &chain
-	next.MachineID = cert.Name
+	next.MachineID = chain.Machine.Name
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
 		return
 	}

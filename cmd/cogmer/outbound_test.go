@@ -69,6 +69,7 @@ var outboundCalls = map[site]struct {
 	{"relay.go", "http.Client"}:                         {1, "cogmer's relay, or the one COGMER_RELAY_URL or an address names, through the proxy the environment names (D-338, D-340)"},
 	{"relay.go", "http.Transport"}:                      {1, "the same client"},
 	{"relay.go", "websocket.Dial"}:                      {3, "the relay, on the same client: the machine's registration, a dial of a machine's key, and this machine's side of a dial the relay announces"},
+	{"rekey.go", "net.DialTimeout"}:                     {2, "the daemon's own socket or its loopback addresses on this machine, connected to and closed at once, to refuse a re-key while a daemon answers there (D-367)"},
 	{"localsocket.go", "net.DialTimeout"}:               {1, "the daemon's own socket on this machine, to find whether a daemon answers there before taking it (D-325)"},
 	{"localsocket.go", "http.Client"}:                   {2, "the daemon on loopback, or on the command socket in the state directory when it holds one (D-327), for the hooks, the commands, the Cowork bridge's relay of a hook's call, and a health probe of one address"},
 	{"localsocket.go", "http.Transport"}:                {2, "the same client"},
