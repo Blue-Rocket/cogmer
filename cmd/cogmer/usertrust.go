@@ -72,7 +72,17 @@ func (m *Membership) StoreChain(c Chain) error {
 func (m *Membership) RemovalsSeen(user string) []string {
 	st := m.UserState(user, nil)
 	var out []string
-	for h := range st.Removals {
+	for h, r := range st.Removals {
+		// A retirement marks none of its machine's events, so a receiver that lacks it
+		// judges every event as it would holding it, and an event names none, so that a
+		// receiver from before the retirement's scheme does not withhold the user's turns
+		// for a record it cannot read (D-367, a machine restored from a copy taken while it
+		// ran is given a new key, and its old key is retired with every event it signed
+		// still counting; D-221, an event whose identity version the receiver lacks is
+		// withheld until fetched).
+		if r.Retires() {
+			continue
+		}
 		out = append(out, hex.EncodeToString(h[:]))
 	}
 	sort.Strings(out)
