@@ -79,7 +79,8 @@ func (m *Membership) RemovalsSeen(user string) []string {
 		// for a record it cannot read (D-367, a machine restored from a copy taken while it
 		// ran is given a new key, and its old key is retired with every event it signed
 		// still counting; D-221, an event whose identity version the receiver lacks is
-		// withheld until fetched).
+		// withheld from the assistant until fetched; D-239, an event a machine signs for its user names
+		// the user, the signing key, the shared-key version and the removals seen).
 		if r.Retires() {
 			continue
 		}
