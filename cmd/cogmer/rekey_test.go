@@ -208,6 +208,9 @@ func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
 			t.Errorf("the %s holds sequence conflicts %v (%v)", p.name, cs, err)
 		}
 	}
+	if seen := b.d.members.RemovalsSeen(user); len(seen) != 0 {
+		t.Errorf("the restored machine's events name the removals %v, and a retirement is to be named by none", seen)
+	}
 	if !b.d.members.UserState(user, nil).Counts(old, old, room.RoomID, 2) {
 		t.Error("the restored machine does not count the old key's turn past the copy, which it fetched back")
 	}
