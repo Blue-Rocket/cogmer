@@ -138,6 +138,8 @@ func main() {
 		}
 	case "relay":
 		runRelay(os.Args[2:])
+	case "rekey":
+		runRekey(os.Args[2:])
 	case "probe-hook":
 		if len(os.Args) < 4 {
 			os.Exit(0)
@@ -162,6 +164,7 @@ func usage() {
   cogmer log             Print the room transcript
   cogmer version         Print the build version
   cogmer relay           Run cogmer's relay on a server, behind a proxy that ends TLS
+  cogmer rekey           Give a stopped, restored machine a new key, retiring the old (D-367)
   cogmer where           Print the address to watch the room at
   cogmer whoami          Show this peer's identity and room
   cogmer machines        Open the page where your machines are added, renamed and recovered

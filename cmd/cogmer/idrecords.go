@@ -67,6 +67,13 @@ const (
 	passkeyCloudRemovalScheme = 4
 )
 
+// retirementScheme is the removal of a machine key that a restored machine no longer
+// holds, which names no cutoff: every event the key signed goes on counting, and the key
+// may no longer connect, sync or be admitted (D-367, a machine restored from a copy taken
+// while it ran is given a new key, and its old key is retired with every event it signed
+// still counting). It stands beside schemes 1 to 4, and only a shared key signs it.
+const retirementScheme = 5
+
 type SharedKeyCert struct {
 	Scheme    int    `json:"scheme"`
 	User      string `json:"user"`
@@ -524,12 +531,44 @@ func sessionCutoffLess(a, b SessionCutoff) bool {
 	return a.Session < b.Session
 }
 
+// SignRetirement signs, with the shared key of version signerVersion, the retirement of
+// machine, a removal that names no cutoff, so that every event machine signed goes on
+// counting (D-367, a machine restored from a copy taken while it ran is given a new key,
+// and its old key is retired with every event it signed still counting).
+func SignRetirement(signer ed25519.PrivateKey, signerVersion uint64, user, machine string) (Removal, error) {
+	r := Removal{
+		Scheme:        retirementScheme,
+		User:          user,
+		Machine:       machine,
+		SignerLevel:   LevelShared,
+		Signer:        PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
+		SignerVersion: signerVersion,
+		Cutoffs:       []RoomCutoff{},
+	}
+	if err := r.checkShape(); err != nil {
+		return Removal{}, err
+	}
+	msg, _ := r.signingBytes()
+	r.Signature = signID(signer, msg)
+	return r, nil
+}
+
+// Retires reports whether r is a retirement, which names no cutoff and leaves every
+// event of its machine counting.
+func (r Removal) Retires() bool { return r.Scheme == retirementScheme }
+
 // Again signs r's cutoffs anew with signer, under r's own scheme, for a removal
 // carried over to a new shared key (D-220, a removal names the last event of a
 // machine that counts).
 func (r Removal) Again(signer ed25519.PrivateKey, level Level, signerVersion uint64) (Removal, error) {
 	if r.isPasskey() {
 		return Removal{}, errors.New("a removal the passkey signed is the master's, and no shared key signs it again")
+	}
+	if r.Retires() {
+		if level != LevelShared {
+			return Removal{}, errors.New("only a shared key signs a retirement")
+		}
+		return SignRetirement(signer, signerVersion, r.User, r.Machine)
 	}
 	if r.Scheme == cloudRemovalScheme {
 		return SignCloudRemoval(signer, level, signerVersion, r.User, r.Machine, r.SessionCutoffs)
@@ -565,6 +604,15 @@ func (r Removal) checkShape() error {
 	}
 	if _, err := PublicFromPeerID(r.Machine); err != nil {
 		return fmt.Errorf("removed machine: %w", err)
+	}
+	if r.Retires() {
+		if r.SignerLevel != LevelShared {
+			return errors.New("a retirement is signed by a shared key, and by no other")
+		}
+		if len(r.Cutoffs) > 0 || len(r.SessionCutoffs) > 0 {
+			return errors.New("a retirement names a cutoff, which its scheme does not sign")
+		}
+		return nil
 	}
 	if r.Scheme == cloudRemovalScheme || r.Scheme == passkeyCloudRemovalScheme {
 		if len(r.Cutoffs) > 0 {
@@ -658,6 +706,16 @@ func (r Removal) signingBytes() ([]byte, error) {
 			b.str(c.Session)
 			b.num(uint64(c.Sequence))
 		}
+		return b, nil
+	case retirementScheme:
+		var b idBytes
+		b.str(protocolNamespace + "/retirement/v5")
+		b.num(retirementScheme)
+		b.str(r.User)
+		b.str(r.Machine)
+		b.num(uint64(r.SignerLevel))
+		b.str(r.Signer)
+		b.num(r.SignerVersion)
 		return b, nil
 	case cloudRemovalScheme:
 		var b idBytes

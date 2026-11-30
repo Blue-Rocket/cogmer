@@ -1053,6 +1053,10 @@ retiring an environment the user has stopped using withdraws nothing its session
 The page that removes a cloud environment lists its sessions by when each started, not
 only by key, so that a user can tell one session's turns from another's.
 
+A hosted machine that its operator brings back from a copy taken while it ran returns
+under a new key, and its old key stops speaking as the user with none of its turns marked,
+so that the turns it wrote after the copy, which colleagues still hold, count as they did.
+
 A user whose machine was stolen renews, with the recovery phrase in the daemon's page,
 the vouching that lets their machines speak as them. Every machine the user still has is
 vouched for again, and any machine the user does not recognize, such as one a thief
