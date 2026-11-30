@@ -196,15 +196,17 @@ it can say so when a command does not work.
   `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
   carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
 - cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
-  in an AWS account cogmer uses for nothing else, with a security key cogmer keeps offline as its
-  backup. AWS, anyone who gets into that account, or anyone who holds the security key and its PIN
-  could sign a list or certify an operator, and your daemon would then show a machine as hosted by
-  that operator. The gain is yours: cogmer can sign the revocation of an operator that breaks cogmer's
-  commitments within minutes, from any computer, with a second factor, where a key kept in a
-  safe could sign it only when someone could reach the safe, so your daemon, which fetches the
-  list of revoked operators once a day, stops trusting such an operator sooner. cogmer can also still revoke an operator, and certify operators, after
-  losing either key, since an AWS account fails by lockout or suspension and a security key by
-  loss.
+  in cogmer's AWS account, with a security key cogmer keeps offline as its backup. cogmer's
+  maintainer is that account's only administrator, the key signs only for a role that needs the
+  maintainer's second factor, and no server cogmer runs can sign with it. AWS, anyone who becomes
+  an administrator of that account, or anyone who holds the security key and its PIN could sign a
+  list or certify an operator, and your daemon would then show a machine as hosted by that
+  operator. The gain is yours: cogmer can sign the revocation of an operator that breaks cogmer's
+  commitments within minutes, from any computer, with a second factor, where a key kept in a safe
+  could sign it only when someone could reach the safe, so your daemon, which fetches the list of
+  revoked operators once a day, stops trusting such an operator sooner. cogmer can also still
+  revoke an operator, and certify operators, after losing either key, since an AWS account fails
+  by lockout or suspension and a security key by loss.
 - Before your daemon sends a turn, an invitation or a verification step to a machine that an
   operator hosts, it sends an empty request naming that machine to the operator's wake host,
   `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The

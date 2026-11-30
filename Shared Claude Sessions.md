@@ -893,11 +893,11 @@ lets it speak as them and keeps the newest turns of their rooms, up to an amount
 operator sets, and that older turns are deleted, so that the user chooses hosting knowing
 what they give the operator and what they give up.
 
-cogmer certifies an operator with a root key held apart from every server cogmer runs, as
-a key in an AWS account used for nothing else, with a security key kept offline as its
-backup, and every machine checks a hosted machine's operator against the root's public
-keys, which the released program carries, so that nobody who breaks into a server cogmer
-runs can make an operator that machines trust.
+cogmer certifies an operator with a root key that no server cogmer runs can sign with, a
+key at AWS that signs only for cogmer's maintainer with a second factor, with a security
+key kept offline as its backup, and every machine checks a hosted machine's operator
+against the root's public keys, which the released program carries, so that nobody who
+breaks into a server cogmer runs can make an operator that machines trust.
 
 cogmer's root can sign a list of revoked operators within minutes, from any computer, with a
 second factor, so that an operator that breaks cogmer's commitments is shut out of users' machines
@@ -908,10 +908,10 @@ its keys, since an AWS account fails by lockout or suspension and a security key
 a user stays protected from an operator that breaks cogmer's commitments after cogmer loses one
 of the keys.
 
-A user is told that AWS, anyone who gets into the AWS account that holds cogmer's root
-key, or anyone who holds its backup security key and PIN could make an operator that
-machines trust, and what holding a key at AWS gains them, so that the user knows whom the mark
-of a hosted machine rests on and why.
+A user is told that AWS, anyone who becomes an administrator of the AWS account that holds
+cogmer's root key, or anyone who holds its backup security key and PIN could make an
+operator that machines trust, and what holding a key at AWS gains them, so that the user
+knows whom the mark of a hosted machine rests on and why.
 
 A machine refuses to connect or sync with a hosted machine whose operator cogmer has
 revoked, or whose operator's certificate has ended, so that an operator that breaks
