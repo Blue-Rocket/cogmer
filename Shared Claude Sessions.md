@@ -3124,12 +3124,15 @@ The product, the plugin and the repository are `cogmer`. The name reaches the mo
 path, the binary, the plugin manifest, the state directory and the release path, and
 nowhere else.
 
-Nothing cryptographic carries the name. Signing uses a namespace that is arbitrary on
+No signing namespace carries the name. Signing uses a namespace that is arbitrary on
 purpose and never changes, because a namespace carrying a product name would make every
 signature ever produced depend on a naming decision. A signature scheme is added beside
 the current one and never edited, so a signature outlives every later change to what an
 event carries, and a rename after real events existed would mean carrying the old
-namespace for ever.
+namespace for ever. A tag that protects only a live exchange can carry the name, since
+nothing signed under it outlives the exchange. A signed record can carry the project's
+domain as data, where a passkey is bound to its site or a record says where a machine or
+a page is reached.
 
 The state directory is `~/.cogmer`, the one place the name reaches the filesystem, and
 nothing derives state from any other name.
