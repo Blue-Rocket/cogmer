@@ -3,8 +3,14 @@
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity, trust
 
 **Decision.** Every signature covers a domain-separation tag that begins with
-`protocolNamespace`, which is `peer-room`, arbitrary on purpose, and never changes. The
-product name appears in no signed bytes.
+`protocolNamespace`, which is `peer-room`, arbitrary on purpose, and never changes. Apart
+from a WebAuthn site name, the product name appears in no signed bytes. A record that a
+passkey or the root signs covers the SHA-256 of the site the signing credential belongs to,
+`cogmer.ai` or `root.cogmer.ai`, and that site's origin (D-309, a user's master key is a
+passkey for the site cogmer.ai; D-330, a record the passkey signs is a WebAuthn assertion
+over the hash of its fields; D-361, cogmer's root is an AWS KMS key and a security key kept
+offline, either of which signs). WebAuthn binds a credential to one site for life, so a site
+name cannot be an arbitrary constant as `protocolNamespace` is.
 
 **Support.**
 - Domain separation needs stability and uniqueness and does not need meaning. A tag that
