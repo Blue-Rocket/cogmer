@@ -16,8 +16,8 @@ import (
 
 // The copy of each passkey user's chain that the user's domain keeps (D-309, a user's master key is a
 // passkey for their domain's site), reached over HTTPS. A machine files its user's chain with
-// POST /chains/<credential> and a body of the user, the chain from version 1 to its head and the
-// certificates of the user's hosted machines, and a lookup is GET /chains/<credential>, which
+// POST /chains/<credential> and a body of the user, the chain from version 1 to its head, the
+// certificates of the user's hosted machines and the user's stamp, and a lookup is GET /chains/<credential>, which
 // answers every chain filed under the credential as filedChain encodes it, or 404 when there is
 // none. The copy answers a refusal with {"error": <why>}.
 
@@ -54,6 +54,7 @@ type publishBody struct {
 	User    string          `json:"user"`
 	Chain   []SharedKeyCert `json:"chain"`
 	Hosting []Hosting       `json:"hosting,omitempty"`
+	Stamp   *UserStamp      `json:"stamp,omitempty"`
 }
 
 func (h *httpDirectory) address(credential string) string {
@@ -72,8 +73,8 @@ func copyRefusal(resp *http.Response) error {
 	return fmt.Errorf("the copy at %s answered %d", resp.Request.URL.Host, resp.StatusCode)
 }
 
-func (h *httpDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting) error {
-	body, err := json.Marshal(publishBody{User: user, Chain: chain, Hosting: hosting})
+func (h *httpDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp) error {
+	body, err := json.Marshal(publishBody{User: user, Chain: chain, Hosting: hosting, Stamp: stamp})
 	if err != nil {
 		return err
 	}

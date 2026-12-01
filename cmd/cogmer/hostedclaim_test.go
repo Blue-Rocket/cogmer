@@ -219,7 +219,7 @@ func newChainCopy(t *testing.T) *chainCopy {
 			return
 		}
 		for k := range raw {
-			if k != "user" && k != "chain" && k != "hosting" {
+			if k != "user" && k != "chain" && k != "hosting" && k != "stamp" {
 				refuse(w, http.StatusBadRequest, "the body has a field "+k)
 				return
 			}
@@ -228,13 +228,14 @@ func newChainCopy(t *testing.T) *chainCopy {
 			User    string          `json:"user"`
 			Chain   []SharedKeyCert `json:"chain"`
 			Hosting []Hosting       `json:"hosting"`
+			Stamp   *UserStamp      `json:"stamp"`
 		}
 		b, _ := json.Marshal(raw)
 		_ = json.Unmarshal(b, &req)
 		c.mu.Lock()
 		c.posts = append(c.posts, r.PathValue("credential"))
 		c.mu.Unlock()
-		if err := store.Publish(req.User, r.PathValue("credential"), req.Chain, req.Hosting); err != nil {
+		if err := store.Publish(req.User, r.PathValue("credential"), req.Chain, req.Hosting, req.Stamp); err != nil {
 			refuse(w, http.StatusForbidden, "the chain does not verify under its user's passkey: "+err.Error())
 			return
 		}
@@ -279,7 +280,7 @@ func TestTheChainCopyClientFilesAndRecoversInTheCopysEncoding(t *testing.T) {
 		t.Errorf("a credential with nothing filed was answered %v", err)
 	}
 	unsigned := NewPasskeySharedCert(user, nil, nil, newPasskeyUser(t, "x").sharedKey("one").pub)
-	if err := dir.Publish(user, "Y3JlZA", []SharedKeyCert{unsigned}, nil); err == nil || !strings.Contains(err.Error(), "does not verify") {
+	if err := dir.Publish(user, "Y3JlZA", []SharedKeyCert{unsigned}, nil, nil); err == nil || !strings.Contains(err.Error(), "does not verify") {
 		t.Errorf("a refused filing gave %v", err)
 	}
 

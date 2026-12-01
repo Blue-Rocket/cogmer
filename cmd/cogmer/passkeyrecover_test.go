@@ -3,14 +3,17 @@ package main
 import (
 	"crypto/sha256"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 )
 
 // fakeDirectory is the copy of each user's chain that cogmer.ai keeps, in memory, which
-// files a chain only when its head's assertion verifies under its user, and a hosted
-// machine's certificates only when they verify and name that user, as the directory does.
+// files a chain only when its head's assertion verifies under its user, a hosted machine's
+// certificates only when they verify and name that user, and a stamp only when it stamps the
+// user, keeping one held when a filing has none, as the directory does.
 type fakeDirectory struct {
 	mu    sync.Mutex
 	filed map[string][]filedChain // by credential
@@ -18,7 +21,7 @@ type fakeDirectory struct {
 
 func newFakeDirectory() *fakeDirectory { return &fakeDirectory{filed: map[string][]filedChain{}} }
 
-func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting) error {
+func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp) error {
 	if len(chain) == 0 {
 		return errors.New("no chain")
 	}
@@ -32,16 +35,22 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 			hosted = append(hosted, h)
 		}
 	}
+	if stamp != nil && stamp.VerifyFor(user) != nil {
+		stamp = nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i, c := range f.filed[credential] {
 		if c.User == user {
 			f.filed[credential][i].Chain = append([]SharedKeyCert{}, chain...)
 			f.filed[credential][i].Hosting = hosted
+			if c.Stamp == nil {
+				f.filed[credential][i].Stamp = stamp
+			}
 			return nil
 		}
 	}
-	f.filed[credential] = append(f.filed[credential], filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...), Hosting: hosted})
+	f.filed[credential] = append(f.filed[credential], filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...), Hosting: hosted, Stamp: stamp})
 	return nil
 }
 
@@ -84,11 +93,11 @@ func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T)
 	// Somebody files the user's credential under a chain of their own, which the
 	// directory takes, since its head's assertion verifies under its own user.
 	eve := newPasskeyUser(t, "eve")
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}, nil); err != nil {
+	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	unsigned := NewPasskeySharedCert(eve.id(t), nil, nil, eve.sharedKey("two").pub)
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}, nil); err == nil {
+	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}, nil, nil); err == nil {
 		t.Fatal("the directory filed a chain whose head carries no assertion")
 	}
 
@@ -136,6 +145,41 @@ func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T)
 	// known.
 	if _, err := st.Check(*lost.d.id.Chain, lost.d.id.PeerID); err == nil || !strings.Contains(err.Error(), "suspended") {
 		t.Fatalf("the lost machine is not suspended under the recovered key: %v", err)
+	}
+}
+
+// A machine that recovers takes the user's stamp from the copy with the chain, so that it is
+// stamped though the stamp service now refuses the user's domain, as it does once the domain's
+// certificate has ended (D-370, a passkey user counts only with a stamp from cogmer's stamp
+// service).
+func TestARecoveredMachineTakesTheUsersStampFromTheCopy(t *testing.T) {
+	dir := newFakeDirectory()
+	lost := newMachine(t)
+	lost.d.directory = dir
+	p := newSoftPasskey(t)
+	user := makePasskeyUser(t, lost, p)
+	if f := dir.filed["Y3JlZA"]; len(f) != 1 || f[0].Stamp == nil || f[0].Stamp.VerifyFor(user) != nil {
+		t.Fatalf("the copy holds no stamp of the user: %+v", f)
+	}
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "the domain has no current certificate of the root", http.StatusForbidden)
+	}))
+	t.Cleanup(refusing.Close)
+	t.Setenv("COGMER_STAMP_URL", refusing.URL)
+
+	fresh := newMachine(t)
+	fresh.d.directory = dir
+	var start passkeyPage
+	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &start)
+	var sign passkeyPage
+	fresh.local(t, "/identity/passkey/identified", identified(t, p, "Y3JlZA"), &sign)
+	var done identityResult
+	fresh.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", sign), &done)
+	if done.Status != "created" || fresh.d.id.User != user {
+		t.Fatalf("the user was not recovered: %+v", done)
+	}
+	if s := fresh.d.id.Chain.Stamp; s == nil || s.VerifyFor(user) != nil {
+		t.Fatalf("the recovered machine's chain carries no stamp of the user: %+v", s)
 	}
 }
 

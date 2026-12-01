@@ -32,18 +32,22 @@ import (
 // another's credential is passed over rather than refusing the recovery. A machine publishes
 // with the chain the certificates of each of the user's hosted machines it holds, which the
 // directory files only when they verify and name the user, so that the signing page returns a
-// signature to a hosted machine's page for a passkey made elsewhere (D-309).
+// signature to a hosted machine's page for a passkey made elsewhere (D-309), and the user's
+// stamp, which the directory files only when it stamps the user, so that a machine that
+// recovers takes it from the copy (D-370, a passkey user counts only with a stamp from
+// cogmer's stamp service).
 type chainDirectory interface {
-	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting) error
+	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp) error
 	Lookup(credential string) ([]filedChain, error)
 }
 
 // filedChain is one chain the directory holds under a credential, with the certificates of
-// the user's hosted machines.
+// the user's hosted machines and the user's stamp.
 type filedChain struct {
 	User    string          `json:"user"`
 	Chain   []SharedKeyCert `json:"chain"`
 	Hosting []Hosting       `json:"hosting,omitempty"`
+	Stamp   *UserStamp      `json:"stamp,omitempty"`
 }
 
 // assertionChallenge is the challenge an assertion's client data names, so that an
@@ -78,7 +82,9 @@ func (d *Daemon) publishChain() {
 	if !ok {
 		return
 	}
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User)); err != nil {
+	own := Chain{Shared: d.id.Chain.Shared}
+	d.withStamp(&own)
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User), own.Stamp); err != nil {
 		log.Printf("identity: the copy of your keys at %s was not updated: %v", d.domain(), err)
 	}
 }
@@ -167,9 +173,13 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 	challenge, err := assertionChallenge(answer)
 	var user string
 	var chain []SharedKeyCert
+	var stamp *UserStamp
 	for _, f := range filed {
 		if err == nil && answer.VerifyBy(f.User, challenge) == nil {
 			user, chain = f.User, f.Chain
+			if f.Stamp != nil && f.Stamp.VerifyFor(user) == nil {
+				stamp = f.Stamp
+			}
 			break
 		}
 	}
@@ -202,9 +212,12 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 		c := signed[0].(SharedKeyCert)
 		chain := Chain{Shared: c,
 			Machine: CertifyMachine(shared, user, version, d.id.private.Public().(ed25519.PublicKey), KindMachine, pr.machine, 1)}
-		// A machine that recovers holds none of the user's records, so it asks for the user's
-		// stamp again (D-370). A colleague that already holds one accepts the user without it.
-		if s, err := requestStamp(context.Background(), user); err == nil {
+		// A machine that recovers holds none of the user's records, so it takes the user's
+		// stamp from the copy, and asks the stamp service only when the copy has none (D-370).
+		// A colleague that already holds one accepts the user without it.
+		if stamp != nil {
+			chain.Stamp = stamp
+		} else if s, err := requestStamp(context.Background(), user); err == nil {
 			chain.Stamp = &s
 		} else {
 			log.Printf("identity: no stamp for the recovered user: %v", err)
