@@ -1389,8 +1389,9 @@ func runRooms() {
 func runCreateRoom(args []string) {
 	rest, showOnly := takeFlag(args, "--show-only")
 	rest, another := takeFlag(rest, "--another")
+	rest, enclave := takeFlag(rest, "--enclave")
 	if len(rest) > 0 {
-		log.Fatalf("create takes no argument but --show-only and --another, and was given %q", strings.Join(rest, " "))
+		log.Fatalf("create takes no argument but --show-only, --another and --enclave, and was given %q", strings.Join(rest, " "))
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
@@ -1403,11 +1404,16 @@ func runCreateRoom(args []string) {
 				os.Exit(1)
 			}
 		}
-		r, err := createRoom(m, id, showOnly)
+		r, err := createRoom(m, id, showOnly, enclave)
 		if err != nil {
 			log.Fatalf("create: %v", err)
 		}
-		fmt.Printf("created %s\n  %s\n", r.RoomName, r.RoomID)
+		if enclave {
+			fmt.Printf("created the enclave %s\n  %s\n", r.RoomName, r.RoomID)
+			fmt.Print(enclaveNote)
+		} else {
+			fmt.Printf("created %s\n  %s\n", r.RoomName, r.RoomID)
+		}
 		if r.ShowOnly {
 			fmt.Print(showOnlyNote(r))
 		}
@@ -1443,7 +1449,10 @@ func createRefusal(m *Membership, sid string) string {
 // a room's database is the daemon's (D-240, a room's identifier is the hash of its
 // creator and a random value). A machine with no user identity records the room and
 // its creator in room_guests, as it always has.
-func createRoom(m *Membership, id *Identity, showOnly bool) (Room, error) {
+func createRoom(m *Membership, id *Identity, showOnly, enclave bool) (Room, error) {
+	if enclave && !id.HasUser() {
+		return Room{}, errors.New("an enclave is only for a user whose identity is a passkey")
+	}
 	if !id.HasUser() {
 		r, err := m.CreateRoom(id.Peer(), showOnly)
 		if err != nil {
@@ -1452,7 +1461,7 @@ func createRoom(m *Membership, id *Identity, showOnly bool) (Room, error) {
 		return r, m.RecordRoomMachine(r.RoomID, id.PeerID, id.Peer())
 	}
 	var res guestChangeResponse
-	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly}, &res); err != nil {
+	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly, Enclave: enclave}, &res); err != nil {
 		return Room{}, fmt.Errorf("the daemon did not answer, so no room was created: %w", err)
 	}
 	if res.Error != "" || res.Room == nil {

@@ -1,0 +1,15 @@
+# D-374 — An enclave is a room type fixed at creation, which admits only machines on computers their users control
+
+**Date:** 2026-12-01 · **Status:** active · **Areas:** rooms, admission, trust, sync
+
+**Decision.** A user who creates a room chooses between an ordinary room and an enclave, and the choice is fixed by the room's identifier: an enclave's founding self-invitation says the room is an enclave, and its identifier is the hash of the creator and the founding value under the tag `peer-room/room-id/enclave/v1` where an ordinary room's is under `peer-room/room-id/v1` (D-240, a room's identifier is the hash of its creator and a random value), so a founding that says one type under the other's tag founds nothing and no guest can change the type. An enclave admits a machine only when its chain carries a custody record, signed by its user's passkey, saying the user controls the computer it runs on (D-373, the user's passkey attests where each of their machines runs), and admits a cloud session's key, whose custodian is the model provider that receives the turns injected into it anyway (D-115, a centralized component must trace to a disclosed tradeoff that benefits the person). Every guest's machine refuses an enclave's sync request and its events from any other machine, a hosted machine among them, and a machine the enclave does not admit neither founds, asks for nor serves it, and says in its view why it holds none of it. An enclave is never exported, and the view and the command that creates it say the room is an enclave.
+
+**Rejected.**
+- *A room for self-hosted machines only, defined by the operator's mark.* An operator can leave its mark off a machine it holds (D-357, a hosted machine is marked by a certificate from its operator's key), and a machine a user rents or an employer runs carries no mark at all, where the custody record is the user's own word on every machine.
+- *An enclave whose type is a field of the room that a guest can change.* A guest could later open the room to a computer someone else holds, which every guest had joined trusting it would not.
+- *Exporting an enclave's turns, or only the exporting guest's own.* A file leaves every rule of the enclave behind. The maintainer said "I think we can skip export for enclaves for now".
+- *Holding an enclave on cogmer's servers as a neutral custodian, for guests who do not trust each other's operators.* Cogmer would hold every such enclave's turns, which no guest needs, since an enclave keeps them on the guests' own machines. The maintainer agreed: "you are right it doesn't help".
+
+**Limits.** The record is the user's word: a user who names a computer someone else holds as one they control puts the enclave's turns there, as a guest can copy what they hold anywhere. An operator that serves a hostile script on its signing page can have the passkey of a user who answers it sign a false record (D-373). A guest's program that a fault or a change lets break these rules is bound by nothing.
+
+**Revisit when** guests are found to need an enclave that also admits machines of one named holder, such as their employer.

@@ -130,6 +130,7 @@
 <div id="move" hidden></div>
 <div id="keys" hidden></div>
 <div id="names" hidden></div>
+<div id="newcomers" hidden></div>
 <details id="guests" hidden><summary>Guests</summary><p id="heldLine" hidden></p><ul id="guestList"></ul></details>
 <div id="notice" hidden></div>
 <div id="kept" hidden></div>
@@ -328,6 +329,29 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       if(g.state==='unsettled') how.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
       return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+'</li>';
     }).join('');
+    // An enclave says so above its guests, and each newcomer the user has not acknowledged is
+    // shown with their domain and where their machines run, and a button that releases the
+    // user's turns held from them (D-374, D-377). Built from text nodes, since names come from
+    // other machines.
+    guests.querySelector('summary').textContent=state.enclave?'Guests of this enclave':'Guests';
+    const nc=document.getElementById('newcomers');
+    nc.textContent='';
+    (state.newcomers||[]).forEach(n=>{
+      const p=document.createElement('p'); p.style.margin='0';
+      let t=(n.name||n.user)+(n.domain?' ('+n.domain+')':'')+' joined this enclave. Your turns are not shared with them until you acknowledge them.';
+      (n.heldBy||[]).forEach(h=>{t+=' Their machine \u2018'+h.machine+'\u2019 runs on a computer held by '+h.holder+'.';});
+      p.appendChild(document.createTextNode(t+' '));
+      const b=document.createElement('button'); b.type='button'; b.textContent='Acknowledge';
+      b.onclick=()=>post('/room/guests',{op:'ack',roomId:state.room,user:n.user});
+      p.appendChild(b);
+      nc.appendChild(p);
+    });
+    if(state.enclaveNote){
+      const p=document.createElement('p'); p.style.margin='0';
+      p.textContent=state.enclaveNote;
+      nc.appendChild(p);
+    }
+    nc.hidden=!(state.newcomers||[]).length&&!state.enclaveNote;
     // How many of the colleagues' machines run on computers someone else holds, said once above the list.
     const held=list.filter(g=>!g.self&&g.state!=='removed').reduce((n,g)=>n+(g.heldBy||[]).length,0);
     const heldLine=document.getElementById('heldLine');
@@ -406,6 +430,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     showGuests(state);
     document.getElementById('room').textContent=roomTitle;
     document.getElementById('export').href='/export?room='+encodeURIComponent(ROOM);
+    if(state.enclave) document.getElementById('export').hidden=true;
 
     if(!state.events.length){
       turns.clear();

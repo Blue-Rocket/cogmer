@@ -122,6 +122,14 @@ type uiState struct {
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`
+	// Enclave says the room is an enclave (D-374), and Newcomers is each guest admitted to it
+	// whom this machine's user has not acknowledged, from whom the user's turns are held (D-377).
+	Enclave   bool         `json:"enclave,omitempty"`
+	Newcomers []uiNewcomer `json:"newcomers,omitempty"`
+	// EnclaveNote says why this machine holds none of the enclave, or, in a cloud session of a
+	// user with a machine on a computer someone else holds, that the enclave keeps no copy there
+	// (D-374; D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave admits).
+	EnclaveNote string `json:"enclaveNote,omitempty"`
 	// Removed is this user's removal from the room, when the room's list expels them
 	// (D-241).
 	Removed *removalSummary `json:"removed,omitempty"`
@@ -226,6 +234,10 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st := uiState{Room: cur.RoomID, RoomName: cur.RoomName, SelfPeerID: self, Peers: d.roomPeerStatus(cur.RoomID),
 		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID))}
 	st.Guests = d.guestView(store, cur.RoomID)
+	if d.members.IsEnclave(cur.RoomID) {
+		st.Enclave, st.Newcomers = true, d.newcomers(cur.RoomID)
+		st.EnclaveNote = d.enclaveViewNote()
+	}
 	st.Kept = d.keptFor(store, cur.RoomID)
 	st.Lists = d.cloudListsView()
 	st.Names = d.namesView()
@@ -573,6 +585,13 @@ func (d *Daemon) handleExport(w http.ResponseWriter, r *http.Request) {
 	room, ok := d.roomFromPath("/room/" + r.URL.Query().Get("room"))
 	if !ok {
 		http.Error(w, "no such room", http.StatusNotFound)
+		return
+	}
+	// An enclave is never exported, since a file leaves every rule of the enclave behind
+	// (D-374, an enclave is a room type fixed at creation, which admits only machines on
+	// computers their users control).
+	if d.members.IsEnclave(room.RoomID) {
+		http.Error(w, "an enclave is not exported", http.StatusForbidden)
 		return
 	}
 	st, err := d.snapshot(room)

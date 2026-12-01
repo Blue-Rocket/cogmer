@@ -44,6 +44,9 @@ type guestContent struct {
 	// Nonce, on the founding self-invitation only, is the random value the room's
 	// identifier hashes with its creator, in base64url (D-240).
 	Nonce string `json:"nonce,omitempty"`
+	// Enclave, on the founding self-invitation only, makes the room an enclave, whose
+	// identifier is hashed under the enclave's tag (D-374).
+	Enclave bool `json:"enclave,omitempty"`
 	// Cutoffs, on a revocation, maps each of User's machine keys to the last of that
 	// machine's sequences that counts (D-236, a revocation names the last turn of each
 	// of the revoked user's machines that counts).
@@ -53,7 +56,7 @@ type guestContent struct {
 // isGuestEventType reports whether an event type is a change to a room's guest
 // list, which is never a turn of the room.
 func isGuestEventType(t string) bool {
-	return t == GuestInvite || t == GuestRevoke
+	return t == GuestInvite || t == GuestRevoke || t == GuestAck
 }
 
 // guestEventFrom reads a stored or received event as a change to its room's guest
@@ -89,9 +92,17 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 			}
 			g.Nonce = nonce
 		}
+		if c.Enclave && c.Nonce == "" {
+			return GuestEvent{}, false
+		}
+		g.Enclave = c.Enclave
 		g.Lifts = c.Lifts
+	case GuestAck:
+		if len(c.Lifts) > 0 || c.Nonce != "" || c.Enclave || len(c.Cutoffs) > 0 {
+			return GuestEvent{}, false
+		}
 	case GuestRevoke:
-		if len(c.Lifts) > 0 || c.Nonce != "" {
+		if len(c.Lifts) > 0 || c.Nonce != "" || c.Enclave {
 			return GuestEvent{}, false
 		}
 		for _, seq := range c.Cutoffs {
@@ -110,9 +121,9 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 // different event also arrived with, which counts for nobody (D-235, a change to the
 // list that shares its machine's sequence with a different event counts for nobody).
 func (s *Store) GuestEvents(room string) ([]GuestEvent, error) {
-	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type IN (?, ?)
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type IN (?, ?, ?)
 		AND event_id NOT IN (SELECT held_event_id FROM event_conflicts) `+orderBy,
-		room, GuestInvite, GuestRevoke)
+		room, GuestInvite, GuestRevoke, GuestAck)
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +177,7 @@ func (s *Store) lastSequences(room, user string, keys ...string) (map[string]int
 // keeps room_guests. Called with d.mu held when a guest event has just been written,
 // since it reads what the write left.
 func (d *Daemon) refreshGuestList(store *Store, roomID string) (*GuestList, error) {
+	before, _ := d.members.CachedGuestList(roomID)
 	g, evs, err := d.resolveRoomGuests(store, roomID)
 	if err != nil {
 		return nil, err
@@ -173,6 +185,7 @@ func (d *Daemon) refreshGuestList(store *Store, roomID string) (*GuestList, erro
 	if err := d.members.CacheGuestList(g); err != nil {
 		return nil, err
 	}
+	d.notePending(store, before, g)
 	d.settleResumption(g, evs)
 	return g, nil
 }
@@ -220,7 +233,7 @@ func (d *Daemon) appendGuestEvent(store *Store, room Room, kind string, c guestC
 // the list by the rule every guest is, and nobody who learns the identifier can
 // admit themselves (D-240, a room's identifier is the hash of its creator and a
 // random value).
-func (d *Daemon) FoundRoom(showOnly bool) (Room, error) {
+func (d *Daemon) FoundRoom(showOnly, enclave bool) (Room, error) {
 	if !d.id.HasUser() {
 		return Room{}, errors.New("this machine speaks for no user, so its rooms keep their guest list as before")
 	}
@@ -228,7 +241,15 @@ func (d *Daemon) FoundRoom(showOnly bool) (Room, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return Room{}, err
 	}
+	if enclave {
+		if why := d.enclaveRefusal(); why != "" {
+			return Room{}, errors.New(why)
+		}
+	}
 	roomID := RoomIDFor(d.id.User, nonce)
+	if enclave {
+		roomID = RoomIDForEnclave(d.id.User, nonce)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	room, err := d.members.recordNewRoom(roomID, showOnly)
@@ -244,7 +265,7 @@ func (d *Daemon) FoundRoom(showOnly bool) (Room, error) {
 		return fail(err)
 	}
 	_, g, err := d.appendGuestEvent(store, room, GuestInvite, guestContent{
-		User: d.id.User, Nonce: base64.RawURLEncoding.EncodeToString(nonce),
+		User: d.id.User, Nonce: base64.RawURLEncoding.EncodeToString(nonce), Enclave: enclave,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("founding the room: %w", err))
@@ -356,10 +377,14 @@ func guestChangeText(e Event, shownAs func(string) string) string {
 	}
 	who := shownAs(g.Subject)
 	switch {
+	case g.Kind == GuestInvite && g.Subject == g.Author && len(g.Nonce) > 0 && g.Enclave:
+		return "founded the enclave"
 	case g.Kind == GuestInvite && g.Subject == g.Author && len(g.Nonce) > 0:
 		return "founded the room"
 	case g.Kind == GuestInvite:
 		return "invited " + who
+	case g.Kind == GuestAck:
+		return "acknowledged " + who
 	default:
 		return "revoked " + who
 	}
@@ -368,11 +393,14 @@ func guestChangeText(e Event, shownAs func(string) string) string {
 // --- the local route a command uses to change a guest list ---
 
 type guestChangeRequest struct {
-	// Op is "found", "invite" or "revoke".
+	// Op is "found", "invite", "revoke" or "ack", which acknowledges a newcomer to an
+	// enclave (D-377).
 	Op       string `json:"op"`
 	RoomID   string `json:"roomId,omitempty"`
 	User     string `json:"user,omitempty"`
 	ShowOnly bool   `json:"showOnly,omitempty"`
+	// Enclave, on "found", founds an enclave (D-374).
+	Enclave bool `json:"enclave,omitempty"`
 }
 
 type guestChangeResponse struct {
@@ -399,13 +427,15 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 	switch req.Op {
 	case "found":
 		var room Room
-		if room, err = d.FoundRoom(req.ShowOnly); err == nil {
+		if room, err = d.FoundRoom(req.ShowOnly, req.Enclave); err == nil {
 			out.Room = &room
 		}
 	case "invite":
 		err = d.InviteUser(req.RoomID, req.User)
 	case "revoke":
 		err = d.RevokeUser(req.RoomID, req.User)
+	case "ack":
+		err = d.AckNewcomer(req.RoomID, req.User)
 	default:
 		err = fmt.Errorf("%q is not a change to a guest list", req.Op)
 	}

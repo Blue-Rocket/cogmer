@@ -1,0 +1,367 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// An enclave is a room type fixed when the room is founded, by the tag its identifier is
+// hashed under (D-374, an enclave is a room type fixed at creation, which admits only machines
+// on computers their users control). Its turns are held only by machines whose custody record,
+// signed by their user's passkey, says the user controls the computer they run on, and by cloud
+// sessions, whose custodian is the model provider that receives the turns anyway (D-115). A
+// newcomer receives its turns only from their admission on (D-376), and a guest's turns after
+// a newcomer's admission are held from the newcomer until the guest acknowledges them (D-377).
+
+// enclaveMetaKey is the key of a turn's signed metadata that holds, for a turn written in an
+// enclave, the guests its machine held admitted and those of them its user had not yet
+// acknowledged.
+const enclaveMetaKey = "enclave"
+
+// enclaveAudience is what a turn written in an enclave says about who it was written for.
+type enclaveAudience struct {
+	// Guests are the users on the enclave's list when the turn was written, as its machine
+	// held the list.
+	Guests []string `json:"guests"`
+	// Unacked are the guests among them whom the turn's user had not acknowledged.
+	Unacked []string `json:"unacked,omitempty"`
+}
+
+// audienceOf reads a turn's enclave audience from its signed metadata, and reports false for a
+// turn that carries none.
+func audienceOf(meta json.RawMessage) (enclaveAudience, bool) {
+	if len(meta) == 0 {
+		return enclaveAudience{}, false
+	}
+	var m struct {
+		Enclave *enclaveAudience `json:"enclave"`
+	}
+	if json.Unmarshal(meta, &m) != nil || m.Enclave == nil {
+		return enclaveAudience{}, false
+	}
+	return *m.Enclave, true
+}
+
+// admitsToEnclave refuses a machine an enclave may not hold: one whose chain carries no custody
+// record saying its user controls the computer it runs on. A cloud session's key is admitted,
+// since its custodian is the model provider, which receives the turns injected into it anyway.
+func admitsToEnclave(link ChainLink) error {
+	if link.Kind == KindCloud {
+		return nil
+	}
+	if link.Custody == nil {
+		return errors.New("the machine carries no record, signed by its user's passkey, of where it runs, and an enclave admits only a machine on a computer its user controls")
+	}
+	if link.Custody.Where != CustodyControlled {
+		return fmt.Errorf("the machine runs on %s, and an enclave admits only a machine on a computer its user controls", link.Custody.Text())
+	}
+	return nil
+}
+
+// enclaveRefusal says why this machine may hold no enclave, and is empty when it may.
+func (d *Daemon) enclaveRefusal() string {
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil {
+		return "An enclave is only for a user whose identity is a passkey, on a machine that says where it runs."
+	}
+	link := ChainLink{Kind: id.Chain.Machine.Kind, Custody: id.Chain.Custody}
+	if d.cloud != nil {
+		link.Kind = KindCloud
+	}
+	if err := admitsToEnclave(link); err != nil {
+		if link.Custody != nil && link.Custody.Where == CustodyHeld {
+			return fmt.Sprintf("This machine runs on a computer held by %s, and an enclave keeps its turns only on computers its guests control. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Holder)
+		}
+		return "This machine has not said where it runs, and an enclave keeps its turns only on computers its guests control. Say where it runs on its identity page first."
+	}
+	return ""
+}
+
+// enclaveMeta is the signed metadata a turn written now in roomID carries, with meta's own
+// keys, when the room is an enclave: the users this machine holds on its list, and those of
+// them its user has not acknowledged. Called with d.mu held.
+func (d *Daemon) enclaveMeta(roomID string, meta map[string]any) map[string]any {
+	if !d.members.IsEnclave(roomID) {
+		return meta
+	}
+	g := d.guestList(roomID)
+	a := enclaveAudience{Guests: []string{}}
+	if g != nil {
+		for u, on := range g.Admitted {
+			if on {
+				a.Guests = append(a.Guests, u)
+			}
+		}
+	}
+	sort.Strings(a.Guests)
+	a.Unacked = d.members.Pending(roomID)
+	out := map[string]any{}
+	for k, v := range meta {
+		out[k] = v
+	}
+	out[enclaveMetaKey] = a
+	return out
+}
+
+// Pending is every newcomer to an enclave this machine's user has not acknowledged.
+func (m *Membership) Pending(roomID string) []string {
+	rows, err := m.db.Query(`SELECT user FROM enclave_pending WHERE room_id = ? ORDER BY user`, roomID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func (m *Membership) setPending(roomID, user string, pending bool) error {
+	if pending {
+		_, err := m.db.Exec(`INSERT OR IGNORE INTO enclave_pending (room_id, user) VALUES (?, ?)`, roomID, user)
+		return err
+	}
+	_, err := m.db.Exec(`DELETE FROM enclave_pending WHERE room_id = ? AND user = ?`, roomID, user)
+	return err
+}
+
+// notePending records the newcomers to an enclave that this machine's user has to acknowledge,
+// given the list cached before a change (before) and the list after it (after): each user
+// admitted now and not before, while this machine's user was already a guest, whom this
+// machine's user did not invite and has not acknowledged. A machine that holds no earlier list,
+// as one that has just joined, records none, since its user saw the list when joining. Called
+// with d.mu held, after the room's guest events were stored.
+func (d *Daemon) notePending(store *Store, before, after *GuestList) {
+	if after == nil || !after.Enclave || !d.id.HasUser() {
+		return
+	}
+	me := d.id.User
+	acked := map[string]bool{}
+	if evs, err := store.GuestEvents(after.Room); err == nil {
+		for _, e := range evs {
+			if e.Kind == GuestAck && e.Author == me {
+				acked[d.userOf(e.Subject)] = true
+			}
+		}
+	}
+	invitedBy := map[string]string{}
+	for _, c := range after.Changes {
+		if c.Kind == GuestInvite {
+			invitedBy[c.Subject] = c.Author
+		}
+	}
+	for u, on := range after.Admitted {
+		switch {
+		case u == me:
+		case !on || acked[u] || invitedBy[u] == me:
+			_ = d.members.setPending(after.Room, u, false)
+		case before != nil && before.Admitted[me] && !before.Admitted[u]:
+			if err := d.members.setPending(after.Room, u, true); err != nil {
+				log.Printf("enclave: could not record %s as a newcomer to acknowledge: %v", PeerName(u), err)
+			}
+		}
+	}
+}
+
+// AckNewcomer writes this machine's user's acknowledgment of a newcomer to an enclave, which
+// releases the user's turns held from them (D-377).
+func (d *Daemon) AckNewcomer(roomID, user string) error {
+	if err := CheckUserID(user); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	room, store, err := d.eventListedRoom(roomID)
+	if err != nil {
+		return err
+	}
+	if !d.members.IsEnclave(roomID) {
+		return fmt.Errorf("%s is not an enclave, so nobody's turns are held from a newcomer", room.RoomName)
+	}
+	user = d.userOf(user)
+	g := d.guestList(roomID)
+	if g == nil || !g.Admitted[user] {
+		return fmt.Errorf("%s is not on the guest list of %s", PeerName(user), room.RoomName)
+	}
+	if _, _, err := d.appendGuestEvent(store, room, GuestAck, guestContent{User: user}); err != nil {
+		return err
+	}
+	return d.members.setPending(roomID, user, false)
+}
+
+// enclaveServing is, for a guest's machine asking for an enclave, what of each signer's turns
+// it is sent: before[signer] is the sequence through which the signer's turns were written
+// before the asker's user was admitted, which it never receives (D-376), and until[signer] is
+// the last of the signer's turns it receives while the signer's user has not acknowledged the
+// asker's user (D-377). A signer absent from until is sent everything past before.
+type enclaveServing struct {
+	before map[string]int64
+	until  map[string]int64
+	// skip is each turn past before that names no place for the asker, which is left out.
+	skip map[string]map[int64]bool
+}
+
+// servingFor computes what of an enclave asker's user is sent. Called with d.mu held, or
+// from a request handler, since it only reads.
+func (d *Daemon) servingFor(store *Store, roomID, asker string) (enclaveServing, error) {
+	out := enclaveServing{before: map[string]int64{}, until: map[string]int64{}, skip: map[string]map[int64]bool{}}
+	acked := map[string]bool{} // authors who acknowledged the asker or invited them
+	evs, err := store.GuestEvents(roomID)
+	if err != nil {
+		return out, err
+	}
+	if g := d.guestList(roomID); g != nil {
+		for _, c := range g.Changes {
+			if c.Kind == GuestInvite && d.userOf(c.Subject) == asker {
+				acked[c.Author] = true
+			}
+		}
+	}
+	for _, e := range evs {
+		if e.Kind == GuestAck && d.userOf(e.Subject) == asker {
+			acked[e.Author] = true
+		}
+	}
+	rows, err := store.db.Query(`SELECT signer, peer_id, peer_sequence, metadata FROM events
+		WHERE room_id = ? AND event_type IN (?, ?, ?) ORDER BY signer, peer_sequence`,
+		roomID, EventUserPrompt, EventAssistantMessage, EventUserImage)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	listed := map[string]bool{}   // signers with a turn that names the asker among its guests
+	unacked := map[string]bool{} // signers with a turn that names the asker as unacknowledged
+	for rows.Next() {
+		var signer, peer string
+		var seq int64
+		var meta sql.NullString
+		if err := rows.Scan(&signer, &peer, &seq, &meta); err != nil {
+			return out, err
+		}
+		if peer == asker {
+			continue
+		}
+		a, _ := audienceOf(json.RawMessage(meta.String))
+		in := slices.Contains(a.Guests, asker)
+		switch {
+		case !in && !listed[signer]:
+			out.before[signer] = seq
+		case !in:
+			if out.skip[signer] == nil {
+				out.skip[signer] = map[int64]bool{}
+			}
+			out.skip[signer][seq] = true
+		default:
+			listed[signer] = true
+			if !acked[peer] && slices.Contains(a.Unacked, asker) && !unacked[signer] {
+				unacked[signer] = true
+				out.until[signer] = seq - 1
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// heldFrom is, for this machine's user, each newcomer to the enclave they have not
+// acknowledged, as the view and the prompt hook show them.
+type uiNewcomer struct {
+	User   string   `json:"user"`
+	Name   string   `json:"name"`
+	Domain string   `json:"domain,omitempty"`
+	HeldBy []uiHeld `json:"heldBy,omitempty"`
+}
+
+func (d *Daemon) newcomers(roomID string) []uiNewcomer {
+	var out []uiNewcomer
+	for _, u := range d.members.Pending(roomID) {
+		n := uiNewcomer{User: u, Name: d.members.Label(u), HeldBy: d.members.HeldElsewhere(u)}
+		if _, dom, err := UserKey(u); err == nil && dom != d.domain() {
+			n.Domain = dom
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// newcomerLine is what the prompt hook shows the user, through its systemMessage, for a session
+// in an enclave with newcomers its user has not acknowledged, and is empty otherwise.
+func (d *Daemon) newcomerLine(room Room) string {
+	ns := d.newcomers(room.RoomID)
+	if len(ns) == 0 {
+		return ""
+	}
+	var names []string
+	for _, n := range ns {
+		s := n.Name
+		if s == "" {
+			s = PeerName(n.User)
+		}
+		if n.Domain != "" {
+			s += " (" + n.Domain + ")"
+		}
+		names = append(names, s)
+	}
+	return fmt.Sprintf("cogmer: %s joined the enclave %s. Your turns are not shared with them until you acknowledge them in the view.",
+		strings.Join(names, ", "), room.RoomName)
+}
+
+// newcomerNotice is newcomerLine for the newcomers a session has not yet been told of, and
+// records them as told. Called with d.mu held.
+func (d *Daemon) newcomerNotice(room Room, session string) string {
+	if session == "" || !d.members.IsEnclave(room.RoomID) {
+		return ""
+	}
+	fresh := false
+	for _, u := range d.members.Pending(room.RoomID) {
+		k := session + "\x00" + room.RoomID + "\x00" + u
+		if d.newcomerShown == nil {
+			d.newcomerShown = map[string]bool{}
+		}
+		if !d.newcomerShown[k] {
+			d.newcomerShown[k], fresh = true, true
+		}
+	}
+	if !fresh {
+		return ""
+	}
+	return d.newcomerLine(room)
+}
+
+// enclaveNote is what creating an enclave tells the user.
+const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns are kept only on machines whose users\n" +
+	"said, with their passkey, that they control the computer, and in cloud sessions. A hosted machine\n" +
+	"never holds it. A guest you invite receives its turns from their admission on, and the other guests'\n" +
+	"turns reach them once each guest acknowledges them.\n"
+
+// enclaveViewNote is what the view says about an enclave on this machine: why the machine holds
+// none of it, or, in a cloud session of a user with a machine on a computer someone else holds,
+// that the enclave keeps no copy on that machine and the session takes its history from the
+// enclave's other machines (D-371, a hosted user's cloud session in an enclave syncs with every
+// machine the enclave admits and never with the user's hosted machine).
+func (d *Daemon) enclaveViewNote() string {
+	if why := d.enclaveRefusal(); why != "" {
+		return why
+	}
+	if d.cloud == nil || !d.id.HasUser() {
+		return ""
+	}
+	held := d.members.HeldElsewhere(d.id.User)
+	if len(held) == 0 {
+		return ""
+	}
+	var names []string
+	for _, h := range held {
+		names = append(names, "\u2018"+h.Machine+"\u2019, held by "+h.Holder)
+	}
+	return "This enclave keeps no copy on your " + strings.Join(names, "; ") + ". This session takes its history from the enclave's other machines, yours on computers you control among them."
+}

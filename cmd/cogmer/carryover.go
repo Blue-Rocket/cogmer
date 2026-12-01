@@ -284,7 +284,7 @@ func (d *Daemon) guestInputs(store *Store, roomID string) ([]GuestEvent, []strin
 	founded := false
 	for i := range evs {
 		e := &evs[i]
-		if e.Kind == GuestInvite && e.Author == e.Subject && len(e.Nonce) > 0 && RoomIDFor(e.Author, e.Nonce) == roomID {
+		if e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, roomID) {
 			founded = true
 		}
 		e.Subject = d.userOf(e.Subject)
@@ -325,8 +325,8 @@ func (d *Daemon) resolveRoomGuests(store *Store, roomID string) (*GuestList, []G
 // before user identities, which is the key of the machine that wrote it.
 func (s *Store) legacyAuthors(roomID string) ([]string, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT peer_id FROM events
-		WHERE room_id = ? AND COALESCE(sig_version, 0) <> 4 AND event_type NOT IN (?, ?) ORDER BY peer_id`,
-		roomID, GuestInvite, GuestRevoke)
+		WHERE room_id = ? AND COALESCE(sig_version, 0) <> 4 AND event_type NOT IN (?, ?, ?) ORDER BY peer_id`,
+		roomID, GuestInvite, GuestRevoke, GuestAck)
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +452,7 @@ func (d *Daemon) fromBeforeUsers(roomID string) bool {
 		return false
 	}
 	for _, e := range evs {
-		if e.Kind == GuestInvite && e.Author == e.Subject && len(e.Nonce) > 0 && RoomIDFor(e.Author, e.Nonce) == roomID {
+		if e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, roomID) {
 			return false
 		}
 	}

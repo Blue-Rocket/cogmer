@@ -141,6 +141,20 @@ CREATE TABLE IF NOT EXISTS room_guests_cache (
   admitted INTEGER NOT NULL,
   PRIMARY KEY (room_id, user)
 );
+-- The rooms whose counted founding made them enclaves, cached with the guest list and
+-- rebuilt with it (D-374, an enclave is a room type fixed at creation, which admits only
+-- machines on computers their users control).
+CREATE TABLE IF NOT EXISTS enclave_rooms (
+  room_id TEXT PRIMARY KEY
+);
+-- The newcomers to an enclave this machine's user has not acknowledged, each since the
+-- machine saw them admitted while its user was a guest (D-377, in an enclave a guest's
+-- turns are held from a newcomer until the guest acknowledges them).
+CREATE TABLE IF NOT EXISTS enclave_pending (
+  room_id TEXT NOT NULL,
+  user    TEXT NOT NULL,
+  PRIMARY KEY (room_id, user)
+);
 CREATE TABLE IF NOT EXISTS room_guest_cutoffs (
   room_id     TEXT NOT NULL,
   user        TEXT NOT NULL,
@@ -1911,6 +1925,7 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 	for _, stmt := range []string{
 		`DELETE FROM room_guests_cache WHERE room_id = ?`,
 		`DELETE FROM room_guest_cutoffs WHERE room_id = ?`,
+		`DELETE FROM enclave_rooms WHERE room_id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, g.Room); err != nil {
 			return err
@@ -1919,6 +1934,11 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 	for user, admitted := range g.Admitted {
 		if _, err := tx.Exec(`INSERT INTO room_guests_cache (room_id, user, admitted) VALUES (?,?,?)`,
 			g.Room, user, boolInt(admitted)); err != nil {
+			return err
+		}
+	}
+	if g.Enclave {
+		if _, err := tx.Exec(`INSERT INTO enclave_rooms (room_id) VALUES (?)`, g.Room); err != nil {
 			return err
 		}
 	}
@@ -1931,6 +1951,14 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// IsEnclave reports whether room's counted founding made it an enclave, as the cached guest
+// list holds it (D-374).
+func (m *Membership) IsEnclave(room string) bool {
+	var n int
+	_ = m.db.QueryRow(`SELECT COUNT(*) FROM enclave_rooms WHERE room_id = ?`, room).Scan(&n)
+	return n > 0
 }
 
 // CachedGuestList is the cached guest list of room, or nil when none is cached,
@@ -1978,5 +2006,6 @@ func (m *Membership) CachedGuestList(room string) (*GuestList, error) {
 	if len(g.Admitted) == 0 && len(g.Cutoffs) == 0 {
 		return nil, nil
 	}
+	g.Enclave = m.IsEnclave(room)
 	return g, nil
 }

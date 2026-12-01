@@ -69,6 +69,11 @@ type syncResponse struct {
 	// Outside is, for each signer, the sequence through which its turns fall outside the
 	// window the asker keeps, which the asker records as deleted and never asks for again.
 	Outside map[string]int64 `json:"outside,omitempty"`
+	// Before is, for each signer, the sequence through which its turns in an enclave were
+	// written before the asker's user was admitted, which the asker records as deleted and
+	// never asks for again (D-376, a newcomer to an enclave receives its turns only from their
+	// admission on).
+	Before map[string]int64 `json:"before,omitempty"`
 }
 
 // handleSync answers with what the caller is missing. It is a pull: a peer asks,
@@ -184,8 +189,34 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.noteDroppedHolder(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have, dropped)
+	// An enclave is served only by a machine it admits, and each guest is sent its turns only
+	// from their admission on, and a guest's turns past it only once the guest acknowledged
+	// them (D-374; D-376; D-377).
+	var until map[string]int64
+	var before map[string]int64
+	var skip map[string]map[int64]bool
+	if d.members.IsEnclave(room.RoomID) {
+		if why := d.enclaveRefusal(); why != "" {
+			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			return
+		}
+		s, err := d.servingFor(store, room.RoomID, req.PeerID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		until, skip = s.until, s.skip
+		for k, c := range s.before {
+			if c > req.Have[k] && c > from[k] {
+				if before == nil {
+					before = map[string]int64{}
+				}
+				before[k], from[k] = c, c
+			}
+		}
+	}
 	// Every answer is a page (D-366, a sync answer carries a bounded page of events).
-	evs, more, err := store.EventsPage(room.RoomID, req.Have, from)
+	evs, more, err := store.EventsPageUntil(room.RoomID, req.Have, from, until)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -209,13 +240,16 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if outside != nil {
-			if evs, more, err = store.EventsPage(room.RoomID, req.Have, from); err != nil {
+			if evs, more, err = store.EventsPageUntil(room.RoomID, req.Have, from, until); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 		}
 	}
 	evs = d.onlyServed(room.RoomID, evs)
+	if len(skip) > 0 {
+		evs = slices.DeleteFunc(evs, func(e Event) bool { return skip[e.signerKey()][e.PeerSequence] })
+	}
 	out := make([]wireEvent, 0, len(evs))
 	for _, e := range evs {
 		out = append(out, toWire(e))
@@ -223,7 +257,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	if len(dropped) == 0 {
 		dropped = nil
 	}
-	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more, Dropped: dropped, Outside: outside})
+	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more, Dropped: dropped, Outside: outside, Before: before})
 }
 
 func peerList() []string {
@@ -508,6 +542,10 @@ const syncPagesPerPoll = 1000
 // before (D-366, a sync answer carries a bounded page of events and the asker asks again
 // from what it then holds).
 func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, error) {
+	// A machine an enclave does not admit asks for none of it (D-374).
+	if d.members.IsEnclave(room.RoomID) && d.enclaveRefusal() != "" {
+		return 0, nil
+	}
 	total := 0
 	var last map[string]int64
 	for i := 0; i < syncPagesPerPoll; i++ {
@@ -624,6 +662,13 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	// at or below what this machine deleted is never stored again (D-364).
 	if len(out.Outside) > 0 && d.retentionBytes() > 0 {
 		if _, err := store.RecordDropped(room.RoomID, out.Outside); err != nil {
+			return 0, false, err
+		}
+	}
+	// The turns of an enclave written before this machine's user was admitted are never
+	// sent, and are recorded as deleted so that no machine is asked for them again (D-376).
+	if len(out.Before) > 0 && d.members.IsEnclave(room.RoomID) {
+		if _, err := store.RecordDropped(room.RoomID, out.Before); err != nil {
 			return 0, false, err
 		}
 	}

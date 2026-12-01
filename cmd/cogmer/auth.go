@@ -196,6 +196,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	if err != nil {
 		return fmt.Errorf("signature is not valid base64url: %w", err)
 	}
+	var link ChainLink
 	if req.Chain == nil {
 		pub, err := PublicFromPeerID(req.PeerID)
 		if err != nil {
@@ -216,7 +217,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 		if !ed25519.Verify(pub, requestBytesV5(req.PeerID, req.Signer, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint), sig) {
 			return errors.New("signature does not match the machine presenting it")
 		}
-		if _, err := d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now()); err != nil {
+		if link, err = d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now()); err != nil {
 			return fmt.Errorf("%s does not speak for %s: %w", PeerName(req.Signer), PeerName(req.PeerID), err)
 		}
 	}
@@ -250,6 +251,17 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	// private room (D-044, sync requests are signed).
 	if roomID != "" && !d.members.IsGuest(roomID, req.PeerID) {
 		return &notGuestError{peer: req.PeerID}
+	}
+	// An enclave is held only by machines on computers their users control, and by cloud
+	// sessions (D-374, an enclave is a room type fixed at creation, which admits only machines
+	// on computers their users control).
+	if roomID != "" && d.members.IsEnclave(roomID) {
+		if req.Chain == nil {
+			return errors.New("an enclave admits only a machine that speaks for a user")
+		}
+		if err := admitsToEnclave(link); err != nil {
+			return fmt.Errorf("%s may not hold the enclave: %w", PeerName(req.Signer), err)
+		}
 	}
 
 	// Authentication says WHO holds the key. Admission says WHETHER that key may

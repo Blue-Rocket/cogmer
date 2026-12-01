@@ -486,7 +486,7 @@ func TestForgettingAndThenPairingAgainLeavesTheColleagueKnown(t *testing.T) {
 func foundAndSay(t *testing.T, m *machine, say string) Room {
 	t.Helper()
 	m.use(t)
-	room, err := m.d.FoundRoom(false)
+	room, err := m.d.FoundRoom(false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

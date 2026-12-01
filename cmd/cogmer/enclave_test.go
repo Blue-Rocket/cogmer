@@ -1,0 +1,239 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// newEnclaveFounder is newFounder for a machine that founds an enclave.
+func newEnclaveFounder(t *testing.T, id *Identity, u *testUser) (*offlinePeer, Room) {
+	t.Helper()
+	setHome(t, t.TempDir())
+	m, err := OpenMembership()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	if err := saveSharedKey(u.shared, u.version); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{id: id, members: m, stores: map[string]*Store{}}
+	d.askRooms = func(_ string, rooms []Room) []Room { return rooms }
+	t.Cleanup(d.closeStores)
+	r, err := d.FoundRoom(false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := &atomic.Bool{}
+	up.Store(true)
+	addr := servePeerTLSHandler(t, d, d.PeerRoutes())
+	return &offlinePeer{d: d, store: d.stores[r.RoomID], addr: addr, up: up}, r
+}
+
+// heldMachine is a machine of a passkey user whose passkey says it runs on a computer holder
+// holds.
+func heldMachine(t *testing.T, u *testUser, name, holder string) *Identity {
+	t.Helper()
+	id := u.machine(t, name)
+	c := NewCustody(u.id, id.PeerID, CustodyHeld, holder)
+	h := c.Hash()
+	a := u.passkey.key.assert(t, h[:])
+	c.Assertion = &a
+	chain := *id.Chain
+	chain.Custody = &c
+	id.Chain = &chain
+	return id
+}
+
+// An enclave's type is fixed by its identifier: a founding self-invitation that says the room
+// is an enclave counts only when the identifier is hashed under the enclave's tag, one that
+// does not say so counts only under the ordinary tag, and an invitation of anyone else that
+// says so is discarded (D-374, an enclave is a room type fixed at creation, which admits only
+// machines on computers their users control).
+func TestAnEnclavesTypeIsFixedByItsIdentifier(t *testing.T) {
+	const ana, ben = "user-ana", "user-ben"
+	nonce := []byte("a founding value")
+	found := func(enclave bool) GuestEvent {
+		return GuestEvent{EventID: "1", Author: ana, Machine: "m", Sequence: 1, Kind: GuestInvite, Subject: ana, Nonce: nonce, Enclave: enclave}
+	}
+	for _, c := range []struct {
+		name    string
+		room    string
+		enclave bool
+		founded bool
+	}{
+		{"an enclave under the enclave's tag", RoomIDForEnclave(ana, nonce), true, true},
+		{"an ordinary room under the ordinary tag", RoomIDFor(ana, nonce), false, true},
+		{"an enclave under the ordinary tag", RoomIDFor(ana, nonce), true, false},
+		{"an ordinary room under the enclave's tag", RoomIDForEnclave(ana, nonce), false, false},
+	} {
+		g := ResolveGuests(c.room, []GuestEvent{found(c.enclave)})
+		if g.Admitted[ana] != c.founded {
+			t.Errorf("%s: founded is %v", c.name, g.Admitted[ana])
+		}
+		if g.Enclave != (c.founded && c.enclave) {
+			t.Errorf("%s: the list says enclave %v", c.name, g.Enclave)
+		}
+	}
+	room := RoomIDForEnclave(ana, nonce)
+	other := GuestEvent{EventID: "2", Author: ana, Machine: "m", Sequence: 2, Kind: GuestInvite, Subject: ben, Enclave: true}
+	if g := ResolveGuests(room, []GuestEvent{found(true), other}); g.Admitted[ben] {
+		t.Error("an invitation of another user that says the room is an enclave counted")
+	}
+	// An acknowledgment changes nobody's place on the list.
+	ack := GuestEvent{EventID: "3", Author: ana, Machine: "m", Sequence: 3, Kind: GuestAck, Subject: ben}
+	if g := ResolveGuests(room, []GuestEvent{found(true), ack}); g.Admitted[ben] || len(g.Discarded) > 0 {
+		t.Errorf("an acknowledgment changed the list: %+v", g)
+	}
+}
+
+// An enclave admits a machine whose user's passkey says the user controls the computer it runs
+// on, and a cloud session's key, and refuses a machine on a computer someone else holds and one
+// that says nothing (D-374).
+func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
+	controlled := &MachineCustody{Where: CustodyControlled}
+	held := &MachineCustody{Where: CustodyHeld, Holder: "acme.test"}
+	for _, c := range []struct {
+		name string
+		link ChainLink
+		ok   bool
+	}{
+		{"a machine on a computer its user controls", ChainLink{Kind: KindMachine, Custody: controlled}, true},
+		{"a cloud session", ChainLink{Kind: KindCloud}, true},
+		{"a machine on a computer someone else holds", ChainLink{Kind: KindMachine, Custody: held}, false},
+		{"a machine that says nothing", ChainLink{Kind: KindMachine}, false},
+	} {
+		if err := admitsToEnclave(c.link); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+
+	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
+	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	if !a.d.members.IsEnclave(room.RoomID) {
+		t.Fatal("the founded enclave is not an enclave")
+	}
+	b := newUserPeer(t, room.RoomID, room.RoomName, heldMachine(t, ben, "server", "acme.test"), ben)
+	introduceUsers(t, a, b, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	a.say(t, room.RoomID, "a-session", EventUserPrompt, "SAID IN THE ENCLAVE")
+	if n := pull(t, b, a); n != 0 {
+		t.Errorf("a machine on a computer someone else holds took %d events of the enclave", n)
+	}
+	if b.d.enclaveRefusal() == "" {
+		t.Error("a machine on a computer someone else holds says it may hold an enclave")
+	}
+	if _, err := b.d.FoundRoom(false, true); err == nil {
+		t.Error("a machine on a computer someone else holds founded an enclave")
+	}
+
+	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
+	copyColleague(t, b2, a, room.RoomID)
+	pull(t, b2, a)
+	if !has(t, b2, room.RoomID, "SAID IN THE ENCLAVE") {
+		t.Error("a machine on a computer its user controls did not receive the enclave's turn")
+	}
+}
+
+// A newcomer to an enclave receives its turns only from their admission on (D-376), and a
+// guest's turns after a newcomer's admission reach the newcomer only once that guest
+// acknowledges them, the guest who invited them counting as having done so (D-377).
+func TestANewcomerToAnEnclaveReceivesTurnsFromTheirAdmissionAndEachGuestsOnceAcknowledged(t *testing.T) {
+	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
+	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"), cal)
+	introduceUsers(t, a, b, room.RoomID)
+	introduceUsers(t, a, c, room.RoomID)
+	introduceUsers(t, b, c, room.RoomID)
+
+	a.say(t, room.RoomID, "a", EventUserPrompt, "BEFORE BEN")
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	a.say(t, room.RoomID, "a", EventUserPrompt, "AFTER BEN")
+	pull(t, b, a)
+	if has(t, b, room.RoomID, "BEFORE BEN") {
+		t.Error("the newcomer received a turn written before their admission")
+	}
+	if !has(t, b, room.RoomID, "AFTER BEN") {
+		t.Fatal("the newcomer did not receive the inviter's turn after their admission")
+	}
+
+	if err := a.d.InviteUser(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if got := b.d.members.Pending(room.RoomID); len(got) != 1 || got[0] != cal.id {
+		t.Fatalf("ben's machine holds %v to acknowledge", got)
+	}
+	if line := b.d.newcomerNotice(room, "ben-session"); !strings.Contains(line, "joined the enclave") {
+		t.Errorf("ben's session is told %q", line)
+	}
+	if line := b.d.newcomerNotice(room, "ben-session"); line != "" {
+		t.Errorf("ben's session is told twice: %q", line)
+	}
+	b.say(t, room.RoomID, "b", EventUserPrompt, "BEN BEFORE ACKNOWLEDGING")
+	a.say(t, room.RoomID, "a", EventUserPrompt, "ANA AFTER INVITING CAL")
+	pull(t, a, b)
+	if !has(t, a, room.RoomID, "BEN BEFORE ACKNOWLEDGING") {
+		t.Fatal("a guest already in the enclave did not receive ben's turn")
+	}
+	pull(t, c, a)
+	if !has(t, c, room.RoomID, "ANA AFTER INVITING CAL") {
+		t.Error("the newcomer did not receive the turn of the guest who invited them")
+	}
+	if has(t, c, room.RoomID, "BEN BEFORE ACKNOWLEDGING") {
+		t.Error("the newcomer received ben's turn before ben acknowledged them")
+	}
+
+	if err := b.d.AckNewcomer(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.d.members.Pending(room.RoomID); len(got) != 0 {
+		t.Errorf("ben's machine still holds %v to acknowledge", got)
+	}
+	pull(t, a, b)
+	pull(t, c, a)
+	if !has(t, c, room.RoomID, "BEN BEFORE ACKNOWLEDGING") {
+		t.Error("ben's held turn did not reach the newcomer once ben acknowledged them")
+	}
+	if has(t, c, room.RoomID, "BEFORE BEN") {
+		t.Error("the newcomer received a turn written before their admission")
+	}
+}
+
+// A turn written in an ordinary room carries no enclave audience, so nothing of an ordinary
+// room changes.
+func TestAnOrdinaryRoomsTurnsCarryNoEnclaveAudience(t *testing.T) {
+	ana := newPasskeyTestUser(t, "ana")
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	a.say(t, rooms[0].RoomID, "a", EventUserPrompt, "ORDINARY")
+	for _, e := range heldEvents(t, a, rooms[0].RoomID) {
+		if _, ok := audienceOf(e.Metadata); ok {
+			t.Errorf("a turn of an ordinary room carries an enclave audience: %s", e.Metadata)
+		}
+	}
+}
+
+// An enclave is never exported (D-374).
+func TestAnEnclaveIsNotExported(t *testing.T) {
+	ana := newPasskeyTestUser(t, "ana")
+	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	w := httptest.NewRecorder()
+	a.d.handleExport(w, httptest.NewRequest(http.MethodGet, "/export?room="+room.RoomName, nil))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("exporting an enclave answered %d: %s", w.Code, w.Body.String())
+	}
+	o, rooms := newFounder(t, ana.machine(t, "desk"), ana, 1)
+	w = httptest.NewRecorder()
+	o.d.handleExport(w, httptest.NewRequest(http.MethodGet, "/export?room="+rooms[0].RoomName, nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("exporting an ordinary room answered %d", w.Code)
+	}
+}

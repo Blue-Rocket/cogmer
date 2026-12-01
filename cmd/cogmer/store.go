@@ -840,9 +840,9 @@ func (s *Store) eventAtRow(row int64) (string, error) {
 // one guest list, changed by any guest through events in the room).
 func (s *Store) UndeliveredFor(room, sessionID string) ([]Event, error) {
 	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
-		WHERE room_id = ? AND origin_session_id != ? AND event_type NOT IN (?, ?, ?)
+		WHERE room_id = ? AND origin_session_id != ? AND event_type NOT IN (?, ?, ?, ?)
 		  AND event_id NOT IN (SELECT event_id FROM session_delivered WHERE origin_session_id = ?)
-		`+orderBy, room, sessionID, EventUserImage, GuestInvite, GuestRevoke, sessionID)
+		`+orderBy, room, sessionID, EventUserImage, GuestInvite, GuestRevoke, GuestAck, sessionID)
 	if err != nil {
 		return nil, err
 	}

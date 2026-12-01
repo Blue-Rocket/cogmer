@@ -1096,6 +1096,32 @@ func (h ListsHeader) VerifyBy(pub ed25519.PublicKey) error {
 // The tag is peer-room/room-id/v1, written in two pieces only because the check
 // for slash commands named without the plugin's namespace would read it whole as
 // one.
+// RoomIDForEnclave is the identifier of an enclave its creator founds with nonce, under a tag of its
+// own, so that a room's type is fixed by its identifier and no guest can change it (D-374, an
+// enclave is a room type fixed at creation, which admits only machines on computers their users
+// control).
+func RoomIDForEnclave(creator string, nonce []byte) string {
+	var b idBytes
+	b.str(protocolNamespace + "/" + "room-id/enclave/v1")
+	b.str(creator)
+	b.str(string(nonce))
+	h := sha256.Sum256(b)
+	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
+// founds reports whether a self-invitation by author carrying nonce founds room: its identifier is
+// the hash of the author and the nonce, under the enclave's tag when the invitation founds an
+// enclave and the ordinary tag when it does not.
+func founds(author string, nonce []byte, enclave bool, room string) bool {
+	if len(nonce) == 0 {
+		return false
+	}
+	if enclave {
+		return RoomIDForEnclave(author, nonce) == room
+	}
+	return RoomIDFor(author, nonce) == room
+}
+
 func RoomIDFor(creator string, nonce []byte) string {
 	var b idBytes
 	b.str(protocolNamespace + "/" + "room-id/v1")

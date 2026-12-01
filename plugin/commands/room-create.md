@@ -1,6 +1,6 @@
 ---
 description: Create a room and put this session in it
-argument-hint: [--show-only] [--another]
+argument-hint: [--show-only] [--another] [--enclave]
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" create:*)
 disable-model-invocation: true
 ---
@@ -28,6 +28,12 @@ If the output says the room is show-only, say what that means in a few words: it
 conversation appears in the room view and none of it is given to their agent, that
 cannot be changed for this room, and their colleagues' sessions still receive the
 user's turns unless the colleagues joined show-only too. Do not offer to change it.
+
+If the output says the room is an enclave, say what that means in a few words: its turns are
+kept only on machines whose users said with their passkey that they control the computer, and
+in cloud sessions, so no hosted machine holds it; a guest invited later receives it from their
+admission on; and each guest's turns reach a newcomer only once that guest acknowledges the
+newcomer in the room view. Say that this cannot be changed for this room.
 
 If the output says this session is already in a room, or has left one, and that nothing was
 created, tell the user which room it is and stop. Run the command with `--another` only

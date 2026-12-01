@@ -979,15 +979,39 @@ computer someone else holds, with who holds it, when the two pair and beside the
 in a room's guest list, and the guest list says how many of the colleagues' machines run on
 such computers, so that a user knows where what they share is kept.
 
-A user who creates a room can make it a room for self-hosted machines only, which no
-hosted machine joins, so that its guests' words are on no operator's server.
+A user who creates a room can make it an enclave, whose turns are kept only on machines
+whose users' passkeys say they control the computer the machine runs on, and in cloud
+sessions, so that its guests' words are on no computer someone else holds, an operator's
+server among them, beyond the model providers that every guest's sessions already use.
 
-A user with a hosted machine can take part in a room for self-hosted machines only from a
-cloud session, whose turns there are kept by the room's other machines, so that such a
-room need not shut a hosted colleague out.
+Whether a room is an enclave is set when the room is created and never changes, so that no
+guest can later open the room to a computer someone else holds.
 
-Whether a room is for self-hosted machines only is set when the room is created and
-never changes, so that no guest can later open the room to an operator.
+A user with a hosted machine takes part in an enclave from a cloud session, which takes the
+enclave's turns from its other machines, the user's own among them when they run on a
+computer the user controls, and never from the hosted machine, so that an enclave need not
+shut a hosted colleague out.
+
+A cloud session's view in an enclave tells a user who has a machine on a computer someone
+else holds that the enclave keeps no copy there, so that the user knows where their history
+of it comes from.
+
+A machine on a computer someone else holds says, in its view of an enclave, that it holds
+none of the enclave and why, so that a user is not left wondering why it shows nothing.
+
+A guest admitted to an enclave receives its turns only from their admission on, so that
+what guests said before someone arrived stays with those who were there.
+
+A guest's turns in an enclave after a newcomer's admission reach the newcomer only once
+that guest acknowledges them in the view, which shows where the newcomer's machines run,
+and the guest who invited the newcomer has acknowledged them by inviting them, so that
+nobody speaks to a larger audience than they knew about.
+
+A guest is told once in each session, on the screen and never to the model, of each
+newcomer to an enclave they have not acknowledged, and their turns go on reaching everyone
+already in the enclave, so that the session is never held up.
+
+An enclave is never exported, so that its turns do not leave its rules behind in a file.
 
 A hosted user reads and acts on their rooms in a page at an address of their own under
 their operator's domain, which names nothing about them, so that a user with no computer that runs cogmer
@@ -1060,6 +1084,15 @@ name while its conversation stays on the machines that joined it.
 A machine on which no session has joined a room holds none of the room's guests or
 turns, except a hosted machine, which the user brought into every room by choosing it, so
 that a room's conversation is on no machine the user has not brought into it.
+
+Every page of a user's view lists every room on the user's room list, with which of the
+user's machines hold it, and shows an ordinary room the page's own machine does not hold by
+reading it from a machine of the user's that does, without the page's machine keeping or
+passing on any of it, so that a user reads any of their rooms from any of their pages.
+
+A page shows an enclave only where the machine serving it holds the enclave, and elsewhere
+says which of the user's machines can show it, so that an enclave is never read through a
+page served from a computer the enclave does not admit.
 
 A room's guest list belongs to the room, not to the user, and is the same on every
 machine of every guest that has joined the room (section 12), so that who may enter does
@@ -1831,7 +1864,8 @@ and not that it was never in one.
 
 A session joins a room by accepting an invitation, or, when the room is already in the
 user's room list (section 6), by naming it. A session that joins a room already in
-progress receives the room from its beginning.
+progress receives the room from its beginning, except that a session of a guest admitted to
+an enclave after it began receives the enclave from that guest's admission (section 6).
 
 A session may rejoin a room it left, for as long as that room is live. It receives what
 it missed, and only that, because delivery is recorded per event rather than as a

@@ -34,7 +34,7 @@ func newFounder(t *testing.T, id *Identity, u *testUser, rooms int) (*offlinePee
 	t.Cleanup(d.closeStores)
 	var out []Room
 	for i := 0; i < rooms; i++ {
-		r, err := d.FoundRoom(false)
+		r, err := d.FoundRoom(false, false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -361,6 +361,8 @@ wants a third member.
 
 What a room, and the sessions in it, do as people create, leave, return and join from more than one session.
 
+**A page shows only the rooms its own machine holds, and reads none from another of the user's machines.** D-375 (a user's page reads each ordinary room of theirs from a machine of theirs that holds it, and an enclave only where the page's machine holds it) is not built: the rooms pane lists the rooms this machine has recorded (`roomSummaries` in `cmd/cogmer/rooms.go`, read on 2026-12-01), and a page has no request its machine signs for another machine of the user's, nor a relay dial from the daemon's own page. The hosted page has the relay client and its Noise handshake (D-341), and the daemon's page at `127.0.0.1` would need the same module and a route that signs the short-lived request.
+
 **A room records only prompts and responses, so nobody sees a session join or
 leave.** The specification's event model listed session-joined, session-left and
 status events as a minimum, and `cmd/cogmer/store.go` defines only a user's prompt

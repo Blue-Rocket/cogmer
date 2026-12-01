@@ -72,6 +72,9 @@ func envInt(name string, def int) int {
 type Daemon struct {
 	id      *Identity
 	members *Membership
+	// newcomerShown is each session, enclave and newcomer whose arrival a session's prompt
+	// hook has told the user of, so that it is told once in each session (D-377). Guarded by mu.
+	newcomerShown map[string]bool
 	// The version each host reports, remembered for a few minutes. The daemon serves
 	// the sessions of every host at once and holds no host of its own (D-203).
 	versions hostVersions
@@ -478,6 +481,11 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	// A newcomer to an enclave whom the user has not acknowledged is told once in each
+	// session, on the screen and never to the model (D-377).
+	if line := d.newcomerNotice(room, req.SessionID); line != "" {
+		keyNotice = strings.TrimSpace(keyNotice + "\n" + line)
 	}
 
 	// A session in a room its user was removed from is told so once, and keeps
@@ -1036,6 +1044,9 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 	var removals []string
 	if id.HasUser() {
 		removals = d.members.RemovalsSeen(id.User)
+	}
+	if isTurnType(kind) {
+		meta = d.enclaveMeta(room.RoomID, meta)
 	}
 	ev, err := store.AppendAs(seq, id, removals, room.RoomID, sessionID, kind, content, meta)
 	if err == nil {

@@ -22,6 +22,9 @@ import (
 const (
 	GuestInvite = "GUEST_INVITE"
 	GuestRevoke = "GUEST_REVOKE"
+	// GuestAck is a guest's acknowledgment of a newcomer to an enclave, which releases the
+	// guest's turns held from them (D-377).
+	GuestAck = "GUEST_ACK"
 )
 
 type GuestEvent struct {
@@ -37,6 +40,9 @@ type GuestEvent struct {
 	// Nonce, on the founding self-invitation only, is the random value the
 	// room's identifier hashes with its creator (D-240).
 	Nonce []byte
+	// Enclave, on the founding self-invitation only, says the room is an enclave, which its
+	// identifier's tag fixes (D-374).
+	Enclave bool
 	// Cutoffs, on a GuestRevoke, maps each of Subject's machine keys to the
 	// machine's last sequence that counts (D-236).
 	Cutoffs map[string]int64
@@ -51,6 +57,9 @@ type GuestList struct {
 	// Cutoffs maps each revoked user to their machines' last counting
 	// sequences. A machine absent, like one at 0, counts nothing.
 	Cutoffs   map[string]map[string]int64
+	// Enclave says the room's counted founding made it an enclave (D-374, an enclave is a room
+	// type fixed at creation, which admits only machines on computers their users control).
+	Enclave   bool
 	Changes   []GuestEvent // the counted changes, sorted, for the view
 	Discarded []Discarded
 	// Aliases maps a machine key that signed events before its user existed to the
@@ -371,19 +380,26 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 			// room's identifier is the hash of its creator and a random value).
 			switch {
 			case e.Author == e.Subject:
-				if RoomIDFor(e.Author, e.Nonce) != room {
+				if !founds(e.Author, e.Nonce, e.Enclave, room) {
 					discard(e, "a self-invitation that does not hash to the room's identifier, so it founds nothing (D-240, a room's identifier is the hash of its creator and a random value)")
 					continue
 				}
 				e.Lifts = nil
 				founding = append(founding, e)
-			case len(e.Nonce) > 0:
+				if e.Enclave {
+					g.Enclave = true
+				}
+			case len(e.Nonce) > 0 || e.Enclave:
 				discard(e, "an invitation of another user carries a founding value, which only a self-invitation may")
 			default:
 				invites = append(invites, e)
 			}
 		case GuestRevoke:
 			revokes = append(revokes, e)
+		case GuestAck:
+			// An acknowledgment changes nobody's place on the list (D-377, in an enclave a
+			// guest's turns are held from a newcomer until the guest acknowledges them).
+			continue
 		default:
 			discard(e, "not a guest-list change")
 		}

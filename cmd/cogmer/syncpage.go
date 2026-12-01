@@ -34,7 +34,7 @@ var syncAnswerLimit int64 = 32 << 20
 const pageChunk = 64
 
 // guestTypesSQL is the event types that change a room's guest list.
-var guestTypesSQL = fmt.Sprintf("('%s','%s')", GuestInvite, GuestRevoke)
+var guestTypesSQL = fmt.Sprintf("('%s','%s','%s')", GuestInvite, GuestRevoke, GuestAck)
 
 // eventSize is what an event counts for against a page's bytes: its text, its metadata
 // and its certificate chain, which are what grow with a turn.
@@ -54,6 +54,9 @@ type signerCursor struct {
 	after  int64
 	buf    []Event
 	done   bool
+	// capped says the cursor stops after the sequence until (D-377).
+	capped bool
+	until  int64
 }
 
 func (c *signerCursor) head() (*Event, error) {
@@ -80,6 +83,10 @@ func (c *signerCursor) head() (*Event, error) {
 	if len(c.buf) == 0 {
 		return nil, nil
 	}
+	if c.capped && c.buf[0].PeerSequence > c.until {
+		c.buf, c.done = nil, true
+		return nil, nil
+	}
 	return &c.buf[0], nil
 }
 
@@ -88,6 +95,14 @@ func (c *signerCursor) head() (*Event, error) {
 // from[signer] names when it is past have, merged in the room's order. more says that
 // events were left out.
 func (s *Store) EventsPage(room string, have, from map[string]int64) ([]Event, bool, error) {
+	return s.EventsPageUntil(room, have, from, nil)
+}
+
+// EventsPageUntil is EventsPage with, for each signer until names, no turn past the sequence
+// it gives, as an enclave holds a guest's turns from a newcomer they have not acknowledged
+// (D-377, in an enclave a guest's turns are held from a newcomer until the guest acknowledges
+// them).
+func (s *Store) EventsPageUntil(room string, have, from, until map[string]int64) ([]Event, bool, error) {
 	signers, err := s.signers(room)
 	if err != nil {
 		return nil, false, err
@@ -126,7 +141,11 @@ func (s *Store) EventsPage(room string, have, from map[string]int64) ([]Event, b
 		if from[k] > after {
 			after = from[k]
 		}
-		cursors = append(cursors, &signerCursor{s: s, room: room, signer: k, after: after})
+		c := &signerCursor{s: s, room: room, signer: k, after: after}
+		if u, ok := until[k]; ok {
+			c.capped, c.until = true, u
+		}
+		cursors = append(cursors, c)
 	}
 	for {
 		var next *signerCursor
