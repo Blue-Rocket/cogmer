@@ -202,9 +202,11 @@ it can say so when a command does not work.
   that copy.
 - When your daemon makes your identity, it fetches cogmer's certificate of your domain from
   `https://cogmer.ai/operator.json`, or from your organization's domain under a plugin that names
-  it, and makes no identity under a domain cogmer has not certified. Whoever serves it sees your
-  network address at that one fetch, and nothing reads the certificate again once your identity
-  exists. `COGMER_DOMAIN_CERT_URL` names another place to fetch it from.
+  it, and makes no identity under a domain cogmer has not certified. It fetches the certificate
+  again once a day, with the list of revoked operators from the same place, and sends it to your
+  colleagues so that they see your operator's statement of where it departs from cogmer's
+  commitments, so whoever serves it sees your network address daily. `COGMER_DOMAIN_CERT_URL` names
+  another place to fetch it from.
 - When your daemon makes your identity, it asks cogmer's stamp service, through
   `https://cogmer.ai/.cogmer/stamp` or the same path at your organization's domain, to stamp it,
   sending your domain and a hash of your identity's identifier and nothing else. Colleagues
