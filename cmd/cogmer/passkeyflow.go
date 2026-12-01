@@ -221,6 +221,12 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "Give this machine a name."})
 		return
 	}
+	// A user is made only under a domain cogmer's root has certified (D-356, the root
+	// certifies an operator's domain, name and key for a period).
+	if _, err := d.certifiedDomain(r.Context()); err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
 	d.flows.mu.Lock()
 	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine}
 	d.flows.mu.Unlock()

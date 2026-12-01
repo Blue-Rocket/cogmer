@@ -11,6 +11,7 @@ import (
 func TestMain(m *testing.M) {
 	forgetInheritedHome()
 	_ = os.Setenv(domainVar, testDomain)
+	installTestRoot()
 	code := m.Run()
 	removeSharedBuilds()
 	os.Exit(code)

@@ -191,6 +191,11 @@ it can say so when a command does not work.
   cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
   would stop a recovery, but cannot forge them. `COGMER_CHAINS_URL` names another place to keep
   that copy.
+- When your daemon makes your identity, it fetches cogmer's certificate of your domain from
+  `https://cogmer.ai/operator.json`, or from your organization's domain under a plugin that names
+  it, and makes no identity under a domain cogmer has not certified. Whoever serves it sees your
+  network address at that one fetch, and nothing reads the certificate again once your identity
+  exists. `COGMER_DOMAIN_CERT_URL` names another place to fetch it from.
 - Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
   it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
   reaching you within a day. cogmer sees your network address at each fetch and learns nothing

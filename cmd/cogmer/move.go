@@ -445,6 +445,10 @@ func (d *Daemon) handleMoveStart(w http.ResponseWriter, r *http.Request) {
 	}
 	display := firstNonEmpty(sanitizeName(req.DisplayName), d.id.UserDisplayName)
 	machine := firstNonEmpty(sanitizeName(req.MachineName), d.id.MachineID)
+	if _, err := d.certifiedDomain(r.Context()); err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
 	d.flows.mu.Lock()
 	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, move: true, former: former}
 	d.flows.mu.Unlock()

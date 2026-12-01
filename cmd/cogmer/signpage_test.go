@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -121,6 +123,12 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	opKey := stateKeyFrom("operator/cogmer")
 	op := signOperator(t, root, serviceDomain(), "cogmer", opKey, now.Add(-time.Hour), now.Add(time.Hour))
 	hosted := stateKeyFrom("ann/hosted")
+	// The domain serves the root's certificate of its operator, without which no user is made
+	// (D-368, a user's identifier names the domain their passkey belongs to).
+	served, _ := json.Marshal(op)
+	certSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(served) }))
+	t.Cleanup(certSrv.Close)
+	t.Setenv("COGMER_DOMAIN_CERT_URL", certSrv.URL+"/operator.json")
 
 	dir := newFakeDirectory()
 	m := newMachine(t)

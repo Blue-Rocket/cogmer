@@ -44,12 +44,12 @@ func newSoftRoot(t testing.TB) *softPasskey {
 // withRoots makes the given keys the program's root keys for one test.
 func withRoots(t *testing.T, roots ...*softPasskey) {
 	t.Helper()
-	old := rootKeys
-	rootKeys = nil
+	old, oldTest := rootKeys, testRootKeys
+	rootKeys, testRootKeys = nil, nil
 	for _, r := range roots {
 		rootKeys = append(rootKeys, r.rootID(t))
 	}
-	t.Cleanup(func() { rootKeys = old })
+	t.Cleanup(func() { rootKeys, testRootKeys = old, oldTest })
 }
 
 func certTime(t time.Time) string { return t.UTC().Truncate(time.Second).Format(time.RFC3339) }

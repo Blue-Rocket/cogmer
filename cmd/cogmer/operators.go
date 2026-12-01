@@ -34,6 +34,10 @@ var rootParty = relyingParty{site: "root.cogmer.ai", origin: "https://root.cogme
 // own.
 var rootKeys = []string{"p256:AnnOKlPCSGGNEV_N-d1Krp7gWMfoYrHrQTC8SJfk7TQG", "p256:Atb_kLbJEXrjMc9bnNS2-C9rr9U8OMVC09QsrJ1wzHSU"}
 
+// testRootKeys are root keys a test adds beside cogmer's: a build with the testroot tag, which
+// only the container tests make, and the tests of this package. A release adds none.
+var testRootKeys []string
+
 // The schemes of the records the root and an operator sign. A change to any of their
 // fields is a new scheme beside these (D-058, signature schemes are kept, never
 // replaced).
@@ -134,7 +138,7 @@ func (c OperatorCert) Hash() [32]byte { return recordHash(c.signingBytes()) }
 
 // rootKey finds the root key a record names among the program's.
 func rootKey(id string) error {
-	for _, k := range rootKeys {
+	for _, k := range append(append([]string{}, rootKeys...), testRootKeys...) {
 		if k == id {
 			_, err := P256FromID(id)
 			return err

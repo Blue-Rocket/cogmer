@@ -59,6 +59,7 @@ var (
 func TestMain(m *testing.M) {
 	forgetInheritedHome()
 	_ = os.Setenv(domainVar, testDomain)
+	installTestRoot()
 	code := m.Run()
 	imagesMu.Lock()
 	for repo, tag := range imagesBuilt {
@@ -137,7 +138,7 @@ func harnessImage(t *testing.T, repo string) string {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(ctx)
-	tags := "ts_debug_websockets"
+	tags := "ts_debug_websockets testroot"
 	if repo == imageOlderData {
 		tags += " olderdataversion"
 	}
@@ -719,6 +720,13 @@ func (m *box) createUser(display, machineName string) string {
 func (m *box) createUserWith(p *softPasskey, display, machineName string) string {
 	t := m.c.t
 	t.Helper()
+	// The machine keeps the test root's certificate of its user's domain, as it would after
+	// fetching it from the domain (D-356, the root certifies an operator's domain, name and key
+	// for a period).
+	cert, _ := json.Marshal(testDomainCert(t, p.domain))
+	if _, err := m.drive("write", "/h/.cogmer/"+domainCertFile, cert); err != nil {
+		t.Fatalf("%s: writing the certificate of %s: %v", m.name, p.domain, err)
+	}
 	var start passkeyPage
 	m.mustPost("/identity/passkey/create", createRequest{DisplayName: display, MachineName: machineName}, &start)
 	if start.Error != "" {

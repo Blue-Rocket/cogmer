@@ -825,6 +825,11 @@ services share rooms as users of one service do, so that an organization can run
 of its own, whose users' records and addresses cogmer never sees, without cutting its users
 off from colleagues elsewhere.
 
+A machine makes a user of a domain only while cogmer certifies that domain's service, and
+checks the certification only when it makes the user, so that cogmer decides who may run a
+service with users of its own and a user never loses cogmer because their service's
+certification later lapses.
+
 Every passkey identity depends on the name of its service's domain. Whoever serves the signing page
 sees the user's network address each time the user signs and supplies the script that
 chooses what is signed, and if the name is lost no passkey made under it signs again.
