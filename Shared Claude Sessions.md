@@ -910,9 +910,10 @@ while every other machine of theirs is off, so that a cloud session started from
 finds the user's identity.
 
 A hosted machine joins every room its user's sessions join and keeps the room's turns,
-so that a turn sent from a cloud session that ends before a colleague's machine has the
-turn is not lost, and a new cloud session has the room's recent history while every
-colleague's machine is off.
+so that the user's rooms are answered while their cloud sessions idle: a turn sent from a
+cloud session reaches colleagues though the session stops before they fetch it, a
+colleague's turn waits there for the user's next session, and a new cloud session has the
+room's history while every colleague's machine is off.
 
 When its operator's configuration sets how much of each room to keep, a hosted machine
 keeps of each room only its newest turns, up to that amount counting the images they

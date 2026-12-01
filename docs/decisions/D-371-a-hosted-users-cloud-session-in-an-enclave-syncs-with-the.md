@@ -9,6 +9,6 @@
 - *Keeping the hosted user out of the enclave.* The enclave exists to keep its guests' words off computers held by anyone it does not allow, and a cloud session adds no party that does not hold them anyway.
 - *Syncing the cloud session only with other guests' machines.* The user's own machines on computers the user controls are admitted like any guest's. The maintainer said "a cloud session can sync with their own self-hosted machine".
 
-**Limits.** Only the machines the enclave admits and sandboxes keep the enclave, so while every guest takes part from a cloud session and every such session is idle, no machine answers for the enclave, and a session that wakes reaches its colleagues only once one of them is awake too. A turn the session wrote that no machine the enclave admits fetched before the sandbox stopped exists only in the sandbox, which D-285 (a user with no computer of their own has a machine hosted for them) hosts a machine to avoid in an ordinary room.
+**Limits.** Only the machines the enclave admits and sandboxes keep the enclave, so while every guest takes part from a cloud session and every such session is idle, no machine answers for the enclave, and a session that wakes reaches its colleagues only once one of them is awake too. A turn the session wrote that no machine the enclave admits fetched before the sandbox's processes stopped reaches nobody until the user's next session wakes the sandbox, which kept its files across 6.5 days idle (`4c97ef8`), and no limit on how long a sandbox keeps them is known.
 
-**Revisit when** a cloud sandbox is observed to discard its files, or to keep them indefinitely.
+**Revisit when** a cloud sandbox is observed to discard its files.
