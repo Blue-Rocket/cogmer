@@ -34,6 +34,24 @@ func addCloudEnv(t *testing.T, a *machine, name string) string {
 	return res.Value
 }
 
+// addCloudEnvSigned adds a cloud environment named name on a, a passkey user's machine, whose
+// passkey p signs that the user made the cloud key on the signing page before the page shows the
+// value (D-379, a passkey user's cloud key counts only with a record their passkey signs).
+func addCloudEnvSigned(t *testing.T, a *machine, p *softPasskey, name string) string {
+	t.Helper()
+	var page passkeyPage
+	a.local(t, "/machines/cloud/add", cloudAddRequest{Name: name}, &page)
+	if page.Status != "sign" {
+		t.Fatalf("the page was not sent to the signing page before the value: %+v", page)
+	}
+	var res cloudAddResponse
+	a.localSign(t, p, page.Credential, page, &res)
+	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
+		t.Fatalf("the page added no cloud environment: %+v", res.Error)
+	}
+	return res.Value
+}
+
 // cloudMachine starts a fresh daemon as a cloud session's, from value.
 func newCloudMachine(t *testing.T, value string) *machine {
 	t.Helper()
@@ -96,7 +114,7 @@ func TestACloudValueRoundTripsAndTheMachineThatMadeItKeepsNoKey(t *testing.T) {
 	if len(setup.machines) != 2 {
 		t.Errorf("the value names %d machines, want both of the user's", len(setup.machines))
 	}
-	again, err := encodeCloudValue(setup.key, setup.shared, setup.cloud, setup.displayName, setup.machines, setup.stamp)
+	again, err := encodeCloudValue(setup.key, setup.shared, setup.cloud, setup.displayName, setup.machines, setup.stamp, setup.custody)
 	if err != nil || again != value {
 		t.Errorf("the value does not encode back to itself: %v", err)
 	}

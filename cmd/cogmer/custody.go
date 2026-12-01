@@ -27,6 +27,10 @@ const (
 	CustodyControlled = "controlled"
 	// CustodyHeld is a machine on a computer held by someone the record names.
 	CustodyHeld = "held"
+	// CustodyCloud is a cloud key, whose sessions run with the model provider of their host:
+	// the passkey's word that the user made that cloud key, so that the operator of a hosted
+	// machine, which holds the user's shared key, cannot make one that speaks for the user.
+	CustodyCloud = "cloud"
 )
 
 // maxHolder bounds the name of whoever holds a machine's computer.
@@ -92,8 +96,12 @@ func (c MachineCustody) checkShape() error {
 		if err := checkHolder(c.Holder); err != nil {
 			return err
 		}
+	case CustodyCloud:
+		if c.Holder != "" {
+			return errors.New("a cloud key's record names nobody who holds it")
+		}
 	default:
-		return fmt.Errorf("custody %.16q is neither %q nor %q", c.Where, CustodyControlled, CustodyHeld)
+		return fmt.Errorf("custody %.16q is none of %q, %q and %q", c.Where, CustodyControlled, CustodyHeld, CustodyCloud)
 	}
 	if _, err := PublicFromPeerID(c.Machine); err != nil {
 		return fmt.Errorf("machine key: %w", err)
@@ -129,19 +137,30 @@ func (c MachineCustody) Text() string {
 	if c.Where == CustodyHeld {
 		return "a computer held by " + c.Holder
 	}
+	if c.Where == CustodyCloud {
+		return "a cloud environment of the user's"
+	}
 	return "a computer the user controls"
 }
 
 // checkCustody refuses a live act from a passkey user's machine whose chain carries no
 // custody record, as a user without a stamp is refused (D-373, the user's passkey attests
-// where each of their machines runs). A cloud key needs none, since its custodian is the
-// model provider (D-115, a centralized component must trace to a disclosed tradeoff that
-// benefits the person).
+// where each of their machines runs), and a passkey user's cloud key whose chain carries no
+// record of the cloud kind, which the passkey signs when the cloud environment is added
+// (D-379, a passkey user's cloud key counts only with a record their passkey signs).
 func checkCustody(user string, link ChainLink) error {
-	if !IsP256ID(user) || link.Kind != KindMachine || link.Custody != nil {
+	if !IsP256ID(user) {
 		return nil
 	}
-	return errors.New("the machine carries no record, signed by its user's passkey, of where it runs")
+	switch {
+	case link.Kind == KindCloud && (link.Custody == nil || link.Custody.Where != CustodyCloud):
+		return errors.New("the cloud key carries no record, signed by its user's passkey, that the user made it")
+	case link.Kind != KindCloud && link.Custody == nil:
+		return errors.New("the machine carries no record, signed by its user's passkey, of where it runs")
+	case link.Kind != KindCloud && link.Custody.Where == CustodyCloud:
+		return errors.New("the machine's record says it is a cloud key")
+	}
+	return nil
 }
 
 // custodyAnswer is the user's answer to where this machine runs, checked: a hosted machine's

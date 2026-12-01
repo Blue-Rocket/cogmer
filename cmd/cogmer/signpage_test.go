@@ -52,6 +52,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				Shows: []string{"where one of your machines runs", m.id, "It runs on: a computer you control"}},
 			{Name: "custody, held", Record: NewCustody(u.id(t), m.id, CustodyHeld, "acme.example"), Hash: hx(NewCustody(u.id(t), m.id, CustodyHeld, "acme.example").Hash()),
 				Shows: []string{"It runs on: a computer held by acme.example"}},
+			{Name: "cloud key", Record: NewCustody(u.id(t), m.id, CustodyCloud, ""), Hash: hx(NewCustody(u.id(t), m.id, CustodyCloud, "").Hash()),
+				Shows: []string{"a cloud environment you are adding", "Cloud key: " + m.id}},
 		},
 		// A new passkey's public key, the user the page makes of it, and records sent before the
 		// passkey existed, with the hash each has once the page fills in that user: only a first

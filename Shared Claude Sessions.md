@@ -602,6 +602,11 @@ A cloud environment is added from the daemon's page, which shows the value to pa
 the environment, and that value is never shown to an assistant, because whoever holds it
 speaks as the user in every room the user is in.
 
+A user whose identity is a passkey signs, on the signing page, that they are adding the cloud
+environment before the page shows its value, and colleagues' machines take part with the
+environment's sessions only once that signature verifies, so that nobody who holds one of the
+user's machines, an operator included, can make a cloud environment that speaks as the user.
+
 A cloud environment can take its value from a plugin the user uploads once, so that a session
 started in a browser or on a phone joins a room as its user while none of the user's machines
 is awake.

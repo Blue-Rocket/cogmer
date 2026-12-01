@@ -82,7 +82,7 @@ export function signingBytes(r) {
       return b.done();
     case 6:
       // Where one of the user's machines runs, in the user's own word (D-373).
-      if (r.where !== "controlled" && r.where !== "held") break;
+      if (r.where !== "controlled" && r.where !== "held" && r.where !== "cloud") break;
       b.str(NS + "/machine-custody/v6");
       b.num(6);
       b.str(r.user); b.str(r.machine); b.str(r.where); b.str(r.holder || "");
@@ -119,6 +119,11 @@ export async function describe(r, disowned) {
     lines.push(["Machine it removes", r.machine]);
     const n = r.scheme === 3 ? r.cutoffs.length : r.sessionCutoffs.length;
     lines.push(["Rooms where some of its turns still count", String(n)]);
+  } else if (r.scheme === 6 && r.where === "cloud") {
+    // The passkey's word that the user made this cloud key (D-379).
+    lines.push(["What", "a cloud environment you are adding, whose sessions speak as you"]);
+    lines.push(["You", r.user]);
+    lines.push(["Cloud key", r.machine]);
   } else if (r.scheme === 6) {
     lines.push(["What", "where one of your machines runs"]);
     lines.push(["You", r.user]);

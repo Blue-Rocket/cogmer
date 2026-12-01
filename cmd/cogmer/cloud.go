@@ -74,6 +74,10 @@ type cloudValueWire struct {
 	Machines    []cloudMachine `json:"machines"`
 	// Stamp is the user's stamp, which the session's chain carries (D-370).
 	Stamp *UserStamp `json:"stamp,omitempty"`
+	// Custody is the passkey's record that the user made the cloud key, which the session's
+	// chain carries (D-379, a passkey user's cloud key counts only with a record their passkey
+	// signs).
+	Custody *MachineCustody `json:"custody,omitempty"`
 }
 
 // cloudSetup is a value that has read and verified.
@@ -85,15 +89,17 @@ type cloudSetup struct {
 	displayName string
 	machines    []cloudMachine
 	stamp       *UserStamp
+	custody     *MachineCustody
 }
 
 // String keeps the key out of anything that formats a setup.
 func (c *cloudSetup) String() string { return "a cloud setup for " + PeerName(c.user) }
 
 // encodeCloudValue writes the value the page shows.
-func encodeCloudValue(key ed25519.PrivateKey, shared SharedKeyCert, cloud MachineCert, display string, machines []cloudMachine, stamp *UserStamp) (string, error) {
+func encodeCloudValue(key ed25519.PrivateKey, shared SharedKeyCert, cloud MachineCert, display string, machines []cloudMachine, stamp *UserStamp, custody *MachineCustody) (string, error) {
 	raw, err := json.Marshal(cloudValueWire{
 		Stamp:       stamp,
+		Custody:     custody,
 		Key:         base64.RawURLEncoding.EncodeToString(key.Seed()),
 		Shared:      shared,
 		Cloud:       cloud,
@@ -154,6 +160,12 @@ func parseCloudValue(s string) (*cloudSetup, error) {
 		}
 		out.stamp = v.Stamp
 	}
+	if v.Custody != nil {
+		if err := v.Custody.VerifyFor(c.User, c.Machine); err != nil || v.Custody.Where != CustodyCloud {
+			return nil, errors.New("its record that the user made the cloud key does not verify")
+		}
+		out.custody = v.Custody
+	}
 	for _, m := range v.Machines {
 		if _, err := PublicFromPeerID(m.Machine); err != nil || strings.TrimSpace(m.Endpoint) == "" {
 			return nil, errors.New("it names a machine with no key or no address")
@@ -206,16 +218,51 @@ func (d *Daemon) handleCloudAdd(w http.ResponseWriter, r *http.Request) {
 			"a value left in any plugin is used until its cloud key is removed.", have)})
 		return
 	}
-	value, machine, err := d.addCloud(name)
+	p, err := d.prepareCloud(name)
 	if err != nil {
 		writeJSON(w, cloudAddResponse{Error: err.Error()})
 		return
 	}
-	res := cloudAddResponse{Value: value, Name: name, Machine: machine}
-	if zipped, file, err := cloudPluginZip(d.id.User, d.id.UserDisplayName, machine, value); err == nil {
-		res.Plugin, res.PluginFile = base64.StdEncoding.EncodeToString(zipped), file
+	// A passkey user's cloud key counts only once their passkey signs that they made it, so
+	// the page sends the user to the signing page first (D-379, a passkey user's cloud key
+	// counts only with a record their passkey signs).
+	if IsP256ID(d.id.User) {
+		act := &passkeyAct{created: time.Now(), queue: []any{NewCustody(d.id.User, p.cert.Machine, CustodyCloud, "")},
+			finish: func(signed []any) (any, error) {
+				defer zero(p.key)
+				cust := signed[0].(MachineCustody)
+				return d.finishCloud(name, p, &cust)
+			}}
+		next, err := d.awaitPasskey(act, d.id.Passkey)
+		if err != nil {
+			zero(p.key)
+			writeJSON(w, cloudAddResponse{Error: err.Error()})
+			return
+		}
+		writeJSON(w, next)
+		return
+	}
+	defer zero(p.key)
+	res, err := d.finishCloud(name, p, nil)
+	if err != nil {
+		writeJSON(w, cloudAddResponse{Error: err.Error()})
+		return
 	}
 	writeJSON(w, res)
+}
+
+// finishCloud keeps the cloud key's certificate, and its record when the passkey signed one,
+// with the user's records, and gives the page the value and the plugin that holds it.
+func (d *Daemon) finishCloud(name string, p preparedCloud, custody *MachineCustody) (cloudAddResponse, error) {
+	value, err := d.keepCloud(p, custody)
+	if err != nil {
+		return cloudAddResponse{}, err
+	}
+	res := cloudAddResponse{Value: value, Name: name, Machine: p.cert.Machine}
+	if zipped, file, err := cloudPluginZip(d.id.User, d.id.UserDisplayName, p.cert.Machine, value); err == nil {
+		res.Plugin, res.PluginFile = base64.StdEncoding.EncodeToString(zipped), file
+	}
+	return res, nil
 }
 
 // currentCloudKey is the name of a cloud key of this user's that is certified under the
@@ -285,24 +332,67 @@ func cloudPluginZip(user, display, cloudKey, value string) ([]byte, string, erro
 	return buf.Bytes(), name + ".zip", nil
 }
 
-// addCloud certifies a new cloud key named name and returns the value that holds it.
+// preparedCloud is a cloud key and its certificate under the current shared key, not yet kept.
+type preparedCloud struct {
+	key    ed25519.PrivateKey
+	cert   MachineCert
+	shared SharedKeyCert
+}
+
+// addCloud certifies a new cloud key named name and returns the value that holds it, for a
+// user whose cloud key needs no record of the passkey's.
 func (d *Daemon) addCloud(name string) (value, machine string, err error) {
-	id := d.id
-	if !id.HasUser() || d.isCloudSession() {
-		return "", "", errors.New("only one of your own machines adds a cloud environment")
-	}
-	shared, version, ok, err := loadSharedKeyIn(d.homeDirectory())
+	p, err := d.prepareCloud(name)
 	if err != nil {
 		return "", "", err
 	}
+	defer zero(p.key)
+	value, err = d.keepCloud(p, nil)
+	return value, p.cert.Machine, err
+}
+
+// keepCloud keeps the cloud key's certificate and custody record with the user's records, so
+// that it is listed, copied and removed like any machine's, and returns the value.
+func (d *Daemon) keepCloud(p preparedCloud, custody *MachineCustody) (string, error) {
+	id := d.id
+	body, err := json.Marshal(p.cert)
+	if err != nil {
+		return "", err
+	}
+	if _, _, err := d.members.PutIdentityRecord(RecordMachine, id.User, body); err != nil {
+		return "", err
+	}
+	if custody != nil {
+		cb, err := json.Marshal(*custody)
+		if err != nil {
+			return "", err
+		}
+		if _, _, err := d.members.PutIdentityRecord(RecordCustody, id.User, cb); err != nil {
+			return "", err
+		}
+	}
+	return encodeCloudValue(p.key, p.shared, p.cert, id.UserDisplayName, d.ownMachinesForCloud(), id.Chain.Stamp, custody)
+}
+
+// prepareCloud makes a cloud key named name and certifies it under this machine's shared key,
+// which must be the user's current one, and keeps nothing.
+func (d *Daemon) prepareCloud(name string) (preparedCloud, error) {
+	id := d.id
+	if !id.HasUser() || d.isCloudSession() {
+		return preparedCloud{}, errors.New("only one of your own machines adds a cloud environment")
+	}
+	shared, version, ok, err := loadSharedKeyIn(d.homeDirectory())
+	if err != nil {
+		return preparedCloud{}, err
+	}
 	if !ok {
-		return "", "", errors.New("this machine holds no shared key, so it cannot add a cloud environment")
+		return preparedCloud{}, errors.New("this machine holds no shared key, so it cannot add a cloud environment")
 	}
 	rs, _, _ := d.members.IdentityRecords(id.User)
 	st := Resolve(id.User, rs)
 	sharedID := PeerIDFromPublic(shared.Public().(ed25519.PublicKey))
 	if version != st.Current || st.SharedKeys[version] != sharedID {
-		return "", "", errors.New("this machine's shared key is not your current one, so a key it certifies would be suspended")
+		return preparedCloud{}, errors.New("this machine's shared key is not your current one, so a key it certifies would be suspended")
 	}
 	var sharedCert *SharedKeyCert
 	for i, c := range rs.Shared {
@@ -312,26 +402,14 @@ func (d *Daemon) addCloud(name string) (value, machine string, err error) {
 		}
 	}
 	if sharedCert == nil {
-		return "", "", errors.New("this machine holds no certificate of its shared key")
+		return preparedCloud{}, errors.New("this machine holds no certificate of its shared key")
 	}
 	pub, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
-		return "", "", err
+		return preparedCloud{}, err
 	}
-	defer zero(key)
 	cert := CertifyMachine(shared, id.User, version, pub, KindCloud, name, d.members.highestSerial(id.User)+1)
-	body, err := json.Marshal(cert)
-	if err != nil {
-		return "", "", err
-	}
-	if _, _, err := d.members.PutIdentityRecord(RecordMachine, id.User, body); err != nil {
-		return "", "", err
-	}
-	value, err = encodeCloudValue(key, *sharedCert, cert, id.UserDisplayName, d.ownMachinesForCloud(), id.Chain.Stamp)
-	if err != nil {
-		return "", "", err
-	}
-	return value, cert.Machine, nil
+	return preparedCloud{key: key, cert: cert, shared: *sharedCert}, nil
 }
 
 // ownMachinesForCloud is each of the user's machines a cloud session can fetch the
@@ -535,7 +613,7 @@ func (d *Daemon) renewSession(now time.Time) error {
 	}
 	shared, cloud := d.cloudCerts()
 	cert := CertifySession(c.setup.key, c.setup.user, pub, now.Add(c.ttl))
-	chain := Chain{Shared: shared, Machine: cloud, Session: &cert, Stamp: c.setup.stamp}
+	chain := Chain{Shared: shared, Machine: cloud, Session: &cert, Stamp: c.setup.stamp, Custody: c.setup.custody}
 	signer := PeerIDFromPublic(pub)
 	if _, err := chain.Verify(c.setup.user, signer); err != nil {
 		return fmt.Errorf("the session's chain does not verify: %w", err)
@@ -594,7 +672,7 @@ func (d *Daemon) refreshCloudChain() error {
 		return nil
 	}
 	sess := *id.Chain.Session
-	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp}
+	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp, Custody: id.Chain.Custody}
 	if _, err := chain.Verify(id.User, id.PeerID); err != nil {
 		return nil
 	}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -18,13 +19,35 @@ import (
 // the cloud key the value holds.
 func addCloudBox(t *testing.T, c *cluster, m *box, name string) (*box, string) {
 	t.Helper()
-	var res cloudAddResponse
-	m.mustPost("/machines/cloud/add", cloudAddRequest{Name: name}, &res)
+	res := addCloudOn(t, m, name)
 	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
 		t.Fatalf("%s's page added no cloud environment: %s", m.name, res.Error)
 	}
 	cloud := c.startWith(name, harnessImage(t, imageWork), cloudKeyVar+"="+res.Value)
 	return cloud, res.Machine
+}
+
+// addCloudOn adds a cloud environment named name on m's machines page, having m's passkey sign
+// that the user made the cloud key when the page sends the user to the signing page (D-379, a
+// passkey user's cloud key counts only with a record their passkey signs).
+func addCloudOn(t *testing.T, m *box, name string) cloudAddResponse {
+	t.Helper()
+	var raw json.RawMessage
+	m.mustPost("/machines/cloud/add", cloudAddRequest{Name: name}, &raw)
+	var page passkeyPage
+	var res cloudAddResponse
+	if json.Unmarshal(raw, &page) == nil && page.Status == "sign" && m.passkey != nil {
+		signThrough(t, m.passkey, page.Credential, page, func(s passkeySigned) []byte {
+			var out json.RawMessage
+			m.mustPost("/identity/passkey/signed", s, &out)
+			return out
+		}, &res)
+		return res
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 // cloudJoinByName has session on m join room by its name, retrying while m has not yet
@@ -122,8 +145,7 @@ func TestContainerCloudSessionWaitsForItsUsersMachineAndCatchesUp(t *testing.T) 
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
 	handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")
 
-	var res cloudAddResponse
-	r.alice.mustPost("/machines/cloud/add", cloudAddRequest{Name: "alice-web"}, &res)
+	res := addCloudOn(t, r.alice, "alice-web")
 	r.alice.disconnect()
 	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+res.Value)
 	cloudS := "session-cloud-1"

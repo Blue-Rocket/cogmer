@@ -132,3 +132,45 @@ func TestAColleaguesMachineHeldBySomeoneElseIsShownWithWhoHoldsIt(t *testing.T) 
 		t.Errorf("the colleague's machines held elsewhere are %+v, not build-box held by AWS", got)
 	}
 }
+
+// A passkey user's cloud key counts only with a record of the cloud kind that their passkey
+// signed, and a machine never with one (D-379, a passkey user's cloud key counts only with a
+// record their passkey signs): a cloud key the shared key alone certified, as an operator that
+// holds the shared key could make, is refused by the user's own machine.
+func TestAPasskeyUsersCloudKeyCountsOnlyWithTheRecordTheirPasskeySigned(t *testing.T) {
+	a := newMachine(t)
+	p := newSoftPasskey(t)
+	user := makePasskeyUser(t, a, p)
+	cloud := stateKeyFrom("cloud").id
+	cases := []struct {
+		kind, where string
+		ok          bool
+	}{
+		{KindCloud, CustodyCloud, true}, {KindCloud, "", false}, {KindCloud, CustodyControlled, false},
+		{KindMachine, CustodyCloud, false}, {KindMachine, CustodyControlled, true},
+	}
+	for _, c := range cases {
+		link := ChainLink{User: user, Machine: cloud, Kind: c.kind}
+		if c.where != "" {
+			cust := NewCustody(user, cloud, c.where, "")
+			link.Custody = &cust
+		}
+		if err := checkCustody(user, link); (err == nil) != c.ok {
+			t.Errorf("a %s key with a record of %q: %v", c.kind, c.where, err)
+		}
+	}
+
+	signed := addCloudEnvSigned(t, a, p, "web")
+	if s, err := parseCloudValue(signed); err != nil || s.custody == nil || s.custody.Where != CustodyCloud {
+		t.Fatalf("the value the page shows carries no record of the cloud kind: %+v %v", s, err)
+	}
+	unsigned, _, err := a.d.addCloud("made by the shared key alone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newCloudMachine(t, unsigned)
+	roundUntilRefused(c)
+	if v := c.d.cloudListsView(); v == nil || !v.Refused {
+		t.Fatalf("a cloud key with no record of the passkey's took the user's lists: %+v", v)
+	}
+}

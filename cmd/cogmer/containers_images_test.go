@@ -114,8 +114,7 @@ func TestContainerAPastedImageCrossesBetweenACloudSessionAndAColleague(t *testin
 func TestContainerAnImageAttachedInACloudTaskReachesAColleague(t *testing.T) {
 	c := newCluster(t)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
-	var added cloudAddResponse
-	r.alice.mustPost("/machines/cloud/add", cloudAddRequest{Name: "alice-web"}, &added)
+	added := addCloudOn(t, r.alice, "alice-web")
 	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+added.Value, "COGMER_UPLOADS_DIR=/mnt/user-data/uploads")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)

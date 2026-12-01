@@ -95,6 +95,7 @@ function afterPasskey(res){
     return;
   }
   if(res.status === 'created'){ done('Your identity is made, and your passkey is its key.'); return; }
+  if(res.value){ showCloud(res); return; }
   if(res.status === 'attested'){ load(); return; }
   if(res.status === 'moving'){ load(); return; }
   load();
@@ -429,6 +430,12 @@ async function addCloud(){
   const name = el('cloudName').value;
   const res = await post('/machines/cloud/add', {name}).catch(e => ({error:e.message}));
   if(res.error){ machines(res.error); return; }
+  // A passkey user's passkey signs that they made the cloud key first, and the value comes back
+  // with the signing page's answer (D-379).
+  if(res.status === 'sign'){ afterPasskey(res); return; }
+  showCloud(res);
+}
+function showCloud(res){
   show(`<p class="lead">Paste this value into the cloud environment's <code>COGMER_CLOUD_KEY</code>, or take it as a plugin below.</p>
     <div class="card"><textarea id="cloudValue" rows="6" readonly spellcheck="false"></textarea>
       <div class="row"><button class="yes" id="copy">Copy</button></div>

@@ -15,8 +15,9 @@ import (
 func cloudWithOneMachine(t *testing.T) (a, c *machine, cloudKey string) {
 	t.Helper()
 	a = newMachine(t)
-	makePasskeyUser(t, a, newSoftPasskey(t))
-	value := addCloudEnv(t, a, "web")
+	p := newSoftPasskey(t)
+	makePasskeyUser(t, a, p)
+	value := addCloudEnvSigned(t, a, p, "web")
 	setup, err := parseCloudValue(value)
 	if err != nil {
 		t.Fatal(err)

@@ -161,7 +161,8 @@ type Chain struct {
 	Stamp   *UserStamp    `json:"stamp,omitempty"`
 	// Custody is the passkey user's word on where the machine runs (D-373, the user's
 	// passkey attests where each of their machines runs), which a receiver needs before a
-	// live act from a passkey user's machine. A cloud key has none.
+	// live act from a passkey user's machine. A cloud key's says it is a cloud key (D-379, a
+	// passkey user's cloud key counts only with a record their passkey signs).
 	Custody *MachineCustody `json:"custody,omitempty"`
 }
 
@@ -872,8 +873,10 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		link.Stamped = true
 	}
 	if c.Custody != nil {
-		if m.Kind != KindMachine {
-			return ChainLink{}, errors.New("a custody record under a cloud key, whose custodian is the model provider")
+		// A cloud key's record is of the cloud kind, and a machine's never is (D-379, a passkey
+		// user's cloud key counts only with a record their passkey signs).
+		if (m.Kind == KindCloud) != (c.Custody.Where == CustodyCloud) {
+			return ChainLink{}, errors.New("a custody record of another kind than the key it names")
 		}
 		if err := c.Custody.VerifyFor(user, m.Machine); err != nil {
 			return ChainLink{}, fmt.Errorf("custody: %w", err)
