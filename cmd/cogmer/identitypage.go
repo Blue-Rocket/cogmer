@@ -91,6 +91,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/machines/newkey/preview", guardLocal(d.handleNewKeyPreview))
 	mux.HandleFunc("/machines/newkey", guardLocal(d.handleNewKey))
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
+	mux.HandleFunc("/identity/custody", guardLocal(d.handleCustodySign))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
 	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
@@ -161,6 +162,11 @@ type identityState struct {
 	// Cloud is true in a cloud session, whose page adds, removes and certifies nothing.
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
+	// NeedsCustody is true for a passkey user's machine whose chain carries no custody
+	// record, which colleagues refuse until the passkey signs one, as after this machine was
+	// added from another or recovered (D-373, the user's passkey attests where each of their
+	// machines runs).
+	NeedsCustody bool `json:"needsCustody,omitempty"`
 }
 
 func hostname() string {
@@ -188,6 +194,7 @@ func (d *Daemon) identityState() identityState {
 	}
 	st.Move = d.moveView()
 	st.Machines = d.machineViews()
+	st.NeedsCustody = st.Passkey && !st.Cloud && id.Chain != nil && id.Chain.Machine.Kind == KindMachine && id.Chain.Custody == nil
 	return st
 }
 
@@ -266,6 +273,11 @@ func (m *Membership) highestSerial(user string) uint64 {
 type createRequest struct {
 	DisplayName string `json:"displayName"`
 	MachineName string `json:"machineName"`
+	// Custody and Holder are the user's answer to where this machine runs, which the
+	// passkey signs (D-373, the user's passkey attests where each of their machines runs):
+	// "controlled", the default, or "held" with who holds the computer.
+	Custody string `json:"custody,omitempty"`
+	Holder  string `json:"holder,omitempty"`
 }
 
 type identityResult struct {
@@ -547,6 +559,12 @@ func (d *Daemon) refreshOwnChain() {
 	chain, ok := chainFromRecords(d.members, id.User, id.PeerID)
 	if !ok || chain.Machine.Hash() == id.Chain.Machine.Hash() {
 		return
+	}
+	// The custody record names the machine key, not the certificate, so it holds for the
+	// machine's new certificate (D-373, the user's passkey attests where each of their
+	// machines runs).
+	if chain.Custody == nil && id.Chain != nil && id.Chain.Custody != nil && id.Chain.Custody.Machine == chain.Machine.Machine {
+		chain.Custody = id.Chain.Custody
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -81,6 +81,7 @@ func (u *testUser) chainFor(pub ed25519.PublicKey, name string) Chain {
 	c := Chain{Shared: u.sharedCert(), Machine: CertifyMachine(u.shared, u.id, u.version, pub, KindMachine, name, u.serial)}
 	if u.passkey != nil {
 		c.Stamp = testStamp(u.t, u.id)
+		c.Custody = testCustody(u.t, u.passkey.key, u.id, PeerIDFromPublic(pub))
 	}
 	return c
 }

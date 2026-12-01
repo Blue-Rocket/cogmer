@@ -502,8 +502,13 @@ func (d *Daemon) handleMoveStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
+	where, holder, problem := d.custodyAnswer(req.Custody, req.Holder)
+	if problem != "" {
+		writeJSON(w, passkeyPage{Error: problem})
+		return
+	}
 	d.flows.mu.Lock()
-	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, move: true, former: former}
+	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, move: true, former: former, where: where, holder: holder}
 	d.flows.mu.Unlock()
 	writeJSON(w, passkeyPage{Status: "create", Create: display})
 }

@@ -148,9 +148,12 @@ func TestAClaimMakesAHostedMachinesFirstIdentityOnce(t *testing.T) {
 		t.Fatalf("the page was not sent to sign the first certificate: %s", body)
 	}
 	s := h.claimed(t, ctx, "the right token", k)
-	status, body = s.postJSON("/identity/passkey/signed", signedBy(t, p, "Y3JlZA", sign))
 	var done claimedResult
-	if err := json.Unmarshal(body, &done); err != nil || status != "200" || done.Status != "created" || done.User != p.ID(t) {
+	signThrough(t, p, "Y3JlZA", sign, func(signed passkeySigned) []byte {
+		status, body = s.postJSON("/identity/passkey/signed", signed)
+		return body
+	}, &done)
+	if status != "200" || done.Status != "created" || done.User != p.ID(t) {
 		t.Fatalf("the identity was not made: %s %s", status, body)
 	}
 	if done.Chain == nil {
@@ -294,7 +297,7 @@ func TestTheChainCopyClientFilesAndRecoversInTheCopysEncoding(t *testing.T) {
 		t.Fatalf("the page was not sent to sign the next key: %+v", sign)
 	}
 	var done identityResult
-	fresh.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", sign), &done)
+	fresh.localSign(t, p, "Y3JlZA", sign, &done)
 	if done.Status != "created" || fresh.d.id.User != user || fresh.d.id.Chain.Shared.Version != 2 {
 		t.Fatalf("the user was not recovered through the copy: %+v", done)
 	}

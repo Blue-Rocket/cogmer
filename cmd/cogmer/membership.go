@@ -1639,6 +1639,9 @@ const (
 	// operator key's of the machine (D-357, a hosted machine is marked by a certificate
 	// from its operator's key).
 	RecordHosting = "hosting"
+	// RecordCustody is the user's passkey's word on where one of their machines runs (D-373,
+	// the user's passkey attests where each of their machines runs).
+	RecordCustody = "custody"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1691,6 +1694,12 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		}
 	case RecordList:
 		var c ListChange
+		if err = decodeExactly(body, &c); err == nil {
+			_, schemeErr = c.signingBytes()
+			user, hash = c.User, c.Hash()
+		}
+	case RecordCustody:
+		var c MachineCustody
 		if err = decodeExactly(body, &c); err == nil {
 			_, schemeErr = c.signingBytes()
 			user, hash = c.User, c.Hash()

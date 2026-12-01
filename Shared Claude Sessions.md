@@ -879,6 +879,13 @@ A machine that has been added receives from the machine that added it the user's
 machines and how to reach them, the user's colleagues, their verifications and labels,
 and the user's room list, so that it works as the user from its first session.
 
+Every machine of a user whose identity is a passkey says where it runs, on a computer the
+user controls or on a computer held by someone the user names, and the user's passkey signs
+the answer on the signing page, which shows it first. A new user answers while making their
+identity, and a machine added or recovered asks on its own page. Colleagues' machines take
+part with a machine only once its answer is signed, so that nobody but the user, an operator
+included, can say where the user's machines keep what colleagues share with them.
+
 ## A hosted machine
 
 A user can have one of their machines hosted by cogmer or by an organization cogmer has
@@ -889,6 +896,10 @@ An operator hosts machines only for users of its own domain, so that a user's id
 the copy of their chain, their relay traffic and their hosted pages stay with one
 operator, and an operator that runs its own domain keeps its users' activity off every
 other operator's servers.
+
+A hosted machine's answer to where it runs is always a computer held by its operator,
+named by the operator's domain, which the user confirms with their passkey, so that a
+colleague always knows which of the user's machines an operator holds.
 
 A user who runs cogmer on a computer of their own can add a hosted machine beside it, so
 that their cloud sessions are answered and their rooms' turns are kept while that
@@ -962,6 +973,11 @@ Before a colleague joins a room, they are shown which of its guests have a hoste
 machine and which operator runs it, and a guest of the room is shown when another guest
 gains one, so that a colleague can decline to join, or leave, a room whose turns an
 operator's server keeps.
+
+A user is shown each of a colleague's machines that the colleague's passkey says runs on a
+computer someone else holds, with who holds it, when the two pair and beside the colleague
+in a room's guest list, and the guest list says how many of the colleagues' machines run on
+such computers, so that a user knows where what they share is kept.
 
 A user who creates a room can make it a room for self-hosted machines only, which no
 hosted machine joins, so that its guests' words are on no operator's server.

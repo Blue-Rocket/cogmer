@@ -159,6 +159,10 @@ type Chain struct {
 	Session *SessionCert  `json:"session,omitempty"`
 	Hosting *Hosting      `json:"hosting,omitempty"`
 	Stamp   *UserStamp    `json:"stamp,omitempty"`
+	// Custody is the passkey user's word on where the machine runs (D-373, the user's
+	// passkey attests where each of their machines runs), which a receiver needs before a
+	// live act from a passkey user's machine. A cloud key has none.
+	Custody *MachineCustody `json:"custody,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.
@@ -175,6 +179,8 @@ type ChainLink struct {
 	Hosted *HostedLink
 	// Stamped is whether the chain carries a stamp of its user.
 	Stamped bool
+	// Custody is the passkey's word on where the machine runs, for a chain that carries it.
+	Custody *MachineCustody
 }
 
 // idBytes builds signing bytes in the encoding events use: a string is its
@@ -864,6 +870,16 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 			return ChainLink{}, fmt.Errorf("stamp: %w", err)
 		}
 		link.Stamped = true
+	}
+	if c.Custody != nil {
+		if m.Kind != KindMachine {
+			return ChainLink{}, errors.New("a custody record under a cloud key, whose custodian is the model provider")
+		}
+		if err := c.Custody.VerifyFor(user, m.Machine); err != nil {
+			return ChainLink{}, fmt.Errorf("custody: %w", err)
+		}
+		cust := *c.Custody
+		link.Custody = &cust
 	}
 	switch m.Kind {
 	case KindMachine:

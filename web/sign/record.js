@@ -80,6 +80,13 @@ export function signingBytes(r) {
       b.num(5);
       b.str(r.user); b.str(r.machine); b.str(r.page); b.str(r.pageKey); b.str(r.challenge);
       return b.done();
+    case 6:
+      // Where one of the user's machines runs, in the user's own word (D-373).
+      if (r.where !== "controlled" && r.where !== "held") break;
+      b.str(NS + "/machine-custody/v6");
+      b.num(6);
+      b.str(r.user); b.str(r.machine); b.str(r.where); b.str(r.holder || "");
+      return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
 }
@@ -112,6 +119,11 @@ export async function describe(r, disowned) {
     lines.push(["Machine it removes", r.machine]);
     const n = r.scheme === 3 ? r.cutoffs.length : r.sessionCutoffs.length;
     lines.push(["Rooms where some of its turns still count", String(n)]);
+  } else if (r.scheme === 6) {
+    lines.push(["What", "where one of your machines runs"]);
+    lines.push(["You", r.user]);
+    lines.push(["Machine", r.machine]);
+    lines.push(["It runs on", r.where === "held" ? "a computer held by " + (r.holder || "") : "a computer you control"]);
   } else if (r.scheme === 5) {
     lines.push(["What", "signing in to your page on this browser"]);
     lines.push(["You", r.user]);

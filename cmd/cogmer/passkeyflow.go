@@ -42,6 +42,10 @@ type pendingPasskeyCreate struct {
 	move bool
 	// former is what the user calls the identity a move leaves, as they confirmed it.
 	former string
+	// where and holder are the user's answer to where the machine runs, which the passkey
+	// signs after the first certificate (D-373, the user's passkey attests where each of
+	// their machines runs).
+	where, holder string
 }
 
 // passkeyPage is what the daemon's page needs to send the user to the signing page for
@@ -61,6 +65,8 @@ func recordChallenge(rec any) (string, error) {
 	case SharedKeyCert:
 		return HashString(r.Hash()), nil
 	case Removal:
+		return HashString(r.Hash()), nil
+	case MachineCustody:
 		return HashString(r.Hash()), nil
 	}
 	return "", fmt.Errorf("%T is not a record a passkey signs", rec)
@@ -152,6 +158,15 @@ func (d *Daemon) takeAssertion(req passkeySigned, user string) (*passkeyAct, err
 			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
 		}
 		rec = r
+	case MachineCustody:
+		r.Assertion = a
+		if r.User != user {
+			return nil, errors.New("the record waiting is for another user")
+		}
+		if err := r.VerifyFor(user, r.Machine); err != nil {
+			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
+		}
+		rec = r
 	}
 	act.queue = act.queue[1:]
 	act.signed = append(act.signed, rec)
@@ -227,8 +242,13 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
+	where, holder, problem := d.custodyAnswer(req.Custody, req.Holder)
+	if problem != "" {
+		writeJSON(w, passkeyPage{Error: problem})
+		return
+	}
 	d.flows.mu.Lock()
-	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine}
+	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, where: where, holder: holder}
 	d.flows.mu.Unlock()
 	writeJSON(w, passkeyPage{Status: "create", Create: display})
 }
@@ -290,11 +310,13 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
+	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
+	act := &passkeyAct{created: time.Now(), queue: []any{cert, NewCustody(user, machineKey, pc.where, pc.holder)}, finish: func(signed []any) (any, error) {
 		c := signed[0].(SharedKeyCert)
+		cust := signed[1].(MachineCustody)
 		chain := Chain{Shared: c,
 			Machine: CertifyMachine(shared, user, 1, machinePriv.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1),
-			Stamp:   &stamp}
+			Stamp:   &stamp, Custody: &cust}
 		d.flows.mu.Lock()
 		d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
 		d.flows.mu.Unlock()

@@ -130,7 +130,7 @@
 <div id="move" hidden></div>
 <div id="keys" hidden></div>
 <div id="names" hidden></div>
-<details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
+<details id="guests" hidden><summary>Guests</summary><p id="heldLine" hidden></p><ul id="guestList"></ul></details>
 <div id="notice" hidden></div>
 <div id="kept" hidden></div>
 <main id="feed"><div class="empty">Waiting for the room…</div></main>
@@ -319,12 +319,20 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       // A guest with a machine an operator hosts is shown with the operator, whose server
       // keeps the room's turns (D-285), and with why this machine refuses it, when it does.
       (g.hostedBy||[]).forEach(h=>how.push('hosted by '+esc(h.operator)+(h.refused?' (refused: '+esc(h.refused)+')':'')));
+      // A machine the guest's passkey says runs on a computer someone else holds is shown with
+      // who holds it, since that computer keeps the room's turns (D-373).
+      (g.heldBy||[]).forEach(h=>how.push('machine \u2018'+esc(h.machine)+'\u2019 runs on a computer held by '+esc(h.holder)));
       if(g.invitedBy&&g.invitedBy.length) how.push('invited by '+g.invitedBy.map(esc).join(', '));
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.state==='removed') how.push('not a guest now');
       if(g.state==='unsettled') how.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
       return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+'</li>';
     }).join('');
+    // How many of the colleagues' machines run on computers someone else holds, said once above the list.
+    const held=list.filter(g=>!g.self&&g.state!=='removed').reduce((n,g)=>n+(g.heldBy||[]).length,0);
+    const heldLine=document.getElementById('heldLine');
+    heldLine.hidden=held===0;
+    heldLine.textContent=held===1?'1 of your colleagues\u2019 machines runs on a computer someone else holds.':held+' of your colleagues\u2019 machines run on computers someone else holds.';
   }
 
   // What the person can do about turns their assistant has not been given is said once, above the

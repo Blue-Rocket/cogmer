@@ -22,6 +22,10 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 		var c SharedKeyCert
 		_ = json.Unmarshal(raw, &c)
 		h = c.Hash()
+	case custodyScheme:
+		var c MachineCustody
+		_ = json.Unmarshal(raw, &c)
+		h = c.Hash()
 	default:
 		var r Removal
 		_ = json.Unmarshal(raw, &r)
@@ -29,6 +33,37 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 	}
 	a := p.assert(t, h[:])
 	return passkeySigned{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}
+}
+
+// signThrough posts the passkey's signature of page's record and of each record the daemon
+// sends after it, as the user going back and forth to the signing page does, and decodes the
+// last answer into out: making a user signs the first certificate and then where the machine
+// runs (D-373, the user's passkey attests where each of their machines runs).
+func signThrough(t *testing.T, p *softPasskey, credential string, page passkeyPage, post func(signed passkeySigned) []byte, out any) {
+	t.Helper()
+	for i := 0; i < 8; i++ {
+		raw := post(signedBy(t, p, credential, page))
+		var next passkeyPage
+		if json.Unmarshal(raw, &next) == nil && next.Status == "sign" && next.Error == "" {
+			page = next
+			continue
+		}
+		if out != nil {
+			if err := json.Unmarshal(raw, out); err != nil {
+				t.Fatalf("the last answer does not read: %v in %s", err, raw)
+			}
+		}
+		return
+	}
+	t.Fatal("the daemon asked for more than eight signatures")
+}
+
+// localSign is signThrough on m's page.
+func (m *machine) localSign(t *testing.T, p *softPasskey, credential string, page passkeyPage, out any) {
+	t.Helper()
+	signThrough(t, p, credential, page, func(s passkeySigned) []byte {
+		return []byte(m.local(t, "/identity/passkey/signed", s, nil))
+	}, out)
 }
 
 // A user is made on the daemon's page with a passkey: the signing page makes the
@@ -56,7 +91,7 @@ func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
 		t.Fatalf("the page was not sent to sign the first certificate: %+v", first)
 	}
 	var done identityResult
-	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", first), &done)
+	m.localSign(t, p, "Y3JlZA", first, &done)
 	if done.Status != "created" || done.User != p.ID(t) {
 		t.Fatalf("the identity was not made: %+v", done)
 	}

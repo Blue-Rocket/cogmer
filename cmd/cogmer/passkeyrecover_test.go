@@ -125,7 +125,7 @@ func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T)
 		t.Fatalf("the page was not sent to sign the next key: %+v", sign)
 	}
 	var done identityResult
-	fresh.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", sign), &done)
+	fresh.localSign(t, p, "Y3JlZA", sign, &done)
 	if done.Status != "created" || fresh.d.id.User != user || fresh.d.id.Chain.Shared.Version != 3 {
 		t.Fatalf("the user was not recovered under version 3: %+v %+v", done, fresh.d.id)
 	}
@@ -174,7 +174,7 @@ func TestARecoveredMachineTakesTheUsersStampFromTheCopy(t *testing.T) {
 	var sign passkeyPage
 	fresh.local(t, "/identity/passkey/identified", identified(t, p, "Y3JlZA"), &sign)
 	var done identityResult
-	fresh.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", sign), &done)
+	fresh.localSign(t, p, "Y3JlZA", sign, &done)
 	if done.Status != "created" || fresh.d.id.User != user {
 		t.Fatalf("the user was not recovered: %+v", done)
 	}

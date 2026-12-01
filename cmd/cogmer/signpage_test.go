@@ -47,6 +47,10 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
 			{Name: "cloud removal", Record: r4, Hash: hx(r4.Hash()), Shows: []string{"removing a cloud environment"}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
+			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, CustodyControlled, ""), Hash: hx(NewCustody(u.id(t), m.id, CustodyControlled, "").Hash()),
+				Shows: []string{"where one of your machines runs", m.id, "It runs on: a computer you control"}},
+			{Name: "custody, held", Record: NewCustody(u.id(t), m.id, CustodyHeld, "acme.example"), Hash: hx(NewCustody(u.id(t), m.id, CustodyHeld, "acme.example").Hash()),
+				Shows: []string{"It runs on: a computer held by acme.example"}},
 		},
 		// A sign-in, an address the page would return to, and whether the page signs it: only for
 		// the hosted page it returns to (D-345).

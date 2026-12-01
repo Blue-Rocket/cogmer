@@ -53,7 +53,7 @@ func newHostedMachine(t *testing.T) *hostedMachine {
 	pub := d.id.private.Public().(ed25519.PublicKey)
 	d.id.User = u.id(t)
 	d.id.Chain = &Chain{Shared: u.cert(t, "one", nil, nil), Machine: u.certify(t, "one", 1, stateKey{d.id.private, pub, d.id.PeerID}, "hosted", 1),
-		Stamp: testStamp(t, u.id(t))}
+		Stamp: testStamp(t, u.id(t)), Custody: testCustody(t, u.key, u.id(t), d.id.PeerID)}
 	d.id.Passkey = "Y3JlZGVudGlhbA"
 	p := u.key
 	d.pageStatic = x25519FromEd25519(d.id.private)

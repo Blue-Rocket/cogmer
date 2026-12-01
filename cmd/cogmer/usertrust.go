@@ -61,6 +61,11 @@ func (m *Membership) StoreChain(c Chain) error {
 			return err
 		}
 	}
+	if c.Custody != nil && c.Custody.VerifyFor(c.Shared.User, c.Machine.Machine) == nil {
+		if err := put(RecordCustody, *c.Custody); err != nil {
+			return err
+		}
+	}
 	if c.Session != nil {
 		return put(RecordSession, *c.Session)
 	}
@@ -120,6 +125,9 @@ func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time)
 		return ChainLink{}, err
 	}
 	if err := m.checkStamped(user, link); err != nil {
+		return ChainLink{}, err
+	}
+	if err := checkCustody(user, link); err != nil {
 		return ChainLink{}, err
 	}
 	return link, nil

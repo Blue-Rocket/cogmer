@@ -242,6 +242,10 @@ func tail(s string, n int) string {
 // machine is one container. Its state lives in a volume, so the machine can be
 // stopped and started again, on another image, with the same key and rooms.
 type box struct {
+	// passkey is the passkey of the machine's user, once it has one, which signs where each of
+	// the user's machines runs (D-373, the user's passkey attests where each of their machines
+	// runs).
+	passkey   *softPasskey
 	c         *cluster
 	name      string // its hostname, and the name it is reached by on the network
 	container string
@@ -744,6 +748,7 @@ func (m *box) createUser(display, machineName string) string {
 func (m *box) createUserWith(p *softPasskey, display, machineName string) string {
 	t := m.c.t
 	t.Helper()
+	m.passkey = p
 	// The machine keeps the test root's certificate of its user's domain, as it would after
 	// fetching it from the domain (D-356, the root certifies an operator's domain, name and key
 	// for a period).
@@ -766,7 +771,11 @@ func (m *box) createUserWith(p *softPasskey, display, machineName string) string
 		t.Fatalf("%s: the identity page took no passkey: %s", m.name, first.Error)
 	}
 	var res identityResult
-	m.mustPost("/identity/passkey/signed", signedBy(t, p, "Y3JlZA", first), &res)
+	signThrough(t, p, "Y3JlZA", first, func(s passkeySigned) []byte {
+		var raw json.RawMessage
+		m.mustPost("/identity/passkey/signed", s, &raw)
+		return raw
+	}, &res)
 	if res.Error != "" || res.User == "" {
 		t.Fatalf("%s: the identity page made no user: %s", m.name, res.Error)
 	}
@@ -820,6 +829,25 @@ func addBoxMachine(t *testing.T, existing, fresh *box, name string) {
 		_ = fresh.post("/identity/join/status", struct{}{}, &st)
 		return st.State == "added", st.State + " " + st.Error
 	})
+	// A passkey user's new machine has the passkey sign where it runs before colleagues take
+	// part with it (D-373, the user's passkey attests where each of their machines runs).
+	if existing.passkey != nil {
+		fresh.passkey = existing.passkey
+		var page passkeyPage
+		fresh.mustPost("/identity/custody", createRequest{}, &page)
+		if page.Status != "sign" {
+			t.Fatalf("%s: the page did not ask the passkey to sign where it runs: %+v", fresh.name, page)
+		}
+		var done identityResult
+		signThrough(t, fresh.passkey, page.Credential, page, func(s passkeySigned) []byte {
+			var raw json.RawMessage
+			fresh.mustPost("/identity/passkey/signed", s, &raw)
+			return raw
+		}, &done)
+		if done.Status != "attested" {
+			t.Fatalf("%s: where it runs was not signed: %+v", fresh.name, done)
+		}
+	}
 }
 
 var createdLine = regexp.MustCompile(`(?m)^created (\S+)`)

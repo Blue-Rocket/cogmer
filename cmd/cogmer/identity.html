@@ -95,6 +95,7 @@ function afterPasskey(res){
     return;
   }
   if(res.status === 'created'){ done('Your identity is made, and your passkey is its key.'); return; }
+  if(res.status === 'attested'){ load(); return; }
   if(res.status === 'moving'){ load(); return; }
   load();
 }
@@ -170,14 +171,44 @@ function passkeyRecoverForm(msg){
   };
 }
 
+// --- where a machine runs (D-373, the user's passkey attests where each of their machines runs) ---
+
+// custodyFields asks where this machine runs, which the passkey signs and colleagues are shown.
+function custodyFields(){
+  return `<label>Where does this machine run?</label>
+    <label><input type="radio" name="custody" value="controlled" checked> On a computer I control</label>
+    <label><input type="radio" name="custody" value="held"> On a computer someone else holds, such as my employer or a company I rent it from</label>
+    <input id="holder" autocomplete="off" placeholder="Who holds it">
+    <p class="hint">Your passkey signs your answer, and your colleagues are shown it, so that they know where their turns are kept.</p>`;
+}
+function custodyAnswer(){
+  const picked = document.querySelector('input[name="custody"]:checked');
+  const custody = picked ? picked.value : 'controlled';
+  return {custody, holder: custody === 'held' ? el('holder').value : ''};
+}
+function custodyCard(){
+  if(!state.needsCustody) return '';
+  return `<div class="card stop"><h2>Say where this machine runs</h2><p style="margin:0 0 6px">Your colleagues' machines
+    take part with this one only once your passkey has signed where it runs.</p>${custodyFields()}
+    <div class="row"><button class="yes" id="attest">Sign with my passkey</button></div></div>`;
+}
+function wireCustody(){
+  if(!state.needsCustody || !el('attest')) return;
+  el('attest').onclick = async () => {
+    const res = await post('/identity/custody', custodyAnswer()).catch(e => ({error:e.message}));
+    afterPasskey(res);
+  };
+}
+
 // --- creating a user ---
 
 function passkeyForm(msg){
   show(`<p class="lead">Make your identity with a passkey.</p>
     <div class="card">
       <p style="margin:0 0 6px">Your identity is a passkey for <code>${esc(state.domain)}</code>, which your device makes and keeps,
-      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)} twice:
-      once to make the passkey and once to sign your first key with it. Whoever runs ${esc(state.domain)} serves that page and sees your
+      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)} three times:
+      once to make the passkey, once to sign your first key with it, and once to sign where this machine runs, which your
+      colleagues are shown. Whoever runs ${esc(state.domain)} serves that page and sees your
       network address, and if ${esc(state.domain)} is ever lost no passkey made under it can sign again. This machine also fetches
       from ${esc(state.domain)} once a day the list of hosting operators cogmer has revoked, and before it sends a turn or a request
       to a colleague's machine that an operator hosts, it asks that operator's wake host, <code>wake.cogmer.ai</code> for
@@ -186,9 +217,10 @@ function passkeyForm(msg){
       <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
       <label for="machine">This machine's name</label>
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
+      ${custodyFields()}
       <div class="row"><button class="yes" id="make">Make my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
   el('make').onclick = async () => {
-    const res = await post('/identity/passkey/create', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
+    const res = await post('/identity/passkey/create', Object.assign({displayName: el('display').value, machineName: el('machine').value}, custodyAnswer())).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
   };
@@ -347,6 +379,7 @@ function machines(msg){
       <td><button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
+    ${custodyCard()}
     ${moveCard()}
     ${state.suspended ? `<div class="card"><h2>This machine is suspended</h2><p style="margin:0 0 6px">Another key of yours is the
       current one, and this machine is not certified under it, as happens when a key made here on recovery lost to one of
@@ -375,6 +408,7 @@ function machines(msg){
       <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
   wireMove();
   if(el('signAgain')) el('signAgain').onclick = () => newKeyForm();
+  wireCustody();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
   if(el('add')) el('add').onclick = addStart;
