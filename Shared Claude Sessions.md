@@ -831,9 +831,9 @@ domain was certified and is never checked against a date, so that cogmer decides
 a service with users of its own and a user never loses cogmer because their service's
 certification later lapses.
 
-cogmer's stamp service learns how many users each service makes and when, and never who they
-are or what they do, and it is reached through the user's own service, so that it never sees
-a user's network address.
+cogmer's stamp service learns how many users each service makes and when, and nothing of what
+they do, and it is reached through the user's own service, so that it never sees a user's
+network address.
 
 Every passkey identity depends on the name of its service's domain. Whoever serves the signing page
 sees the user's network address each time the user signs and supplies the script that
