@@ -253,7 +253,7 @@ func (f *cloudTurns) session(i int) string {
 func newCloudTurns(t *testing.T, turns ...int) *cloudTurns {
 	t.Helper()
 	a := newMachine(t)
-	createUser(t, a, fixedPhrase(), "Dana", "laptop")
+	newCloudUser(t, a)
 	setup, err := parseCloudValue(addCloudEnv(t, a, "web"))
 	if err != nil {
 		t.Fatal(err)

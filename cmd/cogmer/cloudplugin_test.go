@@ -36,6 +36,22 @@ func writePluginValue(t *testing.T, root, plugin, value string) {
 // one cloud key at a time), and a daemon that finds several is what these tests need.
 func cloudValueFor(t *testing.T, a *machine, name string) (string, string) {
 	t.Helper()
+	if pk := passkeyOf(a); pk != nil {
+		prep, err := a.d.prepareCloud(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer zero(prep.key)
+		c := NewCustody(a.d.id.User, prep.cert.Machine, CustodyCloud, "")
+		h := c.Hash()
+		as := pk.assert(t, h[:])
+		c.Assertion = &as
+		value, err := a.d.keepCloud(prep, &c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value, prep.cert.Machine
+	}
 	value, key, err := a.d.addCloud(name)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +60,7 @@ func cloudValueFor(t *testing.T, a *machine, name string) (string, string) {
 }
 
 func TestTheNewestPluginValueThatVerifiesIsTheOneTakenAndTheRestAreDiscarded(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	older, _ := cloudValueFor(t, a, "older")
 	newer, newerKey := cloudValueFor(t, a, "newer")
 	newest, _ := cloudValueFor(t, a, "newest")
@@ -90,7 +106,7 @@ func TestTheNewestPluginValueThatVerifiesIsTheOneTakenAndTheRestAreDiscarded(t *
 }
 
 func TestTwoPluginValuesOfOneSerialAreToldApartByTheirKeysIdentifiers(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b := twoCloudMachines(t)
 	va, ka := cloudValueFor(t, a, "from-a")
 	vb, kb := cloudValueFor(t, b, "from-b")
 	sa, _ := parseCloudValue(va)
@@ -118,13 +134,9 @@ func TestValuesOfTwoUsersAreNeverChosenBetweenAndSaidOnceInTheLog(t *testing.T) 
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	b := newMachine(t)
-	phrase, err := NewPhrase()
-	if err != nil {
-		t.Fatal(err)
-	}
-	createUser(t, b, phrase, "Eli", "tablet")
+	newCloudUser(t, b)
 	// The other user's value has the higher serial, which says nothing across users.
 	va, _ := cloudValueFor(t, a, "mine")
 	vb, _ := cloudValueFor(t, b, "theirs")
@@ -157,13 +169,9 @@ func TestValuesOfTwoUsersAreNeverChosenBetweenAndSaidOnceInTheLog(t *testing.T) 
 }
 
 func TestAPluginNamedForAnotherUsersDigitsIsDiscarded(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	b := newMachine(t)
-	phrase, err := NewPhrase()
-	if err != nil {
-		t.Fatal(err)
-	}
-	createUser(t, b, phrase, "Eli", "tablet")
+	newCloudUser(t, b)
 	value, _ := cloudValueFor(t, a, "mine")
 	root := t.TempDir()
 	writePluginValue(t, root, cloudPluginName(b.d.id.User), value)
@@ -177,7 +185,7 @@ func TestADaemonTakesAPluginValueWhenItAppearsAndANewerOneWhenThatAppears(t *tes
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	older, olderKey := cloudValueFor(t, a, "older")
 	newer, newerKey := cloudValueFor(t, a, "newer")
 	name := cloudPluginName(a.d.id.User)
@@ -232,13 +240,9 @@ func TestADaemonHoldsItsUsersValueAndIgnoresAnotherUsersWhateverItsSerial(t *tes
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	b := newMachine(t)
-	phrase, err := NewPhrase()
-	if err != nil {
-		t.Fatal(err)
-	}
-	createUser(t, b, phrase, "Eli", "tablet")
+	newCloudUser(t, b)
 	mine, mineKey := cloudValueFor(t, a, "mine")
 	theirs, _ := cloudValueFor(t, b, "theirs")
 	for i := 0; i < 3; i++ { // so that their serial is the higher
@@ -270,7 +274,7 @@ func TestADaemonHoldsItsUsersValueAndIgnoresAnotherUsersWhateverItsSerial(t *tes
 }
 
 func TestADaemonWithNoPluginRootLooksNowhere(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value, _ := cloudValueFor(t, a, "web")
 	c := newMachine(t)
 	c.d.noCloudLoop = true
@@ -345,7 +349,7 @@ func TestACloudSessionWithNoValueSaysItSharesNothingAndSendsTheUserToTheirOwnCom
 }
 
 func TestACloudSessionSaysWhetherAValueItFoundReadsAndNeverQuotesIt(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value, _ := cloudValueFor(t, a, "web")
 	t.Setenv("CLAUDE_CODE_REMOTE", "true")
 	t.Setenv(cloudKeyVar, "")
@@ -388,9 +392,11 @@ func TestTheCloudAddResponseOffersAPluginThatHoldsOnlyItsManifestAndTheValue(t *
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
+	var page passkeyPage
+	a.local(t, "/machines/cloud/add", cloudAddRequest{Name: "web"}, &page)
 	var res cloudAddResponse
-	a.local(t, "/machines/cloud/add", cloudAddRequest{Name: "web"}, &res)
+	a.localSign(t, passkeyOf(a), page.Credential, page, &res)
 	if res.Error != "" || res.Plugin == "" {
 		t.Fatalf("the page offered no plugin: %+v", res)
 	}
@@ -457,7 +463,7 @@ func TestTheCloudAddResponseOffersAPluginThatHoldsOnlyItsManifestAndTheValue(t *
 }
 
 func TestAUserWhoHasACurrentCloudKeyAddsNoSecondUntilTheFirstIsRemoved(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	first := addCloudEnv(t, a, "first")
 	setup, _ := parseCloudValue(first)
 
@@ -520,7 +526,7 @@ func TestThePageTellsTheUserWhatKeepingTheValueInAPluginRevealsBeforeOfferingIt(
 // identity the daemon then writes. The value is uploaded after the daemon started, which
 // is the case the look at each prompt served (D-279).
 func TestACommandInACloudSessionTakesAValueUploadedAfterTheDaemonStarted(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value, key := cloudValueFor(t, a, "web")
 	root := t.TempDir()
 

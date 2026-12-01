@@ -93,3 +93,23 @@ func TestAPhraseIdentityPairsOnlyWithAPasskeyIdentityAndIsInvitedByNobody(t *tes
 		t.Error("a passkey user may not invite another passkey user")
 	}
 }
+
+// An identity made from a recovery phrase adds no cloud environment, which would speak for
+// it in rooms, and is told to move (D-372, an identity made from a recovery phrase only
+// upgrades and moves to a passkey identity; D-246, a cloud environment is added from the
+// machines page).
+func TestAnIdentityMadeFromAPhraseAddsNoCloudEnvironment(t *testing.T) {
+	u := newTestUser(t)
+	phrase := newUserPeer(t, "room-phrase-cloud", "still-harbor", u.machine(t, "laptop"), u)
+	if _, _, err := phrase.d.addCloud("phone"); err == nil || !strings.Contains(err.Error(), "recovery phrase") {
+		t.Errorf("a phrase identity's cloud environment was not refused for its phrase: %v", err)
+	}
+	body, _ := json.Marshal(cloudAddRequest{Name: "phone"})
+	rec := httptest.NewRecorder()
+	phrase.d.handleCloudAdd(rec, httptest.NewRequest(http.MethodPost, "/identity/cloud", bytes.NewReader(body)))
+	var out cloudAddResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if !strings.Contains(out.Error, "recovery phrase") || out.Value != "" {
+		t.Errorf("the machines page gave a phrase identity a cloud value, or refused it for another reason: %+v", out)
+	}
+}

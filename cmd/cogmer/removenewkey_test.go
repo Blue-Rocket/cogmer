@@ -76,24 +76,9 @@ func TestACombinedRemovalIsRefusedWhenItCannotBeCarriedOut(t *testing.T) {
 	say1(t, b, room, "FROM THE DESK")
 	pullOn(t, a, b.addr)
 	phrase := strings.Join(fixedPhrase().Words(), " ")
-	// a cloud environment is removed on its own
-	var added cloudAddResponse
-	a.local(t, "/machines/cloud/add", cloudAddRequest{Name: "env"}, &added)
-	var st0 newKeyPreview
-	a.local(t, "/machines/newkey/preview", struct{}{}, &st0)
-	var cloudKey string
-	for _, m := range st0.Machines {
-		if m.Name == "env" {
-			cloudKey = m.Machine
-		}
-	}
-	if cloudKey == "" {
-		t.Fatal("the cloud environment is not among the machines")
-	}
 	for name, remove := range map[string][]newKeyRemoval{
 		"this machine":                {{Machine: a.d.id.PeerID}},
 		"a stranger":                  {{Machine: testIdentity(t).PeerID}},
-		"a cloud environment":         {{Machine: cloudKey}},
 		"a machine named twice":       {{Machine: b.d.id.PeerID}, {Machine: b.d.id.PeerID}},
 		"a cutoff past the last turn": {{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{room.RoomID: 99}}},
 	} {
@@ -105,5 +90,33 @@ func TestACombinedRemovalIsRefusedWhenItCannotBeCarriedOut(t *testing.T) {
 		if v := a.d.members.UserState(a.d.id.User, nil).Current; v != 1 {
 			t.Fatalf("%s: a refused request still certified key %d", name, v)
 		}
+	}
+}
+
+// A cloud environment is removed on its own, never as part of a new key, so a new key the
+// passkey would sign that names one is refused before the signing page, and no key is
+// certified.
+func TestANewKeyThatNamesACloudEnvironmentIsRefused(t *testing.T) {
+	a, _ := twoCloudMachines(t)
+	addCloudEnv(t, a, "env")
+	var st0 newKeyPreview
+	a.local(t, "/machines/newkey/preview", struct{}{}, &st0)
+	var cloudKey string
+	for _, m := range st0.Machines {
+		if m.Name == "env" {
+			cloudKey = m.Machine
+		}
+	}
+	if cloudKey == "" {
+		t.Fatal("the cloud environment is not among the machines")
+	}
+	before := a.d.members.UserState(a.d.id.User, nil).Current
+	var page passkeyPage
+	a.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{newKeyRequest: newKeyRequest{Remove: []newKeyRemoval{{Machine: cloudKey}}}}, &page)
+	if page.Error == "" || page.Status == "sign" {
+		t.Errorf("a new key that removes a cloud environment went to be signed: %+v", page)
+	}
+	if v := a.d.members.UserState(a.d.id.User, nil).Current; v != before {
+		t.Fatalf("a refused request certified key %d", v)
 	}
 }

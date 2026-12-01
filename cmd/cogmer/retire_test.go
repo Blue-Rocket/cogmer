@@ -86,7 +86,7 @@ func TestAMachineErasesItsKeysWhenAnotherOfTheUsersAsksIt(t *testing.T) {
 }
 
 func TestAMachineErasesNothingForARequestItShouldNotObey(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b := twoCloudMachines(t)
 	// a stranger: a machine of another user, with a chain of its own
 	c := newMachine(t)
 	var other Phrase

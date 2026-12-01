@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -22,10 +23,45 @@ import (
 // session key a cloud session's daemon certifies and renews, and the user's lists it
 // fetches from one of the user's machines under a header that machine signs.
 
+// cloudPasskeys holds the passkey of each machine a cloud test made for a passkey user, so
+// that the helpers below sign what the user's passkey signs. An identity made from a recovery
+// phrase adds no cloud environment (D-372, an identity made from a recovery phrase only
+// upgrades and moves to a passkey identity), so these tests make passkey users.
+var cloudPasskeys sync.Map
+
+// newCloudUser makes a passkey user on m through the page and keeps its passkey.
+func newCloudUser(t *testing.T, m *machine) *softPasskey {
+	t.Helper()
+	p := newSoftPasskey(t)
+	makePasskeyUser(t, m, p)
+	cloudPasskeys.Store(m, p)
+	return p
+}
+
+// twoCloudMachines is twoPasskeyMachines with its passkey kept for both machines.
+func twoCloudMachines(t *testing.T) (*machine, *machine) {
+	t.Helper()
+	a, b, p := twoPasskeyMachines(t)
+	cloudPasskeys.Store(a, p)
+	cloudPasskeys.Store(b, p)
+	return a, b
+}
+
+// passkeyOf is the passkey a cloud test made for m's user, or nil.
+func passkeyOf(m *machine) *softPasskey {
+	if p, ok := cloudPasskeys.Load(m); ok {
+		return p.(*softPasskey)
+	}
+	return nil
+}
+
 // addCloudEnv adds a cloud environment named name on a through its page, and returns
 // the value the page showed.
 func addCloudEnv(t *testing.T, a *machine, name string) string {
 	t.Helper()
+	if p := passkeyOf(a); p != nil {
+		return addCloudEnvSigned(t, a, p, name)
+	}
 	var res cloudAddResponse
 	a.local(t, "/machines/cloud/add", cloudAddRequest{Name: name}, &res)
 	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
@@ -102,13 +138,13 @@ func TestACloudValueRoundTripsAndTheMachineThatMadeItKeepsNoKey(t *testing.T) {
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value := addCloudEnv(t, a, "web")
 	setup, err := parseCloudValue(value)
 	if err != nil {
 		t.Fatalf("the page's value does not read: %v", err)
 	}
-	if setup.user != a.d.id.User || setup.cloud.Name != "web" || setup.cloud.Kind != KindCloud || setup.displayName != "Dana" {
+	if setup.user != a.d.id.User || setup.cloud.Name != "web" || setup.cloud.Kind != KindCloud || setup.displayName != a.d.id.UserDisplayName {
 		t.Errorf("the value reads as %s, named %q, kind %q, display %q", setup, setup.cloud.Name, setup.cloud.Kind, setup.displayName)
 	}
 	if len(setup.machines) != 2 {
@@ -148,7 +184,7 @@ func TestACloudValueRoundTripsAndTheMachineThatMadeItKeepsNoKey(t *testing.T) {
 }
 
 func TestAMalformedCloudValueIsRefusedWithoutQuotingIt(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value := addCloudEnv(t, a, "web")
 	setup, err := parseCloudValue(value)
 	if err != nil {
@@ -214,7 +250,7 @@ func TestACloudSessionCertifiesAKeyOfItsOwnAndRenewsItBeforeItExpires(t *testing
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value := addCloudEnv(t, a, "web")
 	setup, _ := parseCloudValue(value)
 	c := newCloudMachine(t, value)
@@ -299,7 +335,7 @@ func TestEachSessionKeyNumbersItsOwnEventsFromOne(t *testing.T) {
 }
 
 func TestAReceiverRefusesAnExpiredSessionAndARemovedCloudKey(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value := addCloudEnv(t, a, "web")
 	c := newCloudMachine(t, value)
 	chain := *c.d.id.Chain
@@ -351,7 +387,7 @@ func TestASessionsEventStandsWithItsCloudKey(t *testing.T) {
 }
 
 func TestACloudSessionTakesItsUsersListsFromAMachine(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b := twoCloudMachines(t)
 	carol := testIdentity(t).PeerID
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
@@ -422,7 +458,7 @@ func TestACloudSessionTakesItsUsersListsFromAMachine(t *testing.T) {
 }
 
 func TestAMachinesListsVersionRisesOnlyWhenTheListsChange(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	v1, err := a.d.members.listsVersion(a.d.id.User)
 	if err != nil || v1 == 0 {
 		t.Fatalf("version %d, %v", v1, err)
@@ -439,7 +475,7 @@ func TestAMachinesListsVersionRisesOnlyWhenTheListsChange(t *testing.T) {
 }
 
 func TestTheFetchRouteRefusesAnotherUsersChainAndARemovedCloudKey(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value := addCloudEnv(t, a, "web")
 
 	// Another user's machine, whose chain verifies, is refused.
@@ -523,7 +559,7 @@ func TestFrozenListsHeaderStillVerifiesAndHashesAsItDid(t *testing.T) {
 // The log says once that the lists arrived, naming the machine that answered, and is
 // quiet at the next fetch that succeeds.
 func TestACloudSessionLogsThatItsListsArrivedOnce(t *testing.T) {
-	a, _ := twoMachines(t)
+	a, _ := twoCloudMachines(t)
 	value := addCloudEnv(t, a, "web")
 	c := newCloudMachine(t, value)
 	var buf bytes.Buffer
