@@ -361,6 +361,8 @@ wants a third member.
 
 What a room, and the sessions in it, do as people create, leave, return and join from more than one session.
 
+**Thanking a colleague for a turn is decided and not built.** D-378 (a user can thank a colleague for a turn, and only that colleague sees it) needs the view's action and note, delivery sealed to the thanked user's machines outside the room's events, the thanked user's view of who thanked them, and the choice to show a thank-you to the room.
+
 **Nothing in a room yet safeguards how safe a user feels sharing their work with an assistant in front of colleagues.** A user whose turns show their colleagues how they work with an assistant can fear looking less capable, or replaceable, and hold back. Ways to look at, as examples and not commitments: a commitment never to rank people by their use of AI; in an ordinary room, a short hold before a turn leaves the machine, or a turn the user keeps to themselves; who can see each turn shown beside it; a role for the room that its guests agree and that every guest's assistant is given; and the user's own questions and corrections shown beside the model's output, so colleagues see the user's judgment as well as what the model wrote.
 
 **A newcomer's machine asks at each poll for an enclave turn it is never sent.** A signer's turn that does not name the newcomer, after one that does, as after a revocation and an invitation again, is left out of every answer (`servingFor` in `cmd/cogmer/enclave.go`, read on 2026-12-01), and the newcomer's machine holds that signer's turns from the start only up to it, so each poll asks from there again.
