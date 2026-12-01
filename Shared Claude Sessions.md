@@ -2314,6 +2314,19 @@ The view:
   whether that peer is verified;
 - recovers missed events by itself.
 
+## Thanking a colleague
+
+A user can thank a colleague for one of their turns, from that turn in the view, with an
+optional short note, so that help a colleague gave is acknowledged where it was given.
+
+Only the colleague thanked sees a thank-you, with who sent it and the note, and they can
+choose to show it to the room, so that thanks never becomes a comparison between guests.
+
+There is no reaction other than thanks, and nothing counts thank-yous, by person, room or
+week, or exports them, so that thanks is never a score.
+
+A thank-you never reaches any assistant's context, so that it is between people.
+
 ---
 
 # 18\. Cross-Session Context
