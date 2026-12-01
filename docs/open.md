@@ -618,6 +618,8 @@ experience we want) would name ChatGPT Work as a way in. The steps are probe 3 i
 A user in a Claude Code cloud session, such as one started from the iPhone app, shares a
 conversation with colleagues without a daemon on their own computer being reachable.
 
+**How long a cloud sandbox keeps its files is not known.** D-285 (a user with no computer of their own has a machine hosted for them) gives a hosted machine the user's rooms because a sandbox keeps nothing past its session, and no run has seen a sandbox discard its files. A Cowork cloud task's daemon slept while the task idled and woke at the next prompt with its room intact, the next turn taking sequence 7 with no gap, on 2026-11-24 (`685bbe6`), after an idle of about seven minutes. A run would leave a Cowork cloud task in a room idle for several days, then send it a prompt and check whether the daemon's state directory and the room survived. If sandboxes keep their files, a hosted machine is needed for being reachable while the user's sessions idle and not for keeping the room.
+
 **The decisions that make the user the peer leave details undecided.** Each is needed by a
 slice of the second run, and none has a choice taken yet:
 
