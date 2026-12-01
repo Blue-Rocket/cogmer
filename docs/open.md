@@ -361,6 +361,10 @@ wants a third member.
 
 What a room, and the sessions in it, do as people create, leave, return and join from more than one session.
 
+**An enclave admits a cloud session's key that only the user's shared key certified.** D-374 (an enclave is a room type fixed at creation, which admits only machines on computers their users control) admits any key of the cloud kind (`admitsToEnclave` in `cmd/cogmer/enclave.go`, read on 2026-12-01), and the operator of a user's hosted machine holds the shared key that certifies one. A record the passkey signs for each cloud key, as D-373 (the user's passkey attests where each of their machines runs) has it sign for each machine, would close it, at the cost of a passkey prompt when a cloud environment is added.
+
+**A newcomer's machine asks at each poll for an enclave turn it is never sent.** A signer's turn that does not name the newcomer, after one that does, as after a revocation and an invitation again, is left out of every answer (`servingFor` in `cmd/cogmer/enclave.go`, read on 2026-12-01), and the newcomer's machine holds that signer's turns from the start only up to it, so each poll asks from there again.
+
 **A page shows only the rooms its own machine holds, and reads none from another of the user's machines.** D-375 (a user's page reads each ordinary room of theirs from a machine of theirs that holds it, and an enclave only where the page's machine holds it) is not built: the rooms pane lists the rooms this machine has recorded (`roomSummaries` in `cmd/cogmer/rooms.go`, read on 2026-12-01), and a page has no request its machine signs for another machine of the user's, nor a relay dial from the daemon's own page. The hosted page has the relay client and its Noise handshake (D-341), and the daemon's page at `127.0.0.1` would need the same module and a route that signs the short-lived request.
 
 **A room records only prompts and responses, so nobody sees a session join or
