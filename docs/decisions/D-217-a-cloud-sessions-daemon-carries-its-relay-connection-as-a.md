@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-18 · **Status:** active · **Areas:** transport
 
-**Decision.** A daemon that runs the overlay, which only a machine whose user's master key comes from a recovery phrase does (D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's certified public name, and a recovery-phrase identity keeps the overlay and registers with the relay), and whose environment has `CLAUDE_CODE_REMOTE=true`, sets Tailscale's
+**Decision.** A daemon that runs the overlay, which only a machine whose user's master key comes from a recovery phrase does (D-342, a passkey identity is reached through its domain's relay or at a hosted machine's certified public name, and a recovery-phrase identity keeps the overlay and registers with cogmer's relay), and whose environment has `CLAUDE_CODE_REMOTE=true`, sets Tailscale's
 `TS_DEBUG_DERP_WS_CLIENT` before it makes any relay connection, and every release is
 built with the `ts_debug_websockets` tag that compiles in the WebSocket relay client.
 A Claude Code cloud session's proxy breaks the relay's own protocol upgrade and passes

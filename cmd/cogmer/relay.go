@@ -582,7 +582,7 @@ func relaySelfCheck(l *relayListener) func(context.Context) SelfCheck {
 
 // relayOnlyIdentity reports whether this machine's user advertises and dials only relay addresses,
 // which a user whose master key is a passkey does from the start (D-342, a passkey identity is
-// reached through cogmer's relay or at a hosted machine's certified public name, and a
+// reached through its domain's relay or at a hosted machine's certified public name, and a
 // recovery-phrase identity keeps the overlay). A user whose
 // master key is a recovery phrase keeps the overlay. A variable, so that a test can make a machine
 // of either kind.

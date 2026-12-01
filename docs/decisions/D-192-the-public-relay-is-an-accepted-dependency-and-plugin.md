@@ -4,8 +4,8 @@
 
 **Decision.** On a machine whose user's master key comes from a recovery phrase, the overlay is on by
 default and introduces two machines through the free relays that tailcat's default relay map lists
-(D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's certified public name, and a recovery-phrase identity keeps the
-overlay and registers with the relay). `plugin/README.md` tells a user what the relay sees and that
+(D-342, a passkey identity is reached through its domain's relay or at a hosted machine's certified public name, and a recovery-phrase identity keeps the
+overlay and registers with cogmer's relay). `plugin/README.md` tells a user what the relay sees and that
 `COGMER_TAILCAT=off` turns the overlay off, beside what cogmer's own relay sees (D-340, cogmer's relay
 sees which network addresses connect to which machine keys, when and how much).
 

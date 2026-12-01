@@ -547,7 +547,7 @@ func runDaemon() {
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
-	if u := revocationsURL(d.domain()); u != "" {
+	if u := revocationsURL(d.fetchDomain()); u != "" {
 		go d.RunRevocations(context.Background(), u, revocationsEvery)
 	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
@@ -609,14 +609,14 @@ func runDaemon() {
 	var tcListener, relayL net.Listener
 	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
 	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
-	// (D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's
+	// (D-342, a passkey identity is reached through its domain's relay or at a hosted machine's
 	// certified public name, and a recovery-phrase identity keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
 	relayOnly := relayOnlyIdentity(d.id)
 	if relayOnly {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	}
 	if relayEnabled() {
-		base := relayBaseURL(d.domain())
+		base := relayBaseURL(d.fetchDomain())
 		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
 		relayL = rl
 		defer rl.Close()

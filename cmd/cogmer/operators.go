@@ -28,10 +28,10 @@ import (
 // no assertion a user gives can pass as the root's.
 var rootParty = relyingParty{site: "root.cogmer.ai", origin: "https://root.cogmer.ai"}
 
-// rootKeys are the public keys of cogmer's root, written as a passkey user is, and a
-// record either one signs counts: the AWS KMS key, which does the routine signing, and the
-// security key that backs it up, both made on 2026-12-01. A test sets it to keys of its
-// own.
+// rootKeys are the public keys of cogmer's root, each written as p256: and its point with
+// no domain, since the root is not a user, and a record either one signs counts: the AWS
+// KMS key, which does the routine signing, and the security key that backs it up, both made
+// on 2026-12-01. A test sets it to keys of its own.
 var rootKeys = []string{"p256:AnnOKlPCSGGNEV_N-d1Krp7gWMfoYrHrQTC8SJfk7TQG", "p256:Atb_kLbJEXrjMc9bnNS2-C9rr9U8OMVC09QsrJ1wzHSU"}
 
 // testRootKeys are root keys a test adds beside cogmer's: a build with the testroot tag, which
