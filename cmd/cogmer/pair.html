@@ -87,8 +87,19 @@ function waiting(){
     <p class="hint" style="margin:0">If they haven't started within 90 seconds this gives up, and you can try again.</p></div>`);
 }
 
-function compare(words){
+// disclosureCard shows where the operator of the colleague's domain departs from cogmer's
+// commitments, before the words are compared (D-380).
+function disclosureCard(d){
+  if(!d) return '';
+  if(d.none) return `<div class="card"><p style="margin:0">No disclosure from ${esc(d.domain)}: no certificate of that domain
+    has reached this machine, so you cannot see where its operator departs from cogmer's commitments.</p></div>`;
+  return `<div class="card"><p style="margin:0 0 6px">The operator of ${esc(d.domain)} says it departs from cogmer's commitments:</p>
+    <p style="margin:0;white-space:pre-wrap">${esc(d.statement)}</p></div>`;
+}
+
+function compare(words, disclosure){
   show(`<p class="lead">Say these two words out loud.</p>
+    ${disclosureCard(disclosure)}
     <div class="card"><div class="words">${esc(words)}</div>
       <p class="hint">Ask ${esc(PEER_NAME)} to read theirs back to you. It has to be a call —
       the point of the check is that you recognise their voice.</p>
@@ -143,7 +154,7 @@ async function start(){
   try {
     const res = await post('/verify/start', {pairId: PAIR_ID});
     if(res.error){ failed(res.error, true); return; }
-    compare(res.words);
+    compare(res.words, res.disclosure);
   } catch(e){ failed(e.message, true); }
 }
 

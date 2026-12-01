@@ -30,6 +30,8 @@
   .name{font-weight:600;font-size:13px}
   .name.me{color:var(--me)} .name.them{color:var(--them)}
   .peer{font-size:11px;color:var(--dim)}
+  details.disclosure{display:inline}
+  .statement{white-space:pre-wrap}
   .unverified{font-size:10px;color:var(--warn);border:1px solid var(--warn);
               border-radius:3px;padding:0 4px;text-transform:uppercase;letter-spacing:.05em}
   .time{margin-left:auto;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
@@ -323,6 +325,10 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       // A machine the guest's passkey says runs on a computer someone else holds is shown with
       // who holds it, since that computer keeps the room's turns (D-373).
       (g.heldBy||[]).forEach(h=>how.push('machine \u2018'+esc(h.machine)+'\u2019 runs on a computer held by '+esc(h.holder)));
+      // Where the operator of a guest's domain departs from cogmer's commitments, or that no
+      // certificate of that domain reached this machine (D-380).
+      if(g.disclosure) how.push(g.disclosure.none?'no disclosure from '+esc(g.disclosure.domain)
+        :'<details class="disclosure"><summary>'+esc(g.disclosure.domain)+' departs from cogmer\u2019s commitments</summary><span class="statement">'+esc(g.disclosure.statement)+'</span></details>');
       if(g.invitedBy&&g.invitedBy.length) how.push('invited by '+g.invitedBy.map(esc).join(', '));
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.state==='removed') how.push('not a guest now');

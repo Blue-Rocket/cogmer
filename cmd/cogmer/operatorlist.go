@@ -177,6 +177,7 @@ func (d *Daemon) fetchRevocations(ctx context.Context, client *http.Client, url 
 func (d *Daemon) RunRevocations(ctx context.Context, url string, every time.Duration) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	for {
+		d.refreshDomainCert(ctx)
 		d.reloadHosting(true)
 		if err := d.fetchRevocations(ctx, client, url); err != nil && ctx.Err() == nil {
 			log.Printf("operators: fetching the revocation list: %v", err)
@@ -252,19 +253,28 @@ func (d *Daemon) reloadHosting(force bool) {
 	chain := *next.Chain
 	next.Chain = &chain
 	attachHosting(&next, home)
-	changed := hostingHash(d.id.Chain.Hosting) != hostingHash(chain.Hosting)
+	attachDomainCert(&next, home)
+	changed := hostingHash(d.id.Chain.Hosting) != hostingHash(chain.Hosting) ||
+		domainCertHash(d.id.Chain.Domain) != domainCertHash(chain.Domain)
 	if changed {
 		d.id = &next
 		d.tls.reset()
 	}
 	d.mu.Unlock()
-	if changed && chain.Hosting != nil {
+	if changed && (chain.Hosting != nil || chain.Domain != nil) {
 		if err := d.members.StoreChain(chain); err != nil {
 			log.Printf("operators: this machine's hosting certificates were not kept: %v", err)
 			return
 		}
 		d.publishChain()
 	}
+}
+
+func domainCertHash(c *OperatorCert) [32]byte {
+	if c == nil {
+		return [32]byte{}
+	}
+	return c.Hash()
 }
 
 func hostingHash(h *Hosting) [32]byte {

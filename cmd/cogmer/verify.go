@@ -415,7 +415,10 @@ type verifyStartResponse struct {
 	Peer  string `json:"peer"`
 	Name  string `json:"name"`
 	Words string `json:"words"`
-	Error string `json:"error,omitempty"`
+	// Disclosure is where the operator of the peer's domain departs from cogmer's
+	// commitments, shown beside the words before the user compares them (D-380).
+	Disclosure *disclosure `json:"disclosure,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 type verifyConfirmRequest struct {
@@ -463,7 +466,7 @@ func (d *Daemon) handleVerifyStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, verifyStartResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, verifyStartResponse{Peer: req.Peer, Name: PeerName(req.Peer), Words: words})
+	writeJSON(w, verifyStartResponse{Peer: req.Peer, Name: PeerName(req.Peer), Words: words, Disclosure: d.disclosureOf(req.Peer)})
 }
 
 // handleVerifyConfirm records the answer a person gave.

@@ -529,7 +529,8 @@ func TestThePluginCarriesTheRevocationListTheProgramCarries(t *testing.T) {
 // replaced).
 func TestOperatorRecordsSignTheBytesTheirSchemeFixed(t *testing.T) {
 	op := OperatorCert{Scheme: 1, Root: "p256:root", Name: "cogmer", Key: "ed25519:key",
-		Domain: "cogmer.ai", NotBefore: "2026-12-01T00:00:00Z", NotAfter: "2027-12-01T00:00:00Z"}
+		Domain: "cogmer.ai", NotBefore: "2026-12-01T00:00:00Z", NotAfter: "2027-12-01T00:00:00Z",
+		Statement: "Keeps each room's turns for 90 days."}
 	hc := HostedCert{Scheme: 1, Operator: "cogmer.ai", User: "p256:user", Machine: "ed25519:machine", PublicName: "k3x9q.cogmer.ai"}
 	rl := RevocationList{Scheme: 1, Root: "p256:root", Version: 7, Issued: "2026-12-01T00:00:00Z", Revoked: []string{"ed25519:a", "ed25519:b"}}
 	for name, h := range map[string][32]byte{"operator": op.Hash(), "hosted": hc.Hash(), "revocations": rl.Hash()} {
@@ -541,7 +542,7 @@ func TestOperatorRecordsSignTheBytesTheirSchemeFixed(t *testing.T) {
 }
 
 var operatorVectors = map[string]string{
-	"operator":    "a2dd6db05c27ab0c71a13ef3ee63ea3d3e3a28df0bd145b1d4b590faa6827a82",
+	"operator":    "44ac82ffeb1ad29789ab37108df24aac6b89a6e64f775b6ab08efe5e45b65119",
 	"hosted":      "4f8cf3198f048f16dd01094e86962a8bbe49383ef44f2052ed3ba9453f35f653",
 	"revocations": "3a4ff3b9fc4692b5a9825689fd52c313cc7aa9a644c9ad333ab997b5ac4853e4",
 }

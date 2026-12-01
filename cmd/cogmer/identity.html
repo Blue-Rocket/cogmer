@@ -384,6 +384,9 @@ function machines(msg){
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
     ${custodyCard()}
+    ${state.statement ? `<div class="card"><h2>Where ${esc(state.domain)} departs from cogmer's commitments</h2>
+      <p style="margin:0 0 6px;white-space:pre-wrap">${esc(state.statement)}</p>
+      <p class="hint" style="margin:0">Your domain's operator wrote this, and your colleagues are shown it too.</p></div>` : ''}
     ${moveCard()}
     ${state.suspended ? `<div class="card"><h2>This machine is suspended</h2><p style="margin:0 0 6px">Another key of yours is the
       current one, and this machine is not certified under it, as happens when a key made here on recovery lost to one of

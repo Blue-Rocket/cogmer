@@ -325,6 +325,9 @@ func OpenMembership() (*Membership, error) {
 	if _, err := db.Exec(operatorsSchema); err != nil {
 		return nil, fmt.Errorf("init operator revocations: %w", err)
 	}
+	if _, err := db.Exec(domainCertsSchema); err != nil {
+		return nil, fmt.Errorf("init domain certificates: %w", err)
+	}
 	if _, err := db.Exec(stampsSchema); err != nil {
 		return nil, fmt.Errorf("init user stamps: %w", err)
 	}

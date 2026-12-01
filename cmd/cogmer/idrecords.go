@@ -164,6 +164,11 @@ type Chain struct {
 	// live act from a passkey user's machine. A cloud key's says it is a cloud key (D-379, a
 	// passkey user's cloud key counts only with a record their passkey signs).
 	Custody *MachineCustody `json:"custody,omitempty"`
+	// Domain is the root's certificate of a passkey user's domain, carried so that a
+	// colleague is shown the operator's statement of where it departs from cogmer's
+	// commitments (D-380). It counts for nothing else, and no receiver refuses a chain for
+	// lacking it.
+	Domain *OperatorCert `json:"domain,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"time"
 )
@@ -59,6 +60,13 @@ func (m *Membership) StoreChain(c Chain) error {
 	if c.Stamp != nil && c.Stamp.VerifyFor(c.Shared.User) == nil {
 		if err := m.HoldStamp(c.Shared.User, *c.Stamp); err != nil {
 			return err
+		}
+	}
+	if c.Domain != nil {
+		if _, domain, err := splitUserID(c.Shared.User); err == nil && c.Domain.Domain == domain {
+			if _, err := m.HoldDomainCert(*c.Domain); err != nil {
+				log.Printf("operators: the certificate of %.64s in a chain does not verify: %v", domain, err)
+			}
 		}
 	}
 	if c.Custody != nil && c.Custody.VerifyFor(c.Shared.User, c.Machine.Machine) == nil {

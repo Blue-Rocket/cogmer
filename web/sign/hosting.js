@@ -104,7 +104,7 @@ async function verifyHosting(h, user, host, roots, now) {
   const b = new Bytes();
   b.str(NS + "/operator-cert/v1");
   b.num(op.scheme);
-  for (const f of [op.root, op.name, op.key, op.domain, op.notBefore, op.notAfter]) b.str(f);
+  for (const f of [op.root, op.name, op.key, op.domain, op.notBefore, op.notAfter, op.statement || ""]) b.str(f);
   if (!(await verifyAssertion("root.cogmer.ai", "https://root.cogmer.ai", op.root, op.assertion, await sha256(b.done())))) return false;
   if (!op.key.startsWith("ed25519:")) return false;
   const m = new Bytes();

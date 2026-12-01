@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // --- operators: who may run a hosted machine, and how every daemon knows ---
@@ -52,6 +54,9 @@ const (
 const (
 	maxOperatorName = 64
 	maxRevoked      = 10000
+	// maxStatement bounds an operator's statement of where it departs from cogmer's
+	// commitments, which every colleague of its users is shown.
+	maxStatement = 4096
 )
 
 // OperatorCert is the root's certificate of an operator: the name a colleague is shown,
@@ -60,13 +65,19 @@ const (
 // certificate counts (D-356, the root certifies an operator's domain, name and key for a
 // period).
 type OperatorCert struct {
-	Scheme    int        `json:"scheme"`
-	Root      string     `json:"root"`
-	Name      string     `json:"name"`
-	Key       string     `json:"key"`
-	Domain    string     `json:"domain"`
-	NotBefore string     `json:"notBefore"`
-	NotAfter  string     `json:"notAfter"`
+	Scheme    int    `json:"scheme"`
+	Root      string `json:"root"`
+	Name      string `json:"name"`
+	Key       string `json:"key"`
+	Domain    string `json:"domain"`
+	NotBefore string `json:"notBefore"`
+	NotAfter  string `json:"notAfter"`
+	// Statement is where the operator departs from cogmer's commitments, in its own words,
+	// and empty when it departs from none. The root signs it with the rest, so an operator
+	// changes it only with a new certificate (D-380, an operator's certificate carries its
+	// statement of where it departs from cogmer's commitments, which its users' colleagues
+	// are shown).
+	Statement string     `json:"statement,omitempty"`
 	Assertion *Assertion `json:"assertion,omitempty"`
 }
 
@@ -127,6 +138,7 @@ func (c OperatorCert) signingBytes() ([]byte, error) {
 		b.str(c.Domain)
 		b.str(c.NotBefore)
 		b.str(c.NotAfter)
+		b.str(c.Statement)
 		return b, nil
 	default:
 		return nil, unknownScheme(fmt.Sprintf("operator certificate of %.64q", c.Domain), c.Scheme)
@@ -209,6 +221,9 @@ func (c OperatorCert) Verify() error {
 	}
 	if !from.Before(until) {
 		return errors.New("operator certificate ends before it starts")
+	}
+	if err := checkStatement(c.Statement); err != nil {
+		return err
 	}
 	if err := verifyByRoot(c.Root, c.Assertion, msg); err != nil {
 		return fmt.Errorf("operator certificate of %.64q: %w", c.Domain, err)
@@ -387,4 +402,22 @@ func (l RevocationList) Revokes(key string) bool {
 		}
 	}
 	return false
+}
+
+// checkStatement refuses an operator's statement longer than maxStatement bytes, not UTF-8,
+// or holding a control character other than a line break, since every colleague of the
+// operator's users is shown it as text.
+func checkStatement(s string) error {
+	if len(s) > maxStatement {
+		return fmt.Errorf("operator statement is longer than %d bytes", maxStatement)
+	}
+	if !utf8.ValidString(s) {
+		return errors.New("operator statement is not UTF-8")
+	}
+	for _, r := range s {
+		if r != '\n' && unicode.IsControl(r) {
+			return errors.New("operator statement holds a control character")
+		}
+	}
+	return nil
 }

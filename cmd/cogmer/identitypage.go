@@ -167,6 +167,10 @@ type identityState struct {
 	// added from another or recovered (D-373, the user's passkey attests where each of their
 	// machines runs).
 	NeedsCustody bool `json:"needsCustody,omitempty"`
+	// Statement is where the operator of the user's own domain departs from cogmer's
+	// commitments, which the user's colleagues are shown too (D-380). It is empty for an
+	// operator that departs from none.
+	Statement string `json:"statement,omitempty"`
 }
 
 func hostname() string {
@@ -195,6 +199,9 @@ func (d *Daemon) identityState() identityState {
 	st.Move = d.moveView()
 	st.Machines = d.machineViews()
 	st.NeedsCustody = st.Passkey && !st.Cloud && id.Chain != nil && id.Chain.Machine.Kind == KindMachine && id.Chain.Custody == nil
+	if id.Chain != nil && id.Chain.Domain != nil {
+		st.Statement = id.Chain.Domain.Statement
+	}
 	return st
 }
 
@@ -324,6 +331,7 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	// A hosted machine's new chain carries its operator's certificates, which are kept
 	// beside identity.json and never in it (D-357).
 	attachHosting(&next, home)
+	attachDomainCert(&next, home)
 	d.hostingStamp = hostingStamp(home)
 	d.id = &next
 	d.tls.reset()

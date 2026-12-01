@@ -239,6 +239,10 @@ type uiGuest struct {
 	// the guest's passkey attested (D-373, the user's passkey attests where each of their
 	// machines runs).
 	HeldBy []uiHeld `json:"heldBy,omitempty"`
+	// Disclosure is where the operator of the guest's domain departs from cogmer's
+	// commitments, or that no certificate of that domain reached this machine, for a guest
+	// of another domain (D-380).
+	Disclosure *disclosure `json:"disclosure,omitempty"`
 }
 
 // guestView is the room's list as its events compute it, for a room that keeps its
@@ -270,7 +274,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 	for u, admitted := range g.Admitted {
 		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
 			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now()),
-			HeldBy: d.members.HeldElsewhere(u)}
+			HeldBy: d.members.HeldElsewhere(u), Disclosure: d.disclosureOf(u)}
 		// The fingerprint is shown beside a guest who is not verified or has no label,
 		// and nowhere else (D-198).
 		// A guest known by nothing but the fingerprint is shown by it once (D-073).

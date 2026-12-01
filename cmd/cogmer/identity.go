@@ -223,6 +223,7 @@ func LoadIdentity() (*Identity, error) {
 		// A hosted machine's operator puts its certificates beside identity.json (D-357, a
 		// hosted machine is marked by a certificate from its operator's key).
 		attachHosting(&id, homeDir())
+		attachDomainCert(&id, homeDir())
 		return &id, nil
 	}
 	if !os.IsNotExist(rerr) {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -88,6 +89,9 @@ func (d *Daemon) certifiedDomain(ctx context.Context) (OperatorCert, error) {
 	}
 	return c, nil
 }
+
+// errNotThisDomain is a certificate a domain served for another domain.
+var errNotThisDomain = errors.New("the certificate it served is for another domain")
 
 // fetchDomainCert fetches a certificate of the root from url.
 func fetchDomainCert(ctx context.Context, url string) (OperatorCert, error) {

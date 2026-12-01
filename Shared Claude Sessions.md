@@ -943,6 +943,14 @@ key kept offline as its backup, and every machine checks a hosted machine's oper
 against the root's public keys, which the released program carries, so that nobody who
 breaks into a server cogmer runs can make an operator that machines trust.
 
+Each operator says, in its own words that cogmer's root signs into its certificate, where it
+departs from cogmer's commitments, and a user is shown what a colleague's operator says beside the
+colleague in a room and at pairing, before the two words are compared, and what their own operator
+says on their own page, so that a user knows how the operator holding a colleague's machines, and
+so the turns those machines keep, departs from what cogmer promises before trusting the colleague.
+A colleague whose operator's certificate never reached the user's machine is shown with no
+disclosure from that domain, which is not the same as departing from nothing.
+
 cogmer's root can sign a list of revoked operators within minutes, from any computer, with a
 second factor, so that an operator that breaks cogmer's commitments is shut out of users' machines
 sooner than a key kept offline would allow.
