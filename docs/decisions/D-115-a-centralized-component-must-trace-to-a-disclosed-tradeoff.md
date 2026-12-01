@@ -6,11 +6,12 @@
 traces, in that a recorded decision says what was given up and why. It is disclosed, in that the
 person whose data it concerns is told in something they actually read. It benefits that person, in
 that the gain accrues to the user and not to those building the system. Failing a test says that the
-thing is not yet defensible and names the part that is missing, and it does not forbid building it. What
-is disclosed is what cogmer itself does, such as sending a colleague's turn to the user's model
-provider by injecting it, and not how a host or a model provider treats what reaches it, such as
-which plugins in a cloud sandbox can read one another's files, behavior that cogmer neither causes
-nor controls and that can change without notice.
+thing is not yet defensible and names the part that is missing, and it does not forbid building it.
+Cogmer discloses what it does, such as sending a colleague's turn to the user's model provider by
+injecting it, and what is exposed where cogmer chooses to put a user's data or secrets, as far as
+cogmer knows it when it makes that choice, such as the plugins in a cloud sandbox that can read the
+cloud value cogmer puts there (D-278, the machines page offers the cloud value as a plugin for the
+user to upload once). Cogmer is not obliged to describe how hosts and model providers behave otherwise.
 
 **Support.**
 - A list of things not to build cannot govern a component that has to be built, so the count of
@@ -26,9 +27,9 @@ nor controls and that can change without notice.
 
 
 **Rejected.**
-- *Disclosing how hosts and model providers behave.* Cogmer cannot keep such a description true,
-  since the behavior is not cogmer's and can change without notice, and a disclosure that has gone
-  wrong misleads the person it was meant to inform. This rests on an assumption the
+- *An obligation to describe how hosts and model providers behave.* Cogmer cannot keep such a
+  description true, since the behavior is not cogmer's and can change without notice, and a
+  disclosure that has gone wrong misleads the person it was meant to inform. This rests on an assumption the
   maintainer holds and has not settled: "I'm not sure our disclosure duty includes model provider
   behaviors that we have no control over and which may change without notice".
 - *Treating centralization as a prohibition.* A prohibition that reality overrules teaches people
