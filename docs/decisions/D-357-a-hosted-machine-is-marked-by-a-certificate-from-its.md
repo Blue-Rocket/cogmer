@@ -9,6 +9,6 @@
 
 - *An operator hosting a machine for a user of another domain.* The maintainer ruled it out: "no an operator cannot host a machine for a user of another domain".
 
-**Limits.** The chain is not covered by an event's signature, so a machine that relays an event can drop the two certificates, and an operator whose program is changed can leave them out, and a receiver then takes the machine for one its user runs. A receiver that has once kept the pair for a machine goes on showing the machine as hosted. A daemon of a release before this one ignores the certificates and shows no operator.
+**Limits.** The chain is not covered by an event's signature, so a machine that relays an event can drop the two certificates, and an operator whose program is changed can leave them out, and a receiver then shows no operator for the machine, though it shows the computer's holder that the machine's custody record names (D-373, the user's passkey attests where each of their machines runs). A receiver that has once kept the pair for a machine goes on showing the machine as hosted. A daemon of a release before this one ignores the certificates and shows no operator.
 
-**Revisit when** a receiver can tell from something the operator cannot leave out that a machine is hosted, such as an attestation of the server it runs on.
+**Revisit when** a receiver can tell from something neither the operator nor the user can misstate that a machine is hosted, such as an attestation of the server it runs on.
