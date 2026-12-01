@@ -12,8 +12,9 @@ for (const [host, want] of c.hosts) {
   const got = await certifiedFor(c.filed, c.assertion, hash, host, c.roots, c.now);
   if (got !== want) { console.log(`return to ${host}: ${got}, want ${want}`); failed++; }
 }
-if (await certifiedFor(c.filed, c.assertion, hash, c.hosts[0][0], ROOT_KEYS, c.now) !== (ROOT_KEYS.length > 0 && c.hosts[0][1])) {
-  console.log("the page's own root keys certified a name"); failed++;
+// The test's root is none of cogmer's, so under the page's own root keys nothing it signed counts.
+if (await certifiedFor(c.filed, c.assertion, hash, c.hosts[0][0], ROOT_KEYS, c.now) !== false) {
+  console.log("the page's own root keys certified a name a test root signed"); failed++;
 }
 console.log(JSON.stringify({ rootKeys: ROOT_KEYS }));
 process.exit(failed ? 1 : 0);

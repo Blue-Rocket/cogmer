@@ -11,9 +11,8 @@
 import { Bytes, b64u, unb64u } from "./record.js";
 
 // ROOT_KEYS are cogmer's root keys (D-361, cogmer's root is an AWS KMS key and a security key
-// kept offline, either of which signs), as rootKeys in cmd/cogmer/operators.go holds them, and
-// are empty until the two keys are made, so that until then no certificate verifies here.
-export const ROOT_KEYS = [];
+// kept offline, either of which signs), as rootKeys in cmd/cogmer/operators.go holds them.
+export const ROOT_KEYS = ["p256:AnnOKlPCSGGNEV_N-d1Krp7gWMfoYrHrQTC8SJfk7TQG", "p256:Atb_kLbJEXrjMc9bnNS2-C9rr9U8OMVC09QsrJ1wzHSU"];
 
 // CHAINS is where the copy at cogmer.ai answers with every chain filed under a credential.
 const CHAINS = "/chains/";

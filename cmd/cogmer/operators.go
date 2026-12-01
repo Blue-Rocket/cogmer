@@ -29,10 +29,10 @@ import (
 var rootParty = relyingParty{site: "root.cogmer.ai", origin: "https://root.cogmer.ai"}
 
 // rootKeys are the public keys of cogmer's root, written as a passkey user is, and a
-// record either one signs counts. It is empty until the two keys are made, so until
-// then no operator certificate and no revocation list verifies. A test sets
-// it to keys of its own.
-var rootKeys = []string{}
+// record either one signs counts: the AWS KMS key, which does the routine signing, and the
+// security key that backs it up, both made on 2026-12-01. A test sets it to keys of its
+// own.
+var rootKeys = []string{"p256:AnnOKlPCSGGNEV_N-d1Krp7gWMfoYrHrQTC8SJfk7TQG", "p256:Atb_kLbJEXrjMc9bnNS2-C9rr9U8OMVC09QsrJ1wzHSU"}
 
 // The schemes of the records the root and an operator sign. A change to any of their
 // fields is a new scheme beside these (D-058, signature schemes are kept, never

@@ -99,6 +99,7 @@ func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *t
 		t.Skip("node is not installed, so the signing page's script cannot run here")
 	}
 	now := time.Now()
+	released := rootKeys
 	root := newSoftRoot(t)
 	withRoots(t, root)
 	opKey := stateKeyFrom("operator/cogmer")
@@ -160,8 +161,7 @@ func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *t
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &got); err != nil {
 		t.Fatal(err)
 	}
-	withRoots(t)
-	if strings.Join(got.RootKeys, ",") != strings.Join(rootKeys, ",") {
-		t.Errorf("the signing page holds the root keys %v and the program %v", got.RootKeys, rootKeys)
+	if len(released) == 0 || strings.Join(got.RootKeys, ",") != strings.Join(released, ",") {
+		t.Errorf("the signing page holds the root keys %v and the program %v", got.RootKeys, released)
 	}
 }

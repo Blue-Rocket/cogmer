@@ -27,7 +27,7 @@ import (
 // daily and takes only when newer).
 
 // releasedRevocations is the list this release carries, a copy of
-// plugin/operator-revocations.json. It is empty while the root has signed no list.
+// plugin/operator-revocations.json.
 //
 //go:embed operator-revocations.json
 var releasedRevocations []byte

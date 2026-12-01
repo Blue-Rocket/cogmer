@@ -1,0 +1,12 @@
+{
+  "scheme": 1,
+  "root": "p256:AnnOKlPCSGGNEV_N-d1Krp7gWMfoYrHrQTC8SJfk7TQG",
+  "version": 1,
+  "issued": "2026-12-01T04:25:26Z",
+  "revoked": [],
+  "assertion": {
+    "authenticatorData": "gAR7WipGuJDAqen0B0B_8q_iz4Vawg5ebLtA2LWSi5QFAAAAAA",
+    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiMWxUN1NOYXVaTW1HMW9sYl84aTY5bzdXdUJncnE0Yy1ya3hrMWNZQTZ1QSIsIm9yaWdpbiI6Imh0dHBzOi8vcm9vdC5jb2dtZXIuYWkifQ",
+    "signature": "MEUCIQCwImaDiLZMQ-DH9bPrjJLIrQziHpWfOOtrYlrY3dtGtAIgOXA7hB7J5resrkovVn1MQvNfPpUdUsH2J5_aplnC_4I"
+  }
+}
