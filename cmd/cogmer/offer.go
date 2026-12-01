@@ -45,6 +45,24 @@ type offerRequest struct {
 	// master key that certifies machines through a shared key).
 	Signer string `json:"signer,omitempty"`
 	Chain  *Chain `json:"chain,omitempty"`
+	// Enclave is an enclave's founding, which hashes to RoomID only for the room it founded,
+	// so the invited user is told before joining that the room is an enclave and which
+	// operators it allows (D-371). An offer of an ordinary room carries none.
+	Enclave *EnclaveFounding `json:"enclave,omitempty"`
+}
+
+// EnclaveFounding is what proves a room an enclave: its founder, the founding's random
+// value and the domains it allows to hold its machines, which together hash to the room's
+// identifier (D-374, an enclave is a room type fixed at creation).
+type EnclaveFounding struct {
+	Founder    string   `json:"founder"`
+	Nonce      []byte   `json:"nonce"`
+	Custodians []string `json:"custodians,omitempty"`
+}
+
+// founds reports whether f founds the enclave room.
+func (f *EnclaveFounding) founds(room string) bool {
+	return f != nil && founds(f.Founder, f.Nonce, true, f.Custodians, room)
 }
 
 // offerBytes is a signing scheme of its own rather than a reuse of the sync one.
@@ -90,7 +108,24 @@ func (d *Daemon) signOffer(r Room, endpoint string) (offerRequest, error) {
 		c := *d.id.Chain
 		o.Signer, o.Chain = d.id.PeerID, &c
 	}
+	if g := d.guestList(r.RoomID); g != nil && g.Enclave {
+		o.Enclave = d.enclaveFounding(r.RoomID)
+	}
 	return o, nil
+}
+
+// enclaveFounding is the counted founding of the enclave roomID, from the guest events this
+// machine's store holds, or nil when it holds none that founds it.
+func (d *Daemon) enclaveFounding(roomID string) *EnclaveFounding {
+	store, err := d.storeFor(roomID)
+	if err != nil {
+		return nil
+	}
+	g, _, err := d.resolveRoomGuests(store, roomID)
+	if err != nil || g == nil || !g.Founding.founds(roomID) {
+		return nil
+	}
+	return g.Founding
 }
 
 // handleOffer receives an invitation. It stores it and does nothing else: the room
@@ -146,6 +181,12 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stale", http.StatusUnauthorized)
 		return
 	}
+	// An enclave's founding is taken only when it hashes to the room offered, so no host can
+	// make an ordinary room look like an enclave, or an enclave allow other operators.
+	if req.Enclave != nil && !req.Enclave.founds(req.RoomID) {
+		http.Error(w, "the enclave's founding does not found the room offered", http.StatusBadRequest)
+		return
+	}
 	if !d.replay.admit(req.Nonce, time.Now().UTC()) {
 		http.Error(w, "replayed", http.StatusUnauthorized)
 		return
@@ -176,7 +217,7 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.members.RecordOffer(Offer{
-		RoomID: req.RoomID, RoomName: req.RoomName, Host: req.PeerID, Endpoint: req.Endpoint,
+		RoomID: req.RoomID, RoomName: req.RoomName, Host: req.PeerID, Endpoint: req.Endpoint, Enclave: req.Enclave,
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -186,7 +227,7 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 	if _, joined := d.members.RoomByID(req.RoomID); !joined {
 		if err := d.members.RecordRoomOnList(d.id, req.RoomID, req.RoomName, func(v *roomEntry) {
 			if len(v.Machines) == 0 {
-				v.OfferedBy, v.Endpoint = req.PeerID, req.Endpoint
+				v.OfferedBy, v.Endpoint, v.Enclave = req.PeerID, req.Endpoint, req.Enclave
 			}
 		}); err != nil {
 			log.Printf("offer: %s was not written to your room list: %v", req.RoomName, err)

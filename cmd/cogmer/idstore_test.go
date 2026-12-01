@@ -98,6 +98,12 @@ func TestAMembershipStoreFromBeforeTheUserIdentityMigrates(t *testing.T) {
 		}
 	}
 
+	// An offer kept before offers carried an enclave's founding still reads, as an ordinary
+	// room's (D-371).
+	if o, ok := m.FindOffer("quiet-lake"); !ok || o.Host != bob || o.Enclave != nil {
+		t.Errorf("the old offer reads as %+v, %v", o, ok)
+	}
+
 	got, err := m.UserMachines(alice)
 	if err != nil {
 		t.Fatal(err)

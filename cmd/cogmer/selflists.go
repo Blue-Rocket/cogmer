@@ -80,12 +80,16 @@ type roomEntry struct {
 	Machines  []string
 	OfferedBy string
 	Endpoint  string
+	Enclave   *EnclaveFounding
 }
 
-// roomOffer is the value of a room's offer field; both empty is no offer.
+// roomOffer is the value of a room's offer field; both empty is no offer. Enclave is an
+// enclave's founding, so that a session on another of the user's machines is told before
+// joining that the room is an enclave (D-371).
 type roomOffer struct {
-	OfferedBy string `json:"offeredBy,omitempty"`
-	Endpoint  string `json:"endpoint,omitempty"`
+	OfferedBy string           `json:"offeredBy,omitempty"`
+	Endpoint  string           `json:"endpoint,omitempty"`
+	Enclave   *EnclaveFounding `json:"enclave,omitempty"`
 }
 
 // userLists is the user's lists rebuilt from their settled fields.
@@ -156,7 +160,10 @@ func rebuildLists(merged map[string]ListChange) userLists {
 			case field == fieldOffer:
 				var o roomOffer
 				if json.Unmarshal([]byte(c.Value), &o) == nil {
-					v.OfferedBy, v.Endpoint = o.OfferedBy, o.Endpoint
+					v.OfferedBy, v.Endpoint, v.Enclave = o.OfferedBy, o.Endpoint, nil
+					if o.Enclave.founds(id) {
+						v.Enclave = o.Enclave
+					}
 				}
 			case strings.HasPrefix(field, fieldMachine):
 				var joined bool
@@ -318,7 +325,7 @@ func (m *Membership) RecordRoomOnList(id *Identity, roomID, name string, change 
 	pre := entryRoom + roomID + ":"
 	errs := []error{
 		m.writeFieldIfChanged(id, pre+fieldName, was.Name, now.Name),
-		m.writeFieldIfChanged(id, pre+fieldOffer, roomOffer{was.OfferedBy, was.Endpoint}, roomOffer{now.OfferedBy, now.Endpoint}),
+		m.writeFieldIfChanged(id, pre+fieldOffer, roomOffer{was.OfferedBy, was.Endpoint, was.Enclave}, roomOffer{now.OfferedBy, now.Endpoint, now.Enclave}),
 	}
 	joined := func(list []string) map[string]bool {
 		out := map[string]bool{}
@@ -574,7 +581,7 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 	if _, joined := m.RoomByID(roomID); !joined {
 		if v.OfferedBy != "" && len(v.Machines) == 0 {
 			if _, ok := m.FindOffer(roomID); !ok {
-				return m.RecordOffer(Offer{RoomID: roomID, RoomName: firstNonEmpty(v.Name, roomID), Host: v.OfferedBy, Endpoint: v.Endpoint})
+				return m.RecordOffer(Offer{RoomID: roomID, RoomName: firstNonEmpty(v.Name, roomID), Host: v.OfferedBy, Endpoint: v.Endpoint, Enclave: v.Enclave})
 			}
 		}
 		return nil

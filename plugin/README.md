@@ -166,6 +166,12 @@ it can say so when a command does not work.
   version of your machines' shared key, and this machine's name and number. Your own machines
   also send each other the shared key, your list of colleagues with their labels and whether you
   verified them, and your list of rooms.
+- An invitation your machine sends to an enclave carries the enclave's founding: who created it,
+  the random value its identifier was made from and the operators it allows, which the invited
+  colleague's machine checks against the room's identifier so that it can tell them, before they
+  join, that the room is an enclave. A passkey user's machine also sends the certificate cogmer's
+  root signed for their domain, which carries the operator's statement of where it departs from
+  cogmer's commitments, so that colleagues of other domains are shown it.
 - A cloud environment you add holds the value its page showed, which carries a private key, your
   certificates and the addresses of your machines. A session there fetches from your machines
   your list of colleagues with their labels, addresses and whether you verified them, your list of

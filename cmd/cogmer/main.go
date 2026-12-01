@@ -1373,6 +1373,9 @@ func runRooms() {
 			for _, o := range offers {
 				fmt.Printf(commandText("  %-24s from %-20s  /cogmer:room-join %s\n"),
 					o.RoomName, m.ShownAs(o.Host), o.RoomName)
+				if note := m.offerEnclaveNote(id.User, o.Enclave); note != "" {
+					fmt.Printf("    %s is %s.\n", o.RoomName, note)
+				}
 			}
 		}
 		// Rooms of yours that a session on another of your machines joined, which a
@@ -1691,6 +1694,9 @@ func runJoin(args []string) {
 				for _, o := range offers {
 					fmt.Printf("  %-20s from %s\n", o.RoomName,
 						m.ShownAs(o.Host))
+					if note := m.offerEnclaveNote(id.User, o.Enclave); note != "" {
+						fmt.Printf("    %s is %s.\n", o.RoomName, note)
+					}
 				}
 				return
 			}

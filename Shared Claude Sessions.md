@@ -1016,9 +1016,11 @@ takes the enclave's turns from every machine the enclave admits, the user's own 
 when they run on a computer the user controls, and never from that hosted machine, so that an
 enclave need not shut a hosted colleague out.
 
-A cloud session's view in an enclave tells a user who has a machine on a computer someone
-else holds that the enclave keeps no copy there, so that the user knows where their history
-of it comes from.
+A user invited to an enclave is told, before joining, that the room is an enclave and which
+operators it allows, and, when they have a machine on a computer someone else holds that the
+enclave does not allow, that the enclave keeps no copy there, and a cloud session's view in the
+enclave tells them so again, so that the user knows before joining where their history of it
+comes from.
 
 A machine on a computer someone else holds says, in its view of an enclave, that it holds
 none of the enclave and why, so that a user is not left wondering why it shows nothing.

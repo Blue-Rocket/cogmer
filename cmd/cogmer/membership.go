@@ -373,6 +373,7 @@ func migrateMembership(db *sql.DB) error {
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
+		{"pending_offers", "enclave", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := addColumnIfMissing(db, c.table, c.column, c.typ); err != nil {
 			return err
@@ -1534,6 +1535,9 @@ type Offer struct {
 	Host      string
 	Endpoint  string
 	OfferedAt string
+	// Enclave is the room's founding when the room is an enclave, checked to hash to RoomID
+	// when it arrived (D-371).
+	Enclave *EnclaveFounding
 }
 
 // RecordOffer stores an invitation delivered over the channel. Repeating one is
@@ -1541,20 +1545,21 @@ type Offer struct {
 // landed should send again, and the newest details win.
 func (m *Membership) RecordOffer(o Offer) error {
 	_, err := m.db.Exec(`
-		INSERT INTO pending_offers (room_id, room_name, host_peer_id, endpoint, offered_at)
-		VALUES (?,?,?,?,?)
+		INSERT INTO pending_offers (room_id, room_name, host_peer_id, endpoint, offered_at, enclave)
+		VALUES (?,?,?,?,?,?)
 		ON CONFLICT(room_id) DO UPDATE SET
 			room_name = excluded.room_name,
 			host_peer_id = excluded.host_peer_id,
 			endpoint = excluded.endpoint,
-			offered_at = excluded.offered_at`,
-		o.RoomID, o.RoomName, o.Host, o.Endpoint, time.Now().UTC().Format(time.RFC3339))
+			offered_at = excluded.offered_at,
+			enclave = excluded.enclave`,
+		o.RoomID, o.RoomName, o.Host, o.Endpoint, time.Now().UTC().Format(time.RFC3339), foundingText(o.Enclave, o.RoomID))
 	return err
 }
 
 // Offers lists invitations waiting to be accepted.
 func (m *Membership) Offers() []Offer {
-	rows, err := m.db.Query(`SELECT room_id, room_name, host_peer_id, endpoint, offered_at
+	rows, err := m.db.Query(`SELECT room_id, room_name, host_peer_id, endpoint, offered_at, enclave
 		FROM pending_offers ORDER BY offered_at`)
 	if err != nil {
 		return nil
@@ -1563,7 +1568,9 @@ func (m *Membership) Offers() []Offer {
 	var out []Offer
 	for rows.Next() {
 		var o Offer
-		if rows.Scan(&o.RoomID, &o.RoomName, &o.Host, &o.Endpoint, &o.OfferedAt) == nil {
+		var enclave string
+		if rows.Scan(&o.RoomID, &o.RoomName, &o.Host, &o.Endpoint, &o.OfferedAt, &enclave) == nil {
+			o.Enclave = parseFounding(enclave, o.RoomID)
 			out = append(out, o)
 		}
 	}
@@ -1574,10 +1581,35 @@ func (m *Membership) Offers() []Offer {
 // typing the name they were shown.
 func (m *Membership) FindOffer(nameOrID string) (Offer, bool) {
 	var o Offer
-	err := m.db.QueryRow(`SELECT room_id, room_name, host_peer_id, endpoint, offered_at
+	var enclave string
+	err := m.db.QueryRow(`SELECT room_id, room_name, host_peer_id, endpoint, offered_at, enclave
 		FROM pending_offers WHERE room_id = ? OR room_name = ?`, nameOrID, nameOrID).
-		Scan(&o.RoomID, &o.RoomName, &o.Host, &o.Endpoint, &o.OfferedAt)
+		Scan(&o.RoomID, &o.RoomName, &o.Host, &o.Endpoint, &o.OfferedAt, &enclave)
+	o.Enclave = parseFounding(enclave, o.RoomID)
 	return o, err == nil
+}
+
+// foundingText is f as pending_offers keeps it, or "" for an ordinary room or a founding
+// that does not found room.
+func foundingText(f *EnclaveFounding, room string) string {
+	if !f.founds(room) {
+		return ""
+	}
+	raw, _ := json.Marshal(f)
+	return string(raw)
+}
+
+// parseFounding reads a founding pending_offers kept, and is nil for "" or one that does not
+// found room.
+func parseFounding(s, room string) *EnclaveFounding {
+	if s == "" {
+		return nil
+	}
+	var f EnclaveFounding
+	if json.Unmarshal([]byte(s), &f) != nil || !f.founds(room) {
+		return nil
+	}
+	return &f
 }
 
 // DropOffer removes one once it has been accepted.

@@ -65,6 +65,9 @@ type GuestList struct {
 	Enclave   bool
 	// Custodians are the domains the enclave's founding allows to hold its machines.
 	Custodians []string
+	// Founding is the enclave's counted founding, which an offer of the room carries so
+	// that the invited user is told, before joining, that it is an enclave (D-371).
+	Founding *EnclaveFounding
 	Changes   []GuestEvent // the counted changes, sorted, for the view
 	Discarded []Discarded
 	// Aliases maps a machine key that signed events before its user existed to the
@@ -397,6 +400,7 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 				if e.Enclave {
 					g.Enclave = true
 					g.Custodians = e.Custodians
+					g.Founding = &EnclaveFounding{Founder: e.Author, Nonce: e.Nonce, Custodians: e.Custodians}
 				}
 			case len(e.Nonce) > 0 || e.Enclave || len(e.Custodians) > 0:
 				discard(e, "an invitation of another user carries a founding value, which only a self-invitation may")

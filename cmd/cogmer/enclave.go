@@ -490,6 +490,33 @@ func (d *Daemon) enclaveViewNote(roomID string) string {
 	return "This enclave keeps no copy on your " + strings.Join(names, "; ") + ". This session takes its history from the machines the enclave admits, yours on computers you control among them."
 }
 
+// offerEnclaveNote is what a user is told, before joining, of an offered room the offer
+// proves an enclave: that it is one and which operators it allows, and for each machine of
+// the user's own held by somebody it does not allow, that the enclave keeps no copy there,
+// so that a cloud session takes the enclave's history from the machines it admits (D-371, a
+// hosted user's cloud session in an enclave syncs with the machines the enclave admits). It is
+// empty for an ordinary room.
+func (m *Membership) offerEnclaveNote(user string, f *EnclaveFounding) string {
+	if f == nil {
+		return ""
+	}
+	note := "an enclave, which keeps its turns only on computers its guests control"
+	if len(f.Custodians) > 0 {
+		note += " or held by " + custodianText(f.Custodians)
+	}
+	var names []string
+	for _, h := range m.HeldElsewhere(user) {
+		if !slices.Contains(f.Custodians, h.Holder) {
+			names = append(names, "\u2018"+h.Machine+"\u2019, held by "+h.Holder)
+		}
+	}
+	if len(names) > 0 {
+		note += ". It keeps no copy on your " + strings.Join(names, "; ") +
+			", so a cloud session of yours takes its history from the machines the enclave admits"
+	}
+	return note
+}
+
 // UsersWithHosting is every user this machine keeps a hosted machine's certificates for.
 func (m *Membership) UsersWithHosting() []string {
 	rows, err := m.db.Query(`SELECT DISTINCT user FROM identity_records WHERE kind = ? ORDER BY user`, RecordHosting)
