@@ -590,4 +590,20 @@ func TestAnOperatorHostsMachinesOnlyForUsersOfItsOwnDomain(t *testing.T) {
 			t.Errorf("refused for another reason: %v", err)
 		}
 	}
+	// An operator at a subdomain hosts its own users under it, and neither a user of the parent
+	// domain nor a name directly under the parent.
+	sub := "hosting." + testDomain
+	p := newSoftPasskey(t)
+	p.domain, p.rpID, p.origin = sub, sub, "https://"+sub
+	subUser := p.ID(t)
+	op := signOperator(t, root, sub, "an operator", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+	for _, c := range []struct {
+		user, name string
+		ok         bool
+	}{{subUser, "k3x9q." + sub, true}, {user, "k3x9q." + sub, false}, {subUser, "k3x9q." + testDomain, false}} {
+		h := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, sub, c.user, machine.pub, c.name)}
+		if _, err := h.Verify(c.user, machine.id); (err == nil) != c.ok {
+			t.Errorf("the operator of %s hosting %.32s at %s: %v", sub, c.user, c.name, err)
+		}
+	}
 }

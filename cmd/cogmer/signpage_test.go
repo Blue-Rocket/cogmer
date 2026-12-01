@@ -95,11 +95,25 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 // D-357, a hosted machine is marked by a certificate from its operator's key). The user's machine
 // publishes the certificates with the chain, and the copy files only those that verify for the
 // user. This runs the page's check under node, when node is installed.
+//
+// It runs for an operator at the test domain and for one at a subdomain of it, so that nothing
+// in the program or the page takes an operator's domain to be one a registrar sells (D-368, a
+// user's identifier names the domain their passkey belongs to).
 func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed, so the signing page's script cannot run here")
 	}
+	t.Run("apex", func(t *testing.T) { signingPageReturnsOnlyWhenCertified(t, node) })
+	t.Run("subdomain", func(t *testing.T) {
+		t.Setenv(domainVar, "hosting."+testDomain)
+		signingPageReturnsOnlyWhenCertified(t, node)
+	})
+}
+
+// signingPageReturnsOnlyWhenCertified runs the page's check with a user and an operator of the
+// domain COGMER_DOMAIN names.
+func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	now := time.Now()
 	released := rootKeys
 	root := newSoftRoot(t)
@@ -112,6 +126,7 @@ func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *t
 	m := newMachine(t)
 	m.d.directory = dir
 	p := newSoftPasskey(t)
+	p.domain, p.rpID, p.origin = serviceDomain(), serviceDomain(), "https://"+serviceDomain()
 	user := makePasskeyUser(t, m, p)
 	ann := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, serviceDomain(), user, hosted.pub, "k3x9q."+serviceDomain())}
 	if err := m.d.members.StoreHosting(user, ann); err != nil {
