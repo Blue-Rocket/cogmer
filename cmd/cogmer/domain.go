@@ -47,11 +47,12 @@ func serviceDomain() string {
 	return v
 }
 
-// relayDomain is the domain whose relay this machine registers with: cogmer's for a user
-// whose master key comes from a recovery phrase, who belongs to no domain and registers only
-// so that the new identity of a move reaches it there (D-372, an identity made from a
-// recovery phrase only upgrades and moves to a passkey identity), and otherwise domain.
-func (d *Daemon) relayDomain() string {
+// fetchDomain is the domain whose relay this machine registers with and whose revocation list
+// it fetches: cogmer's for a user whose master key comes from a recovery phrase, who belongs
+// to no domain, registers so that the new identity of a move reaches it there, and serves its
+// rooms to their guests (D-372, an identity made from a recovery phrase only upgrades and
+// moves to a passkey identity), and otherwise domain.
+func (d *Daemon) fetchDomain() string {
 	if d.id != nil && d.id.User != "" && !IsP256ID(d.id.User) {
 		return defaultDomain
 	}

@@ -547,7 +547,7 @@ func runDaemon() {
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
-	if u := revocationsURL(d.domain()); u != "" && !phraseOnlyMove(d.id) {
+	if u := revocationsURL(d.fetchDomain()); u != "" {
 		go d.RunRevocations(context.Background(), u, revocationsEvery)
 	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
@@ -616,7 +616,7 @@ func runDaemon() {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	}
 	if relayEnabled() {
-		base := relayBaseURL(d.relayDomain())
+		base := relayBaseURL(d.fetchDomain())
 		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
 		relayL = rl
 		defer rl.Close()
