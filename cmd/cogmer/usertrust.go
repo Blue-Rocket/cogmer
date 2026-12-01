@@ -56,6 +56,11 @@ func (m *Membership) StoreChain(c Chain) error {
 	if err := put(RecordMachine, c.Machine); err != nil {
 		return err
 	}
+	if c.Stamp != nil && c.Stamp.VerifyFor(c.Shared.User) == nil {
+		if err := m.HoldStamp(c.Shared.User, *c.Stamp); err != nil {
+			return err
+		}
+	}
 	if c.Session != nil {
 		return put(RecordSession, *c.Session)
 	}
@@ -95,7 +100,9 @@ func (m *Membership) RemovalsSeen(user string) []string {
 // machine is neither removed nor suspended in what this machine holds for the user,
 // a hosted machine's operator certificate is current and its key not revoked (D-356,
 // the root certifies an operator's domain, name and key for a period; D-358, the
-// root signs a numbered list of revoked operator keys), and a session
+// root signs a numbered list of revoked operator keys), a passkey user is stamped (D-370, a
+// passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a
+// domain the root certifies), and a session
 // certificate has not expired (D-101, peer connections are TLS pinned
 // to a key this machine has recorded, and refuse a removed machine).
 func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time) (ChainLink, error) {
@@ -110,6 +117,9 @@ func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time)
 		return ChainLink{}, err
 	}
 	if err := m.checkOperator(link.Hosted); err != nil {
+		return ChainLink{}, err
+	}
+	if err := m.checkStamped(user, link); err != nil {
 		return ChainLink{}, err
 	}
 	return link, nil

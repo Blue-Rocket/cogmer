@@ -549,7 +549,7 @@ func (d *Daemon) deliveryFor(machine, name string) (machineDelivery, error) {
 	return machineDelivery{
 		User: id.User, DisplayName: id.UserDisplayName, Passkey: id.Passkey,
 		SharedVersion: version, SharedKey: base64.RawURLEncoding.EncodeToString(shared),
-		Chain:    Chain{Shared: *sharedCert, Machine: cert},
+		Chain:    Chain{Shared: *sharedCert, Machine: cert, Stamp: id.Chain.Stamp},
 		Records:  d.members.selfRecords(id.User),
 		Machines: d.ownMachineAddrs(),
 	}, nil

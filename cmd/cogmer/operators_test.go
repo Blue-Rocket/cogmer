@@ -41,15 +41,15 @@ func newSoftRoot(t testing.TB) *softPasskey {
 	return p
 }
 
-// withRoots makes the given keys the program's root keys for one test.
+// withRoots makes the given keys cogmer's root keys for one test, beside the test root.
 func withRoots(t *testing.T, roots ...*softPasskey) {
 	t.Helper()
-	old, oldTest := rootKeys, testRootKeys
-	rootKeys, testRootKeys = nil, nil
+	old := rootKeys
+	rootKeys = nil
 	for _, r := range roots {
 		rootKeys = append(rootKeys, r.rootID(t))
 	}
-	t.Cleanup(func() { rootKeys, testRootKeys = old, oldTest })
+	t.Cleanup(func() { rootKeys = old })
 }
 
 func certTime(t time.Time) string { return t.UTC().Truncate(time.Second).Format(time.RFC3339) }
@@ -125,6 +125,7 @@ func newHostedFixture(t *testing.T, from, until time.Time) *hostedFixture {
 		Machine: f.user.certify(1, f.machine, KindMachine, "hosted", 1),
 		Hosting: &Hosting{Operator: op,
 			Machine: CertifyHosted(f.opKey.priv, testDomain, f.user.id(), f.machine.pub, "k3x9q."+testDomain)},
+		Stamp: testStamp(t, f.user.id()),
 	}
 	return f
 }

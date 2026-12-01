@@ -148,11 +148,17 @@ type Removal struct {
 // certificate and the one the operator's key gave the machine (D-357, a hosted machine
 // is marked by a certificate from its operator's key). It is not signed with the event, so a relay can drop it and a
 // receiver then takes the machine for one its user runs.
+//
+// Stamp is a passkey user's stamp from cogmer's stamp service (D-370, a passkey user counts only
+// with a stamp from cogmer's stamp service, which stamps only for a domain the root certifies),
+// which a receiver that holds none for the user needs before a live act. It is not signed with
+// the event either, and a receiver keeps it once it verifies.
 type Chain struct {
 	Shared  SharedKeyCert `json:"shared"`
 	Machine MachineCert   `json:"machine"`
 	Session *SessionCert  `json:"session,omitempty"`
 	Hosting *Hosting      `json:"hosting,omitempty"`
+	Stamp   *UserStamp    `json:"stamp,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.
@@ -167,6 +173,8 @@ type ChainLink struct {
 	Expires       string // a session certificate's expiry, empty otherwise
 	// Hosted is the operator that hosts the machine, for a chain that carries one.
 	Hosted *HostedLink
+	// Stamped is whether the chain carries a stamp of its user.
+	Stamped bool
 }
 
 // idBytes builds signing bytes in the encoding events use: a string is its
@@ -850,6 +858,12 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		Name:          m.Name,
 		Serial:        m.Serial,
 		Signer:        m.Machine,
+	}
+	if c.Stamp != nil {
+		if err := c.Stamp.VerifyFor(user); err != nil {
+			return ChainLink{}, fmt.Errorf("stamp: %w", err)
+		}
+		link.Stamped = true
 	}
 	switch m.Kind {
 	case KindMachine:

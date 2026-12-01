@@ -196,6 +196,12 @@ it can say so when a command does not work.
   it, and makes no identity under a domain cogmer has not certified. Whoever serves it sees your
   network address at that one fetch, and nothing reads the certificate again once your identity
   exists. `COGMER_DOMAIN_CERT_URL` names another place to fetch it from.
+- When your daemon makes your identity, it asks cogmer's stamp service, through
+  `https://cogmer.ai/.cogmer/stamp` or the same path at your organization's domain, to stamp it,
+  sending your domain and a hash of your identity's identifier and nothing else. Colleagues
+  accept your identity only with that stamp. cogmer learns how many identities each domain makes
+  and when; the stamp is never checked against a date, so it counts for as long as your identity
+  does. `COGMER_STAMP_URL` names another place to ask.
 - Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
   it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
   reaching you within a day. cogmer sees your network address at each fetch and learns nothing

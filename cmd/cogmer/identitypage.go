@@ -285,6 +285,7 @@ const cloudNoPhrase = "This is a cloud session, which never takes your recovery 
 // its next handshake. It is the last step of creating a user, adding a machine and
 // recovering.
 func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.PrivateKey, version uint64) error {
+	d.withStamp(&chain)
 	if _, err := chain.Verify(user, d.id.PeerID); err != nil {
 		return fmt.Errorf("the certificates made for this machine do not verify: %w", err)
 	}

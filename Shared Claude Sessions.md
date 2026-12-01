@@ -826,9 +826,14 @@ of its own, whose users' records and addresses cogmer never sees, without cuttin
 off from colleagues elsewhere.
 
 A machine makes a user of a domain only while cogmer certifies that domain's service, and
-checks the certification only when it makes the user, so that cogmer decides who may run a
-service with users of its own and a user never loses cogmer because their service's
+colleagues accept a user only with cogmer's stamp, which shows the user was made while the
+domain was certified and is never checked against a date, so that cogmer decides who may run
+a service with users of its own and a user never loses cogmer because their service's
 certification later lapses.
+
+cogmer's stamp service learns how many users each service makes and when, and never who they
+are or what they do, and it is reached through the user's own service, so that it never sees
+a user's network address.
 
 Every passkey identity depends on the name of its service's domain. Whoever serves the signing page
 sees the user's network address each time the user signs and supplies the script that

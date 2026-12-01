@@ -261,6 +261,15 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
+	// The new user counts with colleagues only with a stamp from cogmer's stamp service, which
+	// stamps a user only while the user's domain is certified (D-370, a passkey user counts
+	// only with a stamp from cogmer's stamp service, which stamps only for a domain the root
+	// certifies).
+	stamp, err := requestStamp(r.Context(), user)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: "cogmer's stamp service did not stamp this new user, so colleagues would not accept it: " + err.Error()})
+		return
+	}
 	if _, err := b64Strict.DecodeString(req.Credential); err != nil || req.Credential == "" {
 		writeJSON(w, passkeyPage{Error: "The signing page handed back no passkey."})
 		return
@@ -284,7 +293,8 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
 		c := signed[0].(SharedKeyCert)
 		chain := Chain{Shared: c,
-			Machine: CertifyMachine(shared, user, 1, machinePriv.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1)}
+			Machine: CertifyMachine(shared, user, 1, machinePriv.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1),
+			Stamp:   &stamp}
 		d.flows.mu.Lock()
 		d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
 		d.flows.mu.Unlock()

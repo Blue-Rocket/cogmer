@@ -72,6 +72,8 @@ type cloudValueWire struct {
 	Cloud       MachineCert    `json:"cloud"`
 	DisplayName string         `json:"displayName,omitempty"`
 	Machines    []cloudMachine `json:"machines"`
+	// Stamp is the user's stamp, which the session's chain carries (D-370).
+	Stamp *UserStamp `json:"stamp,omitempty"`
 }
 
 // cloudSetup is a value that has read and verified.
@@ -82,14 +84,16 @@ type cloudSetup struct {
 	user        string
 	displayName string
 	machines    []cloudMachine
+	stamp       *UserStamp
 }
 
 // String keeps the key out of anything that formats a setup.
 func (c *cloudSetup) String() string { return "a cloud setup for " + PeerName(c.user) }
 
 // encodeCloudValue writes the value the page shows.
-func encodeCloudValue(key ed25519.PrivateKey, shared SharedKeyCert, cloud MachineCert, display string, machines []cloudMachine) (string, error) {
+func encodeCloudValue(key ed25519.PrivateKey, shared SharedKeyCert, cloud MachineCert, display string, machines []cloudMachine, stamp *UserStamp) (string, error) {
 	raw, err := json.Marshal(cloudValueWire{
+		Stamp:       stamp,
 		Key:         base64.RawURLEncoding.EncodeToString(key.Seed()),
 		Shared:      shared,
 		Cloud:       cloud,
@@ -144,6 +148,12 @@ func parseCloudValue(s string) (*cloudSetup, error) {
 		return nil, fmt.Errorf("its cloud certificate: %w", err)
 	}
 	out := &cloudSetup{key: key, shared: v.Shared, cloud: c, user: c.User, displayName: sanitizeName(v.DisplayName)}
+	if v.Stamp != nil {
+		if err := v.Stamp.VerifyFor(c.User); err != nil {
+			return nil, fmt.Errorf("its stamp: %w", err)
+		}
+		out.stamp = v.Stamp
+	}
 	for _, m := range v.Machines {
 		if _, err := PublicFromPeerID(m.Machine); err != nil || strings.TrimSpace(m.Endpoint) == "" {
 			return nil, errors.New("it names a machine with no key or no address")
@@ -317,7 +327,7 @@ func (d *Daemon) addCloud(name string) (value, machine string, err error) {
 	if _, _, err := d.members.PutIdentityRecord(RecordMachine, id.User, body); err != nil {
 		return "", "", err
 	}
-	value, err = encodeCloudValue(key, *sharedCert, cert, id.UserDisplayName, d.ownMachinesForCloud())
+	value, err = encodeCloudValue(key, *sharedCert, cert, id.UserDisplayName, d.ownMachinesForCloud(), id.Chain.Stamp)
 	if err != nil {
 		return "", "", err
 	}
@@ -525,7 +535,7 @@ func (d *Daemon) renewSession(now time.Time) error {
 	}
 	shared, cloud := d.cloudCerts()
 	cert := CertifySession(c.setup.key, c.setup.user, pub, now.Add(c.ttl))
-	chain := Chain{Shared: shared, Machine: cloud, Session: &cert}
+	chain := Chain{Shared: shared, Machine: cloud, Session: &cert, Stamp: c.setup.stamp}
 	signer := PeerIDFromPublic(pub)
 	if _, err := chain.Verify(c.setup.user, signer); err != nil {
 		return fmt.Errorf("the session's chain does not verify: %w", err)
@@ -584,7 +594,7 @@ func (d *Daemon) refreshCloudChain() error {
 		return nil
 	}
 	sess := *id.Chain.Session
-	chain := Chain{Shared: shared, Machine: cloud, Session: &sess}
+	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp}
 	if _, err := chain.Verify(id.User, id.PeerID); err != nil {
 		return nil
 	}

@@ -78,7 +78,11 @@ func (u *testUser) sharedCert() SharedKeyCert {
 // chainFor certifies a machine key under the user's current shared key.
 func (u *testUser) chainFor(pub ed25519.PublicKey, name string) Chain {
 	u.serial++
-	return Chain{Shared: u.sharedCert(), Machine: CertifyMachine(u.shared, u.id, u.version, pub, KindMachine, name, u.serial)}
+	c := Chain{Shared: u.sharedCert(), Machine: CertifyMachine(u.shared, u.id, u.version, pub, KindMachine, name, u.serial)}
+	if u.passkey != nil {
+		c.Stamp = testStamp(u.t, u.id)
+	}
+	return c
 }
 
 // machine makes one machine of the user: a key of its own and an identity holding the

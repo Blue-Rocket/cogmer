@@ -54,14 +54,66 @@ func testDomainCert(t testing.TB, domain string) OperatorCert {
 	return c
 }
 
-// installTestRoot adds the test root to the program's root keys and serves its certificate of
-// testDomain where every daemon a test runs fetches it, for the whole run.
+// testStampKey is the stamp key of every test, which the test root certifies.
+var testStampKey = stateKeyFrom("stamp key")
+
+// testStampKeyCert is the test root's certificate of testStampKey, counting from a day ago for
+// a year.
+func testStampKeyCert(t testing.TB) StampKeyCert {
+	t.Helper()
+	root := testRoot()
+	now := time.Now()
+	c := StampKeyCert{Scheme: stampKeyCertScheme, Root: root.rootID(t), Key: testStampKey.id,
+		NotBefore: certTime(now.Add(-24 * time.Hour)), NotAfter: certTime(now.Add(365 * 24 * time.Hour))}
+	h := c.Hash()
+	a := root.assert(t, h[:])
+	c.Assertion = &a
+	return c
+}
+
+// testStamp is the test stamp key's stamp of user, for a fixture that builds a passkey user's
+// chain itself (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
+func testStamp(t testing.TB, user string) *UserStamp {
+	t.Helper()
+	_, domain, err := splitUserID(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := SignStamp(testStampKey.priv, testStampKeyCert(t), domain, stampUserHash(user))
+	return &s
+}
+
+// testStampHandler answers a request for a stamp as cogmer's stamp service does for a certified
+// domain, stamping whatever domain it is asked for.
+func testStampHandler(t testing.TB) http.Handler {
+	cert := testStampKeyCert(t)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req stampRequest
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "not a request for a stamp", http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(SignStamp(testStampKey.priv, cert, req.Domain, req.UserHash))
+	})
+}
+
+// installTestRoot adds the test root to the program's root keys, serves its certificate of
+// testDomain where every daemon a test runs fetches it, and stamps every user a daemon makes,
+// for the whole run.
 func installTestRoot() {
 	f := setupFailer{}
 	testRootKeys = append(testRootKeys, testRoot().rootID(f))
 	body, _ := json.Marshal(testDomainCert(f, testDomain))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(body) }))
+	stamps := testStampHandler(f)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stamp" {
+			stamps.ServeHTTP(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
 	_ = os.Setenv("COGMER_DOMAIN_CERT_URL", srv.URL+"/operator.json")
+	_ = os.Setenv("COGMER_STAMP_URL", srv.URL+"/stamp")
 }
 
 // certifyDomainIn keeps the test root's certificate of domain in a state directory, as a

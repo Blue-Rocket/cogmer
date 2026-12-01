@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -201,6 +202,13 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 		c := signed[0].(SharedKeyCert)
 		chain := Chain{Shared: c,
 			Machine: CertifyMachine(shared, user, version, d.id.private.Public().(ed25519.PublicKey), KindMachine, pr.machine, 1)}
+		// A machine that recovers holds none of the user's records, so it asks for the user's
+		// stamp again (D-370). A colleague that already holds one accepts the user without it.
+		if s, err := requestStamp(context.Background(), user); err == nil {
+			chain.Stamp = &s
+		} else {
+			log.Printf("identity: no stamp for the recovered user: %v", err)
+		}
 		d.flows.mu.Lock()
 		d.flows.passkeyRecover, d.flows.passkeyUser = nil, ""
 		d.flows.mu.Unlock()

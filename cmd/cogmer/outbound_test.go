@@ -66,6 +66,8 @@ var outboundCalls = map[site]struct {
 	{"chaindirectory.go", "http.NewRequestWithContext"}: {2, "the same filing and lookup"},
 	{"domaincert.go", "http.Client"}:                    {1, "the root's certificate of the user's domain, at that domain or the place COGMER_DOMAIN_CERT_URL names, fetched when a user is made, with no data of the user's (D-356, the root certifies an operator's domain, name and key for a period)"},
 	{"domaincert.go", "http.NewRequestWithContext"}:     {1, "the same fetch"},
+	{"stamp.go", "http.Client"}:                         {1, "cogmer's stamp service, through the stamp route of the user's domain or the place COGMER_STAMP_URL names, sent the domain and the hash of a new or recovered user's identifier and nothing else (D-370, a passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a domain the root certifies)"},
+	{"stamp.go", "http.NewRequestWithContext"}:          {1, "the same request"},
 	{"wake.go", "http.Client"}:                          {1, "the wake host under the hosted machine's operator's domain, which the root certified, through the proxy the environment names, with an empty POST naming a hosted machine's public name before a request that must reach it, and none of the user's data (D-350, a sender wakes a hosted machine before a request that must reach it, and never before a poll)"},
 	{"wake.go", "http.NewRequestWithContext"}:           {1, "the same ping"},
 	{"relay.go", "http.Client"}:                         {1, "cogmer's relay, or the one COGMER_RELAY_URL or an address names, through the proxy the environment names (D-338, D-340)"},

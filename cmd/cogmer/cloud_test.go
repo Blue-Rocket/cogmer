@@ -96,7 +96,7 @@ func TestACloudValueRoundTripsAndTheMachineThatMadeItKeepsNoKey(t *testing.T) {
 	if len(setup.machines) != 2 {
 		t.Errorf("the value names %d machines, want both of the user's", len(setup.machines))
 	}
-	again, err := encodeCloudValue(setup.key, setup.shared, setup.cloud, setup.displayName, setup.machines)
+	again, err := encodeCloudValue(setup.key, setup.shared, setup.cloud, setup.displayName, setup.machines, setup.stamp)
 	if err != nil || again != value {
 		t.Errorf("the value does not encode back to itself: %v", err)
 	}
