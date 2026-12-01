@@ -263,7 +263,7 @@ func TestAKeyThatFailedItsPairingIsNotAskedAbout(t *testing.T) {
 // the other machine clears the name and never asks about the key, until a pairing
 // verifies it (D-184, D-228).
 func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, _ := twoPasskeyMachines(t)
 	peer := testIdentity(t).PeerID
 	a.use(t)
 	startPairing(t, a.d, peer, "alice")
@@ -638,7 +638,7 @@ func TestNamesGivenOnTwoMachinesToTwoKeysShowBothSuffixes(t *testing.T) {
 // A mismatch keeps the key recorded with no name and marked, on every machine of the
 // user's, even where this machine never knew it and another named it (D-184).
 func TestAMismatchOnAKeyNewHereKeepsItMismatchedEverywhere(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, _ := twoPasskeyMachines(t)
 	x := testIdentity(t).PeerID
 	if err := b.d.members.RecordGiven(b.d.id, x, "Sam", "the allow command"); err != nil {
 		t.Fatal(err)

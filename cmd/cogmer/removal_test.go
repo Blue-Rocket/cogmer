@@ -405,7 +405,7 @@ func TestANewSharedKeyCarriesOnlyTheConfirmedRemovalsAndSuspendsAMachineNotCerti
 // A suspended machine's turn is in no view, export or hook output, and returns once
 // the machine is certified again under the current key (D-234).
 func TestASuspendedMachinesTurnAppearsInNoViewExportOrHookOutputAndReturnsWhenCertifiedAgain(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, p := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "FROM THE DESK")
 	pullOn(t, a, b.addr)
@@ -413,8 +413,7 @@ func TestASuspendedMachinesTurnAppearsInNoViewExportOrHookOutputAndReturnsWhenCe
 		t.Fatal(err)
 	}
 
-	var nk newKeyResult
-	a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(fixedPhrase().Words(), " ")}, &nk)
+	nk := passkeyNewKey(t, a, p, newKeyRequest{})
 	if nk.Status != "certified" || nk.Suspended != 1 {
 		t.Fatalf("certifying: %+v", nk)
 	}
@@ -445,7 +444,7 @@ func TestASuspendedMachinesTurnAppearsInNoViewExportOrHookOutputAndReturnsWhenCe
 // A turn stored before the removal that cuts it off is shown marked, left out of the
 // export's count, and never given to a session (D-220).
 func TestAnEventPastACutoffNeverReachesAHookAndIsMarkedInTheView(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, _ := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "DESK WITHIN")
 	say1(t, b, room, "DESK PAST")
@@ -481,7 +480,7 @@ func TestAnEventPastACutoffNeverReachesAHookAndIsMarkedInTheView(t *testing.T) {
 // user's claim, and this user's own turn from another machine under the label "you",
 // with the field this machine sets (D-233, D-232, D-149).
 func TestTheInjectedBlockCarriesTheMachineNameAsItsOwnFieldAndAnOwnTurnUnderYou(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, _ := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "MY OWN FROM THE DESK")
 	pullOn(t, a, b.addr)
@@ -637,8 +636,7 @@ func expelledSetup(t *testing.T) (a *machine, ben *offlinePeer, first, second Ro
 	ben, rooms := newFounder(t, bu.machine(t, "desktop"), bu, 2)
 	first, second = rooms[0], rooms[1]
 	a = newMachine(t)
-	createUser(t, a, otherPhrase(), "Dana", "laptop")
-	user := a.d.id.User
+	user := makePasskeyUser(t, a, newSoftPasskey(t))
 	if err := ben.d.members.Allow(user, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -738,7 +736,7 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 // to a session (D-236).
 func TestARevokedGuestsTurnPastTheCutoffIsMarkedAndNeverGiven(t *testing.T) {
 	a := newMachine(t)
-	createUser(t, a, fixedPhrase(), "Dana", "laptop")
+	makePasskeyUser(t, a, newSoftPasskey(t))
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
 	ben := newTestUser(t)
 	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)

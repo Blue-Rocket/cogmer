@@ -82,22 +82,13 @@ func fixedPhrase() Phrase {
 	return p
 }
 
-// letPhraseUsersTakePart has an identity made from a recovery phrase take part in rooms and
-// pairing for the rest of the test, as one did before D-372 (an identity made from a recovery
-// phrase only upgrades and moves to a passkey identity), so that a test of rooms, removals and
-// pairing can use such a user, which is quicker to make than a passkey's.
-func letPhraseUsersTakePart(t *testing.T) {
-	t.Helper()
-	phraseOnlyMove = func(*Identity) bool { return false }
-	t.Cleanup(func() { phraseOnlyMove = isPhraseUser })
-}
-
 // createUser makes m a user whose master key is derived from the phrase p, as a user made
 // before passkeys was, with shared key 1 and m as serial 1. No page makes such a user any
-// more; a machine that is one keeps its phrase for recovery and new keys.
+// more, and such a user only upgrades and moves to a passkey identity (D-372, an identity
+// made from a recovery phrase only upgrades and moves to a passkey identity), so a test of
+// anything else makes a passkey user with twoPasskeyMachines or makePasskeyUser.
 func createUser(t *testing.T, m *machine, p Phrase, display, name string) {
 	t.Helper()
-	letPhraseUsersTakePart(t)
 	master := p.MasterKey()
 	defer zero(master)
 	user := PeerIDFromPublic(master.Public().(ed25519.PublicKey))
@@ -152,6 +143,40 @@ func twoMachines(t *testing.T) (*machine, *machine) {
 	createUser(t, a, fixedPhrase(), "Dana", "laptop")
 	addMachine(t, a, b, "desk")
 	return a, b
+}
+
+// twoPasskeyMachines is a passkey user made on one machine through the page and a second
+// machine added from it, which signs where it runs (D-373, the user's passkey attests where
+// each of their machines runs).
+func twoPasskeyMachines(t *testing.T) (a, b *machine, p *softPasskey) {
+	t.Helper()
+	a, b, p = newMachine(t), newMachine(t), newSoftPasskey(t)
+	makePasskeyUser(t, a, p)
+	addMachine(t, a, b, "desk")
+	if b.d.identityState().NeedsCustody {
+		var page passkeyPage
+		b.local(t, "/identity/custody", createRequest{Custody: CustodyControlled}, &page)
+		var done identityResult
+		b.localSign(t, p, page.Credential, page, &done)
+		if done.Status != "attested" {
+			t.Fatalf("the added machine did not sign where it runs: %+v", done)
+		}
+	}
+	return a, b, p
+}
+
+// passkeyNewKey certifies a new shared key on m, signed by p on the signing page, with the
+// choices req makes.
+func passkeyNewKey(t *testing.T, m *machine, p *softPasskey, req newKeyRequest) newKeyResult {
+	t.Helper()
+	var page passkeyPage
+	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{newKeyRequest: req}, &page)
+	if page.Status != "sign" {
+		t.Fatalf("the page was not sent to sign the new key: %+v", page)
+	}
+	var res newKeyResult
+	m.localSign(t, p, page.Credential, page, &res)
+	return res
 }
 
 // hasWord reports whether text holds word as a word of its own, so that a run of
