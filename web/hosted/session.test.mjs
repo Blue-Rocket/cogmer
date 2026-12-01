@@ -11,7 +11,7 @@ import {
   pageMachine, MACHINE_PATH,
 } from './session.js';
 import { dialURL } from './relay-client.js';
-import { recordHash, unb64u } from './record.js';
+import { recordHash, unb64u, userFromSPKI, completeTemplate } from './record.js';
 import { mine, begin, compare, confirm } from './pairing.js';
 import { writeFileSync } from 'node:fs';
 
@@ -63,6 +63,8 @@ test('a page claims a new machine with the token and its key, and sends the acco
   const u = new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.example.test/'));
   const p = new URLSearchParams(u.hash.slice(1));
   assert.deepEqual([p.get('mode'), p.get('name'), p.get('return')], ['create', 'Ann', 'https://abc.example.test/']);
+  const withTemplates = new URLSearchParams(new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.example.test/', [{ scheme: 6 }])).hash.slice(1));
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(unb64u(withTemplates.get('templates')))), [{ scheme: 6 }]);
 
   const sent = [];
   const ok = (url, init) => { sent.push([url, init.method, init.credentials, JSON.parse(init.body)]); return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'claimed' }) }); };
@@ -401,14 +403,18 @@ test('a page claims a new machine: it makes the identity with a passkey and has 
 
   const start = await claimStep(token, key, '/identity/passkey/create', { displayName: 'Ann', machineName: 'hosted' });
   assert.equal(start.status, 'create', JSON.stringify(start));
-  // What the signing page does in mode=create: the authenticator makes a P-256 key and the page
-  // hands back its credential and public key.
+  // What the signing page does in mode=create: the authenticator makes a P-256 key, the page fills
+  // the new user into each record the machine sent, and the passkey signs each, all in one visit.
+  assert.equal((start.templates || []).length, 2, JSON.stringify(start));
   const passkey = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
   const spki = new Uint8Array(await subtle.exportKey('spki', passkey.publicKey));
-  const sign = await claimStep(token, key, '/identity/passkey/created', { id: 'Y3JlZA', publicKey: b64u(spki) });
-  assert.equal(sign.status, 'sign', JSON.stringify(sign));
-  const signed = await softAssert(await recordHash(sign.record), passkey.privateKey);
-  const done = await claimStep(token, key, '/identity/passkey/signed', { id: 'Y3JlZA', ...signed });
+  const user = userFromSPKI(spki, 'example.test');
+  const signedAll = [];
+  for (const t of start.templates) {
+    const s = await softAssert(await recordHash(completeTemplate(t, user)), passkey.privateKey);
+    signedAll.push({ id: 'Y3JlZA', authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON, signature: s.signature });
+  }
+  const done = await claimStep(token, key, '/identity/passkey/created', { id: 'Y3JlZA', publicKey: b64u(spki), signed: signedAll });
   assert.equal(done.status, 'created', JSON.stringify(done));
   assert.ok(done.chain && done.chain.shared && done.chain.machine);
   assert.ok(done.sharedChain.length > 0 && done.credential === 'Y3JlZA', JSON.stringify(done));

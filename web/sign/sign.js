@@ -5,7 +5,7 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate } from "./record.js";
 import { hostedPageOfUser } from "./hosting.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
@@ -106,6 +106,31 @@ async function identify() {
   };
 }
 
+// createAndSign makes the passkey and, in the same visit, has it sign each record the daemon sent
+// with the new user filled in: the page shows each record and computes its hash itself, so that
+// what is shown is what is signed (D-309), and each signature waits for the user's own press,
+// which a browser asks of each use of a passkey. The page hands back the passkey and every
+// signature together.
+async function createAndSign(name, templates) {
+  const made = await create(name);
+  const user = userFromSPKI(unb64u(made.publicKey), SITE);
+  const records = templates.map((t) => completeTemplate(t, user));
+  const back_ = { mode: "created", id: made.id, publicKey: made.publicKey };
+  for (let i = 0; i < records.length; i++) {
+    const challenge = await recordHash(records[i]);
+    show(await describe(records[i], null));
+    ask.textContent = `Your passkey is made. Sign ${i === 0 ? "your first shared key" : "where this machine runs"} with it.`;
+    go.textContent = "Sign with my passkey";
+    const signed = await new Promise((resolve, reject) => {
+      go.onclick = () => sign(challenge, made.id).then(resolve, reject);
+    });
+    back_["s" + i + "authenticatorData"] = signed.authenticatorData;
+    back_["s" + i + "clientDataJSON"] = signed.clientDataJSON;
+    back_["s" + i + "signature"] = signed.signature;
+  }
+  back(back_);
+}
+
 async function main() {
   if (!returnAllowed(ret, null, SITE)) {
     ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
@@ -114,6 +139,16 @@ async function main() {
   const host = new URL(ret).host;
   if (mode === "create") {
     const name = (params.get("name") || "cogmer").slice(0, 64);
+    const templates = params.get("templates") ? decodeRecord(params.get("templates")) : null;
+    if (templates) {
+      ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs, each shown to you first.`;
+      go.textContent = "Make my passkey";
+      go.onclick = async () => {
+        try { await createAndSign(name, templates); } catch (e) { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }
+      };
+      go.hidden = false;
+      return;
+    }
     ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`;
     go.textContent = "Make my passkey";
   } else if (mode === "identify") {

@@ -183,3 +183,28 @@ export function returnAllowed(address, handle, site) {
   if (id === null) return false;
   return handle === null || handle === id;
 }
+
+// userFromSPKI is the identifier of the user whose passkey has the public key spki, a P-256 key in
+// SubjectPublicKeyInfo form, on site: the key's compressed point in base64url, after "p256:", and
+// the site after "@", as the daemon writes it (D-368, a user's identifier names the domain their
+// passkey belongs to).
+export function userFromSPKI(spki, site) {
+  if (spki.length !== 91 || spki[26] !== 4) throw new Error("the passkey's key is not an uncompressed P-256 point");
+  // The point follows its 0x04 at byte 26: X in the 32 bytes after it, then Y.
+  const x = spki.slice(27, 59), y = spki.slice(59, 91);
+  const comp = new Uint8Array(33);
+  comp[0] = 2 | (y[31] & 1);
+  comp.set(x, 1);
+  return "p256:" + b64u(comp) + "@" + site;
+}
+
+// completeTemplate is a record the daemon sent before the passkey was made, with the user the new
+// passkey is filled in. Only a first shared-key certificate and a custody record come this way,
+// each with no user yet, so that the page signs nothing else in the visit that makes the passkey.
+export function completeTemplate(t, user) {
+  const firstCert = t.scheme === 2 && t.version === 1 && !t.previous && !t.disowns;
+  if (!(firstCert || t.scheme === 6) || t.user || t.assertion) {
+    throw new Error("the page that sent you here asked to sign, with a new passkey, a record other than your first key and where this machine runs");
+  }
+  return Object.assign({}, t, { user });
+}

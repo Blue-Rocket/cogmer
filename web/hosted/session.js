@@ -119,8 +119,20 @@ export async function claimLine(claim, page, pageKey, handshakeHash) {
 }
 
 // createURL sends the user to the signing page to make the passkey, named name, and back to ret.
-export function createURL(signPage, name, ret) {
-  return signPage + '#' + new URLSearchParams({ mode: 'create', name, return: ret }).toString();
+export function createURL(signPage, name, ret, templates) {
+  const f = { mode: 'create', name, return: ret };
+  if (templates) f.templates = b64u(new TextEncoder().encode(JSON.stringify(templates)));
+  return signPage + '#' + new URLSearchParams(f).toString();
+}
+
+// createdSignatures is the passkey's assertions over the records the signing page was sent with a
+// new passkey, in the order sent, as the signing page hands them back after making it (D-309).
+export function createdSignatures(f) {
+  const out = [];
+  for (let i = 0; f['s' + i + 'signature']; i++) {
+    out.push({ id: f.id, authenticatorData: f['s' + i + 'authenticatorData'], clientDataJSON: f['s' + i + 'clientDataJSON'], signature: f['s' + i + 'signature'] });
+  }
+  return out;
 }
 
 // The account service's routes: the claim, which the token admits, and finishing a claim, which an

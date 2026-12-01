@@ -142,17 +142,11 @@ func TestAClaimMakesAHostedMachinesFirstIdentityOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sign passkeyPage
-	_, body = h.claimed(t, ctx, "the right token", k).postJSON("/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)})
-	if json.Unmarshal(body, &sign); sign.Status != "sign" {
-		t.Fatalf("the page was not sent to sign the first certificate: %s", body)
-	}
-	s := h.claimed(t, ctx, "the right token", k)
+	_ = spki
 	var done claimedResult
-	signThrough(t, p, "Y3JlZA", sign, func(signed passkeySigned) []byte {
-		status, body = s.postJSON("/identity/passkey/signed", signed)
-		return body
-	}, &done)
+	s := h.claimed(t, ctx, "the right token", k)
+	status, body = s.postJSON("/identity/passkey/created", createdBy(t, p, "Y3JlZA", start))
+	_ = json.Unmarshal(body, &done)
 	if status != "200" || done.Status != "created" || done.User != p.ID(t) {
 		t.Fatalf("the identity was not made: %s %s", status, body)
 	}

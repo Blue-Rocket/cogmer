@@ -125,8 +125,9 @@ func TestAUserIsMadeOnlyWithAStampAndItsChainCarriesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = spki
 	var first passkeyPage
-	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	m.local(t, "/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &first)
 	if !strings.Contains(first.Error, "stamp service did not stamp") || first.Status == "sign" {
 		t.Fatalf("a user the stamp service refused was taken on, or refused for another reason: %+v", first)
 	}

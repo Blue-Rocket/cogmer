@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -52,6 +53,29 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "custody, held", Record: NewCustody(u.id(t), m.id, CustodyHeld, "acme.example"), Hash: hx(NewCustody(u.id(t), m.id, CustodyHeld, "acme.example").Hash()),
 				Shows: []string{"It runs on: a computer held by acme.example"}},
 		},
+		// A new passkey's public key, the user the page makes of it, and records sent before the
+		// passkey existed, with the hash each has once the page fills in that user: only a first
+		// certificate and a custody record with no user are filled in (D-309).
+		"templates": func() map[string]any {
+			p := newSoftPasskey(t)
+			spki, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := NewPasskeySharedCert("", nil, nil, u.sharedKey("one").pub)
+			custody := NewCustody("", m.id, CustodyControlled, "")
+			filledFirst, filledCustody := first, custody
+			filledFirst.User, filledCustody.User = p.ID(t), p.ID(t)
+			return map[string]any{
+				"spki": b64Strict.EncodeToString(spki), "site": testDomain, "user": p.ID(t),
+				"fills": []map[string]any{
+					{"template": first, "hash": hx(filledFirst.Hash())},
+					{"template": custody, "hash": hx(filledCustody.Hash())},
+				},
+				// A later certificate, a record that names a user already, and a removal are refused.
+				"refuses": []any{c2, c1, r3},
+			}
+		}(),
 		// A sign-in, an address the page would return to, and whether the page signs it: only for
 		// the hosted page it returns to (D-345).
 		"signIns": [][3]any{

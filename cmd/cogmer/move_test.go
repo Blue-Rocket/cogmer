@@ -54,10 +54,9 @@ func TestAPhraseIdentityMovesToAPasskeyAndItsRoomsFollow(t *testing.T) {
 		t.Fatalf("the move did not start making a passkey: %+v", start)
 	}
 	spki, _ := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
-	var first passkeyPage
-	a.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	_ = spki
 	var made identityResult
-	a.localSign(t, p, "Y3JlZA", first, &made)
+	a.local(t, "/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &made)
 	if made.Status != "moving" || !IsP256ID(made.User) || a.d.id.User != old {
 		t.Fatalf("the move did not make the passkey identity beside the old one: %+v, now %s", made, a.d.id.User)
 	}
@@ -168,10 +167,9 @@ func TestAMoveDoesNotWaitOnARoomWithNoOtherGuest(t *testing.T) {
 	var start passkeyPage
 	a.local(t, "/identity/move/start", moveStartRequest{FormerName: "Dana's phrase"}, &start)
 	spki, _ := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
-	var first passkeyPage
-	a.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	_ = spki
 	var made identityResult
-	a.localSign(t, p, "Y3JlZA", first, &made)
+	a.local(t, "/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &made)
 	var st identityState
 	a.local(t, "/identity/state", struct{}{}, &st)
 	if st.Move == nil || st.Move.Rooms != 1 || !st.Move.Ready {
@@ -198,10 +196,9 @@ func startMove(t *testing.T, m *machine) string {
 		t.Fatalf("the move did not start: %+v", start)
 	}
 	spki, _ := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
-	var first passkeyPage
-	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
+	_ = spki
 	var made identityResult
-	m.localSign(t, p, "Y3JlZA", first, &made)
+	m.local(t, "/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &made)
 	if made.Status != "moving" {
 		t.Fatalf("the move made no passkey identity: %+v", made)
 	}

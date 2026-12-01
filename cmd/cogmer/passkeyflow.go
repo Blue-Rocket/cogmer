@@ -46,6 +46,37 @@ type pendingPasskeyCreate struct {
 	// signs after the first certificate (D-373, the user's passkey attests where each of
 	// their machines runs).
 	where, holder string
+	// shared and machinePriv are the first shared key and the machine's key, made before the
+	// passkey so that the signing page can be sent the records it signs, with only the user
+	// left for it to fill in, and make the passkey and sign them in one visit (D-309).
+	shared, machinePriv ed25519.PrivateKey
+}
+
+// startPasskeyCreate makes the first shared key and the machine's key of an identity about to
+// be made, and gives what the page sends the user to the signing page with: the records the
+// passkey signs once it is made, the first certificate and the machine's custody record, each
+// with its user left empty for the signing page to fill in from the new passkey's key.
+func (d *Daemon) startPasskeyCreate(pc *pendingPasskeyCreate) (passkeyPage, error) {
+	sharedPub, shared, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	// A machine key never changes user, so a move makes the new identity a machine key of
+	// its own (D-331); a new user takes this machine's.
+	machinePriv := d.id.private
+	if pc.move {
+		if _, machinePriv, err = ed25519.GenerateKey(nil); err != nil {
+			return passkeyPage{}, err
+		}
+	}
+	pc.created, pc.shared, pc.machinePriv = time.Now(), shared, machinePriv
+	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
+	d.flows.mu.Lock()
+	d.flows.passkeyCreate = pc
+	d.flows.mu.Unlock()
+	return passkeyPage{Status: "create", Create: pc.display, Templates: []any{
+		NewPasskeySharedCert("", nil, nil, sharedPub), NewCustody("", machineKey, pc.where, pc.holder),
+	}}, nil
 }
 
 // passkeyPage is what the daemon's page needs to send the user to the signing page for
@@ -57,7 +88,10 @@ type passkeyPage struct {
 	Disowned   any    `json:"disowned,omitempty"`
 	Credential string `json:"credential,omitempty"`
 	Create     string `json:"create,omitempty"` // the passkey's name, when one is to be made
-	Error      string `json:"error,omitempty"`
+	// Templates are the records the passkey signs as soon as it is made, with the user for the
+	// signing page to fill in (D-309).
+	Templates []any  `json:"templates,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 func recordChallenge(rec any) (string, error) {
@@ -247,17 +281,21 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: problem})
 		return
 	}
-	d.flows.mu.Lock()
-	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, where: where, holder: holder}
-	d.flows.mu.Unlock()
-	writeJSON(w, passkeyPage{Status: "create", Create: display})
+	page, err := d.startPasskeyCreate(&pendingPasskeyCreate{display: display, machine: machine, where: where, holder: holder})
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	writeJSON(w, page)
 }
 
 // passkeyCreated is the passkey's credential and public key, as the signing page hands
-// them back.
+// them back, with its assertions over the first certificate and the custody record it was
+// sent, in that order.
 type passkeyCreated struct {
-	Credential string `json:"id"`
-	PublicKey  string `json:"publicKey"`
+	Credential string          `json:"id"`
+	PublicKey  string          `json:"publicKey"`
+	Signed     []passkeySigned `json:"signed"`
 }
 
 // handlePasskeyCreated takes the passkey the signing page made, makes shared key 1
@@ -281,6 +319,28 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
+	if _, err := b64Strict.DecodeString(req.Credential); err != nil || req.Credential == "" {
+		writeJSON(w, passkeyPage{Error: "The signing page handed back no passkey."})
+		return
+	}
+	shared, machinePriv := pc.shared, pc.machinePriv
+	cert := NewPasskeySharedCert(user, nil, nil, shared.Public().(ed25519.PublicKey))
+	credential := req.Credential
+	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
+	cust := NewCustody(user, machineKey, pc.where, pc.holder)
+	// The signing page made the passkey and signed both records in one visit, so the identity
+	// is made here once both signatures verify, for the user the new passkey's key is.
+	if len(req.Signed) != 2 {
+		writeJSON(w, passkeyPage{Error: "The signing page handed back the passkey without signing your first key and where this machine runs. Start again from this page."})
+		return
+	}
+	if cert, err = signedCert(cert, req.Signed[0], user); err == nil {
+		cust, err = signedCustody(cust, req.Signed[1], user)
+	}
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
 	// The new user counts with colleagues only with a stamp from cogmer's stamp service, which
 	// stamps a user only while the user's domain is certified (D-370, a passkey user counts
 	// only with a stamp from cogmer's stamp service, which stamps only for a domain the root
@@ -290,63 +350,57 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "cogmer's stamp service did not stamp this new user, so colleagues would not accept it: " + err.Error()})
 		return
 	}
-	if _, err := b64Strict.DecodeString(req.Credential); err != nil || req.Credential == "" {
-		writeJSON(w, passkeyPage{Error: "The signing page handed back no passkey."})
-		return
-	}
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		writeJSON(w, passkeyPage{Error: err.Error()})
-		return
-	}
-	cert := NewPasskeySharedCert(user, nil, nil, sharedPub)
-	credential := req.Credential
-	// A machine key never changes user, so a move makes the new identity a machine key of
-	// its own (D-331); a new user takes this machine's.
-	machinePriv := d.id.private
+	c := cert
+	chain := Chain{Shared: c,
+		Machine: CertifyMachine(shared, user, 1, machinePriv.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1),
+		Stamp:   &stamp, Custody: &cust}
+	d.flows.mu.Lock()
+	d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
+	d.flows.mu.Unlock()
 	if pc.move {
-		if _, machinePriv, err = ed25519.GenerateKey(nil); err != nil {
+		if err := d.prepareMove(user, credential, pc.display, pc.former, chain, machinePriv, shared); err != nil {
 			writeJSON(w, passkeyPage{Error: err.Error()})
 			return
 		}
+		writeJSON(w, identityResult{Status: "moving", User: user})
+		return
 	}
-	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
-	act := &passkeyAct{created: time.Now(), queue: []any{cert, NewCustody(user, machineKey, pc.where, pc.holder)}, finish: func(signed []any) (any, error) {
-		c := signed[0].(SharedKeyCert)
-		cust := signed[1].(MachineCustody)
-		chain := Chain{Shared: c,
-			Machine: CertifyMachine(shared, user, 1, machinePriv.Public().(ed25519.PublicKey), KindMachine, pc.machine, 1),
-			Stamp:   &stamp, Custody: &cust}
-		d.flows.mu.Lock()
-		d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
-		d.flows.mu.Unlock()
-		if pc.move {
-			if err := d.prepareMove(user, credential, pc.display, pc.former, chain, machinePriv, shared); err != nil {
-				return nil, err
-			}
-			return identityResult{Status: "moving", User: user}, nil
-		}
-		d.members.markKeyNotice(user, c.Hash(), "made")
-		if err := d.becomeUser(user, pc.display, chain, shared, 1); err != nil {
-			return nil, err
-		}
-		if err := d.setPasskey(credential); err != nil {
-			return nil, err
-		}
-		d.publishChain()
-		log.Printf("identity: made user %.24s with a passkey", user)
-		d.notify()
-		return identityResult{Status: "created", User: user}, nil
-	}}
-	d.flows.mu.Lock()
-	d.flows.passkeyUser = user
-	d.flows.mu.Unlock()
-	next, err := d.awaitPasskey(act, credential)
-	if err != nil {
+	d.members.markKeyNotice(user, c.Hash(), "made")
+	if err := d.becomeUser(user, pc.display, chain, shared, 1); err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	writeJSON(w, next)
+	if err := d.setPasskey(credential); err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	d.publishChain()
+	log.Printf("identity: made user %.24s with a passkey", user)
+	d.notify()
+	writeJSON(w, identityResult{Status: "created", User: user})
+}
+
+// signedCert is the first certificate with the assertion the signing page gave over it, once
+// the assertion verifies for user.
+func signedCert(c SharedKeyCert, s passkeySigned, user string) (SharedKeyCert, error) {
+	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature}
+	if c.User != user {
+		return c, errors.New("the record signed is for another user")
+	}
+	if err := c.Verify(); err != nil {
+		return c, fmt.Errorf("The passkey's signature on your first key was refused: %v.", err)
+	}
+	return c, nil
+}
+
+// signedCustody is the machine's custody record with the assertion the signing page gave over
+// it, once the assertion verifies for user and the machine.
+func signedCustody(c MachineCustody, s passkeySigned, user string) (MachineCustody, error) {
+	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature}
+	if err := c.VerifyFor(user, c.Machine); err != nil {
+		return c, fmt.Errorf("The passkey's signature on where this machine runs was refused: %v.", err)
+	}
+	return c, nil
 }
 
 // userFromSPKI is the user identifier of the public key a browser returned for a new

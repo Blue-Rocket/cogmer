@@ -85,7 +85,7 @@ function toSigningPage(fields){
 }
 function afterPasskey(res){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
-  if(res.status === 'create'){ toSigningPage({mode: 'create', name: res.create}); return; }
+  if(res.status === 'create'){ const f = {mode: 'create', name: res.create}; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); toSigningPage(f); return; }
   if(res.status === 'identify'){ toSigningPage({mode: 'identify'}); return; }
   if(res.status === 'sign'){
     const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
@@ -108,7 +108,10 @@ async function fromSigningPage(){
     res = await post('/identity/passkey/identified', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
   } else if(mode === 'created'){
-    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey')}).catch(e => ({error:e.message}));
+    const signed = [];
+    for(let i = 0; f.get('s'+i+'signature'); i++) signed.push({id: f.get('id'), authenticatorData: f.get('s'+i+'authenticatorData'),
+      clientDataJSON: f.get('s'+i+'clientDataJSON'), signature: f.get('s'+i+'signature')});
+    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey'), signed}).catch(e => ({error:e.message}));
   } else {
     res = await post('/identity/passkey/signed', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
@@ -206,8 +209,8 @@ function passkeyForm(msg){
   show(`<p class="lead">Make your identity with a passkey.</p>
     <div class="card">
       <p style="margin:0 0 6px">Your identity is a passkey for <code>${esc(state.domain)}</code>, which your device makes and keeps,
-      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)} three times:
-      once to make the passkey, once to sign your first key with it, and once to sign where this machine runs, which your
+      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)} once,
+      where your passkey is made and then signs your first key and where this machine runs, which your
       colleagues are shown. Whoever runs ${esc(state.domain)} serves that page and sees your
       network address, and if ${esc(state.domain)} is ever lost no passkey made under it can sign again. This machine also fetches
       from ${esc(state.domain)} once a day the list of hosting operators cogmer has revoked, and before it sends a turn or a request

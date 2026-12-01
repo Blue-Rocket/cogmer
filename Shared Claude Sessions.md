@@ -882,7 +882,9 @@ and the user's room list, so that it works as the user from its first session.
 Every machine of a user whose identity is a passkey says where it runs, on a computer the
 user controls or on a computer held by someone the user names, and the user's passkey signs
 the answer on the signing page, which shows it first. A new user answers while making their
-identity, and a machine added or recovered asks on its own page. Colleagues' machines take
+identity, and makes the passkey, signs their first key and signs the answer in one visit to the
+signing page, so that making an identity sends the user away from their own page once. A machine
+added or recovered asks on its own page. Colleagues' machines take
 part with a machine only once its answer is signed, so that nobody but the user, an operator
 included, can say where the user's machines keep what colleagues share with them.
 

@@ -765,17 +765,9 @@ func (m *box) createUserWith(p *softPasskey, display, machineName string) string
 	if err != nil {
 		t.Fatal(err)
 	}
-	var first passkeyPage
-	m.mustPost("/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
-	if first.Error != "" {
-		t.Fatalf("%s: the identity page took no passkey: %s", m.name, first.Error)
-	}
+	_ = spki
 	var res identityResult
-	signThrough(t, p, "Y3JlZA", first, func(s passkeySigned) []byte {
-		var raw json.RawMessage
-		m.mustPost("/identity/passkey/signed", s, &raw)
-		return raw
-	}, &res)
+	m.mustPost("/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &res)
 	if res.Error != "" || res.User == "" {
 		t.Fatalf("%s: the identity page made no user: %s", m.name, res.Error)
 	}

@@ -12,7 +12,7 @@
 import { supported } from './relay-client.js';
 import {
   RefusedError, makePageKey, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay,
-  claimLine, createURL, claimMachine, finishClaim, CertifiedError, pageMachine,
+  claimLine, createURL, createdSignatures, claimMachine, finishClaim, CertifiedError, pageMachine,
 } from './session.js';
 import { openPairing } from './pairing.js';
 
@@ -422,7 +422,7 @@ async function claimMachineNow() {
   const next = (res) => {
     if (res.refused) { show(el('p', 'Your machine did not take this page\'s claim: ' + res.refused), button('Continue', dropClaim)); return; }
     if (res.error) { failed(res.error, form); return; }
-    if (res.status === 'create') { location.assign(createURL(signPage(null), res.create, location.origin + '/')); return; }
+    if (res.status === 'create') { location.assign(createURL(signPage(null), res.create, location.origin + '/', res.templates)); return; }
     if (res.status === 'sign') { location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/')); return; }
     failed('Your machine gave an answer this page does not know.', form);
   };
@@ -449,21 +449,19 @@ async function claimMachineNow() {
       next(await claimStep('/identity/passkey/create', { displayName: name.value, machineName: 'hosted' }));
     });
     show(
-      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' three times: once to make the passkey, once to sign your first key with it, and once to sign that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. Whoever runs ' + DOMAIN + ' serves that page and sees your network address, and if ' + DOMAIN + ' is ever lost no passkey made under it can sign again.'),
+      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' once, where your passkey is made and then signs your first key and that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. Whoever runs ' + DOMAIN + ' serves that page and sees your network address, and if ' + DOMAIN + ' is ever lost no passkey made under it can sign again.'),
       el('p', 'Your machine sends ' + DOMAIN + ' a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'),
       el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
   }
   if (claiming.machine) { certify(); return; }
-  if (created) {
-    show(el('p', 'Asking your machine…'));
-    next(await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey }));
-    return;
-  }
-  if (signed) {
+  if (created || signed) {
     show(el('p', 'Making your identity…'));
-    const res = await claimStep('/identity/passkey/signed', {
-      id: signed.id, authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature,
-    });
+    const res = created
+      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created) })
+      : await claimStep('/identity/passkey/signed', {
+        id: signed.id, authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature,
+      });
+    created = null;
     signed = null;
     if (res.status === 'created' && res.chain) {
       claiming = { token: claiming.token, machine: { chain: res.chain, sharedChain: res.sharedChain, credential: res.credential } };

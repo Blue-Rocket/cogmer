@@ -35,6 +35,41 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 	return passkeySigned{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}
 }
 
+// createdBy is what the signing page hands back after making p's passkey in the visit that start
+// sends the user on: the passkey's credential and public key, and its signature over each record
+// the daemon sent with the user filled in, as the page fills it in (D-309).
+func createdBy(t *testing.T, p *softPasskey, credential string, start passkeyPage) passkeyCreated {
+	t.Helper()
+	spki, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := passkeyCreated{Credential: credential, PublicKey: b64Strict.EncodeToString(spki)}
+	for _, tmpl := range start.Templates {
+		raw, _ := json.Marshal(tmpl)
+		var probe struct{ Scheme int }
+		_ = json.Unmarshal(raw, &probe)
+		var h [32]byte
+		switch probe.Scheme {
+		case passkeySharedScheme:
+			var c SharedKeyCert
+			_ = json.Unmarshal(raw, &c)
+			c.User = p.ID(t)
+			h = c.Hash()
+		case custodyScheme:
+			var c MachineCustody
+			_ = json.Unmarshal(raw, &c)
+			c.User = p.ID(t)
+			h = c.Hash()
+		default:
+			t.Fatalf("the daemon sent a record under scheme %d to sign with a new passkey", probe.Scheme)
+		}
+		a := p.assert(t, h[:])
+		out.Signed = append(out.Signed, passkeySigned{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature})
+	}
+	return out
+}
+
 // signThrough posts the passkey's signature of page's record and of each record the daemon
 // sends after it, as the user going back and forth to the signing page does, and decodes the
 // last answer into out: making a user signs the first certificate and then where the machine
@@ -81,17 +116,28 @@ func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(start.Templates) != 2 {
+		t.Fatalf("the page was not sent the first certificate and the custody record to sign with the new passkey: %+v", start.Templates)
+	}
 	var first passkeyPage
 	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: HashString([32]byte{}) + ""}, &first)
 	if first.Error == "" {
 		t.Fatal("a public key that is no key was taken")
 	}
+	// The passkey alone, or its two signatures in the wrong order, makes no identity: the page
+	// signs the first certificate and the custody record in the visit that makes the passkey.
 	m.local(t, "/identity/passkey/created", passkeyCreated{Credential: "Y3JlZA", PublicKey: b64Strict.EncodeToString(spki)}, &first)
-	if first.Status != "sign" || first.Credential != "Y3JlZA" {
-		t.Fatalf("the page was not sent to sign the first certificate: %+v", first)
+	if first.Error == "" || m.d.id.HasUser() {
+		t.Fatalf("a passkey handed back with no signature made the identity: %+v", first)
+	}
+	swapped := createdBy(t, p, "Y3JlZA", start)
+	swapped.Signed[0], swapped.Signed[1] = swapped.Signed[1], swapped.Signed[0]
+	m.local(t, "/identity/passkey/created", swapped, &first)
+	if first.Error == "" || m.d.id.HasUser() {
+		t.Fatalf("signatures over each other's record made the identity: %+v", first)
 	}
 	var done identityResult
-	m.localSign(t, p, "Y3JlZA", first, &done)
+	m.local(t, "/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &done)
 	if done.Status != "created" || done.User != p.ID(t) {
 		t.Fatalf("the identity was not made: %+v", done)
 	}

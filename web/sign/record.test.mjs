@@ -1,7 +1,7 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
 // '<json>', where the JSON holds records, the hash the daemon gives each, and addresses
 // with whether the page may return to each from the signing page of the site the JSON names, and sign-ins with whether the page may sign each. It prints nothing and exits 0 when all agree.
-import { b64u, recordHash, describe, returnAllowed, signInAllowed } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, userFromSPKI, completeTemplate } from "./record.js";
 
 const cases = JSON.parse(process.argv[2]);
 let failed = 0;
@@ -21,4 +21,16 @@ for (const [record, address, want] of cases.signIns || []) {
   if (signInAllowed(record, address) !== want) { console.log(`sign-in for ${record.page} returning to ${address}: ${!want}, want ${want}`); failed++; }
 }
 if (b64u(new Uint8Array([251, 255])) !== "-_8") { console.log("b64u is not base64url"); failed++; }
+if (cases.templates) {
+  const tc = cases.templates;
+  const user = userFromSPKI(unb64u(tc.spki), tc.site);
+  if (user !== tc.user) { console.log(`a new passkey's key makes the user ${user}, the daemon ${tc.user}`); failed++; }
+  for (const f of tc.fills) {
+    const got = Buffer.from(await recordHash(completeTemplate(f.template, user))).toString("hex");
+    if (got !== f.hash) { console.log(`a filled-in record under scheme ${f.template.scheme} hashes to ${got}, the daemon to ${f.hash}`); failed++; }
+  }
+  for (const r of tc.refuses) {
+    try { completeTemplate(r, user); console.log(`a record under scheme ${r.scheme}, version ${r.version}, was filled in`); failed++; } catch { /* refused */ }
+  }
+}
 process.exit(failed ? 1 : 0);

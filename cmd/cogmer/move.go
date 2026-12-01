@@ -507,10 +507,12 @@ func (d *Daemon) handleMoveStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: problem})
 		return
 	}
-	d.flows.mu.Lock()
-	d.flows.passkeyCreate = &pendingPasskeyCreate{created: time.Now(), display: display, machine: machine, move: true, former: former, where: where, holder: holder}
-	d.flows.mu.Unlock()
-	writeJSON(w, passkeyPage{Status: "create", Create: display})
+	page, err := d.startPasskeyCreate(&pendingPasskeyCreate{display: display, machine: machine, move: true, former: former, where: where, holder: holder})
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
+		return
+	}
+	writeJSON(w, page)
 }
 
 // handleMoveFinish finishes the move, or starts afresh a machine whose user moved on
