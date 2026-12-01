@@ -12,7 +12,7 @@ import (
 
 // A passkey's user who has lost every machine recovers on a new one from a copy of the
 // user's chain of shared-key certificates that cogmer.ai keeps (D-309, a user's master key
-// is a passkey for the site cogmer.ai). A new certificate names the current one (D-310, a
+// is a passkey for their domain's site). A new certificate names the current one (D-310, a
 // shared key's version is the length of the chain of certificates that leads to it), so a
 // machine that holds none of the user's records cannot certify a key that outranks the
 // chain without first fetching it. The copy holds only records the passkey signed, which

@@ -13,7 +13,7 @@ import (
 )
 
 // The daemon's half of the round trip through the signing page (D-309, a user's master
-// key is a passkey for the site cogmer.ai). The daemon's page sends the user to the
+// key is a passkey for their domain's site). The daemon's page sends the user to the
 // signing page with a record, the signing page shows it and has the passkey sign its
 // hash, and sends the user back to the daemon's page with the assertion, which the page
 // posts here. The daemon chooses every record, and a record it did not make waits for

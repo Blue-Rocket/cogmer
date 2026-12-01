@@ -52,8 +52,8 @@ const idRecordScheme = 1
 // which is never edited (D-058, signature schemes are kept, never replaced).
 const cloudRemovalScheme = 2
 
-// The records the user's passkey signs (D-309, a user's master key is a passkey for the
-// site cogmer.ai), each with its scheme among the bytes signed and a WebAuthn assertion
+// The records the user's passkey signs (D-309, a user's master key is a passkey for their
+// domain's site), each with its scheme among the bytes signed and a WebAuthn assertion
 // over its hash in place of an Ed25519 signature (D-330, a record the passkey signs is a
 // WebAuthn assertion over the hash of its fields, its scheme among them). A shared-key
 // certificate under passkeySharedScheme names the certificate before it, so that its

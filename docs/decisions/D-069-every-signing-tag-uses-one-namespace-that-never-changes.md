@@ -7,8 +7,8 @@
 no signing tag names the product. A signed record can still carry the domain `cogmer.ai` as
 data, which this decision does not govern. A record that a passkey or the root signs covers
 the SHA-256 and the origin of the WebAuthn site the signing credential belongs to,
-`cogmer.ai` or `root.cogmer.ai` (D-309, a user's master key is a passkey for the site
-cogmer.ai; D-330, a record the passkey signs is a WebAuthn assertion over the hash of its
+the user's domain or `root.cogmer.ai` (D-309, a user's master key is a passkey for their
+domain's site; D-330, a record the passkey signs is a WebAuthn assertion over the hash of its
 fields; D-361, cogmer's root is an AWS KMS key and a security key kept offline, either of
 which signs). An operator's certificate carries the domain of its machines' public names,
 and a hosted machine's certificate carries its public name (D-356, the root certifies an

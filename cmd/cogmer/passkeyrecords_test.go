@@ -331,8 +331,8 @@ var frozenPasskeyHashes = map[string]string{
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to
 // a room, found by name and by identifier, and shown with the end of their key, which
-// is written without its prefix (D-309, a user's master key is a passkey for the site
-// cogmer.ai).
+// is written without its prefix (D-309, a user's master key is a passkey for their
+// domain's site).
 func TestAPasskeysUserIsRecordedAdmittedAndShownAsAnyUserIs(t *testing.T) {
 	m := testMembership(t)
 	ann := newPasskeyUser(t, "ann").id(t)

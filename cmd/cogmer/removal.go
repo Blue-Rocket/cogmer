@@ -571,8 +571,8 @@ type pendingRemoval struct {
 
 // newKeyPlan is a new shared key made and checked, waiting for the master to sign its
 // certificate and the removals made with it: at once for an Ed25519 master, and on the
-// signing page for a passkey (D-309, a user's master key is a passkey for the site
-// cogmer.ai).
+// signing page for a passkey (D-309, a user's master key is a passkey for their
+// domain's site).
 type newKeyPlan struct {
 	rs       RecordSet
 	st       *UserState

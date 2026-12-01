@@ -67,7 +67,7 @@ async function post(path, body){
 }
 function errorBox(msg){ return msg ? `<p class="err">${esc(msg)}</p>` : ''; }
 
-// --- the signing page (D-309, a user's master key is a passkey for the site cogmer.ai) ---
+// --- the signing page (D-309, a user's master key is a passkey for their domain's site) ---
 //
 // The passkey belongs to cogmer.ai, so this page sends the user to the signing page there,
 // which makes the passkey or signs the record this daemon made, and sends the user back

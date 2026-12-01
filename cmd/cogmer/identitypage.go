@@ -148,7 +148,7 @@ type identityState struct {
 	// recovery phrase (D-331).
 	Move *moveState `json:"move,omitempty"`
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
-	// key is a passkey for the site cogmer.ai), whose page signs on the signing page.
+	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
 	// Suspended is true for a passkey's user when this machine is not certified under the
 	// current shared key, as after a recovery whose key lost to another of one length,

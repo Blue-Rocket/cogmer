@@ -89,7 +89,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 // A passkey made on the user's own computer carries no hosted page's <id>, and the signing page
 // returns its signature to a hosted page only when the user's chain, from the copy at cogmer.ai,
 // carries an operator's certificate naming that page's host name for a machine of this user,
-// which the page checks itself (D-309, a user's master key is a passkey for the site cogmer.ai;
+// which the page checks itself (D-309, a user's master key is a passkey for their domain's site;
 // D-357, a hosted machine is marked by a certificate from its operator's key). The user's machine
 // publishes the certificates with the chain, and the copy files only those that verify for the
 // user. This runs the page's check under node, when node is installed.

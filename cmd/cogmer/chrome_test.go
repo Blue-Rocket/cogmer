@@ -6,7 +6,7 @@ package main
 //
 // These tests drive the hosted page (D-345, a hosted page gets its authority from its session with
 // the machine and a passkey sign-in that admits a key the page keeps) and the signing page (D-309,
-// a user's master key is a passkey for the site cogmer.ai) in headless Chrome, whose own WebAuthn
+// a user's master key is a passkey for their domain's site) in headless Chrome, whose own WebAuthn
 // code and virtual authenticator make and use the passkey. The other passkey tests sign with
 // softPasskey, which this repository wrote, so a misreading of WebAuthn that softPasskey shares
 // with the daemon passes them. Here the page's own navigator.credentials calls run, Chrome checks
@@ -577,7 +577,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	}
 	hash := pending.Record.Hash()
 	credential, _ := b64Strict.DecodeString(h.d.id.Passkey)
-	// Chrome lets the hosted page ask for a passkey for the site cogmer.ai, since the page's name is
+	// Chrome lets the hosted page ask for a passkey for their domain's site, since the page's name is
 	// under the site.
 	signed, err := eval[map[string]string](b, `(async () => {
 		const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));

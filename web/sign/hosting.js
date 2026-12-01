@@ -1,8 +1,8 @@
 // Whether the signing page may return a passkey's signature to a hosted machine's page that the
 // passkey's user handle does not name, as for a passkey the user made on their own computer
 // (D-287, a user with a computer of their own can also have a machine hosted). It may when the
-// user's chain, fetched from the copy at cogmer.ai (D-309, a user's master key is a passkey for the
-// site cogmer.ai), carries an operator's certificate (D-357, a hosted machine is marked by a
+// user's chain, fetched from the copy at cogmer.ai (D-309, a user's master key is a passkey for their
+// domain's site), carries an operator's certificate (D-357, a hosted machine is marked by a
 // certificate from its operator's key) that names that page's exact host name for a machine of
 // this user, under an operator the root certified (D-356, the root certifies an operator's
 // identifier, name and key for a period). The page checks every signature itself, so it trusts

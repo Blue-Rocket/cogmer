@@ -524,7 +524,7 @@ func runDaemon() {
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
 	// The copy of the user's chain at cogmer.ai, which each certificate is filed with and a
-	// recovery reads (D-309, a user's master key is a passkey for the site cogmer.ai).
+	// recovery reads (D-309, a user's master key is a passkey for their domain's site).
 	d.directory = newHTTPDirectory(chainsURL())
 	// A cloud session's daemon speaks for its user with a session key the cloud key in
 	// its environment certifies (D-216, D-247). The variable is dropped from this

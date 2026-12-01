@@ -34,7 +34,7 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 // A user is made on the daemon's page with a passkey: the signing page makes the
 // passkey and hands back its public key, the daemon makes shared key 1, and the
 // passkey's signature over its certificate makes the identity (D-309, a user's master key
-// is a passkey for the site cogmer.ai). The browser is the software authenticator.
+// is a passkey for their domain's site). The browser is the software authenticator.
 func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
 	t.Helper()
 	var start passkeyPage

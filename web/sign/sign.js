@@ -1,4 +1,4 @@
-// The signing page (D-309, a user's master key is a passkey for the site cogmer.ai).
+// The signing page (D-309, a user's master key is a passkey for their domain's site).
 // A page of the user's own daemon, or a hosted user's own page, sends the user here
 // with what to do in the address after #, and gets back by navigation what the passkey
 // gave. In mode=create the page makes the passkey and hands back its public key; in

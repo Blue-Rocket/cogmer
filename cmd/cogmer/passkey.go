@@ -14,7 +14,7 @@ import (
 )
 
 // A user whose master key is a passkey (D-309, a user's master key is a passkey for
-// the site cogmer.ai) is named by the passkey's P-256 public key, and each record the
+// their domain's site) is named by the passkey's P-256 public key, and each record the
 // passkey signs carries a WebAuthn assertion whose challenge is the record's hash
 // (D-330, a record the passkey signs is a WebAuthn assertion over the hash of its
 // fields, its scheme among them). This file reads the identifier and checks an
@@ -49,8 +49,8 @@ var b64Strict = base64.RawURLEncoding.Strict()
 func IsP256ID(id string) bool { return strings.HasPrefix(id, p256Prefix) }
 
 // CheckUserID reports whether id names a key a user can be: an Ed25519 master key, or
-// the P-256 key of a passkey (D-309, a user's master key is a passkey for the site
-// cogmer.ai). A machine, a shared key, a cloud key and a session key are only ever
+// the P-256 key of a passkey (D-309, a user's master key is a passkey for their
+// domain's site). A machine, a shared key, a cloud key and a session key are only ever
 // Ed25519, and are read with PublicFromPeerID.
 func CheckUserID(id string) error {
 	if IsP256ID(id) {
@@ -156,7 +156,7 @@ func decodePart(name, s string) ([]byte, error) {
 type relyingParty struct{ site, origin string }
 
 // userParty is where a user's passkey signs (D-309, a user's master key is a passkey for
-// the site cogmer.ai).
+// their domain's site).
 var userParty = relyingParty{site: passkeySite, origin: passkeyOrigin}
 
 // VerifyOver checks that the passkey whose key is pub signed hash on the signing page,

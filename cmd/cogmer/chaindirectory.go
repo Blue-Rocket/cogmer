@@ -15,7 +15,7 @@ import (
 )
 
 // The copy of each passkey user's chain that cogmer.ai keeps (D-309, a user's master key is a
-// passkey for the site cogmer.ai), reached over HTTPS. A machine files its user's chain with
+// passkey for their domain's site), reached over HTTPS. A machine files its user's chain with
 // POST /chains/<credential> and a body of the user, the chain from version 1 to its head and the
 // certificates of the user's hosted machines, and a lookup is GET /chains/<credential>, which
 // answers every chain filed under the credential as filedChain encodes it, or 404 when there is

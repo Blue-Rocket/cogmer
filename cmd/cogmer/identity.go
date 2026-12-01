@@ -50,7 +50,7 @@ type Identity struct {
 	User  string `json:"user,omitempty"`
 	Chain *Chain `json:"chain,omitempty"`
 	// Passkey is the credential of the user's passkey, when the user's master key is
-	// one (D-309, a user's master key is a passkey for the site cogmer.ai), so that the
+	// one (D-309, a user's master key is a passkey for their domain's site), so that the
 	// signing page asks the browser for that passkey alone. It is public.
 	Passkey string `json:"passkey,omitempty"`
 }
