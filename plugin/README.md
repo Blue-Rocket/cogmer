@@ -93,7 +93,9 @@ invites it into your rooms, and when a colleague's machine holds each invitation
 old identity is archived read-only beside your state directory, and you pair with each colleague again.
 The page asks what to call the turns you wrote before, which stay under the old identity. Your other
 machines then offer to start afresh, archiving the old identity there too, so that you add each to
-your passkey identity as a new machine. A second machine is added from one you already have, by comparing two
+your passkey identity as a new machine. Until you move, an identity made from a recovery phrase does
+nothing else: it creates, joins and invites into no room, pairs only with a passkey identity, and
+shares nothing from your sessions. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 

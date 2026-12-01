@@ -21,7 +21,7 @@ or it is attached and the test connection did not get through.
   attach. `cmd/cogmer/tailcat.go`, `newSelfCheck`.
 - A connection from outside is what a colleague makes, and it was run by hand against the relay and
   connected in 294 ms for a live daemon and timed out for one that is not at the relay. The code that does it
-  lives in the file that confines the overlay. D-342 (a recovery-phrase identity keeps the overlay), `cmd/cogmer/tailcat.go`,
+  lives in the file that confines the overlay. D-342 (a recovery-phrase identity runs the overlay and registers with cogmer's relay for its move), `cmd/cogmer/tailcat.go`,
   `cmd/cogmer/selfcheck_test.go`, `TestTheRealOverlayCheckPassesForALiveServerAndFailsForADeadOne`.
 - A pass is held for 20 seconds so that two commands in a row open one connection through the relay, and a
   failure is asked again, because the next ask usually follows a fix. `cmd/cogmer/ui.go`, `handleSelf`,

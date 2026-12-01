@@ -3,23 +3,20 @@ package main
 import "testing"
 
 // A machine whose user's master key comes from a recovery phrase, who belongs to no domain,
-// registers with cogmer's relay and fetches cogmer's revocation list, whatever domain its
-// environment names; a passkey user's machine uses its user's domain, and a machine with no
-// user the domain it would make one under (D-358, the root signs a numbered list of revoked
-// operator keys, which every daemon fetches daily and takes only when newer).
-func TestARecoveryPhraseUsersMachineFetchesFromCogmersDomain(t *testing.T) {
+// registers with cogmer's relay, so that a move's new identity reaches it there, whatever
+// domain its environment names; a passkey user's machine uses its user's domain, and a
+// machine with no user the domain it would make one under (D-372, an identity made from a
+// recovery phrase only upgrades and moves to a passkey identity).
+func TestARecoveryPhraseUsersMachineRegistersWithCogmersRelay(t *testing.T) {
 	phrase := &Daemon{id: &Identity{User: newStateUser("phrase").id()}}
-	if got := phrase.fetchDomain(); got != defaultDomain {
-		t.Errorf("a recovery-phrase user's machine fetches from %s, not %s", got, defaultDomain)
-	}
-	if got := revocationsURL(phrase.fetchDomain()); got != "https://"+defaultDomain+"/operator-revocations.json" {
-		t.Errorf("a recovery-phrase user's machine fetches the list from %s", got)
+	if got := phrase.relayDomain(); got != defaultDomain {
+		t.Errorf("a recovery-phrase user's machine registers at %s, not %s", got, defaultDomain)
 	}
 	passkey := &Daemon{id: &Identity{User: newSoftPasskey(t).ID(t)}}
-	if got := passkey.fetchDomain(); got != testDomain {
-		t.Errorf("a passkey user's machine fetches from %s, not its domain %s", got, testDomain)
+	if got := passkey.relayDomain(); got != testDomain {
+		t.Errorf("a passkey user's machine registers at %s, not its domain %s", got, testDomain)
 	}
-	if got := (&Daemon{id: &Identity{}}).fetchDomain(); got != testDomain {
-		t.Errorf("a machine with no user fetches from %s, not %s", got, testDomain)
+	if got := (&Daemon{id: &Identity{}}).relayDomain(); got != testDomain {
+		t.Errorf("a machine with no user registers at %s, not %s", got, testDomain)
 	}
 }

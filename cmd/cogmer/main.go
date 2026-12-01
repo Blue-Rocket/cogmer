@@ -547,7 +547,7 @@ func runDaemon() {
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
-	if u := revocationsURL(d.fetchDomain()); u != "" {
+	if u := revocationsURL(d.domain()); u != "" && !phraseOnlyMove(d.id) {
 		go d.RunRevocations(context.Background(), u, revocationsEvery)
 	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
@@ -610,13 +610,13 @@ func runDaemon() {
 	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
 	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
 	// (D-342, a passkey identity is reached through its domain's relay or at a hosted machine's
-	// certified public name, and a recovery-phrase identity keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
+	// certified public name, and a recovery-phrase identity runs the overlay and registers with cogmer's relay for its move). Every daemon registers with the relay, so that such a colleague reaches it.
 	relayOnly := relayOnlyIdentity(d.id)
 	if relayOnly {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	}
 	if relayEnabled() {
-		base := relayBaseURL(d.fetchDomain())
+		base := relayBaseURL(d.relayDomain())
 		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
 		relayL = rl
 		defer rl.Close()
@@ -1228,6 +1228,10 @@ func runAllow(args []string) {
 		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
+		if refusal := phrasePairingRefusal(id, args[0]); refusal != "" {
+			fmt.Print(refusal)
+			return
+		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
 		// are recorded unnamed and shown by their claim with the end of their key
 		// (D-316).
@@ -1390,7 +1394,7 @@ func runCreateRoom(args []string) {
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
-		if needsUserIdentity(id) {
+		if needsUserIdentity(id) || phraseOnlyMoves(id) {
 			return
 		}
 		if !another {
@@ -1520,7 +1524,7 @@ func runJoin(args []string) {
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
-		if needsUserIdentity(id) {
+		if needsUserIdentity(id) || phraseOnlyMoves(id) {
 			return
 		}
 		name, roomID, endpoint, host, full := parseInvitation(args[0])
@@ -2359,7 +2363,13 @@ func runPair(args []string) {
 
 	// Pairing is between users, so it needs this user's identity first (D-230).
 	var gated bool
-	withMembership(func(_ *Membership, id *Identity) { gated = needsUserIdentity(id) })
+	withMembership(func(_ *Membership, id *Identity) {
+		gated = needsUserIdentity(id)
+		if refusal := phrasePairingRefusal(id, peerID); !gated && CheckUserID(peerID) == nil && refusal != "" {
+			fmt.Print(refusal)
+			gated = true
+		}
+	})
 	if gated {
 		return
 	}

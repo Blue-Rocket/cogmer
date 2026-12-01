@@ -5,7 +5,7 @@
 **Decision.** The relay region the overlay chooses is stored beside the node key and reused at
 every start. The overlay runs only on a machine whose user's master key comes from a recovery
 phrase (D-342, a passkey identity is reached through its domain's relay or at a hosted machine's certified public name, and a recovery-phrase
-identity keeps the overlay and registers with cogmer's relay), and a relay address names no server of
+identity runs the overlay and registers with cogmer's relay for its move), and a relay address names no server of
 cogmer's (D-335, a machine's relay address is its machine key).
 
 **Support.**

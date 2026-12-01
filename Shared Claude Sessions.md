@@ -365,8 +365,8 @@ runs a relay of their own has addresses that name it, and a user who would rathe
 cogmer's turns it off.
 
 A machine whose user's identity comes from a recovery phrase advertises an overlay address
-instead, and connects to cogmer's relay as well, so that a colleague whose identity is a
-passkey reaches it there by its key. A passkey machine dials a hosted machine first at the
+instead, and connects to cogmer's relay as well, so that the passkey identity the user moves
+to reaches it there by its key. A passkey machine dials a hosted machine first at the
 public name its operator certified, and otherwise only through the relay. An overlay
 address names a node and where to find it. It carries the node's public keys and a relay
 through which an introduction can be made, after which the path upgrades to a direct one if
@@ -573,6 +573,11 @@ rooms come back from them, with the old identity's turns kept under a name the u
 it. The user's other machines are then told that the user moved, refuse to move again, and
 start afresh to be added to the passkey identity, so that one user is never two passkey
 identities.
+
+Until they move, a user made before passkeys takes part in nothing else. Their commands
+create, join and invite into no room, take no room offered to them, and pair only with a
+passkey identity, and each says so and offers the move, and their sessions share nothing and
+are given nothing, so that no colleague comes to depend on an identity that is leaving.
 
 For a user made before passkeys, whoever holds the recovery phrase is the user. The
 phrase is the only way back to such an identity once every machine is gone, so a user who

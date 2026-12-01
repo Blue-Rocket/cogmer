@@ -99,7 +99,7 @@ func prompt(t *testing.T, p *offlinePeer, session, promptID string) string {
 // other machine that answers (D-221, asking only the sender lets a thief withhold the
 // records).
 func TestAnEventNamingARemovalTheReceiverLacksIsShownAndWithheldUntilTheRecordArrivesFromAThirdMachine(t *testing.T) {
-	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
+	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
 	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
 	c := newUserPeer(t, trustRoom, trustRoomName, cal.machine(t, "relay"), cal)
 	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
@@ -555,7 +555,7 @@ func TestAnExpelledMachineThatNeverHeldTheRevokersInvitationStillReadsItselfExpe
 // ordinary sync with no other step (D-105, an invitation is delivered as an offer;
 // D-241, an invitation that lifts the revocation lets those turns reach the room).
 func TestAnExpelledUsersTurnReachesTheRoomOnceTheyAreInvitedBack(t *testing.T) {
-	ana, ben := newTestUser(t), newTestUser(t)
+	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
 	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)

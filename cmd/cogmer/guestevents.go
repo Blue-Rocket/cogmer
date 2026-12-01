@@ -391,6 +391,11 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	var out guestChangeResponse
+	if refusal := d.guestChangeRefusal(req.Op, req.User); refusal != "" {
+		out.Error = strings.TrimSuffix(refusal, "\n")
+		writeJSON(w, out)
+		return
+	}
 	switch req.Op {
 	case "found":
 		var room Room

@@ -73,7 +73,60 @@ const moveMarkText = "Your identity was made from a recovery phrase, which cogme
 	"and then each colleague pairs with you again and verifies the new identity."
 
 // isPhraseUser reports whether id speaks for a user made from a recovery phrase.
-func isPhraseUser(id *Identity) bool { return id.HasUser() && !IsP256ID(id.User) }
+func isPhraseUser(id *Identity) bool { return id != nil && id.HasUser() && !IsP256ID(id.User) }
+
+// phraseOnlyMove reports whether id may take part in nothing but its move: an identity made
+// from a recovery phrase (D-372, an identity made from a recovery phrase only upgrades and
+// moves to a passkey identity). A variable, so that a test of what rooms, removals and
+// pairing do can use a user made from a phrase, which is quicker to make in a test than a
+// passkey's, and the test of the rule itself uses this one.
+var phraseOnlyMove = isPhraseUser
+
+// phraseOnlyMovesText is what a user whose identity came from a recovery phrase is told
+// when they ask for anything but the move: such an identity only moves to a passkey, and
+// takes part in nothing else (D-372, an identity made from a recovery phrase only upgrades
+// and moves to a passkey identity).
+const phraseOnlyMovesText = "Your identity was made from a recovery phrase, which can now only move to a passkey identity, so nothing was done. " +
+	"Move to a passkey on this machine's page (/cogmer:self-machines): it makes your passkey identity and invites it into your rooms, " +
+	"and then each colleague pairs with you again and verifies the new identity.\n"
+
+// phraseOnlyMoves is the gate a command that would take part in a room or pair with
+// another phrase identity passes first. It prints phraseOnlyMovesText and reports true for
+// an identity made from a recovery phrase, and the command then exits 0 as every command
+// that cannot proceed does.
+func phraseOnlyMoves(id *Identity) bool {
+	if !phraseOnlyMove(id) {
+		return false
+	}
+	fmt.Print(phraseOnlyMovesText)
+	return true
+}
+
+// phrasePairingRefusal says why this machine does not pair with peer, and is empty when it
+// may: an identity made from a recovery phrase pairs only with a passkey identity, which is
+// a move's new identity that has to be verified to receive a room's history (D-372).
+func phrasePairingRefusal(self *Identity, peer string) string {
+	if phraseOnlyMove(self) && !IsP256ID(peer) {
+		return phraseOnlyMovesText
+	}
+	return ""
+}
+
+// guestChangeRefusal says why a change to a guest list asked of this machine is refused,
+// and is empty when it is not. An identity made from a recovery phrase founds no room and
+// changes no guest list, its move's invitations being written by the move itself, and no
+// machine invites an identity made from a phrase, which takes part in nothing but its move
+// (D-372, an identity made from a recovery phrase only upgrades and moves to a passkey
+// identity).
+func (d *Daemon) guestChangeRefusal(op, user string) string {
+	if phraseOnlyMove(d.id) {
+		return phraseOnlyMovesText
+	}
+	if op == "invite" && user != "" && !IsP256ID(user) && CheckUserID(user) == nil {
+		return "That colleague's identity was made from a recovery phrase, which takes part in no room until they move to a passkey identity, so nothing was changed.\n"
+	}
+	return ""
+}
 
 // movedFrom is the identity the new one moved from, which the new identity takes as a
 // verified colleague: both were on this machine, so no key was substituted between

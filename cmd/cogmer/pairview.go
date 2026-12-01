@@ -125,6 +125,10 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	if refusal := phrasePairingRefusal(d.id, req.Peer); refusal != "" {
+		writeJSON(w, pairNewResponse{Error: strings.TrimSuffix(refusal, "\n")})
+		return
+	}
 	id, problem := d.pairNew(req)
 	if problem != "" {
 		writeJSON(w, pairNewResponse{Error: problem})

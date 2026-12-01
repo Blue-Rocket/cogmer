@@ -264,7 +264,7 @@ func TestGuestEventsReachASecondGuestByRelayAndEveryGuestComputesTheSameList(t *
 // A change to the list holds no conversation and is never given to an assistant,
 // though it is an event of the room like any turn (D-235).
 func TestGuestEventsAreNeverInjected(t *testing.T) {
-	ana, ben := newTestUser(t), newTestUser(t)
+	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {

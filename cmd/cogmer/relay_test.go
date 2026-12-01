@@ -412,8 +412,8 @@ func TestARelayAddressIsCheckedByTheDaemonBeforeItIsHandedOut(t *testing.T) {
 // the overlay at the key of that colleague's machine: the colleague receives the passkey user's turn
 // at the relay address, and the passkey user's machine receives the colleague's at the colleague's
 // overlay address, both through the relay (D-342, a passkey identity is reached through its domain's
-// relay or at a hosted machine's certified public name, and a recovery-phrase identity keeps the
-// overlay).
+// relay or at a hosted machine's certified public name, and a recovery-phrase identity runs the
+// overlay and registers with cogmer's relay for its move).
 func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleague(t *testing.T) {
 	_, _, base := useTestRelay(t)
 	a := newMachine(t)

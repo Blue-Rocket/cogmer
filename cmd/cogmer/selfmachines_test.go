@@ -82,11 +82,22 @@ func fixedPhrase() Phrase {
 	return p
 }
 
+// letPhraseUsersTakePart has an identity made from a recovery phrase take part in rooms and
+// pairing for the rest of the test, as one did before D-372 (an identity made from a recovery
+// phrase only upgrades and moves to a passkey identity), so that a test of rooms, removals and
+// pairing can use such a user, which is quicker to make than a passkey's.
+func letPhraseUsersTakePart(t *testing.T) {
+	t.Helper()
+	phraseOnlyMove = func(*Identity) bool { return false }
+	t.Cleanup(func() { phraseOnlyMove = isPhraseUser })
+}
+
 // createUser makes m a user whose master key is derived from the phrase p, as a user made
 // before passkeys was, with shared key 1 and m as serial 1. No page makes such a user any
 // more; a machine that is one keeps its phrase for recovery and new keys.
 func createUser(t *testing.T, m *machine, p Phrase, display, name string) {
 	t.Helper()
+	letPhraseUsersTakePart(t)
 	master := p.MasterKey()
 	defer zero(master)
 	user := PeerIDFromPublic(master.Public().(ed25519.PublicKey))
