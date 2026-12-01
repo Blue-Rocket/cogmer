@@ -464,8 +464,8 @@ const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns
 // enclaveViewNote is what the view says about an enclave on this machine: why the machine holds
 // none of it, or, in a cloud session of a user with a machine on a computer someone else holds,
 // that the enclave keeps no copy on that machine and the session takes its history from the
-// enclave's other machines (D-371, a hosted user's cloud session in an enclave syncs with every
-// machine the enclave admits and never with the user's hosted machine).
+// enclave's other machines (D-371, a hosted user's cloud session in an enclave syncs with the machines
+// the enclave admits).
 func (d *Daemon) enclaveViewNote(roomID string) string {
 	if why := d.enclaveRefusal(d.members.EnclaveCustodians(roomID)); why != "" {
 		return why
