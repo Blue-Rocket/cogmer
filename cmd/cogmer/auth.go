@@ -254,7 +254,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	}
 	// An enclave is held only by machines on computers their users control, and by cloud
 	// sessions (D-374, an enclave is a room type fixed at creation, which admits only machines
-	// on computers their users control).
+	// on computers their users control or held by operators it allows).
 	if roomID != "" && d.members.IsEnclave(roomID) {
 		if req.Chain == nil {
 			return errors.New("an enclave admits only a machine that speaks for a user")

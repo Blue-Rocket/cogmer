@@ -592,7 +592,7 @@ func (d *Daemon) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	// An enclave is never exported, since a file leaves every rule of the enclave behind
 	// (D-374, an enclave is a room type fixed at creation, which admits only machines on
-	// computers their users control).
+	// computers their users control or held by operators it allows).
 	if d.members.IsEnclave(room.RoomID) {
 		http.Error(w, "an enclave is not exported", http.StatusForbidden)
 		return

@@ -55,7 +55,7 @@ func heldMachine(t *testing.T, u *testUser, name, holder string) *Identity {
 // is an enclave counts only when the identifier is hashed under the enclave's tag, one that
 // does not say so counts only under the ordinary tag, and an invitation of anyone else that
 // says so is discarded (D-374, an enclave is a room type fixed at creation, which admits only
-// machines on computers their users control).
+// machines on computers their users control or held by operators it allows).
 func TestAnEnclavesTypeIsFixedByItsIdentifier(t *testing.T) {
 	const ana, ben = "user-ana", "user-ben"
 	nonce := []byte("a founding value")

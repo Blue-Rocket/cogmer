@@ -61,7 +61,7 @@ type GuestList struct {
 	// sequences. A machine absent, like one at 0, counts nothing.
 	Cutoffs   map[string]map[string]int64
 	// Enclave says the room's counted founding made it an enclave (D-374, an enclave is a room
-	// type fixed at creation, which admits only machines on computers their users control).
+	// type fixed at creation, which admits only machines on computers their users control or held by operators it allows).
 	Enclave   bool
 	// Custodians are the domains the enclave's founding allows to hold its machines.
 	Custodians []string

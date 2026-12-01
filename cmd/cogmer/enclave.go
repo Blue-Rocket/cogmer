@@ -16,7 +16,7 @@ import (
 
 // An enclave is a room type fixed when the room is founded, by the tag its identifier is
 // hashed under (D-374, an enclave is a room type fixed at creation, which admits only machines
-// on computers their users control). Its turns are held only by machines whose custody record,
+// on computers their users control or held by operators it allows). Its turns are held only by machines whose custody record,
 // signed by their user's passkey, says the user controls the computer they run on, and by cloud
 // sessions, whose custodian is the model provider that receives the turns anyway (D-115). A
 // newcomer receives its turns only from their admission on (D-376), and a guest's turns after
@@ -357,7 +357,7 @@ func (d *Daemon) servingFor(store *Store, roomID, asker string) (enclaveServing,
 		return out, err
 	}
 	defer rows.Close()
-	listed := map[string]bool{}   // signers with a turn that names the asker among its guests
+	listed := map[string]bool{}  // signers with a turn that names the asker among its guests
 	unacked := map[string]bool{} // signers with a turn that names the asker as unacknowledged
 	for rows.Next() {
 		var signer, peer string

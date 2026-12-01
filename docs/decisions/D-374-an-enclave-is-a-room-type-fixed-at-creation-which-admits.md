@@ -1,4 +1,4 @@
-# D-374 — An enclave is a room type fixed at creation, which admits only machines on computers their users control
+# D-374 — An enclave is a room type fixed at creation, which admits only machines on computers their users control or held by operators it allows
 
 **Date:** 2026-12-01 · **Status:** active · **Areas:** rooms, admission, trust, sync
 
@@ -15,4 +15,4 @@
 
 **Limits.** The record is the user's word: a user who names a computer someone else holds as one they control puts the enclave's turns there, as a guest can copy what they hold anywhere. An operator that serves a hostile script on its signing page can have the passkey of a user who answers it sign a false record (D-373). A cloud session's key is certified by the user's shared key alone (D-216, a cloud session signs with a key of its own that the user's shared key vouches for), which the operator of a user's hosted machine holds (D-285, a user with no computer of their own has a machine hosted for them), so that operator can certify a cloud key on a computer it holds and the enclave admits it, as it admits a cloud key copied out of a sandbox. A guest's program that a fault or a change lets break these rules is bound by nothing.
 
-**Revisit when** guests are found to need an enclave that also admits machines of one named holder, such as their employer.
+**Revisit when** guests are found to need an enclave that admits a holder no operator certificate names, such as their employer's own servers.
