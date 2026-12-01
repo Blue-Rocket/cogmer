@@ -788,6 +788,12 @@ func (m *box) createUserWith(p *softPasskey, display, machineName string) string
 // the words are the same. name is what the user calls fresh.
 func addBoxMachine(t *testing.T, existing, fresh *box, name string) {
 	t.Helper()
+	addBoxMachineWith(t, existing, fresh, name, createRequest{})
+}
+
+// addBoxMachineWith is addBoxMachine with custody as the user's answer to where fresh runs.
+func addBoxMachineWith(t *testing.T, existing, fresh *box, name string, custody createRequest) {
+	t.Helper()
 	var js joinStartResponse
 	fresh.mustPost("/identity/join/start", struct{}{}, &js)
 	if js.Error != "" {
@@ -834,7 +840,7 @@ func addBoxMachine(t *testing.T, existing, fresh *box, name string) {
 	if existing.passkey != nil {
 		fresh.passkey = existing.passkey
 		var page passkeyPage
-		fresh.mustPost("/identity/custody", createRequest{}, &page)
+		fresh.mustPost("/identity/custody", custody, &page)
 		if page.Status != "sign" {
 			t.Fatalf("%s: the page did not ask the passkey to sign where it runs: %+v", fresh.name, page)
 		}

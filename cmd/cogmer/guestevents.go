@@ -435,7 +435,10 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 	case "revoke":
 		err = d.RevokeUser(req.RoomID, req.User)
 	case "ack":
-		err = d.AckNewcomer(req.RoomID, req.User)
+		var room Room
+		if room, err = d.members.FindRoom(req.RoomID); err == nil {
+			err = d.AckNewcomer(room.RoomID, req.User)
+		}
 	default:
 		err = fmt.Errorf("%q is not a change to a guest list", req.Op)
 	}
