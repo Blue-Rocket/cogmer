@@ -299,9 +299,9 @@ func TestThePasskeysRemovalOfAMachineTakesEffect(t *testing.T) {
 // change together (D-058, signature schemes are kept, never replaced). Never change
 // them to make this pass: a change to the bytes is a new scheme beside these.
 func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
-	const user = "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj"
+	const user = "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj@cogmer.ai"
 	const shared = "ed25519:ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
-	if _, err := P256FromID(user); err != nil {
+	if _, _, err := UserKey(user); err != nil {
 		t.Fatalf("the fixed user does not read: %v", err)
 	}
 	c1 := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: 1, SharedKey: shared}
@@ -323,10 +323,10 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 }
 
 var frozenPasskeyHashes = map[string]string{
-	"c1": "5672be06b1bbfb4afe87c38c11f57546e1d224f93245ddf09b411c1dc1bab73d",
-	"c2": "39ca955378869252d0a9fc0af9dc3ad843aaec039ada2e3bd2fb1217724bc954",
-	"r3": "660d6d6a40cb8a58ef7707d82cc9237055cd4edd3764c3e376e1e0c0657bcbc6",
-	"r4": "c531bf7ac6fe69f3903980a5d4518615906d5b5d36300948c574582747619ca0",
+	"c1": "f12ddccbf7401b85245af3d8ed471edf4aee9fc2fad8c4b1765168d6a2ec8f6a",
+	"c2": "7651a626e0f8ec7da331d936f3c40959d6c3afc03321f4cb6a83d1f7418a9044",
+	"r3": "85137ab6aab2d6999beb72088f85531f717ee826a5e1662536f5f2a5831095e1",
+	"r4": "6aefe52ddad588b45aa174212c1a5bf26f3da4eeb1e237dda611626a06ca46e9",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to
@@ -360,7 +360,7 @@ func TestAPasskeysUserIsRecordedAdmittedAndShownAsAnyUserIs(t *testing.T) {
 			t.Errorf("%q resolved to %q, %v", arg, got, err)
 		}
 	}
-	if end := keyEnd(ann, 6); strings.Contains(end, ":") || !strings.HasSuffix(ann, end) {
+	if end := keyEnd(ann, 6); strings.Contains(end, ":") || !strings.HasSuffix(keyBody(ann), end) {
 		t.Errorf("the end of the key is %q", end)
 	}
 	if strings.HasPrefix(Fingerprint(ann), "p256") {

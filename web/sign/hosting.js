@@ -1,7 +1,7 @@
 // Whether the signing page may return a passkey's signature to a hosted machine's page that the
 // passkey's user handle does not name, as for a passkey the user made on their own computer
 // (D-287, a user with a computer of their own can also have a machine hosted). It may when the
-// user's chain, fetched from the copy at cogmer.ai (D-309, a user's master key is a passkey for their
+// user's chain, fetched from the copy this page's domain keeps (D-309, a user's master key is a passkey for their
 // domain's site), carries an operator's certificate (D-357, a hosted machine is marked by a
 // certificate from its operator's key) that names that page's exact host name for a machine of
 // this user, under an operator the root certified (D-356, the root certifies an operator's
@@ -14,7 +14,7 @@ import { Bytes, b64u, unb64u } from "./record.js";
 // kept offline, either of which signs), as rootKeys in cmd/cogmer/operators.go holds them.
 export const ROOT_KEYS = ["p256:AnnOKlPCSGGNEV_N-d1Krp7gWMfoYrHrQTC8SJfk7TQG", "p256:Atb_kLbJEXrjMc9bnNS2-C9rr9U8OMVC09QsrJ1wzHSU"];
 
-// CHAINS is where the copy at cogmer.ai answers with every chain filed under a credential.
+// CHAINS is where the copy at this page's domain answers with every chain filed under a credential.
 const CHAINS = "/chains/";
 
 const NS = "peer-room";
@@ -33,9 +33,18 @@ function modpow(b, e) {
   return r;
 }
 
+// userDomain is the domain a passkey user's identifier names after @ (D-368, a user's identifier
+// names the domain their passkey belongs to).
+function userDomain(id) {
+  const at = id.indexOf("@");
+  if (at < 0) throw new Error("a user's identifier names no domain");
+  return id.slice(at + 1);
+}
+
 function p256Key(id) {
   if (!id.startsWith("p256:")) throw new Error("not a P-256 key");
-  const c = unb64u(id.slice(5));
+  const at = id.indexOf("@");
+  const c = unb64u(id.slice(5, at < 0 ? undefined : at));
   if (c.length !== 33 || (c[0] !== 2 && c[0] !== 3)) throw new Error("not a compressed P-256 point");
   const x = BigInt("0x" + Array.from(c.subarray(1), (v) => v.toString(16).padStart(2, "0")).join(""));
   let y = modpow((((x * x * x - 3n * x + B) % P) + P) % P, (P + 1n) / 4n);
@@ -110,7 +119,8 @@ async function verifyHosting(h, user, host, roots, now) {
 export async function certifiedFor(filed, assertion, hash, host, roots = ROOT_KEYS, now = Date.now()) {
   for (const f of Array.isArray(filed) ? filed : []) {
     try {
-      if (!(await verifyAssertion("cogmer.ai", "https://cogmer.ai", f.user, assertion, hash))) continue;
+      const site = userDomain(f.user);
+      if (!(await verifyAssertion(site, "https://" + site, f.user, assertion, hash))) continue;
       for (const h of f.hosting || []) {
         if (await verifyHosting(h, f.user, host, roots, now)) return true;
       }
@@ -121,7 +131,7 @@ export async function certifiedFor(filed, assertion, hash, host, roots = ROOT_KE
   return false;
 }
 
-// hostedPageOfUser fetches the chains filed under credential from the copy at cogmer.ai and
+// hostedPageOfUser fetches the chains filed under credential from the copy this page's domain keeps and
 // reports whether they certify the page at address for the user whose passkey gave assertion.
 export async function hostedPageOfUser(address, credential, assertion, hash) {
   const res = await fetch(CHAINS + encodeURIComponent(credential), { credentials: "omit" });

@@ -56,6 +56,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		},
 		// Each address, the passkey's user handle (nil before the passkey answers), and
 		// whether the page returns there: a hosted page only when the handle names it.
+		// The signing page is at the site cogmer.ai here, which is any domain's case.
+		"site": "cogmer.ai",
 		"returns": [][3]any{
 			{"http://127.0.0.1:4782/identity", nil, true},
 			{"http://127.0.0.1:4782/identity", "random", true},

@@ -17,7 +17,9 @@ import (
 // accepts run with no browser and no network. Its fields are what a test changes to
 // make the assertion a browser or a hostile page could give.
 type softPasskey struct {
-	key    *ecdsa.PrivateKey
+	key *ecdsa.PrivateKey
+	// domain is the domain the user's identifier names, and "" for a root key.
+	domain string
 	rpID   string
 	origin string
 	flags  byte
@@ -35,13 +37,26 @@ func newSoftPasskey(t testing.TB) *softPasskey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &softPasskey{key: key, rpID: passkeySite, origin: passkeyOrigin, flags: flagUserPresent | flagUserVerified}
+	return &softPasskey{key: key, domain: testDomain, rpID: testDomain, origin: "https://" + testDomain, flags: flagUserPresent | flagUserVerified}
 }
+
+// testDomain is the domain of every test user's passkey. It is not cogmer.ai, so that a path
+// that names cogmer.ai where it should take the user's domain fails a test (D-368, a user's
+// identifier names the domain their passkey belongs to). TestMain gives it to every daemon a
+// test runs as COGMER_DOMAIN.
+const testDomain = "example.test"
 
 // ID is the user identifier this passkey's key is written as.
 func (p *softPasskey) ID(t testing.TB) string {
 	t.Helper()
-	id, err := P256IDFromPublic(&p.key.PublicKey)
+	if p.domain == "" {
+		id, err := P256IDFromPublic(&p.key.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	id, err := UserIDFromPublic(&p.key.PublicKey, p.domain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,21 +96,29 @@ func (p *softPasskey) assert(t testing.TB, challenge []byte) Assertion {
 func TestAP256IdentifierIsTheCompressedKeyAndReadsBackToTheKey(t *testing.T) {
 	p := newSoftPasskey(t)
 	id := p.ID(t)
-	if !strings.HasPrefix(id, "p256:") || len(id) != len("p256:")+44 {
-		t.Fatalf("identifier %q is not p256: and 33 bytes in base64url", id)
+	if !strings.HasPrefix(id, "p256:") || len(id) != len("p256:")+44+len("@"+testDomain) || !strings.HasSuffix(id, "@"+testDomain) {
+		t.Fatalf("identifier %q is not p256:, 33 bytes in base64url, @ and the domain", id)
 	}
-	pub, err := P256FromID(id)
+	pub, domain, err := UserKey(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pub.Equal(&p.key.PublicKey) {
-		t.Fatal("the identifier read back to another key")
+	if !pub.Equal(&p.key.PublicKey) || domain != testDomain {
+		t.Fatal("the identifier read back to another key or domain")
+	}
+	for _, bad := range []string{strings.TrimSuffix(id, "@"+testDomain), id + ".", strings.ToUpper(id[:5]) + id[5:], strings.TrimSuffix(id, testDomain) + "Example.test", strings.TrimSuffix(id, testDomain) + "localhost"} {
+		if _, _, err := UserKey(bad); err == nil {
+			t.Errorf("%q was read as a user", bad)
+		}
+	}
+	if _, err := P256FromID(id); err == nil {
+		t.Error("a user's identifier was read as a root key")
 	}
 }
 
 func TestAP256IdentifierThatIsNotTheOneEncodingOfAPointIsRefused(t *testing.T) {
 	p := newSoftPasskey(t)
-	id := p.ID(t)
+	id := strings.TrimSuffix(p.ID(t), "@"+testDomain)
 	raw, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(id, "p256:"))
 	full, _ := p.key.PublicKey.Bytes()
 	enc := func(b []byte) string { return "p256:" + base64.RawURLEncoding.EncodeToString(b) }
@@ -128,15 +151,15 @@ func TestAP256IdentifierThatIsNotTheOneEncodingOfAPointIsRefused(t *testing.T) {
 func TestAnAssertionOverTheRecordsHashFromTheSigningPageVerifies(t *testing.T) {
 	p := newSoftPasskey(t)
 	hash := sha256.Sum256([]byte("a record's signing bytes"))
-	if err := p.assert(t, hash[:]).VerifyOver(&p.key.PublicKey, hash); err != nil {
+	if err := p.assert(t, hash[:]).VerifyBy(p.ID(t), hash); err != nil {
 		t.Fatalf("Chrome's form: %v", err)
 	}
 	// Safari leaves out crossOrigin, and a browser may add members a receiver ignores.
 	p.clientData = func(ch string) string {
-		return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://cogmer.ai","other_keys_can_be_added_here":"do not compare clientDataJSON against a template"}`
+		return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://` + testDomain + `","other_keys_can_be_added_here":"do not compare clientDataJSON against a template"}`
 	}
 	p.ext = []byte{0xa0} // an empty CBOR map of extensions
-	if err := p.assert(t, hash[:]).VerifyOver(&p.key.PublicKey, hash); err != nil {
+	if err := p.assert(t, hash[:]).VerifyBy(p.ID(t), hash); err != nil {
 		t.Fatalf("Safari's form with extensions: %v", err)
 	}
 }
@@ -152,30 +175,30 @@ func TestEveryCheckOfAnAssertionRefusesTheAssertionThatFailsIt(t *testing.T) {
 		wants string
 	}
 	cases := []tc{
-		{"another site", func(p *softPasskey) Assertion { p.rpID = "probe.cogmer.ai"; return p.assert(t, hash[:]) }, "site other than"},
+		{"another site", func(p *softPasskey) Assertion { p.rpID = "probe.example.test"; return p.assert(t, hash[:]) }, "site other than"},
 		{"user not present", func(p *softPasskey) Assertion { p.flags = flagUserVerified; return p.assert(t, hash[:]) }, "not present"},
 		{"user not verified", func(p *softPasskey) Assertion { p.flags = flagUserPresent; return p.assert(t, hash[:]) }, "did not verify"},
 		{"a creation's client data", func(p *softPasskey) Assertion {
 			p.clientData = func(ch string) string {
-				return `{"type":"webauthn.create","challenge":"` + ch + `","origin":"https://cogmer.ai"}`
+				return `{"type":"webauthn.create","challenge":"` + ch + `","origin":"https://example.test"}`
 			}
 			return p.assert(t, hash[:])
 		}, "not webauthn.get"},
 		{"another record's hash", func(p *softPasskey) Assertion { return p.assert(t, other[:]) }, "not the record's hash"},
 		{"a page on another name under the site", func(p *softPasskey) Assertion {
-			p.origin = "https://u.cogmer.ai"
+			p.origin = "https://u.example.test"
 			return p.assert(t, hash[:])
-		}, "not on https://cogmer.ai"},
-		{"the signing page over http", func(p *softPasskey) Assertion { p.origin = "http://cogmer.ai"; return p.assert(t, hash[:]) }, "not on https://cogmer.ai"},
+		}, "not on https://example.test"},
+		{"the signing page over http", func(p *softPasskey) Assertion { p.origin = "http://example.test"; return p.assert(t, hash[:]) }, "not on https://example.test"},
 		{"a frame of another site", func(p *softPasskey) Assertion {
 			p.clientData = func(ch string) string {
-				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://cogmer.ai","crossOrigin":true}`
+				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://example.test","crossOrigin":true}`
 			}
 			return p.assert(t, hash[:])
 		}, "frame of another site"},
 		{"a top origin", func(p *softPasskey) Assertion {
 			p.clientData = func(ch string) string {
-				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://cogmer.ai","crossOrigin":false,"topOrigin":"https://example.com"}`
+				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://example.test","crossOrigin":false,"topOrigin":"https://example.com"}`
 			}
 			return p.assert(t, hash[:])
 		}, "frame of another site"},
@@ -211,7 +234,7 @@ func TestEveryCheckOfAnAssertionRefusesTheAssertionThatFailsIt(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := newSoftPasskey(t)
-		err := c.make(p).VerifyOver(&p.key.PublicKey, hash)
+		err := c.make(p).VerifyBy(p.ID(t), hash)
 		if err == nil {
 			t.Errorf("%s: the assertion verified", c.name)
 			continue

@@ -39,30 +39,30 @@ test('a page key proves a session with a signature over its handshake hash and n
 });
 
 test('the page sends the user to the signing page with the record, the credential and its own address', () => {
-  const record = signInRecord({ user: 'p256:u', machine: 'm', challenge: 'c' }, 'https://abc.cogmer.ai', { publicKey: 'K' });
-  assert.deepEqual(record, { scheme: 5, user: 'p256:u', machine: 'm', page: 'https://abc.cogmer.ai', pageKey: 'K', challenge: 'c' });
-  const u = new URL(signURL('https://cogmer.ai/sign/', record, 'cred', 'https://abc.cogmer.ai/'));
+  const record = signInRecord({ user: 'p256:u', machine: 'm', challenge: 'c' }, 'https://abc.example.test', { publicKey: 'K' });
+  assert.deepEqual(record, { scheme: 5, user: 'p256:u', machine: 'm', page: 'https://abc.example.test', pageKey: 'K', challenge: 'c' });
+  const u = new URL(signURL('https://cogmer.ai/sign/', record, 'cred', 'https://abc.example.test/'));
   const p = new URLSearchParams(u.hash.slice(1));
   assert.equal(u.origin + u.pathname, 'https://cogmer.ai/sign/');
   assert.equal(p.get('mode'), 'sign');
   assert.equal(p.get('id'), 'cred');
-  assert.equal(p.get('return'), 'https://abc.cogmer.ai/');
+  assert.equal(p.get('return'), 'https://abc.example.test/');
   assert.deepEqual(JSON.parse(dec.decode(unb64u(p.get('record')))), record);
 });
 
 test('a page claims a new machine with the token and its key, and sends the account service the token, the chains and the credential', async () => {
   const k = await makePageKey();
   const hash = crypto.getRandomValues(new Uint8Array(32));
-  const l = await claimLine('tok', 'https://abc.cogmer.ai', k, hash);
+  const l = await claimLine('tok', 'https://abc.example.test', k, hash);
   assert.ok(l.startsWith('claim '));
   const c = JSON.parse(l.slice(6));
   assert.deepEqual(Object.keys(c).sort(), ['claim', 'page', 'pageKey', 'proof']);
-  assert.deepEqual([c.claim, c.page, c.pageKey], ['tok', 'https://abc.cogmer.ai', k.publicKey]);
+  assert.deepEqual([c.claim, c.page, c.pageKey], ['tok', 'https://abc.example.test', k.publicKey]);
   assert.equal(c.proof.length, 86);
 
-  const u = new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.cogmer.ai/'));
+  const u = new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.example.test/'));
   const p = new URLSearchParams(u.hash.slice(1));
-  assert.deepEqual([p.get('mode'), p.get('name'), p.get('return')], ['create', 'Ann', 'https://abc.cogmer.ai/']);
+  assert.deepEqual([p.get('mode'), p.get('name'), p.get('return')], ['create', 'Ann', 'https://abc.example.test/']);
 
   const sent = [];
   const ok = (url, init) => { sent.push([url, init.method, init.credentials, JSON.parse(init.body)]); return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'claimed' }) }); };
@@ -121,15 +121,15 @@ test('a page takes its machine only from its own server, and only for its own na
     asked.push([url, init.cache, init.credentials]);
     return Promise.resolve({ ok: status < 300, status, json: async () => body });
   };
-  assert.equal(await pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: key, name: 'abc.cogmer.ai' })), key);
-  assert.deepEqual(asked, [['https://abc.cogmer.ai' + MACHINE_PATH, 'no-store', 'omit']]);
+  assert.equal(await pageMachine('https://abc.example.test', 'abc.example.test', answering(200, { machine: key, name: 'abc.example.test' })), key);
+  assert.deepEqual(asked, [['https://abc.example.test' + MACHINE_PATH, 'no-store', 'omit']]);
   assert.equal(MACHINE_PATH, '/.well-known/cogmer-machine');
-  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: key, name: 'xyz.cogmer.ai' })), /another page/);
-  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: key })), /another page/);
-  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(404, {})), /no machine/);
-  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: 'not a key', name: 'abc.cogmer.ai' })), /no machine key/);
+  await assert.rejects(pageMachine('https://abc.example.test', 'abc.example.test', answering(200, { machine: key, name: 'xyz.cogmer.ai' })), /another page/);
+  await assert.rejects(pageMachine('https://abc.example.test', 'abc.example.test', answering(200, { machine: key })), /another page/);
+  await assert.rejects(pageMachine('https://abc.example.test', 'abc.example.test', answering(404, {})), /no machine/);
+  await assert.rejects(pageMachine('https://abc.example.test', 'abc.example.test', answering(200, { machine: 'not a key', name: 'abc.example.test' })), /no machine key/);
   // A key of small order, which any party can complete a handshake with, is no machine's.
-  await assert.rejects(pageMachine('https://abc.cogmer.ai', 'abc.cogmer.ai', answering(200, { machine: b64u(Uint8Array.of(1, ...new Uint8Array(31))), name: 'abc.cogmer.ai' })), /small order/);
+  await assert.rejects(pageMachine('https://abc.example.test', 'abc.example.test', answering(200, { machine: b64u(Uint8Array.of(1, ...new Uint8Array(31))), name: 'abc.example.test' })), /small order/);
 });
 
 // machineKey makes an Ed25519 public key in base64url, as a machine's key is written.
@@ -138,7 +138,7 @@ async function machineKey() {
   return b64u(new Uint8Array(await subtle.exportKey('raw', k.publicKey)));
 }
 
-// loadPage runs the page's own script, hosted.js, as a browser would at https://abc.cogmer.ai with
+// loadPage runs the page's own script, hosted.js, as a browser would at https://abc.example.test with
 // hash as its address, with as much of a browser as the script touches. The page's server answers
 // its machine with answer, and every WebSocket the page opens is recorded and ends its handshake
 // unanswered. Each call loads a new instance of the script, and the test's end puts back the
@@ -167,7 +167,7 @@ async function loadPage(t, { hash, kept = {}, answer }) {
     }
   });
   Object.assign(globalThis, {
-    location: { hash, pathname: '/', origin: 'https://abc.cogmer.ai', host: 'abc.cogmer.ai', assign() {}, reload() {} },
+    location: { hash, pathname: '/', protocol: 'https:', origin: 'https://abc.example.test', host: 'abc.example.test', hostname: 'abc.example.test', assign() {}, reload() {} },
     history: { replaceState() {} },
     localStorage: storage,
     sessionStorage: storage,
@@ -198,13 +198,13 @@ const until = async (done, what) => {
 test('a machine key in a link changes nothing, and the page keeps no machine key', async (t) => {
   const theirs = await machineKey();
   const ours = await machineKey();
-  const page = await loadPage(t, { hash: '#m=' + theirs + '&r=misty-canyon', kept: { 'cogmer.machine': theirs }, answer: { machine: ours, name: 'abc.cogmer.ai' } });
+  const page = await loadPage(t, { hash: '#m=' + theirs + '&r=misty-canyon', kept: { 'cogmer.machine': theirs }, answer: { machine: ours, name: 'abc.example.test' } });
   assert.equal(window.cogmerView.room, 'misty-canyon');
   assert.equal(typeof window.cogmerView.stream, 'function');
   assert.equal(typeof window.cogmerView.post, 'function');
   assert.equal(window.cogmerView.roomHref('a b'), '/#r=a+b');
   assert.equal(page.kept['cogmer.machine'], undefined, 'a key an earlier page kept is removed');
-  assert.deepEqual(page.fetched, [['https://abc.cogmer.ai' + MACHINE_PATH, 'no-store']]);
+  assert.deepEqual(page.fetched, [['https://abc.example.test' + MACHINE_PATH, 'no-store']]);
   await page.ready();
   assert.ok(!Object.values(page.kept).some((v) => v.includes(theirs)), 'the link\'s key is kept nowhere');
 });
@@ -215,11 +215,11 @@ test('a claim goes only to the machine the page\'s own server names, whatever ke
   const page = await loadPage(t, {
     hash: '#m=' + theirs + '&mode=created&id=Y3JlZA&publicKey=UEs',
     kept: { 'cogmer.claim': JSON.stringify({ token: 'the token from the sign-up' }) },
-    answer: { machine: ours, name: 'abc.cogmer.ai' },
+    answer: { machine: ours, name: 'abc.example.test' },
   });
   await page.ready();
   await until(() => page.dialed.length === 2, 'the page dialed ' + JSON.stringify(page.dialed));
-  assert.deepEqual(page.dialed, ['wss://abc.cogmer.ai/session', dialURL('wss://relay.cogmer.ai', ours)]);
+  assert.deepEqual(page.dialed, ['wss://abc.example.test/session', dialURL('wss://abc.example.test/.cogmer/relay', ours)]);
   assert.ok(!page.dialed.some((u) => u.includes(theirs)), 'the link\'s key was dialed');
   // The claim ends by offering to try again once the second handshake has failed. The test's end
   // takes the page's globals away, and a claim still running then fails on them after the test.
@@ -244,11 +244,11 @@ test('a page whose server names another page\'s machine dials nothing and says s
 const env = process.env;
 const live = { skip: !env.COGMER_TEST_RELAY && 'no hosted machine named' };
 
-// softPasskey signs as navigator.credentials.get does on the signing page at https://cogmer.ai, with a
+// softPasskey signs as navigator.credentials.get does on the signing page at https://example.test, with a
 // P-256 key the test was given: over the authenticator data and the SHA-256 of the client data.
-async function softAssert(challenge, passkey, origin = 'https://cogmer.ai') {
+async function softAssert(challenge, passkey, origin = 'https://example.test') {
   const key = passkey || await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  const site = new Uint8Array(await subtle.digest('SHA-256', enc.encode('cogmer.ai')));
+  const site = new Uint8Array(await subtle.digest('SHA-256', enc.encode('example.test')));
   const authData = new Uint8Array(37);
   authData.set(site); authData[32] = 0x05;
   const cdj = enc.encode(JSON.stringify({ type: 'webauthn.get', challenge: b64u(challenge), origin, crossOrigin: false }));
@@ -303,7 +303,7 @@ test('a page learns its machine from its own server and opens a session with it'
   const r = await new ViewConn(conn, null).get('/rooms');
   assert.equal(r.status, 401, 'the machine answered, and asked for the proof');
   conn.close();
-  await assert.rejects(pageMachine(env.COGMER_TEST_PAGE, 'abc.cogmer.ai'), /another page/);
+  await assert.rejects(pageMachine(env.COGMER_TEST_PAGE, 'abc.example.test'), /another page/);
 });
 
 test('a page signs in with the passkey, reads the room, acts, and signs in again with its key', live, async () => {
@@ -314,7 +314,7 @@ test('a page signs in with the passkey, reads the room, acts, and signs in again
   assert.equal(ch.status, 200);
   asked.close();
   const challenge = JSON.parse(dec.decode(ch.body));
-  const record = signInRecord(challenge, 'https://abc.cogmer.ai', key);
+  const record = signInRecord(challenge, 'https://abc.example.test', key);
   // What the signing page computes from the record it shows, and has the passkey sign.
   const signed = await softAssert(await recordHash(record));
 
@@ -385,7 +385,7 @@ async function claimStep(token, key, path, body) {
   const conn = await openMachine({ direct: env.COGMER_TEST_CLAIM_DIRECT, key: env.COGMER_TEST_CLAIM_KEY });
   const vc = new ViewConn(conn, null);
   try {
-    const r = await vc.ask(line(await claimLine(token, 'https://abc.cogmer.ai', key, conn.handshakeHash)));
+    const r = await vc.ask(line(await claimLine(token, 'https://abc.example.test', key, conn.handshakeHash)));
     if (r.status !== 200) return { refused: dec.decode(r.body).trim() };
     const a = await vc.post(path, JSON.stringify(body));
     return JSON.parse(dec.decode(a.body));
@@ -448,7 +448,7 @@ test('a page whose claim\'s answer was lost finishes it from a signed-in session
   const page = env.COGMER_TEST_CLAIM_PAGE;
   const onPage = (url, init) => fetch(url, { ...init, headers: { ...init.headers, Origin: page } });
   const onPasskey = async (challenge, rpId, credential) => {
-    assert.deepEqual([rpId, credential], ['cogmer.ai', 'Y3JlZA']);
+    assert.deepEqual([rpId, credential], ['example.test', 'Y3JlZA']);
     const { mode, ...a } = await softAssert(unb64u(challenge), claimed.passkey, page);
     return a;
   };

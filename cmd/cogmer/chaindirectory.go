@@ -14,15 +14,12 @@ import (
 	"time"
 )
 
-// The copy of each passkey user's chain that cogmer.ai keeps (D-309, a user's master key is a
+// The copy of each passkey user's chain that the user's domain keeps (D-309, a user's master key is a
 // passkey for their domain's site), reached over HTTPS. A machine files its user's chain with
 // POST /chains/<credential> and a body of the user, the chain from version 1 to its head and the
 // certificates of the user's hosted machines, and a lookup is GET /chains/<credential>, which
 // answers every chain filed under the credential as filedChain encodes it, or 404 when there is
 // none. The copy answers a refusal with {"error": <why>}.
-
-// defaultChainsURL is where cogmer keeps the copy.
-const defaultChainsURL = "https://cogmer.ai"
 
 // chainsTimeout bounds one filing or lookup. A filing is made while the user waits for a
 // certificate to be made, so a copy that does not answer delays the user by at most this.
@@ -32,13 +29,14 @@ const chainsTimeout = 10 * time.Second
 // keeps under a credential is well under 4MB.
 const maxChainsBody = 4 << 20
 
-// chainsURL is the copy this daemon files with and looks up in: cogmer's, or another that
+// chainsURL is the copy this daemon files with and looks up in: the one at domain, its user's
+// (D-368, a user's identifier names the domain their passkey belongs to), or another that
 // COGMER_CHAINS_URL names, which a test sets.
-func chainsURL() string {
+func chainsURL(domain string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_CHAINS_URL")); v != "" {
 		return strings.TrimRight(v, "/")
 	}
-	return defaultChainsURL
+	return "https://" + domain
 }
 
 // httpDirectory is the chainDirectory at base.

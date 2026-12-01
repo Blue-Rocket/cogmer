@@ -71,7 +71,7 @@ func (d *Daemon) claimMatches(token string) bool {
 
 // checkPageClaim verifies a claim for the session whose handshake hash is hash.
 func (d *Daemon) checkPageClaim(c pageClaimLine, hash [32]byte) error {
-	if !hostedPageRe.MatchString(c.Page) {
+	if !isHostedPage(c.Page, d.domain()) {
 		return errors.New("the claim names no hosted page")
 	}
 	key, err := parsePageKey(c.PageKey)
@@ -82,14 +82,14 @@ func (d *Daemon) checkPageClaim(c pageClaimLine, hash [32]byte) error {
 		return err
 	}
 	if !d.claimMatches(c.Claim) {
-		return errors.New("that claim is not this machine's, or it was used. Sign in at account.cogmer.ai for a new one.")
+		return errors.New("that claim is not this machine's, or it was used. Sign in to your hosting account for a new one.")
 	}
 	return nil
 }
 
 // unclaimedRefusal is what a machine with no user answers a session that does not open with a
 // claim.
-const unclaimedRefusal = "this machine has no user yet, and becomes yours only from the page cogmer.ai sent you to when you signed up"
+const unclaimedRefusal = "this machine has no user yet, and becomes yours only from the page your hosting account sent you to when you signed up"
 
 // claimMux is the routes a session that holds the claim reaches: making an identity with a
 // passkey through the signing page, as the daemon's own page on a computer makes one.
@@ -104,7 +104,7 @@ func (d *Daemon) claimMux() http.Handler {
 // machineChain is what the account service needs to have the operator certify this machine as
 // hosted: the user, the machine's chain, the user's shared-key certificates from version 1 to the
 // head, which show the account service that the head is the user's, and the passkey's credential
-// in base64url, under which the copy at cogmer.ai files the chain.
+// in base64url, under which the copy at the user's domain files the chain.
 type machineChain struct {
 	User        string          `json:"user"`
 	Chain       *Chain          `json:"chain"`

@@ -42,7 +42,9 @@ import (
 
 const schemeRelay = "cr"
 
-// defaultRelayURL is cogmer's relay network, which an address that names no relay means.
+// defaultRelayURL is cogmer's relay network, which an address that names no relay means (D-335,
+// a machine's relay address is its machine key, and cogmer's relay serves it unless the address
+// names another).
 const defaultRelayURL = "wss://relay.cogmer.ai"
 
 var (
@@ -78,12 +80,18 @@ func relayEnabled() bool {
 }
 
 // relayBaseURL is the relay this daemon registers with: COGMER_RELAY_URL, for a user who runs their
-// own, or cogmer's.
-func relayBaseURL() string {
-	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("COGMER_RELAY_URL")), "/"); v != "" {
+// own, or the relay of domain, its user's (D-368, a user's identifier names the domain their passkey
+// belongs to).
+func relayBaseURL(domain string) string {
+	if v := ownRelayURL(); v != "" {
 		return v
 	}
-	return defaultRelayURL
+	return "wss://relay." + domain
+}
+
+// ownRelayURL is the relay COGMER_RELAY_URL names, or "".
+func ownRelayURL() string {
+	return strings.TrimRight(strings.TrimSpace(os.Getenv("COGMER_RELAY_URL")), "/")
 }
 
 // relayHostOf is the host a relay's URL names, which is what an address that names that relay
@@ -117,7 +125,7 @@ func relayURLFor(host string) string {
 	if host == "" {
 		return defaultRelayURL
 	}
-	if base := relayBaseURL(); relayHostOf(base) == host {
+	if base := ownRelayURL(); base != "" && relayHostOf(base) == host {
 		return base
 	}
 	return "wss://" + host
@@ -596,8 +604,8 @@ func (o overlayByRelay) Dial(ctx context.Context, e Endpoint) (net.Conn, error) 
 	if err != nil {
 		return nil, err
 	}
-	// The machine registers with the relay its own daemon uses, which is cogmer's unless the user
-	// runs their own, and then so does this one.
-	at, _ := ParseEndpoint(relayEndpoint(pub, relayBaseURL()))
+	// The machine is a recovery-phrase colleague's, which registers with cogmer's relay unless the
+	// user runs their own, and then so does this one.
+	at, _ := ParseEndpoint(relayEndpoint(pub, relayBaseURL(defaultDomain)))
 	return dialers[schemeRelay].Dial(ctx, at)
 }

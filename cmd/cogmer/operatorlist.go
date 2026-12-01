@@ -21,7 +21,7 @@ import (
 //
 // The root signs a numbered list of revoked operator keys. Each release carries the
 // newest beside checksums.txt and in the program, every daemon fetches it from
-// cogmer.ai once a day, and a daemon takes a list only when its version is higher than
+// its user's domain once a day, and a daemon takes a list only when its version is higher than
 // the one it holds, so a list served old cannot bring a revoked operator back (D-358,
 // the root signs a numbered list of revoked operator keys, which every daemon fetches
 // daily and takes only when newer).
@@ -33,7 +33,6 @@ import (
 var releasedRevocations []byte
 
 // defaultRevocationsURL is where cogmer publishes the newest list.
-const defaultRevocationsURL = "https://cogmer.ai/operator-revocations.json"
 
 // revocationsEvery is how often a daemon fetches the list.
 const revocationsEvery = 24 * time.Hour
@@ -42,17 +41,18 @@ const revocationsEvery = 24 * time.Hour
 // under 600KB.
 const maxRevocationsBody = 1 << 20
 
-// revocationsURL is where this daemon fetches the list: cogmer's, another named by
-// COGMER_REVOCATIONS_URL, or nowhere when COGMER_REVOCATIONS is off, in which case
-// the daemon holds only the lists releases carry.
-func revocationsURL() string {
+// revocationsURL is where this daemon fetches the list: its user's domain's (D-368, a user's
+// identifier names the domain their passkey belongs to), another named by
+// COGMER_REVOCATIONS_URL, or nowhere when COGMER_REVOCATIONS is off, in which case the
+// daemon holds only the lists releases carry.
+func revocationsURL(domain string) string {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_REVOCATIONS")), "off") {
 		return ""
 	}
 	if v := strings.TrimSpace(os.Getenv("COGMER_REVOCATIONS_URL")); v != "" {
 		return v
 	}
-	return defaultRevocationsURL
+	return "https://" + domain + "/operator-revocations.json"
 }
 
 // operatorsSchema is membership.db's one row holding the newest revocation list this

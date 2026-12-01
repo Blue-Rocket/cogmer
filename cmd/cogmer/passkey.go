@@ -14,21 +14,15 @@ import (
 )
 
 // A user whose master key is a passkey (D-309, a user's master key is a passkey for
-// their domain's site) is named by the passkey's P-256 public key, and each record the
-// passkey signs carries a WebAuthn assertion whose challenge is the record's hash
-// (D-330, a record the passkey signs is a WebAuthn assertion over the hash of its
-// fields, its scheme among them). This file reads the identifier and checks an
-// assertion; the records are in idrecords.go.
+// their domain's site) is named by the passkey's P-256 public key and the domain the
+// passkey belongs to, written p256:<point>@<domain> (D-368, a user's identifier names the
+// domain their passkey belongs to), and each record the passkey signs carries a WebAuthn
+// assertion whose challenge is the record's hash (D-330, a record the passkey signs is a
+// WebAuthn assertion over the hash of its fields, its scheme among them). This file reads
+// the identifier and checks an assertion; the records are in idrecords.go. cogmer's root
+// keys are written p256:<point> with no domain, since the root's site is the program's own.
 
-// passkeySite is the WebAuthn relying party every passkey of a user belongs to, and
-// passkeyOrigin the one page whose assertions a receiver counts. A page on any other
-// name under the site can ask for the same passkey, so the origin is what limits the
-// records that count to the ones the signing page chose.
-const (
-	passkeySite   = "cogmer.ai"
-	passkeyOrigin = "https://cogmer.ai"
-	p256Prefix    = "p256:"
-)
+const p256Prefix = "p256:"
 
 // The authenticator data's flags (WebAuthn Level 3, 6.1): the user was present, and
 // the authenticator verified the user with a face, a fingerprint or a PIN.
@@ -49,24 +43,68 @@ var b64Strict = base64.RawURLEncoding.Strict()
 func IsP256ID(id string) bool { return strings.HasPrefix(id, p256Prefix) }
 
 // CheckUserID reports whether id names a key a user can be: an Ed25519 master key, or
-// the P-256 key of a passkey (D-309, a user's master key is a passkey for their
-// domain's site). A machine, a shared key, a cloud key and a session key are only ever
-// Ed25519, and are read with PublicFromPeerID.
+// the P-256 key of a passkey with its domain (D-309, a user's master key is a passkey for
+// their domain's site). A machine, a shared key, a cloud key and a session key are only
+// ever Ed25519, and are read with PublicFromPeerID.
 func CheckUserID(id string) error {
 	if IsP256ID(id) {
-		_, err := P256FromID(id)
+		_, _, err := UserKey(id)
 		return err
 	}
 	_, err := PublicFromPeerID(id)
 	return err
 }
 
-// keyBody is an identifier as written without the prefix that names its kind of key.
+// keyBody is an identifier as written without the prefix that names its kind of key and
+// without a passkey user's domain, which is the part that tells two keys apart.
 func keyBody(id string) string {
 	if IsP256ID(id) {
-		return strings.TrimPrefix(id, p256Prefix)
+		key, _, _ := strings.Cut(strings.TrimPrefix(id, p256Prefix), "@")
+		return key
 	}
 	return strings.TrimPrefix(id, keyPrefix)
+}
+
+// splitUserID separates a passkey user's identifier into the key, written as a root key
+// is, and the domain, refusing one with no domain or a domain that is not a host name in
+// lower case.
+func splitUserID(id string) (key, domain string, err error) {
+	key, domain, ok := strings.Cut(id, "@")
+	if !ok {
+		return "", "", fmt.Errorf("passkey identifier %.24q names no domain", id)
+	}
+	if err := checkDomain(domain); err != nil {
+		return "", "", fmt.Errorf("passkey identifier: %w", err)
+	}
+	return key, domain, nil
+}
+
+// UserIDFromPublic writes a passkey user: the key as P256IDFromPublic writes it, @, and the
+// domain the passkey belongs to.
+func UserIDFromPublic(pub *ecdsa.PublicKey, domain string) (string, error) {
+	if err := checkDomain(domain); err != nil {
+		return "", err
+	}
+	key, err := P256IDFromPublic(pub)
+	if err != nil {
+		return "", err
+	}
+	return key + "@" + domain, nil
+}
+
+// UserKey recovers the key and the domain a passkey user's identifier names, refusing an
+// identifier that is not the one encoding of both, so that one key on one domain has one
+// identifier.
+func UserKey(id string) (*ecdsa.PublicKey, string, error) {
+	key, domain, err := splitUserID(id)
+	if err != nil {
+		return nil, "", err
+	}
+	pub, err := P256FromID(key)
+	if err != nil {
+		return nil, "", err
+	}
+	return pub, domain, nil
 }
 
 // P256IDFromPublic writes pub as an identifier: the prefix and the 33-byte compressed
@@ -89,6 +127,9 @@ func P256IDFromPublic(pub *ecdsa.PublicKey) (string, error) {
 // decode to a point on the curve, or that decodes but is not the one encoding of
 // its point, is refused, so that one key has one identifier.
 func P256FromID(id string) (*ecdsa.PublicKey, error) {
+	if strings.Contains(id, "@") {
+		return nil, errors.New("a P-256 key with a domain is a user, read with UserKey")
+	}
 	if !IsP256ID(id) {
 		return nil, fmt.Errorf("identifier %.16q is not a P-256 key (no %q prefix)", id, p256Prefix)
 	}
@@ -155,15 +196,24 @@ func decodePart(name, s string) ([]byte, error) {
 // whose assertions count for it.
 type relyingParty struct{ site, origin string }
 
-// userParty is where a user's passkey signs (D-309, a user's master key is a passkey for
-// their domain's site).
-var userParty = relyingParty{site: passkeySite, origin: passkeyOrigin}
+// userParty is where the passkeys of domain sign: the domain is the site, and the signing
+// page at https:// and the domain is the one page whose assertions a receiver counts. A page
+// on any other name under the site can ask for the same passkey, so the origin is what
+// limits the records that count to the ones the signing page chose (D-330).
+func userParty(domain string) relyingParty {
+	return relyingParty{site: domain, origin: "https://" + domain}
+}
 
-// VerifyOver checks that the passkey whose key is pub signed hash on the signing page,
-// with the user verified (D-330). The signature counter is not read: a synced passkey
-// reports 0, and no receiver sees every assertion a passkey gives.
-func (a Assertion) VerifyOver(pub *ecdsa.PublicKey, hash [32]byte) error {
-	return a.verifyFor(userParty, pub, hash)
+// VerifyBy checks that the passkey of user, whose identifier names its key and its domain,
+// signed hash on its domain's signing page, with the user verified (D-330, D-368). The
+// signature counter is not read: a synced passkey reports 0, and no receiver sees every
+// assertion a passkey gives.
+func (a Assertion) VerifyBy(user string, hash [32]byte) error {
+	pub, domain, err := UserKey(user)
+	if err != nil {
+		return err
+	}
+	return a.verifyFor(userParty(domain), pub, hash)
 }
 
 // verifyFor is VerifyOver for the relying party rp, which is the user's passkey or

@@ -1,4 +1,4 @@
-// A hosted user's page at https://<id>.cogmer.ai (D-345, D-347). It runs before the view's own script,
+// A hosted user's page at https://<id>.<domain>, under its operator's domain (D-345, D-347). It runs before the view's own script,
 // defines the cogmerView object that script looks for, and fills it with a session to the user's
 // hosted machine, whose key it asks its own server for (D-362, a hosted page asks its own server for
 // its machine's key): it opens the session, signs in, polls the room as the static page of a cloud
@@ -16,10 +16,21 @@ import {
 } from './session.js';
 import { openPairing } from './pairing.js';
 
-const RELAY = 'wss://relay.cogmer.ai';
-const WAKE = 'https://wake.cogmer.ai';
-const SIGN = 'https://cogmer.ai/sign/';
-const ACCOUNT = 'https://account.cogmer.ai';
+// The page reaches the relay, the wake host and the account service through its own origin, which
+// the operator's edge proxy forwards, so that its files name no domain and its policy allows only
+// 'self' (D-369, a hosted page reaches every service through its own origin).
+const RELAY = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/.cogmer/relay';
+const WAKE = location.origin + '/.cogmer/wake';
+const ACCOUNT = location.origin + '/.cogmer/account';
+// DOMAIN is the operator's domain, which the page's name is under.
+const DOMAIN = location.hostname.slice(location.hostname.indexOf('.') + 1);
+// signPage is the signing page of the domain user's identifier names, or of the operator's domain
+// for a user not made yet, whose passkey is made there (D-368, a user's identifier names the domain
+// their passkey belongs to).
+function signPage(user) {
+  const at = user ? user.indexOf('@') : -1;
+  return 'https://' + (at >= 0 ? user.slice(at + 1) : DOMAIN) + '/sign/';
+}
 const REQUEST_WITHIN = 10000;
 // The two-word exchange waits up to 90 seconds for the colleague.
 const EXCHANGE_WITHIN = 150000;
@@ -307,7 +318,7 @@ async function signIn() {
     const ch = JSON.parse(dec.decode(r.body));
     const record = signInRecord(ch, location.origin, await pageKey());
     pending.set({ record, room });
-    location.assign(signURL(SIGN, record, ch.credential, location.origin + '/'));
+    location.assign(signURL(signPage(record.user), record, ch.credential, location.origin + '/'));
   } catch (err) {
     needsSignIn = true;
     say('Could not start signing in: ' + (err instanceof RefusedError ? 'your machine is still asleep; try again in a moment' : err.message), 'signin');
@@ -328,7 +339,7 @@ async function checkSetUp() {
   let m;
   try { m = await request('/hosted/chain').then(parse); } catch { return; }
   if (m.error || m.hosted || certifiedAt.recent()) return;
-  say('Setting up this machine did not finish: cogmer has not certified it as a machine it hosts for you.', 'finish');
+  say('Setting up this machine did not finish: the operator of ' + DOMAIN + ' has not certified it as a machine it hosts for you.', 'finish');
 }
 
 // finishSetUp sends the account service the machine's chain with an assertion of the user's passkey
@@ -348,7 +359,7 @@ async function finishSetUp() {
       try { await finishClaim(ACCOUNT, m); } catch (err) { if (!(err instanceof CertifiedError)) throw err; done = true; }
     }
     certifiedAt.set();
-    say(done ? '' : 'cogmer is certifying this machine as one it hosts for you.');
+    say(done ? '' : 'The operator of ' + DOMAIN + ' is certifying this machine as one it hosts for you.');
   } catch (err) {
     say('Setting up this machine did not finish: ' + (err instanceof AsleepError ? 'your machine is asleep; try again in a moment' : err.message), 'finish');
   } finally {
@@ -411,16 +422,16 @@ async function claimMachineNow() {
   const next = (res) => {
     if (res.refused) { show(el('p', 'Your machine did not take this page\'s claim: ' + res.refused), button('Continue', dropClaim)); return; }
     if (res.error) { failed(res.error, form); return; }
-    if (res.status === 'create') { location.assign(createURL(SIGN, res.create, location.origin + '/')); return; }
-    if (res.status === 'sign') { location.assign(signURL(SIGN, res.record, res.credential, location.origin + '/')); return; }
+    if (res.status === 'create') { location.assign(createURL(signPage(null), res.create, location.origin + '/')); return; }
+    if (res.status === 'sign') { location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/')); return; }
     failed('Your machine gave an answer this page does not know.', form);
   };
   async function certify() {
-    show(el('p', 'Your identity is made. Asking cogmer to certify this machine as one it hosts for you…'));
+    show(el('p', 'Your identity is made. Asking the operator of ' + DOMAIN + ' to certify this machine as one it hosts for you…'));
     try {
       await claimMachine(ACCOUNT, claiming.token, claiming.machine);
     } catch (err) {
-      failed('cogmer did not certify this machine yet: ' + err.message, certify);
+      failed('The operator of ' + DOMAIN + ' did not certify this machine yet: ' + err.message, certify);
       return;
     }
     claimKept.clear();
@@ -438,8 +449,8 @@ async function claimMachineNow() {
       next(await claimStep('/identity/passkey/create', { displayName: name.value, machineName: 'hosted' }));
     });
     show(
-      el('p', 'Your identity is a passkey for cogmer.ai, which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at cogmer.ai twice: once to make the passkey and once to sign your first key with it. That page is served by cogmer, which sees your network address, and if cogmer.ai is ever lost no passkey made under it can sign again.'),
-      el('p', 'Your machine sends cogmer.ai a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends account.cogmer.ai the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that cogmer certifies this machine as one it hosts for you.'),
+      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' twice: once to make the passkey and once to sign your first key with it. Whoever runs ' + DOMAIN + ' serves that page and sees your network address, and if ' + DOMAIN + ' is ever lost no passkey made under it can sign again.'),
+      el('p', 'Your machine sends ' + DOMAIN + ' a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'),
       el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
   }
   if (claiming.machine) { certify(); return; }

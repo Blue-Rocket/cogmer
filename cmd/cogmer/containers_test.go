@@ -58,6 +58,7 @@ var (
 
 func TestMain(m *testing.M) {
 	forgetInheritedHome()
+	_ = os.Setenv(domainVar, testDomain)
 	code := m.Run()
 	imagesMu.Lock()
 	for repo, tag := range imagesBuilt {
@@ -283,6 +284,7 @@ func (m *box) env() []string {
 	return append([]string{
 		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off",
 		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_PEER_ENDPOINT=" + m.name + ":4783", "COGMER_HOST=claude",
+		"COGMER_DOMAIN=" + testDomain,
 	}, m.extraEnv...)
 }
 
@@ -709,9 +711,14 @@ func (p *boxPairing) wait(t *testing.T) string {
 // the passkey, and the passkey signs the first certificate. It returns the user's
 // identifier.
 func (m *box) createUser(display, machineName string) string {
+	m.c.t.Helper()
+	return m.createUserWith(newSoftPasskey(m.c.t), display, machineName)
+}
+
+// createUserWith is createUser with the passkey p, which may belong to a domain of its own.
+func (m *box) createUserWith(p *softPasskey, display, machineName string) string {
 	t := m.c.t
 	t.Helper()
-	p := newSoftPasskey(t)
 	var start passkeyPage
 	m.mustPost("/identity/passkey/create", createRequest{DisplayName: display, MachineName: machineName}, &start)
 	if start.Error != "" {
@@ -937,6 +944,42 @@ func TestContainerUsersMachineAddedWithWordsSharesTheRoom(t *testing.T) {
 
 	got = handOver(t, r.name, r.alice, r.aliceS, laptop, laptopS, "alice says welcome, laptop")
 	mustSee(t, "bob's laptop", got, "alice says welcome, laptop")
+}
+
+// TestContainerUsersOfTwoDomainsShareARoom runs this tree's binary: alice is a user of one
+// domain and bob of another, as a user of cogmer.ai and a user of an operator's own service
+// are, and the two pair, share a room and are each given the other's turns as verified (D-368,
+// a user's identifier names the domain their passkey belongs to). A machine checks bob's
+// records against bob's domain, so a check fixed to one domain fails here.
+func TestContainerUsersOfTwoDomainsShareARoom(t *testing.T) {
+	const otherDomain = "other.test"
+	c := newCluster(t)
+	img := harnessImage(t, imageWork)
+	r := &sharedRoom{alice: c.start("alice", img), bob: c.startWith("bob", img, "COGMER_DOMAIN="+otherDomain),
+		aliceS: "session-alice-1", bobS: "session-bob-1"}
+	alice := r.alice.createUser("Alice", "alice-laptop")
+	p := newSoftPasskey(t)
+	p.domain, p.rpID, p.origin = otherDomain, otherDomain, "https://"+otherDomain
+	bob := r.bob.createUserWith(p, "Bob", "bob-desktop")
+	if !strings.HasSuffix(alice, "@"+testDomain) || !strings.HasSuffix(bob, "@"+otherDomain) {
+		t.Fatalf("the users are %s and %s, not one of each domain", alice, bob)
+	}
+	pairBoxes(t, r.alice, r.bob, "bob", "alice")
+	r.name = r.alice.createRoom(r.aliceS)
+	if out := r.alice.mustCLI(r.aliceS, "invite", "bob"); !strings.Contains(out, "Told them") {
+		t.Fatalf("alice's invitation did not reach bob:\n%s", out)
+	}
+	if out := r.bob.mustCLI(r.bobS, "join", r.name); !strings.Contains(out, "joined "+r.name) {
+		t.Fatalf("bob did not join %s:\n%s", r.name, out)
+	}
+	got := handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")
+	if tr := mustSee(t, "bob", got, "alice says the parser is done"); !tr.Verified {
+		t.Fatalf("bob was given alice's turn as unverified")
+	}
+	got = handOver(t, r.name, r.bob, r.bobS, r.alice, r.aliceS, "bob says the tests pass")
+	if tr := mustSee(t, "alice", got, "bob says the tests pass"); tr.Label != "bob" || !tr.Verified {
+		t.Fatalf("alice was given bob's turn labeled %q, verified %v", tr.Label, tr.Verified)
+	}
 }
 
 // TestContainerUpgradeKeepsAPairedRoom pairs two users and shares a room on main's

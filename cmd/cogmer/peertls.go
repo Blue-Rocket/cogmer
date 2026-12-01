@@ -259,7 +259,8 @@ func (p *peerTLS) reset() {
 // message without ending TLS, passes a connection that offers it through to the machine and
 // ends TLS itself for any other, which is a browser loading the user's page at the same name
 // (D-338, a dialer reaches a machine through the relay by its key, and first at a public name
-// when it knows one; D-346, a hosted user's page is at <id>.cogmer.ai under one wildcard
+// when it knows one; D-346, a hosted user's page is at <id> under its operator's domain, a
+// name that tells nothing of the user, under one wildcard
 // certificate).
 const peerALPN = "cogmer-peer/1"
 

@@ -380,7 +380,7 @@ func (b *chromeBrowser) importPasskey(key *ecdsa.PrivateKey, credential, handle 
 	}
 	addCredential := cdp.Command[params, cdp.Empty]{Method: webauthn.CommandAddCredential}
 	_, err = chromedp.Call(b.ctx, addCredential, params{AuthenticatorID: b.auth, Credential: passkey{
-		CredentialID: id, IsResidentCredential: true, RpID: passkeySite, PrivateKey: pkcs8,
+		CredentialID: id, IsResidentCredential: true, RpID: testDomain, PrivateKey: pkcs8,
 		UserHandle: []byte(handle), BackupEligibility: true, BackupState: true,
 	}})
 	if err != nil {
@@ -449,14 +449,14 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 		t.Fatalf("the authenticator holds %d passkeys, want the one the page made", len(creds))
 	}
 	c := creds[0]
-	if c.RpID != passkeySite || string(c.UserHandle) != "abc" {
-		t.Errorf("the passkey is for %q with the user handle %q, want cogmer.ai and the page's id", c.RpID, c.UserHandle)
+	if c.RpID != testDomain || string(c.UserHandle) != "abc" {
+		t.Errorf("the passkey is for %q with the user handle %q, want %s and the page's id", c.RpID, c.UserHandle, testDomain)
 	}
 	k, err := x509.ParsePKCS8PrivateKey(c.PrivateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := P256IDFromPublic(&k.(*ecdsa.PrivateKey).PublicKey)
+	user, err := UserIDFromPublic(&k.(*ecdsa.PrivateKey).PublicKey, testDomain)
 	if err != nil {
 		t.Fatal(err)
 	}

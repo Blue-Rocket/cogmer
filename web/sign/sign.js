@@ -5,10 +5,14 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, signInAllowed } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed } from "./record.js";
 import { hostedPageOfUser } from "./hosting.js";
 
-const SITE = "cogmer.ai";
+// The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
+// a user's identifier names the domain their passkey belongs to).
+const SITE = location.hostname;
+// The page's text names the domain it is served at, which it is written with as cogmer's.
+for (const c of document.querySelectorAll("code.domain")) c.textContent = SITE;
 const ask = document.getElementById("ask");
 const what = document.getElementById("what");
 const go = document.getElementById("go");
@@ -43,7 +47,7 @@ function decodeRecord(s) {
 // it is made for, so that the page returns its signatures to that page alone, or random
 // bytes for a passkey made for a daemon on the user's own computer (D-309).
 function userHandle() {
-  const id = hostedID(ret);
+  const id = hostedID(ret, SITE);
   return id ? new TextEncoder().encode(id) : crypto.getRandomValues(new Uint8Array(16));
 }
 
@@ -76,8 +80,8 @@ async function sign(challenge, id) {
     signature: b64u(new Uint8Array(r.signature)),
   };
   // A passkey made on the user's own computer names no hosted page, and the page returns to one
-  // only when the user's chain at cogmer.ai certifies it as a machine of this user (D-309).
-  if (!returnAllowed(ret, handle) && !(hostedID(ret) !== null && await hostedPageOfUser(ret, signed.id, signed, challenge))) {
+  // only when the user's chain at this domain certifies it as a machine of this user (D-309).
+  if (!returnAllowed(ret, handle, SITE) && !(hostedName(ret) !== null && await hostedPageOfUser(ret, signed.id, signed, challenge))) {
     throw new Error("this passkey was not made for the page that sent you here, and no hosted machine of yours is certified there, so its signature is not sent there");
   }
   return signed;
@@ -90,7 +94,7 @@ async function identify() {
     challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: SITE, userVerification: "required",
   } });
   const handle = a.response.userHandle ? new TextDecoder().decode(a.response.userHandle) : "";
-  if (!returnAllowed(ret, handle)) {
+  if (!returnAllowed(ret, handle, SITE)) {
     throw new Error("this passkey was not made for the page that sent you here");
   }
   const r = a.response;
@@ -103,7 +107,7 @@ async function identify() {
 }
 
 async function main() {
-  if (!returnAllowed(ret, null)) {
+  if (!returnAllowed(ret, null, SITE)) {
     ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
     return;
   }

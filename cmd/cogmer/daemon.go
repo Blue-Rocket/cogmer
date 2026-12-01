@@ -145,7 +145,7 @@ type Daemon struct {
 	// advertise is the address this machine tells the user's other machines, which is
 	// AdvertisedEndpoint unless a test runs several machines that share one.
 	flows selfFlows
-	// directory is the copy of each passkey user's chain that cogmer.ai keeps, from
+	// directory is the copy of each passkey user's chain that the user's domain keeps, from
 	// which a user who lost every machine recovers (D-309), or nil where there is none.
 	directory chainDirectory
 	home      string

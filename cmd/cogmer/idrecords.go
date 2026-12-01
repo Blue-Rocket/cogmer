@@ -355,11 +355,10 @@ func (c SharedKeyCert) verifyPasskey(msg []byte) error {
 	if _, err := PublicFromPeerID(c.SharedKey); err != nil {
 		return fmt.Errorf("shared key: %w", err)
 	}
-	master, err := P256FromID(c.User)
-	if err != nil {
+	if _, _, err := UserKey(c.User); err != nil {
 		return fmt.Errorf("user: %w", err)
 	}
-	if err := c.Assertion.VerifyOver(master, sha256.Sum256(msg)); err != nil {
+	if err := c.Assertion.VerifyBy(c.User, sha256.Sum256(msg)); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
 	}
 	return nil
@@ -585,7 +584,7 @@ func (r Removal) checkShape() error {
 		if r.SignerLevel != LevelMaster || r.Signer != r.User {
 			return errors.New("a removal the passkey signs is the master's, signed by the user the removal names")
 		}
-		if _, err := P256FromID(r.User); err != nil {
+		if _, _, err := UserKey(r.User); err != nil {
 			return fmt.Errorf("user: %w", err)
 		}
 	}
@@ -790,8 +789,7 @@ func (r Removal) Verify() error {
 	if r.Assertion == nil {
 		return errors.New("a passkey's removal carries no assertion")
 	}
-	master, _ := P256FromID(r.User) // checkShape has read it
-	if err := r.Assertion.VerifyOver(master, sha256.Sum256(msg)); err != nil {
+	if err := r.Assertion.VerifyBy(r.User, sha256.Sum256(msg)); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
 	}
 	return nil

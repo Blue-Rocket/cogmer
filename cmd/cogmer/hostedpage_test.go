@@ -123,7 +123,7 @@ func (h *hostedMachine) dialSocket(t *testing.T, ctx context.Context) *pageSessi
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", h.socket)
 	}}}
-	c, _, err := websocket.Dial(ctx, "ws://abc.cogmer.ai/session", &websocket.DialOptions{HTTPClient: client})
+	c, _, err := websocket.Dial(ctx, "ws://abc.example.test/session", &websocket.DialOptions{HTTPClient: client})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func (h *hostedMachine) challenge(t *testing.T, ctx context.Context) pageChallen
 // signInLine is what a page sends after the user signed in with passkey p on the signing page.
 func signInLine(t *testing.T, ch pageChallengeReply, p *softPasskey, k pageKey, hash [32]byte) string {
 	t.Helper()
-	return signInLineFor(t, "https://abc.cogmer.ai", ch, p, k, hash)
+	return signInLineFor(t, "https://abc.example.test", ch, p, k, hash)
 }
 
 // signInLineFor is signInLine for the page at page.
@@ -386,7 +386,7 @@ func TestAHostedPagesSignInWithAWrongPasskeyIsRefused(t *testing.T) {
 	})
 	try("an assertion made on another page", func(s *pageSession) string {
 		p := *h.passkey
-		p.origin = "https://abc.cogmer.ai"
+		p.origin = "https://abc.example.test"
 		return signInLine(t, h.challenge(t, ctx), &p, k, s.hash)
 	})
 
@@ -407,18 +407,18 @@ func TestAHostedMachineTakesASignInOnlyForThePageAtItsPublicName(t *testing.T) {
 	h := newHostedMachine(t)
 	h.d.mu.Lock()
 	chain := *h.d.id.Chain
-	chain.Hosting = &Hosting{Machine: HostedCert{PublicName: "k3x9q.cogmer.ai"}}
+	chain.Hosting = &Hosting{Machine: HostedCert{PublicName: "k3x9q.example.test"}}
 	h.d.id.Chain = &chain
 	h.d.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	k := newPageKey(t)
 	s := h.dialSocket(t, ctx)
-	if status, body := s.get(signInLineFor(t, "https://abc.cogmer.ai", h.challenge(t, ctx), h.passkey, k, s.hash)); status != "401" {
+	if status, body := s.get(signInLineFor(t, "https://abc.example.test", h.challenge(t, ctx), h.passkey, k, s.hash)); status != "401" {
 		t.Errorf("a sign-in for a page at another name was answered %s %s", status, body)
 	}
 	s = h.dialSocket(t, ctx)
-	if status, body := s.get(signInLineFor(t, "https://k3x9q.cogmer.ai", h.challenge(t, ctx), h.passkey, k, s.hash)); status != "200" {
+	if status, body := s.get(signInLineFor(t, "https://k3x9q.example.test", h.challenge(t, ctx), h.passkey, k, s.hash)); status != "200" {
 		t.Errorf("a sign-in for the page at the machine's public name was answered %s %s", status, body)
 	}
 }
@@ -503,7 +503,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	fresh := newUnclaimedMachine(t, "the token from the sign-up")
 	freshDirect := httptest.NewServer(fresh.d.SocketHandler())
 	t.Cleanup(freshDirect.Close)
-	const freshPage = "https://abc.cogmer.ai"
+	const freshPage = "https://abc.example.test"
 	var claims, finished []string
 	var challenge [32]byte
 	account := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -525,7 +525,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 				refuse(http.StatusConflict, "this machine is certified")
 			default:
 				_, _ = rand.Read(challenge[:])
-				_ = json.NewEncoder(w).Encode(map[string]string{"challenge": b64Strict.EncodeToString(challenge[:]), "rpId": "cogmer.ai"})
+				_ = json.NewEncoder(w).Encode(map[string]string{"challenge": b64Strict.EncodeToString(challenge[:]), "rpId": testDomain})
 			}
 			return
 		}
@@ -548,16 +548,16 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 			claims = append(claims, req.Claim)
 			_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
 		case r.URL.Path == "/api/claim/passkey":
-			pub, err := P256FromID(req.Chain.Shared.User)
+			pub, _, err := UserKey(req.Chain.Shared.User)
 			if err == nil {
-				err = req.Assertion.verifyFor(relyingParty{site: passkeySite, origin: freshPage}, pub, challenge)
+				err = req.Assertion.verifyFor(relyingParty{site: testDomain, origin: freshPage}, pub, challenge)
 			}
 			switch {
 			case r.Header.Get("Origin") != freshPage:
 				refuse(http.StatusForbidden, "only the machine's own page finishes a claim")
 			case err != nil:
 				refuse(http.StatusForbidden, "the assertion: "+err.Error())
-			case req.Assertion.VerifyOver(pub, challenge) == nil:
+			case req.Assertion.VerifyBy(req.Chain.Shared.User, challenge) == nil:
 				refuse(http.StatusInternalServerError, "an assertion made on the page counted as a record of the user's")
 			default:
 				finished = append(finished, req.Credential)
@@ -674,9 +674,28 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	}
 }
 
+// The hosted page's files name no domain, so that the files a release hashes are the ones every
+// operator serves at its own domain, and the page reaches every service through its own origin
+// (D-369, a hosted page reaches every service through its own origin).
+func TestTheHostedPagesFilesNameNoDomain(t *testing.T) {
+	dir := buildHostedPage(t)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		b := string(mustRead(t, filepath.Join(dir, e.Name())))
+		for _, domain := range []string{"cogmer.ai", "cogmer.dev"} {
+			if i := strings.Index(b, domain); i >= 0 {
+				t.Errorf("%s names %s: %.80q", e.Name(), domain, b[max(0, i-40):])
+			}
+		}
+	}
+}
+
 // The hosted page carries a policy that runs only its own scripts, loads no image from an address,
 // allows no style but its own and the table alignments the daemon writes, and contacts nothing but
-// its own address, the relay and the wake endpoint (D-348). The page holds no inline script and no
+// its own origin (D-348, D-369). The page holds no inline script and no
 // inline handler, so that markup a renderer let through could not run even if the policy did not
 // stop it.
 func TestTheHostedPageIsBuiltWithAStrictPolicyAndNoInlineScript(t *testing.T) {
@@ -693,7 +712,7 @@ func TestTheHostedPageIsBuiltWithAStrictPolicyAndNoInlineScript(t *testing.T) {
 	}
 	for _, want := range []string{
 		"default-src 'none'", "script-src 'self';", "img-src blob:;", "base-uri 'none'", "form-action 'none'",
-		"connect-src 'self' wss://relay.cogmer.ai https://wake.cogmer.ai https://account.cogmer.ai;",
+		"connect-src 'self';",
 	} {
 		if !strings.Contains(policy, want) {
 			t.Errorf("the policy lacks %q: %s", want, policy)

@@ -59,7 +59,7 @@ func newUnclaimedMachine(t *testing.T, token string) *hostedMachine {
 // claimLine is the first line of a session from a page that holds the claim token.
 func claimLine(t *testing.T, token string, k pageKey, hash [32]byte) string {
 	t.Helper()
-	raw, _ := json.Marshal(pageClaimLine{Claim: token, Page: "https://abc.cogmer.ai", PageKey: k.public(), Proof: k.proof(t, hash)})
+	raw, _ := json.Marshal(pageClaimLine{Claim: token, Page: "https://abc.example.test", PageKey: k.public(), Proof: k.proof(t, hash)})
 	return "claim " + string(raw)
 }
 
@@ -374,7 +374,7 @@ func TestTheHostedChainIsReadOnlyInASignedInSession(t *testing.T) {
 
 	h.d.mu.Lock()
 	chain := *h.d.id.Chain
-	chain.Hosting = &Hosting{Machine: HostedCert{PublicName: "k3x9q.cogmer.ai"}}
+	chain.Hosting = &Hosting{Machine: HostedCert{PublicName: "k3x9q.example.test"}}
 	next := *h.d.id
 	next.Chain = &chain
 	h.d.id = &next

@@ -209,7 +209,7 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.id.HasUser() {
-		writeJSON(w, passkeyPage{Error: "This machine speaks for a user already."})
+		writeJSON(w, passkeyPage{Error: d.speaksForUser()})
 		return
 	}
 	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
@@ -250,7 +250,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for a passkey. Start again from this page."})
 		return
 	}
-	user, err := userFromSPKI(req.PublicKey)
+	user, err := userFromSPKI(req.PublicKey, d.domain())
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
@@ -312,8 +312,8 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 }
 
 // userFromSPKI is the user identifier of the public key a browser returned for a new
-// passkey, which is P-256 or refused.
-func userFromSPKI(s string) (string, error) {
+// passkey of domain, which is P-256 or refused.
+func userFromSPKI(s, domain string) (string, error) {
 	raw, err := b64Strict.DecodeString(s)
 	if err != nil {
 		return "", errors.New("the signing page handed back no public key")
@@ -326,7 +326,7 @@ func userFromSPKI(s string) (string, error) {
 	if !ok {
 		return "", errors.New("the passkey's key is not on P-256")
 	}
-	return P256IDFromPublic(ec)
+	return UserIDFromPublic(ec, domain)
 }
 
 // setPasskey records the passkey's credential in identity.json, so that the signing

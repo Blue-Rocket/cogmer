@@ -807,20 +807,25 @@ taking part.
 The page first asks whether the user has used cogmer on another machine, so that a
 user who has is never made into a second peer by accident.
 
-A user who has not is given a new identity made with a passkey for the site cogmer.ai,
-which the user's device makes and keeps and syncs to the user's other devices, and which
+A user who has not is given a new identity made with a passkey for the site of the
+service the user's plugin names, cogmer.ai for cogmer's own, which the user's device makes and keeps and syncs to the user's other devices, and which
 signs the vouching for the user's first machine. No page, machine or operator can copy
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 
-The passkey signs only on a page that cogmer serves at cogmer.ai, to which the user's
-machine sends the user and which sends the user back. That page shows what the passkey
+The passkey signs only on a page that the service serves at its own domain, to which the
+user's machine sends the user and which sends the user back. That page shows what the passkey
 is to sign before the user answers the device's prompt, since the prompt itself names
 only the site, so that the user can refuse to sign something they did not ask for. It
 sends the passkey's answer back only to a page on the user's own computer or to the
 user's own hosted page, so that no other site can obtain a signature through it.
 
-Every passkey identity depends on the name cogmer.ai. Whoever serves the signing page
+A user's identity names the domain of the service it belongs to, and users of different
+services share rooms as users of one service do, so that an organization can run a service
+of its own, whose users' records and addresses cogmer never sees, without cutting its users
+off from colleagues elsewhere.
+
+Every passkey identity depends on the name of its service's domain. Whoever serves the signing page
 sees the user's network address each time the user signs and supplies the script that
 chooses what is signed, and if the name is lost no passkey made under it signs again.
 The page that makes the passkey tells the user so before it is made, so that a user
@@ -918,7 +923,7 @@ revoked, or whose operator's certificate has ended, so that an operator that bre
 cogmer's commitments loses its place in every room without each colleague having to
 notice.
 
-Every machine fetches the list of operators cogmer has revoked from cogmer.ai once a day,
+Every machine fetches the list of operators cogmer has revoked from its user's service once a day,
 and each release carries the newest list, so that a revocation reaches a machine within a
 day whether or not its user updates.
 
@@ -949,7 +954,7 @@ Whether a room is for self-hosted machines only is set when the room is created 
 never changes, so that no guest can later open the room to an operator.
 
 A hosted user reads and acts on their rooms in a page at an address of their own under
-cogmer.ai, which names nothing about them, so that a user with no computer that runs cogmer
+their operator's domain, which names nothing about them, so that a user with no computer that runs cogmer
 sees and takes part in their rooms from any browser, a phone's among them.
 
 The page learns which machine is the user's from the server at its own address, and never from a
@@ -1078,11 +1083,11 @@ machine that the renewal no longer vouches for says so in the same notice, with 
 it again.
 
 A user who has no machine left recovers with their passkey on a new machine, from a copy
-of their signed keys that cogmer.ai keeps, or, for a user made before passkeys, by typing
+of their signed keys that their service keeps, or, for a user made before passkeys, by typing
 the recovery phrase into the daemon's page. Colleagues recognize the recovered user with
 no new comparison, so that losing every machine does not cost a user their colleagues.
 
-The copy cogmer.ai keeps holds only what the user's passkey signed, so that whoever keeps
+The copy the service keeps holds only what the user's passkey signed, so that whoever keeps
 it can refuse a recovery and can never make a key speak for the user.
 
 ## An identifier must be safe to know
@@ -2868,7 +2873,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, the first time a command needs your identity
 /cogmer:self-status
 → points to the daemon's page: have you used cogmer on another machine?
-→ no: give your name, then make your passkey and sign your first key on cogmer.ai
+→ no: give your name, then make your passkey and sign your first key on cogmer.ai, or on your service's domain
 
 # once with each colleague, on a call with them, both at the same time
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David

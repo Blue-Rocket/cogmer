@@ -7,11 +7,13 @@
 #
 # Run after scripts/release.sh and before scripts/publish.sh, from the release commit,
 # with dist/ built for it. It makes one commit on top of the release commit that
-# changes plugin/release-url.txt to the staging repository's releases and nothing else,
+# changes plugin/release-url.txt to the staging repository's releases and
+# plugin/service-domain.txt to cogmer's staging service, and nothing else,
 # pushes that commit as the staging repository's main, and publishes dist/ there with
 # scripts/publish.sh, which reads where to publish from that commit. A plugin installed
 # from the staging repository therefore downloads from it, and one installed from
-# Blue-Rocket/cogmer never does (D-292). --commit-only makes the commit, prints it, and
+# Blue-Rocket/cogmer never does, and a user it makes belongs to the staging service
+# (D-292, D-368). --commit-only makes the commit, prints it, and
 # pushes and publishes nothing.
 #
 # The staging repository's main is replaced each time, since every staging commit sits
@@ -24,6 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 staging="Blue-Rocket/cogmer-staging"
+staging_domain="cogmer.dev"
 only=""
 [ "${1:-}" = "--commit-only" ] && { only=1; shift; }
 release="$(git rev-parse --verify "${1:-HEAD}^{commit}")"
@@ -35,6 +38,8 @@ index="$(mktemp)"
 trap 'rm -f "$index"' EXIT
 GIT_INDEX_FILE="$index" git read-tree "$release"
 GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,${blob},plugin/release-url.txt"
+domain="$(printf '%s\n' "$staging_domain" | git hash-object -w --stdin)"
+GIT_INDEX_FILE="$index" git update-index --add --cacheinfo "100644,${domain},plugin/service-domain.txt"
 tree="$(GIT_INDEX_FILE="$index" git write-tree)"
 commit="$(git commit-tree "$tree" -p "$release" \
   -m "Stage $(git rev-parse --short "$release") from ${staging}'s releases")"

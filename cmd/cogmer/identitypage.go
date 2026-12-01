@@ -143,7 +143,11 @@ type identityState struct {
 	DisplayName string `json:"displayName,omitempty"`
 	Hostname    string `json:"hostname"`
 	Machine     string `json:"machine"`
-	CanCertify  bool   `json:"canCertify"`
+	// Domain is the domain whose signing page the page sends the user to, which is the
+	// user's once a passkey user exists (D-368, a user's identifier names the domain their
+	// passkey belongs to).
+	Domain     string `json:"domain"`
+	CanCertify bool   `json:"canCertify"`
 	// Move is how a move to a passkey stands, for a user whose identity came from a
 	// recovery phrase (D-331).
 	Move *moveState `json:"move,omitempty"`
@@ -170,7 +174,7 @@ func (d *Daemon) handleIdentityState(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) identityState() identityState {
 	id := d.id
-	st := identityState{Hostname: hostname(), Machine: id.PeerID, Cloud: d.isCloudSession()}
+	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isCloudSession()}
 	if !id.HasUser() {
 		return st
 	}

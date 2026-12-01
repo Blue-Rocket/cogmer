@@ -82,7 +82,7 @@ stop.
 
 The first time you pair, create or join a room, cogmer opens a page in your browser to make
 your identity, and asks for the name colleagues will see. Your identity is a passkey for the
-site `cogmer.ai`, which your device makes and keeps, as it keeps the passkeys of other sites,
+site `cogmer.ai`, the domain this plugin names in `service-domain.txt`, which your device makes and keeps, as it keeps the passkeys of other sites,
 and syncs through your Apple or Google account. The page sends you to `cogmer.ai` twice, once
 to make the passkey and once to sign your first key with it, and again whenever you certify a
 new shared key; that page shows what you are signing before your device asks. An identity made
@@ -176,7 +176,9 @@ it can say so when a command does not work.
   for the list of relays, connects to a relay, which sees your browser's network address as it sees a
   daemon's, and reads the room from your session while its daemon is awake. Anyone who has the link
   can read the room.
-- Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. Whoever serves it sees
+- Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. A plugin that an
+  organization gives its users names that organization's domain, which serves its own page, copy
+  and relay in place of cogmer's for each item below, and its users share rooms with cogmer's. Whoever serves it sees
   your network address each time you sign, and supplies the script that chooses what your passkey
   signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
   could no longer certify a new shared key, though everything signed before still verifies. The
@@ -214,8 +216,9 @@ it can say so when a command does not work.
   nothing of what you send it. Your daemon's
   polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
   your turns only while something else keeps it running.
-- If you have a hosted machine, its page at your address under `cogmer.ai` reaches it through the
-  server in front of hosted machines or through cogmer's relay, encrypted to the machine's key, and
+- If you have a hosted machine, its page at your address under `cogmer.ai` reaches the machine, the
+  relay, the wake host and the account service through that address alone, which the server in
+  front of hosted machines passes on. It reaches the machine through that server or through cogmer's relay, encrypted to the machine's key, and
   each browser you sign in on with your passkey keeps a key of its own, which your machine accepts
   until it goes unused for 30 days. The server and the relay see when the page connects and how
   many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your

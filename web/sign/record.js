@@ -128,18 +128,27 @@ export async function describe(r, disowned) {
 // signed for the page it returns to and no other.
 export function signInAllowed(record, address) {
   if (record.scheme !== 5) return true;
-  if (hostedID(address) === null) return false;
+  if (hostedName(address) === null) return false;
   return record.page === new URL(address).origin;
 }
 
-// hostedID is the <id> of a hosted user's page at https://<id>.cogmer.ai, or null for
-// any other address.
-export function hostedID(address) {
+// hostedName is the <id> and the domain of a hosted user's page at https://<id>.<domain>, where
+// the domain is an operator's (D-346, a hosted user's page is at `<id>` under its operator's
+// domain), or null for any other address.
+export function hostedName(address) {
   let u;
   try { u = new URL(address); } catch { return null; }
   if (u.username || u.password || u.protocol !== "https:" || u.port !== "") return null;
-  const m = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.cogmer\.ai$/.exec(u.hostname);
-  return m ? m[1] : null;
+  const m = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.([a-z0-9-]+(\.[a-z0-9-]+)+)$/.exec(u.hostname);
+  return m ? { id: m[1], domain: m[3] } : null;
+}
+
+// hostedID is the <id> of a hosted user's page at https://<id>.<site>, the site this signing
+// page serves, which is where a passkey made for a hosted page belongs, or null for any other
+// address.
+export function hostedID(address, site) {
+  const h = hostedName(address);
+  return h !== null && h.domain === site ? h.id : null;
 }
 
 function loopback(address) {
@@ -151,14 +160,14 @@ function loopback(address) {
 
 // returnAllowed reports whether the page may hand what the passkey gave to address: a
 // daemon on the user's own computer, at a loopback address on any port, or the hosted
-// page at <id>.cogmer.ai whose <id> the passkey's user handle names, which a passkey made
-// for a hosted page carries. handle is the user handle as text, or null before the
+// page at <id>.<site> whose <id> the passkey's user handle names, which a passkey made
+// for a hosted page carries, site being the one this signing page serves. handle is the user handle as text, or null before the
 // passkey has answered, when a hosted address is allowed only so far as its form. Any
 // other address is refused, so that no page elsewhere, another user's hosted page among
 // them, can send the user here and receive a signature.
-export function returnAllowed(address, handle) {
+export function returnAllowed(address, handle, site) {
   if (loopback(address)) return true;
-  const id = hostedID(address);
+  const id = hostedID(address, site);
   if (id === null) return false;
   return handle === null || handle === id;
 }

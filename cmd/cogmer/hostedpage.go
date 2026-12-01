@@ -33,7 +33,7 @@ import (
 
 // --- a hosted user's page and its session with the machine (D-345) ---
 //
-// A hosted user reads and acts on their rooms from a page at https://<id>.cogmer.ai. The proxy in
+// A hosted user reads and acts on their rooms from a page at https://<id>.<domain>. The proxy in
 // front of the hosted machines relays the page's WebSocket to the daemon's socket at /session, or
 // the page dials the machine's key through the relay, and either way the page and the daemon run
 // the Noise handshake of D-341 to the X25519 form of the machine key. Reaching the socket or the
@@ -92,9 +92,21 @@ const (
 	pageKeysFile = "page-keys.json"
 )
 
-// hostedPageRe is the form of a hosted page's address, https://<id>.cogmer.ai, as the signing page
+// hostedLabelRe is the <id> of a hosted page's address, https://<id>.<domain>, as the signing page
 // reads it (hostedID in web/sign/record.js).
-var hostedPageRe = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.cogmer\.ai$`)
+var hostedLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// isHostedPage reports whether addr is a hosted page's address under domain: https://, one label,
+// and the domain (D-346, a hosted user's page is at `<id>` under its operator's domain, a name that
+// tells nothing of the user, under one wildcard certificate).
+func isHostedPage(addr, domain string) bool {
+	rest, ok := strings.CutPrefix(addr, "https://")
+	if !ok {
+		return false
+	}
+	label, ok := strings.CutSuffix(rest, "."+domain)
+	return ok && hostedLabelRe.MatchString(label)
+}
 
 // PageSignIn is the record a user's passkey signs to admit a page key on this machine. The signing
 // page shows its fields and has the passkey sign its hash, as for every record the passkey signs.
@@ -104,7 +116,7 @@ type PageSignIn struct {
 	User string `json:"user"`
 	// Machine is the machine key the page reached, as a relay address writes it.
 	Machine string `json:"machine"`
-	// Page is the page's address, https://<id>.cogmer.ai.
+	// Page is the page's address, https://<id>.<domain>.
 	Page string `json:"page"`
 	// PageKey is the P-256 key the page made, as its uncompressed point in base64url.
 	PageKey string `json:"pageKey"`
@@ -458,7 +470,7 @@ func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 		if r.Page != "https://"+c.Hosting.Machine.PublicName {
 			return errors.New("the sign-in names a page other than this machine's public name")
 		}
-	} else if !hostedPageRe.MatchString(r.Page) {
+	} else if !isHostedPage(r.Page, d.domain()) {
 		return errors.New("the sign-in names no hosted page")
 	}
 	pageKey, err := parsePageKey(r.PageKey)
@@ -472,11 +484,7 @@ func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 	if !d.pageChallengeUsable(r.Challenge) {
 		return notWaiting
 	}
-	user, err := P256FromID(d.id.User)
-	if err != nil {
-		return err
-	}
-	if err := s.Assertion.VerifyOver(user, r.Hash()); err != nil {
+	if err := s.Assertion.VerifyBy(d.id.User, r.Hash()); err != nil {
 		return fmt.Errorf("the passkey's sign-in does not verify: %w", err)
 	}
 	if !d.takePageChallenge(r.Challenge) {
@@ -711,7 +719,7 @@ func (d *Daemon) ServeHostedView(l net.Listener) {
 }
 
 // handleHostedSession takes a page's WebSocket at /session on the socket, which the proxy relays
-// from https://<id>.cogmer.ai/session, runs the handshake and serves the session. Any origin may
+// from https://<id>.<domain>/session, runs the handshake and serves the session. Any origin may
 // open it, since the session's proof and not where it came from is what admits a page.
 func (d *Daemon) handleHostedSession(w http.ResponseWriter, r *http.Request) {
 	if d.pageStatic == nil {

@@ -523,9 +523,9 @@ func runDaemon() {
 
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
-	// The copy of the user's chain at cogmer.ai, which each certificate is filed with and a
-	// recovery reads (D-309, a user's master key is a passkey for their domain's site).
-	d.directory = newHTTPDirectory(chainsURL())
+	// The copy of the user's chain at the user's domain, which each certificate is filed with
+	// and a recovery reads (D-309, a user's master key is a passkey for their domain's site).
+	d.directory = newHTTPDirectory(chainsURL(d.domain()))
 	// A cloud session's daemon speaks for its user with a session key the cloud key in
 	// its environment certifies (D-216, D-247). The variable is dropped from this
 	// process's environment once read, so that nothing the daemon starts inherits it.
@@ -547,7 +547,7 @@ func runDaemon() {
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
-	if u := revocationsURL(); u != "" {
+	if u := revocationsURL(d.domain()); u != "" {
 		go d.RunRevocations(context.Background(), u, revocationsEvery)
 	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
@@ -616,7 +616,7 @@ func runDaemon() {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	}
 	if relayEnabled() {
-		base := relayBaseURL()
+		base := relayBaseURL(d.domain())
 		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
 		relayL = rl
 		defer rl.Close()

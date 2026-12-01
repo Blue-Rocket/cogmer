@@ -10,10 +10,11 @@ import (
 // A release is installed and tested from the staging repository before it reaches
 // anybody (D-292). The plugin a tester installs from there must download from the
 // staging repository's releases, or the test downloads nothing and proves nothing, and
-// everything else in it must be the release commit's, or the test is of something
+// make its users on cogmer's staging service, cogmer.dev, or the test makes users on
+// cogmer.ai (D-368). Everything else in it must be the release commit's, or the test is of something
 // other than what is released. scripts/publish.sh reads where to publish from the
 // commit, so the same check says each commit publishes where its plugin downloads.
-func TestTheStagingCommitChangesOnlyWhereThePluginDownloads(t *testing.T) {
+func TestTheStagingCommitChangesOnlyWhereThePluginDownloadsAndItsDomain(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
@@ -44,8 +45,14 @@ func TestTheStagingCommitChangesOnlyWhereThePluginDownloads(t *testing.T) {
 	if got := run("git", "rev-parse", staged+"^"); got != release {
 		t.Errorf("the staging commit's parent is %s, not the release commit", got)
 	}
-	if changed := run("git", "diff", "--name-only", release, staged); changed != "plugin/release-url.txt" {
-		t.Errorf("the staging commit changes %q; it must change plugin/release-url.txt alone", changed)
+	if changed := run("git", "diff", "--name-only", release, staged); changed != "plugin/release-url.txt\nplugin/service-domain.txt" {
+		t.Errorf("the staging commit changes %q; it must change plugin/release-url.txt and plugin/service-domain.txt alone", changed)
+	}
+	if got := run("git", "show", staged+":plugin/service-domain.txt"); got != "cogmer.dev" {
+		t.Errorf("the staging commit names the domain %q, not cogmer.dev", got)
+	}
+	if raw, err := os.ReadFile("../../plugin/service-domain.txt"); err != nil || strings.TrimSpace(string(raw)) != defaultDomain {
+		t.Errorf("the plugin names the domain %q, not %s: %v", raw, defaultDomain, err)
 	}
 	if got, want := run("scripts/publish.sh", "--where", staged), "Blue-Rocket/cogmer-staging "; !strings.HasPrefix(got, want) {
 		t.Errorf("publish.sh would publish the staging commit to %q, not the staging repository", got)

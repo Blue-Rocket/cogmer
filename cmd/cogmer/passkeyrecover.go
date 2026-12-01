@@ -11,7 +11,7 @@ import (
 )
 
 // A passkey's user who has lost every machine recovers on a new one from a copy of the
-// user's chain of shared-key certificates that cogmer.ai keeps (D-309, a user's master key
+// user's chain of shared-key certificates that the user's domain keeps (D-309, a user's master key
 // is a passkey for their domain's site). A new certificate names the current one (D-310, a
 // shared key's version is the length of the chain of certificates that leads to it), so a
 // machine that holds none of the user's records cannot certify a key that outranks the
@@ -19,7 +19,7 @@ import (
 // the directory can withhold or serve stale and cannot forge, since a receiver accepts a
 // certificate only when its chain verifies and the longest valid chain wins.
 
-// chainDirectory is the copy of each passkey user's chain that cogmer.ai keeps. A
+// chainDirectory is the copy of each passkey user's chain that the user's domain keeps. A
 // machine publishes its user's chain, with the passkey's credential so that a new
 // machine can find the user from the passkey alone, and a recovering machine looks up
 // every chain filed under the credential the passkey answered with. The directory files a
@@ -65,9 +65,6 @@ func assertionChallenge(a Assertion) ([32]byte, error) {
 	return h, nil
 }
 
-// errNoDirectory is the answer of a daemon that has no directory to reach.
-var errNoDirectory = errors.New("Recovering with your passkey needs the copy of your keys that cogmer.ai keeps, and this machine has none to reach.")
-
 // publishChain sends the user's chain to the directory, when there is one, so that the
 // user can recover from it after losing every machine. A failure is logged and changes
 // nothing here: the chain is the user's own records, which every machine holds, and the
@@ -81,7 +78,7 @@ func (d *Daemon) publishChain() {
 		return
 	}
 	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User)); err != nil {
-		log.Printf("identity: the copy of your keys at cogmer.ai was not updated: %v", err)
+		log.Printf("identity: the copy of your keys at %s was not updated: %v", d.domain(), err)
 	}
 }
 
@@ -126,7 +123,7 @@ func (d *Daemon) handlePasskeyRecover(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "This machine speaks for a user already."})
 		return
 	case d.directory == nil:
-		writeJSON(w, passkeyPage{Error: errNoDirectory.Error()})
+		writeJSON(w, passkeyPage{Error: fmt.Sprintf("Recovering with your passkey needs the copy of your keys that %s keeps, and this machine has none to reach.", d.domain())})
 		return
 	}
 	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
@@ -160,7 +157,7 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 	}
 	filed, err := d.directory.Lookup(req.Credential)
 	if err != nil {
-		writeJSON(w, passkeyPage{Error: fmt.Sprintf("cogmer.ai has no copy of the keys of that passkey: %v", err)})
+		writeJSON(w, passkeyPage{Error: fmt.Sprintf("%s has no copy of the keys of that passkey: %v", d.domain(), err)})
 		return
 	}
 	// The passkey's answer names its key only by verifying under it, so the chain taken is
@@ -170,20 +167,19 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 	var user string
 	var chain []SharedKeyCert
 	for _, f := range filed {
-		pub, perr := P256FromID(f.User)
-		if err == nil && perr == nil && answer.VerifyOver(pub, challenge) == nil {
+		if err == nil && answer.VerifyBy(f.User, challenge) == nil {
 			user, chain = f.User, f.Chain
 			break
 		}
 	}
 	if user == "" {
-		writeJSON(w, passkeyPage{Error: "cogmer.ai has no copy of the keys of that passkey."})
+		writeJSON(w, passkeyPage{Error: d.domain() + " has no copy of the keys of that passkey."})
 		return
 	}
 	st := Resolve(user, RecordSet{Shared: chain})
 	head, ok := st.SharedCerts[st.Current]
 	if !ok {
-		writeJSON(w, passkeyPage{Error: "The copy of your keys at cogmer.ai holds no certificate that verifies."})
+		writeJSON(w, passkeyPage{Error: "The copy of your keys at " + d.domain() + " holds no certificate that verifies."})
 		return
 	}
 	for _, c := range chain {

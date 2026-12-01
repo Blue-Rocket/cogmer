@@ -91,7 +91,7 @@ export function dialURL(relay, key) {
 }
 
 // dial opens a session with the machine whose key, in base64url, the link names, through the relay
-// at relay, such as wss://relay.cogmer.ai. It resolves once the handshake is complete, and rejects
+// at relay, such as wss://relay.<domain>. It resolves once the handshake is complete, and rejects
 // when the relay refuses the dial, which it does at once for a machine that is not connected, or when
 // the machine does not hold the key. The connection's read() resolves to the next bytes, or to null
 // once the connection is closed, and write() sends bytes.
@@ -115,7 +115,7 @@ export class HandshakeError extends Error { get name() { return 'HandshakeError'
 export class SessionError extends Error { get name() { return 'SessionError'; } }
 
 // connect opens a session with the machine whose key is given over a WebSocket at url, which is the
-// relay's dial or a hosted machine's own address, https://<id>.cogmer.ai/session, that the proxy in
+// relay's dial or a hosted machine's own address, https://<id>.<domain>/session, that the proxy in
 // front of hosted machines relays to the machine (D-345). The connection it resolves to also carries
 // the session's handshake hash, which a hosted page's key signs to prove it holds this session.
 export async function connect(url, key, { WebSocketImpl = globalThis.WebSocket } = {}) {

@@ -7,6 +7,20 @@
 # command failed for every installed user, while the hooks worked, because only
 # the hooks knew where to look. Two rules meant one of them was wrong.
 
+# The domain whose service this plugin's users belong to, from service-domain.txt beside
+# release-url.txt, which a staging or operator's plugin changes (D-368, a user's identifier
+# names the domain their passkey belongs to). A value already in the environment wins, as
+# a hosted machine's operator or a test sets it. The program reads it only to make a new
+# user; a user that exists keeps the domain its identifier names.
+if [ -z "${COGMER_DOMAIN:-}" ]; then
+  _ct_domain_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/service-domain.txt"
+  if [ -r "$_ct_domain_file" ]; then
+    COGMER_DOMAIN="$(tr -d '[:space:]' < "$_ct_domain_file")"
+    export COGMER_DOMAIN
+  fi
+  unset _ct_domain_file
+fi
+
 # cogmer_binary prints the path to the binary, or fails.
 #
 # Searched in the order a person would expect to win: an explicit override, a

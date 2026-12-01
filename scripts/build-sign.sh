@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the signing page (D-309, a user's master key is a passkey for their domain's site)
-# into the directory given, for the host of cogmer.ai to serve at https://cogmer.ai/sign/.
+# into the directory given, for each domain's host to serve at https://<domain>/sign/, cogmer's at
+# https://cogmer.ai/sign/.
 # The page needs no build step: it is the files of web/sign/ but its test.
 #   scripts/build-sign.sh <directory>
 set -euo pipefail

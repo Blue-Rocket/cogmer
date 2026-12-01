@@ -26,10 +26,18 @@ import (
 // and kmsDigestSign signs as the KMS key does (D-361, cogmer's root is an AWS KMS key
 // and a security key kept offline, either of which signs).
 
+// rootID is p's key written as a root key is, with no domain, even for a test that makes a
+// root key from a user's passkey.
+func (p *softPasskey) rootID(t testing.TB) string {
+	t.Helper()
+	id, _, _ := strings.Cut(p.ID(t), "@")
+	return id
+}
+
 func newSoftRoot(t testing.TB) *softPasskey {
 	t.Helper()
 	p := newSoftPasskey(t)
-	p.rpID, p.origin = rootParty.site, rootParty.origin
+	p.domain, p.rpID, p.origin = "", rootParty.site, rootParty.origin
 	return p
 }
 
@@ -39,7 +47,7 @@ func withRoots(t *testing.T, roots ...*softPasskey) {
 	old := rootKeys
 	rootKeys = nil
 	for _, r := range roots {
-		rootKeys = append(rootKeys, r.ID(t))
+		rootKeys = append(rootKeys, r.rootID(t))
 	}
 	t.Cleanup(func() { rootKeys = old })
 }
@@ -48,7 +56,7 @@ func certTime(t time.Time) string { return t.UTC().Truncate(time.Second).Format(
 
 func signOperator(t *testing.T, root *softPasskey, operator, name string, key stateKey, from, until time.Time) OperatorCert {
 	t.Helper()
-	c := OperatorCert{Scheme: operatorCertScheme, Root: root.ID(t), Operator: operator, Name: name,
+	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t), Operator: operator, Name: name,
 		Key: key.id, Domain: "cogmer.ai", NotBefore: certTime(from), NotAfter: certTime(until)}
 	h := c.Hash()
 	a := root.assert(t, h[:])
@@ -59,7 +67,7 @@ func signOperator(t *testing.T, root *softPasskey, operator, name string, key st
 func signRevocations(t *testing.T, root *softPasskey, version uint64, keys ...string) []byte {
 	t.Helper()
 	sort.Strings(keys)
-	l := RevocationList{Scheme: revocationsScheme, Root: root.ID(t), Version: version,
+	l := RevocationList{Scheme: revocationsScheme, Root: root.rootID(t), Version: version,
 		Issued: certTime(time.Now()), Revoked: append([]string{}, keys...)}
 	h := l.Hash()
 	a := root.assert(t, h[:])
@@ -185,7 +193,7 @@ func TestAnOperatorCertificateNotSignedByTheRootIsRefused(t *testing.T) {
 	}
 
 	// A stranger's signature presented under the root's name does not verify.
-	forged.Root = root.ID(t)
+	forged.Root = root.rootID(t)
 	if err := forged.Verify(); err == nil {
 		t.Error("a certificate naming the root and signed by another key verified")
 	}

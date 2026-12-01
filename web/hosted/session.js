@@ -13,7 +13,7 @@ import { connect, dialURL, RefusedError, fromBase64url, x25519FromEd25519 } from
 export { RefusedError };
 
 // MACHINE_PATH is where the page's own server answers which machine the page's name belongs to.
-// The proxy that serves https://<id>.cogmer.ai answers it from the host agent's record of the
+// The proxy that serves https://<id>.<domain> answers it from the host agent's record of the
 // machine at <id>, as JSON {"machine": <key in base64url>, "name": <the page's host name>}.
 export const MACHINE_PATH = '/.well-known/cogmer-machine';
 
@@ -160,9 +160,9 @@ export function claimMachine(account, claim, machine, fetchImpl = globalThis.fet
   return accountPost(account, ACCOUNT_CLAIM, { claim, ...certifying(machine) }, fetchImpl);
 }
 
-// passkeyAssertion has the user's passkey sign challenge on this page, for the site cogmer.ai. The
-// assertion is made at the page's own origin, so it never counts as a record of the user's, which
-// only one made at https://cogmer.ai does (D-330); it shows the account service only that the
+// passkeyAssertion has the user's passkey sign challenge on this page, for the site rpId, the
+// user's domain. The assertion is made at the page's own origin, so it never counts as a record of
+// the user's, which only one made at https://<domain> does (D-330); it shows the account service only that the
 // user holds the passkey.
 export async function passkeyAssertion(challenge, rpId, credential) {
   const got = await navigator.credentials.get({
