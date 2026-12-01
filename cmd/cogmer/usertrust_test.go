@@ -30,6 +30,21 @@ type testUser struct {
 	shared  ed25519.PrivateKey
 	version uint64
 	serial  uint64
+	// passkey, when set, is the user's master key in place of master, as for a user an
+	// operator hosts (D-357, a hosted machine is marked by a certificate from its operator's
+	// key), and certs holds each shared-key certificate it signed, in order.
+	passkey *passkeyUser
+	certs   []SharedKeyCert
+	t       testing.TB
+}
+
+// newPasskeyTestUser is a testUser whose master key is a passkey of the test domain.
+func newPasskeyTestUser(t *testing.T, name string) *testUser {
+	t.Helper()
+	u := newTestUser(t)
+	u.passkey, u.t, u.master = newPasskeyUser(t, name), t, nil
+	u.id = u.passkey.id(t)
+	return u
 }
 
 func newTestUser(t *testing.T) *testUser {
@@ -46,7 +61,18 @@ func newTestUser(t *testing.T) *testUser {
 }
 
 func (u *testUser) sharedCert() SharedKeyCert {
-	return CertifySharedKey(u.master, u.version, u.shared.Public().(ed25519.PublicKey))
+	if u.passkey == nil {
+		return CertifySharedKey(u.master, u.version, u.shared.Public().(ed25519.PublicKey))
+	}
+	for uint64(len(u.certs)) < u.version {
+		var previous *SharedKeyCert
+		if n := len(u.certs); n > 0 {
+			previous = &u.certs[n-1]
+		}
+		c := NewPasskeySharedCert(u.id, previous, nil, u.shared.Public().(ed25519.PublicKey))
+		u.certs = append(u.certs, u.passkey.sign(u.t, c))
+	}
+	return u.certs[u.version-1]
 }
 
 // chainFor certifies a machine key under the user's current shared key.

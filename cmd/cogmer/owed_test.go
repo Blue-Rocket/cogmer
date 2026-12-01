@@ -13,8 +13,8 @@ func owedPeers(t *testing.T) (hosted, colleague *offlinePeer) {
 	t.Helper()
 	t.Setenv("COGMER_WAKE_URL", "http://127.0.0.1:1") // nothing here is woken
 	op := newTestOperator(t)
-	ana, ben := newTestUser(t), newTestUser(t)
-	hosted = newUserPeer(t, trustRoom, trustRoomName, op.hostedMachine(t, ana, "hosted", "0wed.cogmer.ai"), ana)
+	ana, ben := newPasskeyTestUser(t, "ana"), newTestUser(t)
+	hosted = newUserPeer(t, trustRoom, trustRoomName, op.hostedMachine(t, ana, "hosted", "0wed."+testDomain), ana)
 	hosted.d.home = t.TempDir()
 	colleague = newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "laptop"), ben)
 	introduceUsers(t, hosted, colleague, trustRoom)

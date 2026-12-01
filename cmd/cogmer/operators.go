@@ -266,9 +266,9 @@ func (h Hosting) Hash() [32]byte {
 
 // Verify checks that the root certified the operator, that the operator's key
 // certified machine as one it hosts for user, that both certificates name the same
-// operator's domain, and that a passkey user is a user of that domain, since an operator
-// hosts machines only for its own domain's users (D-357, a hosted machine is marked by a
-// certificate from its operator's key). It reads no clock and no revocation list, which
+// operator's domain, and that user is a passkey user of that domain, since an operator
+// hosts machines only for its own domain's users and a recovery-phrase user belongs to no
+// domain (D-357, a hosted machine is marked by a certificate from its operator's key). It reads no clock and no revocation list, which
 // are a live act's questions.
 func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	op, mc := h.Operator, h.Machine
@@ -285,10 +285,11 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	if mc.User != user {
 		return HostedLink{}, errors.New("hosted-machine certificate is for another user")
 	}
-	if IsP256ID(user) {
-		if _, domain, err := splitUserID(user); err != nil || domain != op.Domain {
-			return HostedLink{}, fmt.Errorf("the operator of %s hosts machines only for its own users, and %.48s is not one", op.Domain, user)
-		}
+	if !IsP256ID(user) {
+		return HostedLink{}, errors.New("no operator hosts a machine for a user whose master key comes from a recovery phrase, which belongs to no domain")
+	}
+	if _, domain, err := splitUserID(user); err != nil || domain != op.Domain {
+		return HostedLink{}, fmt.Errorf("the operator of %s hosts machines only for its own users, and %.48s is not one", op.Domain, user)
 	}
 	if mc.Machine != machine {
 		return HostedLink{}, errors.New("hosted-machine certificate is for another machine")

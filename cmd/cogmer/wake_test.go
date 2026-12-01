@@ -28,7 +28,7 @@ func newTestOperator(t *testing.T) *testOperator {
 	withRoots(t, root)
 	key := stateKeyFrom("operator/test")
 	now := time.Now()
-	return &testOperator{key: key, cert: signOperator(t, root, "cogmer.ai", "cogmer", key, now.Add(-time.Hour), now.Add(time.Hour))}
+	return &testOperator{key: key, cert: signOperator(t, root, testDomain, "cogmer", key, now.Add(-time.Hour), now.Add(time.Hour))}
 }
 
 // hostedMachine is machine for one this operator hosts at publicName.
@@ -39,7 +39,7 @@ func (o *testOperator) hostedMachine(t *testing.T, u *testUser, name, publicName
 	if err != nil {
 		t.Fatal(err)
 	}
-	id.Chain.Hosting = &Hosting{Operator: o.cert, Machine: CertifyHosted(o.key.priv, "cogmer.ai", u.id, pub, publicName)}
+	id.Chain.Hosting = &Hosting{Operator: o.cert, Machine: CertifyHosted(o.key.priv, testDomain, u.id, pub, publicName)}
 	return id
 }
 
@@ -102,9 +102,9 @@ func keepRecords(t *testing.T, p *offlinePeer, id *Identity, addr string) {
 func TestANudgeWakesAHostedMachineFirstAndASelfHostedOneNever(t *testing.T) {
 	wake := newWakeHost(t)
 	op := newTestOperator(t)
-	ana, ben, cai := newTestUser(t), newTestUser(t), newTestUser(t)
+	ana, ben, cai := newTestUser(t), newPasskeyTestUser(t, "ben"), newTestUser(t)
 	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	hostedID := op.hostedMachine(t, ben, "hosted", "b3n.cogmer.ai")
+	hostedID := op.hostedMachine(t, ben, "hosted", "b3n."+testDomain)
 	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
 	hosted.d.home = t.TempDir() // where it keeps the file of what it owes (D-351)
 	selfID := cai.machine(t, "desktop")
@@ -117,7 +117,7 @@ func TestANudgeWakesAHostedMachineFirstAndASelfHostedOneNever(t *testing.T) {
 	if _, err := sender.d.sendNudge(hosted.addr, trustRoom); err != nil {
 		t.Fatalf("the nudge to the hosted machine: %v", err)
 	}
-	if n := wake.count("b3n.cogmer.ai"); n != 1 {
+	if n := wake.count("b3n." + testDomain); n != 1 {
 		t.Errorf("a nudge to the hosted machine sent %d pings to its public name, want 1", n)
 	}
 	if _, err := sender.d.sendNudge(self.addr, trustRoom); err != nil {
@@ -134,9 +134,9 @@ func TestANudgeWakesAHostedMachineFirstAndASelfHostedOneNever(t *testing.T) {
 func TestAPollOfAHostedMachineSendsNoPing(t *testing.T) {
 	wake := newWakeHost(t)
 	op := newTestOperator(t)
-	ana, ben := newTestUser(t), newTestUser(t)
+	ana, ben := newTestUser(t), newPasskeyTestUser(t, "ben")
 	poller := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	hostedID := op.hostedMachine(t, ben, "hosted", "p0ll.cogmer.ai")
+	hostedID := op.hostedMachine(t, ben, "hosted", "p0ll."+testDomain)
 	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
 	hosted.d.home = t.TempDir() // where it keeps the file of what it owes (D-351)
 	introduceUsers(t, poller, hosted, trustRoom)
@@ -157,10 +157,10 @@ func TestAPollOfAHostedMachineSendsNoPing(t *testing.T) {
 	if !strings.Contains(contents(heldEvents(t, poller, trustRoom)), "written on the hosted machine") {
 		t.Fatal("the poll did not reach the hosted machine, so this test shows nothing")
 	}
-	if poller.d.hostedNameAt(hosted.addr) != "p0ll.cogmer.ai" {
+	if poller.d.hostedNameAt(hosted.addr) != "p0ll."+testDomain {
 		t.Fatal("the poller does not know the hosted machine's public name, so this test shows nothing")
 	}
-	if n := wake.count("p0ll.cogmer.ai"); n != 0 {
+	if n := wake.count("p0ll." + testDomain); n != 0 {
 		t.Errorf("a poll sent %d pings", n)
 	}
 }
@@ -200,9 +200,9 @@ func TestWakeOffSendsNoPing(t *testing.T) {
 	wake := newWakeHost(t)
 	t.Setenv("COGMER_WAKE", "off")
 	op := newTestOperator(t)
-	ana, ben := newTestUser(t), newTestUser(t)
+	ana, ben := newTestUser(t), newPasskeyTestUser(t, "ben")
 	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	hostedID := op.hostedMachine(t, ben, "hosted", "0ff.cogmer.ai")
+	hostedID := op.hostedMachine(t, ben, "hosted", "0ff."+testDomain)
 	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
 	hosted.d.home = t.TempDir()
 	introduceUsers(t, sender, hosted, trustRoom)
@@ -210,7 +210,7 @@ func TestWakeOffSendsNoPing(t *testing.T) {
 	if _, err := sender.d.sendNudge(hosted.addr, trustRoom); err != nil {
 		t.Fatal(err)
 	}
-	if n := wake.count("0ff.cogmer.ai"); n != 0 {
+	if n := wake.count("0ff." + testDomain); n != 0 {
 		t.Errorf("with COGMER_WAKE=off a nudge sent %d pings", n)
 	}
 }
@@ -288,7 +288,7 @@ type hostedDialFixture struct {
 func newHostedDialFixture(t *testing.T, name string) *hostedDialFixture {
 	t.Helper()
 	op := newTestOperator(t)
-	ana, ben := newTestUser(t), newTestUser(t)
+	ana, ben := newTestUser(t), newPasskeyTestUser(t, "ben")
 	f := &hostedDialFixture{dialed: &[]string{}}
 	f.poller = newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
 	f.hostedID = op.hostedMachine(t, ben, "hosted", name)
@@ -318,7 +318,7 @@ func newHostedDialFixture(t *testing.T, name string) *hostedDialFixture {
 // it knows one).
 func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
 	_, _, base := useTestRelay(t)
-	f := newHostedDialFixture(t, "d1al.cogmer.ai")
+	f := newHostedDialFixture(t, "d1al."+testDomain)
 	atRelay := serveThroughRelay(t, base, f.hosted)
 	keepRecords(t, f.poller, f.hostedID, atRelay)
 	key := keyOfRelayAddress(t, atRelay)
@@ -331,10 +331,10 @@ func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
 	if got := d.lastPath(key); got != "direct" {
 		t.Errorf("the hosted machine was reached by %q", got)
 	}
-	if got := *f.dialed; len(got) == 0 || got[0] != "d1al.cogmer.ai:443" {
+	if got := *f.dialed; len(got) == 0 || got[0] != "d1al."+testDomain+":443" {
 		t.Errorf("the direct dials went to %v", got)
 	}
-	if got := f.sni.seen(); len(got) == 0 || got[0] != "d1al.cogmer.ai" {
+	if got := f.sni.seen(); len(got) == 0 || got[0] != "d1al."+testDomain {
 		t.Errorf("the handshakes at the public name named %v", got)
 	}
 
@@ -352,7 +352,7 @@ func TestAHostedMachineIsDialedAtItsPublicName(t *testing.T) {
 // first at a public name when it knows one).
 func TestADirectDialOffersThePeerProtocol(t *testing.T) {
 	_, _, base := useTestRelay(t)
-	f := newHostedDialFixture(t, "alpn.cogmer.ai")
+	f := newHostedDialFixture(t, "alpn."+testDomain)
 	atRelay := serveThroughRelay(t, base, f.hosted)
 	keepRecords(t, f.poller, f.hostedID, atRelay)
 	key := keyOfRelayAddress(t, atRelay)
@@ -382,7 +382,7 @@ func TestADirectDialOffersThePeerProtocol(t *testing.T) {
 // machine through the relay by its key, and first at a public name when it knows one).
 func TestARelayRefusalSendsAHostedMachinesDialToItsNameAtOnce(t *testing.T) {
 	_, _, base := useTestRelay(t)
-	f := newHostedDialFixture(t, "st0pped.cogmer.ai")
+	f := newHostedDialFixture(t, "st0pped."+testDomain)
 	pub, err := PublicFromPeerID(f.hostedID.PeerID)
 	if err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestARelayRefusalSendsAHostedMachinesDialToItsNameAtOnce(t *testing.T) {
 	if got := d.lastPath(key); got != "direct" {
 		t.Errorf("after the relay refused, the hosted machine was reached by %q", got)
 	}
-	if got := *f.dialed; len(got) != 1 || got[0] != "st0pped.cogmer.ai:443" {
+	if got := *f.dialed; len(got) != 1 || got[0] != "st0pped."+testDomain+":443" {
 		t.Errorf("the direct dials went to %v", got)
 	}
 }
