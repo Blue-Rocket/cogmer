@@ -5,7 +5,7 @@
 // domain's site), carries an operator's certificate (D-357, a hosted machine is marked by a
 // certificate from its operator's key) that names that page's exact host name for a machine of
 // this user, under an operator the root certified (D-356, the root certifies an operator's
-// identifier, name and key for a period). The page checks every signature itself, so it trusts
+// domain, name and key for a period). The page checks every signature itself, so it trusts
 // nothing the page that sent the user here says, and nothing the copy says that no key signed.
 
 import { Bytes, b64u, unb64u } from "./record.js";
@@ -91,17 +91,20 @@ async function verifyAssertion(site, origin, id, a, hash) {
 }
 
 // verifyHosting checks one pair of certificates as Hosting.Verify and LiveAt in
-// cmd/cogmer/operators.go do, for user and the public name host, at now.
+// cmd/cogmer/operators.go do, for user and the public name host, at now. The machine's
+// certificate names its operator by domain, and an operator hosts machines only for users of
+// its own domain (D-357, a hosted machine is marked by a certificate from its operator's key).
 async function verifyHosting(h, user, host, roots, now) {
   const op = h.operator, mc = h.machine;
   if (op.scheme !== 1 || mc.scheme !== 1 || !roots.includes(op.root) || !op.assertion) return false;
-  if (mc.operator !== op.operator || mc.user !== user || mc.publicName !== host) return false;
+  if (mc.operator !== op.domain || mc.user !== user || mc.publicName !== host) return false;
+  if (userDomain(user) !== op.domain) return false;
   if (!host.endsWith("." + op.domain)) return false;
   if (!(Date.parse(op.notBefore) <= now && now < Date.parse(op.notAfter))) return false;
   const b = new Bytes();
   b.str(NS + "/operator-cert/v1");
   b.num(op.scheme);
-  for (const f of [op.root, op.operator, op.name, op.key, op.domain, op.notBefore, op.notAfter]) b.str(f);
+  for (const f of [op.root, op.name, op.key, op.domain, op.notBefore, op.notAfter]) b.str(f);
   if (!(await verifyAssertion("root.cogmer.ai", "https://root.cogmer.ai", op.root, op.assertion, await sha256(b.done())))) return false;
   if (!op.key.startsWith("ed25519:")) return false;
   const m = new Bytes();

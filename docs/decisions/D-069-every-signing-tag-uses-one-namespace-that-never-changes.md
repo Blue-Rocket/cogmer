@@ -12,7 +12,7 @@ domain's site; D-330, a record the passkey signs is a WebAuthn assertion over th
 fields; D-361, cogmer's root is an AWS KMS key and a security key kept offline, either of
 which signs). An operator's certificate carries the domain of its machines' public names,
 and a hosted machine's certificate carries its public name (D-356, the root certifies an
-operator's identifier, name and key for a period; D-357, a hosted machine is marked by a
+operator's domain, name and key for a period; D-357, a hosted machine is marked by a
 certificate from its operator's key). A hosted page's sign-in record carries the page's
 address (D-345, a hosted page gets its authority from its session with the machine and a
 passkey sign-in). WebAuthn binds a credential to one site for life, and a host name says

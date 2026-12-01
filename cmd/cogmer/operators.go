@@ -43,23 +43,21 @@ const (
 	revocationsScheme  = 1
 )
 
-// maxOperatorID and maxOperatorName bound what a colleague's view shows of an operator,
-// and maxRevoked the keys one list may name.
+// maxOperatorName bounds what a colleague's view shows of an operator, and maxRevoked
+// the keys one list may name.
 const (
-	maxOperatorID   = 32
 	maxOperatorName = 64
 	maxRevoked      = 10000
 )
 
-// OperatorCert is the root's certificate of an operator: the operator's identifier,
-// which never changes, the name a colleague is shown, the key that certifies the
-// machines it hosts, the domain their public names fall under, and when the
-// certificate counts (D-356, the root certifies
-// an operator's identifier, name and key for a period).
+// OperatorCert is the root's certificate of an operator: the name a colleague is shown,
+// the key that certifies the machines it hosts, the domain that identifies the operator,
+// under which its users' passkeys and its machines' public names fall, and when the
+// certificate counts (D-356, the root certifies an operator's domain, name and key for a
+// period).
 type OperatorCert struct {
 	Scheme    int        `json:"scheme"`
 	Root      string     `json:"root"`
-	Operator  string     `json:"operator"`
 	Name      string     `json:"name"`
 	Key       string     `json:"key"`
 	Domain    string     `json:"domain"`
@@ -69,11 +67,11 @@ type OperatorCert struct {
 }
 
 // HostedCert is an operator key's certificate that a machine of a user is one it hosts,
-// at a public name (D-357, a hosted machine is marked by a certificate from its
-// operator's key).
+// at a public name, naming the operator by its domain (D-357, a hosted machine is marked
+// by a certificate from its operator's key).
 type HostedCert struct {
 	Scheme     int    `json:"scheme"`
-	Operator   string `json:"operator"`
+	Operator   string `json:"operator"` // the operator's domain
 	User       string `json:"user"`
 	Machine    string `json:"machine"`
 	PublicName string `json:"publicName"`
@@ -89,7 +87,6 @@ type Hosting struct {
 
 // HostedLink is what a verified chain says of the operator that hosts its machine.
 type HostedLink struct {
-	Operator     string
 	OperatorName string
 	OperatorKey  string
 	// Domain is the domain the operator's certificate names, under which its machines'
@@ -121,7 +118,6 @@ func (c OperatorCert) signingBytes() ([]byte, error) {
 		b.str(protocolNamespace + "/operator-cert/v1")
 		b.num(uint64(c.Scheme))
 		b.str(c.Root)
-		b.str(c.Operator)
 		b.str(c.Name)
 		b.str(c.Key)
 		b.str(c.Domain)
@@ -129,7 +125,7 @@ func (c OperatorCert) signingBytes() ([]byte, error) {
 		b.str(c.NotAfter)
 		return b, nil
 	default:
-		return nil, unknownScheme(fmt.Sprintf("operator certificate %.32q", c.Operator), c.Scheme)
+		return nil, unknownScheme(fmt.Sprintf("operator certificate of %.64q", c.Domain), c.Scheme)
 	}
 }
 
@@ -170,18 +166,6 @@ func parseCertTime(what, s string) (time.Time, error) {
 	return t, nil
 }
 
-func checkOperatorID(id string) error {
-	if id == "" || len(id) > maxOperatorID {
-		return fmt.Errorf("operator identifier is empty or longer than %d bytes", maxOperatorID)
-	}
-	for _, r := range id {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
-			return fmt.Errorf("operator identifier %.32q holds a character other than a-z, 0-9 and -", id)
-		}
-	}
-	return nil
-}
-
 func checkOperatorName(name string) error {
 	if strings.TrimSpace(name) == "" || len(name) > maxOperatorName {
 		return fmt.Errorf("operator name is empty or longer than %d bytes", maxOperatorName)
@@ -200,9 +184,6 @@ func checkOperatorName(name string) error {
 func (c OperatorCert) Verify() error {
 	msg, err := c.signingBytes()
 	if err != nil {
-		return err
-	}
-	if err := checkOperatorID(c.Operator); err != nil {
 		return err
 	}
 	if err := checkOperatorName(c.Name); err != nil {
@@ -226,7 +207,7 @@ func (c OperatorCert) Verify() error {
 		return errors.New("operator certificate ends before it starts")
 	}
 	if err := verifyByRoot(c.Root, c.Assertion, msg); err != nil {
-		return fmt.Errorf("operator certificate of %.32q: %w", c.Operator, err)
+		return fmt.Errorf("operator certificate of %.64q: %w", c.Domain, err)
 	}
 	return nil
 }
@@ -249,7 +230,7 @@ func (c HostedCert) signingBytes() ([]byte, error) {
 func (c HostedCert) Hash() [32]byte { return recordHash(c.signingBytes()) }
 
 // CertifyHosted has an operator's key certify that it hosts machine for user at
-// publicName.
+// publicName, naming the operator by its domain.
 func CertifyHosted(operatorKey ed25519.PrivateKey, operator, user string, machine ed25519.PublicKey, publicName string) HostedCert {
 	c := HostedCert{Scheme: hostedCertScheme, Operator: operator, User: user,
 		Machine: PeerIDFromPublic(machine), PublicName: publicName}
@@ -284,8 +265,11 @@ func (h Hosting) Hash() [32]byte {
 }
 
 // Verify checks that the root certified the operator, that the operator's key
-// certified machine as one it hosts for user, and that both certificates name the same
-// operator. It reads no clock and no revocation list, which are a live act's questions.
+// certified machine as one it hosts for user, that both certificates name the same
+// operator's domain, and that a passkey user is a user of that domain, since an operator
+// hosts machines only for its own domain's users (D-357, a hosted machine is marked by a
+// certificate from its operator's key). It reads no clock and no revocation list, which
+// are a live act's questions.
 func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	op, mc := h.Operator, h.Machine
 	if err := op.Verify(); err != nil {
@@ -295,11 +279,16 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	if err != nil {
 		return HostedLink{}, err
 	}
-	if mc.Operator != op.Operator {
-		return HostedLink{}, fmt.Errorf("hosted-machine certificate is from operator %.32q and the operator certificate is %.32q's", mc.Operator, op.Operator)
+	if mc.Operator != op.Domain {
+		return HostedLink{}, fmt.Errorf("hosted-machine certificate is from the operator of %.64q and the operator certificate is for %.64q", mc.Operator, op.Domain)
 	}
 	if mc.User != user {
 		return HostedLink{}, errors.New("hosted-machine certificate is for another user")
+	}
+	if IsP256ID(user) {
+		if _, domain, err := splitUserID(user); err != nil || domain != op.Domain {
+			return HostedLink{}, fmt.Errorf("the operator of %s hosts machines only for its own users, and %.48s is not one", op.Domain, user)
+		}
 	}
 	if mc.Machine != machine {
 		return HostedLink{}, errors.New("hosted-machine certificate is for another machine")
@@ -308,15 +297,15 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 		return HostedLink{}, err
 	}
 	if !strings.HasSuffix(mc.PublicName, "."+op.Domain) {
-		return HostedLink{}, fmt.Errorf("public name %.64q is not under %s, the domain of operator %.32q", mc.PublicName, op.Domain, op.Operator)
+		return HostedLink{}, fmt.Errorf("public name %.64q is not under %s, its operator's domain", mc.PublicName, op.Domain)
 	}
 	key, _ := PublicFromPeerID(op.Key)
-	if err := checkID(key, msg, mc.Signature, fmt.Sprintf("the key of operator %.32q", op.Operator)); err != nil {
+	if err := checkID(key, msg, mc.Signature, fmt.Sprintf("the key of the operator of %.64q", op.Domain)); err != nil {
 		return HostedLink{}, fmt.Errorf("hosted-machine certificate: %w", err)
 	}
 	from, _ := parseCertTime("start", op.NotBefore)
 	until, _ := parseCertTime("end", op.NotAfter)
-	return HostedLink{Operator: op.Operator, OperatorName: op.Name, OperatorKey: op.Key,
+	return HostedLink{OperatorName: op.Name, OperatorKey: op.Key,
 		Domain: op.Domain, PublicName: mc.PublicName, NotBefore: from, NotAfter: until}, nil
 }
 

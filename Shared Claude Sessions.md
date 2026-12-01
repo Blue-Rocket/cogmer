@@ -870,6 +870,11 @@ A user can have one of their machines hosted by cogmer or by an organization cog
 certified as an operator, so that a user with no computer that runs cogmer can use it at
 all.
 
+An operator hosts machines only for users of its own domain, so that a user's identity,
+the copy of their chain, their relay traffic and their hosted pages stay with one
+operator, and an operator that runs its own domain keeps its users' activity off every
+other operator's servers.
+
 A user who runs cogmer on a computer of their own can add a hosted machine beside it, so
 that their cloud sessions are answered and their rooms' turns are kept while that
 computer is asleep, shut or away.

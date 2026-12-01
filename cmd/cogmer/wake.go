@@ -25,7 +25,7 @@ import (
 // domain, `wake.` and the domain, with the public name as the path, or the address
 // COGMER_WAKE_URL names in place of the host, which a test sets. The domain is one
 // cogmer's root certified for the operator (D-356, the root certifies an operator's
-// identifier, name and key for a period), so a ping goes to no host the root has not
+// domain, name and key for a period), so a ping goes to no host the root has not
 // named.
 func wakeURL(domain, publicName string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")); v != "" {

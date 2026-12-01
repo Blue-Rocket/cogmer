@@ -94,7 +94,7 @@ func (m *Membership) RemovalsSeen(user string) []string {
 // or a verification step: the chain verifies to user and ends at signer, and the
 // machine is neither removed nor suspended in what this machine holds for the user,
 // a hosted machine's operator certificate is current and its key not revoked (D-356,
-// the root certifies an operator's identifier, name and key for a period; D-358, the
+// the root certifies an operator's domain, name and key for a period; D-358, the
 // root signs a numbered list of revoked operator keys), and a session
 // certificate has not expired (D-101, peer connections are TLS pinned
 // to a key this machine has recorded, and refuse a removed machine).

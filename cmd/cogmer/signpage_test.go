@@ -105,7 +105,7 @@ func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *t
 	root := newSoftRoot(t)
 	withRoots(t, root)
 	opKey := stateKeyFrom("operator/cogmer")
-	op := signOperator(t, root, "cogmer", "cogmer", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+	op := signOperator(t, root, serviceDomain(), "cogmer", opKey, now.Add(-time.Hour), now.Add(time.Hour))
 	hosted := stateKeyFrom("ann/hosted")
 
 	dir := newFakeDirectory()
@@ -113,22 +113,22 @@ func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *t
 	m.d.directory = dir
 	p := newSoftPasskey(t)
 	user := makePasskeyUser(t, m, p)
-	ann := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, "cogmer", user, hosted.pub, "k3x9q.cogmer.ai")}
+	ann := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, serviceDomain(), user, hosted.pub, "k3x9q."+serviceDomain())}
 	if err := m.d.members.StoreHosting(user, ann); err != nil {
 		t.Fatal(err)
 	}
 	// A pair the operator gave another user, which the copy does not file under this user, and
 	// which the page refuses here even when it is handed one.
-	bob := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, "cogmer", newPasskeyUser(t, "bob").id(t), hosted.pub, "b0b.cogmer.ai")}
+	bob := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, serviceDomain(), newPasskeyUser(t, "bob").id(t), hosted.pub, "b0b."+serviceDomain())}
 	m.d.publishChain()
-	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 1 || f[0].Hosting[0].Machine.PublicName != "k3x9q.cogmer.ai" {
+	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 1 || f[0].Hosting[0].Machine.PublicName != "k3x9q."+serviceDomain() {
 		t.Fatalf("the machine published %+v", f)
 	}
 	if err := dir.Publish(user, m.d.id.Passkey, dir.filed[m.d.id.Passkey][0].Chain, []Hosting{ann, bob}); err != nil {
 		t.Fatal(err)
 	}
 	filed, err := dir.Lookup(m.d.id.Passkey)
-	if err != nil || len(filed) != 1 || len(filed[0].Hosting) != 1 || filed[0].Hosting[0].Machine.PublicName != "k3x9q.cogmer.ai" {
+	if err != nil || len(filed) != 1 || len(filed[0].Hosting) != 1 || filed[0].Hosting[0].Machine.PublicName != "k3x9q."+serviceDomain() {
 		t.Fatalf("the copy filed %+v, %v", filed, err)
 	}
 	filed[0].Hosting = append(filed[0].Hosting, bob)
@@ -141,9 +141,9 @@ func TestTheSigningPageReturnsToAHostedPageOnlyWhenTheUsersChainCertifiesIt(t *t
 		"roots":     rootKeys,
 		"now":       now.UnixMilli(),
 		"hosts": [][2]any{
-			{"k3x9q.cogmer.ai", true},
-			{"b0b.cogmer.ai", false},
-			{"none.cogmer.ai", false},
+			{"k3x9q." + serviceDomain(), true},
+			{"b0b." + serviceDomain(), false},
+			{"none." + serviceDomain(), false},
 		},
 	})
 	if err != nil {

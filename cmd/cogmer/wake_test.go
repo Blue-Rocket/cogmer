@@ -28,7 +28,7 @@ func newTestOperator(t *testing.T) *testOperator {
 	withRoots(t, root)
 	key := stateKeyFrom("operator/test")
 	now := time.Now()
-	return &testOperator{key: key, cert: signOperator(t, root, "cogmer", "cogmer", key, now.Add(-time.Hour), now.Add(time.Hour))}
+	return &testOperator{key: key, cert: signOperator(t, root, "cogmer.ai", "cogmer", key, now.Add(-time.Hour), now.Add(time.Hour))}
 }
 
 // hostedMachine is machine for one this operator hosts at publicName.
@@ -39,7 +39,7 @@ func (o *testOperator) hostedMachine(t *testing.T, u *testUser, name, publicName
 	if err != nil {
 		t.Fatal(err)
 	}
-	id.Chain.Hosting = &Hosting{Operator: o.cert, Machine: CertifyHosted(o.key.priv, "cogmer", u.id, pub, publicName)}
+	id.Chain.Hosting = &Hosting{Operator: o.cert, Machine: CertifyHosted(o.key.priv, "cogmer.ai", u.id, pub, publicName)}
 	return id
 }
 
