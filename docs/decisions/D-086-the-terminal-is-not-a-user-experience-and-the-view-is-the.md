@@ -10,8 +10,9 @@ page, which only a browser reaches (D-309, a user's master key is a passkey for 
 domain's site). Recovering an identity made from a recovery phrase takes the phrase in the
 view, because the model reads both the arguments of a command an assistant runs and what
 the command prints (D-223, the recovery phrase is typed only into the daemon's browser
-page), and the recovered identity can then only move to a passkey identity (D-372, an
-identity made from a recovery phrase only upgrades and moves to a passkey identity).
+page), and the recovered identity then takes part in no room except to move to a passkey identity
+(D-372, an identity made from a recovery phrase only upgrades and moves to a passkey
+identity).
 
 **Support.**
 - Every room-scoped and peer-scoped act has a slash command, and the pairing ceremony is
