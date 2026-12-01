@@ -29,7 +29,9 @@ user to upload once). Cogmer is not obliged to describe how hosts and model prov
 **Rejected.**
 - *An obligation to describe how hosts and model providers behave.* Cogmer cannot keep such a
   description true, since the behavior is not cogmer's and can change without notice, and a
-  disclosure that has gone wrong misleads the person it was meant to inform. This rests on an assumption the
+  disclosure that has gone wrong misleads the person it was meant to inform. Where cogmer chooses
+  the place, what it discloses is what it knows when it chooses, and a later change by the host is
+  not cogmer's to follow. This rests on an assumption the
   maintainer holds and has not settled: "I'm not sure our disclosure duty includes model provider
   behaviors that we have no control over and which may change without notice".
 - *Treating centralization as a prohibition.* A prohibition that reality overrules teaches people
