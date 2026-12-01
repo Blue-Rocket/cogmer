@@ -196,7 +196,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	var before map[string]int64
 	var skip map[string]map[int64]bool
 	if d.members.IsEnclave(room.RoomID) {
-		if why := d.enclaveRefusal(); why != "" {
+		if why := d.enclaveRefusal(d.members.EnclaveCustodians(room.RoomID)); why != "" {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
 			return
 		}
@@ -543,7 +543,7 @@ const syncPagesPerPoll = 1000
 // from what it then holds).
 func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, error) {
 	// A machine an enclave does not admit asks for none of it (D-374).
-	if d.members.IsEnclave(room.RoomID) && d.enclaveRefusal() != "" {
+	if d.members.IsEnclave(room.RoomID) && d.enclaveRefusal(d.members.EnclaveCustodians(room.RoomID)) != "" {
 		return 0, nil
 	}
 	total := 0

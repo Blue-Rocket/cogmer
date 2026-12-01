@@ -284,7 +284,7 @@ func (d *Daemon) guestInputs(store *Store, roomID string) ([]GuestEvent, []strin
 	founded := false
 	for i := range evs {
 		e := &evs[i]
-		if e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, roomID) {
+		if e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, e.Custodians, roomID) {
 			founded = true
 		}
 		e.Subject = d.userOf(e.Subject)
@@ -452,7 +452,7 @@ func (d *Daemon) fromBeforeUsers(roomID string) bool {
 		return false
 	}
 	for _, e := range evs {
-		if e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, roomID) {
+		if e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, e.Custodians, roomID) {
 			return false
 		}
 	}

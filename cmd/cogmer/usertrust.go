@@ -159,7 +159,7 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	}
 	// An enclave's events count only from a machine it admits (D-374).
 	if d.members.IsEnclave(ev.RoomID) {
-		if err := admitsToEnclave(link); err != nil {
+		if err := admitsToEnclave(d.members.withStoredHosting(ev.PeerID, link), d.members.EnclaveCustodians(ev.RoomID)); err != nil {
 			return err
 		}
 	}

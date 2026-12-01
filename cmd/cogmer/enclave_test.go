@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,10 +68,10 @@ func TestAnEnclavesTypeIsFixedByItsIdentifier(t *testing.T) {
 		enclave bool
 		founded bool
 	}{
-		{"an enclave under the enclave's tag", RoomIDForEnclave(ana, nonce), true, true},
+		{"an enclave under the enclave's tag", RoomIDForEnclave(ana, nonce, nil), true, true},
 		{"an ordinary room under the ordinary tag", RoomIDFor(ana, nonce), false, true},
 		{"an enclave under the ordinary tag", RoomIDFor(ana, nonce), true, false},
-		{"an ordinary room under the enclave's tag", RoomIDForEnclave(ana, nonce), false, false},
+		{"an ordinary room under the enclave's tag", RoomIDForEnclave(ana, nonce, nil), false, false},
 	} {
 		g := ResolveGuests(c.room, []GuestEvent{found(c.enclave)})
 		if g.Admitted[ana] != c.founded {
@@ -78,7 +81,7 @@ func TestAnEnclavesTypeIsFixedByItsIdentifier(t *testing.T) {
 			t.Errorf("%s: the list says enclave %v", c.name, g.Enclave)
 		}
 	}
-	room := RoomIDForEnclave(ana, nonce)
+	room := RoomIDForEnclave(ana, nonce, nil)
 	other := GuestEvent{EventID: "2", Author: ana, Machine: "m", Sequence: 2, Kind: GuestInvite, Subject: ben, Enclave: true}
 	if g := ResolveGuests(room, []GuestEvent{found(true), other}); g.Admitted[ben] {
 		t.Error("an invitation of another user that says the room is an enclave counted")
@@ -106,7 +109,7 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 		{"a machine on a computer someone else holds", ChainLink{Kind: KindMachine, Custody: held}, false},
 		{"a machine that says nothing", ChainLink{Kind: KindMachine}, false},
 	} {
-		if err := admitsToEnclave(c.link); (err == nil) != c.ok {
+		if err := admitsToEnclave(c.link, nil); (err == nil) != c.ok {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
@@ -125,7 +128,7 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 	if n := pull(t, b, a); n != 0 {
 		t.Errorf("a machine on a computer someone else holds took %d events of the enclave", n)
 	}
-	if b.d.enclaveRefusal() == "" {
+	if b.d.enclaveRefusal(nil) == "" {
 		t.Error("a machine on a computer someone else holds says it may hold an enclave")
 	}
 	if _, err := b.d.FoundRoom(false, true); err == nil {
@@ -235,5 +238,102 @@ func TestAnEnclaveIsNotExported(t *testing.T) {
 	o.d.handleExport(w, httptest.NewRequest(http.MethodGet, "/export?room="+rooms[0].RoomName, nil))
 	if w.Code != http.StatusOK {
 		t.Errorf("exporting an ordinary room answered %d", w.Code)
+	}
+}
+
+// An enclave's list of custodian domains is fixed with its type by its identifier, and admits a
+// machine held by someone else only when the holder is a domain on the list and the machine
+// carries that domain's operator certificate. A holder no certificate names, such as "AWS", is
+// never matched, and the list names only domains whose root certificate this machine holds
+// (D-374).
+func TestAnEnclaveAllowsOnlyCustodianDomainsOnItsListAndCertified(t *testing.T) {
+	const ana = "user-ana"
+	nonce := []byte("a founding value")
+	room := RoomIDForEnclave(ana, nonce, []string{"acme.test"})
+	found := GuestEvent{EventID: "1", Author: ana, Machine: "m", Sequence: 1, Kind: GuestInvite, Subject: ana, Nonce: nonce, Enclave: true, Custodians: []string{"acme.test"}}
+	if g := ResolveGuests(room, []GuestEvent{found}); !g.Enclave || len(g.Custodians) != 1 || g.Custodians[0] != "acme.test" {
+		t.Fatalf("the enclave's founding gives %+v", g)
+	}
+	other := found
+	other.Custodians = []string{"evil.test"}
+	if g := ResolveGuests(room, []GuestEvent{other}); g.Admitted[ana] {
+		t.Error("a founding with another list of custodians founded the enclave")
+	}
+	if checkCustodianList([]string{"b.test", "a.test"}) == nil || checkCustodianList([]string{"Acme.Test"}) == nil {
+		t.Error("an unsorted list, or one with a domain not in lower case, was accepted")
+	}
+
+	held := func(holder string) *MachineCustody { return &MachineCustody{Where: CustodyHeld, Holder: holder} }
+	for _, c := range []struct {
+		name string
+		link ChainLink
+		ok   bool
+	}{
+		{"held by an allowed domain whose certificate it carries", ChainLink{Kind: KindMachine, Custody: held("acme.test"), Hosted: &HostedLink{Domain: "acme.test"}}, true},
+		{"held by an allowed domain with no certificate", ChainLink{Kind: KindMachine, Custody: held("acme.test")}, false},
+		{"held by an allowed domain, with another domain's certificate", ChainLink{Kind: KindMachine, Custody: held("acme.test"), Hosted: &HostedLink{Domain: "other.test"}}, false},
+		{"held by a domain not on the list", ChainLink{Kind: KindMachine, Custody: held("other.test"), Hosted: &HostedLink{Domain: "other.test"}}, false},
+		{"held by a holder the user named in words", ChainLink{Kind: KindMachine, Custody: held("AWS")}, false},
+	} {
+		if err := admitsToEnclave(c.link, []string{"acme.test"}); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+
+	u := newPasskeyTestUser(t, "ana")
+	a, _ := newEnclaveFounder(t, u.machine(t, "laptop"), u)
+	if _, err := a.d.FoundRoom(false, true, "acme.test"); err == nil {
+		t.Error("an enclave allowed a domain whose certificate this machine does not hold")
+	}
+	_, own, _ := UserKey(u.id)
+	raw, _ := json.Marshal(testDomainCert(t, own))
+	if err := os.WriteFile(filepath.Join(a.d.homeDirectory(), domainCertFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.d.custodianCandidates(); len(got) != 1 || got[0] != own {
+		t.Fatalf("the machine offers %v", got)
+	}
+	r, err := a.d.FoundRoom(false, true, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.d.members.EnclaveCustodians(r.RoomID); len(got) != 1 || got[0] != own {
+		t.Errorf("the founded enclave allows %v", got)
+	}
+}
+
+// A machine of a guest's that joins an enclave after a newcomer was admitted, as a new cloud
+// session does, holds its turns from the newcomer as the guest's other machine does, from the
+// newcomers the guest's own earlier turn names as unacknowledged (D-377).
+func TestAGuestsLateMachineHoldsTurnsFromANewcomerTheGuestHasNotAcknowledged(t *testing.T) {
+	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
+	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"), cal)
+	introduceUsers(t, a, b, room.RoomID)
+	introduceUsers(t, a, c, room.RoomID)
+	introduceUsers(t, b, c, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if err := a.d.InviteUser(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	b.say(t, room.RoomID, "b", EventUserPrompt, "FROM BEN'S DESK")
+	pull(t, a, b)
+
+	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "cloud"), ben)
+	copyColleague(t, b2, a, room.RoomID)
+	pull(t, b2, a)
+	if !has(t, b2, room.RoomID, "FROM BEN'S DESK") {
+		t.Fatal("ben's later machine did not receive his earlier turn")
+	}
+	b2.say(t, room.RoomID, "b2", EventUserPrompt, "FROM BEN'S LATER MACHINE")
+	pull(t, a, b2)
+	pull(t, c, a)
+	if has(t, c, room.RoomID, "FROM BEN'S LATER MACHINE") {
+		t.Error("ben's later machine's turn reached cal before ben acknowledged him")
 	}
 }

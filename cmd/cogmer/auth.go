@@ -259,7 +259,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 		if req.Chain == nil {
 			return errors.New("an enclave admits only a machine that speaks for a user")
 		}
-		if err := admitsToEnclave(link); err != nil {
+		if err := admitsToEnclave(link, d.members.EnclaveCustodians(roomID)); err != nil {
 			return fmt.Errorf("%s may not hold the enclave: %w", PeerName(req.Signer), err)
 		}
 	}

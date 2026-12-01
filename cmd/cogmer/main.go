@@ -1390,8 +1390,24 @@ func runCreateRoom(args []string) {
 	rest, showOnly := takeFlag(args, "--show-only")
 	rest, another := takeFlag(rest, "--another")
 	rest, enclave := takeFlag(rest, "--enclave")
+	rest, listCustodians := takeFlag(rest, "--custodians")
+	var allow []string
+	for {
+		var v string
+		if rest, v = takeValue(rest, "--allow"); v == "" {
+			break
+		}
+		allow = append(allow, v)
+	}
 	if len(rest) > 0 {
-		log.Fatalf("create takes no argument but --show-only, --another and --enclave, and was given %q", strings.Join(rest, " "))
+		log.Fatalf("create takes no argument but --show-only, --another, --enclave, --custodians and --allow <domain>, and was given %q", strings.Join(rest, " "))
+	}
+	if len(allow) > 0 && !enclave {
+		log.Fatal("create: --allow names a domain whose operators may hold an enclave's machines, so it goes with --enclave")
+	}
+	if listCustodians {
+		printCustodians()
+		return
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
@@ -1404,13 +1420,14 @@ func runCreateRoom(args []string) {
 				os.Exit(1)
 			}
 		}
-		r, err := createRoom(m, id, showOnly, enclave)
+		r, err := createRoom(m, id, showOnly, enclave, allow)
 		if err != nil {
 			log.Fatalf("create: %v", err)
 		}
 		if enclave {
 			fmt.Printf("created the enclave %s\n  %s\n", r.RoomName, r.RoomID)
 			fmt.Print(enclaveNote)
+			fmt.Printf("Machines on computers your guests control are always allowed. Machines held by others: %s.\n", allowedText(allow))
 		} else {
 			fmt.Printf("created %s\n  %s\n", r.RoomName, r.RoomID)
 		}
@@ -1422,6 +1439,32 @@ func runCreateRoom(args []string) {
 		fmt.Println("\ninvite someone you have paired with:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
+}
+
+// printCustodians prints the domains this machine can offer as an enclave's custodians, none of
+// which an enclave allows unless the user chooses it (D-374).
+func printCustodians() {
+	var res guestChangeResponse
+	if err := postLocal("/room/guests", guestChangeRequest{Op: "custodians"}, &res); err != nil {
+		log.Fatalf("the daemon did not answer: %v", err)
+	}
+	fmt.Println("Machines on computers your guests control are always allowed.")
+	if len(res.Custodians) == 0 {
+		fmt.Println("No operator's certificate is held here, so an enclave can allow no machine held by others.")
+		return
+	}
+	fmt.Println("An enclave can also allow machines held by the operator of any of these domains, none by default:")
+	for _, c := range res.Custodians {
+		fmt.Printf("  %s\n", c)
+	}
+}
+
+// allowedText names the custodians an enclave allows.
+func allowedText(cs []string) string {
+	if len(cs) == 0 {
+		return "none"
+	}
+	return "the operators of " + strings.Join(cs, ", ")
 }
 
 // createRefusal says why a session that already has a room should not make another, and
@@ -1449,7 +1492,7 @@ func createRefusal(m *Membership, sid string) string {
 // a room's database is the daemon's (D-240, a room's identifier is the hash of its
 // creator and a random value). A machine with no user identity records the room and
 // its creator in room_guests, as it always has.
-func createRoom(m *Membership, id *Identity, showOnly, enclave bool) (Room, error) {
+func createRoom(m *Membership, id *Identity, showOnly, enclave bool, custodians []string) (Room, error) {
 	if enclave && !id.HasUser() {
 		return Room{}, errors.New("an enclave is only for a user whose identity is a passkey")
 	}
@@ -1461,7 +1504,7 @@ func createRoom(m *Membership, id *Identity, showOnly, enclave bool) (Room, erro
 		return r, m.RecordRoomMachine(r.RoomID, id.PeerID, id.Peer())
 	}
 	var res guestChangeResponse
-	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly, Enclave: enclave}, &res); err != nil {
+	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly, Enclave: enclave, Custodians: custodians}, &res); err != nil {
 		return Room{}, fmt.Errorf("the daemon did not answer, so no room was created: %w", err)
 	}
 	if res.Error != "" || res.Room == nil {
@@ -2008,6 +2051,12 @@ func runInvite(args []string) {
 		// The label, not the derived name. Switching between the two inside one
 		// message reads as two different peers (D-094).
 		fmt.Printf("%s may now enter %s.\n", m.calledOrKey(pid), r.RoomName)
+		// An enclave's invitation says what the enclave allows, so that the user can tell the
+		// colleague before they join (D-374).
+		if m.IsEnclave(r.RoomID) {
+			fmt.Printf("%s is an enclave. Machines on computers its guests control are always allowed. Machines held by others: %s.\n",
+				r.RoomName, allowedText(m.EnclaveCustodians(r.RoomID)))
+		}
 
 		// Admitted, queued, one step from done — and never a refusal. Wanting to
 		// start a room is what makes somebody willing to verify, so this is the

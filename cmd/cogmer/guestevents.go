@@ -47,6 +47,9 @@ type guestContent struct {
 	// Enclave, on the founding self-invitation only, makes the room an enclave, whose
 	// identifier is hashed under the enclave's tag (D-374).
 	Enclave bool `json:"enclave,omitempty"`
+	// Custodians, on an enclave's founding only, are the domains whose operators may hold its
+	// machines, sorted and each named once (D-374).
+	Custodians []string `json:"custodians,omitempty"`
 	// Cutoffs, on a revocation, maps each of User's machine keys to the last of that
 	// machine's sequences that counts (D-236, a revocation names the last turn of each
 	// of the revoked user's machines that counts).
@@ -92,17 +95,20 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 			}
 			g.Nonce = nonce
 		}
-		if c.Enclave && c.Nonce == "" {
+		if c.Enclave && c.Nonce == "" || len(c.Custodians) > 0 && !c.Enclave {
 			return GuestEvent{}, false
 		}
-		g.Enclave = c.Enclave
+		if checkCustodianList(c.Custodians) != nil {
+			return GuestEvent{}, false
+		}
+		g.Enclave, g.Custodians = c.Enclave, c.Custodians
 		g.Lifts = c.Lifts
 	case GuestAck:
-		if len(c.Lifts) > 0 || c.Nonce != "" || c.Enclave || len(c.Cutoffs) > 0 {
+		if len(c.Lifts) > 0 || c.Nonce != "" || c.Enclave || len(c.Custodians) > 0 || len(c.Cutoffs) > 0 {
 			return GuestEvent{}, false
 		}
 	case GuestRevoke:
-		if len(c.Lifts) > 0 || c.Nonce != "" || c.Enclave {
+		if len(c.Lifts) > 0 || c.Nonce != "" || c.Enclave || len(c.Custodians) > 0 {
 			return GuestEvent{}, false
 		}
 		for _, seq := range c.Cutoffs {
@@ -233,7 +239,7 @@ func (d *Daemon) appendGuestEvent(store *Store, room Room, kind string, c guestC
 // the list by the rule every guest is, and nobody who learns the identifier can
 // admit themselves (D-240, a room's identifier is the hash of its creator and a
 // random value).
-func (d *Daemon) FoundRoom(showOnly, enclave bool) (Room, error) {
+func (d *Daemon) FoundRoom(showOnly, enclave bool, custodians ...string) (Room, error) {
 	if !d.id.HasUser() {
 		return Room{}, errors.New("this machine speaks for no user, so its rooms keep their guest list as before")
 	}
@@ -241,14 +247,21 @@ func (d *Daemon) FoundRoom(showOnly, enclave bool) (Room, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return Room{}, err
 	}
+	if len(custodians) > 0 && !enclave {
+		return Room{}, errors.New("only an enclave names the domains whose operators may hold its machines")
+	}
 	if enclave {
-		if why := d.enclaveRefusal(); why != "" {
+		var err error
+		if custodians, err = d.checkCustodianChoice(custodians); err != nil {
+			return Room{}, err
+		}
+		if why := d.enclaveRefusal(custodians); why != "" {
 			return Room{}, errors.New(why)
 		}
 	}
 	roomID := RoomIDFor(d.id.User, nonce)
 	if enclave {
-		roomID = RoomIDForEnclave(d.id.User, nonce)
+		roomID = RoomIDForEnclave(d.id.User, nonce, custodians)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -265,7 +278,7 @@ func (d *Daemon) FoundRoom(showOnly, enclave bool) (Room, error) {
 		return fail(err)
 	}
 	_, g, err := d.appendGuestEvent(store, room, GuestInvite, guestContent{
-		User: d.id.User, Nonce: base64.RawURLEncoding.EncodeToString(nonce), Enclave: enclave,
+		User: d.id.User, Nonce: base64.RawURLEncoding.EncodeToString(nonce), Enclave: enclave, Custodians: custodians,
 	})
 	if err != nil {
 		return fail(fmt.Errorf("founding the room: %w", err))
@@ -401,11 +414,17 @@ type guestChangeRequest struct {
 	ShowOnly bool   `json:"showOnly,omitempty"`
 	// Enclave, on "found", founds an enclave (D-374).
 	Enclave bool `json:"enclave,omitempty"`
+	// Custodians, on an enclave's "found", are the domains whose operators may hold its
+	// machines, each one this machine holds a root certificate of (D-374).
+	Custodians []string `json:"custodians,omitempty"`
 }
 
 type guestChangeResponse struct {
 	Room  *Room  `json:"room,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Custodians, for "custodians", are the domains this machine can offer as an enclave's
+	// custodians (D-374).
+	Custodians []string `json:"custodians,omitempty"`
 }
 
 // handleGuestChange lets a command change a guest list kept as events. The command
@@ -427,13 +446,15 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 	switch req.Op {
 	case "found":
 		var room Room
-		if room, err = d.FoundRoom(req.ShowOnly, req.Enclave); err == nil {
+		if room, err = d.FoundRoom(req.ShowOnly, req.Enclave, req.Custodians...); err == nil {
 			out.Room = &room
 		}
 	case "invite":
 		err = d.InviteUser(req.RoomID, req.User)
 	case "revoke":
 		err = d.RevokeUser(req.RoomID, req.User)
+	case "custodians":
+		out.Custodians = d.custodianCandidates()
 	case "ack":
 		var room Room
 		if room, err = d.members.FindRoom(req.RoomID); err == nil {

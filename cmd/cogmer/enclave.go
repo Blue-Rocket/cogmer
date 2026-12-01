@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // An enclave is a room type fixed when the room is founded, by the tag its identifier is
@@ -49,34 +52,149 @@ func audienceOf(meta json.RawMessage) (enclaveAudience, bool) {
 }
 
 // admitsToEnclave refuses a machine an enclave may not hold: one whose chain carries no custody
-// record saying its user controls the computer it runs on. A cloud session's key is admitted,
-// since its custodian is the model provider, which receives the turns injected into it anyway.
-func admitsToEnclave(link ChainLink) error {
+// record saying its user controls the computer it runs on, unless its custody record says it
+// runs on a computer held by a domain on the enclave's list of custodians and the machine carries
+// that domain's operator's certificate, which the root signed (D-374). A record's holder is the
+// user's words, so a holder no operator certificate names, such as "AWS", is never matched. A
+// cloud session's key is admitted, since its custodian is the model provider, which receives
+// the turns injected into it anyway.
+func admitsToEnclave(link ChainLink, custodians []string) error {
 	if link.Kind == KindCloud {
 		return nil
 	}
 	if link.Custody == nil {
-		return errors.New("the machine carries no record, signed by its user's passkey, of where it runs, and an enclave admits only a machine on a computer its user controls")
+		return errors.New("the machine carries no record, signed by its user's passkey, of where it runs, and an enclave admits only a machine on a computer its user controls or one its list allows")
 	}
-	if link.Custody.Where != CustodyControlled {
-		return fmt.Errorf("the machine runs on %s, and an enclave admits only a machine on a computer its user controls", link.Custody.Text())
+	if link.Custody.Where == CustodyControlled {
+		return nil
+	}
+	if slices.Contains(custodians, link.Custody.Holder) && link.Hosted != nil && link.Hosted.Domain == link.Custody.Holder {
+		return nil
+	}
+	return fmt.Errorf("the machine runs on %s, and the enclave admits only a machine on a computer its user controls or one held by %s", link.Custody.Text(), custodianText(custodians))
+}
+
+// custodianText names an enclave's custodians for a person.
+func custodianText(custodians []string) string {
+	if len(custodians) == 0 {
+		return "nobody else"
+	}
+	return "an operator of " + strings.Join(custodians, " or ")
+}
+
+// withStoredHosting is link with the operator certificate this machine keeps for its machine, when
+// the chain that came with an event carried none, since a relay can drop it (D-357).
+func (m *Membership) withStoredHosting(user string, link ChainLink) ChainLink {
+	if link.Hosted != nil || link.Custody == nil || link.Custody.Where != CustodyHeld {
+		return link
+	}
+	for _, h := range m.HostingOf(user) {
+		if h.Machine.Machine != link.Machine {
+			continue
+		}
+		if hl, err := h.Verify(user, link.Machine); err == nil && m.checkOperator(&hl) == nil {
+			link.Hosted = &hl
+			return link
+		}
+	}
+	return link
+}
+
+// checkCustodianList refuses a list of custodians that is not sorted, names a domain twice, or
+// names something that is not a host name in lower case.
+func checkCustodianList(cs []string) error {
+	for i, c := range cs {
+		if err := checkDomain(c); err != nil {
+			return err
+		}
+		if i > 0 && cs[i-1] >= c {
+			return errors.New("an enclave's custodians are not sorted, or name a domain twice")
+		}
 	}
 	return nil
 }
 
-// enclaveRefusal says why this machine may hold no enclave, and is empty when it may.
-func (d *Daemon) enclaveRefusal() string {
+// custodianCandidates is every domain this machine may offer as an enclave's custodian: its
+// user's own domain first, when it holds the root's current certificate of it, then each domain
+// whose operator certificate it holds for a colleague's hosted machine that counts now, each
+// once. A domain enters the list only through a certificate the root signed.
+func (d *Daemon) custodianCandidates() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(dom string) {
+		if dom != "" && !seen[dom] {
+			seen[dom] = true
+			out = append(out, dom)
+		}
+	}
+	if d.id.HasUser() && IsP256ID(d.id.User) {
+		if _, own, err := UserKey(d.id.User); err == nil {
+			if raw, err := os.ReadFile(filepath.Join(d.homeDirectory(), domainCertFile)); err == nil {
+				var c OperatorCert
+				var revoked *RevocationList
+				if l, ok := d.members.Revocations(); ok {
+					revoked = &l
+				}
+				if decodeExactly(raw, &c) == nil && c.certifiesDomainAt(own, time.Now(), revoked) == nil {
+					add(own)
+				}
+			}
+		}
+	}
+	var rest []string
+	for _, u := range d.members.UsersWithHosting() {
+		for _, h := range d.members.HostingOf(u) {
+			hl, err := h.Verify(u, h.Machine.Machine)
+			if err != nil || hl.LiveAt(time.Now()) != nil || d.members.checkOperator(&hl) != nil {
+				continue
+			}
+			rest = append(rest, hl.Domain)
+		}
+	}
+	sort.Strings(rest)
+	for _, r := range rest {
+		add(r)
+	}
+	return out
+}
+
+// checkCustodianChoice takes the domains a user chose as an enclave's custodians, refusing any this
+// machine does not offer, and gives them sorted and each once.
+func (d *Daemon) checkCustodianChoice(chosen []string) ([]string, error) {
+	offered := d.custodianCandidates()
+	var out []string
+	for _, c := range chosen {
+		c = strings.ToLower(strings.TrimSpace(c))
+		if !slices.Contains(offered, c) {
+			return nil, fmt.Errorf("%s is not a domain whose operator's certificate this machine holds, so an enclave cannot allow it; it can allow %s", c, custodianText(offered))
+		}
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// enclaveRefusal says why this machine may hold no enclave whose custodians are those given, and
+// is empty when it may.
+func (d *Daemon) enclaveRefusal(custodians []string) string {
 	id := d.id
 	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil {
 		return "An enclave is only for a user whose identity is a passkey, on a machine that says where it runs."
 	}
-	link := ChainLink{Kind: id.Chain.Machine.Kind, Custody: id.Chain.Custody}
 	if d.cloud != nil {
-		link.Kind = KindCloud
+		return ""
 	}
-	if err := admitsToEnclave(link); err != nil {
+	link := ChainLink{Kind: id.Chain.Machine.Kind, Machine: id.PeerID, Custody: id.Chain.Custody}
+	if h := id.Chain.Hosting; h != nil {
+		if hl, err := h.Verify(id.User, id.PeerID); err == nil {
+			link.Hosted = &hl
+		}
+	}
+	if err := admitsToEnclave(link, custodians); err != nil {
 		if link.Custody != nil && link.Custody.Where == CustodyHeld {
-			return fmt.Sprintf("This machine runs on a computer held by %s, and an enclave keeps its turns only on computers its guests control. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Holder)
+			return fmt.Sprintf("This machine runs on a computer held by %s, and this enclave keeps its turns only on computers its guests control or held by %s. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Holder, custodianText(custodians))
 		}
 		return "This machine has not said where it runs, and an enclave keeps its turns only on computers its guests control. Say where it runs on its identity page first."
 	}
@@ -100,7 +218,7 @@ func (d *Daemon) enclaveMeta(roomID string, meta map[string]any) map[string]any 
 		}
 	}
 	sort.Strings(a.Guests)
-	a.Unacked = d.members.Pending(roomID)
+	a.Unacked = d.inheritPending(roomID)
 	out := map[string]any{}
 	for k, v := range meta {
 		out[k] = v
@@ -339,8 +457,8 @@ func (d *Daemon) newcomerNotice(room Room, session string) string {
 
 // enclaveNote is what creating an enclave tells the user.
 const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns are kept only on machines whose users\n" +
-	"said, with their passkey, that they control the computer, and in cloud sessions. A hosted machine\n" +
-	"never holds it. A guest you invite receives its turns from their admission on, and the other guests'\n" +
+	"said, with their passkey, that they control the computer, on machines held by an operator the\n" +
+	"enclave allows, and in cloud sessions. A guest you invite receives its turns from their admission on, and the other guests'\n" +
 	"turns reach them once each guest acknowledges them.\n"
 
 // enclaveViewNote is what the view says about an enclave on this machine: why the machine holds
@@ -348,14 +466,20 @@ const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns
 // that the enclave keeps no copy on that machine and the session takes its history from the
 // enclave's other machines (D-371, a hosted user's cloud session in an enclave syncs with every
 // machine the enclave admits and never with the user's hosted machine).
-func (d *Daemon) enclaveViewNote() string {
-	if why := d.enclaveRefusal(); why != "" {
+func (d *Daemon) enclaveViewNote(roomID string) string {
+	if why := d.enclaveRefusal(d.members.EnclaveCustodians(roomID)); why != "" {
 		return why
 	}
 	if d.cloud == nil || !d.id.HasUser() {
 		return ""
 	}
-	held := d.members.HeldElsewhere(d.id.User)
+	allowed := d.members.EnclaveCustodians(roomID)
+	var held []uiHeld
+	for _, h := range d.members.HeldElsewhere(d.id.User) {
+		if !slices.Contains(allowed, h.Holder) {
+			held = append(held, h)
+		}
+	}
 	if len(held) == 0 {
 		return ""
 	}
@@ -363,5 +487,64 @@ func (d *Daemon) enclaveViewNote() string {
 	for _, h := range held {
 		names = append(names, "\u2018"+h.Machine+"\u2019, held by "+h.Holder)
 	}
-	return "This enclave keeps no copy on your " + strings.Join(names, "; ") + ". This session takes its history from the enclave's other machines, yours on computers you control among them."
+	return "This enclave keeps no copy on your " + strings.Join(names, "; ") + ". This session takes its history from the machines the enclave admits, yours on computers you control among them."
+}
+
+// UsersWithHosting is every user this machine keeps a hosted machine's certificates for.
+func (m *Membership) UsersWithHosting() []string {
+	rows, err := m.db.Query(`SELECT DISTINCT user FROM identity_records WHERE kind = ? ORDER BY user`, RecordHosting)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// inheritPending is every newcomer this machine's user has not acknowledged in the enclave: those
+// this machine recorded, and those the newest turn of the user's own from another of their
+// machines names as unacknowledged, so that a machine that joined after a newcomer was admitted,
+// such as a new cloud session, holds its turns from them as the user's other machines do (D-377).
+// A newcomer the user acknowledged or invited is left out, and is recorded as acknowledged here.
+// Called with d.mu held.
+func (d *Daemon) inheritPending(roomID string) []string {
+	pending := d.members.Pending(roomID)
+	store, err := d.storeFor(roomID)
+	if err != nil || !d.id.HasUser() {
+		return pending
+	}
+	me := d.id.User
+	var meta sql.NullString
+	_ = store.db.QueryRow(`SELECT metadata FROM events WHERE room_id = ? AND peer_id = ? AND signer <> ?
+		AND event_type IN (?, ?, ?) ORDER BY timestamp DESC LIMIT 1`,
+		roomID, me, d.id.PeerID, EventUserPrompt, EventAssistantMessage, EventUserImage).Scan(&meta)
+	a, ok := audienceOf(json.RawMessage(meta.String))
+	if !ok || len(a.Unacked) == 0 {
+		return pending
+	}
+	settled := map[string]bool{}
+	if evs, err := store.GuestEvents(roomID); err == nil {
+		for _, e := range evs {
+			if e.Author == me && (e.Kind == GuestAck || e.Kind == GuestInvite) {
+				settled[d.userOf(e.Subject)] = true
+			}
+		}
+	}
+	g := d.guestList(roomID)
+	for _, u := range a.Unacked {
+		if settled[u] || g == nil || !g.Admitted[u] || slices.Contains(pending, u) {
+			continue
+		}
+		if err := d.members.setPending(roomID, u, true); err == nil {
+			pending = append(pending, u)
+		}
+	}
+	sort.Strings(pending)
+	return pending
 }

@@ -145,7 +145,8 @@ CREATE TABLE IF NOT EXISTS room_guests_cache (
 -- rebuilt with it (D-374, an enclave is a room type fixed at creation, which admits only
 -- machines on computers their users control).
 CREATE TABLE IF NOT EXISTS enclave_rooms (
-  room_id TEXT PRIMARY KEY
+  room_id    TEXT PRIMARY KEY,
+  custodians TEXT NOT NULL DEFAULT ''
 );
 -- The newcomers to an enclave this machine's user has not acknowledged, each since the
 -- machine saw them admitted while its user was a guest (D-377, in an enclave a guest's
@@ -1938,7 +1939,7 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 		}
 	}
 	if g.Enclave {
-		if _, err := tx.Exec(`INSERT INTO enclave_rooms (room_id) VALUES (?)`, g.Room); err != nil {
+		if _, err := tx.Exec(`INSERT INTO enclave_rooms (room_id, custodians) VALUES (?, ?)`, g.Room, strings.Join(g.Custodians, " ")); err != nil {
 			return err
 		}
 	}
@@ -1959,6 +1960,14 @@ func (m *Membership) IsEnclave(room string) bool {
 	var n int
 	_ = m.db.QueryRow(`SELECT COUNT(*) FROM enclave_rooms WHERE room_id = ?`, room).Scan(&n)
 	return n > 0
+}
+
+// EnclaveCustodians is the domains whose operators may hold the machines of the enclave room, as
+// its founding names them (D-374).
+func (m *Membership) EnclaveCustodians(room string) []string {
+	var s string
+	_ = m.db.QueryRow(`SELECT custodians FROM enclave_rooms WHERE room_id = ?`, room).Scan(&s)
+	return strings.Fields(s)
 }
 
 // CachedGuestList is the cached guest list of room, or nil when none is cached,
@@ -2007,5 +2016,6 @@ func (m *Membership) CachedGuestList(room string) (*GuestList, error) {
 		return nil, nil
 	}
 	g.Enclave = m.IsEnclave(room)
+	g.Custodians = m.EnclaveCustodians(room)
 	return g, nil
 }

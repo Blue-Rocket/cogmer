@@ -43,6 +43,9 @@ type GuestEvent struct {
 	// Enclave, on the founding self-invitation only, says the room is an enclave, which its
 	// identifier's tag fixes (D-374).
 	Enclave bool
+	// Custodians, on an enclave's founding only, are the domains whose operators may hold its
+	// machines, sorted (D-374).
+	Custodians []string
 	// Cutoffs, on a GuestRevoke, maps each of Subject's machine keys to the
 	// machine's last sequence that counts (D-236).
 	Cutoffs map[string]int64
@@ -60,6 +63,8 @@ type GuestList struct {
 	// Enclave says the room's counted founding made it an enclave (D-374, an enclave is a room
 	// type fixed at creation, which admits only machines on computers their users control).
 	Enclave   bool
+	// Custodians are the domains the enclave's founding allows to hold its machines.
+	Custodians []string
 	Changes   []GuestEvent // the counted changes, sorted, for the view
 	Discarded []Discarded
 	// Aliases maps a machine key that signed events before its user existed to the
@@ -81,8 +86,11 @@ func guestKey(e GuestEvent) string {
 // caller's events, and gives an empty one a single form, so that an event
 // decoded with an empty list and the same event with none are one event.
 func normalGuestEvent(e GuestEvent) GuestEvent {
-	lifts, cutoffs, nonce := e.Lifts, e.Cutoffs, e.Nonce
-	e.Lifts, e.Cutoffs, e.Nonce = nil, nil, nil
+	lifts, cutoffs, nonce, custodians := e.Lifts, e.Cutoffs, e.Nonce, e.Custodians
+	e.Lifts, e.Cutoffs, e.Nonce, e.Custodians = nil, nil, nil, nil
+	if len(custodians) > 0 {
+		e.Custodians = append([]string{}, custodians...)
+	}
 	if len(nonce) > 0 {
 		e.Nonce = append([]byte{}, nonce...)
 	}
@@ -380,7 +388,7 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 			// room's identifier is the hash of its creator and a random value).
 			switch {
 			case e.Author == e.Subject:
-				if !founds(e.Author, e.Nonce, e.Enclave, room) {
+				if !founds(e.Author, e.Nonce, e.Enclave, e.Custodians, room) {
 					discard(e, "a self-invitation that does not hash to the room's identifier, so it founds nothing (D-240, a room's identifier is the hash of its creator and a random value)")
 					continue
 				}
@@ -388,8 +396,9 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 				founding = append(founding, e)
 				if e.Enclave {
 					g.Enclave = true
+					g.Custodians = e.Custodians
 				}
-			case len(e.Nonce) > 0 || e.Enclave:
+			case len(e.Nonce) > 0 || e.Enclave || len(e.Custodians) > 0:
 				discard(e, "an invitation of another user carries a founding value, which only a self-invitation may")
 			default:
 				invites = append(invites, e)

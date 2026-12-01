@@ -1100,11 +1100,17 @@ func (h ListsHeader) VerifyBy(pub ed25519.PublicKey) error {
 // own, so that a room's type is fixed by its identifier and no guest can change it (D-374, an
 // enclave is a room type fixed at creation, which admits only machines on computers their users
 // control).
-func RoomIDForEnclave(creator string, nonce []byte) string {
+func RoomIDForEnclave(creator string, nonce []byte, custodians []string) string {
 	var b idBytes
 	b.str(protocolNamespace + "/" + "room-id/enclave/v1")
 	b.str(creator)
 	b.str(string(nonce))
+	// The domains whose operators may hold the enclave's machines are hashed with it, so that the
+	// list is fixed with the type (D-374).
+	b.num(uint64(len(custodians)))
+	for _, c := range custodians {
+		b.str(c)
+	}
 	h := sha256.Sum256(b)
 	return base64.RawURLEncoding.EncodeToString(h[:])
 }
@@ -1112,12 +1118,15 @@ func RoomIDForEnclave(creator string, nonce []byte) string {
 // founds reports whether a self-invitation by author carrying nonce founds room: its identifier is
 // the hash of the author and the nonce, under the enclave's tag when the invitation founds an
 // enclave and the ordinary tag when it does not.
-func founds(author string, nonce []byte, enclave bool, room string) bool {
+func founds(author string, nonce []byte, enclave bool, custodians []string, room string) bool {
 	if len(nonce) == 0 {
 		return false
 	}
+	if !enclave && len(custodians) > 0 {
+		return false
+	}
 	if enclave {
-		return RoomIDForEnclave(author, nonce) == room
+		return RoomIDForEnclave(author, nonce, custodians) == room
 	}
 	return RoomIDFor(author, nonce) == room
 }

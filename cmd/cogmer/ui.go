@@ -130,6 +130,8 @@ type uiState struct {
 	// user with a machine on a computer someone else holds, that the enclave keeps no copy there
 	// (D-374; D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave admits).
 	EnclaveNote string `json:"enclaveNote,omitempty"`
+	// Custodians are the domains whose operators may hold the enclave's machines (D-374).
+	Custodians []string `json:"custodians,omitempty"`
 	// Removed is this user's removal from the room, when the room's list expels them
 	// (D-241).
 	Removed *removalSummary `json:"removed,omitempty"`
@@ -236,7 +238,8 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st.Guests = d.guestView(store, cur.RoomID)
 	if d.members.IsEnclave(cur.RoomID) {
 		st.Enclave, st.Newcomers = true, d.newcomers(cur.RoomID)
-		st.EnclaveNote = d.enclaveViewNote()
+		st.EnclaveNote = d.enclaveViewNote(cur.RoomID)
+		st.Custodians = d.members.EnclaveCustodians(cur.RoomID)
 	}
 	st.Kept = d.keptFor(store, cur.RoomID)
 	st.Lists = d.cloudListsView()

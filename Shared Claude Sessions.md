@@ -980,17 +980,25 @@ in a room's guest list, and the guest list says how many of the colleagues' mach
 such computers, so that a user knows where what they share is kept.
 
 A user who creates a room can make it an enclave, whose turns are kept only on machines
-whose users' passkeys say they control the computer the machine runs on, and in cloud
-sessions, so that its guests' words are on no computer someone else holds, an operator's
-server among them, beyond the model providers that every guest's sessions already use.
+whose users' passkeys say they control the computer the machine runs on, on machines held by
+an operator the enclave allows, and in cloud sessions, so that its guests' words are on no
+computer held by anyone they did not agree to, beyond the model providers that every guest's
+sessions already use.
 
-Whether a room is an enclave is set when the room is created and never changes, so that no
-guest can later open the room to a computer someone else holds.
+The user who creates an enclave chooses which operators it allows from the domains whose
+operators cogmer certified that their machine knows, their own domain first, none chosen
+unless they choose it, and never by typing a name, so that a machine is admitted only by a
+holder cogmer can check.
 
-A user with a hosted machine takes part in an enclave from a cloud session, which takes the
-enclave's turns from its other machines, the user's own among them when they run on a
-computer the user controls, and never from the hosted machine, so that an enclave need not
-shut a hosted colleague out.
+Whether a room is an enclave, and which operators it allows, is set when the room is created
+and never changes, and the invitation and the view say both, so that no guest can later open
+the room to a computer held by someone else and every guest knows who may hold it before
+joining.
+
+A user with a hosted machine the enclave does not allow takes part from a cloud session, which
+takes the enclave's turns from every machine the enclave admits, the user's own among them
+when they run on a computer the user controls, and never from that hosted machine, so that an
+enclave need not shut a hosted colleague out.
 
 A cloud session's view in an enclave tells a user who has a machine on a computer someone
 else holds that the enclave keeps no copy there, so that the user knows where their history

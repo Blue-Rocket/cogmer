@@ -346,12 +346,17 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       p.appendChild(b);
       nc.appendChild(p);
     });
+    if(state.enclave){
+      const p=document.createElement('p'); p.style.margin='0';
+      p.textContent='This is an enclave. Machines on computers your guests control are always allowed. Machines held by others: '+((state.custodians||[]).length?'the operators of '+state.custodians.join(', '):'none')+'.';
+      nc.appendChild(p);
+    }
     if(state.enclaveNote){
       const p=document.createElement('p'); p.style.margin='0';
       p.textContent=state.enclaveNote;
       nc.appendChild(p);
     }
-    nc.hidden=!(state.newcomers||[]).length&&!state.enclaveNote;
+    nc.hidden=!state.enclave;
     // How many of the colleagues' machines run on computers someone else holds, said once above the list.
     const held=list.filter(g=>!g.self&&g.state!=='removed').reduce((n,g)=>n+(g.heldBy||[]).length,0);
     const heldLine=document.getElementById('heldLine');
