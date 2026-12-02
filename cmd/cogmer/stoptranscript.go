@@ -30,7 +30,7 @@ const cursorSumWindow = 1024
 // changes nothing, and skipping one would leave an injection unconfirmed, so every uncertain
 // case reads more.
 //
-// The file is opened at the first read, so a host that reads no transcript, such as Cowork,
+// The file is opened at the first read, so a session whose hooks send no transcript path, such as a Cowork task's,
 // never opens a path that names nothing on this machine.
 type stopTranscript struct {
 	path   string

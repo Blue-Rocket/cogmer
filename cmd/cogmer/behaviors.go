@@ -78,7 +78,7 @@ var Behaviors = []Behavior{
 	{
 		ID:       "B29",
 		Title:    "Stop carries the same prompt_id as the prompt that began the turn",
-		Reliance: "If this changes, the turns a prompt offered are never matched to its stop call, so the daemon commits no delivery without a transcript to read, which is every Cowork turn and every Claude Code turn after B20 is recorded as failing: the turns are offered again at every prompt. It is noisy and loses nothing.",
+		Reliance: "If this changes, the turns a prompt offered are never matched to its stop call, so the daemon commits no delivery without a transcript to read, which is every turn of a Claude Code session whose hooks send no transcript path, such as a Cowork task's, and every Claude Code turn after B20 is recorded as failing: the turns are offered again at every prompt. It is noisy and loses nothing.",
 		Tier:     TierSession,
 		Check: func(p *Probe) error {
 			if err := p.requireFields("UserPromptSubmit", "prompt_id"); err != nil {
@@ -450,6 +450,19 @@ func keysOf(m map[string]bool) []string {
 	return out
 }
 
+// firstLine is the first line of s, trimmed and cut at 160 characters, for an error that quotes
+// what a probe printed.
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 160 {
+		s = s[:160] + "…"
+	}
+	return s
+}
+
 // AllBehaviors is the behaviors of every host.
 func AllBehaviors() []Behavior {
 	var all []Behavior
@@ -482,15 +495,6 @@ func MarkdownReport() string {
 	b.WriteString("These checks use an isolated turn, with real hook output and a shell tool, and one loads a probe plugin into a Codex home of its own and asks the app server for its skills, with no turn.\n")
 	b.WriteString("Codex compaction behavior is not checked.\n\n")
 	for _, bh := range CodexBehaviors {
-		fmt.Fprintf(&b, "### %s: %s\n\n%s\n\n", bh.ID, bh.Title, bh.Reliance)
-	}
-	b.WriteString("## Cowork session checks\n\n")
-	b.WriteString("Claude Cowork runs the Claude Code harness in a sandbox that no check can reach, so\n")
-	b.WriteString("`cogmer doctor --host cowork` checks these against the Claude Code on this machine, in\n")
-	b.WriteString("one isolated turn that starts a small MCP server of this binary and fires hooks at it.\n")
-	b.WriteString("A machine with no Claude Code has no check, and Cowork's compaction behavior is not checked.\n")
-	b.WriteString("The result is recorded apart from Claude Code's own for the same version.\n\n")
-	for _, bh := range CoworkBehaviors {
 		fmt.Fprintf(&b, "### %s: %s\n\n%s\n\n", bh.ID, bh.Title, bh.Reliance)
 	}
 	return b.String()

@@ -73,7 +73,7 @@ type Host interface {
 }
 
 // hosts is every host cogmer supports.
-var hosts = []Host{claudeHost{}, codexHost{}, coworkHost{}}
+var hosts = []Host{claudeHost{}, codexHost{}}
 
 // hostByName finds a host by the name a hook or a wrapper declares. A hook that
 // declares none is Claude Code's, which is every hook installed before there was a
@@ -178,6 +178,9 @@ func commandText(text string) string {
 // Otherwise the host a session is running in, and at a terminal every host that is
 // installed.
 func doctorTargets(explicit string, current Host, installed func(Host) bool) ([]Host, error) {
+	if explicit == "cowork" {
+		return nil, fmt.Errorf("a Cowork task runs as a Claude Code session in a sandbox no check here reaches, so doctor has no Cowork host; --host claude checks the Claude Code on this machine")
+	}
 	if explicit != "" {
 		h, ok := hostByName(explicit)
 		if !ok {
@@ -414,8 +417,7 @@ func desktopImages(dir string, ctx imageContext) []pastedFile {
 	return out
 }
 
-func (codexHost) PastedImages(string, imageContext) []pastedFile  { return nil }
-func (coworkHost) PastedImages(string, imageContext) []pastedFile { return nil }
+func (codexHost) PastedImages(string, imageContext) []pastedFile { return nil }
 
 func (claudeHost) MayTrustWithoutEvidence(version string) bool {
 	return version != "" && BehaviorKnownBroken(version, "B20")
@@ -513,8 +515,7 @@ func (codexHost) PromptHookOutput(context string) []byte {
 }
 
 // hookContextJSON is the structured form in which a prompt hook hands context to the
-// model, which Codex and Claude Code's hooks of type mcp_tool read, and which the plain
-// form of the latter is dropped in favor of (D-206).
+// model, which Codex reads.
 func hookContextJSON(context string) []byte {
 	b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName": "UserPromptSubmit", "additionalContext": context,
@@ -533,95 +534,6 @@ func (codexHost) Doctor(deep bool) (bool, error) {
 		return true, errDeepUnsupported
 	}
 	return runCodexDoctor(), nil
-}
-
-// --- Claude Cowork ---
-
-// coworkHost is a Cowork session reached through the bridge (D-205). The session runs in
-// a sandbox, so nothing here can read its transcript or its environment, and the host
-// program whose behavior is checked is the Claude Code on the user's own machine, which
-// runs the same harness.
-type coworkHost struct{}
-
-// coworkReplyShape is the behavior that a Claude Code session adds the JSON form of an
-// mcp_tool hook's reply to the model's context. It is checked on the user's machine
-// because no check can run inside Cowork (D-206).
-const coworkReplyShape = "B30"
-
-func (coworkHost) Name() string { return "cowork" }
-
-// SessionEnv is a variable the daemon sets for the command it runs for a Cowork session
-// (D-207). No process of a Cowork session holds it, because the session runs in a sandbox.
-func (coworkHost) SessionEnv() string { return "COGMER_COWORK_SESSION_ID" }
-
-// CommandPrefix is what a prompt that is a command begins with: the plugin's name, as
-// Claude Code's commands are typed.
-func (coworkHost) CommandPrefix() string { return "/cogmer:" }
-
-// RunsTypedCommands marks a host whose commands the daemon runs, because the session
-// has no process on this machine to run them in (D-207).
-func (coworkHost) RunsTypedCommands() bool { return true }
-
-func (coworkHost) SessionID(raw string) string { return "cowork:" + raw }
-
-// CommandText is the text itself: a Cowork plugin's commands are typed with the plugin's
-// name in front, as Claude Code's are.
-func (coworkHost) CommandText(text string) string { return text }
-
-// Executable, Installed and Version describe the Claude Code on this machine, which a
-// check runs against, and Version is the key its verification is recorded under, apart
-// from Claude Code's own. Installed is false until a setup exists that says Cowork is in
-// use here, so that `doctor` does not check a host nobody has set up unless it is named.
-func (coworkHost) Executable() string { return "claude" }
-func (coworkHost) Installed() bool    { return false }
-func (coworkHost) Version() string    { return coworkVerificationKey() }
-
-// PromptHookOutput is the reply the bridge returns to a prompt hook, with no trailing
-// newline, since it is the text of a tool result and not a line of standard output.
-func (coworkHost) PromptHookOutput(context string) []byte { return hookContextJSON(context) }
-
-// NormalizeHook requires the identifiers the bridge relays. A turn is identified by
-// the prompt identifier its hooks carry, which the stop call repeats.
-func (c coworkHost) NormalizeHook(session, prompt *string, turn string) error {
-	if *session == "" || *prompt == "" {
-		return fmt.Errorf("Cowork calls require session_id and prompt_id")
-	}
-	*session = c.SessionID(*session)
-	return nil
-}
-
-// ReassembleTurn is the text of the last assistant message and nothing else. The
-// transcript is in the sandbox, so a turn carries no count of its tool operations.
-func (coworkHost) ReassembleTurn(_ *stopTranscript, lastMessage, _ string) (*AssistantTurn, error) {
-	return &AssistantTurn{Text: lastMessage}, nil
-}
-
-// InjectedBlocks is none, because the evidence of an injection is in the sandbox.
-func (coworkHost) InjectedBlocks(*stopTranscript) ([]string, error) { return nil, nil }
-
-// MayTrustWithoutEvidence is true for a turn whose stop call arrived, unless the check
-// that the harness still adds the JSON form is recorded as failing on this machine's
-// Claude Code (D-206). A version not yet looked up is not trusted, so that the first
-// stop after the daemon starts offers the turns again and loses nothing, and a machine
-// with no Claude Code, whose version is "unknown", has no check to fail.
-func (coworkHost) MayTrustWithoutEvidence(version string) bool {
-	if version == "" {
-		return false
-	}
-	return !BehaviorKnownBroken(version, coworkReplyShape)
-}
-
-func (coworkHost) Behaviors() []Behavior { return CoworkBehaviors }
-
-// Preflight checks what Cowork relies on in the Claude Code on this machine, once for each
-// version (D-129).
-func (coworkHost) Preflight(room string) { EnsureCoworkVerified(room) }
-
-func (coworkHost) Doctor(deep bool) (bool, error) {
-	if deep {
-		return true, errDeepUnsupported
-	}
-	return runCoworkDoctor(), nil
 }
 
 // uploadImageExtensions are the file types of an upload that can be an image cogmer shows.

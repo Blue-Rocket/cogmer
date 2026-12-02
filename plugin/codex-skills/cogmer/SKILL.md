@@ -21,7 +21,6 @@ commands and ask which the user wants.
 | `self-stop` | `stop` |
 | `self-restart` | `restart` |
 | `self-doctor` | `health [extended]` |
-| `self-cowork` | `cowork-setup` |
 | `peer-list` | `peers` |
 | `peer-pair` | `pair <pairing-string> [label]` |
 | `peer-rename` | `rename <peer> <new name>` |

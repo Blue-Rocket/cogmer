@@ -126,16 +126,17 @@ func writeDataVersion(v int) error {
 }
 
 // noDataEntryPoints are the subcommands that never touch the state directory: they
-// print what is built in, write only to the directory a behavior check gives them, or
-// serve cogmer's relay on a server, which keeps no state.
+// print what is built in, write only to the directory a behavior check gives them, serve
+// cogmer's relay on a server, which keeps no state, or say that the Cowork bridge is gone.
 var noDataEntryPoints = map[string]bool{
 	"version": true, "behaviors": true, "relay": true,
-	"probe-hook": true, "probe-mcp": true, "codex-probe-hook": true, "probe-bighook": true,
+	"probe-hook": true, "codex-probe-hook": true, "probe-bighook": true,
+	"bridge": true, "cowork-setup": true,
 }
 
 // guardStateDirectory is what every entry point does before anything else, and it
 // returns only when the entry point may go on. On data newer than this program, a
-// hook ends at once with no output, the bridge answers with nothing, the daemon logs
+// hook ends at once with no output, the daemon logs
 // why and does not start, and a command says what to do. Otherwise the daemon and the
 // commands bring the directory up to this program's version first, and a hook
 // leaves that to them, so that a hook never waits on a migration.
@@ -150,7 +151,7 @@ func guardStateDirectory(sub string) {
 		return
 	}
 	switch sub {
-	case "hook", "bridge":
+	case "hook":
 		return
 	}
 	if err := upgradeStateDirectory(stored); err != nil {
@@ -206,17 +207,13 @@ func clearUpgradeFailedMark() {
 	}
 }
 
-// refuseNewerData ends the entry point, except the bridge, which keeps answering its
-// host with nothing.
+// refuseNewerData ends the entry point.
 func refuseNewerData(sub string, e *NewerDataError) {
 	switch sub {
 	case "hook":
 		// Drained, as the hook does when it runs, so the host never finds its write
 		// refused. Nothing is written and the exit is 0 (§3.1, first do no harm).
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		os.Exit(0)
-	case "bridge":
-		runRefusingBridge(newerDataText(e))
 		os.Exit(0)
 	case "daemon":
 		log.Printf("not starting: %v. This daemon reads and writes nothing there; a newer cogmer wrote it, and updating the cogmer plugin brings one.", e)

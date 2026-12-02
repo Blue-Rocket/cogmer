@@ -661,9 +661,6 @@ func TestSelfMachinesExistsAndOpensThePageAtItsMachines(t *testing.T) {
 	if !strings.Contains(string(src), `cli.sh" machines`) || !strings.Contains(string(src), "disable-model-invocation: true") {
 		t.Errorf("self-machines.md does not run the machines subcommand out of the model's reach:\n%s", src)
 	}
-	if steps := typedCommands["self-machines"]; len(steps) != 1 || steps[0].sub != "machines" {
-		t.Errorf("a Cowork session cannot type self-machines: %v", steps)
-	}
 	if u := identityPageURL("machines"); !strings.HasSuffix(u, "/identity#machines") {
 		t.Errorf("the page is opened at %s", u)
 	}

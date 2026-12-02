@@ -45,7 +45,7 @@ type extendedRun struct {
 
 // readExtendedRun reads the log, and reports false when no run was ever started. The run is
 // finished when its process wrote the closing line, which every host's doctor leaves to the process
-// that started it, since only the Claude Code and Cowork doctors print a count.
+// that started it, since only the Claude Code doctor prints a count.
 func readExtendedRun(h Host) (extendedRun, bool) {
 	b, err := os.ReadFile(extendedLogPath(h))
 	if err != nil {
@@ -75,8 +75,6 @@ func verificationKey(h Host) (key, version string) {
 	case "codex":
 		v := CodexVersion()
 		return "codex:" + v, v
-	case "cowork":
-		return coworkVerificationKey(), ClaudeVersion()
 	default:
 		v := ClaudeVersion()
 		return v, v

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,7 +101,7 @@ func TestACommandIsWrittenTheWayItsHostInvokesIt(t *testing.T) {
 }
 
 func TestDoctorChecksTheHostNamedTheHostInUseOrEveryHostInstalled(t *testing.T) {
-	both := func(h Host) bool { return h.Name() != "cowork" }
+	both := func(Host) bool { return true }
 	onlyCodex := func(h Host) bool { return h.Name() == "codex" }
 	none := func(Host) bool { return false }
 	names := func(hs []Host) string {
@@ -114,11 +115,8 @@ func TestDoctorChecksTheHostNamedTheHostInUseOrEveryHostInstalled(t *testing.T) 
 	if hs, err := doctorTargets("codex", claudeHost{}, both); err != nil || names(hs) != "codex" {
 		t.Errorf("a named host is not the one checked: %v %v", names(hs), err)
 	}
-	if hs, err := doctorTargets("cowork", nil, both); err != nil || names(hs) != "cowork" {
-		t.Errorf("a named Cowork host was not the one checked: %v %v", names(hs), err)
-	}
-	if (coworkHost{}).Installed() {
-		t.Error("Cowork counts as installed with no setup that says it is in use, so a terminal doctor would check it")
+	if _, err := doctorTargets("cowork", nil, both); err == nil || !strings.Contains(err.Error(), "--host claude") {
+		t.Errorf("a named Cowork host is not sent to Claude Code's checks: %v", err)
 	}
 	if hs, err := doctorTargets("", codexHost{}, both); err != nil || names(hs) != "codex" {
 		t.Errorf("inside Codex, doctor checks %v %v", names(hs), err)
@@ -437,6 +435,30 @@ func TestTheRefusalOfAnAmbiguousHostDoesNotSendAUserToTheEnvironment(t *testing.
 	for _, leak := range []string{"COGMER_HOST", "environment variable", "emulate"} {
 		if strings.Contains(msg, leak) {
 			t.Errorf("the refusal tells a user about %q: %q", leak, msg)
+		}
+	}
+}
+
+// A Claude Desktop entry or an older plugin that still names the bridge gets nothing on standard
+// output, which an MCP client would read as a reply, and a line on standard error (D-396, every
+// Cowork task takes the cloud task's path, and cogmer has no Cowork bridge).
+func TestTheBridgeNamesSayTheBridgeIsGoneAndWriteNoStandardOutput(t *testing.T) {
+	for _, sub := range []string{"bridge", "cowork-setup"} {
+		outR, outW, _ := os.Pipe()
+		errR, errW, _ := os.Pipe()
+		stdout, stderr := os.Stdout, os.Stderr
+		os.Stdout, os.Stderr = outW, errW
+		runBridgeGone(sub)
+		os.Stdout, os.Stderr = stdout, stderr
+		outW.Close()
+		errW.Close()
+		out, _ := io.ReadAll(outR)
+		said, _ := io.ReadAll(errR)
+		if len(out) != 0 {
+			t.Errorf("%s wrote %q to standard output", sub, out)
+		}
+		if !strings.Contains(string(said), "no Cowork bridge") || !strings.Contains(string(said), "*.cogmer.ai") {
+			t.Errorf("%s said %q", sub, said)
 		}
 	}
 }

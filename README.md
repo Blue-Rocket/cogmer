@@ -15,7 +15,7 @@ does nothing, and Claude Code shows, at the start of each session and at each pr
 that says `bash` is not recognized (seen in Claude Code 2.1.312). Codex runs hooks through the Windows command prompt, so for Codex the `bin` folder
 of Git for Windows, which holds `bash.exe`, has to be on your PATH, and Git's installer puts only
 its `cmd` folder there in the choice it recommends. Recent versions of Claude Code find Git Bash
-themselves. Claude Cowork does not use `bash`.
+themselves. A Claude Cowork task runs on Linux in its sandbox, so none of this applies to it.
 
 ## Install in Claude Code
 
@@ -71,23 +71,23 @@ checkout with `codex plugin marketplace add .`. A checkout's plugin carries no p
 
 ## Use it from Claude Cowork
 
-A Cowork task runs either in the cloud or on your computer. Tasks on Pro and Max plans run in the
-cloud, and Team organizations are moving to the same. In a cloud task, `/cogmer:room-create`,
+Every Cowork task runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the
+cloud, and cogmer works the same way in each. In a task, `/cogmer:room-create`,
 `/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the task with your passkey,
 once for the task and its room. If you have no cogmer passkey yet, the page offers a machine cogmer
 hosts for you or a computer of your own, where your identity lives and which renews your tasks'
 approval while they run. A task that nobody is there to approve, such as a scheduled one, needs the
 cloud value described next, which you add from one of your machines.
 
-In a task that runs in the cloud, cogmer runs inside the task's sandbox and speaks as you. A cloud
-task loads plugins from your Claude account, not from your computer, so cogmer installed in Claude Code
-does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
+cogmer runs inside the task's sandbox and speaks as you. A Cowork task loads plugins from your Claude
+account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
 `Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Then run
 `/cogmer:self-machines` on your computer, add a cloud environment, and download the plugin the page
 offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
 nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,
-including the model's shell, can read it. The sandbox then needs to reach the hosts cogmer uses, which an owner
-of your organization allows under Organization settings, Capabilities, as allowed domains. If you made
+including the model's shell, can read it. The sandbox reaches only the domains your account or organization
+allows, so cogmer works in a Cowork task only once `*.cogmer.ai` is among them. On a Team or Enterprise plan
+an owner of your organization allows it under Organization settings, Capabilities, as allowed domains. If you made
 your identity with a passkey, the domains are `cogmer.ai` and `*.cogmer.ai`. The wildcard covers the
 relay, the wake host that starts a hosted machine before a request to it, and the hosted machines
 themselves. `cogmer.ai` serves the list of operators cogmer has revoked, and the records from which a
@@ -99,19 +99,6 @@ create a room, or join one from an invitation, before any of your machines answe
 name waits for one of your machines to send the task your rooms. A task that holds an uploaded cloud
 value shares nothing until one of your machines is awake to send it your colleagues and rooms.
 Whether a Pro or Max plan can allow those domains is not yet known.
-
-In a task that runs on your computer, the sandbox cannot reach other machines, so cogmer runs on your
-own computer and a small bridge connects the two. In a Claude
-Code session, run `/cogmer:self-cowork`, or in a Codex session `$cogmer self-cowork`. It adds the
-bridge to Claude Desktop's configuration, keeping a copy of the file as it was, and writes a plugin
-for Cowork. Quit Claude Desktop completely and open it again, upload that plugin in Cowork under
-Customize, then Plugins, and start a new Cowork session. Typing `/cogmer:self-status` there shows
-whether it works.
-
-Run `/cogmer:self-cowork` again if you rename your computer or move cogmer, and upload the new plugin.
-Cowork's own limits apply: its hooks are Anthropic's to change, a Cowork turn counts as delivered when
-its reply is complete, and `cogmer doctor --host cowork` checks what that rests on. A Cowork session
-cannot tell the daemon about the tool operations in a turn, so its turns show none.
 
 A conversation in Chat mode captures and shares nothing, since Chat mode does not run plugin hooks.
 Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a

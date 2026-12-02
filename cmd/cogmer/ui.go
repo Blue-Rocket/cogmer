@@ -49,7 +49,7 @@ type uiEvent struct {
 	// page, so that what a colleague's text can do in the reader's browser is decided
 	// where a test reads it (D-211). It is made for the view's stream only: it is not
 	// stored, not sent to a peer, and not in what is injected into a session.
-	HTML      string   `json:"html"`
+	HTML  string `json:"html"`
 	Clock string `json:"clock"`
 	// ToolCalls is how many tool calls the turn made. The names an older turn carries are
 	// never read, so they reach neither the page nor the export (D-326).
@@ -892,12 +892,12 @@ func (d *Daemon) handlePeers(w http.ResponseWriter, r *http.Request) {
 	if roomID := r.URL.Query().Get("room"); roomID != "" {
 		if _, ok := d.members.RoomByID(roomID); ok {
 			writeJSON(w, map[string]any{"peers": d.roomPeerStatus(roomID), "self": d.selfStatus(),
-				"hostCalls": d.hostCalls.ages(), "refusing": d.roomRefusing(roomID),
+				"refusing":        d.roomRefusing(roomID),
 				"fromBeforeUsers": d.fromBeforeUsers(roomID)})
 			return
 		}
 	}
-	writeJSON(w, map[string]any{"peers": d.peerStatus(), "self": d.selfStatus(), "hostCalls": d.hostCalls.ages()})
+	writeJSON(w, map[string]any{"peers": d.peerStatus(), "self": d.selfStatus()})
 }
 
 func (d *Daemon) peerStateLocked(addr string) *peerState {

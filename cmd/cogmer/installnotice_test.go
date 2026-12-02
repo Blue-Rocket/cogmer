@@ -46,7 +46,7 @@ func TestOnlyAHostThatShowsALineTakesTheNotice(t *testing.T) {
 	if err := os.WriteFile(installNoticePath(), []byte("0.10.6\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, h := range []Host{codexHost{}, coworkHost{}} {
+	for _, h := range []Host{codexHost{}} {
 		if noticeFor(h) != "" {
 			t.Errorf("%s took a notice it cannot show", h.Name())
 		}
@@ -88,7 +88,7 @@ func TestAPromptHookCarriesTheNoticeInTheFormAHostShows(t *testing.T) {
 		t.Errorf("nothing to say wrote %q", got)
 	}
 	// A host that shows nothing gets the context alone, and never a systemMessage.
-	for _, h := range []Host{codexHost{}, coworkHost{}} {
+	for _, h := range []Host{codexHost{}} {
 		got := promptHookOutput(h, "NOTICE", "CONTEXT")
 		if bytes.Contains(got, []byte("systemMessage")) || bytes.Contains(got, []byte("NOTICE")) || !bytes.Contains(got, []byte("CONTEXT")) {
 			t.Errorf("%s's output is %q", h.Name(), got)

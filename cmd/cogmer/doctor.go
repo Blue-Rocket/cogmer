@@ -82,7 +82,7 @@ func logVerificationFailures(v verification) {
 // registeredBehaviorTitle is the title of the behavior with this identifier in any host's registry,
 // or "" for one that is in none.
 func registeredBehaviorTitle(id string) string {
-	for _, list := range [][]Behavior{Behaviors, CodexBehaviors, CoworkBehaviors} {
+	for _, list := range [][]Behavior{Behaviors, CodexBehaviors} {
 		for _, b := range list {
 			if b.ID == id {
 				return b.Title

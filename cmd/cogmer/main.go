@@ -64,8 +64,8 @@ func main() {
 			os.Exit(2)
 		}
 		runHookCommand(os.Args[2:])
-	case "bridge":
-		runBridge()
+	case "bridge", "cowork-setup":
+		runBridgeGone(os.Args[1])
 	case "seed":
 		runSeed()
 	case "log":
@@ -120,12 +120,6 @@ func main() {
 		runHealth(os.Args[2:])
 	case "probe-bighook":
 		runProbeBigHook(os.Args[2:])
-	case "cowork-setup":
-		runCoworkSetup(os.Args[2:])
-	case "probe-mcp":
-		if len(os.Args) >= 3 {
-			runProbeMCP(os.Args[2])
-		}
 	case "codex-probe-hook":
 		if len(os.Args) == 4 {
 			runCodexProbeHook(os.Args[2], os.Args[3])
@@ -160,8 +154,6 @@ func usage() {
   cogmer stop            Stop the cogmer daemon on this installation's addresses
   cogmer hook prompt     UserPromptSubmit hook (capture + inject)
   cogmer hook stop       Stop hook (capture assistant turn)
-  cogmer bridge          the MCP server Claude Cowork's hooks call (D-205)
-  cogmer cowork-setup    add the bridge to Claude Desktop and write the plugin for Cowork
   cogmer seed            Insert a simulated teammate conversation
   cogmer log             Print the room transcript
   cogmer version         Print the build version
@@ -511,9 +503,6 @@ func listenLoopback() (net.Listener, bool) {
 }
 
 func runDaemon() {
-	// A daemon that is running ends the user's stop, so the marker that says one stands
-	// is removed here, whoever started this daemon (D-208).
-	_ = os.Remove(stoppedMarker())
 	keepDaemonLogBounded(daemonLogPath(), daemonLogMax, daemonLogCheckEvery)
 	id, err := LoadIdentity()
 	if err != nil {
@@ -1799,52 +1788,7 @@ func runGuests() {
 		renderGuests(os.Stdout, r.RoomName, rows, reach, self, up)
 		removal.FromBeforeUsers = fromBefore
 		renderRemoval(os.Stdout, removal, removed, refusing)
-		if line := coworkLine(m.SessionIDsInRoom(r.RoomID), fetchHostCalls(), up); line != "" {
-			fmt.Println()
-			fmt.Println(line)
-		}
 	})
-}
-
-// coworkLine says whether a Cowork session of this room has reached this machine, when
-// the room has one. A Cowork session whose hooks stop reaching the bridge captures and
-// injects nothing and shows nothing, so this is where it shows (D-205). It says nothing
-// when the room has no Cowork session or no daemon answered.
-func coworkLine(sessions []string, calls map[string]string, daemonUp bool) string {
-	if !daemonUp {
-		return ""
-	}
-	n := 0
-	for _, s := range sessions {
-		if strings.HasPrefix(s, (coworkHost{}).SessionID("")) {
-			n++
-		}
-	}
-	if n == 0 {
-		return ""
-	}
-	if age, ok := calls["cowork"]; ok {
-		return fmt.Sprintf("Cowork: %d session(s) in this room. A Cowork session last reached this machine %s ago.", n, age)
-	}
-	return fmt.Sprintf("Cowork: %d session(s) in this room, and no call from Cowork has reached this machine yet. "+
-		"If one is in use, typing a cogmer command in it shows whether cogmer answers there.", n)
-}
-
-// fetchHostCalls asks the running daemon when each host last called it.
-func fetchHostCalls() map[string]string {
-	c := localClient(2 * time.Second)
-	resp, err := c.Get("http://" + addr() + "/peers")
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-	var body struct {
-		HostCalls map[string]string `json:"hostCalls"`
-	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body) != nil {
-		return nil
-	}
-	return body.HostCalls
 }
 
 // localRemoval reads this machine's record of its user's removal from a room, which is
@@ -2807,9 +2751,6 @@ func runStop(args []string) {
 	if len(outcomes) == 0 {
 		fmt.Printf("nothing is listening on %s or %s\n", addr(), peerAddr())
 	}
-	if !forRestart {
-		localDaemon{}.SetStopped(true)
-	}
 	for _, o := range outcomes {
 		if o.Stopped && !forRestart {
 			// Said here because the command that runs this is typed in a session,
@@ -3180,4 +3121,13 @@ func reportAlreadyPaired(who, since string) {
 	fmt.Printf("\nIf you have reason to think their key changed — they said two words that\n")
 	fmt.Printf("did not match yours, or you were told to check — compare again with:\n\n")
 	fmt.Printf(commandText("  /cogmer:peer-pair %s --again\n"), who)
+}
+
+// runBridgeGone answers a Claude Desktop entry or an older plugin that still names the Cowork
+// bridge, which cogmer no longer has: every Cowork task takes the cloud task's path. It says so
+// on standard error, writes nothing to standard output, which an MCP client reads, and exits 0.
+func runBridgeGone(sub string) {
+	fmt.Fprintf(os.Stderr, "cogmer %s: cogmer has no Cowork bridge. A Cowork task uses the cogmer plugin "+
+		"installed on your Claude account, as a cloud task does, and needs *.cogmer.ai among the allowed domains. "+
+		"Remove the \"cogmer\" entry from Claude Desktop's configuration and the cogmer plugin you uploaded in Cowork.\n", sub)
 }

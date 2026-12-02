@@ -83,3 +83,23 @@ func TestTheRoomsPaneWritesValuesOnlyAsText(t *testing.T) {
 		}
 	}
 }
+func TestTheSessionsOfARoomAreListedByTheirIdentifiers(t *testing.T) {
+	m := testMembership(t)
+	id := testIdentity(t)
+	room, _ := m.CreateRoom(id.PeerID, false)
+	other, _ := m.CreateRoom(id.PeerID, false)
+	for _, s := range []string{"b", "a", "gone"} {
+		if err := m.BindSession(s, room.RoomID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.BindSession("elsewhere", other.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.LeaveSession("gone"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(m.SessionIDsInRoom(room.RoomID), ","); got != "a,b" {
+		t.Errorf("the sessions in the room are %q, want a,b", got)
+	}
+}

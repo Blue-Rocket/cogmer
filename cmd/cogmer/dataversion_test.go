@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -249,29 +248,4 @@ func TestAProgramOnNewerDataTouchesNothing(t *testing.T) {
 	}
 
 	sameSnapshot(t, "a program on newer data", before, snapshot(t, home))
-}
-
-// A bridge on newer data relays nothing, answers a typed command with the refusal, and
-// answers every other call with nothing.
-func TestABridgeOnNewerDataRelaysNothing(t *testing.T) {
-	d := &fakeDaemon{}
-	var out bytes.Buffer
-	b := &bridge{out: &out, post: d.post, deadline: time.Second, grace: time.Second, exit: func(int) {}, refusal: "update the plugin"}
-	call := func(id int, tool, prompt string) string {
-		out.Reset()
-		params, _ := json.Marshal(map[string]any{"name": tool, "arguments": map[string]any{"session_id": "s", "prompt_id": "p", "prompt": prompt}})
-		b.call(bridgeMessage{ID: json.RawMessage(strconv.Itoa(id)), Method: "tools/call", Params: params})
-		return out.String()
-	}
-	if got := call(1, "prompt", "/cogmer:room-status"); !strings.Contains(got, "update the plugin") {
-		t.Errorf("a typed command was not given the refusal: %s", got)
-	}
-	for i, tc := range []struct{ tool, prompt string }{{"prompt", "an ordinary prompt"}, {"stop", ""}} {
-		if got := call(i+2, tc.tool, tc.prompt); strings.Contains(got, "update the plugin") || !strings.Contains(got, `"text":""`) {
-			t.Errorf("the %s call was not answered with nothing: %s", tc.tool, got)
-		}
-	}
-	if calls := d.recorded(); len(calls) != 0 {
-		t.Errorf("a bridge on newer data relayed %d call(s) to a daemon", len(calls))
-	}
 }

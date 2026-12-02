@@ -120,15 +120,10 @@ func TestRecordingAVerificationTightensALooseStateDirectory(t *testing.T) {
 	wantTight(t, home)
 }
 
-func TestRecordingDaemonStateAndTheStoppedMarkerTightenALooseStateDirectory(t *testing.T) {
+func TestRecordingDaemonStateTightensALooseStateDirectory(t *testing.T) {
 	skipWithoutModeBits(t)
 	home := looseState(t)
 	recordDaemonState("up", "")
-	wantTight(t, home)
-	if err := os.Chmod(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	localDaemon{}.SetStopped(true)
 	wantTight(t, home)
 }
 

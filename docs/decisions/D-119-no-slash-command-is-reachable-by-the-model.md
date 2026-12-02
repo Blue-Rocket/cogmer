@@ -35,13 +35,12 @@ Codex manifest names, and `plugin/skills/` does not exist, since Claude Code loa
   `cmd/cogmer/commandinvocation_test.go`, `TestNoCommandIsModelInvocable`.
 - Claude Code offers the skills in a plugin's `skills/` folder and in no other folder of the plugin, so a skill kept in `plugin/codex-skills/` is not a route to the commands for its model, and a skill in `plugin/skills/` would be. B35 (Claude Code offers the skills in a plugin's skills/ folder and in no other folder of the plugin), `cmd/cogmer/commandinvocation_test.go`, `TestTheCodexSkillIsOutsideTheDirectoryClaudeCodeLoads`.
 - Codex offers the skills in the folder a plugin's manifest names, so the Codex manifest reaches the skill in `plugin/codex-skills/` and Codex users keep every command. B36 (Codex offers the skills in the folder a plugin's manifest names), `cmd/cogmer/behaviors_test.go`, `TestCodexOffersTheCogmerSkillFromThePluginAsShipped`.
-- The Cowork plugin's command files carry the frontmatter too, and a test requires it. `cmd/cogmer/cowork_setup_test.go`, `TestNoCoworkCommandIsModelInvocableOrRunsAShell`.
 
 **Rejected.**
 - *Disabling invocation only on the commands that change something.* The others buy no capability
   and cost context in every session, and the rule would carry an exception.
 
-**Limits.** The bridge's tools are a different route, which D-207 (the Cowork bridge offers no tool that runs a command) governs. No registry check covers the frontmatter, for the reason D-118 gives, that it is a property of plugin
+**Limits.** No registry check covers the frontmatter, for the reason D-118 gives, that it is a property of plugin
 load time. The command script run through the model's own shell is another route, which D-291 names. Moving to the `skills/<name>/SKILL.md` layout is a separate change.
 
 **Revisit when** a command appears that the model genuinely should reach without being asked. The

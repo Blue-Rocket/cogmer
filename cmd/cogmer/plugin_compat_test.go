@@ -140,9 +140,9 @@ func stopStrays(t *testing.T, bin string, env []string) {
 }
 
 // subcommandsRunWithNoArguments are the subcommands an older plugin's commands call that can
-// be run with none and change nothing outside the state directory the test made. `cowork-setup`
-// writes the configuration of a desktop app, and `restart` starts a daemon.
-func runnableWithNoArguments(sub string) bool { return sub != "cowork-setup" && sub != "restart" }
+// be run with none and change nothing outside the state directory the test made. `restart`
+// starts a daemon.
+func runnableWithNoArguments(sub string) bool { return sub != "restart" }
 
 const usageHeader = "a conversation shared between Claude Code and Codex sessions"
 

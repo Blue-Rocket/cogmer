@@ -75,13 +75,11 @@ func TestAProbeThatCouldNotRunIsWrittenToTheDaemonLogOncePerAttemptAndAPassWrite
 	}
 }
 
-func TestACodexAndACoworkFailureNameTheirHostsInTheDaemonLog(t *testing.T) {
+func TestACodexFailureNamesItsHostInTheDaemonLog(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
 	recordCodexVerification([]Result{{B: CodexBehaviors[0], Err: errors.New("hooks disagree")}})
-	recordCoworkVerification([]Result{{B: CoworkBehaviors[0], Err: errors.New("no reply shape")}})
 	lines := strings.Join(daemonLogLines(t), "\n")
-	for _, want := range []string{"check: codex ", " failed " + CodexBehaviors[0].ID + " (" + CodexBehaviors[0].Title + "): hooks disagree",
-		"check: cowork ", " failed " + CoworkBehaviors[0].ID + " (" + CoworkBehaviors[0].Title + "): no reply shape"} {
+	for _, want := range []string{"check: codex ", " failed " + CodexBehaviors[0].ID + " (" + CodexBehaviors[0].Title + "): hooks disagree"} {
 		if !strings.Contains(lines, want) {
 			t.Errorf("the log does not hold %q: %s", want, lines)
 		}

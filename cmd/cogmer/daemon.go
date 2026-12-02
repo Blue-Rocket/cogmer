@@ -112,9 +112,7 @@ type Daemon struct {
 	// hold up a replacement for a network call.
 	background sync.WaitGroup
 
-	// How a command typed in a session of a host that has no process to run it in is
-	// run (D-207), and the prompts that were commands.
-	commands       commandRunner
+	// The prompts that were commands (D-209).
 	commandPrompts commandPrompts
 
 	// pull asks one peer for what it holds, which is pullFrom unless a test stands in, and
@@ -132,10 +130,6 @@ type Daemon struct {
 	// imagePeers chooses the addresses to ask for a room's images, which is every guest's
 	// address unless a test fetches from one directly.
 	imagePeers func(room Room) []string
-
-	// When each host last made a hook call, so that a host whose calls have stopped
-	// arriving shows (D-205).
-	hostCalls hostCalls
 
 	// Pairings awaiting their ceremony, one per opened page (D-180).
 	pairs pairRegistry
@@ -444,28 +438,20 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("unsupported hook host %q", req.Host), http.StatusBadRequest)
 		return
 	}
-	rawSession := req.SessionID
 	if err := host.NormalizeHook(&req.SessionID, &req.PromptID, req.TurnID); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	d.hostCalls.note(host.Name())
 	// A new shared key is told once in each session, whatever the prompt (D-311).
 	keyNotice := d.keyNoticeForSession(host, req.SessionID)
 	d.takeNewerPluginValue()
 	req.Prompt = withoutHostReminders(req.Prompt)
-	// A prompt that is a command is answered before anything else, with no lock held
-	// because a command talks to this daemon. It is not a turn of the room, it needs no
-	// room, and it offers nothing (D-209). A host that has no process to run a command in
-	// has the daemon run it (D-207), and for the others the host has run it already.
+	// A prompt that is a command is answered before anything else. It is not a turn of the
+	// room, it needs no room, and it offers nothing (D-209); the host has run it already.
 	if cmd, isCommand := parseTypedCommand(req.Prompt, host.CommandPrefix()); isCommand {
 		d.commandPrompts.note(req.SessionID, req.PromptID)
 		log.Printf("COMMAND session=%.8s %s", req.SessionID, cmd.name)
-		if runner, ok := host.(typedCommandRunner); ok && runner.RunsTypedCommands() {
-			writeJSON(w, map[string]any{"context": d.runTypedCommand(host, rawSession, cmd), "notice": keyNotice})
-		} else {
-			writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
-		}
+		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
 		return
 	}
 	// Read before the lock is taken, since a file is read and hashed.
@@ -589,7 +575,6 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	d.hostCalls.note(host.Name())
 	// What the model said about a command is for the person who typed it (D-209).
 	if d.commandPrompts.has(req.SessionID, req.PromptID) {
 		writeJSON(w, map[string]any{"stored": false})

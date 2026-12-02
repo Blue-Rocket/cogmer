@@ -104,8 +104,7 @@ func resolveExisting(p string) string {
 
 // guardRealHome ends a development build that is about to use the real state directory,
 // before anything there is read or written. A hook of a build somebody made from source
-// says nothing and exits 0, as it does when cogmer is absent, and the bridge answers with
-// the reason; a command, the daemon, and every subcommand of a build a test made say why
+// says nothing and exits 0, as it does when cogmer is absent; a command, the daemon, and every subcommand of a build a test made say why
 // and stop.
 func guardRealHome(sub string) {
 	if noDataEntryPoints[sub] {
@@ -120,9 +119,6 @@ func guardRealHome(sub string) {
 	switch {
 	case sub == "hook" && noBrowser == "":
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		os.Exit(0)
-	case sub == "bridge" && noBrowser == "":
-		runRefusingBridge(err.Error())
 		os.Exit(0)
 	case sub == "daemon":
 		log.Printf("not starting: %v", err)

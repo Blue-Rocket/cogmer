@@ -1689,10 +1689,6 @@ A room's status lists the user's own machines that have joined the room one by o
 name, with whether this machine can reach each, so that a user can tell which of their
 own machines is out of step with the room.
 
-When a room has a Claude Cowork session, its status also says how long ago a Cowork session
-last reached this machine, or that none has yet, since a Cowork session whose hooks do not
-reach cogmer captures and receives nothing and shows nothing.
-
 A peer can be recorded without being verified, for scripts and tests, and such a peer
 cannot collaborate until the comparison happens.
 
@@ -2167,7 +2163,7 @@ turn-completion hook             →  the last block
 union                            →  the complete turn
 ```
 
-A Claude Code session whose host sends no transcript, as a Cowork task in the cloud does,
+A Claude Code session whose host sends no transcript, as a Cowork task does,
 is recorded from the hook's final text block alone. A colleague sees the closing text of each
 response, and nothing said before a tool was called, and no count of tool calls.
 
@@ -2499,7 +2495,7 @@ If Codex records no matching evidence, the turns remain pending and are offered
 again at the next prompt. A failed host behavior check cannot confirm delivery
 to a Codex session.
 
-A Claude Code session whose host sends no transcript, as a Cowork task in the cloud does,
+A Claude Code session whose host sends no transcript, as a Cowork task does,
 has no recorded context to confirm from. Its turns count as delivered when the completion
 hook for the prompt that offered them arrives, so that a colleague's turn is not offered
 at every prompt of that session.
@@ -3130,7 +3126,9 @@ They bind the session that invoked them, never a session selected for the machin
 
 ## Claude Cowork installation
 
-A Claude Cowork task that runs in the cloud loads plugins from the user's Claude account, so the
+Every Claude Cowork task runs in a sandbox, whether Claude Desktop runs it on the user's computer or it
+runs in the cloud, and cogmer treats each as a cloud task, so that a Cowork user installs and shares
+the same way wherever their tasks run. A Cowork task loads plugins from the user's Claude account, so the
 user installs cogmer there from the same marketplace as in Claude Code, and approves each task that
 shares with their passkey, or uploads once the plugin that holds their cloud value so that a task
 with nobody there to approve it shares too. One plugin then serves every host, so a release reaches a Cowork user
@@ -3142,21 +3140,14 @@ account's copy of the plugin has not followed a release learns it from the task.
 release's version is read from the user's domain, and only the user who asked, or who holds the
 page's link, is told.
 
-A command typed in a Cowork cloud task does the same as in Claude Code, although the task does not
+A command typed in a Cowork task does the same as in Claude Code, although the task does not
 run the shell lines a command holds, so that a cloud user can join and leave rooms and check status
 from the task itself.
 
-A Claude Cowork task that runs on the user's computer has a sandbox that cannot reach other
-machines, so cogmer runs on the user's own machine, where it was installed through Claude Code or
-Codex, and a small bridge connects the two. A user runs the self-cowork command once in a Claude Code or Codex session. It
-adds the bridge to Claude Desktop's configuration, keeping a copy of the file it changed, and
-writes a plugin for Cowork that names the bridge. The user restarts Claude Desktop and installs
-that plugin in Cowork, and the commands then work there as they do in Claude Code, and the turns
-of the session are captured and offered as in any host. A Cowork turn counts as delivered when
-its reply is complete, because no transcript of the session can be read from this machine, and
-its turns show no count of tool operations.
-
-A renamed computer, or a moved cogmer, needs the command run again and the new plugin installed.
+A Cowork task's sandbox reaches only the domains the user's account or organization allows, so
+cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
+for cogmer's own, are among them, and a user is told so when a task cannot reach them, so that a
+user whose task shares nothing learns what to ask an owner for.
 
 ## Where each command lives
 
@@ -3243,13 +3234,13 @@ plugin a user has installed, and an unprefixed `create` or `status` would collid
 
 A user never has to start the daemon, notice that it has stopped, or know that it
 exists. The session-start hook starts it when it is not already running, so installing
-is the whole of setup. In a Cowork cloud session that holds no cloud value and in which
+is the whole of setup. In a Cowork session that holds no cloud value and in which
 no session is in a room the hook unpacks and starts nothing, since a daemon there speaks
 for nobody until the user types a command, which starts it.
 
-A Cowork session that runs in the cloud and holds the user's cloud value starts the daemon
-as its user, as a session in a cloud environment does, so that a user whose Cowork tasks
-run in the cloud takes part in their rooms.
+A Cowork session that holds the user's cloud value starts the daemon
+as its user, as a session in a cloud environment does, so that a user who works in Cowork
+takes part in their rooms.
 
 When cogmer's first install has finished, the user is told once, in one line, that cogmer is installed
 and what to run next, so that a user knows the install worked. After that line, a session

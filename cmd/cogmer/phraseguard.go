@@ -45,7 +45,7 @@ func phraseIdentityHere() bool {
 
 // guardPhraseIdentity runs before every entry point that reads the state directory, and returns
 // only when the state directory holds no identity made from a recovery phrase. Otherwise it ends
-// the process: the daemon writes its state mark and logs why, a hook and the bridge end with no
+// the process: the daemon writes its state mark and logs why, a hook ends with no
 // output, and every other command prints needsMoveText. Each exits 0, so that nothing fails in the
 // session (§3.1).
 func guardPhraseIdentity(sub string) {
@@ -59,7 +59,7 @@ func guardPhraseIdentity(sub string) {
 		line := fmt.Sprintf("%s\t%d\t%s\n", needsMoveState, time.Now().Unix(), needsMoveText)
 		_ = os.WriteFile(daemonStateFile(), []byte(line), 0o600)
 		log.Print("not starting: " + needsMoveText)
-	case "hook", "bridge":
+	case "hook":
 	default:
 		fmt.Println(needsMoveText)
 	}

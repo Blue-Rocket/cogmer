@@ -77,7 +77,6 @@ stop.
 | `self-stop` | stop the daemon on this machine; nothing is captured or shared until a new session starts one |
 | `self-restart` | stop the daemon and start it again, without a new session |
 | `self-doctor [extended]` | check the versions, the daemon and what cogmer's behavior check recorded, at once and with no turn spent; `extended` runs the whole check in the background, which drives real turns, and the command again shows what it found |
-| `self-cowork` | add the bridge to Claude Desktop and write the plugin to upload in Cowork |
 
 ## Your identity and your machines
 
@@ -101,7 +100,7 @@ your machines, each with the machine's name.
 A session in a cloud environment, such as Claude Code on the web, speaks as you once the
 environment holds a value made on one of your own machines. Run `/cogmer:self-machines` there,
 name the environment under "Add a cloud environment", and paste the value the page shows into the
-environment's variable `COGMER_CLOUD_KEY`. A Cowork task that runs in the cloud has no variable to set,
+environment's variable `COGMER_CLOUD_KEY`. A Cowork task has no variable to set,
 so the page also offers the value as a plugin, which you upload once in Cowork under Customize,
 Plugins. The page shows the value once, and your machine keeps
 only the certificate that names the environment, so add the environment again if you lose the
@@ -155,8 +154,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - An image you paste into a prompt goes to the colleagues in the room, with whatever it shows. An image
   over 5 MB is not sent, and a colleague's view says so. Each colleague's machine keeps a copy as a file in
   `~/.cogmer`, and cogmer gives their model the turn's text and not the image.
-  A picture attached in a Cowork cloud task is sent with its turn, and a Cowork session on your
-  computer sends the text of a turn and no picture.
+  A picture attached in a Cowork task is sent with its turn.
 - A machine whose operator's configuration file, `/etc/cogmer/config.json`, sets a `retention`
   keeps only that many bytes of each room's newest turns, counting the images they name. It tells the colleagues' machines it
   syncs with how much it keeps, and, for each machine whose turns it deleted, the last turn it
@@ -302,11 +300,16 @@ The Claude Code desktop app has no switch for it. In a terminal, run `claude`, t
 open the Marketplaces tab, select `blue-rocket` and turn on auto-update. This is done
 once on each machine.
 
-Cowork tasks that run in the cloud use the copy of cogmer on your Claude account, which
+Every Cowork task, on your computer or in the cloud, uses the copy of cogmer on your Claude account, which
 does not always follow a release by itself. `/cogmer:self-status` in a cloud task, and the task's
 page, say when that copy is older than the newest release. On claude.ai under Settings,
 Customize, Plugins, open Manage marketplaces and choose Check for updates on cogmer's
 marketplace. Cogmer's page there then shows the version a cloud task will run.
+
+cogmer has no Cowork bridge. If you set one up with `/cogmer:self-cowork`, remove the `cogmer` entry
+under `mcpServers` in Claude Desktop's configuration file and the cogmer plugin you uploaded in Cowork,
+since a Cowork task now uses the copy on your Claude account and the uploaded plugin's hooks call a
+bridge that no longer answers.
 
 The next session after an update unpacks the new program and replaces the daemon that is
 running, so there is nothing to stop or restart.
