@@ -534,8 +534,8 @@ type cloudSession struct {
 }
 
 // isCloudSession reports whether this daemon serves a cloud session: one whose
-// environment holds a cloud value, whether or not it read. Such a daemon never takes
-// the recovery phrase (D-223, a cloud session never asks for the phrase).
+// environment holds a cloud value it did not ignore, whether or not the value read. Such a
+// daemon never takes the recovery phrase (D-223, a cloud session never asks for the phrase).
 func (d *Daemon) isCloudSession() bool { return d.cloud != nil || d.cloudEnv }
 
 // startCloud makes this daemon a cloud session's from the value raw, which the variable
@@ -543,18 +543,20 @@ func (d *Daemon) isCloudSession() bool { return d.cloud != nil || d.cloudEnv }
 func (d *Daemon) startCloud(raw string) { d.startCloudFrom(raw, cloudKeyVar) }
 
 // startCloudFrom makes this daemon a cloud session's from the value raw, which source
-// names. A value that does not read leaves the daemon with no identity, sharing nothing,
-// and says why in the log without quoting the value. A daemon that already holds a
-// session takes the new value's, certifying a session key under the new cloud key.
+// names. A machine of the user's own ignores the value, whether or not it reads, and
+// stays wholly the machine it is. Otherwise a value that does not read leaves the daemon
+// a cloud session's that shares nothing, and says why in the log without quoting the
+// value. A daemon that already holds a session takes the new value's, certifying a
+// session key under the new cloud key.
 func (d *Daemon) startCloudFrom(raw, source string) {
+	if d.id.HasUser() && (d.id.Chain == nil || d.id.Chain.Session == nil) {
+		log.Printf("cloud: this machine already speaks for %s as a machine of its own, so it ignores %s and shares as that machine", PeerName(d.id.User), source)
+		return
+	}
 	d.cloudEnv = true
 	setup, err := parseCloudValue(raw)
 	if err != nil {
 		log.Printf("cloud: %s does not read as a cloud value (%v), so this session shares nothing. Add a cloud environment again from /cogmer:self-machines on one of your machines.", source, err)
-		return
-	}
-	if d.id.HasUser() && d.id.Chain.Session == nil {
-		log.Printf("cloud: this machine already speaks for %s as a machine of its own, so %s is ignored", PeerName(d.id.User), source)
 		return
 	}
 	d.cloud = &cloudSession{setup: setup, ttl: sessionCertTTL, renewBefore: sessionRenewBefore,

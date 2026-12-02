@@ -161,8 +161,9 @@ type Daemon struct {
 	afterMove func()
 
 	// cloud is a cloud session's setup and the state of its lists, nil on a machine of
-	// the user's own (D-216, D-245). cloudEnv says the environment holds a cloud value,
-	// whether or not it read, since a cloud session never takes the recovery phrase.
+	// the user's own (D-216, D-245). cloudEnv says the environment holds a cloud value
+	// this daemon did not ignore as a machine of the user's own, whether or not it read, since
+	// a cloud session never takes the recovery phrase.
 	cloud    *cloudSession
 	cloudEnv bool
 	// pluginRoot is where a cloud session's daemon looks for cloud values in plugin files,
