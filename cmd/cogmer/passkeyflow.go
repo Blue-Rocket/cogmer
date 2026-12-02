@@ -297,6 +297,9 @@ type passkeyCreated struct {
 	PublicKey  string          `json:"publicKey"`
 	Signed     []passkeySigned `json:"signed"`
 	Task       string          `json:"task,omitempty"`
+	// Accepts is the hash of the acceptance of an invitation link the same assertion signs, when
+	// the user opened one before they had an identity (D-404).
+	Accepts string `json:"accepts,omitempty"`
 }
 
 // handlePasskeyCreated takes the passkey the signing page made, makes shared key 1
@@ -335,7 +338,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "The signing page handed back the passkey without signing your first key and where this machine runs. Start again from this page."})
 		return
 	}
-	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(cert.Hash()), Custody: HashString(cust.Hash()), Task: req.Task}
+	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(cert.Hash()), Custody: HashString(cust.Hash()), Task: req.Task, Accepts: req.Accepts}
 	if cert, err = signedCert(cert, req.Signed[0], user, &fr); err == nil {
 		cust, err = signedCustody(cust, req.Signed[0], user, &fr)
 	}

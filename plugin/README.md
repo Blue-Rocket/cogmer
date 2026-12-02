@@ -2,7 +2,8 @@
 
 This is the reference for the cogmer plugin once it is installed. What cogmer is,
 and how to install it, are in the repository's `README.md`. To install it on another
-machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer-plugin`.
+machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer-plugin`, or follow the
+start page, https://cogmer.ai/start, which covers Claude Code, Codex and Cowork.
 
 ## What it adds to a session
 
@@ -58,18 +59,18 @@ stop.
 | command | what it does |
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
-| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you have not paired with takes a name for them |
+| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you have not paired with takes a name for them; given an invitation link, confirm it and print the reply to send back |
 | `room-leave` | take this session out of its room; it may rejoin the same room later |
-| `room-invite <peer>` | admit a peer you have paired with to this room |
+| `room-invite <peer>` | admit a peer you have paired with to this room; given a name you have paired with nobody under, print an invitation link for them |
 | `room-revoke <peer>` | withdraw a peer's admission to this room |
 | `room-status` | the room this session is in, and who is in it |
 | `room-log` | the room's conversation so far |
 | `room-conflicts` | events set aside because a peer's sequence counter went backwards |
-| `room-list` | the rooms on this machine, and any waiting for you to accept |
-| `peer-list` | the peers this machine knows, and whether each is verified |
+| `room-list` | the rooms on this machine, any waiting for you to accept, and invitations by link waiting for a reply |
+| `peer-list` | the peers this machine knows, and whether each is verified, by the words or by link |
 | `peer-rename <peer> <new name>` | change what you call a colleague, on all your machines; whether they are verified, and their place in rooms, are unchanged |
 | `peer-forget <peer>` | stop recognizing a colleague on all your machines; their place in rooms is unchanged |
-| `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser |
+| `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser; given the reply to your invitation link, confirm it |
 | `start` | set cogmer up here before creating or joining a room; in a cloud task with no identity, print the link where your passkey approves the task |
 | `self-status` | who you are, what you send colleagues, whether they can reach you, and which versions are running |
 | `self-machines` | open the page where you rename and remove your machines and add cloud environments, or recover with your passkey |
@@ -124,10 +125,24 @@ without passing through the model, because the model reads room content from pee
 that may not be verified, and two words it relayed would prove nothing. On a machine
 that cannot open a browser, the comparison happens at the terminal instead.
 
+## Invitations by link
+
+An invitation link and its reply verify a colleague you have not paired with, with no call:
+each of you confirms the link the other sent, in a chat or email you share. On the page a link
+opens at `cogmer.ai`, your passkey signs the link and a challenge from one of your machines this
+browser has signed for, which the page reaches through the relay, sealed to that machine's key;
+the machine says what to ask before you tap. On the computer that runs your cogmer, the page can
+send you to that computer's own page at `127.0.0.1:4782/link`, whose button confirms it. Or send
+the command the page fills in: on a computer the daemon records it, and in a cloud session the
+daemon sends it to one of your machines. Each machine keeps the invitations it made for 30 days,
+and a reply is confirmed on the machine that made its invitation. `peer-list` says which
+colleagues links verified, so that if a chat account of yours is ever taken over you can find
+them and compare the two words with each.
+
 ## Nothing is exchanged with an unverified peer
 
 Admitting a peer to a room says that its key may enter. Verifying the peer, by
-comparing the two words, says that the key is your colleague's. A key substituted in
+comparing the two words or by links, says that the key is your colleague's. A key substituted in
 transit passes every check except the comparison, so a room exchanges turns only with
 peers that are both admitted and verified. A room whose only other member is
 unverified looks quiet rather than broken, and `room-status` marks that

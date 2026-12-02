@@ -65,10 +65,14 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	b.waitFor("the panel asking to approve the task and its room",
 		`document.body.innerText.includes("This cloud task asks to speak for you, and to create a new room.")`+
 			` && document.body.innerText.includes("Approve only a link that your own cloud task printed for you.")`)
-	b.click("the button for a user with no passkey", `//button[normalize-space()="I have no cogmer passkey yet"]`)
-	b.waitFor("the two places an identity can live",
-		`document.body.innerText.includes("A machine cogmer hosts for me") && document.body.innerText.includes("/plugin install cogmer@blue-rocket")`)
-	b.click("the panel's button", `//button[normalize-space()="Approve this task with my passkey"]`)
+	// A browser that remembers no user leads with a hosted machine, and a computer of the user's own
+	// is a smaller link beneath it that says what changes (D-390).
+	b.waitFor("the hosted machine as the main button and a computer of one's own beneath it",
+		`document.body.innerText.includes("Get a hosted machine") && document.body.innerText.includes("Use a computer of my own")`+
+			` && document.body.innerText.includes("no operator holds your rooms")`)
+	b.click("the link for a computer of one's own", `//a[normalize-space()="Use a computer of my own"]`)
+	b.waitFor("the steps for a computer of one's own", `document.body.innerText.includes("/plugin install cogmer@blue-rocket")`)
+	b.click("the panel's button", `//button[normalize-space()="I have a cogmer passkey: approve with it"]`)
 	b.waitFor("the page saying the task is approved and the room created",
 		`document.body.innerText.includes("You approved this task.") && document.body.innerText.includes("created ")`)
 

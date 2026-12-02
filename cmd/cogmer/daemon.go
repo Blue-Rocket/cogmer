@@ -118,6 +118,8 @@ type Daemon struct {
 	tokens usageLog
 	// roomLookups counts the room lookups this machine answered (D-403).
 	roomLookups usageLog
+	// links guards the files of invitation links and their replies (D-404).
+	links linkState
 
 	// pull asks one peer for what it holds, which is pullFrom unless a test stands in, and
 	// askRooms chooses the rooms to ask it about, which is roomsToAsk unless a test pulls
@@ -303,6 +305,15 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/verify/start", guardLocal(d.handleVerifyStart))
 	mux.HandleFunc("/verify/confirm", guardLocal(d.handleVerifyConfirm))
 	mux.HandleFunc("/pair/offers", guardLocal(d.handlePairOffers))
+	// Invitation links and their replies (D-404). The page is a GET somebody navigated to, which
+	// does nothing until its button sends the guarded request.
+	mux.HandleFunc("/link", d.handleLinkPage)
+	mux.HandleFunc("/link.js", handleLinkScript)
+	mux.HandleFunc("/link/preview", guardLocal(d.handleLinkPreview))
+	mux.HandleFunc("/link/accept", guardLocal(d.handleLinkAccept))
+	mux.HandleFunc("/link/invite", guardLocal(d.handleLinkInvite))
+	mux.HandleFunc("/link/cancel", guardLocal(d.handleLinkCancel))
+	mux.HandleFunc("/link/waiting", d.handleLinksWaiting)
 	d.selfLocalRoutes(mux)
 	// Deliberately NOT guarded: /healthz, /events, /stream, /export, /image and the page itself are
 	// reads. A cross-origin page cannot read their responses, because we send no

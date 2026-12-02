@@ -312,6 +312,9 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 	switch {
 	case in.Op == "create":
 		fmt.Fprintln(w, "Once you approve it, a new room is created and this session is in it, with nothing more to do here.")
+	case in.Op == "link":
+		fmt.Fprintln(w, "Once you approve it, this task sends the link to one of your machines, which records it, and the")
+		fmt.Fprintln(w, "page then shows what it did, with the reply to send back for an invitation.")
 	case in.Op == "join" && in.Room != "":
 		fmt.Fprintf(w, "Once you approve it, this session joins %s, with nothing more to do here.\n", firstNonEmpty(in.RoomName, "the room"))
 	case in.Op == "join":

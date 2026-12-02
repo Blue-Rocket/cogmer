@@ -3,7 +3,11 @@
 **Date:** 2026-09-17 · **Status:** active · **Areas:** pairing
 
 **Decision.** `MarkVerified` is reached only from a user's confirmation that the other
-user read out the same words, never from the protocol. A mismatch records nothing, and no
+user read out the same words, and `MarkVerifiedByLink` only from a user's confirmation of an
+invitation link or its reply that came from the colleague over a channel the two trust (D-404,
+an invitation link and its reply verify two colleagues over a channel they trust, with no
+call), never from the protocol: the colleague's confirmation of the invitation and the inviting
+user's confirmation of the reply are the two confirmations. A mismatch records nothing, and no
 failed-verification state exists.
 
 **Support.**

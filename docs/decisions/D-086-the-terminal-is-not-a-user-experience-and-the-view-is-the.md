@@ -19,8 +19,7 @@ domain's site).
   has the first without the second. D-175 (a terminal command exists for diagnostics, the
   daemon's lifecycle, a machine's identity and testing).
 - The ceremony is unchanged by moving its display: two words from a live exchange, compared
-  aloud on a call by both people at once, with no way to skip the call. D-055 (a peer is
-  verified in one way, the two-word comparison).
+  aloud on a call by both people at once, with no way to skip the call. D-055 (a peer is verified by the two words or by links, never by a whole key).
 - The daemon and its view are a local service and a web page, so every piece of experience
   placed there is a piece a second host does not have to reimplement, and it gets there
   without an adapter or a speculative abstraction. D-043 (a second host is prepared for by

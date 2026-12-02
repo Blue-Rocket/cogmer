@@ -475,7 +475,7 @@ async function claimMachineNow() {
   if (created || signed) {
     show(el('p', 'Making your identity…'));
     const res = created
-      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created), task: created.task || undefined })
+      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created), task: created.task || undefined, accepts: created.accepts || undefined })
       : await claimStep('/identity/passkey/signed', {
         id: signed.id, authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature,
       });

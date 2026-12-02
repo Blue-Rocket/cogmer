@@ -17,7 +17,7 @@ names them (D-316, a colleague the user has not named is shown by their claim wi
 - *Removing `allow` once `pair` exists.* A script or test would then have no way to
   record a peer without a second person.
 - *Printing a fingerprint with advice about a ceremony `allow` does not perform.* The
-  output would suggest a comparison that D-055 (a peer is verified in one way) does not
+  output would suggest a comparison that D-055 (a peer is verified by the two words or by links, never by a whole key) does not
   accept.
 
 **Revisit when** a script or test can run a verification without a second person.

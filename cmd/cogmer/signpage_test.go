@@ -61,6 +61,15 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				Shows: []string{"a token with which your machines approve", "nightly, " + m.id, "room-a, room-b"}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
+			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"}.Hash()),
+				Shows: []string{"accepting an invitation link"}},
+			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"}.Hash()),
+				Shows: []string{"accepting a reply to your invitation link"}},
+			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Shared: firstRunFixture().Shared, Custody: firstRunFixture().Custody, Accepts: firstRunFixture().Shared},
+				Hash:  hx(FirstRun{Scheme: firstRunScheme, Shared: firstRunFixture().Shared, Custody: firstRunFixture().Custody, Accepts: firstRunFixture().Shared}.Hash()),
+				Shows: []string{"signed together"}},
 		},
 		// A new passkey's public key, the user the page makes of it, and records sent before the
 		// passkey existed, with the hash each has once the page fills in that user: only a first

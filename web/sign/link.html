@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<!-- Served at /i and /r as well as /sign/link.html, so its scripts are named from the root. -->
+<title>cogmer invitation</title>
+<style>
+  :root { --fg: #1b1b1b; --bg: #ffffff; --muted: #555; --warn: #a40000; --line: #ddd; --ok: #2f6f4f; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #eee; --bg: #161616; --muted: #aaa; --warn: #ff8a80; --line: #333; --ok: #7fc0a0; } }
+  body { font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); max-width: 40em; margin: 1em auto; padding: 0 16px; }
+  p.note, dt { color: var(--muted); }
+  section { border-top: 1px solid var(--line); padding: .5em 0; }
+  .warn { color: var(--warn); }
+  .main { font-weight: 600; background: var(--ok); color: var(--bg); border: 1px solid var(--ok); border-radius: 6px; }
+  button, a.button { font: inherit; padding: .5em 1em; margin: .25em .25em .25em 0; display: inline-block; }
+  a.small { font-size: 14px; }
+  code { word-break: break-all; }
+</style>
+</head>
+<body>
+<h1 id="ask">Reading the link…</h1>
+<div id="notes"></div>
+<p id="out" class="warn"></p>
+<section id="passkey" hidden>
+  <button id="confirm" class="main" type="button">Confirm with my passkey</button>
+</section>
+<section id="reply" hidden>
+  <p id="replyText"></p>
+  <p><code id="replyLink"></code></p>
+  <button id="copyReply" type="button">Copy the reply</button>
+</section>
+<section id="computer" hidden>
+  <p>On the computer that runs cogmer, confirm it on that computer’s own page:</p>
+  <button id="local" type="button">Open it on this computer</button>
+</section>
+<section id="claude" hidden>
+  <p>Or send it from Claude, where cogmer is installed. Claude may show a caution about running a prompt from a link, and a Claude Code session needs an environment that reaches the network.</p>
+  <a id="openCode" class="button" href="#">Open in Claude</a>
+  <a id="openCowork" class="button" href="#">Open in Cowork</a>
+  <p class="note">The line it fills in, to copy if neither opens: <code id="line"></code></p>
+</section>
+<section id="new" hidden>
+  <p>New to cogmer? Your identity is a passkey, and it needs a machine that keeps your rooms. Accepting this invitation is signed with the same tap that makes it.</p>
+  <button id="hosted" class="main" type="button">Get a hosted machine</button>
+  <p><a id="ownComputer" class="small" href="#">Use a computer of my own</a>: no operator holds your rooms, and your cogmer works while that computer is on.</p>
+  <p class="note">Or start from <a id="start" href="#">the start page</a>.</p>
+</section>
+<script src="/sign/poll.js"></script>
+<script type="module" src="/sign/link.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 ---
 description: Join a room you were invited to
-argument-hint: <invitation> [name] [--show-only]
+argument-hint: <invitation or invitation link> [name] [--show-only]
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" join:*)
 disable-model-invocation: true
 ---
@@ -71,3 +71,8 @@ If the output has a link to approve this cloud task, give the link whole, on a l
 say in a sentence that the user approves the task there with their passkey, that the page sets a
 passkey up first if they have none, that the command completes by itself once they approve, and that
 anyone who has the link can read this task's rooms while it runs. Do not run the command again.
+
+If the output says it recorded whoever sent an invitation link as a colleague verified by their
+link, give the reply link whole, on a line of its own, and say in a sentence that the user sends
+it back to that person the same way the invitation reached them, in the same chat or email, and
+that the room is offered to them once that person opens it. Do not shorten or rewrite the link.

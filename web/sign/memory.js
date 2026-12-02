@@ -57,3 +57,12 @@ function stored(name) {
 // #resume sends the task with no further tap. Both are public: a task's key and the passkey's answer.
 export const pendingTaskRecord = stored("cogmer.pendingTaskRecord");
 export const pendingApproval = stored("cogmer.pendingApproval");
+
+// pendingLink is the fragment of an invitation link kept while its opener, new to cogmer, sets an
+// identity up elsewhere; pendingAccept is the acceptance of it the signing page signs with the first
+// run's records, and pendingAccepted that acceptance signed, which the link's page opened at
+// #resume sends to the new machine (D-404, an invitation link and its reply verify two colleagues
+// over a channel they trust; D-397). All are public: a link and the passkey's answer.
+export const pendingLink = stored("cogmer.pendingLink");
+export const pendingAccept = stored("cogmer.pendingAccept");
+export const pendingAccepted = stored("cogmer.pendingAccepted");

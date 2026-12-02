@@ -73,18 +73,36 @@ taskApprove.type = 'button';
 const noPasskey = element('button', 'font:inherit;padding:.5em 1em;margin-left:.5em', 'I have no cogmer passkey yet');
 noPasskey.type = 'button';
 const taskOut = element('p', 'margin:.5em 0 0;color:#a40000');
+// On a cloud task's page a hosted machine is the main way in, and a computer of the user's own is a
+// smaller link beneath it that says what changes (D-390, the cloud task's page offers a user with no
+// passkey a hosted machine first and a computer of their own beneath it).
 const firstTime = element('div', 'margin:.75em 0 0');
 firstTime.hidden = true;
-const hosted = element('button', 'font:inherit;padding:.5em 1em', 'A machine cogmer hosts for me');
+const hosted = element('button', 'font:inherit;font-weight:600;padding:.6em 1.2em', 'Get a hosted machine');
 hosted.type = 'button';
-firstTime.append(
-  element('p', 'margin:0 0 .5em', 'Your identity is a passkey, and it needs a machine that keeps your rooms and renews your tasks while they run. Choose where that machine is:'),
-  hosted,
-  element('p', 'margin:.75em 0 .25em;font-weight:600', 'A computer of my own'),
+const ownComputer = element('a', 'font-size:14px', 'Use a computer of my own');
+ownComputer.href = '#';
+const computerSteps = element('div', 'margin:.5em 0 0');
+computerSteps.hidden = true;
+const startLink = element('a', '', 'the start page');
+startLink.href = 'https://' + SITE + '/start';
+const startLine = element('p', 'margin:0');
+startLine.append('Or follow ', startLink, '.');
+computerSteps.append(
   element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
   element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer-plugin\n/plugin install cogmer@blue-rocket'),
-  element('p', 'margin:0', 'The passkey you make there approves this task too, and the task starts sharing when you open this page again.'),
+  element('p', 'margin:0 0 .25em', 'The passkey you make there approves this task too, and the task starts sharing when you open this page again.'),
+  startLine,
 );
+const ownLine = element('p', 'margin:.75em 0 0;font-size:14px');
+ownLine.append(ownComputer, ': no operator holds your rooms, and your tasks share only while that computer is on.');
+firstTime.append(
+  element('p', 'margin:0 0 .5em', 'Your identity is a passkey, and it needs a machine that keeps your rooms and renews your tasks while they run. cogmer hosts one for you:'),
+  hosted,
+  ownLine,
+  computerSteps,
+);
+ownComputer.onclick = (e) => { e.preventDefault(); computerSteps.hidden = false; };
 taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, firstTime);
 
 // The line that says the session's plugin is older than the newest release, which the session reads
@@ -307,6 +325,14 @@ async function checkTask() {
     pendingTaskRecord.set({ record, roomName: ask.roomName || '' });
     pending.set(location.hash.slice(1));
   };
+  // A browser that has signed for no user is most likely a new user's, so the page leads with the
+  // hosted machine, and approving with a passkey the user has elsewhere is the second button.
+  if (!ask.paused && !known().user && !pendingApproval.get()) {
+    noPasskey.onclick();
+    noPasskey.hidden = true;
+    taskApprove.textContent = 'I have a cogmer passkey: approve with it';
+    taskPanel.insertBefore(firstTime, taskApprove);
+  }
   hosted.onclick = () => {
     // The sign-up sends the user to their new machine's page, which sends them back to this page's
     // address with no token, since the page keeps the link's fragment in this browser.

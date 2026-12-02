@@ -116,7 +116,7 @@ async function fromSigningPage(){
     const signed = [];
     for(let i = 0; f.get('s'+i+'signature'); i++) signed.push({id: f.get('id'), authenticatorData: f.get('s'+i+'authenticatorData'),
       clientDataJSON: f.get('s'+i+'clientDataJSON'), signature: f.get('s'+i+'signature')});
-    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey'), signed, task: f.get('task') || undefined}).catch(e => ({error:e.message}));
+    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey'), signed, task: f.get('task') || undefined, accepts: f.get('accepts') || undefined}).catch(e => ({error:e.message}));
   } else {
     res = await post('/identity/passkey/signed', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));

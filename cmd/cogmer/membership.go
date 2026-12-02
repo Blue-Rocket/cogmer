@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- never verified. Until a later pairing verifies it, the view never asks the user
   -- to name it (D-184, a pairing's three endings leave different state).
   mismatched_at TEXT,
+  -- How the user verified this colleague: 'link' for an invitation and its reply sent over a
+  -- channel the two trust, and NULL for the two words, the only way before links (D-404).
+  verified_by TEXT,
   -- When the user dismissed, on this machine, the notice that they gave this key's
   -- name to another key as well. A change of name clears it (D-315).
   clash_noticed_at TEXT
@@ -267,6 +270,8 @@ type KnownPeer struct {
 	Endpoint   string `json:"endpoint,omitempty"`
 	// Origin is where the colleague came from, in words (D-315).
 	Origin string `json:"origin,omitempty"`
+	// VerifiedBy is "link" for a colleague an invitation link and its reply verified (D-404).
+	VerifiedBy string `json:"verifiedBy,omitempty"`
 }
 
 type Room struct {
@@ -371,6 +376,7 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "origin", "TEXT"},
 		{"known_peers", "mismatched_at", "TEXT"},
 		{"known_peers", "clash_noticed_at", "TEXT"},
+		{"known_peers", "verified_by", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -879,7 +885,7 @@ func (m *Membership) Knows(peerID string) bool {
 // colleague rather than somebody in their place (§25).
 func (m *Membership) MarkVerified(peerID string) error {
 	peerID = m.colleagueOf(peerID)
-	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL WHERE peer_id = ?`,
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL, verified_by = NULL WHERE peer_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), peerID)
 	if err != nil {
 		return err
@@ -888,6 +894,47 @@ func (m *Membership) MarkVerified(peerID string) error {
 		return fmt.Errorf("%s is not a peer this machine knows", PeerName(peerID))
 	}
 	return nil
+}
+
+// MarkVerifiedByLink records that the user confirmed an invitation link or its reply that came
+// from this colleague over a channel the two trust (D-404, an invitation link and its reply
+// verify two colleagues over a channel they trust). A colleague the words verified keeps that,
+// since the words do not trust the channel.
+func (m *Membership) MarkVerifiedByLink(peerID string) error {
+	peerID = m.colleagueOf(peerID)
+	if m.IsVerified(peerID) && m.VerifiedBy(peerID) == verifiedByWords {
+		return nil
+	}
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL, verified_by = ? WHERE peer_id = ?`,
+		time.Now().UTC().Format(time.RFC3339), verifiedByLink, peerID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%s is not a peer this machine knows", PeerName(peerID))
+	}
+	return nil
+}
+
+// How a colleague was verified: by the two words, or by links over a channel the two trust.
+const (
+	verifiedByWords = "words"
+	verifiedByLink  = "link"
+)
+
+// VerifiedBy is how a verified colleague was verified, verifiedByWords or verifiedByLink, or
+// empty for one not verified.
+func (m *Membership) VerifiedBy(peerID string) string {
+	peerID = m.colleagueOf(peerID)
+	var at, by string
+	if err := m.db.QueryRow(`SELECT COALESCE(verified_at,''), COALESCE(verified_by,'') FROM known_peers WHERE peer_id = ?`,
+		peerID).Scan(&at, &by); err != nil || at == "" {
+		return ""
+	}
+	if by == verifiedByLink {
+		return verifiedByLink
+	}
+	return verifiedByWords
 }
 
 // VerifiedAt is when a peer was verified, or empty if they have not been. Reported
@@ -920,7 +967,7 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	rows, err := m.db.Query(`SELECT peer_id, name, added_at, COALESCE(verified_at,''),
 		COALESCE((SELECT mc.endpoint FROM machines mc WHERE mc.user = known_peers.peer_id
 			AND mc.endpoint IS NOT NULL AND mc.endpoint <> '' ORDER BY mc.endpoint_at DESC LIMIT 1), ''),
-		COALESCE(origin, '')
+		COALESCE(origin, ''), COALESCE(verified_by, '')
 		FROM known_peers`)
 	if err != nil {
 		return nil, err
@@ -929,7 +976,7 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	var out []KnownPeer
 	for rows.Next() {
 		var p KnownPeer
-		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint, &p.Origin); err != nil {
+		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint, &p.Origin, &p.VerifiedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

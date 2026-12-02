@@ -108,6 +108,13 @@ export function signingBytes(r) {
       b.num(r.rooms.length);
       for (const room of r.rooms) b.str(room);
       return b.done();
+    case 11:
+      // The user's confirmation of an invitation link or its reply (D-404).
+      if (r.kind !== "i" && r.kind !== "r") break;
+      b.str(NS + "/link-confirm/v11");
+      b.num(11);
+      b.str(r.kind); b.str(r.link); b.str(r.challenge || "");
+      return b.done();
     case 9:
       // A user's first run: the hashes of the records one assertion signs together (D-397).
       if (!r.shared || !r.custody) break;
@@ -171,6 +178,12 @@ export async function describe(r, disowned) {
     lines.push(["You", r.user]);
     lines.push(["Token", r.name + ", " + r.token]);
     lines.push(["Rooms its tasks take part in", r.rooms.join(", ")]);
+  } else if (r.scheme === 11) {
+    lines.push(["What", r.kind === "i"
+      ? "accepting an invitation link, which records whoever sent it as a colleague you verified by link"
+      : "accepting a reply to your invitation link, which adds whoever sent it to the room"]);
+    if (r.inviter) lines.push(["From", r.inviter]);
+    if (r.roomName) lines.push(["Room", r.roomName]);
   } else if (r.scheme === 9) {
     lines.push(["What", "the records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
@@ -260,10 +273,11 @@ export function completeTemplate(t, user) {
 
 // firstRun is the record one assertion signs in a user's first run, naming the hash of each record
 // the page shows: the first certificate, the custody record and, when there is one, the cloud task's
-// certificate (D-397, a first run's records are signed by one passkey assertion over a record that
+// certificate and the acceptance of an invitation link (D-397, a first run's records are signed by one passkey assertion over a record that
 // names each of their hashes).
-export async function firstRun(cert, custody, task) {
+export async function firstRun(cert, custody, task, accepts) {
   const r = { scheme: 9, shared: b64u(await recordHash(cert)), custody: b64u(await recordHash(custody)) };
   if (task) r.task = b64u(await recordHash(task));
+  if (accepts) r.accepts = b64u(await recordHash(accepts));
   return r;
 }

@@ -544,6 +544,13 @@ func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) (*page
 		// and the session serves nothing else.
 		d.serveRoomNamed(c, rest)
 		return nil, false
+	case "link":
+		// A link's page has the user's passkey confirm an invitation or a reply here (D-404).
+		d.serveLink(c, r, rest)
+		return nil, false
+	case "accepted":
+		d.serveLinkAccepted(c, rest)
+		return nil, false
 	case "read":
 		// A page of the user's served by another machine reads one room here (D-375), and the
 		// session serves nothing else, so it ends here once that read is over.

@@ -353,7 +353,7 @@ func TestTheSigningPagesBuildToTheSameBytesInAnotherPlace(t *testing.T) {
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 13 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 16 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
 	}
 }
@@ -376,7 +376,7 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 	if m := regexp.MustCompile(`(?i)\son[a-z]+=`).FindString(page); m != "" || strings.Contains(page, "<style") || strings.Contains(page, " style=") {
 		t.Errorf("the page holds an inline handler or style %q", m)
 	}
-	for _, f := range []string{"cloud.html", "cloud.js", "cloud-join.js", "cloud-task.js", "memory.js", "view.css", "view.js", "poll.js", "relay-client.js"} {
+	for _, f := range []string{"cloud.html", "cloud.js", "cloud-join.js", "cloud-task.js", "memory.js", "view.css", "view.js", "poll.js", "relay-client.js", "link.html", "link.js", "link-confirm.js"} {
 		b := string(mustRead(t, filepath.Join(dir, f)))
 		for _, domain := range []string{"cogmer.ai", "cogmer.dev", "github.io"} {
 			if strings.Contains(b, domain) {
@@ -384,8 +384,8 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 			}
 		}
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 13 {
-		t.Errorf("the build holds %d files, want the 13 above", len(entries))
+	if entries, _ := os.ReadDir(dir); len(entries) != 16 {
+		t.Errorf("the build holds %d files, want the 16 above, the signing page's and the link page's", len(entries))
 	}
 }
 

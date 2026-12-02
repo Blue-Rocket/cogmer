@@ -73,8 +73,8 @@ func (d *Daemon) handlePendingCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := req.Intent
-	if in.Op != "create" && in.Op != "join" {
-		writeJSON(w, taskIntentResponse{Error: "only a create or a join is kept"})
+	if in.Op != "create" && in.Op != "join" && in.Op != "link" {
+		writeJSON(w, taskIntentResponse{Error: "only a create, a join or a link is kept"})
 		return
 	}
 	in.Done, in.Failed, in.Founds = "", "", ""
@@ -162,7 +162,7 @@ func keepCommandForIdentity(in taskIntent) bool {
 // writeIdentityNeededFor is the gate's word on a computer with no identity: the page that makes
 // it, and whether the command runs by itself once it is made.
 func writeIdentityNeededFor(w io.Writer, in taskIntent) {
-	kept := (in.Op == "create" || in.Op == "join") && daemonAlreadyServing(addr()) && keepCommandForIdentity(in)
+	kept := (in.Op == "create" || in.Op == "join" || in.Op == "link") && daemonAlreadyServing(addr()) && keepCommandForIdentity(in)
 	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
 	fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
 	fmt.Fprintln(w)

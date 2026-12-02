@@ -19,6 +19,9 @@ themselves. A Claude Cowork task runs on Linux in its sandbox, so none of this a
 
 ## Install in Claude Code
 
+The start page, https://cogmer.ai/start, says how to install cogmer in each place it runs, and
+the steps below are the same for Claude Code.
+
 Run these two commands inside a Claude Code session, one at a time. Pasted together,
 they arrive as a single command, and the first one fails.
 
@@ -74,9 +77,12 @@ checkout with `codex plugin marketplace add .`. A checkout's plugin carries no p
 Every Cowork task runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the
 cloud, and cogmer works the same way in each. In a task, `/cogmer:room-create`,
 `/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the task with your passkey,
-once for the task and its room. If you have no cogmer passkey yet, the page offers a machine cogmer
-hosts for you or a computer of your own, where your identity lives and which renews your tasks'
-approval while they run. A task that nobody is there to approve, such as a scheduled one, needs a
+once for the task and its room. If you have no cogmer passkey yet, the page leads with
+a machine cogmer hosts for you, and offers a computer of your own beneath it, where your identity
+lives and which renews your tasks' approval while they run; with a computer of your own, no
+operator holds your rooms, and your tasks share only while that computer is on. The start page,
+https://cogmer.ai/start, gives the marketplace to add on claude.ai and a link to your account's
+plugin settings. A task that nobody is there to approve, such as a scheduled one, needs a
 token: on the machines page of one of your machines, `/cogmer:self-machines`, add one for the rooms such
 tasks take part in, sign it with your passkey, and upload the plugin the page offers once. Only your
 own machines honor the token, and withdrawing it there stops them; a task it approved shares for up to
@@ -181,6 +187,29 @@ container, the comparison happens in the terminal instead.
 
 Nothing is exchanged with a colleague until both of you confirm the words matched. A
 room whose other member is unverified looks quiet rather than broken.
+
+## Or invite by link, with no call
+
+In a session in the room, name the colleague you have not paired with:
+
+```
+/cogmer:room-invite Ben
+```
+
+It prints a link to `cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
+share, where you know it is him. When Ben opens it, he confirms it with his passkey, or on the
+computer that runs his cogmer, or by sending the command the page fills in a new Claude session,
+and the page gives him a reply link to send back the same way. When you open the reply and
+confirm it came from Ben, he is verified and admitted, and the room is offered to his machines.
+Someone new to cogmer starts from the same link: the page sets up their identity first, and the
+same tap accepts the invitation.
+
+Neither link is a secret or admits anybody. They trust the chat or email to show who sent each,
+as the words trust a call, so a channel that could swap both links would not be noticed;
+compare the two words instead with anyone you would rather not trust a channel for. A link
+never takes a new key for a colleague you already have. An invitation can be answered for 30
+days. Everything after the `#` in a link stays in your browser, and the page `cogmer.ai` serves
+for it sees your network address when you open it.
 
 ## Work in one room
 

@@ -108,6 +108,13 @@ func main() {
 		runCreateRoom(os.Args[2:])
 	case "join":
 		runJoin(os.Args[2:])
+	case "link":
+		// An invitation or reply link, which /cogmer:room-join and /cogmer:peer-pair are given
+		// and a command typed before the identity runs again as (D-404).
+		if len(os.Args) < 3 {
+			log.Fatal("usage: cogmer link <invitation or reply link>")
+		}
+		runLinkCommand(os.Args[2])
 	case "leave":
 		runLeave()
 	case "guests":
@@ -1059,7 +1066,7 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 	case 1:
 		return matches[0], nil
 	case 0:
-		return "", fmt.Errorf(commandText("no peer you call %q; pass a name from /cogmer:peer-list, or the key it shows"), arg)
+		return "", &noPeerCalledError{arg}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%q names %d different keys, so it names nobody. Say which:", arg, len(matches))
@@ -1292,7 +1299,12 @@ func runRooms() {
 		if id.HasUser() {
 			toJoin = m.RoomsToJoin(id.User)
 		}
-		if len(rooms) == 0 && len(toJoin) == 0 {
+		var waiting struct {
+			Made      []linkWaiting `json:"made"`
+			Confirmed []linkWaiting `json:"confirmed"`
+		}
+		_ = postLocal("/link/waiting", struct{}{}, &waiting)
+		if len(rooms) == 0 && len(toJoin) == 0 && len(waiting.Confirmed) == 0 {
 			if len(m.Offers()) == 0 {
 				fmt.Println(commandText("no rooms. /cogmer:room-create in an agent session makes one."))
 				return
@@ -1323,6 +1335,20 @@ func runRooms() {
 				if note := m.offerEnclaveNote(id.User, o.Enclave); note != "" {
 					fmt.Printf("    %s\n", note)
 				}
+			}
+		}
+		// Invitations by link: the inviting user's, until the reply is confirmed, and the
+		// colleague's, until the inviting user opens the reply (D-404).
+		if len(waiting.Made) > 0 {
+			fmt.Println("\ninvited by link, waiting for a reply:")
+			for _, w := range waiting.Made {
+				fmt.Printf("  %-24s %s\n", w.RoomName, w.For)
+			}
+		}
+		if len(waiting.Confirmed) > 0 {
+			fmt.Println("\nwaiting for whoever invited you to open your reply, which you can send again:")
+			for _, w := range waiting.Confirmed {
+				fmt.Printf("  %-24s from %-20s  %s\n", w.RoomName, w.From, w.Reply)
 			}
 		}
 		// Rooms of yours that a session on another of your machines joined, which a
@@ -1532,6 +1558,10 @@ func runJoin(args []string) {
 	args, showOnlyFlag := takeFlag(args, "--show-only")
 	if len(args) == 0 {
 		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [name] [--show-only]   (or a room you already know)"))
+	}
+	if isLinkArg(args[0], linkKindInvitation) {
+		runLinkCommand(args[0])
+		return
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
@@ -1980,13 +2010,28 @@ func shortReason(e string) string {
 	return e
 }
 
+// noPeerCalledError is a name no colleague of the user's has.
+type noPeerCalledError struct{ name string }
+
+func (e *noPeerCalledError) Error() string {
+	return fmt.Sprintf(commandText("no peer you call %q; pass a name from /cogmer:peer-list, or the key it shows"), e.name)
+}
+
 func runInvite(args []string) {
 	if len(args) == 0 {
 		log.Fatal(commandText("usage: /cogmer:room-invite <peer>   (from inside the session that is in the room)"))
 	}
 	withMembership(func(m *Membership, self *Identity) {
 		r := roomToChange(m)
-		pid, err := resolvePeer(m, args[0])
+		pid, err := resolvePeer(m, strings.Join(args, " "))
+		var none *noPeerCalledError
+		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
+			// A colleague the user has not paired with is invited by a link the user sends over a
+			// channel the two trust, which completes when the colleague's reply comes back the
+			// same way (D-404).
+			writeLinkInvitation(os.Stdout, r, sanitizeName(strings.Join(args, " ")))
+			return
+		}
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -2351,6 +2396,10 @@ func parsePairing(s string) (peerID, endpoint, name string) {
 // reach your eyes without passing through a model that reads room content from
 // unverified peers.
 func runPair(args []string) {
+	if len(args) > 0 && isLinkArg(args[0], linkKindReply) {
+		runLinkCommand(args[0])
+		return
+	}
 	args, terminal := takeFlag(args, "--terminal")
 	// Re-running the ceremony on a pairing already complete needs the other
 	// person present at the same moment, so it is asked for rather than assumed.

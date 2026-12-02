@@ -3,7 +3,9 @@
 # directory given, for each domain's host to serve at https://<domain>/sign/, cogmer's at
 # https://cogmer.ai/sign/, with the page of a passkey user's cloud session beside it at
 # https://<domain>/sign/cloud.html (D-382, a passkey user's cloud session's link opens a page on their
-# domain that reads the room and signs the session's joining).
+# domain that reads the room and signs the session's joining), and the page an invitation link or its
+# reply opens at https://<domain>/sign/link.html, which the domain also serves at /i and /r (D-404, an
+# invitation link and its reply verify two colleagues over a channel they trust).
 #
 # The signing page needs no build step: it is the files of web/sign/ but its tests. The cloud
 # session's page is the view as scripts/build-hosted.sh builds it, with the same policy, and with
@@ -19,7 +21,7 @@ export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: scripts/build-sign.sh <directory>}
 mkdir -p "$out"
-for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js; do
+for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js link.html link.js link-confirm.js; do
   cp "$root/web/sign/$f" "$out/$f"
 done
 

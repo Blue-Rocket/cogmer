@@ -60,6 +60,11 @@ func formatPeer(p KnownPeer, reported, shown string) string {
 		label = "" // a fingerprint offered as a name would be a lie (D-094)
 	}
 	state := "verified " + cut10(p.VerifiedAt)
+	if p.VerifiedBy == verifiedByLink {
+		// Which colleagues a channel verified is known only when it does, so a user who learns
+		// that a chat account was taken over can find them (D-404).
+		state = "verified by link " + cut10(p.VerifiedAt)
+	}
 	if p.VerifiedAt == "" {
 		state = "not finished"
 	}

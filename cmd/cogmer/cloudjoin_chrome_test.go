@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,11 @@ func newCloudPageSite(t *testing.T, base string) *chromeSite {
 			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
 		case strings.HasPrefix(r.URL.Path, "/.cogmer/relay/"):
 			proxy.ServeHTTP(w, r)
+		case r.URL.Path == "/i" || r.URL.Path == "/r":
+			// The domain serves the page of an invitation link and of its reply at these (D-404).
+			w.Header().Set("Content-Security-Policy", policy)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(mustRead(t, filepath.Join(dir, "link.html")))
 		case strings.HasPrefix(r.URL.Path, "/sign/"):
 			w.Header().Set("Content-Security-Policy", policy)
 			files.ServeHTTP(w, r)

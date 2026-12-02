@@ -446,7 +446,6 @@ func (d *Daemon) tokenWakes(v *tokenValue, now time.Time) map[string]HostedLink 
 	return out
 }
 
-
 // readTokenPlugins is the first token in the plugin folders under root, named as the machines page
 // names its plugin, whose grant verifies for the user it names.
 func readTokenPlugins(root string) (*tokenValue, ed25519.PrivateKey) {

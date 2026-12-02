@@ -96,6 +96,7 @@ func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/self/lists", d.handleSelfLists)
 	mux.HandleFunc("/self/fetch", d.handleSelfFetch)
 	mux.HandleFunc("/self/retire", d.handleSelfRetire)
+	mux.HandleFunc("/self/link", d.handleSelfLink)
 }
 
 func (d *Daemon) handleIdentityPage(w http.ResponseWriter, r *http.Request) {

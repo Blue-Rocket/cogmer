@@ -47,6 +47,10 @@ const (
 	// program that does not know the field leaves it alone, as rebuildLists does with
 	// any field it does not know, so the records' format is unchanged.
 	fieldMismatched = "mismatched"
+	// fieldVerifiedBy is "link" for a colleague verified by an invitation link and its reply,
+	// and empty for one the two words verified (D-404). A program that does not know it leaves
+	// it alone, and reads the colleague as verified as before.
+	fieldVerifiedBy = "verifiedBy"
 	fieldName       = "name"
 	fieldOffer      = "offer"
 	fieldMachine    = "machine:"
@@ -64,6 +68,8 @@ type colleagueEntry struct {
 	// Mismatched is when a pairing with the colleague ended in a mismatch while they
 	// were never verified, or empty.
 	Mismatched string
+	// VerifiedBy is "link" when links verified the colleague, and empty for the words.
+	VerifiedBy string
 	// LabelBy is the machine whose change set the label, which says where a colleague
 	// recorded from the lists came from (D-315). It is read from the change and is no
 	// field of the lists.
@@ -143,6 +149,8 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				json.Unmarshal([]byte(c.Value), &v.Endpoints)
 			case fieldMismatched:
 				json.Unmarshal([]byte(c.Value), &v.Mismatched)
+			case fieldVerifiedBy:
+				json.Unmarshal([]byte(c.Value), &v.VerifiedBy)
 			default:
 				continue
 			}
@@ -288,12 +296,16 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 	}
 	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer),
 		Mismatched: m.mismatchedAt(peer)}
+	if m.VerifiedBy(peer) == verifiedByLink {
+		now.VerifiedBy = verifiedByLink
+	}
 	return errors.Join(
 		m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, false),
 		m.writeFieldIfChanged(id, pre+fieldLabel, was.Label, now.Label),
 		m.writeFieldIfChanged(id, pre+fieldVerified, was.Verified, now.Verified),
 		m.writeFieldIfChanged(id, pre+fieldEndpoints, was.Endpoints, now.Endpoints),
 		m.writeFieldIfChanged(id, pre+fieldMismatched, was.Mismatched, now.Mismatched),
+		m.writeFieldIfChanged(id, pre+fieldVerifiedBy, was.VerifiedBy, now.VerifiedBy),
 	)
 }
 
@@ -570,6 +582,9 @@ func (m *Membership) applyColleague(id *Identity, l userLists, peer string, v co
 			return err
 		}
 	}
+	if err := m.setVerifiedBy(peer, v.VerifiedBy); err != nil {
+		return err
+	}
 	if len(m.PeerEndpointsOf(peer)) == 0 {
 		for _, e := range v.Endpoints {
 			if err := m.SetPeerEndpoint(peer, e); err != nil {
@@ -635,6 +650,16 @@ func (m *Membership) setVerifiedAt(peer, at string) error {
 	}
 	_, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?,
 		mismatched_at = CASE WHEN ? IS NULL THEN mismatched_at END WHERE peer_id = ?`, val, val, peer)
+	return err
+}
+
+// setVerifiedBy records how the lists say the colleague was verified.
+func (m *Membership) setVerifiedBy(peer, by string) error {
+	var val any
+	if by == verifiedByLink {
+		val = verifiedByLink
+	}
+	_, err := m.db.Exec(`UPDATE known_peers SET verified_by = ? WHERE peer_id = ?`, val, peer)
 	return err
 }
 

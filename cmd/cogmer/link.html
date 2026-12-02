@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Served from the binary; no external requests. A link's page on the user's domain sends an
+     opener at this computer here with the link after #, and nothing is recorded until the person
+     presses the button, which no other page can press: the request it sends carries a header no
+     other page can set, and this page refuses to be framed. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cogmer link</title>
+<style>
+  :root { --bg:#faf9f7; --fg:#1c1b19; --dim:#6b6660; --line:#e3e0db; --card:#fff; --ok:#2f6f4f; --stop:#9b2226; }
+  @media (prefers-color-scheme:dark){ :root{ --bg:#16150f; --fg:#e8e4dc; --dim:#8f8a82; --line:#2b2924; --card:#1d1c16; --ok:#7fc0a0; --stop:#e06c75; } }
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:640px;margin:0 auto;padding:40px 16px 80px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:22px 20px;margin:0 0 20px}
+  .note{color:var(--dim)}
+  .stop{color:var(--stop)}
+  button{font:inherit;font-weight:600;padding:11px 18px;border-radius:7px;cursor:pointer;border:1px solid var(--ok);background:var(--ok);color:var(--bg)}
+  code{overflow-wrap:anywhere}
+</style>
+<main>
+  <h1 id="ask">Reading the link…</h1>
+  <div class="card">
+    <div id="notes"></div>
+    <p><button id="go" type="button" hidden>Confirm</button></p>
+    <p id="out"></p>
+  </div>
+</main>
+<script src="/link.js"></script>

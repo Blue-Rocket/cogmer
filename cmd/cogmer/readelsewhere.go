@@ -296,8 +296,17 @@ func (d *Daemon) ServeReads(l net.Listener) {
 					return
 				}
 				verb, rest, _ := strings.Cut(line, " ")
-				if verb == "room" {
+				switch verb {
+				case "room":
 					d.serveRoomNamed(nc, rest)
+					return
+				case "link":
+					// A link's page has the user's passkey confirm an invitation or a reply here
+					// (D-404).
+					d.serveLink(nc, r, rest)
+					return
+				case "accepted":
+					d.serveLinkAccepted(nc, rest)
 					return
 				}
 				if verb != "read" {

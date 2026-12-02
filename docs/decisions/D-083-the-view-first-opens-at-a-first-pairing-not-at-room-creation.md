@@ -12,8 +12,7 @@ room is first created.
   (verification gates synchronization and injection).
 - The first unfamiliar step is reading two words aloud with a colleague, and that step needs
   something on screen where a terminal is the wrong place for something a user must find and
-  compare under time pressure. D-055 (a peer is verified in one way, the two-word
-  comparison).
+  compare under time pressure. D-055 (a peer is verified by the two words or by links, never by a whole key).
 - Pairing opens the view, and creating a room does not. `cmd/cogmer/main.go`, `beginCeremony`.
 
 **Rejected.**

@@ -7,8 +7,9 @@
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate, firstRun } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
-import { remember, known, pendingTaskRecord, pendingApproval } from "./memory.js";
+import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
+import { checkAcceptance } from "./link-confirm.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
@@ -126,12 +127,21 @@ async function createAndSign(name, templates) {
   if (kept && kept.record) {
     try { task = checkTaskAsk({ record: kept.record }); } catch { task = null; }
   }
-  const fr = await firstRun(cert, custody, task);
+  // An invitation the user opened before they had an identity is accepted with the same tap
+  // (D-404; D-397).
+  let accept = null;
+  const keptAccept = pendingAccept.get();
+  if (keptAccept && keptAccept.record) {
+    try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
+  }
+  const fr = await firstRun(cert, custody, task, accept);
   const lines = [...await describe(cert, null), ...await describe(custody, null)];
   if (task) lines.push(...await describe(task, null), ...(kept.roomName ? [["Room’s name", kept.roomName]] : []));
+  if (accept) lines.push(...await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), null));
   show(lines);
-  ask.textContent = task
-    ? "Your passkey is made. Sign your first shared key, where this machine runs and the cloud task you left, all with one tap."
+  const also = [task ? "the cloud task you left" : "", accept ? "the invitation you opened" : ""].filter(Boolean);
+  ask.textContent = also.length
+    ? "Your passkey is made. Sign your first shared key, where this machine runs and " + also.join(" and ") + ", all with one tap."
     : "Your passkey is made. Sign your first shared key and where this machine runs with one tap.";
   go.textContent = "Sign with my passkey";
   const challenge = await recordHash(fr);
@@ -146,6 +156,12 @@ async function createAndSign(name, templates) {
     const assertion = { authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature, firstRun: fr };
     pendingApproval.set({ record: Object.assign({}, task, { assertion }), credential: made.id, user, machines: [custody.machine] });
     pendingTaskRecord.clear();
+  }
+  if (accept) {
+    back_.accepts = fr.accepts;
+    const assertion = { authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature, firstRun: fr };
+    pendingAccepted.set({ record: Object.assign({}, accept, { assertion }), link: keptAccept.link, user, machines: [custody.machine] });
+    pendingAccept.clear();
   }
   back(back_);
 }

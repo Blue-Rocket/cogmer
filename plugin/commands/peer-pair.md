@@ -1,6 +1,6 @@
 ---
 description: Pair with a colleague: the two-word check, in your browser
-argument-hint: [their pairing string] [what you call them]
+argument-hint: [their pairing string or reply link] [what you call them]
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" pair:*)
 disable-model-invocation: true
 ---
@@ -53,3 +53,8 @@ above already did the terminal part.
 If the output has a line that begins "Next step", give it as the last sentence of your answer,
 in the words it uses. It is the one thing the user does next on the way to a first shared room,
 and the command's output reaches them only through you.
+
+If they gave a reply link, the output says either that the colleague is verified by link and on
+the room's guest list, which you say in a line, or that nothing was recorded and why, which you
+relay whole: a reply that differs from what they expected is the one place a substituted reply
+shows.

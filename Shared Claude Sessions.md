@@ -632,9 +632,12 @@ user approves it again, so that a session survives the user's machines being awa
 A session's approval is renewed for at most 30 days after the user approved it, so that a session key
 copied out of a sandbox stops speaking for the user within that time even if nobody removes it.
 
-The page offers a user who has no passkey yet the two places their identity can live, a machine cogmer
-hosts or a computer of their own, and after a hosted sign-up it returns the user to the session, so
-that a user's first session can be a cloud session.
+The page offers a user who has no passkey yet a machine cogmer hosts as its main button, with a
+computer of their own as a smaller link beneath it that says what changes, which is that no operator
+holds their rooms and their sessions share only while that computer is on, and after a hosted
+sign-up it returns the user to the session, so that a user's first session can be a cloud session
+and the user is not asked to weigh two equal choices they know nothing about yet. A user who starts
+on a computer of their own is asked nothing: that computer becomes their machine.
 
 A cloud environment is added from the daemon's page, which shows the value to paste into
 the environment, and that value is never shown to an assistant, because whoever holds it
@@ -1793,6 +1796,50 @@ can tell the host what to admit.
 A request is not a queue. If the host is absent the request fails, and it never grants
 entry later without the host's attention.
 
+## Inviting a colleague by link
+
+A user who has not paired with a colleague invites them by sending a link, so that two
+colleagues who cannot be on a call at the same moment can still start working together:
+
+```
+Alice, in a session in the room:
+         /cogmer:room-invite Ben
+         → https://cogmer.ai/i#…   sent to Ben in a chat they share
+
+Ben opens it, sees "Join misty-canyon from Alice?", and taps his passkey
+         → a reply link, which he sends back in the same chat
+
+Alice opens the reply, sees "Add Ben to misty-canyon?", and taps her passkey
+         → Ben is verified and admitted, and the room is offered to his machines
+```
+
+An invitation names the room and the colleague the inviting user means it for, and it
+completes only when that colleague's reply comes back over the same channel and the
+inviting user confirms it.
+
+Neither link carries a secret or admits anybody, so a link read by somebody else gains
+them nothing: an invitation answered by somebody else brings a reply the inviting user
+does not confirm, and a reply to an invitation the user did not make is refused.
+
+A link acts only once its opener confirms it: with their passkey on the page the link opens,
+which works from any device the passkey reaches while one of the opener's machines is on;
+with a button on the page of the computer that runs cogmer; or by sending the command the page
+fills in a new Claude session. Each confirmation is the opener's own act, so that no page and no
+link acts for them.
+
+Somebody new to cogmer who opens an invitation is offered an identity first, and the one tap that
+signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the
+invitation itself.
+
+While a reply is awaited, the inviting user's room status says that the colleague was invited by
+link and the reply is awaited, and the colleague's room list shows the room as waiting for the
+inviting user to open the reply, with the reply to copy again, so that neither wonders whether
+the other has acted.
+
+An invitation can be answered for 30 days, long enough for a colleague back from two weeks away,
+and short enough that a link found months later brings no reply the inviting user has forgotten
+asking for.
+
 ## Pairing with someone you do not know is not a supported case
 
 Pairing with a stranger is not designed for. Section 25 requires verification over a
@@ -2772,16 +2819,16 @@ once verified is durable.
 A colleague verifies a user once, and that verification covers every machine the user
 has or adds later, so that a user's new machine needs no new comparison with anyone.
 
-Verification is a comparison of two words, spoken aloud, derived from a live exchange
-between the two daemons, as "The two-word comparison" below describes. It is the only
-way a peer becomes verified.
+A peer becomes verified in one of two ways: a comparison of two words, spoken aloud,
+derived from a live exchange between the two daemons, as "The two-word comparison" below
+describes, or an invitation link and its reply, each sent over a channel the two users
+already share and confirmed by its receiver, as "Verifying by link" below describes. The
+links serve two colleagues who cannot be on a call at the same moment, and the words serve
+a user who would rather not trust the channel.
 
-No second method is offered, such as comparing a rendering of the whole identifier.
-Verification gates synchronization, so it matters only when collaboration is about to
-happen, and collaboration needs both daemons running and able to reach each other,
-which is all the live exchange needs. A second method would only be a weaker way to
-pass the same gate, and people check a long string badly: shown forty-three characters
-on a call, a reader compares the first group and the last, and skims the middle.
+Comparing a rendering of the whole identifier is not offered, because people check a long
+string badly: shown forty-three characters on a call, a reader compares the first group
+and the last, and skims the middle.
 
 Rendering an identifier for a user to read is still useful, such as when a key has
 changed and somebody is looking at two of them. That is a display, and nothing about
@@ -2801,7 +2848,8 @@ wants a particular one (section 6).
 ## Learning a peer's identity
 
 A peer's identity is learned at pairing (section 12), from the pairing string a
-colleague sends. There is no directory to consult. An identifier is a public key, so
+colleague sends, or from an invitation link or its reply, which carries the same string.
+There is no directory to consult. An identifier is a public key, so
 learning one needs no confidentiality.
 
 An identifier proves possession of a key, and never which person holds it. Until the
@@ -2876,6 +2924,33 @@ on somebody else's screen.
 A commitment step implemented incorrectly leaves a value that can be ground while
 still looking like a ceremony, which is worse than none, because it gives the
 confidence without the protection.
+
+## Verifying by link
+
+An invitation link and its reply verify two colleagues because each travels over a channel
+the two already share, such as a chat or an email, where each can see who sent what. The
+links trust that channel as a call is trusted for the words, so a channel that substitutes
+both links is not found out, as with anything else said on it.
+
+Each link is confirmed by the person who receives it, never by the link arriving, so that
+a link somebody else made or forwarded does nothing until its receiver says it came from
+the colleague it names.
+
+Confirming a reply shows the name the inviting user gave the colleague, the name the colleague
+chose, and how long ago the invitation was made, and says so in a sentence when the two names
+differ, when another reply to the invitation came first, when the invitation is old, and when the
+key is already a colleague's under another name, so that the user confirms knowing what is
+unusual about it.
+
+A link establishes a colleague who is new and never replaces the key of one the user has,
+because a message saying "I set up again, here is my new link" is the one a channel carries
+unchanged for an attacker, to a user whose guard is down because they know the colleague. A
+changed key is taken only by forgetting the old one and comparing the two words on a call.
+
+The colleague list says which colleagues links verified and which the words did, so that a
+user who learns a chat account was taken over can find the colleagues to verify again with
+the words. Comparing the words later records the words. Nothing else treats the two
+differently.
 
 ## Verification is a gate, not a label
 
@@ -3085,6 +3160,9 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
 → a page opens: ribcage tambourine   → both say yes → verified
 
+# or with no call, by links in a chat you both use
+/cogmer:room-invite David   → a link you send David → he taps, sends a reply → you tap → verified
+
 # once for each further machine, on that machine
 /cogmer:self-status
 → the daemon's page: continue with your passkey → it signs where this machine runs → one of your machines adds it
@@ -3096,6 +3174,14 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # later, on another of your machines
 /cogmer:room-join misty-canyon
 ```
+
+Every place that tells a user how to start, the READMEs, the pages a cloud session links to and
+every invitation, points to one start page on the user's domain, `cogmer.ai/start` for cogmer, so
+that a user is told one current way to start wherever they meet cogmer.
+
+Where a cogmer page asks the user to run a command next, it is a button that opens Claude with the
+command filled in and unsent, beside the same line to copy, so that a user in a browser or on a phone
+never retypes a command.
 
 ## Claude Code installation
 

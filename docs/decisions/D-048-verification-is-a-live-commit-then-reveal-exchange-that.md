@@ -36,8 +36,7 @@ intercepted the exchange, and is never presented as a transient error worth repe
 **Rejected.**
 - *Comparing the whole key as well, for peers whose daemons cannot reach each other.*
   A second, harder ceremony beside an easier one is a downgrade path, and the gate is
-  only as strong as the weakest ceremony that opens it. D-055 (one way to verify a
-  peer).
+  only as strong as the weakest ceremony that opens it. D-055 (a peer is verified by the two words or by links, never by a whole key).
 
 **Limits.** Two people who have never met gain nothing, since recognizing a voice
 presumes acquaintance. D-051 (stranger pairing is not a supported case). Nothing
@@ -47,4 +46,6 @@ implemented wrongly degrades to a value that can be ground while still looking l
 ceremony, and the test above fails when the check is removed.
 
 **Revisit when** verification is wanted between peers that cannot be connected at the
-same moment, since the short form is unavailable there.
+same moment and cannot use links (D-404, an invitation link and its reply verify two
+colleagues over a channel they trust, with no call), since the short form is unavailable
+there.

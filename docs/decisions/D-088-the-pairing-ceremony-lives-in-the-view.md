@@ -12,8 +12,7 @@ a browser, and it is the automatic fallback there.
   only show things required. D-087 (the local API requires a header that a web page cannot
   send).
 - The ceremony is unchanged by moving its display: two words from a live exchange, compared
-  aloud by both people at once. A terminal was never the ceremony. D-055 (a peer is verified
-  in one way, the two-word comparison), D-086 (the terminal is not a user experience, and the
+  aloud by both people at once. A terminal was never the ceremony. D-055 (a peer is verified by the two words or by links, never by a whole key), D-086 (the terminal is not a user experience, and the
   view is the surface).
 - `openInBrowser` returns an error and does not fail quietly, so the caller can choose the
   terminal branch. `cmd/cogmer/browser.go`, `openInBrowser`.
