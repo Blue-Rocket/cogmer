@@ -542,7 +542,8 @@ func (d *Daemon) isCloudSession() bool { return d.cloud != nil || d.cloudEnv }
 func (d *Daemon) startCloud(raw string) { d.startCloudFrom(raw, cloudKeyVar) }
 
 // startCloudFrom makes this daemon a cloud session's from the value raw, which source
-// names. A machine of the user's own ignores the value, whether or not it reads, and
+// names. A machine of the user's own (D-230, a user identity is made in the daemon's page the
+// first time the user needs one) ignores the value, whether or not it reads, and
 // stays wholly the machine it is. Otherwise a value that does not read leaves the daemon
 // a cloud session's that shares nothing, and says why in the log without quoting the
 // value. A daemon that already holds a session takes the new value's, certifying a
