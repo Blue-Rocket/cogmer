@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -16,7 +18,8 @@ import (
 // relay with the Noise handshake of D-341 (a page uses the same relay and dial, with a Noise
 // handshake to the machine key's X25519 form) and opens with "room <json>", which names the user's
 // passkey credential and the room's name. The machine answers that one question and ends the
-// session.
+// session. A machine answers at most a few lookups a minute and an hour, counted in its state
+// directory, and answers one over the limit as it answers a name it does not find.
 
 // roomNamedLine is the JSON of the first line "room <json>".
 type roomNamedLine struct {
@@ -32,6 +35,14 @@ type roomNamedAnswer struct {
 
 // maxRoomName bounds the name a lookup asks for.
 const maxRoomName = 128
+
+// roomLookupLimits bound how often a machine answers lookups for its user's passkey credential,
+// which is public, so that whoever knows it and a machine key cannot try room names in bulk. A
+// user joining rooms by name asks a few times an hour.
+var roomLookupLimits = []usageLimit{{time.Minute, 5}, {time.Hour, 20}}
+
+// roomLookupsFile is where the count of lookups is kept, so that a restart does not reset it.
+const roomLookupsFile = "room-lookups.json"
 
 // errNoRoomNamed is a lookup that finds no one ordinary room of that name.
 var errNoRoomNamed = errors.New("none of your rooms, or more than one, has that name")
@@ -51,6 +62,11 @@ func (d *Daemon) roomNamed(q roomNamedLine) (roomNamedAnswer, error) {
 		return roomNamedAnswer{}, errors.New("the lookup names another passkey than this machine's user's")
 	case q.Name == "" || len(q.Name) > maxRoomName || strings.IndexFunc(q.Name, unicode.IsControl) >= 0:
 		return roomNamedAnswer{}, errors.New("the lookup names no room")
+	}
+	// A lookup over the limit is answered as one that found nothing, so that the answer says nothing
+	// about whether the limit was reached.
+	if !d.roomLookups.take(filepath.Join(d.homeDirectory(), roomLookupsFile), q.Credential, time.Now(), roomLookupLimits...) {
+		return roomNamedAnswer{}, errNoRoomNamed
 	}
 	found := ""
 	for rid, v := range d.members.lists(id.User).rooms {

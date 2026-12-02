@@ -19,9 +19,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 )
@@ -291,41 +291,12 @@ func (m *Membership) tokensListed(user string) map[string]tokenEntry {
 
 // --- a machine's side: certifying a task that presents a token ---
 
-// tokenUses counts, per token, the tasks this machine certified with it in the last 24 hours, and
-// when it last did, which the machines page shows.
-type tokenUses struct {
-	mu   sync.Mutex
-	uses map[string][]time.Time
-}
+// tokenUsesFile is where a machine counts, per token, the tasks it certified with it, and when it
+// last did, which the machines page shows. The count is kept in the state directory, so that the
+// limit holds across a hosted machine's stops and starts.
+const tokenUsesFile = "token-uses.json"
 
-func (u *tokenUses) take(token string, now time.Time) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.uses == nil {
-		u.uses = map[string][]time.Time{}
-	}
-	var kept []time.Time
-	for _, t := range u.uses[token] {
-		if now.Sub(t) < 24*time.Hour {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= tokenUsesPerDay {
-		u.uses[token] = kept
-		return false
-	}
-	u.uses[token] = append(kept, now)
-	return true
-}
-
-func (u *tokenUses) last(token string) time.Time {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if ts := u.uses[token]; len(ts) > 0 {
-		return ts[len(ts)-1]
-	}
-	return time.Time{}
-}
+func (d *Daemon) tokenUsesPath() string { return filepath.Join(d.homeDirectory(), tokenUsesFile) }
 
 // tokenGrant is what a task presents in its TLS certificate: the grant and the vouch.
 type tokenGrant struct {
@@ -408,7 +379,7 @@ func (d *Daemon) handleTokenTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "your machines do not honor this token: it was withdrawn or never added", http.StatusForbidden)
 		return
 	}
-	if !d.tokens.take(g.Grant.Token, now) {
+	if !d.tokens.take(d.tokenUsesPath(), g.Grant.Token, now, usageLimit{24 * time.Hour, tokenUsesPerDay}) {
 		http.Error(w, fmt.Sprintf("this token certified %d tasks here in the last day, which is as many as it may", tokenUsesPerDay), http.StatusTooManyRequests)
 		return
 	}
@@ -426,14 +397,55 @@ func (d *Daemon) handleTokenTask(w http.ResponseWriter, r *http.Request) {
 
 // --- the task's side ---
 
-// tokenValue is what the plugin's task.token holds: the user, the token's seed, the grant, and the
-// user's machines to present it to.
+// tokenValue is what the plugin's task.token holds: the user, the token's seed, the grant, the
+// user's machines to present it to, and the operators' certificates of those that are hosted, from
+// which a task finds the wake host of a hosted machine before it dials it (D-350, a sender wakes a
+// hosted machine before a request that must reach it).
 type tokenValue struct {
 	User     string          `json:"user"`
 	Seed     string          `json:"seed"`
 	Grant    UnattendedGrant `json:"grant"`
 	Machines []string        `json:"machines"`
+	Hosting  []Hosting       `json:"hosting,omitempty"`
+	// Credential is the user's passkey's credential, under which the domain's copy of chains files
+	// the operators' certificates as they are renewed.
+	Credential string `json:"credential,omitempty"`
 }
+
+// tokenWakes is the wake host's domain and the public name of each of the token's machines that is
+// hosted, from the operators' certificates the plugin carries and, when none of those holds now,
+// the ones the domain's copy of chains files for the user. A machine named by no certificate that
+// verifies, that holds now and whose operator the root has not revoked is sent no ping.
+func (d *Daemon) tokenWakes(v *tokenValue, now time.Time) map[string]HostedLink {
+	out := map[string]HostedLink{}
+	if !wakeOn() {
+		return out
+	}
+	take := func(all []Hosting) {
+		for _, h := range all {
+			m := h.Machine.Machine
+			if _, done := out[m]; done || !slices.Contains(v.Machines, m) {
+				continue
+			}
+			link, err := h.Verify(v.User, m)
+			if err != nil || link.LiveAt(now) != nil || d.members.checkOperator(&link) != nil {
+				continue
+			}
+			out[m] = link
+		}
+	}
+	take(v.Hosting)
+	if len(out) == 0 && v.Credential != "" {
+		filed, _ := taskLookup(d, v.Credential)
+		for _, f := range filed {
+			if f.User == v.User {
+				take(f.Hosting)
+			}
+		}
+	}
+	return out
+}
+
 
 // readTokenPlugins is the first token in the plugin folders under root, named as the machines page
 // names its plugin, whose grant verifies for the user it names.
@@ -516,6 +528,7 @@ func (d *Daemon) takeToken(v *tokenValue, token ed25519.PrivateKey, now time.Tim
 		return "", err
 	}
 	var reasons []string
+	wakes := d.tokenWakes(v, now)
 	for _, m := range v.Machines {
 		endpoint := tokenEndpoint(d, m)
 		if endpoint == "" {
@@ -528,7 +541,19 @@ func (d *Daemon) takeToken(v *tokenValue, token ed25519.PrivateKey, now time.Tim
 		if err != nil {
 			continue
 		}
-		resp, err := client.Post(peerURL("/self/task-token"), "application/json", bytes.NewReader([]byte("{}")))
+		// A hosted machine stopped while nothing needed it is woken first, and the request is sent
+		// again while it starts (D-350).
+		link, hosted := wakes[m]
+		if hosted {
+			sendWake(link.Domain, link.PublicName)
+			client.Timeout = max(client.Timeout, wakeStartTimeout)
+		}
+		var resp *http.Response
+		err = whileStarting(hosted, func() error {
+			var err error
+			resp, err = client.Post(peerURL("/self/task-token"), "application/json", bytes.NewReader([]byte("{}")))
+			return err
+		})
 		if err != nil {
 			reasons = append(reasons, PeerName(m)+": "+err.Error())
 			continue
@@ -633,7 +658,7 @@ func (d *Daemon) tokenViews() []tokenView {
 			}
 			v.Rooms = append(v.Rooms, name)
 		}
-		if t := d.tokens.last(key); !t.IsZero() {
+		if t := d.tokens.last(d.tokenUsesPath(), key); !t.IsZero() {
 			v.LastUsed = roughDuration(time.Since(t)) + " ago"
 		}
 		out = append(out, v)
@@ -699,7 +724,12 @@ func (d *Daemon) handleTokenAdd(w http.ResponseWriter, r *http.Request) {
 		for _, m := range d.ownMachinesForCloud() {
 			machines = append(machines, m.Machine)
 		}
-		v := tokenValue{User: g.User, Seed: base64.RawURLEncoding.EncodeToString(priv.Seed()), Grant: g, Machines: machines}
+		hosting := d.members.HostingOf(g.User)
+		if h := d.id.Chain.Hosting; h != nil {
+			hosting = append(hosting, *h)
+		}
+		v := tokenValue{User: g.User, Seed: base64.RawURLEncoding.EncodeToString(priv.Seed()), Grant: g, Machines: machines,
+			Hosting: hosting, Credential: d.id.Passkey}
 		raw, err := json.Marshal(v)
 		if err != nil {
 			return nil, err

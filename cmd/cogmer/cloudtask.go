@@ -689,7 +689,14 @@ type taskIntentResponse struct {
 	// Token is the user's token's name, when one of the user's machines certified the task with it
 	// and the command runs with nobody there to approve it (D-399).
 	Token string `json:"token,omitempty"`
+	// Waking is set when the user's machines are still being presented the token, such as a hosted
+	// machine that is starting, when the command can wait no longer.
+	Waking bool `json:"waking,omitempty"`
 }
+
+// tokenIntentWait is how long a command's request waits for the user's machines to certify the task
+// with its token, inside the command's own wait of taskAskWait.
+var tokenIntentWait = 10 * time.Second
 
 // handleTaskIntent keeps the command a task with no user asks its user to approve, and answers
 // with the link to the task's page. A create is given the nonce of the room it will found, which
@@ -725,12 +732,27 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	// A task that holds its user's token is certified by one of the user's machines and runs the
 	// command with nobody there to approve it (D-399).
+	// A hosted machine that has to be woken first can take longer to answer than the command waits,
+	// and the task then goes on presenting the token after the command has ended.
 	if v, key := readTokenPlugins(syncedPluginsRoot()); v != nil && in.Op != "create" {
-		if _, err := d.takeToken(v, key, time.Now()); err == nil {
-			writeJSON(w, taskIntentResponse{Token: firstNonEmpty(v.Grant.Name, "your token")})
+		done := make(chan error, 1)
+		go func() {
+			_, err := d.takeToken(v, key, time.Now())
+			if err != nil {
+				log.Printf("cloud: %v", err)
+			}
+			done <- err
+		}()
+		name := firstNonEmpty(v.Grant.Name, "your token")
+		select {
+		case err := <-done:
+			if err == nil {
+				writeJSON(w, taskIntentResponse{Token: name})
+				return
+			}
+		case <-time.After(tokenIntentWait):
+			writeJSON(w, taskIntentResponse{Token: name, Waking: true})
 			return
-		} else {
-			log.Printf("cloud: %v", err)
 		}
 	}
 	if d.viewKey == "" {

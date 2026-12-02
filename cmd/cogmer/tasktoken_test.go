@@ -126,3 +126,87 @@ func TestATokenTaskIsCertifiedByTheUsersMachineInTheRoomsItsGrantNames(t *testin
 		t.Error("a withdrawn token certified a task")
 	}
 }
+
+// A task that presents its token to a hosted machine wakes the machine at its operator's wake host
+// first, from the operators' certificates its plugin carries, so that a machine stopped while
+// nothing needed it answers (D-399; D-350, a sender wakes a hosted machine before a request that
+// must reach it).
+func TestATokenTaskWakesAHostedMachineBeforeItDialsIt(t *testing.T) {
+	wake := newWakeHost(t)
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room, err := a.d.members.CreateRoom(a.d.id.PeerID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := addToken(t, a, room.RoomID)
+	op := newTestOperator(t)
+	pub, err := PublicFromPeerID(a.d.id.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "a1." + testDomain
+	prev := tokenEndpoint
+	tokenEndpoint = func(_ *Daemon, m string) string {
+		if m == a.d.id.PeerID {
+			return a.addr
+		}
+		return ""
+	}
+	t.Cleanup(func() { tokenEndpoint = prev })
+
+	c := pendingTask(t)
+	v, key := readTokenPlugins(root)
+	v.Hosting = []Hosting{{Operator: op.cert, Machine: CertifyHosted(op.key.priv, testDomain, v.User, pub, name)}}
+	if got := c.d.tokenWakes(v, time.Now()); got[a.d.id.PeerID].PublicName != name {
+		t.Fatalf("the task finds no wake host for its hosted machine: %+v", got)
+	}
+	if _, err := c.d.takeToken(v, key, time.Now()); err != nil {
+		t.Fatalf("the task was not certified with its token: %v", err)
+	}
+	if n := wake.count(name); n != 1 {
+		t.Errorf("the task sent %d pings to the hosted machine's public name, want 1", n)
+	}
+
+	// A machine no operator's certificate names is sent no ping.
+	v.Hosting = nil
+	d := pendingTask(t)
+	if _, err := d.d.takeToken(v, key, time.Now()); err != nil {
+		t.Fatalf("the task was not certified with its token: %v", err)
+	}
+	if n := wake.total(); n != 1 {
+		t.Errorf("a dial of a machine that is not hosted sent a ping: %d in all", n)
+	}
+}
+
+// A machine counts the tasks each token certified there in its state directory, so that the limit
+// of tokenUsesPerDay holds across a restart, as a hosted machine stops and starts (D-399).
+func TestATokensDailyLimitOutlivesARestart(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room, err := a.d.members.CreateRoom(a.d.id.PeerID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, value := addToken(t, a, room.RoomID)
+	now := time.Now()
+	for i := 0; i < tokenUsesPerDay; i++ {
+		if !a.d.tokens.take(a.d.tokenUsesPath(), value.Grant.Token, now, usageLimit{24 * time.Hour, tokenUsesPerDay}) {
+			t.Fatalf("use %d within the limit was refused", i+1)
+		}
+	}
+	a.d.tokens = usageLog{}
+	prev := tokenEndpoint
+	tokenEndpoint = func(_ *Daemon, m string) string {
+		if m == a.d.id.PeerID {
+			return a.addr
+		}
+		return ""
+	}
+	t.Cleanup(func() { tokenEndpoint = prev })
+	c := pendingTask(t)
+	v, key := readTokenPlugins(root)
+	if _, err := c.d.takeToken(v, key, time.Now()); err == nil {
+		t.Error("a restarted machine certified a task with a token past its daily limit")
+	}
+}

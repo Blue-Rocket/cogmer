@@ -95,3 +95,33 @@ func TestOneTapApprovesATaskThatJoinsARoomByItsName(t *testing.T) {
 		t.Fatal("the join the user approved did not run")
 	}
 }
+
+// A machine answers a few room lookups a minute and an hour for its user's credential, answers
+// one over the limit as a name it does not find, and keeps the count across a restart, so that
+// whoever knows the credential cannot try room names in bulk (D-403).
+func TestRoomLookupsAreLimitedAndTheLimitOutlivesARestart(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	id := a.d.id
+	if err := a.d.members.RecordRoomOnList(id, "room-of-blue-fox", "blue-fox", withMachine(id.PeerID)); err != nil {
+		t.Fatal(err)
+	}
+	perMinute := roomLookupLimits[0].most
+	for i := 0; i < perMinute; i++ {
+		if _, err := a.d.roomNamed(roomNamedLine{Credential: id.Passkey, Name: "blue-fox"}); err != nil {
+			t.Fatalf("lookup %d within the limit was refused: %v", i+1, err)
+		}
+	}
+	_, over := a.d.roomNamed(roomNamedLine{Credential: id.Passkey, Name: "blue-fox"})
+	if over == nil {
+		t.Fatal("a lookup over the limit found the room")
+	}
+	_, missing := a.d.roomNamed(roomNamedLine{Credential: id.Passkey, Name: "no-such-room"})
+	if over.Error() != missing.Error() {
+		t.Errorf("a lookup over the limit answers %q where a missing name answers %q", over, missing)
+	}
+	a.d.roomLookups = usageLog{}
+	if _, err := a.d.roomNamed(roomNamedLine{Credential: id.Passkey, Name: "blue-fox"}); err == nil {
+		t.Error("a restart reset the count of lookups")
+	}
+}

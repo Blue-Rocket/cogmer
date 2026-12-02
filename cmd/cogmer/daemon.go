@@ -115,7 +115,9 @@ type Daemon struct {
 	// The prompts that were commands (D-209).
 	commandPrompts commandPrompts
 	// tokens counts the tasks this machine certified with each of its user's tokens (D-399).
-	tokens tokenUses
+	tokens usageLog
+	// roomLookups counts the room lookups this machine answered (D-403).
+	roomLookups usageLog
 
 	// pull asks one peer for what it holds, which is pullFrom unless a test stands in, and
 	// askRooms chooses the rooms to ask it about, which is roomsToAsk unless a test pulls
