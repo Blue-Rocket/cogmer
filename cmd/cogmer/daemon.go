@@ -386,11 +386,13 @@ func admittedFor(r *http.Request) string {
 // on these routes is a machine somebody else runs, and none of them is trusted to be
 // quick or brief.
 func peerServer(routes http.Handler) *http.Server {
+	routes = vlog.requests("peer", routes, nil)
 	return &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, maxPeerBody)
 			routes.ServeHTTP(w, r)
 		}),
+		ConnState:         vlog.connState("peer"),
 		ReadHeaderTimeout: 20 * time.Second,
 		ReadTimeout:       time.Minute,
 		WriteTimeout:      2 * time.Minute,

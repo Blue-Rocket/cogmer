@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -298,6 +299,14 @@ type pollDecision struct {
 	wakeable  bool          // whether a wake of the address or its rooms ends the wait early
 	nudgeable bool          // whether a nudge from the address ends the wait early
 	least     time.Duration // the least time between two polls, however soon a wake comes
+}
+
+// verbose is the decision as the verbose log gives it (D-407).
+func (p pollDecision) verbose() string {
+	if p.setAside {
+		return "set aside until a nudge or a failure"
+	}
+	return fmt.Sprintf("wait=%s wakeable=%t nudgeable=%t least=%s", p.wait.Round(time.Millisecond), p.wakeable, p.nudgeable, p.least)
 }
 
 // decidePoll is the one place that decides when an address is polled next, from what its

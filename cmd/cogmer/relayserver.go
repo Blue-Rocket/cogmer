@@ -15,7 +15,8 @@ package main
 // The relay pings every connection it holds, closes one that does not answer, and limits
 // connections, new connections, dials to one key, message size and bytes (D-339, the relay limits
 // connections, new connections, dials to one key, message size and bytes). It keeps no log of
-// connections.
+// connections, except with -verbose on a staging domain (D-407, the relay and the daemon log verbosely
+// only when told to, and never for cogmer.ai).
 
 import (
 	"context"
@@ -33,6 +34,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -126,6 +128,8 @@ type relayServer struct {
 	machines map[string]*relayMachine
 	waiting  map[string]relayPending
 	relayed  int
+	// v is the verbose log, nil unless -verbose turned it on for a staging domain.
+	v *verboseLog
 	// beforeRegister, when a test sets it, runs after a machine has proved its key and before the
 	// key is entered in machines.
 	beforeRegister func()
@@ -143,7 +147,21 @@ func (r *relayServer) handler() http.Handler {
 	mux.HandleFunc("/accept", r.accept)
 	mux.HandleFunc("/dial", r.dial)
 	mux.HandleFunc("/healthz", r.health)
-	return mux
+	return r.v.requests("relay", mux, r.verboseNames)
+}
+
+// verboseNames is what a relay request's line adds: the machine key and the protocol it names,
+// which are all of its query a line may hold, since an accept's dial identifier lets whoever holds
+// it take the machine's side of a dial.
+func (r *relayServer) verboseNames(req *http.Request) string {
+	out := "from-address=" + r.clientIP(req)
+	if key, _, ok := relayKeyFrom(req); ok {
+		out += " key=" + key
+	}
+	if p := req.URL.Query().Get("proto"); p != "" && len(p) <= 32 && !strings.ContainsAny(p, " \n") {
+		out += " proto=" + p
+	}
+	return out
 }
 
 // runRelay is `cogmer relay`: it serves the relay on the address -listen names until it is stopped.
@@ -163,16 +181,28 @@ func runRelay(args []string) {
 	fs.Float64Var(&cfg.bytesBurst, "bytes-burst", cfg.bytesBurst, "bytes one relayed connection carries at once")
 	fs.Int64Var(&cfg.keyBytesPerDay, "key-bytes-per-day", cfg.keyBytesPerDay, "bytes the relayed connections of one key carry in a UTC day")
 	fs.BoolVar(&cfg.forwardedFor, "forwarded-for", false, "read a dialer's address from the last X-Forwarded-For entry, which the proxy in front sets")
+	verbose := fs.Bool("verbose", false, "log each request, connection, registration and dial, for a staging domain; refused for "+verboseRefused)
+	domain := fs.String("domain", "", "the domain whose relay this is, which -verbose needs")
 	_ = fs.Parse(args)
 	r := newRelayServer(cfg)
+	v, err := openVerbose(*verbose, "relay", *domain)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cogmer relay: %v\n", err)
+		os.Exit(2)
+	}
+	r.v = v
 	l, err := net.Listen("tcp", *addr)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer relay: %v\n", err)
 		os.Exit(1)
 	}
-	// The relay logs its start and its failures, and nothing about any connection.
+	// The relay logs its start and its failures, and nothing about any connection unless -verbose
+	// is on (D-407).
 	log.Printf("relay listening on %s", l.Addr())
-	srv := &http.Server{Handler: r.handler(), ReadHeaderTimeout: 10 * time.Second}
+	if v != nil {
+		log.Printf("relay logging verbosely for %s", *domain)
+	}
+	srv := &http.Server{Handler: r.handler(), ReadHeaderTimeout: 10 * time.Second, ConnState: v.connState("relay")}
 	log.Fatal(srv.Serve(l))
 }
 
@@ -306,9 +336,11 @@ func (r *relayServer) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	_, sig, err := c.Read(hctx)
 	if err != nil {
+		r.v.printf("registration failed key=%s from-address=%s: %s", keyText, r.clientIP(req), verboseErr(err))
 		return
 	}
 	if !ed25519.Verify(pub, relayMessage(req.Host, challenge), sig) {
+		r.v.printf("registration refused key=%s from-address=%s: the signature does not prove the key", keyText, r.clientIP(req))
 		c.Close(websocket.StatusPolicyViolation, "the signature does not prove the key")
 		return
 	}
@@ -325,14 +357,18 @@ func (r *relayServer) serve(w http.ResponseWriter, req *http.Request) {
 	if old := r.machines[keyText]; old != nil {
 		go old.c.Close(websocket.StatusGoingAway, "replaced by a newer registration of the key")
 	}
+	replaced := r.machines[keyText] != nil
 	r.machines[keyText] = m
 	r.mu.Unlock()
+	r.v.printf("registered key=%s from-address=%s replaced-earlier=%t", keyText, r.clientIP(req), replaced)
+	began := time.Now()
 	defer func() {
 		r.mu.Lock()
 		if r.machines[keyText] == m {
 			delete(r.machines, keyText)
 		}
 		r.mu.Unlock()
+		r.v.printf("registration ended key=%s after=%s", keyText, time.Since(began).Round(time.Second))
 	}()
 	err = c.Write(hctx, websocket.MessageText, []byte("ok"))
 	close(m.ready)
@@ -432,15 +468,19 @@ func (r *relayServer) dial(w http.ResponseWriter, req *http.Request) {
 	m := r.machines[key]
 	busy := r.perKey[key] >= r.cfg.maxPerKey
 	r.mu.Unlock()
+	from := r.clientIP(req)
 	switch {
 	case m == nil:
 		// Refused at once and never held: a dialer whose machine is stopped dials again later.
+		r.v.printf("dial refused key=%s proto=%s from-address=%s: no machine is registered at the key", key, proto, from)
 		http.Error(w, "that machine is not connected", http.StatusNotFound)
 		return
 	case busy:
+		r.v.printf("dial refused key=%s proto=%s from-address=%s: too many dials to the key", key, proto, from)
 		http.Error(w, "too many dials to that key", http.StatusTooManyRequests)
 		return
 	case r.keyOverToday(key):
+		r.v.printf("dial refused key=%s proto=%s from-address=%s: the key has carried its bytes for the day", key, proto, from)
 		http.Error(w, "that key has carried what the relay allows it today", http.StatusTooManyRequests)
 		return
 	}
@@ -519,9 +559,16 @@ func (r *relayServer) dial(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
 		delete(r.waiting, id)
 		r.mu.Unlock()
+		r.v.printf("dial unanswered key=%s proto=%s from-address=%s: %s", key, proto, from, verboseErr(err))
 		b.Close(websocket.StatusTryAgainLater, "the machine did not answer")
 		return
 	}
+	r.v.printf("dial joined key=%s proto=%s from-address=%s", key, proto, from)
+	joined := time.Now()
+	var carried atomic.Int64
+	defer func() {
+		r.v.printf("dial ended key=%s proto=%s after=%s bytes=%d", key, proto, time.Since(joined).Round(time.Millisecond), carried.Load())
+	}()
 	defer dc.CloseNow()
 	go r.keepalive(ctx, dc)
 	r.mu.Lock()
@@ -537,6 +584,7 @@ func (r *relayServer) dial(w http.ResponseWriter, req *http.Request) {
 	var bucketMu sync.Mutex
 	bucket := &relayBucket{tokens: r.cfg.bytesBurst, at: time.Now()}
 	carry := func(n int) error {
+		carried.Add(int64(n))
 		if !r.countKeyBytes(key, n) {
 			return errRelayKeyDay
 		}

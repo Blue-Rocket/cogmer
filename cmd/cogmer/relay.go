@@ -232,7 +232,25 @@ func (d *relayDialer) lastPath(key string) string {
 	return d.last[key]
 }
 
+// Dial reaches the machine e names, and its verbose line says by which path, or why it could not.
 func (d *relayDialer) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
+	began := time.Now()
+	c, err := d.dial(ctx, e)
+	if vlog != nil {
+		key, host, _ := splitRelayValue(e.Value)
+		if host == "" {
+			host = relayHostOf(defaultRelayURL)
+		}
+		if err != nil {
+			vlog.printf("dial key=%s relay=%s failed after %s: %s", key, host, time.Since(began).Round(time.Millisecond), verboseErr(err))
+		} else {
+			vlog.printf("dial key=%s relay=%s by=%s took=%s", key, host, d.lastPath(key), time.Since(began).Round(time.Millisecond))
+		}
+	}
+	return c, err
+}
+
+func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 	key, host, err := splitRelayValue(e.Value)
 	if err != nil {
 		return nil, err
@@ -411,6 +429,7 @@ func (l *relayListener) lost(err error) {
 		l.registered, l.since = false, time.Now()
 	}
 	l.lastErr = err
+	vlog.printf("relay registration with %s lost key=%s: %s", relayHostOf(l.base), l.key, verboseErr(err))
 	if time.Since(l.since) < 5*time.Second || time.Since(l.reported) < downRepeat {
 		return
 	}
@@ -449,6 +468,7 @@ func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) e
 	}
 	l.registered, l.since, l.lastErr, l.reported = true, time.Now(), nil, time.Time{}
 	l.mu.Unlock()
+	vlog.printf("relay registered with %s key=%s", relayHostOf(l.base), l.key)
 	l.firstOnce.Do(func() { close(l.first) })
 	for {
 		_, msg, err := c.Read(ctx)
@@ -459,6 +479,7 @@ func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) e
 		if len(f) != 3 || f[0] != "dial" {
 			continue
 		}
+		vlog.printf("relay dial to this machine proto=%s", f[2])
 		go l.answer(ctx, f[1], f[2])
 	}
 }

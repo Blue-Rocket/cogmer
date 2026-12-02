@@ -318,7 +318,8 @@ func (d *Daemon) syncPeer(addr string, every time.Duration, stop <-chan struct{}
 	}
 	st := pollState{started: time.Now()}
 	var polled time.Time
-	var gen uint64 // the pacing changes seen before the last poll began, so one during it wakes the wait after it
+	var gen uint64      // the pacing changes seen before the last poll began, so one during it wakes the wait after it
+	var lastSaid string // the decision the verbose log last gave, so that it gives each change once
 	for {
 		select {
 		case <-stop:
@@ -330,6 +331,12 @@ func (d *Daemon) syncPeer(addr string, every time.Duration, stop <-chan struct{}
 			gen = now
 		}
 		dec := decidePoll(st, d.pollFactsFor(addr, st.started), d.pacing(every))
+		if vlog != nil {
+			if said := dec.verbose(); said != lastSaid {
+				lastSaid = said
+				vlog.printf("sync decision for %s: %s", shortEndpoint(addr), said)
+			}
+		}
 		if dec.setAside {
 			select {
 			case <-stop:
@@ -363,6 +370,7 @@ func (d *Daemon) syncPeer(addr string, every time.Duration, stop <-chan struct{}
 		_, gen = d.paceWatch()
 		polled = time.Now()
 		n, err := pull(addr)
+		vlog.printf("sync poll of %s received=%d took=%s error=%s", shortEndpoint(addr), n, time.Since(polled).Round(time.Millisecond), verboseErr(err))
 		st.polled(n, err)
 		if err != nil {
 			d.markPeerUnreachable(addr, err)

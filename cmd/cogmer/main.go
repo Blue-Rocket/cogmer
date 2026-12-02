@@ -527,6 +527,15 @@ func runDaemon() {
 
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
+	// A staging machine's environment sets COGMER_VERBOSE, and the log is refused for a machine
+	// whose services are cogmer.ai's (D-407, the relay and the daemon log verbosely only when
+	// told to, and never for cogmer.ai). A refusal costs the log and nothing else.
+	if v, err := openVerbose(verboseWanted(), "daemon", d.fetchDomain()); err != nil {
+		log.Printf("%s: %v; logging as usual", verboseVar, err)
+	} else if v != nil {
+		vlog = v
+		log.Printf("logging verbosely for %s", d.fetchDomain())
+	}
 	// The copy of the user's chain at the user's domain, which each certificate is filed with
 	// and a recovery reads (D-309, a user's master key is a passkey for their domain's site).
 	d.directory = newHTTPDirectory(chainsURL(d.domain()))
@@ -758,7 +767,7 @@ func runDaemon() {
 	}()
 	if commands != nil {
 		go func() {
-			if err := http.Serve(commands, d.LocalHandler()); err != nil && !stopping.Load() {
+			if err := http.Serve(commands, vlog.requests("commands", d.LocalHandler(), nil)); err != nil && !stopping.Load() {
 				log.Printf("command socket stopped: %v", err)
 			}
 		}()
@@ -768,7 +777,8 @@ func runDaemon() {
 			log.Fatalf("peer server: %v", err)
 		}
 	}()
-	if err := http.Serve(local, localHandler); err != nil && !stopping.Load() {
+	localSrv := &http.Server{Handler: vlog.requests("local", localHandler, nil), ConnState: vlog.connState("local")}
+	if err := localSrv.Serve(local); err != nil && !stopping.Load() {
 		log.Fatal(err)
 	}
 }
