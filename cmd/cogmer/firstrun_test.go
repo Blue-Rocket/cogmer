@@ -137,3 +137,20 @@ func TestTheFirstRunsOneTapAlsoApprovesTheTaskItStartedFrom(t *testing.T) {
 		t.Fatalf("the task did not take the first run's assertion as its certificate: %v %s", err, user)
 	}
 }
+
+// The bytes a custody record of a machine that is not hosted signs, frozen for the hosting side's
+// chain copy to file and check (D-373, the user's passkey attests where each of their machines
+// runs): the same record a hosted machine carries, with "controlled" or "held" and a holder.
+func TestTheCustodyRecordHashesAsFrozen(t *testing.T) {
+	for _, c := range []struct {
+		rec  MachineCustody
+		want string
+	}{
+		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyControlled, ""), "3843abef8cd46c344417204cbe40479e6ec25c253c55e043d0e18750e23c3896"},
+		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyHeld, "acme.example"), "4de74b1fcdd853360597115be8dfb09326b2a9f74959eeed3b18814ded775871"},
+	} {
+		if got := c.rec.Hash(); hex.EncodeToString(got[:]) != c.want {
+			t.Errorf("%+v hashes to %x, frozen as %s", c.rec, got, c.want)
+		}
+	}
+}
