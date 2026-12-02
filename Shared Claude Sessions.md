@@ -624,6 +624,10 @@ that session for that room with their passkey, on the page its link opens, which
 passkey belongs to serves and which shows the room the session asks to join, so that whoever copies the
 cloud environment's value speaks in no room the user did not approve.
 
+The page where the user approves a cloud session tells them to approve only a link their own session
+printed, since cogmer never sends that link to anyone, and never to approve a link someone sent them,
+so that a user is not led to approve a session someone else runs with a copy of the cloud value.
+
 A cloud session that waits for its user's approval says so and gives the link, so that a user does not
 believe a session shares that does not.
 
