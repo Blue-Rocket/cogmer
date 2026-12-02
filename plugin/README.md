@@ -316,7 +316,7 @@ marketplace. Cogmer's page there then shows the version a cloud task will run.
 cogmer has no Cowork bridge. If you set one up with `/cogmer:self-cowork`, remove the `cogmer` entry
 under `mcpServers` in Claude Desktop's configuration file and the cogmer plugin you uploaded in Cowork,
 since a Cowork task now uses the copy on your Claude account and the uploaded plugin's hooks call a
-bridge that no longer answers.
+bridge that cogmer does not have.
 
 The next session after an update unpacks the new program and replaces the daemon that is
 running, so there is nothing to stop or restart.

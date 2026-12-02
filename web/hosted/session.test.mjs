@@ -11,7 +11,7 @@ import {
   pageMachine, MACHINE_PATH,
 } from './session.js';
 import { dialURL } from './relay-client.js';
-import { recordHash, unb64u, userFromSPKI, completeTemplate } from './record.js';
+import { recordHash, unb64u, userFromSPKI, completeTemplate, firstRun } from './record.js';
 import { mine, begin, compare, confirm } from './pairing.js';
 import { writeFileSync } from 'node:fs';
 
@@ -404,16 +404,15 @@ test('a page claims a new machine: it makes the identity with a passkey and has 
   const start = await claimStep(token, key, '/identity/passkey/create', { displayName: 'Ann', machineName: 'hosted' });
   assert.equal(start.status, 'create', JSON.stringify(start));
   // What the signing page does in mode=create: the authenticator makes a P-256 key, the page fills
-  // the new user into each record the machine sent, and the passkey signs each, all in one visit.
+  // the new user into each record the machine sent, and the passkey signs the first-run record that
+  // names them, with one assertion, in the same visit (D-397).
   assert.equal((start.templates || []).length, 2, JSON.stringify(start));
   const passkey = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
   const spki = new Uint8Array(await subtle.exportKey('spki', passkey.publicKey));
   const user = userFromSPKI(spki, 'example.test');
-  const signedAll = [];
-  for (const t of start.templates) {
-    const s = await softAssert(await recordHash(completeTemplate(t, user)), passkey.privateKey);
-    signedAll.push({ id: 'Y3JlZA', authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON, signature: s.signature });
-  }
+  const [cert, custody] = start.templates.map((t) => completeTemplate(t, user));
+  const s = await softAssert(await recordHash(await firstRun(cert, custody, null)), passkey.privateKey);
+  const signedAll = [{ id: 'Y3JlZA', authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON, signature: s.signature }];
   const done = await claimStep(token, key, '/identity/passkey/created', { id: 'Y3JlZA', publicKey: b64u(spki), signed: signedAll });
   assert.equal(done.status, 'created', JSON.stringify(done));
   assert.ok(done.chain && done.chain.shared && done.chain.machine);

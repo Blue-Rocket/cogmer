@@ -64,7 +64,9 @@ func main() {
 			os.Exit(2)
 		}
 		runHookCommand(os.Args[2:])
-	case "bridge", "cowork-setup":
+	case "bridge":
+		runBridgeGone(os.Args[1])
+	case "cowork-setup":
 		runBridgeGone(os.Args[1])
 	case "seed":
 		runSeed()
