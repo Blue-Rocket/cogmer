@@ -154,13 +154,26 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ "$state" != failed ]; then
     read -r state age detail <<< "$(install_state)"
     [ "$state" = failed ] && break
   done
-  if [ "$state" != failed ]; then
-    echo "cogmer is still downloading into this cloud session. Nothing is wrong."
-    echo
-    echo "This command waited ${limit}s for it and has not run. In a minute, run the same"
-    echo "command again. ~/.cogmer/install.log says what happened if it does not arrive."
-    exit 0
-  fi
+  # Only a download that says it is running is called one (D-075, the install has a state, and
+  # absence is not an inference).
+  case "$state" in
+    failed) ;;
+    installing)
+      echo "cogmer is still downloading into this cloud session. Nothing is wrong."
+      echo
+      echo "This command waited ${limit}s for it and has not run. In a minute, run the same"
+      echo "command again. ~/.cogmer/install.log says what happened if it does not arrive."
+      exit 0
+      ;;
+    *)
+      echo "cogmer did not arrive in this cloud session within the ${limit}s this command waited,"
+      echo "and no download says it is running."
+      echo
+      echo "~/.cogmer/install.log says what happened. To start the download again, run the"
+      echo "same command again."
+      exit 0
+      ;;
+  esac
 fi
 case "$state" in
   installing)

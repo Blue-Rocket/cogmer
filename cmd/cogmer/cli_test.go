@@ -419,6 +419,8 @@ func TestACommandInACloudSessionWaitsForADownloadAlreadyRunningAndStartsNone(t *
 
 func TestACommandInACloudSessionStopsWaitingAtTheBoundAndSaysToRunItAgain(t *testing.T) {
 	root, home := cliHarness(t)
+	installerThat(t, root, `printf 'installing\t%s\tfetching v0.11.4\n' "$(date +%s)" > "$COGMER_HOME/install-state"
+`)
 	start := time.Now()
 	out, code := runCLIWith(t, root, home, cloudEnv(2), "whoami")
 	took := time.Since(start)
@@ -468,5 +470,21 @@ func TestACommandInACloudSessionAfterAFailedInstallAnswersAtOnce(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
 		t.Error("an install was started inside the cooldown after a failure")
+	}
+}
+
+func TestACommandInACloudSessionWhoseDownloadNeverSaidItRanDoesNotCallItRunning(t *testing.T) {
+	root, home := cliHarness(t)
+	out, code := runCLIWith(t, root, home, cloudEnv(2), "whoami")
+	if code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if strings.Contains(flat(out), "still downloading") || strings.Contains(flat(out), "Nothing is wrong") {
+		t.Errorf("an install that never said it was running was called a download in progress: %q", out)
+	}
+	for _, want := range []string{"did not arrive", "install.log", "run the same command again"} {
+		if !strings.Contains(flat(out), want) {
+			t.Errorf("output lacks %q: %q", want, out)
+		}
 	}
 }
