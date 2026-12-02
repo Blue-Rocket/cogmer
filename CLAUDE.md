@@ -117,18 +117,13 @@ every target cross-compiles with `CGO_ENABLED=0`.
   environment, and is what `scripts/test-and-record.sh` and `.githooks/pre-push` run. To drive a real session, run
   `claude -p … --settings <file>` with a throwaway `COGMER_HOME` per run, and `< /dev/null`, or it
   waits on stdin.
-- **A local `go test ./...` covers what a release can break in a cloud session.** There
-  cogmer carries its relay connection as a WebSocket (D-217, a cloud session's daemon
-  carries its relay connection as a WebSocket), which only a build with the
-  `ts_debug_websockets` tag can do. `scripts/release.sh` sets the tag, and
-  `TestTheTailscaleVersionInUseStillSwitchesTheRelayToAWebSocket` checks on any machine
-  that the Tailscale version in `go.mod` still has the tag and reads the variable cogmer
-  sets. What no test here can check is the cloud session's proxy itself. In a cloud
-  session, `go test -tags ts_debug_websockets ./...` also runs
-  `TestTheRealOverlayCheckPassesForALiveServerAndFailsForADeadOne` through that proxy,
-  and without the tag that test skips.
-- **Test several machines in containers with `go test -tags 'docker
-  ts_debug_websockets' -run Container ./cmd/cogmer`.** Each machine is a container
+- **A local `go test ./...` covers what a release can break in a cloud session, except
+  the session's proxy.** Every daemon reaches its relay over an ordinary WebSocket (D-338, a
+  dialer reaches a machine through the relay by its key), which needs no build tag, and no
+  test here runs through a cloud session's proxy, so a change to how the daemon reaches the
+  relay is tried in a cloud session before a release.
+- **Test several machines in containers with `go test -tags docker -run Container
+  ./cmd/cogmer`.** Each machine is a container
   with its own state, driven through the commands, the hooks and the requests the
   daemon's pages make, and the tests build images from the working tree and from
   `main`. The images are `FROM scratch` with static binaries, because Docker Hub may

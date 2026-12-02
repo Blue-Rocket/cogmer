@@ -364,14 +364,18 @@ and the key it names is the one the machine's connections are checked against. A
 runs a relay of their own has addresses that name it, and a user who would rather not use
 cogmer's turns it off.
 
-A machine whose user's identity comes from a recovery phrase advertises an overlay address
-instead, and connects to cogmer's relay as well, so that the passkey identity the user moves
-to reaches it there by its key. A passkey machine dials a hosted machine first at the
-public name its operator certified, and otherwise only through the relay. An overlay
-address names a node and where to find it. It carries the node's public keys and a relay
-through which an introduction can be made, after which the path upgrades to a direct one if
-the two machines can reach each other. The relay is a rendezvous, where a node can be found
-and not where it is, so moving a machine does not change its overlay address.
+A machine dials a hosted machine first at the public name its operator certified, and
+otherwise only through the relay.
+
+A machine of the move release, which only a user made before passkeys runs (section 6),
+advertises an overlay address instead, and connects to cogmer's relay as well, so that the
+passkey identity the user moves to reaches it there by its key. An overlay address names a
+node and where to find it. It carries the node's public keys and a relay through which an
+introduction can be made, after which the path upgrades to a direct one if the two machines
+can reach each other. The relay is a rendezvous, where a node can be found and not where it
+is, so moving a machine does not change its overlay address. Every other machine reaches a
+machine of the move release at its key through cogmer's relay, so that the user's rooms
+reach the identity the user moves to.
 
 Everything an address is built from, the machine key, and for an overlay address the node
 key and the relay once chosen, is persisted with the identity, so the address survives both
@@ -564,17 +568,27 @@ Each machine signs with a key of its own, never a copy of another machine's, so 
 losing one machine loses no other machine's key, and removing one leaves the rest
 speaking as the user.
 
-A user made before passkeys is told, in the view and in their status, to move to a
-passkey, which they do once on one machine. The move makes a passkey identity beside the
+cogmer's general program does not run the identity of a user made before passkeys. It leaves that
+identity's files as they are, captures and shares nothing for it, and says in the user's
+status and at each session's start that the identity needs the move release and how to
+install it from the file the user was sent, so that the user loses collaboration until
+they move and nothing else.
+
+The move release is a program for those users alone, sent to each of them as a file and
+published nowhere, so that no other user installs it. In it, a user made before passkeys
+is told, in the view and in their status, to move to a passkey, which they do once on one
+machine. The move makes a passkey identity beside the
 old one and has the old identity invite it into every room, and finishes once another
 guest of each room holds that invitation, so that no room is left without the user. The
 user then pairs with each colleague again, who verifies the new identity, and the user's
 rooms come back from them, with the old identity's turns kept under a name the user gives
 it. The user's other machines are then told that the user moved, refuse to move again, and
 start afresh to be added to the passkey identity, so that one user is never two passkey
-identities.
+identities. Once the move has finished, the user installs cogmer's general plugin again,
+which runs the passkey identity.
 
-Until they move, a user made before passkeys takes part in nothing else. Their commands
+Until they move, a user made before passkeys takes part in nothing else in the move
+release. Their commands
 create, join and invite into no room, take no room offered to them, and pair only with a
 passkey identity, and each says so and offers the move, and their sessions share nothing and
 are given nothing, so that no colleague comes to depend on an identity that is leaving.

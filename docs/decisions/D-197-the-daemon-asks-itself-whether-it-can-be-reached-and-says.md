@@ -2,9 +2,8 @@
 
 **Date:** 2026-10-12 · **Status:** active · **Areas:** transport, daemon, commands
 
-**Decision.** While it runs, a daemon that advertises an overlay address or a relay address reads whether
-it is attached to its relay every minute, which for a relay address is whether the relay holds its
-registration (D-336, a machine registers its key with the relay by signing the relay's challenge), and
+**Decision.** While it runs, a daemon that advertises a relay address reads whether the relay holds its
+registration every minute (D-336, a machine registers its key with the relay by signing the relay's challenge), and
 makes a connection to its own address through the relay every twelve minutes, with a random offset. A failed
 connection is tried again 30 seconds later and counts only if it fails again. The daemon logs when it stops
 being reachable, at a slow repeat while that continues, and when it is reachable again, and
@@ -13,11 +12,10 @@ being reachable, at a slow repeat while that continues, and when it is reachable
 **Support.**
 - A colleague's daemon, three weeks old, could not be reached through the relay for sixteen minutes while it
   could reach others, and nothing on either machine said so until a person went looking. It was reachable
-  again two seconds after a session started a new one. D-196 (an overlay address is reachable when a connection from
-  outside gets through it), `cmd/cogmer/ui.go`, `RunSelfWatch`.
+  again two seconds after a session started a new one. D-196 (a relay address is reachable when a connection from outside gets through it), `cmd/cogmer/ui.go`, `RunSelfWatch`.
 - Reading the attached relay opens no connection, so it can be asked often. A connection through the relay is
-  one more from this machine to a free, rate-limited service, so it is asked rarely. D-192 (the public relay
-  is an accepted dependency, and `plugin/README.md` discloses it), `cmd/cogmer/tailcat.go`, `newRelayProbe`.
+  one more from this machine through a service somebody operates, so it is asked rarely. D-340 (cogmer's
+  relay sees which network addresses connect to which machine keys), `cmd/cogmer/relay.go`, `Registered`.
 - A laptop that has just woken fails a check once and is fine, so one failure is asked again before it counts.
   A relay missing for two reads running is the same, so it counts at the third. `cmd/cogmer/selfwatch_test.go`,
   `TestOneFailedCheckIsConfirmedBeforeItCounts` and `TestAMissingRelayIsNoticedAfterSeveralChecks`.
@@ -32,8 +30,8 @@ being reachable, at a slow repeat while that continues, and when it is reachable
   line each failed a test. `cmd/cogmer/selfwatch_test.go`.
 
 **Rejected.**
-- *Restarting the overlay when the check fails.* Starting a whole new daemon is what recovered the failure
-  seen, and nothing shows that restarting only the overlay would, so a person decides, with
+- *Restarting the relay connection when the check fails.* Starting a whole new daemon is what recovered the failure
+  seen, and nothing shows that restarting only the relay connection would, so a person decides, with
   `/cogmer:self-restart`.
 - *Checking only when a person asks.* That is how a failure goes unseen until somebody is missing
   turns.
@@ -43,5 +41,5 @@ unnoticed for about that long and half a minute more. What the watcher knows liv
 begins with no history. The check dials this machine's own address, and a network that blocks that route could
 fail it while colleagues connect, as D-196 records.
 
-**Revisit when** an overlay restart is shown to recover a daemon that fails the check, since the daemon could
+**Revisit when** a restart of the relay connection is shown to recover a daemon that fails the check, since the daemon could
 then do it without being asked.

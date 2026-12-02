@@ -649,7 +649,7 @@ func runDaemon() {
 		log.Printf("  could not record the endpoint (%v); invitations may carry the wrong one", err)
 	}
 
-	// Both peer listeners, including the overlay's, which is already encrypted:
+	// Both peer listeners, including the relay's:
 	// uniform TLS means confidentiality never depends on which path a dial took.
 	serverTLS, terr := d.serverConfig()
 	if terr != nil {
@@ -726,7 +726,7 @@ func runDaemon() {
 	}
 	// SIGTERM is how `stop` and a replacing daemon end this one (D-123). Closing the
 	// listeners ends the servers, and returning runs the deferred closes of the
-	// overlay and the stores.
+	// relay registration and the stores.
 	var stopping atomic.Bool
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
@@ -2996,7 +2996,7 @@ func fetchSelfCheck() (SelfCheck, bool) {
 }
 
 // checkReachable is pairingReachable with the sentence to print when the answer is
-// yes. An overlay address is not reachable because it has the right shape. It is
+// yes. A relay address is not reachable because it has the right shape. It is
 // reachable when the daemon is attached to its relay and a connection made from
 // outside gets through, and only the running daemon can try (D-196).
 // failingSentence says how long the daemon has been failing the check, when it has

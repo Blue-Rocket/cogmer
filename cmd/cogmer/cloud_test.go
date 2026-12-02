@@ -25,8 +25,7 @@ import (
 
 // cloudPasskeys holds the passkey of each machine a cloud test made for a passkey user, so
 // that the helpers below sign what the user's passkey signs. An identity made from a recovery
-// phrase adds no cloud environment (D-372, an identity made from a recovery phrase only
-// upgrades and moves to a passkey identity), so these tests make passkey users.
+// phrase adds no cloud environment (D-372, an identity made from a recovery phrase runs only in the move release, which moves it to a passkey identity), so these tests make passkey users.
 var cloudPasskeys sync.Map
 
 // newCloudUser makes a passkey user on m through the page and keeps its passkey.

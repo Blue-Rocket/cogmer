@@ -1,5 +1,6 @@
-// How a static page reads the room over a connection to the daemon, shared by the page that reads a
-// cloud session's room (D-302, viewer.js) and a hosted user's page (D-345, web/hosted/hosted.js). It
+// How a static page reads the room over a connection to the daemon (D-302), shared by the page that
+// reads a cloud session's room (D-382, web/sign/cloud.js) and a hosted user's page (D-345,
+// web/hosted/hosted.js). It
 // defines window.cogmerPoll: ViewConn, which speaks the daemon's lines over a connection, and stream,
 // which polls a snapshot in place of holding a stream open. It is a plain script, so that it runs
 // before the view's own script on the first page and before the modules on the second.

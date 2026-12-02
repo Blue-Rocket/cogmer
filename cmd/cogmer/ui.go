@@ -977,11 +977,11 @@ var _ = sync.Mutex{}
 
 // Reachability of this daemon through its own relay.
 //
-// A daemon whose overlay stopped being reachable looked the same as a healthy one
+// A daemon that stopped being reachable through its relay looked the same as a healthy one
 // for as long as nobody tried to reach it, which in one case was sixteen minutes
 // and could have been weeks. So the daemon asks itself on a timer, says so when the
 // answer changes, and keeps the answer where the commands can show it (D-197). It
-// only reports. Restarting the overlay is a person's call, with /cogmer:self-restart.
+// only reports. Restarting the relay connection is a person's call, with /cogmer:self-restart.
 
 // selfWatch is what the watcher knows, and how often it asks. The intervals are
 // fields so a test need not wait for the real ones.
@@ -1132,7 +1132,7 @@ func (d *Daemon) failingFor() string {
 }
 
 // uiSelf is what the commands show about this daemon's own reachability. It is
-// absent when there is no overlay, since there is then nothing to be unreachable.
+// absent when there is no relay connection, since there is then nothing to be unreachable.
 type uiSelf struct {
 	Failing    bool   `json:"failing"`
 	FailingFor string `json:"failingFor,omitempty"`

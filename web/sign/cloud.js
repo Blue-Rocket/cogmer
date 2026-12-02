@@ -4,8 +4,7 @@
 // assertions it gets count, and the link a command in the session prints carries in its fragment the
 // key the session registered with the relay, the token and the room. It dials the session through the
 // domain's relay at its own origin with the Noise handshake of D-341 (a page uses the same relay and
-// dial, with a Noise handshake to the machine key's X25519 form), reads the room as the static page of
-// D-302 does with the ViewConn and polling of poll.js, which runs before it, and while the session asks
+// dial, with a Noise handshake to the machine key's X25519 form), reads the room as the page of D-302 does with the ViewConn and polling of poll.js, which runs before it, and while the session asks
 // to take part in the room, shows what it asks and has the passkey sign it (cloud-join.js). It defines
 // the cogmerView object the view's own script, which runs after it, looks for.
 
@@ -292,7 +291,7 @@ function stream(path) {
 window.addEventListener('hashchange', () => location.reload());
 
 // A browser on a phone freezes a page that is not shown, and its connection is dead when it returns,
-// so a page hidden for a while starts again, as the static page of D-302 does.
+// so a page hidden for a while starts again, as the page of D-302 does.
 const RELOAD_AFTER_HIDDEN = 15000;
 let hiddenAt = null;
 document.addEventListener('visibilitychange', () => {

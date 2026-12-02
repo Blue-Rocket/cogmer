@@ -33,8 +33,7 @@ they arrive as a single command, and the first one fails.
 The first `/cogmer:` command you run starts the download and tells you to run it again
 in about 15 to 20 seconds, so the session you installed from needs no restart. A session
 started afterwards fetches the binary for your platform with a hook and starts a daemon on
-your machine. The binary is about 30MB, and the download took 13 to 16 seconds when
-measured on 2026-09-22.
+your machine. The binary is about 18MB.
 Installing changes nothing about how Claude Code starts, edits no shell profile, and
 registers no service with the operating system.
 
@@ -93,9 +92,7 @@ your identity with a passkey, the domains are `cogmer.ai` and `*.cogmer.ai`. The
 relay, the wake host that starts a hosted machine before a request to it, and the hosted machines
 themselves. `cogmer.ai` serves the list of operators cogmer has revoked, and the records from which a
 task you approve with your passkey learns who you are and which hosted machines are yours. A wildcard
-entry does not reach the domain without a subdomain, so both entries are needed. If your identity came from a
-recovery phrase, the domains are those two and `tailcat.dev`, `tc301a.ipn.dev`, `tc302a.ipn.dev`,
-`tc303a.ipn.dev` and `tc304a.ipn.dev`, until you move to a passkey. A colleague whose identity
+entry does not reach the domain without a subdomain, so both entries are needed. A colleague whose identity
 belongs to another service is reached only where that service's domain is allowed the same way. That
 setting applies to every member of the organization. A task you approve with your passkey can
 create a room, or join one from an invitation, before any of your machines answers, but a join by a room's

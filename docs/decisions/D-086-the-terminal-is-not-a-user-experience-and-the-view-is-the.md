@@ -11,8 +11,7 @@ domain's site). Recovering an identity made from a recovery phrase takes the phr
 view, because the model reads both the arguments of a command an assistant runs and what
 the command prints (D-223, the recovery phrase is typed only into the daemon's browser
 page), and the recovered identity then joins and founds no room, and serves only the rooms it
-holds and the move to a passkey identity (D-372, an identity made from a recovery phrase only upgrades and moves to a passkey
-identity).
+holds and the move to a passkey identity (D-372, an identity made from a recovery phrase runs only in the move release, which moves it to a passkey identity).
 
 **Support.**
 - Every room-scoped and peer-scoped act has a slash command, and the pairing ceremony is

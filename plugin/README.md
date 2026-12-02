@@ -88,16 +88,11 @@ and syncs through your Apple or Google account. The page sends you to `cogmer.ai
 once to make the passkey, once to sign your first key with it and once to sign where this machine
 runs, on a computer you control or on one someone else holds, which your colleagues are shown; again
 for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. An identity made
-before passkeys came from a recovery phrase of 18 words; anyone who has it can speak as you, so
-it is typed only into that page, never into a session. Such an identity moves to a passkey once,
-from "Move to a passkey" on `/cogmer:self-machines`: the page makes your passkey identity and
-invites it into your rooms, and when a colleague's machine holds each invitation you finish, the
-old identity is archived read-only beside your state directory, and you pair with each colleague again.
-The page asks what to call the turns you wrote before, which stay under the old identity. Your other
-machines then offer to start afresh, archiving the old identity there too, so that you add each to
-your passkey identity as a new machine. Until you move, an identity made from a recovery phrase does
-nothing else: it creates, joins and invites into no room, pairs only with a passkey identity, and
-shares nothing from your sessions. A second machine is added from one you already have, by comparing two
+before passkeys came from a recovery phrase of 18 words, and this plugin does not run it: it leaves
+the identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the start of
+each session say so. Such an identity moves to a passkey with the cogmer move release, which is sent
+to you as a file, `cogmer-move-0.10.9.zip`, whose README says how to install it in place of this
+plugin, move, and then install this plugin again. A second machine is added from one you already have, by comparing two
 words on both screens, and colleagues who verified you once see your turns from every one of
 your machines, each with the machine's name.
 
@@ -195,13 +190,6 @@ it can say so when a command does not work.
   the keys of the machines your passkey signed for, all of them public. Your machines renew the
   task's approval while it fetches your lists from them, for up to 30 days, and a task none of them
   renews for three days pauses its sharing until one does or you approve it again.
-- A cloud session of an identity that came from a recovery phrase prints a link for reading its
-  room, which opens a page that GitHub serves, at `blue-rocket.github.io`. GitHub sees your network address and that you opened the page, and serves it
-  the page's script and a module of 27 MB, which GitHub sends as 6.5 MB compressed. It does not receive the address of your
-  session or the token, which are the part of the link after the `#`. The page then asks `tailcat.dev`
-  for the list of relays, connects to a relay, which sees your browser's network address as it sees a
-  daemon's, and reads the room from your session while its daemon is awake. Anyone who has the link
-  can read the room.
 - Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. A plugin that an
   organization gives its users names that organization's domain, which serves its own page, copy
   and relay in place of cogmer's for each item below, and its users share rooms with cogmer's. Whoever serves it sees
@@ -278,12 +266,7 @@ it can say so when a command does not work.
   connecting, or any room, name or turn. cogmer's relay keeps no log of connections, which you
   cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
   the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
-- If your identity comes from a recovery phrase, your machine is also reached through the free
-  relays that Tailscale runs for its tailcat library, which introduce two machines on different
-  networks. The relay sees this machine's network address and key whenever the daemon is up, and
-  which machines connect to it, when, and how much passes between them. `COGMER_TAILCAT=off` stops
-  the daemon using those relays. With both relays off, colleagues reach you only at the address in
-  `COGMER_PEER_ENDPOINT`.
+- With the relay off, colleagues reach you only at the address in `COGMER_PEER_ENDPOINT`.
 
 ## Updating
 

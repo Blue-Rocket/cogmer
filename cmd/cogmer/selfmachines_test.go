@@ -83,9 +83,8 @@ func fixedPhrase() Phrase {
 }
 
 // createUser makes m a user whose master key is derived from the phrase p, as a user made
-// before passkeys was, with shared key 1 and m as serial 1. No page makes such a user any
-// more, and such a user only upgrades and moves to a passkey identity (D-372, an identity
-// made from a recovery phrase only upgrades and moves to a passkey identity), so a test of
+// before passkeys was, with shared key 1 and m as serial 1. No page makes such a user, and
+// the general release runs no such user (D-372, an identity made from a recovery phrase runs only in the move release, which moves it to a passkey identity), so a test of
 // anything else makes a passkey user with twoPasskeyMachines or makePasskeyUser.
 func createUser(t *testing.T, m *machine, p Phrase, display, name string) {
 	t.Helper()

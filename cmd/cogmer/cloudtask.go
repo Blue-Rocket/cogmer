@@ -568,7 +568,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 }
 
 // taskMachine is one of the user's machines at the relay of the user's domain, where every machine
-// of a passkey user registers (D-342, a passkey identity is reached through its domain's relay).
+// of a passkey user registers (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).
 func (d *Daemon) taskMachine(key, name string) cloudMachine {
 	pub, _ := PublicFromPeerID(key)
 	return cloudMachine{Machine: key, Name: name, Endpoint: relayEndpoint(pub, relayBaseURL(d.domain()))}

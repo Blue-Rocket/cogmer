@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,24 +154,36 @@ func TestAPhraseIdentityIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing
 	if err := writeExecutable(path, src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", path)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
-		"COGMER_BIN=/missing", "COGMER_ADDR=127.0.0.1:1"}
-	raw, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
+	start := func(addr string) (system, context string) {
+		t.Helper()
+		cmd := exec.Command("bash", path)
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
+			"COGMER_BIN=/missing", "COGMER_ADDR=" + addr}
+		raw, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			System string `json:"systemMessage"`
+			H      struct {
+				C string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatalf("the hook did not emit one JSON value: %v\n%s", err, raw)
+		}
+		return v.System, v.H.C
 	}
-	var v struct {
-		System string `json:"systemMessage"`
-		H      struct {
-			C string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
+	if system, context := start("127.0.0.1:1"); system != needsMoveText || !strings.Contains(context, needsMoveText) {
+		t.Errorf("the session's start showed %q and told the model %q", system, context)
 	}
-	if err := json.Unmarshal(raw, &v); err != nil {
-		t.Fatalf("the hook did not emit one JSON value: %v\n%s", err, raw)
-	}
-	if v.System != needsMoveText || !strings.Contains(v.H.C, needsMoveText) {
-		t.Errorf("the session's start showed %q and told the model %q", v.System, v.H.C)
+	// A daemon of an earlier release that still runs for the identity does not hide the line.
+	older := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true,"peerId":"x","version":"0.10.5"}`))
+	}))
+	defer older.Close()
+	if system, _ := start(strings.TrimPrefix(older.URL, "http://")); system != needsMoveText {
+		t.Errorf("beside a daemon of an earlier release, the session's start showed %q", system)
 	}
 }
 

@@ -64,8 +64,7 @@ type cloudMachine struct {
 
 // cloudValueWire is the value's JSON: the cloud key's seed, its two certificates, the
 // name the user's colleagues see, and the user's machines with their relay addresses,
-// which are the same at every start (D-104, the overlay address holds no secret and is
-// the same at every start).
+// which are the same at every start (D-335, a machine's relay address is its machine key).
 type cloudValueWire struct {
 	Key         string         `json:"key"`
 	Shared      SharedKeyCert  `json:"shared"`
