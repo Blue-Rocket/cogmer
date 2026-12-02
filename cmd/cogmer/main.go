@@ -2354,13 +2354,19 @@ func runVerify(args []string) {
 }
 
 func postLocal(path string, body, out any) error {
+	// The exchange waits up to verifyTimeout for the other person to type the
+	// command, so the client must outlast it.
+	return postLocalWithin(path, body, out, verifyTimeout+30*time.Second)
+}
+
+// postLocalWithin is postLocal for a caller whose own bound is shorter: the request, reading
+// the answer included, ends at the timeout, which must be above zero.
+func postLocalWithin(path string, body, out any, timeout time.Duration) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	// The exchange waits up to verifyTimeout for the other person to type the
-	// command, so the client must outlast it.
-	client := localClient(verifyTimeout + 30*time.Second)
+	client := localClient(timeout)
 	resp, err := localPost(client, "http://"+addr()+path, raw)
 	if err != nil {
 		return err

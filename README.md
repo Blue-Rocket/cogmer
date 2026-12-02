@@ -97,9 +97,11 @@ entry does not reach the domain without a subdomain, so both entries are needed.
 recovery phrase, the domains are those two and `tailcat.dev`, `tc301a.ipn.dev`, `tc302a.ipn.dev`,
 `tc303a.ipn.dev` and `tc304a.ipn.dev`, until you move to a passkey. A colleague whose identity
 belongs to another service is reached only where that service's domain is allowed the same way. That
-setting applies to every member of the organization. A task shares nothing until one of your own
-machines is awake to send it your colleagues and rooms. Whether a Pro or Max plan can allow those
-domains is not yet known.
+setting applies to every member of the organization. A task you approve with your passkey can
+create a room, or join one from an invitation, before any of your machines answers, but a join by a room's
+name waits for one of your machines to send the task your rooms. A task that holds an uploaded cloud
+value shares nothing until one of your machines is awake to send it your colleagues and rooms.
+Whether a Pro or Max plan can allow those domains is not yet known.
 
 In a task that runs on your computer, the sandbox cannot reach other machines, so cogmer runs on your
 own computer and a small bridge connects the two. In a Claude

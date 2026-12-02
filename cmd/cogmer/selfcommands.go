@@ -267,11 +267,16 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 	var res taskIntentResponse
 	deadline := time.Now().Add(taskAskWait)
 	for {
-		err := postLocal("/task/intent", taskIntentRequest{Intent: in}, &res)
+		// Each request ends at the deadline, so a daemon that accepts and stalls holds the command
+		// no longer than one that does not answer.
+		err := errors.New("the deadline passed")
+		if left := time.Until(deadline); left > 0 {
+			err = postLocalWithin("/task/intent", taskIntentRequest{Intent: in}, &res, left)
+		}
 		if err == nil && res.URL != "" {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !time.Now().Before(deadline) {
 			why := res.Error
 			if err != nil {
 				why = "the daemon did not answer"
@@ -281,7 +286,7 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 			return
 		}
 		res = taskIntentResponse{}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(min(500*time.Millisecond, time.Until(deadline)))
 	}
 	fmt.Fprintln(w, "This cloud task shares nothing until you approve it. Open this link in your browser and approve it")
 	fmt.Fprintln(w, "with your passkey; if you have no cogmer passkey yet, the page sets one up first:")
@@ -303,7 +308,9 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 }
 
 // taskAskWait is how long a command waits for a task's daemon to start and reach its domain's
-// relay before it says to run the command again.
+// relay before it says to run the command again. It follows the download wait in plugin/cli.sh,
+// and the two share the 120 seconds Claude Code gives the command's line (D-385, a command in a
+// cloud session waits for the download and then runs).
 var taskAskWait = 15 * time.Second
 
 // startTaskDaemon starts the task's daemon, which a test replaces.

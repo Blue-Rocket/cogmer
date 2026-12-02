@@ -129,9 +129,13 @@ read -r state age detail <<< "$(install_state)"
 # A cloud session starts every task in a new sandbox with no program, so the first command of
 # every task would otherwise have to be typed twice (D-385). The command starts the download unless one is running, as below, and
 # waits for the binary while the download has not failed. The wait ends at
-# COGMER_INSTALL_WAIT seconds, 60 unless a test sets it, well inside the 120s that Claude Code
-# gives a command's shell line and the model's shell. A failed install, which the installer
-# would not retry inside its hour, is not waited for.
+# COGMER_INSTALL_WAIT seconds, 60 unless a test sets it. Claude Code gives a command's shell
+# line and the model's shell 120s, and this wait and the command it runs share them as one
+# budget: in a task with no cloud value the command then waits up to 15s more for its daemon
+# (D-388, a command in a cloud task with no identity and no cloud value runs once the user
+# approves the task on the link it prints), up to about 80s in all, so a longer bound in
+# either comes out of the same 120s. A failed install, which the installer would not retry inside its hour,
+# is not waited for.
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ "$state" != failed ]; then
   case "$state" in
     installing) ;;

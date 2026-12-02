@@ -396,6 +396,43 @@ func TestACloudTaskWhoseDaemonDoesNotAnswerSaysToRunTheCommandAgain(t *testing.T
 	}
 }
 
+// A task whose daemon accepts the request and never answers holds the command no longer than the
+// command's wait, since that wait and the download wait before it share the 120 seconds Claude
+// Code gives the command's line (D-385, a command in a cloud session waits for the download and
+// then runs).
+func TestACloudTaskWhoseDaemonAcceptsAndStallsEndsAtTheWait(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	t.Setenv("COGMER_HOST", "claude")
+	startTaskDaemon = func() error { return nil }
+	taskAskWait = 300 * time.Millisecond
+	t.Cleanup(func() { startTaskDaemon, taskAskWait = startDaemon, 15*time.Second })
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/task/intent" {
+			<-release
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+
+	var words bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		askTaskApproval(&words, taskIntent{Op: "create"})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the command was still waiting on a stalled daemon after 5s, with a wait of %s", taskAskWait)
+	}
+	if flat := strings.Join(strings.Fields(words.String()), " "); !strings.Contains(flat, "could not be made yet") || !strings.Contains(flat, "did not answer") {
+		t.Errorf("a task whose daemon stalled said: %s", words.String())
+	}
+}
+
 func TestACloudSessionSaysWhetherAValueItFoundReadsAndNeverQuotesIt(t *testing.T) {
 	a, _ := twoCloudMachines(t)
 	value, _ := cloudValueFor(t, a, "web")
