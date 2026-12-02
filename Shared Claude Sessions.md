@@ -3136,6 +3136,12 @@ shares with their passkey, or uploads once the plugin that holds their cloud val
 with nobody there to approve it shares too. One plugin then serves every host, so a release reaches a Cowork user
 as it reaches a Claude Code user.
 
+A cloud session's status, and the page its commands link to, say when the plugin the session runs
+is older than the newest release, and where the user updates it, so that a user whose Claude
+account's copy of the plugin has not followed a release learns it from the task. The newest
+release's version is read from the user's domain, and only the user who asked, or who holds the
+page's link, is told.
+
 A command typed in a Cowork cloud task does the same as in Claude Code, although the task does not
 run the shell lines a command holds, so that a cloud user can join and leave rooms and check status
 from the task itself.

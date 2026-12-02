@@ -82,14 +82,21 @@ firstTime.append(
   hosted,
   element('p', 'margin:.75em 0 .25em;font-weight:600', 'A computer of my own'),
   element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
-  element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer\n/plugin install cogmer@blue-rocket'),
+  element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer-plugin\n/plugin install cogmer@blue-rocket'),
   element('p', 'margin:0', 'Then come back to this page and approve the task.'),
 );
 taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, firstTime);
 
+// The line that says the session's plugin is older than the newest release, which the session reads
+// from its domain, with where the user updates it (D-395, a cloud session says when its plugin is
+// older than the newest release). It is on this page, which only the user who holds the link sees.
+const outdated = element('p', 'max-width:40em;margin:16px auto;padding:8px 16px;border:1px solid #b58900;border-radius:8px;font:14px/1.5 system-ui;background:#fffdf3;color:#1b1b1b');
+outdated.hidden = true;
+
 document.addEventListener('DOMContentLoaded', () => {
   document.body.appendChild(banner);
   const feed = document.getElementById('feed');
+  if (feed && feed.parentNode) feed.parentNode.insertBefore(outdated, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(taskPanel, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(panel, feed);
   const exp = document.getElementById('export');
@@ -272,6 +279,26 @@ async function checkTask() {
   taskPanel.hidden = false;
 }
 
+// ---- the plugin's age ------------------------------------------------------------------------------
+
+// checkRelease asks the session for its plugin's version and the newest release's, and shows the line
+// when the plugin is older. A session that cannot say, such as one of an earlier release, shows nothing.
+async function checkRelease() {
+  let st;
+  try {
+    const r = await request('/release');
+    if (r.status !== 200) return;
+    st = JSON.parse(new TextDecoder().decode(r.body));
+  } catch {
+    return;
+  }
+  if (!st || !st.outdated) return;
+  outdated.textContent = 'This cloud session runs cogmer ' + st.version + ', and the newest release is ' + st.newest +
+    '. Your Claude account\u2019s copy of the plugin has not updated: on claude.ai, under Settings, Customize, Plugins, open ' +
+    'Manage marketplaces and choose Check for updates on cogmer\u2019s marketplace. A task started after that runs ' + st.newest + '.';
+  outdated.hidden = false;
+}
+
 // ---- the view ---------------------------------------------------------------------------------------
 
 let roomStream = null;
@@ -316,5 +343,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     say('This browser cannot open a session with your cloud session. A current Chrome, Safari, Firefox or Edge can.');
   } else {
     checkTask();
+    checkRelease();
   }
 });

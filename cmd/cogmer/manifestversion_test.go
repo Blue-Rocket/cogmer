@@ -63,7 +63,7 @@ func TestTheInstallLinesNameTheDistributionRepository(t *testing.T) {
 		}
 	}
 	add := regexp.MustCompile(`(?:marketplace add|--marketplace|add the marketplace\s+)\s*` + "`?" + `(Blue-Rocket/[A-Za-z0-9_.-]+)`)
-	for _, doc := range []string{"../../README.md", "../../plugin/README.md", "../../Shared Claude Sessions.md"} {
+	for _, doc := range []string{"../../README.md", "../../plugin/README.md", "../../Shared Claude Sessions.md", "../../web/sign/cloud.js"} {
 		b, err := os.ReadFile(doc)
 		if err != nil {
 			t.Fatal(err)

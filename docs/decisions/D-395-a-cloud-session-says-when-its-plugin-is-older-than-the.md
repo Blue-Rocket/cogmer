@@ -1,0 +1,12 @@
+# D-395 — A cloud session says when its plugin is older than the newest release, read from a document its domain publishes
+
+**Date:** 2026-12-02 · **Status:** active · **Areas:** release, commands, hosts
+
+**Decision.** A cloud session's daemon reads the newest release's version from `https://id.<domain>/release.json`, where `<domain>` is the user's domain (D-368, a user's identifier names the domain their passkey belongs to), when it starts and every six hours. The document is a JSON object whose `version` field is the newest release's version as dotted numbers, such as `{"version": "0.11.2"}`, at most 4 KiB, and the daemon reads past any other field. When the plugin that runs the session is older, `/cogmer:self-status` in the session and the session's page say so, with the two versions and where on claude.ai the user chooses Check for updates. A Cowork cloud task runs the plugin its user's Claude account last synced, which sat a month behind a release with "Sync automatically" on (`db8eced`), and the user otherwise learns of it only when something breaks. The document is on `id.<domain>`, the name the session reaches for its user's records, so the owner of an organization allows one entry for the domain's names. Only the command the user typed and the page whose link the user holds say it: a hook says nothing, since a hook's words reach the model in every session, and a colleague is told nothing. A document that cannot be read, or names something other than dotted numbers, changes nothing and is logged, and `COGMER_RELEASE_CHECK=off` stops the reading.
+
+**Rejected.**
+- *Reading the newest version from the distribution repository on GitHub.* The sandbox would need GitHub allowed as well, and an organization that allows only the domain's names would see nothing.
+- *Saying it at the start of each session through the session-start hook.* The words would reach the model, which would raise cogmer in sessions started for something else.
+- *Checking on the user's own computer too.* Claude Code there updates a plugin from its marketplace as `plugin/README.md` says, and the status says when the plugin and the program disagree.
+
+**Limits.** The domain decides what the document says, so a domain that serves an old version silences the notice and one that serves a version not yet released shows it for nothing; neither runs anything. The words name claude.ai's menus as they were on 2026-11-20 (`db8eced`), which can move.

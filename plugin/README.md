@@ -228,6 +228,12 @@ not be unpacked, so that a session asked why a command does not work answers fro
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
   `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
   carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
+- In a cloud session, your daemon fetches the newest release's version from `id.` and your domain,
+  such as `https://id.cogmer.ai/release.json`, when it starts and every six hours after, so that
+  `/cogmer:self-status` and the session's page can tell you when your Claude account's copy of the
+  plugin is older. Your domain sees the sandbox's network address at each fetch and learns nothing
+  else. `COGMER_RELEASE_CHECK=off` stops the fetch, and `COGMER_RELEASE_DOC_URL` names another place
+  to fetch it from.
 - cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
   in cogmer's AWS account, with a security key cogmer keeps offline as its backup. cogmer's
   maintainer is that account's only administrator, the key signs only for a role that needs the
@@ -297,8 +303,9 @@ open the Marketplaces tab, select `blue-rocket` and turn on auto-update. This is
 once on each machine.
 
 Cowork tasks that run in the cloud use the copy of cogmer on your Claude account, which
-does not always follow a release by itself. After a release, on claude.ai under Settings,
-Customize, Plugins, open Manage marketplaces and choose Check for updates on the `cogmer`
+does not always follow a release by itself. `/cogmer:self-status` in a cloud task, and the task's
+page, say when that copy is older than the newest release. On claude.ai under Settings,
+Customize, Plugins, open Manage marketplaces and choose Check for updates on cogmer's
 marketplace. Cogmer's page there then shows the version a cloud task will run.
 
 The next session after an update unpacks the new program and replaces the daemon that is

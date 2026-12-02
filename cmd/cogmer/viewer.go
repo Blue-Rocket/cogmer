@@ -63,6 +63,9 @@ func (d *Daemon) viewMux() http.Handler {
 	// takes it, the second write the port takes (D-386, a cloud task is certified by one passkey assertion).
 	mux.HandleFunc("/task", sessionRead(d.handleTaskAsk))
 	mux.HandleFunc("/task/signed", sessionAction(d.handleTaskSigned))
+	// The plugin's version and the newest release's, which the page shows the user when the plugin
+	// is older (D-395, a cloud session says when its plugin is older than the newest release).
+	mux.HandleFunc("/release", sessionRead(d.handleRelease))
 	return mux
 }
 

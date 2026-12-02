@@ -559,6 +559,13 @@ func runDaemon() {
 	if u := revocationsURL(d.fetchDomain()); u != "" {
 		go d.RunRevocations(context.Background(), u, revocationsEvery)
 	}
+	// A cloud session runs the plugin its user's account last synced, so it reads the newest
+	// release's version from its domain, now and every few hours (D-395).
+	if d.isCloudSession() {
+		if u := releaseDocURL(d.fetchDomain()); u != "" {
+			go d.RunReleaseCheck(context.Background(), u, releaseCheckEvery)
+		}
+	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
 	d.importMoved()
 	// A room left uncarried by a machine that stopped while becoming its user's is
@@ -2203,6 +2210,7 @@ func runWhoami() {
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
+	writeOutdatedPlugin(os.Stdout)
 
 	running, answering := daemonVersionAt(addr())
 	fmt.Printf("\n%s", versionReport(pluginVersion(), version, running, answering))
@@ -2243,7 +2251,7 @@ func versionReport(plugin, binary, daemon string, answering bool) string {
 	}
 	switch {
 	case plugin != "" && shouldReplace(binary, plugin):
-		b.WriteString("\nThe binary is older than this plugin expects. A new session fetches it.\n")
+		b.WriteString("\nThe binary is older than this plugin, whose program could not be unpacked. ~/.cogmer/install.log says why.\n")
 	case plugin != "" && olderThan(plugin, binary):
 		b.WriteString("\nThis plugin is older than the binary, which is not moved back. Update the plugin in this host, " +
 			"and if cogmer is installed in two places, remove the older copy.\n")
