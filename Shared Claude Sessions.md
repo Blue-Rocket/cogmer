@@ -3202,6 +3202,10 @@ When cogmer's first install has finished, the user is told once, in one line, th
 and what to run next, so that a user knows the install worked. After that line, a session
 shows nothing of cogmer unless something needs repair.
 
+A command typed in a cloud session before cogmer's program has arrived waits up to a minute for
+the download and then answers, since every cloud task starts without the program and the user
+would otherwise type the first command of each task twice.
+
 Starting the daemon never delays the session. The hook returns at once, and the daemon
 becomes useful when it is ready, so a session that begins before the daemon is
 listening simply has nothing to inject yet.

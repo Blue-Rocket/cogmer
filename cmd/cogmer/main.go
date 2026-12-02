@@ -3046,6 +3046,27 @@ func failingSentence(sc SelfCheck) string {
 	return "\n      It has failed this check for " + sc.FailingFor + "."
 }
 
+// sandboxRelaySentence says, in a cloud session, which host the sandbox has to be allowed to
+// reach for the daemon to attach to its relay, and who allows it, since a sandbox reaches only the
+// hosts its network settings name and a restart does not change them (D-288, a Cowork cloud
+// session that holds a cloud value starts the daemon as its user). Elsewhere it says nothing.
+func sandboxRelaySentence(e Endpoint) string {
+	if !inCloudContainer() {
+		return ""
+	}
+	host := "the relay's hosts"
+	if e.Scheme == schemeRelay {
+		host = relayHostOf(defaultRelayURL)
+		if _, h, err := splitRelayValue(e.Value); err == nil && h != "" {
+			host = h
+		}
+	}
+	return "      In a cloud session the usual cause is that the sandbox may not reach " + host + ".\n" +
+		"      In Cowork an owner of your organization allows it under Organization settings,\n" +
+		"      Capabilities, as an allowed domain. In a Claude Code cloud environment, the\n" +
+		"      environment's network access setting allows it.\n"
+}
+
 func checkReachable(endpoint string) (ok bool, why, note string) {
 	e, err := ParseEndpoint(endpoint)
 	if err != nil {
@@ -3065,6 +3086,7 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 				commandText("      leads nowhere. /cogmer:self-restart starts the daemon again."), ""
 		case sc.Relay == "":
 			return false, "the daemon is running but is not attached to a relay, so colleagues cannot reach you.\n" +
+				sandboxRelaySentence(e) +
 				commandText("      /cogmer:self-restart restarts it, and ~/.cogmer/daemon.log says why if that does not help."), ""
 		case !sc.Reached:
 			return false, fmt.Sprintf("the daemon is attached to the relay (%s) but a test connection from outside\n"+

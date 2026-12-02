@@ -13,7 +13,8 @@ import (
 // plugin/cli.sh is what every slash command runs. Claude Code abandons a command
 // whose `!` line exits non-zero, so no model turn runs and the explanation never
 // reaches anybody, and these tests hold the script to exiting 0 with everything on
-// stdout, and to answering at once when there is no binary (D-191).
+// stdout, and to answering at once when there is no binary (D-191), except in a cloud
+// session, where it waits for the download within a bound (D-385).
 
 // cliHarness copies cli.sh and its shared functions into a plugin root of its own,
 // with an installer that only records that it was started, and a state directory
@@ -44,8 +45,14 @@ func cliHarness(t *testing.T) (root, home string) {
 // printed and its exit status.
 func runCLI(t *testing.T, root, home string, args ...string) (string, int) {
 	t.Helper()
+	return runCLIWith(t, root, home, nil, args...)
+}
+
+// runCLIWith is runCLI with more variables in the script's environment.
+func runCLIWith(t *testing.T, root, home string, env []string, args ...string) (string, int) {
+	t.Helper()
 	cmd := exec.Command("bash", append([]string{filepath.Join(root, "cli.sh")}, args...)...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root}
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root}, env...)
 	out, err := cmd.Output()
 	code := 0
 	if err != nil {
@@ -342,5 +349,142 @@ func TestAnOlderProgramsOtherFailuresAreNotCalledAnUpdate(t *testing.T) {
 	out, _ := runCLI(t, root, home, "guests")
 	if strings.Contains(out, "updating") || !strings.Contains(out, "the usage") {
 		t.Errorf("a failure other than an unknown command was called an update: %q", out)
+	}
+}
+
+// In a cloud session a command waits for the download and then runs (D-385, a command in a
+// cloud session waits for the download and then runs).
+
+// cloudEnv is what marks a cloud session, with the wait bounded at limit seconds.
+func cloudEnv(limit int) []string {
+	return []string{"CLAUDE_CODE_REMOTE=true", fmt.Sprintf("COGMER_INSTALL_WAIT=%d", limit)}
+}
+
+// installerThat replaces the harness's installer with one that records that it was started
+// and then runs script.
+func installerThat(t *testing.T, root, script string) {
+	t.Helper()
+	body := "#!/usr/bin/env bash\necho started > \"$COGMER_HOME/started\"\n" + script
+	if err := writeExecutable(filepath.Join(root, "hooks-handlers/install.sh"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// arrivingBinary is a shell line that puts a binary into the state directory after a second,
+// as a download does, and that binary prints its arguments.
+const arrivingBinary = `sleep 1
+mkdir -p "$COGMER_HOME/bin"
+printf '#!/usr/bin/env bash\necho "the binary ran: $*"\n' > "$COGMER_HOME/bin/.part"
+chmod +x "$COGMER_HOME/bin/.part"
+mv "$COGMER_HOME/bin/.part" "$COGMER_HOME/bin/cogmer"
+`
+
+func TestACommandInACloudSessionWaitsForTheDownloadAndThenRuns(t *testing.T) {
+	root, home := cliHarness(t)
+	installerThat(t, root, arrivingBinary)
+	out, code := runCLIWith(t, root, home, cloudEnv(30), "whoami")
+	if code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if !strings.Contains(out, "the binary ran: whoami") {
+		t.Errorf("the command did not run once the binary arrived, so a cloud user types every first command twice: %q", out)
+	}
+	if strings.Contains(flat(out), "run the same command again") {
+		t.Errorf("a command that ran told the user to run it again: %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(home, "started")); err != nil {
+		t.Error("the command did not start the download")
+	}
+}
+
+func TestACommandInACloudSessionWaitsForADownloadAlreadyRunningAndStartsNone(t *testing.T) {
+	root, home := cliHarness(t)
+	writeInstallState(t, home, "installing", 3*time.Second, "fetching v0.11.4")
+	arrived := make(chan error, 1)
+	go func() {
+		arrived <- exec.Command("bash", "-c", arrivingBinary).Run()
+	}()
+	t.Setenv("COGMER_HOME", home)
+	out, code := runCLIWith(t, root, home, cloudEnv(30), "room-list")
+	if err := <-arrived; err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 || !strings.Contains(out, "the binary ran: room-list") {
+		t.Errorf("the command did not run once the running download finished, status %d: %q", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
+		t.Error("a second download was started while one was running")
+	}
+}
+
+func TestACommandInACloudSessionStopsWaitingAtTheBoundAndSaysToRunItAgain(t *testing.T) {
+	root, home := cliHarness(t)
+	installerThat(t, root, `printf 'installing\t%s\tfetching v0.11.4\n' "$(date +%s)" > "$COGMER_HOME/install-state"
+`)
+	start := time.Now()
+	out, code := runCLIWith(t, root, home, cloudEnv(2), "whoami")
+	took := time.Since(start)
+	if code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if took < 2*time.Second || took > 10*time.Second {
+		t.Errorf("the command took %s with a bound of 2s", took)
+	}
+	for _, want := range []string{"still downloading", "waited 2s", "run the same command again", "install.log"} {
+		if !strings.Contains(flat(out), want) {
+			t.Errorf("output lacks %q: %q", want, out)
+		}
+	}
+}
+
+func TestACommandInACloudSessionStopsWaitingWhenTheInstallFails(t *testing.T) {
+	root, home := cliHarness(t)
+	installerThat(t, root, `printf 'failed\t%s\tno verified download and no usable Go toolchain\n' "$(date +%s)" > "$COGMER_HOME/install-state"
+`)
+	start := time.Now()
+	out, code := runCLIWith(t, root, home, cloudEnv(30), "whoami")
+	if code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("the command waited %s for an install that had failed", took)
+	}
+	for _, want := range []string{"could not be installed", "no verified download"} {
+		if !strings.Contains(flat(out), want) {
+			t.Errorf("output lacks %q: %q", want, out)
+		}
+	}
+}
+
+func TestACommandInACloudSessionAfterAFailedInstallAnswersAtOnce(t *testing.T) {
+	root, home := cliHarness(t)
+	writeInstallState(t, home, "failed", 2*time.Minute, "no verified download and no usable Go toolchain")
+	start := time.Now()
+	out, _ := runCLIWith(t, root, home, cloudEnv(30), "whoami")
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the command waited %s although the installer holds off for an hour after a failure", took)
+	}
+	if !strings.Contains(flat(out), "could not be installed") {
+		t.Errorf("output lacks the failure: %q", out)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
+		t.Error("an install was started inside the cooldown after a failure")
+	}
+}
+
+func TestACommandInACloudSessionWhoseDownloadNeverSaidItRanDoesNotCallItRunning(t *testing.T) {
+	root, home := cliHarness(t)
+	out, code := runCLIWith(t, root, home, cloudEnv(2), "whoami")
+	if code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if strings.Contains(flat(out), "still downloading") || strings.Contains(flat(out), "Nothing is wrong") {
+		t.Errorf("an install that never said it was running was called a download in progress: %q", out)
+	}
+	for _, want := range []string{"did not arrive", "install.log", "run the same command again"} {
+		if !strings.Contains(flat(out), want) {
+			t.Errorf("output lacks %q: %q", want, out)
+		}
 	}
 }
