@@ -14,7 +14,7 @@ package main
 // cogmer binary and testdata/containerdriver, which makes the page's requests from
 // inside the container, since the local routes listen on loopback only. Run with:
 //
-//	go test -tags 'docker ts_debug_websockets' -run Container ./cmd/cogmer
+//	go test -tags docker -run Container ./cmd/cogmer
 
 import (
 	"bufio"
@@ -140,12 +140,12 @@ func harnessImage(t *testing.T, repo string) string {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(ctx)
-	tags := "ts_debug_websockets testroot"
+	tags := "testroot"
 	if repo == imageOlderData {
 		tags += " olderdataversion"
 	}
 	goBuild(t, src, filepath.Join(ctx, "cogmer"), "./cmd/cogmer", tags)
-	goBuild(t, root, filepath.Join(ctx, "containerdriver"), "./cmd/cogmer/testdata/containerdriver", "ts_debug_websockets")
+	goBuild(t, root, filepath.Join(ctx, "containerdriver"), "./cmd/cogmer/testdata/containerdriver", "")
 	dockerfile := "FROM scratch\nCOPY cogmer /cogmer\nCOPY containerdriver /containerdriver\nENTRYPOINT [\"/cogmer\"]\n"
 	if err := os.WriteFile(filepath.Join(ctx, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func (m *box) run(img string) {
 // a peer address other containers can reach, and Claude Code as the host.
 func (m *box) env() []string {
 	return append([]string{
-		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off",
+		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_PREFLIGHT=off",
 		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_PEER_ENDPOINT=" + m.name + ":4783", "COGMER_HOST=claude",
 		"COGMER_DOMAIN=" + testDomain, "COGMER_STAMP_URL=" + m.c.stampURL,
 	}, append(append([]string{}, m.c.env...), m.extraEnv...)...)

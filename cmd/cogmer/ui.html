@@ -137,7 +137,6 @@
   </div>
 </header>
 <div id="removed" hidden></div>
-<div id="move" hidden></div>
 <div id="keys" hidden></div>
 <div id="names" hidden></div>
 <div id="newcomers" hidden></div>
@@ -288,19 +287,6 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     namesEl.replaceChildren(...blocks);
   }
 
-  // A user whose identity came from a recovery phrase is told to move to a passkey, and
-  // how the move stands (D-331).
-  const moveEl=document.getElementById('move');
-  function showMove(state){
-    const m=state.move;
-    moveEl.hidden=!m;
-    if(!m) return;
-    const p=document.createElement('p'); p.style.margin='0';
-    const a=document.createElement('a'); a.href='/identity'; a.textContent=m.started?'Finish moving':'Move to a passkey';
-    p.append((m.started?`Moving to a passkey: a guest holds the invitation in ${m.delivered} of ${m.rooms} rooms. `:m.advice+' '),a);
-    moveEl.replaceChildren(p);
-  }
-
   // A new shared key certified for the user, told until the user dismisses it on this
   // machine (D-311).
   const keysEl=document.getElementById('keys');
@@ -448,7 +434,6 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     showRemoved(state);
     showNames(state);
     showKeyNotices(state);
-    showMove(state);
     showGuests(state);
     document.getElementById('room').textContent=roomTitle;
     document.getElementById('export').href='/export?room='+encodeURIComponent(ROOM);

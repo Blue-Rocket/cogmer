@@ -160,7 +160,7 @@ func TestAPromptHookKeepsItsPromptForAStartingDaemon(t *testing.T) {
 	run := func(prompt string) (string, string) {
 		cmd := exec.Command(bin, "hook", "prompt")
 		cmd.Env = append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
-			"COGMER_TAILCAT=off", "COGMER_HOST=claude", "COGMER_PREFLIGHT=off", "CLAUDE_CODE_SESSION_ID=s-1")
+			"COGMER_HOST=claude", "COGMER_PREFLIGHT=off", "CLAUDE_CODE_SESSION_ID=s-1")
 		b, _ := json.Marshal(map[string]string{"session_id": "s-1", "prompt": prompt, "prompt_id": "p-1"})
 		cmd.Stdin = bytes.NewReader(b)
 		var out, errOut bytes.Buffer

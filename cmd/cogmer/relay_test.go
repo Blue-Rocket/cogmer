@@ -386,17 +386,6 @@ func TestAMachineRegistersAgainWhenTheRelayDropsIt(t *testing.T) {
 	waitUntil(t, "a second registration", 5*time.Second, func() bool { return machinesAt(r) == 1 && l.Registered() != "" })
 }
 
-// A daemon whose user keeps the overlay is told apart from one reached only through the relay by
-// the user's identifier.
-func TestOnlyAPasskeyUserIsReachedOnlyThroughTheRelay(t *testing.T) {
-	if relayOnlyIdentity(&Identity{User: "ed25519:abc"}) || relayOnlyIdentity(&Identity{}) {
-		t.Error("an identity from a recovery phrase, or a machine with no user, is reached only through the relay")
-	}
-	if !relayOnlyIdentity(&Identity{User: "p256:abc"}) {
-		t.Error("a passkey identity keeps the overlay")
-	}
-}
-
 // The status a command reads says whether a relay address leads anywhere, as it does for an overlay
 // address.
 func TestARelayAddressIsCheckedByTheDaemonBeforeItIsHandedOut(t *testing.T) {
@@ -408,25 +397,18 @@ func TestARelayAddressIsCheckedByTheDaemonBeforeItIsHandedOut(t *testing.T) {
 	}
 }
 
-// A user made with a passkey is reached only through the relay, and reaches a colleague who keeps
-// the overlay at the key of that colleague's machine: the colleague receives the passkey user's turn
-// at the relay address, and the passkey user's machine receives the colleague's at the colleague's
-// overlay address, both through the relay (D-342, a passkey identity is reached through its domain's
-// relay or at a hosted machine's certified public name, and a recovery-phrase identity runs the
-// overlay and registers with cogmer's relay for its move).
+// A machine is reached through the relay, and reaches a machine of the move release, which
+// advertises an overlay address, at that machine's key: the colleague receives the passkey user's
+// turn at the relay address, and the passkey user's machine receives the colleague's at the
+// colleague's overlay address, both through the relay (D-342, a machine is reached through its
+// domain's relay or at a hosted machine's certified public name).
 func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleague(t *testing.T) {
 	_, _, base := useTestRelay(t)
 	a := newMachine(t)
 	user := makePasskeyUser(t, a, newSoftPasskey(t))
-	if !relayOnlyIdentity(a.d.id) {
-		t.Fatalf("a user made with a passkey, %s, is not reached only through the relay", user)
-	}
 	room := foundAndSay(t, a, "FROM THE PASSKEY")
 	ben := newTestUser(t)
 	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	if relayOnlyIdentity(bp.d.id) {
-		t.Fatal("a colleague whose master key is Ed25519 is taken as reached only through the relay")
-	}
 	for _, pair := range []struct {
 		m    *Membership
 		peer string

@@ -157,7 +157,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	home := filepath.Join(dir, "home")
 	run := func(session string, args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home, "COGMER_TAILCAT=off",
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home,
 			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1", "CLAUDE_CODE_SESSION_ID=" + session}
 		out, err := cmd.CombinedOutput()
 		code := 0

@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -83,25 +82,6 @@ func keepDaemonLogBounded(path string, max int64, every time.Duration) {
 			check()
 		}
 	}()
-}
-
-// relayLibraryNoise names the prefixes of the relay library's own output that say nothing a
-// person reading the log about a failed connection needs. They were about two thirds of the
-// file.
-var relayLibraryNoise = []string{"netstack:", "wg:", "[v1]", "magicsock:", "netcheck:"}
-
-// relayLibraryLogf is the logger given to the relay library's clients. It drops the library's
-// routine lines and passes the rest to the daemon's log.
-func relayLibraryLogf(out func(string, ...any)) func(string, ...any) {
-	return func(format string, args ...any) {
-		line := strings.TrimSpace(fmt.Sprintf(format, args...))
-		for _, p := range relayLibraryNoise {
-			if strings.HasPrefix(line, p) {
-				return
-			}
-		}
-		out("%s", line)
-	}
 }
 
 // appendDaemonLogLine appends one timestamped line to daemon.log with a single write, for a

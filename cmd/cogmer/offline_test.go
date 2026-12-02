@@ -424,7 +424,7 @@ func TestAReservationIsSpentEvenIfNothingIsWritten(t *testing.T) {
 // request should depend on which carried it, and this is the piece that makes that
 // true rather than merely intended.
 func TestConnListenerServesAndCloses(t *testing.T) {
-	l := &connListener{conns: make(chan net.Conn), closed: make(chan struct{}), addr: tailcatAddr("tc://test")}
+	l := &connListener{conns: make(chan net.Conn), closed: make(chan struct{}), addr: relayAddr("relay://test")}
 
 	srv, cli := net.Pipe()
 	go func() { l.conns <- srv }()
@@ -438,7 +438,7 @@ func TestConnListenerServesAndCloses(t *testing.T) {
 	}
 	cli.Close()
 
-	if l.Addr().Network() != schemeTailcat {
+	if l.Addr().Network() != schemeRelay {
 		t.Errorf("listener reports network %q", l.Addr().Network())
 	}
 

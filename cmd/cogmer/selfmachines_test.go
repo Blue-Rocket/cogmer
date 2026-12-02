@@ -596,82 +596,6 @@ func TestASessionOnTheSecondMachineJoinsARoomByNameAndReceivesOnlyThatRoom(t *te
 	}
 }
 
-func TestTheTwoMachinesTurnsReachEachOtherWithNoColleagueOnline(t *testing.T) {
-	a, b := twoMachines(t)
-	room := foundAndSay(t, a, "FROM THE LAPTOP")
-	a.d.exchangeSelfLists()
-	joinByName(t, b, room.RoomName, "b-session")
-	b.use(t)
-	if _, err := b.d.pullFrom(a.addr); err != nil {
-		t.Fatal(err)
-	}
-	say1(t, b, room, "FROM THE DESK")
-	a.use(t)
-	if _, err := a.d.pullFrom(b.addr); err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []*machine{a, b} {
-		for _, say := range []string{"FROM THE LAPTOP", "FROM THE DESK"} {
-			if !holds(t, m, room, say) {
-				t.Errorf("%s does not hold %q", m.d.id.MachineID, say)
-			}
-		}
-	}
-	// The first machine knows the second joined the room, so the second is one of the
-	// room's sync targets there (D-103, a room's sync targets are the machines from
-	// which a session has joined it).
-	found := false
-	for _, k := range a.d.members.RoomMachines(room.RoomID) {
-		found = found || k == b.d.id.PeerID
-	}
-	if !found {
-		t.Error("the first machine does not record that the second joined the room")
-	}
-}
-
-func TestRecoveryCertifiesANewVersionAndTheMachineNotAddedBackIsSuspended(t *testing.T) {
-	a, b := twoMachines(t)
-	room := foundAndSay(t, a, "BEFORE THE THEFT")
-	a.d.exchangeSelfLists()
-	joinByName(t, b, room.RoomName, "b-session")
-	b.use(t)
-	if _, err := b.d.pullFrom(a.addr); err != nil {
-		t.Fatal(err)
-	}
-
-	var res identityResult
-	a.local(t, "/identity/recover", recoverRequest{Phrase: strings.Join(fixedPhrase().Words(), " ")}, &res)
-	if res.Status != "recovered" {
-		t.Fatalf("recovery: %+v", res)
-	}
-	if a.d.id.Chain.Shared.Version != 2 || a.d.id.Chain.Machine.Name != "laptop" {
-		t.Errorf("after recovery the chain is version %d, named %q", a.d.id.Chain.Shared.Version, a.d.id.Chain.Machine.Name)
-	}
-	if _, v, _, _ := loadSharedKeyIn(a.d.home); v != 2 {
-		t.Errorf("shared.key holds version %d after recovery", v)
-	}
-	st := a.d.members.UserState(a.d.id.User, nil)
-	if !st.Machines[a.d.id.PeerID].Current || st.Machines[a.d.id.PeerID].Cert.Hash() != a.d.id.Chain.Machine.Hash() {
-		t.Error("the recovered machine's own new certificate is not among its records")
-	}
-	if st.Current != 2 || !st.Machines[a.d.id.PeerID].Current {
-		t.Errorf("the recovered machine is not current: %+v", st.Machines[a.d.id.PeerID])
-	}
-	if ms := st.Machines[b.d.id.PeerID]; ms == nil || ms.Current || st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, 1) {
-		t.Errorf("the machine not added back is not suspended: %+v", ms)
-	}
-
-	say1(t, b, room, "AFTER THE THEFT")
-	a.use(t)
-	_, _ = a.d.pullFrom(b.addr)
-	if holds(t, a, room, "AFTER THE THEFT") {
-		t.Error("a turn of the suspended machine was stored")
-	}
-	if err := b.d.exchangeWith(a.d.id.PeerID, a.addr); err == nil {
-		t.Error("the suspended machine still exchanges the user's lists")
-	}
-}
-
 func TestRenamingAMachineChangesTheNameItsTurnsCarry(t *testing.T) {
 	a, b := twoMachines(t)
 	room := foundAndSay(t, a, "FIRST")
@@ -759,7 +683,7 @@ func TestSelfMachinesExistsAndOpensThePageAtItsMachines(t *testing.T) {
 	run := func(args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + filepath.Join(dir, "home"),
-			"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_ADDR=127.0.0.1:1", "CLAUDE_CODE_SESSION_ID=s"}
+			"COGMER_PREFLIGHT=off", "COGMER_ADDR=127.0.0.1:1", "CLAUDE_CODE_SESSION_ID=s"}
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -784,12 +708,11 @@ func TestSelfMachinesExistsAndOpensThePageAtItsMachines(t *testing.T) {
 // reads what only the user's page should (D-087).
 func TestTheIdentityPagesRoutesRefuseARequestWithoutTheGuardHeader(t *testing.T) {
 	m := newMachine(t)
-	for _, path := range []string{"/identity/state", "/identity/recover",
+	for _, path := range []string{"/identity/state",
 		"/identity/join/start", "/identity/join/status", "/identity/join/confirm",
 		"/machines/add/start", "/machines/add/confirm", "/machines/rename",
 		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
-		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified",
-		"/identity/move/start", "/identity/move/finish", "/identity/move/afresh"} {
+		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified"} {
 		w := httptest.NewRecorder()
 		m.d.LocalRoutes().ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
 		if w.Code != http.StatusForbidden {

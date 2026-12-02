@@ -23,7 +23,7 @@ func TestReachLineSaysWhetherAColleagueCanBeReached(t *testing.T) {
 		want []string
 	}{
 		{"answering", &uiPeer{Online: true}, true, []string{"reachable"}},
-		{"no record of reaching them, still trying", &uiPeer{Since: reachUnknown, Trying: "12m", Error: `Post "https://peer/sync": tailcat: context deadline exceeded`}, true,
+		{"no record of reaching them, still trying", &uiPeer{Since: reachUnknown, Trying: "12m", Error: `Post "https://peer/sync": relay: context deadline exceeded`}, true,
 			[]string{"NOT REACHABLE", "tried for 12m", "not got through", "no answer"}},
 		{"was reached, now gone", &uiPeer{Since: "9m ago", Trying: "9m", Error: "connection refused"}, true,
 			[]string{"NOT REACHABLE for 9m", "last reached 9m ago", "refused"}},
@@ -51,7 +51,7 @@ func TestTheGuestListSaysWhoCannotBeReachedAndWhatThatMeans(t *testing.T) {
 		{Name: "dusky-heron", ID: "ed25519:" + strings.Repeat("c", 43)},
 	}
 	reach := []uiPeer{
-		{PeerID: rows[1].ID, Since: reachUnknown, Trying: "12m", Error: "tailcat: context deadline exceeded"},
+		{PeerID: rows[1].ID, Since: reachUnknown, Trying: "12m", Error: "relay: context deadline exceeded"},
 		{PeerID: rows[2].ID, Online: true},
 	}
 	var out bytes.Buffer
@@ -91,7 +91,7 @@ func TestAColleagueIsNamedAndTimedWhileUnreachable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d.markPeerUnreachable(addr, errors.New("tailcat: context deadline exceeded"))
+	d.markPeerUnreachable(addr, errors.New("relay: context deadline exceeded"))
 	d.peerMu.Lock()
 	d.peerSeen[addr].downSince = time.Now().Add(-12 * time.Minute)
 	d.peerMu.Unlock()
@@ -186,7 +186,7 @@ func TestAFailureOnlyJustBegunIsNotAnOutage(t *testing.T) {
 		return uiPeer{}
 	}
 
-	d.markPeerUnreachable(addr, errors.New("tailcat: context deadline exceeded"))
+	d.markPeerUnreachable(addr, errors.New("relay: context deadline exceeded"))
 	d.peerMu.Lock()
 	d.peerSeen[addr].downSince = time.Now().Add(-4 * time.Second)
 	d.peerMu.Unlock()

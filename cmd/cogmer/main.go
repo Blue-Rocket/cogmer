@@ -52,6 +52,8 @@ func main() {
 		os.Exit(2)
 	}
 	guardRealHome(os.Args[1])
+	// Before anything that could write to the state directory (D-372).
+	guardPhraseIdentity(os.Args[1])
 	guardStateDirectory(os.Args[1])
 	switch os.Args[1] {
 	case "daemon":
@@ -116,8 +118,6 @@ func main() {
 		runDoctorCommand(os.Args[2:])
 	case "health":
 		runHealth(os.Args[2:])
-	case "diagnose-endpoint":
-		runDiagnoseEndpoint(os.Args[2:])
 	case "probe-bighook":
 		runProbeBigHook(os.Args[2:])
 	case "cowork-setup":
@@ -611,19 +611,14 @@ func runDaemon() {
 	// Serving, so anything recorded about a previous failure to serve is stale.
 	clearDaemonState()
 
-	// A second way in, for peers on other networks. Optional and best effort: a
-	// daemon that cannot start it still serves TCP, because a peer on the same
-	// network is unaffected and saying nothing would be worse than saying less.
+	// A second way in, for peers on other networks, through the relay of the user's domain at this
+	// machine's key, which every daemon advertises unless its user turns the relay off (D-342, a
+	// machine is reached through its domain's relay or at a hosted machine's certified public name).
+	// An overlay address, which only a machine of the move release advertises, is dialed at the key
+	// of the machine it is recorded for, through cogmer's relay.
 	advertised := peerAddr()
-	var tcListener, relayL net.Listener
-	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
-	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
-	// (D-342, a passkey identity is reached through its domain's relay or at a hosted machine's
-	// certified public name, and a recovery-phrase identity runs the overlay and registers with cogmer's relay for its move). Every daemon registers with the relay, so that such a colleague reaches it.
-	relayOnly := relayOnlyIdentity(d.id) || d.isTask()
-	if relayOnly {
-		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
-	}
+	var relayL net.Listener
+	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	if relayEnabled() {
 		base := relayBaseURL(d.fetchDomain())
 		// Every machine answers a page's dial, since a page of its user's served by another machine
@@ -633,43 +628,19 @@ func runDaemon() {
 		relayL = rl
 		defer rl.Close()
 		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
-		if relayOnly {
-			advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
-			d.selfCheck = relaySelfCheck(rl)
-			d.relayNow = rl.Registered
-		}
+		advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
+		d.selfCheck = relaySelfCheck(rl)
+		d.relayNow = rl.Registered
 		switch v := rl.View(); {
 		case d.pageStatic != nil:
 			go d.ServeHostedView(v)
 			log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
-		case relayOnly && d.servesView():
+		case d.servesView():
 			d.viewKey = rl.key
 			go d.ServeView(v)
 			log.Printf("  browser view  through the relay, for a page that holds the link's token")
 		default:
 			go d.ServeReads(v)
-		}
-	}
-	// The page is served where the daemon is a cloud session's: in a cloud container, or when it read
-	// a cloud key, which it drops from its own environment once read, so a cloud host that does not set
-	// CLAUDE_CODE_REMOTE still gets it.
-	if tailcatEnabled() && !relayOnly {
-		l, endpoint, srv, viewL, err := StartTailcatWithView(d.servesView())
-		if err != nil {
-			log.Printf("  tailcat unavailable (%v) — reachable only at %s", err, peerAddr())
-		} else {
-			tcListener, advertised = l, endpoint
-			log.Printf("  relay connection carried %s", relayMode())
-			d.selfCheck = newSelfCheck(srv, endpoint)
-			d.relayNow = newRelayProbe(srv)
-			defer l.Close()
-			defer srv.Close()
-			if viewL != nil {
-				defer viewL.Close()
-				d.viewAddr = strings.TrimPrefix(endpoint, schemeTailcat+"://")
-				go d.ServeView(viewL)
-				log.Printf("  browser view  port %d of the overlay, for a page that holds the link's token", viewPort)
-			}
 		}
 	}
 	// Recorded so that `whoami` and `invite` -- separate processes -- publish the
@@ -685,9 +656,6 @@ func runDaemon() {
 		log.Fatalf("peer tls: %v", terr)
 	}
 	peer = peerListener(peer, serverTLS)
-	if tcListener != nil {
-		tcListener = peerListener(tcListener, serverTLS)
-	}
 	if relayL != nil {
 		relayL = peerListener(relayL, serverTLS)
 	}
@@ -713,7 +681,7 @@ func runDaemon() {
 		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
 	}
 	log.Printf("  peer sync     https://%s  (TLS, pinned to known peers)", peerAddr())
-	if tcListener != nil || relayOnly && relayL != nil {
+	if relayL != nil {
 		log.Printf("  reachable at  %s", shortEndpoint(advertised))
 	}
 	if !isLoopback(peerAddr()) {
@@ -749,13 +717,6 @@ func runDaemon() {
 	// same whichever carried it, which is the point of the listener interface
 	// rather than a happy accident.
 	routes := d.PeerRoutes()
-	if tcListener != nil {
-		go func() {
-			if err := peerServer(routes).Serve(tcListener); err != nil && !errors.Is(err, net.ErrClosed) {
-				log.Printf("tailcat server stopped: %v", err)
-			}
-		}()
-	}
 	if relayL != nil {
 		go func() {
 			if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
@@ -777,9 +738,6 @@ func runDaemon() {
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
 		peer.Close()
-		if tcListener != nil {
-			tcListener.Close()
-		}
 		if relayL != nil {
 			relayL.Close()
 		}
@@ -919,29 +877,6 @@ func runHook(kind string, host Host) {
 	// Codex 0.159.3).
 	_, _ = os.Stdout.Write(promptHookOutput(host, notice, out.Context))
 	os.Exit(0)
-}
-
-// runDiagnoseEndpoint is `cogmer diagnose-endpoint <endpoint>`: it says where a connection to an
-// endpoint fails, as the daemon does in its log when a peer has stopped answering. It is for
-// finding out why a peer cannot be reached from this machine.
-func runDiagnoseEndpoint(args []string) {
-	if len(args) != 1 {
-		log.Fatal("diagnose-endpoint needs one endpoint")
-	}
-	e, err := ParseEndpoint(args[0])
-	if err != nil {
-		log.Fatalf("diagnose-endpoint: %v", err)
-	}
-	dg, ok := dialers[e.Scheme].(Diagnoser)
-	if !ok {
-		log.Fatalf("diagnose-endpoint: a %s endpoint has no diagnosis", e.Scheme)
-	}
-	// The network library writes a great deal to the log, and a person asking for a diagnosis
-	// wants the diagnosis.
-	log.SetOutput(io.Discard)
-	ctx, cancel := context.WithTimeout(context.Background(), diagnoseWithin)
-	defer cancel()
-	fmt.Println(dg.Diagnose(ctx, e))
 }
 
 // runDoctorCommand reads `doctor [--deep] [--host NAME]` and checks each host it
@@ -1243,10 +1178,6 @@ func runAllow(args []string) {
 		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
-		if refusal := phrasePairingRefusal(id, args[0]); refusal != "" {
-			fmt.Print(refusal)
-			return
-		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
 		// are recorded unnamed and shown by their claim with the end of their key
 		// (D-316).
@@ -1436,7 +1367,7 @@ func runCreateRoom(args []string) {
 		if enclave {
 			in = taskIntent{Op: "start"}
 		}
-		if needsUserIdentityFor(id, in) || phraseOnlyMoves(id) {
+		if needsUserIdentityFor(id, in) {
 			return
 		}
 		if !another {
@@ -1621,7 +1552,7 @@ func runJoin(args []string) {
 				return
 			}
 		}
-		if needsUserIdentity(id) || phraseOnlyMoves(id) {
+		if needsUserIdentity(id) {
 			return
 		}
 		name, roomID, endpoint, host, full := parseInvitation(args[0])
@@ -2266,13 +2197,6 @@ func runWhoami() {
 		writeIdentityNeeded(os.Stdout)
 	}
 	writeOwnMachines(os.Stdout, m, id)
-	if isPhraseUser(id) {
-		text := moveMarkText
-		if movedToIn(m, id.User) != "" {
-			text = movedMarkText
-		}
-		fmt.Printf("\n%s\n", commandText(text))
-	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
@@ -2488,10 +2412,6 @@ func runPair(args []string) {
 	var gated bool
 	withMembership(func(_ *Membership, id *Identity) {
 		gated = needsUserIdentity(id)
-		if refusal := phrasePairingRefusal(id, peerID); !gated && CheckUserID(peerID) == nil && refusal != "" {
-			fmt.Print(refusal)
-			gated = true
-		}
 	})
 	if gated {
 		return
@@ -3046,8 +2966,8 @@ func writePairingInvitation(w io.Writer, id *Identity, endpoint string) {
 // receives it, and says why when it is not.
 //
 // The check this replaces asked isLoopback(peerAddr()) -- the address this daemon
-// BINDS. That is loopback by default and stays loopback even when tailcat has
-// negotiated a perfectly routable endpoint, so the warning fired on every pairing
+// BINDS. That is loopback by default and stays loopback even when the relay gives
+// the machine a perfectly routable endpoint, so the warning fired on every pairing
 // string ever printed, including all the ones that worked. A warning that is always
 // on is not a warning; it is noise that trains somebody to ignore the real case.
 func pairingReachable(endpoint string) (bool, string) {
@@ -3114,7 +3034,7 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 	if err != nil {
 		return false, "that address cannot be read, so nobody can reach you at it.", ""
 	}
-	if e.Scheme == schemeTailcat || e.Scheme == schemeRelay {
+	if e.Scheme == schemeRelay {
 		sc, up := queryDaemonSelf()
 		switch {
 		case !up:

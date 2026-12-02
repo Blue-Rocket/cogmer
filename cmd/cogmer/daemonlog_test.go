@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,37 +101,5 @@ func TestALogUnderTheCapIsLeftAlone(t *testing.T) {
 	}
 	if did, err := boundLog(path+".absent", 100); err != nil || did {
 		t.Fatalf("boundLog of a missing file = %v, %v", did, err)
-	}
-}
-
-func TestTheRelayLibrarysRoutineLinesAreDroppedAndCogmersAreKept(t *testing.T) {
-	var got []string
-	logf := relayLibraryLogf(func(_ string, a ...any) { got = append(got, a[0].(string)) })
-	for _, l := range []string{"netstack: x", "wg: peer", "[v1] magicsock thing", "magicsock: derp", "netcheck: report"} {
-		logf("%s", l)
-	}
-	logf("%s: %d", "wg", 3)
-	if len(got) != 0 {
-		t.Fatalf("kept %v", got)
-	}
-	logf("relay %s refused the connection", "r1")
-	logf("tailcat: %v", "dial failed")
-	if len(got) != 2 {
-		t.Fatalf("kept %v", got)
-	}
-}
-
-func TestTheRelayClientsAreGivenTheFilter(t *testing.T) {
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	defer log.SetOutput(os.Stderr)
-	c := newRelayClient("x")
-	if c.Logf == nil {
-		t.Fatal("the client logs through the library's default")
-	}
-	c.Logf("netstack: noise")
-	c.Logf("a line cogmer wants")
-	if strings.Contains(buf.String(), "noise") || !strings.Contains(buf.String(), "a line cogmer wants") {
-		t.Fatalf("log holds %q", buf.String())
 	}
 }

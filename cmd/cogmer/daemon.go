@@ -114,9 +114,6 @@ type Daemon struct {
 	commands       commandRunner
 	commandPrompts commandPrompts
 
-	// The addresses a diagnosis of why a peer cannot be reached is running for.
-	diagnosing map[string]bool
-
 	// pull asks one peer for what it holds, which is pullFrom unless a test stands in, and
 	// askRooms chooses the rooms to ask it about, which is roomsToAsk unless a test pulls
 	// from an address it has not recorded for a guest.
@@ -182,13 +179,9 @@ type Daemon struct {
 	owed owedState
 
 	// selfCheck asks whether this daemon can be reached through its relay. Nil when
-	// the daemon runs no overlay. It lives in tailcat.go, which is the only place
-	// that knows what the overlay is (D-068).
+	// the daemon holds no registration with a relay.
 	selfCheck func(context.Context) SelfCheck
 	relayNow  func() string
-	// viewAddr is the overlay address a page in a browser dials to read the room, set when this
-	// daemon serves the page's port (D-301).
-	viewAddr string
 	// viewKey is the key a passkey user's cloud session registered with the relay, which its page
 	// dials (D-382). joinTold is the sessions told that the session waits for its user's approval.
 	viewKey  string
@@ -469,13 +462,6 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// An identity made from a recovery phrase takes part in no room, so its sessions are
-	// captured from and given nothing, as a session in no room is (D-372, an identity made
-	// from a recovery phrase only upgrades and moves to a passkey identity).
-	if phraseOnlyMove(d.id) {
-		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
-		return
-	}
 	// Read before the lock is taken, since a file is read and hashed.
 	pasted := d.pastedImages(host, req)
 	d.mu.Lock()
@@ -599,7 +585,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	d.hostCalls.note(host.Name())
 	// What the model said about a command is for the person who typed it (D-209).
-	if d.commandPrompts.has(req.SessionID, req.PromptID) || phraseOnlyMove(d.id) {
+	if d.commandPrompts.has(req.SessionID, req.PromptID) {
 		writeJSON(w, map[string]any{"stored": false})
 		return
 	}

@@ -4,20 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/tailscale/tailcat"
 )
 
-// A pairing string carries an overlay address whatever state the daemon is in, so
-// the string was reported reachable by its shape, and a daemon that never attached
-// to its relay handed out an address that led nowhere. Whether it is reachable is
+// A pairing string carries a relay address whatever state the daemon is in, so
+// the string would be reported reachable by its shape, and a daemon that never attached
+// to its relay would hand out an address that led nowhere. Whether it is reachable is
 // asked of the running daemon, and these tests hold the answers a person is given
 // (D-196).
 
@@ -31,9 +27,9 @@ func overlayAnswers(t *testing.T, sc SelfCheck, up bool) {
 	t.Cleanup(func() { queryDaemonSelf = old })
 }
 
-func TestAnOverlayAddressIsReachableOnlyWhenTheDaemonCanBeReachedThroughItsRelay(t *testing.T) {
+func TestARelayAddressIsReachableOnlyWhenTheDaemonCanBeReachedThroughItsRelay(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	const ep = "tc://tcpSOMELONGNEGOTIATEDVALUE"
+	ep := "cr://" + strings.Repeat("A", 43)
 	cases := []struct {
 		name   string
 		sc     SelfCheck
@@ -71,18 +67,18 @@ func TestAnOverlayAddressIsReachableOnlyWhenTheDaemonCanBeReachedThroughItsRelay
 	}
 }
 
-func TestNoStringIsPrintedForAnOverlayAddressNobodyCanReach(t *testing.T) {
+func TestNoStringIsPrintedForARelayAddressNobodyCanReach(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
 	id := testIdentity(t)
 	overlayAnswers(t, SelfCheck{Overlay: true}, true)
 	var out bytes.Buffer
-	writePairingInvitation(&out, id, "tc://SOMENEGOTIATEDVALUE")
+	writePairingInvitation(&out, id, "cr://"+strings.Repeat("A", 43))
 	if strings.Contains(out.String(), id.PeerID) || !strings.Contains(out.String(), "no string to send yet") {
 		t.Errorf("a string was printed for a daemon that is not attached to a relay:\n%s", out.String())
 	}
 	overlayAnswers(t, healthyOverlay, true)
 	out.Reset()
-	writePairingInvitation(&out, id, "tc://SOMENEGOTIATEDVALUE")
+	writePairingInvitation(&out, id, "cr://"+strings.Repeat("A", 43))
 	if !strings.Contains(out.String(), id.PeerID) || !strings.Contains(out.String(), "Checked just now") {
 		t.Errorf("a reachable string is not printed with the check:\n%s", out.String())
 	}
@@ -205,57 +201,6 @@ func TestOnlyAnAuthenticatedRequestCountsAsHearingFromAColleague(t *testing.T) {
 	d.peerMu.Unlock()
 	if !heard {
 		t.Error("an authenticated request was not recorded")
-	}
-}
-
-// The check against a real overlay server and the real relay: a live server is
-// reached through the relay, and an address nobody serves is not. Skipped where the
-// relay cannot be reached, since a test that needs a network says so and does not
-// fail for want of one.
-func TestTheRealOverlayCheckPassesForALiveServerAndFailsForADeadOne(t *testing.T) {
-	if testing.Short() {
-		t.Skip("uses the relay")
-	}
-	// A cloud session's proxy breaks the relay's own protocol, and only a binary with the
-	// release's tag can carry the connection as a WebSocket (D-217, a cloud session's daemon
-	// carries its relay connection as a WebSocket), so without the tag this would fail with
-	// nothing wrong in cogmer.
-	if os.Getenv("CLAUDE_CODE_REMOTE") == "true" && !builtWithWebSocketRelay {
-		t.Skip("in a cloud session the relay is reached only as a WebSocket, which this test binary cannot do; run it with -tags ts_debug_websockets, as scripts/release.sh builds")
-	}
-	if c, err := net.DialTimeout("tcp", "tailcat.dev:443", 3*time.Second); err != nil {
-		t.Skipf("cannot reach tailcat.dev, so the relay is out of reach: %v", err)
-	} else {
-		c.Close()
-	}
-
-	start := func() (string, *tailcat.Server, func()) {
-		t.Setenv("COGMER_HOME", t.TempDir())
-		l, ep, srv, err := StartTailcat()
-		if err != nil {
-			t.Skipf("the overlay could not start here: %v", err)
-		}
-		return ep, srv, func() { l.Close(); srv.Close() }
-	}
-
-	liveEndpoint, live, closeLive := start()
-	defer closeLive()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	got := newSelfCheck(live, liveEndpoint)(ctx)
-	if !got.Overlay || got.Relay == "" || !got.Reached {
-		t.Fatalf("a live overlay server was not reached through the relay: %+v", got)
-	}
-
-	deadEndpoint, _, closeDead := start()
-	closeDead()
-	_, otherSrv, closeOther := start()
-	defer closeOther()
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel2()
-	got = newSelfCheck(otherSrv, deadEndpoint)(ctx2)
-	if got.Reached || got.Error == "" {
-		t.Errorf("an address nobody serves was reported reached: %+v", got)
 	}
 }
 

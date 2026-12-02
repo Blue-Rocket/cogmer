@@ -580,17 +580,53 @@ func relaySelfCheck(l *relayListener) func(context.Context) SelfCheck {
 	}
 }
 
-// relayOnlyIdentity reports whether this machine's user advertises and dials only relay addresses,
-// which a user whose master key is a passkey does from the start (D-342, a passkey identity is
-// reached through its domain's relay or at a hosted machine's certified public name, and a
-// recovery-phrase identity runs the overlay and registers with cogmer's relay for its move). A user whose
-// master key is a recovery phrase keeps the overlay. A variable, so that a test can make a machine
-// of either kind.
-var relayOnlyIdentity = func(id *Identity) bool { return IsP256ID(id.User) }
+// SelfCheck says whether this daemon can be reached through its relay. Without asking, a daemon
+// that never registered with its relay would hand out an address that leads nowhere and report it
+// as reachable (D-196).
+type SelfCheck struct {
+	// Overlay is false when this daemon holds no registration with a relay. The name is the one
+	// earlier programs read in the answer.
+	Overlay bool `json:"overlay"`
+	// Relay is the relay the daemon is registered with, empty until it is.
+	Relay string `json:"relay,omitempty"`
+	// Reached is whether a connection made from outside, through the relay, got to
+	// this daemon.
+	Reached bool   `json:"reached"`
+	TookMs  int64  `json:"tookMs,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// FailingFor is how long the daemon has been failing this check, empty while it
+	// passes. The daemon fills it in, since only it remembers earlier answers.
+	FailingFor string `json:"failingFor,omitempty"`
+}
 
-// overlayByRelay is the dialer a relay-only machine gives an overlay address: it dials the machine
-// the address is recorded for at that machine's key through the relay, and starts no overlay. A
-// machine whose user keeps the overlay registers with the relay as well, so it answers there.
+// connListener is a net.Listener fed connections from elsewhere, here the dials a page opens through
+// the relay, so that one http.Serve over one set of routes serves them.
+type connListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+	addr   net.Addr
+}
+
+func (l *connListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *connListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *connListener) Addr() net.Addr { return l.addr }
+
+// overlayByRelay is the dialer for an overlay address, which a machine of the move release
+// advertises (D-342): it dials the machine the address is recorded for at that machine's key
+// through cogmer's relay, where a machine of the move release registers.
 type overlayByRelay struct {
 	machineAt func(endpoint string) string
 }
@@ -604,8 +640,7 @@ func (o overlayByRelay) Dial(ctx context.Context, e Endpoint) (net.Conn, error) 
 	if err != nil {
 		return nil, err
 	}
-	// The machine is a recovery-phrase colleague's, which registers with cogmer's relay unless the
-	// user runs their own, and then so does this one.
+	// The machine runs the move release, which registers with cogmer's relay.
 	at, _ := ParseEndpoint(relayEndpoint(pub, relayBaseURL(defaultDomain)))
 	return dialers[schemeRelay].Dial(ctx, at)
 }

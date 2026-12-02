@@ -44,7 +44,7 @@ func TestCreateFromASessionWithARoomIsRefusedUnlessAnotherIsGiven(t *testing.T) 
 	run := func(sid string, args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home,
-			"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1",
+			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1",
 			"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=" + sid}
 		out, err := cmd.CombinedOutput()
 		code := 0

@@ -113,7 +113,7 @@ func TestVerifyStartRefusesAnExpiredPairing(t *testing.T) {
 }
 
 // The warning this replaces asked whether the BIND address was loopback, which it
-// is by default and stays even when tailcat has negotiated a routable endpoint. So
+// is by default and stays even when the relay gives the machine a routable endpoint. So
 // it fired on every pairing string ever printed, including every working one. These
 // assert it now fires on exactly the strings a colleague cannot use.
 func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
@@ -122,8 +122,8 @@ func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
 	// The ordinary case. A false warning here is the regression being guarded
 	// against: it trains somebody to ignore the true one.
 	overlayAnswers(t, healthyOverlay, true)
-	if ok, why := pairingReachable("tc://tcpSOMELONGNEGOTIATEDVALUE"); !ok {
-		t.Fatalf("a negotiated tailcat endpoint warned: %q", why)
+	if ok, why := pairingReachable("cr://" + strings.Repeat("A", 43)); !ok {
+		t.Fatalf("a relay endpoint warned: %q", why)
 	}
 	if ok, why := pairingReachable("192.168.86.31:4783"); !ok {
 		t.Fatalf("a routable address warned: %q", why)
@@ -207,8 +207,8 @@ func TestNoPairingStringIsPrintedWhenNobodyCanReachIt(t *testing.T) {
 
 	var reachable strings.Builder
 	overlayAnswers(t, healthyOverlay, true)
-	writePairingInvitation(&reachable, id, "tc://SOMENEGOTIATEDVALUE")
-	if !strings.Contains(reachable.String(), id.PeerID+"@tc://SOMENEGOTIATEDVALUE") {
+	writePairingInvitation(&reachable, id, "cr://SOMENEGOTIATEDVALUE000000000000000000000000")
+	if !strings.Contains(reachable.String(), id.PeerID+"@cr://SOMENEGOTIATEDVALUE000000000000000000000000") {
 		t.Errorf("a reachable string was not printed: %q", reachable.String())
 	}
 }
@@ -221,14 +221,14 @@ func TestTheGuessedNameNoticeIsSaidOnce(t *testing.T) {
 	id.NameChosen = false
 	overlayAnswers(t, healthyOverlay, true)
 	var out strings.Builder
-	writePairingInvitation(&out, id, "tc://SOMENEGOTIATEDVALUE")
+	writePairingInvitation(&out, id, "cr://SOMENEGOTIATEDVALUE000000000000000000000000")
 	if n := strings.Count(out.String(), "not a name anybody picked"); n != 1 {
 		t.Errorf("the notice appears %d times in one invitation, want 1: %q", n, out.String())
 	}
 
 	id.NameChosen = true
 	out.Reset()
-	writePairingInvitation(&out, id, "tc://SOMENEGOTIATEDVALUE")
+	writePairingInvitation(&out, id, "cr://SOMENEGOTIATEDVALUE000000000000000000000000")
 	if strings.Contains(out.String(), "Other people see you as") {
 		t.Errorf("a chosen name is announced by the invitation, which whoami already does: %q", out.String())
 	}

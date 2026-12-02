@@ -146,9 +146,6 @@ type uiState struct {
 	// KeyNotices tells the user of each new shared key certified for them that they have
 	// not dismissed on this machine (D-311).
 	KeyNotices []keyNotice `json:"keyNotices,omitempty"`
-	// Move tells a user whose identity came from a recovery phrase to move to a passkey,
-	// and how the move stands (D-331).
-	Move *moveState `json:"move,omitempty"`
 	// Etag is a hash of the rest of the state without Lists, which only a poll of the static page asks for
 	// (D-307), so that a page can say what it already holds.
 	Etag string `json:"etag,omitempty"`
@@ -215,7 +212,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	if cur.RoomID == "" {
 		// No room. Showing an empty feed would imply a quiet room rather than no
 		// room, which are different things to a person looking at it.
-		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView(), KeyNotices: d.members.KeyNotices(d.id), Move: d.moveView()}, nil
+		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView(), KeyNotices: d.members.KeyNotices(d.id)}, nil
 	}
 	store, err := d.storeFor(cur.RoomID)
 	if err != nil {
@@ -246,7 +243,6 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st.Lists = d.cloudListsView()
 	st.Names = d.namesView()
 	st.KeyNotices = d.members.KeyNotices(d.id)
-	st.Move = d.moveView()
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
 	}
@@ -743,8 +739,6 @@ const (
 	// as the daemon ran, which one user's did for 22 hours.
 	rebuildAfter = 3 * time.Minute
 	rebuildEvery = 5 * time.Minute
-	// diagnoseWithin bounds one diagnosis.
-	diagnoseWithin = 15 * time.Second
 )
 
 // unreachableAfter is how long failures must last before a colleague is called
@@ -954,21 +948,11 @@ func (d *Daemon) markPeerUnreachable(addr string, err error) {
 	if rebuild {
 		st.rebuilt = time.Now()
 	}
-	diagnose := due && !d.diagnosing[addr]
-	if diagnose {
-		if d.diagnosing == nil {
-			d.diagnosing = map[string]bool{}
-		}
-		d.diagnosing[addr] = true
-	}
 	st.lastErr = err.Error()
 	d.peerMu.Unlock()
 
 	if rebuild {
 		d.discardConnection(addr, time.Since(since))
-	}
-	if diagnose {
-		d.diagnose(addr)
 	}
 	if !due {
 		return
@@ -983,42 +967,10 @@ func (d *Daemon) markPeerUnreachable(addr string, err error) {
 // discardConnection throws away the connection held to a peer that has not answered for a
 // while, so that the next poll builds a new one.
 func (d *Daemon) discardConnection(addr string, failing time.Duration) {
-	// The client kept for the address goes too, so that the next poll makes a new
-	// connection over whatever the transport builds (D-303).
+	// The client kept for the address goes, so that the next poll makes a new connection
+	// (D-303).
 	d.dropSyncClient(addr)
-	e, err := ParseEndpoint(addr)
-	if err != nil {
-		return
-	}
-	if r, ok := dialers[e.Scheme].(Resetter); ok && r.Reset(e) {
-		log.Printf("peer %s: discarded the connection held to it after %s of failures, and the next poll builds a new one", shortEndpoint(addr), failing.Round(time.Second))
-	}
-}
-
-// diagnose says in the log where a connection to a peer fails, when the transport can. It runs
-// in the background, since a diagnosis waits on the network, and at most one runs for an
-// address.
-func (d *Daemon) diagnose(addr string) {
-	e, err := ParseEndpoint(addr)
-	dg, ok := Diagnoser(nil), false
-	if err == nil {
-		dg, ok = dialers[e.Scheme].(Diagnoser)
-	}
-	if !ok {
-		d.peerMu.Lock()
-		delete(d.diagnosing, addr)
-		d.peerMu.Unlock()
-		return
-	}
-	d.inBackground(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), diagnoseWithin)
-		defer cancel()
-		text := dg.Diagnose(ctx, e)
-		d.peerMu.Lock()
-		delete(d.diagnosing, addr)
-		d.peerMu.Unlock()
-		log.Printf("peer %s: why it cannot be reached: %s", shortEndpoint(addr), text)
-	})
+	log.Printf("peer %s: discarded the connection held to it after %s of failures, and the next poll builds a new one", shortEndpoint(addr), failing.Round(time.Second))
 }
 
 var _ = sync.Mutex{}

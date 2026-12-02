@@ -306,7 +306,7 @@ func TestTheBridgeKeepsARealDaemonForACoworkUser(t *testing.T) {
 	hooks, peer := freeAddr(t), freeAddr(t)
 	home := filepath.Join(dir, "home")
 	env := append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+peer,
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=", "COGMER_RESTART_WAIT=8")
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=", "COGMER_RESTART_WAIT=8")
 	t.Cleanup(func() {
 		stop := exec.Command(bin, "stop", "--for-restart")
 		stop.Env = env
@@ -394,7 +394,7 @@ func TestStopLeavesTheMarkAndAStartingDaemonRemovesIt(t *testing.T) {
 	hooks, peer := freeAddr(t), freeAddr(t)
 	home := filepath.Join(dir, "home")
 	env := append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+peer,
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=")
 	marker := filepath.Join(home, "stopped")
 	stop := exec.Command(bin, "stop")
 	stop.Env = env

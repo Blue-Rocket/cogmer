@@ -254,7 +254,7 @@ func TestARestartReplacesARunningDaemonWithOneThatAnswers(t *testing.T) {
 	bin := buildVersion(t, dir, "0.0.1")
 	hooks, peer := freeAddr(t), freeAddr(t)
 	env := append(os.Environ(), "COGMER_HOME="+filepath.Join(dir, "home"), "COGMER_ADDR="+hooks,
-		"COGMER_PEER_ADDR="+peer, "COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=",
+		"COGMER_PEER_ADDR="+peer, "COGMER_PREFLIGHT=off", "COGMER_PEERS=",
 		"COGMER_BIN="+bin, "CLAUDE_PLUGIN_ROOT="+filepath.Join("..", "..", "plugin"))
 
 	first := exec.Command(bin, "daemon")

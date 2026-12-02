@@ -197,7 +197,7 @@ func TestAPageThatCarriesTheTokenReadsTheRoomAsTheViewDrawsIt(t *testing.T) {
 }
 
 // A cloud session's commands get the link from the daemon, which holds the token, and the link
-// carries the address, the token and the room in its fragment (D-301).
+// carries the daemon's key, the token and the room in its fragment (D-301, D-382).
 func TestTheDaemonMakesTheLinkAPageOpensTheRoomFrom(t *testing.T) {
 	d, room, _ := promptRoom(t, false)
 	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(3, ed25519.SeedSize))}}
@@ -211,7 +211,7 @@ func TestTheDaemonMakesTheLinkAPageOpensTheRoomFrom(t *testing.T) {
 	if w := post(); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("a daemon not reachable through the relay made a link: %d", w.Code)
 	}
-	d.viewAddr = "tco2ADDRESS"
+	d.viewKey = "nodekey:abc"
 	w := post()
 	if w.Code != http.StatusOK {
 		t.Fatalf("/view/link answered %d: %s", w.Code, w.Body.String())
@@ -219,11 +219,11 @@ func TestTheDaemonMakesTheLinkAPageOpensTheRoomFrom(t *testing.T) {
 	var out struct{ URL string }
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	u, err := url.Parse(out.URL)
-	if err != nil || !strings.HasPrefix(out.URL, viewPageURL+"#") {
+	if err != nil || out.URL != cloudPageURL(d.domain(), d.viewKey, d.viewToken(), room.RoomName) {
 		t.Fatalf("the link is %q (%v)", out.URL, err)
 	}
 	frag, _ := url.ParseQuery(u.Fragment)
-	if frag.Get("a") != "tco2ADDRESS" || frag.Get("k") != d.viewToken() || frag.Get("r") != room.RoomName {
+	if frag.Get("k") != d.viewToken() || frag.Get("r") != room.RoomName {
 		t.Errorf("the link's fragment holds %v", frag)
 	}
 	if u.RawQuery != "" {
@@ -482,7 +482,7 @@ func TestATurnEntersTheRoomWithLinksToTheSessionsPageReplaced(t *testing.T) {
 	h.d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
 	token := h.d.viewToken()
 	page := cloudPageURL(testDomain, "nodekey:abc", token, "quiet-otter")
-	view := viewLinkURL("100.64.0.1:4784", token, "")
+	view := cloudPageURL(testDomain, "nodekey:def", token, "")
 	ph := ownLinkPlaceholder
 	cases := []struct{ kind, text, want string }{
 		{EventAssistantMessage, "Approve this session at " + page + ".", "Approve this session at " + ph + "."},

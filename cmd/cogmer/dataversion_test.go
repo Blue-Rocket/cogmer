@@ -209,7 +209,7 @@ func TestAProgramOnNewerDataTouchesNothing(t *testing.T) {
 	}
 	before := snapshot(t, home)
 	env := append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
-		"COGMER_TAILCAT=off", "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s-1")
+		"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s-1")
 
 	for _, kind := range []string{"prompt", "stop"} {
 		cmd := exec.Command(bin, "hook", kind)

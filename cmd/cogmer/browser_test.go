@@ -50,7 +50,7 @@ func TestABinaryBuiltByATestOpensNoBrowser(t *testing.T) {
 	hooks, peer := freeAddr(t), freeAddr(t)
 	env := []string{"PATH=" + path, "HOME=" + dir, "COGMER_HOME=" + filepath.Join(dir, "home"),
 		"COGMER_ADDR=" + hooks, "COGMER_PEER_ADDR=" + peer,
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=", "CLAUDE_CODE_SESSION_ID=s"}
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=", "CLAUDE_CODE_SESSION_ID=s"}
 	daemon := exec.Command(bin, "daemon")
 	daemon.Env = env
 	if err := daemon.Start(); err != nil {

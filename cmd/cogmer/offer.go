@@ -143,13 +143,6 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported protocol", http.StatusBadRequest)
 		return
 	}
-	// An identity made from a recovery phrase joins no room, so it takes no offer of one
-	// (D-372, an identity made from a recovery phrase only upgrades and moves to a passkey
-	// identity).
-	if phraseOnlyMove(d.id) {
-		http.Error(w, "this machine's identity only moves to a passkey identity", http.StatusForbidden)
-		return
-	}
 	// The key that signed is the host's own, or under a chain the host machine's,
 	// which must speak for the user the offer names and be neither removed nor
 	// suspended (D-220, a removal names the last event of a machine that counts).

@@ -72,7 +72,6 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// script asks the guarded routes below.
 	mux.HandleFunc("/identity", d.handleIdentityPage)
 	mux.HandleFunc("/identity/state", guardLocal(d.handleIdentityState))
-	mux.HandleFunc("/identity/recover", guardLocal(d.handleIdentityRecover))
 	mux.HandleFunc("/identity/join/start", guardLocal(d.handleJoinStart))
 	mux.HandleFunc("/identity/join/status", guardLocal(d.handleJoinStatus))
 	mux.HandleFunc("/identity/join/confirm", guardLocal(d.handleJoinConfirm))
@@ -96,9 +95,6 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
 	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
 	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
-	mux.HandleFunc("/identity/move/start", guardLocal(d.handleMoveStart))
-	mux.HandleFunc("/identity/move/finish", guardLocal(d.handleMoveFinish))
-	mux.HandleFunc("/identity/move/afresh", guardLocal(d.handleMoveFinish))
 	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 
@@ -149,9 +145,6 @@ type identityState struct {
 	// passkey belongs to).
 	Domain     string `json:"domain"`
 	CanCertify bool   `json:"canCertify"`
-	// Move is how a move to a passkey stands, for a user whose identity came from a
-	// recovery phrase (D-331).
-	Move *moveState `json:"move,omitempty"`
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
@@ -196,7 +189,6 @@ func (d *Daemon) identityState() identityState {
 			st.Suspended = true
 		}
 	}
-	st.Move = d.moveView()
 	st.Machines = d.machineViews()
 	st.NeedsCustody = st.Passkey && !st.Cloud && id.Chain != nil && id.Chain.Machine.Kind == KindMachine && id.Chain.Custody == nil
 	if id.Chain != nil && id.Chain.Domain != nil {
@@ -398,88 +390,6 @@ func zero(b []byte) {
 	for i := range b {
 		b[i] = 0
 	}
-}
-
-// --- recovering from the phrase ---
-
-type recoverRequest struct {
-	Phrase      string `json:"phrase"`
-	DisplayName string `json:"displayName"`
-	MachineName string `json:"machineName"`
-}
-
-// handleIdentityRecover takes the phrase, derives the master key, certifies a new
-// shared key one version above the highest this machine can learn of, certifies this
-// machine under it, and drops the master key (D-223; D-234, a machine not certified
-// under the current shared key is suspended until it is certified again). A machine
-// that holds no record of the user has learned of no version, and takes 2, since the
-// user's first machine took 1. Every machine not certified again is suspended by the
-// rule Resolve already applies, so recovery names none of them.
-func (d *Daemon) handleIdentityRecover(w http.ResponseWriter, r *http.Request) {
-	var req recoverRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if d.isCloudSession() {
-		req.Phrase = ""
-		writeJSON(w, identityResult{Error: cloudNoPhrase})
-		return
-	}
-	p, err := ParsePhrase(req.Phrase)
-	req.Phrase = ""
-	if err != nil {
-		writeJSON(w, identityResult{Error: "The phrase does not read: " + err.Error() + "."})
-		return
-	}
-	defer func() { p = Phrase{} }()
-	user := p.UserID()
-	id := d.id
-	if id.HasUser() && id.User != user {
-		writeJSON(w, identityResult{Error: "This machine already speaks for a different user, and the phrase is not theirs."})
-		return
-	}
-	display := sanitizeName(req.DisplayName)
-	if id.HasUser() {
-		display = firstNonEmpty(display, id.UserDisplayName)
-	}
-	machine := sanitizeName(req.MachineName)
-	if machine == "" && id.HasUser() {
-		machine = id.Chain.Machine.Name
-	}
-	if display == "" {
-		writeJSON(w, identityResult{Error: "Give the name your colleagues will see."})
-		return
-	}
-	if machine == "" {
-		writeJSON(w, identityResult{Error: "Give this machine a name."})
-		return
-	}
-	rs, _, _ := d.members.IdentityRecords(user)
-	version := uint64(2)
-	for _, c := range rs.Shared {
-		if c.Version < maxSharedVersion && c.Version+1 > version {
-			version = c.Version + 1
-		}
-	}
-	master := p.MasterKey()
-	defer zero(master)
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		writeJSON(w, identityResult{Error: err.Error()})
-		return
-	}
-	chain := Chain{
-		Shared: CertifySharedKey(master, version, sharedPub),
-		Machine: CertifyMachine(shared, user, version, id.private.Public().(ed25519.PublicKey), KindMachine,
-			machine, d.members.highestSerial(user)+1),
-	}
-	zero(master)
-	if err := d.becomeUser(user, display, chain, shared, version); err != nil {
-		writeJSON(w, identityResult{Error: err.Error()})
-		return
-	}
-	writeJSON(w, identityResult{Status: "recovered", User: user})
 }
 
 // --- renaming a machine ---

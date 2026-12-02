@@ -180,7 +180,7 @@ func TestADevelopmentBuildStopsBeforeTouchingTheRealDirectoryAndAReleaseBuildDoe
 	run := func(bin string, stdin string, args ...string) (string, int, time.Duration) {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(os.Environ(), "COGMER_HOME="+real, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
-			"COGMER_TAILCAT=off", "COGMER_HOST=claude", "COGMER_PREFLIGHT=off")
+			"COGMER_HOST=claude", "COGMER_PREFLIGHT=off")
 		if stdin != "" {
 			cmd.Stdin = strings.NewReader(stdin)
 		}

@@ -160,7 +160,7 @@ func TestADaemonGivenASocketServesThereAndNotOnLoopback(t *testing.T) {
 	env := append(os.Environ(),
 		"COGMER_HOME="+filepath.Join(dir, "home"), "COGMER_SOCKET="+sock,
 		"COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+freeAddr(t),
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=")
 
 	daemon := exec.Command(bin, "daemon")
 	daemon.Env = env
@@ -247,7 +247,7 @@ func TestADaemonRefusesASocketDirectoryOtherAccountsCanEnter(t *testing.T) {
 	daemon.Env = append(os.Environ(),
 		"COGMER_HOME="+filepath.Join(dir, "home"), "COGMER_SOCKET="+sock,
 		"COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=")
 	type result struct {
 		out []byte
 		err error
@@ -338,7 +338,7 @@ func TestACommandReachesAHostedDaemonThroughItsAccountsSocket(t *testing.T) {
 	env := append(os.Environ(),
 		"COGMER_HOME="+home, "COGMER_SOCKET="+sock,
 		"COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+freeAddr(t),
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=")
 
 	daemon := exec.Command(bin, "daemon")
 	daemon.Env = env

@@ -176,7 +176,7 @@ func TestAnUnreachableMachineIsSaidFirstInTheRoomStatusAndInSelfStatus(t *testin
 	}
 
 	overlayAnswers(t, SelfCheck{Overlay: true, Relay: "sfo", Error: "context deadline exceeded", FailingFor: "40m"}, true)
-	_, why, _ := checkReachable("tc://tcpSOMELONGNEGOTIATEDVALUE")
+	_, why, _ := checkReachable("cr://" + strings.Repeat("A", 43))
 	if !strings.Contains(why, "failed this check for 40m") {
 		t.Errorf("self-status does not say how long: %q", why)
 	}

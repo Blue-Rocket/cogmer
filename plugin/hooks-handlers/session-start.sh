@@ -90,16 +90,20 @@ fi
 # a daemon next serves successfully, but a machine that never ran one again would
 # otherwise keep repeating a fault that has since been fixed by hand.
 read -r dstate dage ddetail <<< "$(daemon_state)"
-if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ]; then
+# An identity made from a recovery phrase runs only in the move release, and the daemon records
+# that it did not start for it, with the one line that says what to install (D-372).
+if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = needs-move ]; then
   if ! curl -s -m 1 "http://${COGMER_ADDR:-127.0.0.1:4782}/healthz" > /dev/null 2>&1; then
     case "$dstate" in
-      blocked)        dwhy="Nothing is being captured or shared in any room until that address is free." ;;
-      upgrade-failed) dwhy="Nothing is being captured or shared in any room until that is fixed." ;;
-    esac
-    ct_context="$ct_context cogmer is installed but its daemon could not start ${dage}s ago: $(json_safe "$ddetail"). ${dwhy}"
-    case "$dstate" in
-      blocked)        ct_notice="cogmer's daemon could not start: ${ddetail}. Nothing is captured or shared until that is fixed." ;;
-      upgrade-failed) ct_notice="cogmer could not upgrade its data: ${ddetail}. Nothing is captured or shared until that is fixed." ;;
+      needs-move)
+        ct_context="$ct_context $(json_safe "$ddetail") Nothing is captured or shared in any room."
+        ct_notice="$ddetail" ;;
+      blocked)
+        ct_context="$ct_context cogmer is installed but its daemon could not start ${dage}s ago: $(json_safe "$ddetail"). Nothing is being captured or shared in any room until that address is free."
+        ct_notice="cogmer's daemon could not start: ${ddetail}. Nothing is captured or shared until that is fixed." ;;
+      upgrade-failed)
+        ct_context="$ct_context cogmer is installed but its daemon could not start ${dage}s ago: $(json_safe "$ddetail"). Nothing is being captured or shared in any room until that is fixed."
+        ct_notice="cogmer could not upgrade its data: ${ddetail}. Nothing is captured or shared until that is fixed." ;;
     esac
   fi
 fi

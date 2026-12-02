@@ -239,7 +239,7 @@ func TestAProgramThatCannotMigrateStopsAndSaysWhereTheCopyIs(t *testing.T) {
 	oldSignerRoom(t, "room-a", "kept")
 	readOnlyRoom(t, "room-b")
 	env := append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
-		"COGMER_TAILCAT=off", "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s-1")
+		"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s-1")
 
 	daemon := exec.Command(bin, "daemon")
 	daemon.Env = env

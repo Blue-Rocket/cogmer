@@ -118,7 +118,7 @@ func TestADaemonOfAnotherVersionIsReplaced(t *testing.T) {
 	env := append(os.Environ(),
 		"COGMER_HOME="+filepath.Join(dir, "home"),
 		"COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+peer,
-		"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+		"COGMER_PREFLIGHT=off", "COGMER_PEERS=")
 
 	first := exec.Command(old, "daemon")
 	first.Env = env
@@ -176,7 +176,7 @@ func TestADaemonBlockedByAnotherCogmerSaysSoAndNamesStop(t *testing.T) {
 	env := func(home, hooks string) []string {
 		return append(os.Environ(), "COGMER_HOME="+filepath.Join(dir, home),
 			"COGMER_ADDR="+hooks, "COGMER_PEER_ADDR="+peer,
-			"COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off", "COGMER_PEERS=")
+			"COGMER_PREFLIGHT=off", "COGMER_PEERS=")
 	}
 
 	hooks1 := freeAddr(t)

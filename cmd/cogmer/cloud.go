@@ -381,12 +381,6 @@ func (d *Daemon) prepareCloud(name string) (preparedCloud, error) {
 	if !id.HasUser() || d.isCloudSession() {
 		return preparedCloud{}, errors.New("only one of your own machines adds a cloud environment")
 	}
-	// An identity made from a recovery phrase takes part in nothing but its move, and a cloud
-	// environment would speak for it in rooms (D-372, an identity made from a recovery phrase
-	// only upgrades and moves to a passkey identity).
-	if phraseOnlyMove(id) {
-		return preparedCloud{}, errors.New(strings.TrimSpace(phraseOnlyMovesText))
-	}
 	shared, version, ok, err := loadSharedKeyIn(d.homeDirectory())
 	if err != nil {
 		return preparedCloud{}, err

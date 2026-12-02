@@ -25,7 +25,7 @@ import (
 // advertising.
 //
 //	tcp://198.51.100.7:4783   a direct address, and the bare form host:port
-//	tc://<tailcat address>    a path negotiated through DERP, then direct if it can be
+//	tc://<overlay address>    a machine of the move release, dialed at its key through the relay
 //	cr://<machine key>        the machine registered at that key with cogmer's relay, and
 //	cr://<key>@<host>         with the relay at host (relay.go)
 //
@@ -82,19 +82,6 @@ type Dialer interface {
 	Dial(ctx context.Context, e Endpoint) (net.Conn, error)
 }
 
-// A transport that can say why it cannot reach an endpoint, and can discard what it holds
-// for one, may offer both. The daemon asks when a peer has stopped answering, so that the
-// log says where a connection fails and not only that it does.
-type Diagnoser interface {
-	Diagnose(ctx context.Context, e Endpoint) string
-}
-
-type Resetter interface {
-	// Reset discards what is held for an endpoint, so that the next dial builds it again, and
-	// says whether there was anything.
-	Reset(e Endpoint) bool
-}
-
 type tcpDialer struct{}
 
 // A bare TCP endpoint is no longer a cleartext one: every peer connection is
@@ -122,7 +109,7 @@ func RegisterDialer(scheme string, d Dialer) { dialers[scheme] = d }
 
 // clientFor builds an HTTP client that reaches exactly one peer.
 //
-// One client per endpoint rather than one client with clever routing: a tailcat
+// One client per endpoint rather than one client with clever routing: an overlay
 // address is two hundred characters and has no business being url-encoded into a
 // hostname. The URL becomes http://peer/… and the dialer ignores it entirely,
 // which is honest about where the routing decision is actually made.
@@ -217,7 +204,7 @@ func recordEndpoint(e string) error {
 
 // Short renders an endpoint for a log line or a status display.
 //
-// A tailcat address is 237 characters, and a peer's address appears in every
+// An overlay address is 237 characters, and a peer's address appears in every
 // reachability message. Printed whole it pushes the part a person is reading off
 // the screen, and several of them make a log unreadable -- observed immediately on
 // the first two-machine run.

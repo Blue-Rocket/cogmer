@@ -125,7 +125,7 @@ func compatEnv(t *testing.T, bin string) []string {
 	t.Helper()
 	home := t.TempDir()
 	return append(os.Environ(), "HOME="+home, "COGMER_HOME="+filepath.Join(home, stateDirName), "COGMER_BIN="+bin,
-		"COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t), "COGMER_TAILCAT=off", "COGMER_HOST=claude",
+		"COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t), "COGMER_HOST=claude",
 		"COGMER_PREFLIGHT=off", "CLAUDE_CODE_SESSION_ID=s-1")
 }
 

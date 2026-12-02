@@ -37,11 +37,6 @@ type passkeyAct struct {
 type pendingPasskeyCreate struct {
 	created          time.Time
 	display, machine string
-	// move is set when an identity made from a recovery phrase moves to the passkey, which
-	// then makes a new identity with a machine key of its own in place of this one (D-331).
-	move bool
-	// former is what the user calls the identity a move leaves, as they confirmed it.
-	former string
 	// where and holder are the user's answer to where the machine runs, which the passkey
 	// signs after the first certificate (D-373, the user's passkey attests where each of
 	// their machines runs).
@@ -61,14 +56,8 @@ func (d *Daemon) startPasskeyCreate(pc *pendingPasskeyCreate) (passkeyPage, erro
 	if err != nil {
 		return passkeyPage{}, err
 	}
-	// A machine key never changes user, so a move makes the new identity a machine key of
-	// its own (D-331); a new user takes this machine's.
+	// A new user takes this machine's key.
 	machinePriv := d.id.private
-	if pc.move {
-		if _, machinePriv, err = ed25519.GenerateKey(nil); err != nil {
-			return passkeyPage{}, err
-		}
-	}
 	pc.created, pc.shared, pc.machinePriv = time.Now(), shared, machinePriv
 	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
 	d.flows.mu.Lock()
@@ -310,7 +299,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	d.flows.mu.Lock()
 	pc := d.flows.passkeyCreate
 	d.flows.mu.Unlock()
-	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() != pc.move {
+	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() {
 		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for a passkey. Start again from this page."})
 		return
 	}
@@ -357,14 +346,6 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	d.flows.mu.Lock()
 	d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
 	d.flows.mu.Unlock()
-	if pc.move {
-		if err := d.prepareMove(user, credential, pc.display, pc.former, chain, machinePriv, shared); err != nil {
-			writeJSON(w, passkeyPage{Error: err.Error()})
-			return
-		}
-		writeJSON(w, identityResult{Status: "moving", User: user})
-		return
-	}
 	d.members.markKeyNotice(user, c.Hash(), "made")
 	if err := d.becomeUser(user, pc.display, chain, shared, 1); err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})

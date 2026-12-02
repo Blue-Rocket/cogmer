@@ -19,13 +19,10 @@ import (
 	"time"
 )
 
-// A cloud session's daemon serves the room to a page in the user's own browser over a second port
-// of the overlay (D-301). The overlay encrypts what it carries, so the port needs no TLS, which a
-// browser could not run over the connection its tailcat module returns. The overlay admits any
-// dialer (D-157), so each connection opens with a token that only the user's cloud key can make.
+// A cloud session's daemon serves the room to a page in the user's own browser, which dials it
+// through the relay (D-301, D-382). Each connection opens with a token that only the session's cloud
+// key, or a task's own key, can make, since the relay joins any dialer to the daemon's key.
 const (
-	// viewPort is the overlay port of the page's routes, beside tailcatPort.
-	viewPort = 4784
 	// viewTokenLabel separates this token from every other value made from the cloud key.
 	viewTokenLabel = "cogmer-browser-view-v1"
 )
@@ -176,11 +173,6 @@ func (d *Daemon) serveViewConn(c net.Conn) {
 	}
 }
 
-// viewPageURL is where the page that reads an overlay session's room is served, a static page that
-// holds no secret, and the link to it carries what the page needs in its fragment, which a browser
-// does not send to the host of the page.
-const viewPageURL = "https://blue-rocket.github.io/cogmer/view/"
-
 // cloudPagePath is where the user's domain serves the page of a passkey user's cloud session, beside
 // the signing page, so that the page's own origin is the one whose passkey assertions count (D-382,
 // a passkey user's cloud session's link opens a page on their domain that reads the room and signs
@@ -224,18 +216,6 @@ func withoutOwnLinks(text, token string) string {
 	})
 }
 
-// viewLinkURL is the link that opens the room in a browser: the address of the daemon, the
-// token, and the room when there is one.
-func viewLinkURL(addr, token, room string) string {
-	v := url.Values{}
-	v.Set("a", addr)
-	v.Set("k", token)
-	if room != "" {
-		v.Set("r", room)
-	}
-	return viewPageURL + "#" + v.Encode()
-}
-
 // handleViewLink answers the commands of a cloud session with the link to its room. The link holds
 // the token, so the route is the local daemon's alone, as the others that read a secret are.
 func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {
@@ -255,8 +235,6 @@ func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {
 		}
 		d.mu.Unlock()
 		writeJSON(w, viewLink{URL: cloudPageURL(d.domain(), d.viewKey, token, req.Room), WaitsForJoin: waits})
-	case token != "" && d.viewAddr != "":
-		writeJSON(w, viewLink{URL: viewLinkURL(d.viewAddr, token, req.Room)})
 	default:
 		http.Error(w, "this daemon serves no page: it holds no cloud key, or it is not reachable through the relay", http.StatusServiceUnavailable)
 	}

@@ -165,9 +165,7 @@ function passkeyRecoverForm(msg){
       <input id="display" autocomplete="off">
       <label for="machine">This machine's name</label>
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <div class="row"><button class="yes" id="go">Recover with my passkey</button>
-        <button id="phrase">My identity came from a recovery phrase</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
-  el('phrase').onclick = recoverForm;
+      <div class="row"><button class="yes" id="go">Recover with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
   el('go').onclick = async () => {
     const res = await post('/identity/passkey/recover', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
     if(res.error){ passkeyRecoverForm(res.error); return; }
@@ -303,28 +301,6 @@ function stop(msg){
   show(`<div class="card stop"><h2>Stop</h2><p style="margin:0">${esc(msg||'Nothing was added.')}</p></div>`);
 }
 
-// --- recovering from the phrase ---
-
-function recoverForm(msg){
-  show(`<p class="lead">Recover your identity from your recovery phrase.</p>
-    <div class="card">
-      <label for="phrase">The eighteen words</label>
-      <textarea id="phrase" rows="4" autocomplete="off" spellcheck="false"></textarea>
-      <label for="display">The name your colleagues will see</label>
-      <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
-      <label for="machine">This machine's name</label>
-      <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <p class="hint">Recovering vouches for this machine afresh. Any machine of yours not vouched for
-      again, such as one a thief added, stops speaking as you, and you add back each machine you still have.</p>
-      <div class="row"><button class="yes" id="go">Recover</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
-  el('go').onclick = async () => {
-    const res = await post('/identity/recover', {phrase: el('phrase').value,
-      displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
-    if(res.error){ recoverForm(res.error); return; }
-    done('Your identity is recovered on this machine, and the phrase has been forgotten by it.');
-  };
-}
-
 // --- the user's machines (D-231) ---
 
 function reachText(m){
@@ -333,40 +309,6 @@ function reachText(m){
   if(m.kind === 'cloud') return 'a cloud environment';
   if(m.reach === 'not reachable') return 'not reachable' + (m.trying ? ' (tried for ' + m.trying + ')' : '');
   return m.reach || '';
-}
-
-// A user whose identity came from a recovery phrase moves to a passkey here, once (D-331).
-function moveCard(){
-  const m = state.move;
-  if(!m) return '';
-  if(m.movedTo) return `<div class="card"><h2>Add this machine to your passkey identity</h2><p style="margin:0 0 6px">${esc(m.advice)}</p>
-    <div class="row"><button class="yes" id="moveAfresh">Start this machine afresh</button></div></div>`;
-  if(!m.started) return `<div class="card"><h2>Move to a passkey</h2><p style="margin:0 0 6px">${esc(m.advice)}</p>
-    <label for="formerName">What to call the turns written as you so far, which stay under the identity made from your phrase</label>
-    <input id="formerName" autocomplete="off" value="${esc(m.formerName)}">
-    <div class="row"><button class="yes" id="moveStart">Move to a passkey</button></div></div>`;
-  return `<div class="card"><h2>Moving to a passkey</h2><p style="margin:0 0 6px">Your passkey identity is made, and
-    invited into your rooms. A guest holds the invitation in ${esc(m.delivered)} of ${esc(m.rooms)} rooms.
-    ${m.ready ? 'Every room has it, so you can finish: this machine becomes your passkey identity, and the identity made from your phrase is archived here, read-only.'
-      : 'Wait until every room has it, so that no room is left without you; a colleague\'s machine takes it the next time it syncs.'}</p>
-    <div class="row"><button class="yes" id="moveFinish" ${m.ready ? '' : 'disabled'}>Finish moving</button></div></div>`;
-}
-function wireMove(){
-  if(el('moveStart')) el('moveStart').onclick = async () => {
-    const res = await post('/identity/move/start', {formerName: el('formerName').value}).catch(e => ({error:e.message}));
-    if(res.error){ machines(res.error); return; }
-    afterPasskey(res);
-  };
-  if(el('moveAfresh')) el('moveAfresh').onclick = async () => {
-    const res = await post('/identity/move/afresh', {}).catch(e => ({error:e.message}));
-    if(res.error){ machines(res.error); return; }
-    done('This machine starts afresh, and its earlier identity is archived. Run any cogmer command, and on its page answer that you have a machine of your passkey identity with you, to add this one to it.');
-  };
-  if(el('moveFinish')) el('moveFinish').onclick = async () => {
-    const res = await post('/identity/move/finish', {}).catch(e => ({error:e.message}));
-    if(res.error){ machines(res.error); return; }
-    done('This machine is now your passkey identity. Pair with each colleague again, so that they verify it, and your rooms come back from them.');
-  };
 }
 
 function machines(msg){
@@ -387,7 +329,6 @@ function machines(msg){
     ${state.statement ? `<div class="card"><h2>Where ${esc(state.domain)} departs from cogmer's commitments</h2>
       <p style="margin:0 0 6px;white-space:pre-wrap">${esc(state.statement)}</p>
       <p class="hint" style="margin:0">Your domain's operator wrote this, and your colleagues are shown it too.</p></div>` : ''}
-    ${moveCard()}
     ${state.suspended ? `<div class="card"><h2>This machine is suspended</h2><p style="margin:0 0 6px">Another key of yours is the
       current one, and this machine is not certified under it, as happens when a key made here on recovery lost to one of
       the same length. If you made that key, add this machine from a machine certified under it. Otherwise sign a new key
@@ -413,7 +354,6 @@ function machines(msg){
       a new shared key, certified with your recovery phrase, vouches again for the machines you keep, and any
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
       <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
-  wireMove();
   if(el('signAgain')) el('signAgain').onclick = () => newKeyForm();
   wireCustody();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
