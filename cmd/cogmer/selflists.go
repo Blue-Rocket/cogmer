@@ -434,6 +434,9 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 	if err := m.RecordRoom(roomID, firstNonEmpty(v.Name, roomID), showOnly); err != nil {
 		return err
 	}
+	if err := m.RecordEnclaveFounding(roomID, v.Enclave); err != nil {
+		return err
+	}
 	if err := m.Invite(roomID, id.User); err != nil {
 		return err
 	}

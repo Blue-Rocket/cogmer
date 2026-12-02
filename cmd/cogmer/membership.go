@@ -141,9 +141,10 @@ CREATE TABLE IF NOT EXISTS room_guests_cache (
   admitted INTEGER NOT NULL,
   PRIMARY KEY (room_id, user)
 );
--- The rooms whose counted founding made them enclaves, cached with the guest list and
--- rebuilt with it (D-374, an enclave is a room type fixed at creation, which admits only
--- machines on computers their users control or held by operators it allows).
+-- The rooms whose founding made them enclaves, from the room's events or from an offer's
+-- founding that hashes to the room, and kept once known, since the room's identifier fixes
+-- its type (D-374, an enclave is a room type fixed at creation, which admits only machines on
+-- computers their users control or held by operators it allows).
 CREATE TABLE IF NOT EXISTS enclave_rooms (
   room_id    TEXT PRIMARY KEY,
   custodians TEXT NOT NULL DEFAULT ''
@@ -1971,7 +1972,6 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 	for _, stmt := range []string{
 		`DELETE FROM room_guests_cache WHERE room_id = ?`,
 		`DELETE FROM room_guest_cutoffs WHERE room_id = ?`,
-		`DELETE FROM enclave_rooms WHERE room_id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, g.Room); err != nil {
 			return err
@@ -1983,8 +1983,11 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 			return err
 		}
 	}
+	// A room's identifier fixes whether it is an enclave and which operators it allows, so a
+	// room once known as an enclave stays one, though its events here hold no founding yet, as
+	// on a machine the enclave refuses (D-374).
 	if g.Enclave {
-		if _, err := tx.Exec(`INSERT INTO enclave_rooms (room_id, custodians) VALUES (?, ?)`, g.Room, strings.Join(g.Custodians, " ")); err != nil {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO enclave_rooms (room_id, custodians) VALUES (?, ?)`, g.Room, strings.Join(g.Custodians, " ")); err != nil {
 			return err
 		}
 	}
@@ -1999,12 +2002,26 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 	return tx.Commit()
 }
 
-// IsEnclave reports whether room's counted founding made it an enclave, as the cached guest
-// list holds it (D-374).
+// IsEnclave reports whether room's founding made it an enclave, as the room's events or an
+// offer of it showed (D-374).
 func (m *Membership) IsEnclave(room string) bool {
 	var n int
 	_ = m.db.QueryRow(`SELECT COUNT(*) FROM enclave_rooms WHERE room_id = ?`, room).Scan(&n)
 	return n > 0
+}
+
+// RecordEnclaveFounding records room as an enclave when f, the founding an offer of it carried,
+// founds it, so that a machine joining an enclave knows it is one before any of its guest events
+// arrive, and a machine the enclave does not admit, which never receives them, asks for none of
+// it and says in its view why (D-374). The founding fixes the type and the list of custodians by
+// the room's identifier, so the room's guest events, once cached, say the same. A nil f, or one
+// that does not found room, records nothing.
+func (m *Membership) RecordEnclaveFounding(room string, f *EnclaveFounding) error {
+	if !f.founds(room) {
+		return nil
+	}
+	_, err := m.db.Exec(`INSERT OR IGNORE INTO enclave_rooms (room_id, custodians) VALUES (?, ?)`, room, strings.Join(f.Custodians, " "))
+	return err
 }
 
 // EnclaveCustodians is the domains whose operators may hold the machines of the enclave room, as

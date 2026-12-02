@@ -970,6 +970,12 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 	if err := d.members.recordListsHeader(h); err != nil {
 		return err
 	}
+	// The answering machine's chain says where it runs and which operator hosts it, which the
+	// session's view of an enclave tells the user (D-371, a hosted user's cloud session in an
+	// enclave syncs with the machines the enclave admits).
+	if err := d.members.StoreChain(a.Chain); err != nil {
+		log.Printf("cloud: the chain of the machine your lists came from was not kept: %v", err)
+	}
 	certs, current := d.members.displayCerts(id.User)
 	for _, m := range a.Machines {
 		if c, ok := certs[m.Machine]; !ok || c.Kind != KindMachine || !current[m.Machine] || m.Endpoint == "" {

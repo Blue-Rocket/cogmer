@@ -303,6 +303,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/pair/", d.handlePairPage)
 	mux.HandleFunc("/verify/start", guardLocal(d.handleVerifyStart))
 	mux.HandleFunc("/verify/confirm", guardLocal(d.handleVerifyConfirm))
+	mux.HandleFunc("/pair/offers", guardLocal(d.handlePairOffers))
 	d.selfLocalRoutes(mux)
 	// Deliberately NOT guarded: /healthz, /events, /stream, /export, /image and the page itself are
 	// reads. A cross-origin page cannot read their responses, because we send no

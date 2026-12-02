@@ -622,6 +622,7 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/pair/string", sessionAction(d.handlePairString))
 	mux.HandleFunc("/verify/start", sessionAction(d.handleVerifyStart))
 	mux.HandleFunc("/verify/confirm", sessionAction(d.handleVerifyConfirm))
+	mux.HandleFunc("/pair/offers", sessionAction(d.handlePairOffers))
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
 	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))
 	return mux

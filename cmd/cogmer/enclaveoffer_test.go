@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +85,80 @@ func TestTheUsersListsCarryAnOfferedEnclavesFounding(t *testing.T) {
 		if got := l.rooms[room.RoomID].Enclave; (got != nil) != c.kept {
 			t.Errorf("%s: the lists took %+v", name, got)
 		}
+	}
+}
+
+// The pairing page shows, once the words match, each room the colleague being paired with has
+// offered the user and the user has not joined, an enclave with what the user is told of it
+// before joining (D-371), and nothing for a pairing whose link has expired.
+func TestThePairingPageShowsTheColleaguesOffersWithAnEnclavesAllowedOperators(t *testing.T) {
+	ana := newPasskeyTestUser(t, "ana")
+	a, own := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	const cal, dee = "user-cal", "user-dee"
+	nonce := []byte("cal's founding value")
+	founding := &EnclaveFounding{Founder: cal, Nonce: nonce, Custodians: []string{"acme.test"}}
+	enclave := RoomIDForEnclave(cal, nonce, founding.Custodians)
+	m := a.d.members
+	for _, o := range []Offer{
+		{RoomID: enclave, RoomName: "misty-canyon", Host: cal, Endpoint: "e", Enclave: founding},
+		{RoomID: "room-ordinary", RoomName: "quiet-harbor", Host: cal, Endpoint: "e"},
+		{RoomID: "room-dee", RoomName: "amber-field", Host: dee, Endpoint: "e"},
+		{RoomID: own.RoomID, RoomName: own.RoomName, Host: cal, Endpoint: "e"},
+	} {
+		if err := m.RecordOffer(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func(pairID string) pairOffersResponse {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		a.d.handlePairOffers(rec, httptest.NewRequest("POST", "/pair/offers", strings.NewReader(`{"pairId":"`+pairID+`"}`)))
+		var res pairOffersResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := ask(a.d.newPairing(cal))
+	if res.Error != "" || len(res.Offers) != 2 {
+		t.Fatalf("the pairing with cal shows %+v", res)
+	}
+	got := map[string]string{}
+	for _, o := range res.Offers {
+		got[o.RoomName] = o.Enclave
+	}
+	if got["misty-canyon"] != "This room is an enclave: its turns are kept only on computers its guests control, or by acme.test." {
+		t.Errorf("cal's enclave is shown with %q", got["misty-canyon"])
+	}
+	if n, ok := got["quiet-harbor"]; !ok || n != "" {
+		t.Errorf("cal's ordinary room is shown as %q, offered %v", n, ok)
+	}
+	if res := ask("no-such-pairing"); res.Error == "" || len(res.Offers) != 0 {
+		t.Errorf("a pairing that is not open shows %+v", res)
+	}
+}
+
+// A machine that joins a room an offer proved an enclave records it as an enclave before any of
+// its guest events arrive, so that a machine the enclave refuses, which never receives them,
+// knows the room is one; a founding that does not found the room records nothing (D-374).
+func TestJoiningAnOfferedEnclaveRecordsItAsOne(t *testing.T) {
+	ana := newPasskeyTestUser(t, "ana")
+	a, _ := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	m := a.d.members
+	nonce := []byte("cal's founding value")
+	f := &EnclaveFounding{Founder: "user-cal", Nonce: nonce, Custodians: []string{"acme.test"}}
+	room := RoomIDForEnclave("user-cal", nonce, f.Custodians)
+	forged := *f
+	forged.Custodians = []string{"evil.test"}
+	for _, g := range []*EnclaveFounding{nil, &forged} {
+		if err := m.RecordEnclaveFounding(room, g); err != nil || m.IsEnclave(room) {
+			t.Fatalf("a founding %+v that does not found the room recorded it as an enclave: %v", g, err)
+		}
+	}
+	if err := m.RecordEnclaveFounding(room, f); err != nil || !m.IsEnclave(room) {
+		t.Fatalf("the offered enclave was not recorded as one: %v", err)
+	}
+	if got := m.EnclaveCustodians(room); len(got) != 1 || got[0] != "acme.test" {
+		t.Errorf("the offered enclave allows %v", got)
 	}
 }

@@ -628,6 +628,8 @@ experience we want) would name ChatGPT Work as a way in. The steps are probe 3 i
 A user in a Claude Code cloud session, such as one started from the iPhone app, shares a
 conversation with colleagues without a daemon on their own computer being reachable.
 
+**A cloud session knows where only one of its user's machines runs.** The session keeps the custody record of the machine its lists came from, which that machine's chain carries, and no other of its user's (`takeLists` in `cmd/cogmer/cloud.go`, read on 2026-12-02), since the lists carry no custody records. In an enclave its view then names only that machine among the user's machines that keep no copy (D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave admits). Sending the user's custody records with the lists would answer it.
+
 **No limit is known on how long a Cowork cloud sandbox keeps its files.** A Cowork sandbox kept its state directory and a room's database across about 6.5 days idle, while its processes started afresh at the next prompt, on 2026-12-01 (`4c97ef8`). No run has left a sandbox idle longer or seen one discard its files, and no run has checked a Claude Code cloud session's sandbox. A run would leave a Cowork cloud task in a room idle for weeks, then prompt it and list its state directory as that run did.
 
 **The decisions that make the user the peer leave details undecided.** Each is needed by a

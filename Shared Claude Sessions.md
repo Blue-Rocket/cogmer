@@ -1051,8 +1051,9 @@ their own, and that a new session therefore sees earlier turns only while one of
 cloud session's view in the enclave tells them so again, so that the user knows before joining
 where their history of it comes from and when a new session lacks it.
 
-A machine on a computer someone else holds says, in its view of an enclave, that it holds
-none of the enclave and why, so that a user is not left wondering why it shows nothing.
+A machine on a computer someone else holds says, when it joins an enclave that does not allow
+its holder and in its view of the enclave, that it holds none of the enclave and why, so that a
+user is not left wondering why it shows nothing.
 
 A guest admitted to an enclave receives its turns only from their admission on, so that
 what guests said before someone arrived stays with those who were there.
@@ -1473,6 +1474,11 @@ because a guest who joined before verification would find the room silent
 (section 25). The host is told to finish verifying, and the invitation is delivered
 when they do. The output presents this as one step remaining, never as a refusal,
 because trying to start a room is the moment a user is willing to verify.
+
+Once the two words of a pairing match, the page the user paired on shows each room the
+colleague has invited the user to as the invitation arrives, an enclave with what the user
+is told of it before joining, so that a user invited before pairing learns of the room where
+they are already looking.
 
 A name locates a room, and a guest list admits a user.
 
@@ -2301,6 +2307,14 @@ user knows where what they read is kept. An enclave held only elsewhere is liste
 machines that can show it and does not open, so that the user is told where to read it
 while the enclave's turns never reach a page whose script someone the enclave does not admit
 may serve.
+
+The pane on the daemon's page and on a hosted user's page offers to create a room, ordinary
+or an enclave, and for an enclave shows a box to tick for each operator the enclave can
+allow, none ticked, so that a user who reads their rooms in a browser, a hosted user among
+them, creates one without a session or a typed name.
+
+A room's page with no turns and no session of the user's in the room says how to join it from
+a session, so that a room created in the pane is not left empty without the user knowing why.
 
 Machines synchronize their event stores, so every user sees roughly the same room:
 

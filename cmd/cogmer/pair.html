@@ -129,7 +129,29 @@ function paired(heldBy){
     ever share, and you will not be asked again.</p>
     ${held ? `<p style="margin:0 0 4px">What you share with them is also kept where they say:</p><ul>${held}</ul>` : ''}
     <p class="hint" style="margin:0">If their key ever changes, that is an alarm — not a new first meeting.</p>
-    </div><p class="hint">You can close this tab.</p>`);
+    </div><div id="offers"></div><p class="hint">You can close this tab.</p>`);
+  watchOffers();
+}
+
+// A colleague's machine holds back the rooms it invited you to until you are paired (D-106), and
+// sends them now. Each is shown as it arrives, an enclave with the operators it allows and what
+// that means for your machines held by others (D-371), while this pairing's link lasts.
+function watchOffers(){
+  const box = document.getElementById('offers');
+  let shown = '';
+  const tick = async () => {
+    let res;
+    try { res = await post('/pair/offers', {pairId: PAIR_ID}); } catch(e){ return; }
+    if(res.error) return;
+    const html = (res.offers||[]).map(o => `<div class="card"><p style="margin:0 0 10px">${esc(PEER_NAME)} invited you
+      to the room <b>${esc(o.roomName)}</b>. Join it from a session: <code>/cogmer:room-join ${esc(o.roomName)}</code> in
+      Claude Code or <code>$cogmer room-join ${esc(o.roomName)}</code> in Codex.</p>
+      ${o.enclave ? `<p style="margin:0">${esc(o.enclave)}</p>` : ''}</div>`).join('');
+    // Rewritten only when it changes, so that text the reader selected stays selected.
+    if(html !== shown){ box.innerHTML = html; shown = html; }
+    setTimeout(tick, 3000);
+  };
+  tick();
 }
 
 function mismatch(fingerprint){

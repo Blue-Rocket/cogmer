@@ -12,16 +12,19 @@
 //
 //	containerdriver post <path>   POST stdin as JSON to the daemon, print the reply
 //	containerdriver get <path>    GET from the daemon, print the reply
+//	containerdriver stream <path> GET a stream of the daemon's, print its first event's data
 //	containerdriver write <file>  write stdin to a file, making its directory
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -38,6 +41,8 @@ func main() {
 		request(http.MethodPost, os.Args[2], body)
 	case "get":
 		request(http.MethodGet, os.Args[2], nil)
+	case "stream":
+		firstEvent(os.Args[2])
 	case "write":
 		body, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -81,6 +86,34 @@ func request(method, path string, body []byte) {
 		fail("%s: %s", resp.Status, bytes.TrimSpace(out))
 	}
 	_, _ = os.Stdout.Write(out)
+}
+
+// firstEvent reads the stream at path, as the page's EventSource does, and prints the data of
+// its first event, which is the state the page draws first.
+func firstEvent(path string) {
+	address := os.Getenv("COGMER_ADDR")
+	if address == "" {
+		address = "127.0.0.1:4782"
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get("http://" + address + path)
+	if err != nil {
+		fail("%v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		out, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		fail("%s: %s", resp.Status, bytes.TrimSpace(out))
+	}
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+			_, _ = os.Stdout.WriteString(data)
+			return
+		}
+	}
+	fail("the stream ended with no event: %v", sc.Err())
 }
 
 func fail(format string, args ...any) {
