@@ -619,6 +619,18 @@ does, and says when the session is asleep.
 Anyone who holds that link can read the room while the session is awake, and the commands that print
 it say so, so that a user who shares the link knows what they give.
 
+A cloud session of a user whose identity is a passkey takes part in a room only once the user approves
+that session for that room with their passkey, on the page its link opens, which the domain their
+passkey belongs to serves and which shows the room the session asks to join, so that whoever copies the
+cloud environment's value speaks in no room the user did not approve.
+
+A cloud session that waits for its user's approval says so and gives the link, so that a user does not
+believe a session shares that does not.
+
+The user approves a cloud session again for each room once the session's key is renewed, since an
+approval names the key it is for, so that a copy of the cloud environment's value, which can make keys
+of its own, never inherits an approval.
+
 The page says what keeping the value in a plugin reveals before it offers the plugin, so that the
 user chooses knowing that a service the user does not run holds the credential.
 

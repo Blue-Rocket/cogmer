@@ -161,6 +161,12 @@ async function main() {
     return;
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));
+    // A cloud session's joining a room is signed only on that session's own page, which shows the
+    // room it reads (D-382).
+    if (record.scheme === 7) {
+      ask.textContent = "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
+      return;
+    }
     if (!signInAllowed(record, ret)) {
       ask.textContent = "Nothing to do: this asks to sign you in to a page other than the one that sent you here.";
       return;

@@ -252,6 +252,14 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	if roomID != "" && !d.members.IsGuest(roomID, req.PeerID) {
 		return &notGuestError{peer: req.PeerID}
 	}
+	// A passkey user's cloud session asks for a room only once its user's passkey has signed that
+	// the session takes part there (D-381, a passkey user's cloud session takes part in a room
+	// only with a record their passkey signs for that session and room).
+	if req.Chain != nil {
+		if err := d.members.checkJoined(req.PeerID, link, req.Chain, roomID); err != nil {
+			return fmt.Errorf("%s may not ask for the room: %w", PeerName(req.Signer), err)
+		}
+	}
 	// An enclave is held only by machines on computers their users control, and by cloud
 	// sessions (D-374, an enclave is a room type fixed at creation, which admits only machines
 	// on computers their users control or held by operators it allows).

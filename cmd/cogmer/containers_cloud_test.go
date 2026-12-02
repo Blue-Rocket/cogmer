@@ -3,10 +3,19 @@
 package main
 
 import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
+	"net"
+	"net/http"
+	"net/url"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // Cloud sessions in containers (D-216, D-245, D-246, D-247): a cloud environment added
@@ -15,16 +24,82 @@ import (
 // name and speaks in it as alice.
 
 // addCloudBox adds a cloud environment named name on m's machines page and starts a
-// container called name with the value the page showed. It returns the container and
-// the cloud key the value holds.
+// container called name with the value the page showed, registered with a relay on the
+// host, through which the test reaches the session as its page does (D-382, a passkey
+// user's cloud session's link opens a page on their domain that reads the room and
+// signs the session's joining). It returns the container and the cloud key the value
+// holds.
 func addCloudBox(t *testing.T, c *cluster, m *box, name string) (*box, string) {
 	t.Helper()
 	res := addCloudOn(t, m, name)
 	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
 		t.Fatalf("%s's page added no cloud environment: %s", m.name, res.Error)
 	}
-	cloud := c.startWith(name, harnessImage(t, imageWork), cloudKeyVar+"="+res.Value)
+	cloud := c.startWith(name, harnessImage(t, imageWork), cloudKeyVar+"="+res.Value, "COGMER_RELAY_URL="+containerRelay(t, c))
 	return cloud, res.Machine
+}
+
+// containerRelay is a relay served on the host, at the address the containers on c's
+// network reach the host by, which the test process reaches at the same address.
+func containerRelay(t *testing.T, c *cluster) string {
+	t.Helper()
+	if c.relay != "" {
+		return c.relay
+	}
+	out, err := exec.Command("docker", "network", "inspect", "-f", "{{range .IPAM.Config}}{{.Gateway}}{{end}}", c.network).Output()
+	gateway := strings.TrimSpace(string(out))
+	if err != nil || gateway == "" {
+		t.Fatalf("the gateway of %s: %v %q", c.network, err, out)
+	}
+	l, err := net.Listen("tcp", gateway+":0")
+	if err != nil {
+		t.Fatalf("listening at %s for the relay: %v", gateway, err)
+	}
+	srv := &http.Server{Handler: newRelayServer(testRelayConfig()).handler()}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	c.relay = "ws://" + l.Addr().String()
+	return c.relay
+}
+
+// approveCloudJoin does what the user does on the cloud session's page for room: it
+// takes the link the session's commands print, dials the key the link names through the
+// relay with the page's Noise handshake, opens with the token, asks for the join record
+// of the room the link names, has the user's passkey sign it as on the user's domain,
+// and sends it back over the same connection (D-381, a passkey user's cloud session
+// takes part in a room only with a record their passkey signs for that session and room).
+func approveCloudJoin(t *testing.T, c *cluster, cloud *box, p *softPasskey, room string) {
+	t.Helper()
+	var link viewLink
+	cloud.mustPost("/view/link", map[string]string{"room": room}, &link)
+	want := "https://" + testDomain + cloudPagePath + "#"
+	if !strings.HasPrefix(link.URL, want) || !link.WaitsForJoin {
+		t.Fatalf("the cloud session's link is %+v, not its page on %s waiting for approval", link, testDomain)
+	}
+	frag, err := url.ParseQuery(strings.TrimPrefix(link.URL, want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(frag.Get("m"))
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		t.Fatalf("the link names no key: %q", frag.Get("m"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, containerRelay(t, c)+"/dial?"+url.Values{"key": {frag.Get("m")}, "proto": {relayProtoNoise}}.Encode(), nil)
+	if err != nil {
+		t.Fatalf("dialing the cloud session through the relay: %v", err)
+	}
+	page := openPageSession(t, ctx, ws, ed25519.PublicKey(raw))
+	page.line(frag.Get("k"))
+	status, body := page.get("/join?room=" + url.QueryEscape(frag.Get("r")))
+	var ask joinAsk
+	if status != "200" || json.Unmarshal(body, &ask) != nil || ask.Joined || ask.Record == nil {
+		t.Fatalf("the cloud session's page was answered %s %s", status, body)
+	}
+	if status, body := page.postJSON("/join/signed", testJoin(t, p, ask.Record.User, ask.Record.Session, ask.Record.Room)); status != "200" {
+		t.Fatalf("the cloud session did not take the signed record: %s %s", status, body)
+	}
 }
 
 // addCloudOn adds a cloud environment named name on m's machines page, having m's passkey sign
@@ -69,6 +144,7 @@ func TestContainerCloudSessionSpeaksAsItsUserUntilItsKeyIsRemoved(t *testing.T) 
 	cloud, cloudKey := addCloudBox(t, c, r.alice, "alice-web")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
+	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)
 
 	// The session's turn reaches bob as alice's, from her cloud environment, and
 	// reaches alice's machine as her own (D-232, D-233).
@@ -147,7 +223,7 @@ func TestContainerCloudSessionWaitsForItsUsersMachineAndCatchesUp(t *testing.T) 
 
 	res := addCloudOn(t, r.alice, "alice-web")
 	r.alice.disconnect()
-	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+res.Value)
+	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+res.Value, "COGMER_RELAY_URL="+containerRelay(t, c))
 	cloudS := "session-cloud-1"
 
 	// With none of alice's machines reachable, the session knows no room, and its hooks
@@ -162,6 +238,48 @@ func TestContainerCloudSessionWaitsForItsUsersMachineAndCatchesUp(t *testing.T) 
 
 	r.alice.connect()
 	cloudJoinByName(t, cloud, cloudS, r.name, 90*time.Second)
+	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)
 	got := handOver(t, r.name, cloud, cloudS, r.bob, r.bobS, "alice in the cloud, once her laptop woke")
 	mustSee(t, "bob", got, "alice in the cloud, once her laptop woke")
+}
+
+// A passkey user's cloud session that joins a room by name takes part in it only once the
+// user's passkey signs, on the session's page, that the session joins that room: until
+// then bob's machine and alice's own refuse its turn and leave it on offer, and the
+// session's assistant is told where the user approves it; once the session's page has the
+// passkey sign the record, the turn it wrote before reaches both, and so does the next
+// (D-381, a passkey user's cloud session takes part in a room only with a record their
+// passkey signs for that session and room; D-382, a passkey user's cloud session's link
+// opens a page on their domain that reads the room and signs the session's joining).
+func TestContainerCloudSessionTakesPartInARoomOnlyOnceItsUserApprovesItOnItsPage(t *testing.T) {
+	c := newCluster(t)
+	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
+	handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")
+
+	cloud, _ := addCloudBox(t, c, r.alice, "alice-web")
+	cloudS := "session-cloud-1"
+	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
+
+	given := cloud.turn(cloudS, "alice in the cloud before approving", "noted")
+	if !strings.Contains(given, "has not yet approved this cloud session") || !strings.Contains(given, cloudPagePath+"#") {
+		t.Fatalf("the waiting session was not told where its user approves it; it was given:\n%s", given)
+	}
+	time.Sleep(15 * time.Second)
+	for _, m := range []*box{r.bob, r.alice} {
+		if m.viewHas(r.name, "alice in the cloud before approving") {
+			t.Fatalf("%s took a turn from a cloud session its user had not approved for the room", m.name)
+		}
+	}
+
+	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)
+	for _, m := range []*box{r.bob, r.alice} {
+		eventually(t, 90*time.Second, "the turn written before approval reaching "+m.name, func() (bool, string) {
+			cloud.turn(cloudS, "probe after approving", "noted")
+			return m.viewHas(r.name, "alice in the cloud before approving"), "not in the view"
+		})
+	}
+	got := handOver(t, r.name, cloud, cloudS, r.bob, r.bobS, "alice in the cloud once approved")
+	mustSee(t, "bob", got, "alice in the cloud once approved")
+	got = handOver(t, r.name, r.bob, r.bobS, cloud, cloudS, "bob answers the approved session")
+	mustSee(t, "the cloud session", got, "bob answers the approved session")
 }

@@ -169,6 +169,11 @@ type Chain struct {
 	// commitments (D-380). It counts for nothing else, and no receiver refuses a chain for
 	// lacking it.
 	Domain *OperatorCert `json:"domain,omitempty"`
+	// Joins are a passkey user's cloud session's records, each signed by the user's passkey,
+	// that the session's key takes part in one room (D-381, a passkey user's cloud session takes
+	// part in a room only with a record their passkey signs for that session and room), which a
+	// receiver needs before an act of the session in that room.
+	Joins []CloudJoin `json:"joins,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.
@@ -930,6 +935,14 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 	}
 	if link.Signer != signer {
 		return ChainLink{}, fmt.Errorf("chain ends at %.24s, not at the key that signed", link.Signer)
+	}
+	if len(c.Joins) > 0 && m.Kind != KindCloud {
+		return ChainLink{}, errors.New("join records under a machine key, which only a cloud session carries")
+	}
+	for _, j := range c.Joins {
+		if err := j.VerifyFor(user, link.Signer); err != nil {
+			return ChainLink{}, fmt.Errorf("join record: %w", err)
+		}
 	}
 	return link, nil
 }

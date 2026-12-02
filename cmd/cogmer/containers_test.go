@@ -175,6 +175,8 @@ type cluster struct {
 	id       string
 	network  string
 	stampURL string
+	// relay is the relay on the host that cloud sessions register with, once a test starts it.
+	relay    string
 	mu       sync.Mutex
 	machines []*box
 }

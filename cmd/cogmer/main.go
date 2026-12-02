@@ -626,6 +626,7 @@ func runDaemon() {
 			d.selfCheck = relaySelfCheck(rl)
 			d.relayNow = rl.Registered
 			if v := rl.View(); v != nil && d.pageStatic == nil {
+				d.viewKey = rl.key
 				go d.ServeView(v)
 				log.Printf("  browser view  through the relay, for a page that holds the link's token")
 			}
