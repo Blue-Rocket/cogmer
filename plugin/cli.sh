@@ -16,8 +16,11 @@
 # the explanation and the person sees only a failed shell line. Every message below
 # is written to be read by the model and relayed, which needs the turn to run.
 #
-# It never waits for an install. A command answers at once and says what to do, so
-# that no command holds a session up (§3.1, D-191).
+# Outside a cloud session it never waits for an install. A command answers at once and
+# says what to do, so that no command holds a session up (§3.1, D-191). In a cloud
+# session, which starts every task with no program, it waits for the download, for at
+# most COGMER_INSTALL_WAIT seconds, and then runs the command (D-385, a command in a
+# cloud session waits for the download and then runs).
 set -u
 . "$(dirname "$0")/hooks-handlers/common.sh"
 
@@ -93,10 +96,13 @@ older_than_plugin() {
     [ "$(printf "%s\n%s\n" "$have" "$want" | sort -V | head -1)" = "$have" ]
 }
 
-if bin="$(cogmer_binary)"; then
+# run_command runs the command with the binary at $1 and prints what it says.
+run_command() {
+  local bin="$1" out status have
+  shift
   if [ "${1:-}" = restart ]; then
     restart_daemon "$bin"
-    exit 0
+    return 0
   fi
   out="$(mktemp)"
   "$bin" "$@" > "$out" 2>&1
@@ -111,10 +117,51 @@ if bin="$(cogmer_binary)"; then
     cat "$out"
   fi
   rm -f "$out"
+}
+
+if bin="$(cogmer_binary)"; then
+  run_command "$bin" "$@"
   exit 0
 fi
 
 read -r state age detail <<< "$(install_state)"
+
+# A cloud session starts every task in a new sandbox with no program, so the first command of
+# every task would otherwise have to be typed twice (D-385). The command starts the download unless one is running, as below, and
+# waits for the binary while the download has not failed. The wait ends at
+# COGMER_INSTALL_WAIT seconds, 60 unless a test sets it, well inside the 120s that Claude Code
+# gives a command's shell line and the model's shell. A failed install, which the installer
+# would not retry inside its hour, is not waited for.
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ "$state" != failed ]; then
+  case "$state" in
+    installing) ;;
+    stalled)
+      rmdir "$home_dir/.install.lock" 2>/dev/null
+      clear_install_state
+      start_install
+      ;;
+    *) start_install ;;
+  esac
+  limit="${COGMER_INSTALL_WAIT:-60}"
+  waited=0
+  while [ "$waited" -lt "$limit" ]; do
+    sleep 1
+    waited=$((waited + 1))
+    if bin="$(cogmer_binary)"; then
+      run_command "$bin" "$@"
+      exit 0
+    fi
+    read -r state age detail <<< "$(install_state)"
+    [ "$state" = failed ] && break
+  done
+  if [ "$state" != failed ]; then
+    echo "cogmer is still downloading into this cloud session. Nothing is wrong."
+    echo
+    echo "This command waited ${limit}s for it and has not run. In a minute, run the same"
+    echo "command again. ~/.cogmer/install.log says what happened if it does not arrive."
+    exit 0
+  fi
+fi
 case "$state" in
   installing)
     echo "cogmer is still downloading. Nothing is wrong."
