@@ -21,7 +21,7 @@ nothing until they give it (D-313, a colleague has a name only when the user giv
   `cmd/cogmer/sas_test.go`, `TestAPairingStringCarriesAChosenNameOnly`.
 - The name is a claim by whoever sent the string, and a substituted string carries a
   substituted name, which is safe because the colleague it names is unverified, and
-  exchanges nothing, until the two words match on a call. D-313 (a colleague has a name only when the user gives one).
+  exchanges nothing, until the two words match on a call or the user confirms an invitation link or its reply. D-313 (a colleague has a name only when the user gives one).
 - The name arrives from another machine and becomes a unique key and an argument to
   `resolvePeer`, so `sanitizeName` strips what would break the format, span lines or be
   invisible, collapses whitespace and caps the length, and whatever it does the endpoint

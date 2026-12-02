@@ -15,8 +15,6 @@ is `Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" <subcommand>:*)`, naming that one s
   refuses arguments that add a `;` command or a `$(...)` substitution. `plugin/commands/room-create.md`.
 - Each shell line and its pattern name the same subcommand, and no pattern is wider than its
   line. `cmd/cogmer/command_test.go`, `TestCommandFilesRunCliThroughBashAndAllowOnlyTheirOwnSubcommands`.
-- The Cowork copies carry no shell line, so they do not change. `cmd/cogmer/cowork_setup_test.go`,
-  `TestNoCoworkCommandIsModelInvocableOrRunsAShell`.
 
 **Rejected.**
 - *Keeping the direct call and relying on the mode bit.* A cache or install that drops the bit

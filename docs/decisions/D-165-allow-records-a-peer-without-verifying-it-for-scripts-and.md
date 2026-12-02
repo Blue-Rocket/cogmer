@@ -8,7 +8,7 @@ records the peer with none, shown by their claim with the end of their key until
 names them (D-316, a colleague the user has not named is shown by their claim with the end of their key).
 
 **Support.**
-- A peer is verified only when two users compare words, which `allow` does not do.
+- A peer is verified only when two users compare words or confirm an invitation link and its reply, neither of which `allow` does. D-055 (a peer is verified by the two-word comparison or by an invitation link and its reply).
   `cmd/cogmer/main.go`, `runAllow`.
 - Scripts and tests cannot take part in a ceremony that needs a second person on a call.
   `cmd/cogmer/ui_test.go`, which records a peer as a script would.

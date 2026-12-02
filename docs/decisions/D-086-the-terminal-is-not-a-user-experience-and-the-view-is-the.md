@@ -26,8 +26,8 @@ domain's site).
   a channel they trust, with no call).
 - The daemon and its view are a local service and a web page, so every piece of experience
   placed there is a piece a second host does not have to reimplement, and it gets there
-  without an adapter or a speculative abstraction. D-043 (a second host is prepared for by
-  naming, never by machinery).
+  without an adapter or a speculative abstraction: a host's hooks speak the one protocol
+  every host shares. D-202 (host-specific hooks use the shared peer protocol).
 
 **Limits.** The pairing ceremony itself lives in the view as D-088 (the pairing ceremony
 lives in the view) states, at an address of its own for each pairing (D-180, every pairing has its own

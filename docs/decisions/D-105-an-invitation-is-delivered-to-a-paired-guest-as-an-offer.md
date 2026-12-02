@@ -35,7 +35,7 @@ given a string to send by hand only when the daemon reaches none of the guest's 
   metadata for something that happens rarely, where a push fails at once and visibly and costs
   nothing between invitations.
 
-**Limits.** The only remaining manual exchange is between people who have never paired. D-051
+**Limits.** The only remaining manual exchange is between people who have never paired, whom an invitation link and its reply pair as the invitation is made (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call), and between strangers. D-051
 (stranger pairing is not a supported case).
 
 **Revisit when** paired users acquire a standing reason to poll each other, since pull then

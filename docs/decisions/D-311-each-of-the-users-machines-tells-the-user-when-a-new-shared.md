@@ -8,4 +8,6 @@
 - *A machine that sees a current shared key it does not hold telling the user that none of their machines made it.* After a new key every machine but the one that made it lacks it, no machine knows what the others did, and a field naming the machine that made it says whatever the page that had it signed chose.
 - *A new shared key co-signed by a machine certified under the one before, so the notice can name the machine that made it.* It costs a field and a signature, and a hosted machine's operator holds a machine that could co-sign, so it helps only against a hostile page, which the chain and the notice undo.
 
+**Limits.** Adding a suspended machine again with the passkey rests on D-309 (a user's master key is a passkey for their domain's site), which is not built.
+
 **Revisit when** a passkey's prompt can show the user what it signs.

@@ -14,7 +14,7 @@ import (
 )
 
 // What leaves the machine is told to users in plugin/README.md ("What leaves your
-// machine"), and D-192 (the public relay is an accepted dependency) and D-115 (a
+// machine"), and D-342 (a machine is reached through its domain's relay) and D-115 (a
 // centralized component must trace to a disclosed tradeoff) rest on it. A new way
 // out is a change to what a user is told, so each test here fails when one appears,
 // and the failure says to update the README and decide the new path before adding

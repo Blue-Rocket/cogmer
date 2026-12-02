@@ -17,7 +17,7 @@ failed-verification state exists.
 - A stored failure would invite an interface that offers to retry, and a mismatch must
   refuse and must not present itself as a transient error worth repeating.
   `cmd/cogmer/sas.go`.
-- `known_peers.verified_at` is empty until two users compare words, and the unverified
+- `known_peers.verified_at` is empty until two users compare words or confirm a link, and the unverified
   marker in injected text follows it. `cmd/cogmer/sas_test.go`,
   `TestTheUnverifiedMarkerTracksVerification`.
 
