@@ -81,6 +81,15 @@ func (m *Membership) StoreChain(c Chain) error {
 			}
 		}
 	}
+	// An earlier key's record is kept as that key's, once it verifies for it; whether the
+	// session's key takes part under it is checkJoined's question, with the chain's handovers.
+	for _, j := range c.EarlierJoins {
+		if c.Session != nil && j.VerifyFor(c.Shared.User, j.Session) == nil {
+			if err := put(RecordCloudJoin, j); err != nil {
+				return err
+			}
+		}
+	}
 	if c.Session != nil {
 		return put(RecordSession, *c.Session)
 	}

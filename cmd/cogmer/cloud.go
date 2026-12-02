@@ -619,9 +619,16 @@ func (d *Daemon) renewSession(now time.Time) error {
 	}
 	shared, cloud := d.cloudCerts()
 	cert := CertifySession(c.setup.key, c.setup.user, pub, now.Add(c.ttl))
-	// A new key carries no join record of a passkey user's, since each names the key it lets take
-	// part in a room, so the user approves the new key for each room again (D-381).
+	// The old key hands the session's join records to the new one, while its certificate runs
+	// (D-383, a renewed cloud session key takes part in the rooms its predecessor was approved for,
+	// by a handover the predecessor signs).
+	d.mu.Lock()
+	old := d.id
+	d.mu.Unlock()
 	chain := Chain{Shared: shared, Machine: cloud, Session: &cert, Stamp: c.setup.stamp, Custody: c.setup.custody}
+	if old.HasUser() && old.User == c.setup.user && old.Chain.Session != nil && old.Chain.Session.CloudKey == cloud.Machine {
+		chain.Handovers, chain.EarlierJoins = handOverChain(old.Chain, old.private, cert, now)
+	}
 	signer := PeerIDFromPublic(pub)
 	if _, err := chain.Verify(c.setup.user, signer); err != nil {
 		return fmt.Errorf("the session's chain does not verify: %w", err)
@@ -680,7 +687,8 @@ func (d *Daemon) refreshCloudChain() error {
 		return nil
 	}
 	sess := *id.Chain.Session
-	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp, Custody: id.Chain.Custody, Joins: id.Chain.Joins}
+	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp, Custody: id.Chain.Custody, Joins: id.Chain.Joins,
+		Handovers: id.Chain.Handovers, EarlierJoins: id.Chain.EarlierJoins}
 	if _, err := chain.Verify(id.User, id.PeerID); err != nil {
 		return nil
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 )
 
@@ -118,11 +120,21 @@ func (m *Membership) checkJoined(user string, link ChainLink, c *Chain, room str
 	if room == "" || !IsP256ID(user) || link.Kind != KindCloud {
 		return nil
 	}
-	if c != nil && slices.ContainsFunc(c.Joins, func(j CloudJoin) bool { return j.Room == room }) {
+	inRoom := func(j CloudJoin) bool { return j.Room == room }
+	if c != nil && (slices.ContainsFunc(c.Joins, inRoom) || slices.ContainsFunc(c.EarlierJoins, inRoom)) {
 		return nil
 	}
 	if m.heldJoin(user, link.Signer, room) {
 		return nil
+	}
+	// A key handed over from one this machine keeps a record of takes part where that key did
+	// (D-383). The chain has verified, so its handovers lead to the signer.
+	if c != nil {
+		for _, h := range c.Handovers {
+			if m.heldJoin(user, h.From.Session, room) {
+				return nil
+			}
+		}
 	}
 	return errNotJoined
 }
@@ -155,7 +167,7 @@ func (d *Daemon) needsJoin(room string) bool {
 	if d.cloud == nil || !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.Session == nil {
 		return false
 	}
-	for _, j := range id.Chain.Joins {
+	for _, j := range append(append([]CloudJoin{}, id.Chain.Joins...), id.Chain.EarlierJoins...) {
 		if j.Room == room {
 			return false
 		}
@@ -275,4 +287,117 @@ func (d *Daemon) cloudJoinNotice(session string, room Room) string {
 		", so neither their colleagues' machines nor their own take part with it there, and its turns are not shared." +
 		" Give the user this link, where they approve it with their passkey: " +
 		cloudPageURL(d.domain(), d.viewKey, d.viewToken(), room.RoomName) + "\n</cogmer-notice>\n"
+}
+
+// sessionHandoverScheme is the handover's scheme. A later format takes a new number, and this one
+// is never edited, since receivers hold chains that carry it.
+const sessionHandoverScheme = 1
+
+// SessionHandover is a cloud session's word, signed with the key it is giving up, that the key it
+// names next speaks for the same session (D-383, a renewed cloud session key takes part in the rooms
+// its predecessor was approved for, by a handover the predecessor signs). From is the earlier key's
+// certificate from the cloud key, carried so that a receiver checks the earlier key was the cloud
+// key's and when its certificate ran out.
+type SessionHandover struct {
+	Scheme    int         `json:"scheme"`
+	User      string      `json:"user"`
+	From      SessionCert `json:"from"`
+	To        string      `json:"to"`
+	Signature string      `json:"signature"`
+}
+
+// HandOver is the handover from the session key priv, certified by from, to the key to.
+func HandOver(priv ed25519.PrivateKey, from SessionCert, to string) SessionHandover {
+	h := SessionHandover{Scheme: sessionHandoverScheme, User: from.User, From: from, To: to}
+	msg, _ := h.signingBytes()
+	h.Signature = signID(priv, msg)
+	return h
+}
+
+func (h SessionHandover) signingBytes() ([]byte, error) {
+	if h.Scheme != sessionHandoverScheme {
+		return nil, unknownScheme("cloud session's key handover", h.Scheme)
+	}
+	var b idBytes
+	b.str(protocolNamespace + "/session-handover/v1")
+	b.num(sessionHandoverScheme)
+	b.str(h.User)
+	b.str(h.From.CloudKey)
+	b.str(h.From.Session)
+	b.str(h.To)
+	return b, nil
+}
+
+// verifyHandovers checks that hs lead, one key to the next, to the session certificate next, all
+// under the cloud key cloud for user, and gives the earlier keys they name. Each handover is signed
+// by the key it gives up, whose certificate verifies under the cloud key, and the certificate of the
+// key it hands to runs out no more than sessionCertTTL after the giving key's did, so that a key
+// whose certificate had run out when it signed, which a renewal never hands over, cannot hand a
+// session's approvals to a key certified later (D-247, a cloud session's key is certified for
+// twenty-four hours).
+func verifyHandovers(hs []SessionHandover, user string, cloud ed25519.PublicKey, next SessionCert) (map[string]bool, error) {
+	earlier := map[string]bool{}
+	cloudID := PeerIDFromPublic(cloud)
+	for i := len(hs) - 1; i >= 0; i-- {
+		h := hs[i]
+		msg, err := h.signingBytes()
+		if err != nil {
+			return nil, err
+		}
+		if h.User != user || h.From.User != user {
+			return nil, errors.New("a key handover is for another user")
+		}
+		if h.To != next.Session {
+			return nil, errors.New("a key handover names a key other than the one after it")
+		}
+		if h.From.Session == cloudID || h.From.Session == h.To || earlier[h.From.Session] {
+			return nil, errors.New("a key handover from the cloud key, to itself, or from a key handed over before")
+		}
+		if err := h.From.VerifyBy(cloud); err != nil {
+			return nil, fmt.Errorf("a key handover's earlier certificate: %w", err)
+		}
+		fromExp, err1 := time.Parse(time.RFC3339, h.From.Expires)
+		toExp, err2 := time.Parse(time.RFC3339, next.Expires)
+		if err1 != nil || err2 != nil {
+			return nil, errors.New("a key handover's certificates carry an expiry that does not parse")
+		}
+		if toExp.After(fromExp.Add(sessionCertTTL)) {
+			return nil, errors.New("a key handover to a key certified after the giving key's certificate ran out")
+		}
+		pub, err := PublicFromPeerID(h.From.Session)
+		if err != nil {
+			return nil, fmt.Errorf("a key handover's earlier key: %w", err)
+		}
+		if err := checkID(pub, msg, h.Signature, "the key the handover gives up"); err != nil {
+			return nil, fmt.Errorf("a key handover: %w", err)
+		}
+		earlier[h.From.Session] = true
+		next = h.From
+	}
+	return earlier, nil
+}
+
+// handOverChain is the chain of a session whose key is renewed from the chain old, whose key priv
+// signs, to the key next certifies: the old key's join records travel as earlier ones, behind a
+// handover the old key signs, so that the new key takes part where the old one did (D-383). It
+// carries nothing when the old chain holds no join record, and nothing when the old key's
+// certificate ran out before now, since such a key cannot hand over.
+func handOverChain(old *Chain, priv ed25519.PrivateKey, next SessionCert, now time.Time) ([]SessionHandover, []CloudJoin) {
+	if old == nil || old.Session == nil || len(old.Joins)+len(old.EarlierJoins) == 0 {
+		return nil, nil
+	}
+	if exp, err := time.Parse(time.RFC3339, old.Session.Expires); err != nil || !now.Before(exp) {
+		return nil, nil
+	}
+	joins := append(append([]CloudJoin{}, old.EarlierJoins...), old.Joins...)
+	hs := append(append([]SessionHandover{}, old.Handovers...), HandOver(priv, *old.Session, next.Session))
+	// The handovers before the earliest key a join record names carry nothing.
+	named := map[string]bool{}
+	for _, j := range joins {
+		named[j.Session] = true
+	}
+	for len(hs) > 0 && !named[hs[0].From.Session] {
+		hs = hs[1:]
+	}
+	return hs, joins
 }

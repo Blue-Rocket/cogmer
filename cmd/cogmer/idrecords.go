@@ -174,6 +174,13 @@ type Chain struct {
 	// part in a room only with a record their passkey signs for that session and room), which a
 	// receiver needs before an act of the session in that room.
 	Joins []CloudJoin `json:"joins,omitempty"`
+	// Handovers lead, each signed by the key it gives up, from earlier keys of the same cloud
+	// session to the session's key, earliest first, and EarlierJoins are the join records of
+	// those earlier keys, which the session's key takes part under (D-383, a renewed cloud
+	// session key takes part in the rooms its predecessor was approved for, by a handover the
+	// predecessor signs).
+	Handovers    []SessionHandover `json:"handovers,omitempty"`
+	EarlierJoins []CloudJoin       `json:"earlierJoins,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.
@@ -942,6 +949,24 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 	for _, j := range c.Joins {
 		if err := j.VerifyFor(user, link.Signer); err != nil {
 			return ChainLink{}, fmt.Errorf("join record: %w", err)
+		}
+	}
+	if len(c.Handovers)+len(c.EarlierJoins) > 0 {
+		if m.Kind != KindCloud {
+			return ChainLink{}, errors.New("key handovers under a machine key, which only a cloud session carries")
+		}
+		cloudPub, _ := PublicFromPeerID(m.Machine)
+		earlier, err := verifyHandovers(c.Handovers, user, cloudPub, *c.Session)
+		if err != nil {
+			return ChainLink{}, err
+		}
+		for _, j := range c.EarlierJoins {
+			if !earlier[j.Session] {
+				return ChainLink{}, errors.New("an earlier join record names a key no handover leads from")
+			}
+			if err := j.VerifyFor(user, j.Session); err != nil {
+				return ChainLink{}, fmt.Errorf("earlier join record: %w", err)
+			}
 		}
 	}
 	return link, nil

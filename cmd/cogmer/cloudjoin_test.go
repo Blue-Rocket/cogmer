@@ -280,17 +280,29 @@ func TestACloudSessionTakesItsJoinRecordFromItsPage(t *testing.T) {
 		t.Error("the link says the joined session still waits")
 	}
 
-	// A new session key carries no join record, so the user approves it again.
+	// A new session key takes the old key's record behind a handover the old key signs, so the user
+	// does not approve it again (D-383, a renewed cloud session key takes part in the rooms its
+	// predecessor was approved for, by a handover the predecessor signs).
+	oldKey := c.d.id.PeerID
 	if err := c.d.renewSession(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.d.id.Chain.Joins) != 0 || !c.d.needsJoin(room.RoomID) {
-		t.Errorf("a renewed session key carries the old key's join records: %+v", c.d.id.Chain.Joins)
+	ch := c.d.id.Chain
+	if c.d.id.PeerID == oldKey || len(ch.Joins) != 0 || len(ch.EarlierJoins) != 1 || len(ch.Handovers) != 1 ||
+		ch.Handovers[0].From.Session != oldKey || c.d.needsJoin(room.RoomID) {
+		t.Fatalf("a renewed session key carries joins %+v, earlier joins %+v and handovers %+v", ch.Joins, ch.EarlierJoins, ch.Handovers)
+	}
+	if _, err := ch.Verify(c.d.id.User, c.d.id.PeerID); err != nil {
+		t.Errorf("the renewed session's chain does not verify: %v", err)
+	}
+	if err := c.d.refreshCloudChain(); err != nil || len(c.d.id.Chain.Handovers) != 1 || len(c.d.id.Chain.EarlierJoins) != 1 {
+		t.Errorf("carrying the session over to the cloud key's certificate dropped the handover: %v", err)
 	}
 }
 
 // A session that waits for its user's approval tells the assistant once, at a prompt in the room,
-// with the link where the user approves it, and again once its key is renewed (D-381).
+// with the link where the user approves it, and again once its key is renewed while it still waits
+// (D-381).
 func TestAWaitingCloudSessionIsToldOnceWhereItsUserApprovesIt(t *testing.T) {
 	c, _, room, _ := cloudPage(t)
 	c.d.mu.Lock()
