@@ -534,7 +534,7 @@ type cloudSession struct {
 
 // isCloudSession reports whether this daemon serves a cloud session: one whose
 // environment holds a cloud value it did not ignore, whether or not the value read. Such a
-// daemon never takes the recovery phrase (D-223, a cloud session never asks for the phrase).
+// daemon never makes an identity or adds itself as a machine.
 func (d *Daemon) isCloudSession() bool { return d.cloud != nil || d.cloudEnv }
 
 // startCloud makes this daemon a cloud session's from the value raw, which the variable

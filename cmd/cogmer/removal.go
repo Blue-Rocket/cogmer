@@ -19,10 +19,9 @@ import (
 // not (D-231, a user's machines are managed from one command that opens the view).
 // Removing a machine signs a removal that names, room by room, the last of the
 // machine's turns that counts (D-220, a removal names the last event of a machine
-// that counts, room by room). Certifying a new shared key takes the recovery phrase,
-// which is typed into the page and nowhere else (D-223, the recovery phrase is typed
-// only into the daemon's browser page), and carries over only the removals the user
-// confirms, so that a thief's removals signed with the old key end with it (D-220).
+// that counts, room by room). Certifying a new shared key takes the passkey's signature on
+// the signing page (D-309, a user's master key is a passkey for their domain's site), and
+// carries over only the removals the user confirms, so that a thief's removals signed with the old key end with it (D-220).
 // Every route here is guarded (D-087, the local API requires a header that a web page
 // cannot send).
 
@@ -460,7 +459,6 @@ func (d *Daemon) handleNewKeyPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 type newKeyRequest struct {
-	Phrase string `json:"phrase"`
 	// Keep is the hashes of the removals signed by a shared key that the user made
 	// and confirms, which are signed again under the new key.
 	Keep []string `json:"keep"`
@@ -494,72 +492,10 @@ type newKeyResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// handleNewKey certifies a new shared key from the phrase typed into the page: the
-// master key certifies it one version above any held, the new key signs again each
-// removal the user confirmed and certifies again each machine the user kept, this
-// machine takes the new key and its new chain, and the master key and the phrase are
-// dropped before the response is written (D-220; D-223). Each other machine certified
-// again is sent the new key over the pinned connection of the next exchange of the
-// user's records (D-219, every machine the user adds holds the shared key), and a
-// machine not certified again is suspended by the rule Resolve applies (D-234, a
-// machine not certified under the current shared key is suspended).
-func (d *Daemon) handleNewKey(w http.ResponseWriter, r *http.Request) {
-	var req newKeyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if d.isCloudSession() {
-		req.Phrase = ""
-		writeJSON(w, newKeyResult{Error: cloudNoPhrase})
-		return
-	}
-	p, err := ParsePhrase(req.Phrase)
-	req.Phrase = ""
-	if err != nil {
-		writeJSON(w, newKeyResult{Error: "The phrase does not read: " + err.Error() + "."})
-		return
-	}
-	res, err := d.certifyNewKey(p, req.Keep, req.Machines, req.Remove)
-	p = Phrase{}
-	if err != nil {
-		writeJSON(w, newKeyResult{Error: err.Error()})
-		return
-	}
-	writeJSON(w, res)
-}
-
 // pendingRecord is a record made while a new key is certified, kept once all are made.
 type pendingRecord struct {
 	kind string
 	body any
-}
-
-func (d *Daemon) certifyNewKey(p Phrase, keep, machines []string, remove []newKeyRemoval) (newKeyResult, error) {
-	id := d.id
-	if !id.HasUser() {
-		return newKeyResult{}, errors.New("this machine speaks for no user; recover instead")
-	}
-	if p.UserID() != id.User {
-		return newKeyResult{}, errors.New("that phrase is not the phrase of the user this machine speaks for")
-	}
-	plan, err := d.planNewKey(keep, machines, remove)
-	if err != nil {
-		return newKeyResult{}, err
-	}
-	master := p.MasterKey()
-	defer zero(master)
-	sharedCert := CertifySharedKey(master, plan.version, plan.shared.Public().(ed25519.PublicKey))
-	var masterRemovals []Removal
-	for _, r := range plan.removals {
-		rem, err := SignRemoval(master, LevelMaster, 0, id.User, r.machine, r.cutoffs)
-		if err != nil {
-			return newKeyResult{}, err
-		}
-		masterRemovals = append(masterRemovals, rem)
-	}
-	zero(master)
-	return d.finishNewKey(plan, sharedCert, masterRemovals)
 }
 
 // pendingRemoval is a machine removed by the master as a new key is certified, with the

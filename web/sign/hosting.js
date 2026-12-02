@@ -141,3 +141,27 @@ export async function hostedPageOfUser(address, credential, assertion, hash) {
   if (!res.ok) return false;
   return certifiedFor(await res.json(), assertion, hash, new URL(address).hostname);
 }
+
+// userOfCredential is the user, among the chains the copy this page's domain keeps files under
+// credential, whose key verifies the assertion the passkey just gave over hash, or "" when none
+// does, so that the page learns which user a passkey is before it signs a record that names the
+// user (D-398, a machine is added with the user's passkey alone).
+export async function userOfCredential(credential, assertion, hash) {
+  let filed;
+  try {
+    const res = await fetch(CHAINS + encodeURIComponent(credential), { credentials: "omit" });
+    if (!res.ok) return "";
+    filed = await res.json();
+  } catch {
+    return "";
+  }
+  for (const f of Array.isArray(filed) ? filed : []) {
+    try {
+      const site = userDomain(f.user);
+      if (await verifyAssertion(site, "https://" + site, f.user, assertion, hash)) return f.user;
+    } catch {
+      // A chain that cannot be read names nobody.
+    }
+  }
+  return "";
+}

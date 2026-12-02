@@ -18,15 +18,10 @@ import (
 //
 // The user identity is made in a page the daemon serves, the first time the user does
 // something that needs it (D-230, a user identity is made in the daemon's page the
-// first time the user needs one). The page is the one place the recovery phrase is
-// shown or typed (D-223, the recovery phrase is typed only into the daemon's browser
-// page): a command's arguments and output pass through the model, and the page does
-// not.
+// first time the user needs one). The page is where the user sends their passkey to sign:
+// a command's arguments and output pass through the model, and the page does not.
 //
-// So the phrase and the master key are held here only while a request needs them.
-// The phrase is shown once, in the response to the request that drew it, and never
-// written to a log, a file, an error or any other response; the master key is derived
-// while a request runs and zeroed before it returns. Every route below is guarded
+// Every route below is guarded
 // (D-087, the local API requires a header that a web page cannot send), since each
 // either writes the identity or reads what only the user's own page should.
 
@@ -35,9 +30,7 @@ var identityPageSrc string
 
 // selfFlows holds the identity page's work in progress.
 type selfFlows struct {
-	mu   sync.Mutex
-	join *pendingJoin
-	adds map[string]*pendingAdd
+	mu sync.Mutex
 	// passkey is each act waiting for the passkey to sign its next record, by that
 	// record's hash; passkeyCreate is an identity waiting for its passkey to be made,
 	// and passkeyUser the user that passkey is, once it is made.
@@ -74,26 +67,20 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/state", guardLocal(d.handleIdentityState))
 	// A command typed before the identity exists, which the daemon runs once it is made (D-394).
 	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
-	mux.HandleFunc("/identity/join/start", guardLocal(d.handleJoinStart))
-	mux.HandleFunc("/identity/join/status", guardLocal(d.handleJoinStatus))
-	mux.HandleFunc("/identity/join/confirm", guardLocal(d.handleJoinConfirm))
-	mux.HandleFunc("/machines/add/start", guardLocal(d.handleAddStart))
-	mux.HandleFunc("/machines/add/confirm", guardLocal(d.handleAddConfirm))
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
 	// Adding a cloud environment, whose value is shown only in this route's response
 	// (D-246, a cloud environment is added from the machines page).
 	mux.HandleFunc("/machines/cloud/add", guardLocal(d.handleCloudAdd))
-	// Removing a machine, and certifying a new shared key with the phrase typed into
-	// the page (D-220; D-223, the recovery phrase is typed only into the daemon's
-	// browser page).
+	// Removing a machine (D-220, a removal names the last event of a machine that counts,
+	// room by room).
 	mux.HandleFunc("/machines/retire/ask", guardLocal(d.handleRetireAsk))
 	mux.HandleFunc("/machines/remove/propose", guardLocal(d.handleRemovePropose))
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
 	mux.HandleFunc("/machines/newkey/preview", guardLocal(d.handleNewKeyPreview))
-	mux.HandleFunc("/machines/newkey", guardLocal(d.handleNewKey))
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
 	mux.HandleFunc("/identity/custody", guardLocal(d.handleCustodySign))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
+	mux.HandleFunc("/identity/passkey/joined", guardLocal(d.handlePasskeyJoined))
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
 	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
 	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
@@ -101,7 +88,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 }
 
 func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/self/add", d.handleMachineAdd)
+	mux.HandleFunc("/self/join", d.handleSelfJoin)
 	mux.HandleFunc("/self/lists", d.handleSelfLists)
 	mux.HandleFunc("/self/fetch", d.handleSelfFetch)
 	mux.HandleFunc("/self/retire", d.handleSelfRetire)
@@ -293,11 +280,10 @@ type identityResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// cloudNoPhrase is the page's answer, in a cloud session, to anything that would take
-// or show the recovery phrase or make an identity, since a cloud session's container
-// is not a place the user controls (D-223) and its identity comes from its cloud value
+// cloudNoPhrase is the page's answer, in a cloud session, to anything that would make an
+// identity or add a machine, since a cloud session's identity comes from its cloud value
 // (D-246).
-const cloudNoPhrase = "This is a cloud session, which never takes your recovery phrase and takes its identity from the cloud value in its environment."
+const cloudNoPhrase = "This is a cloud session, which takes its identity from the cloud value in its environment and never makes one."
 
 // becomeUser makes this machine one of user's: the shared key in shared.key, the
 // chain in identity.json and membership.db, and the daemon presenting the chain from
@@ -305,6 +291,13 @@ const cloudNoPhrase = "This is a cloud session, which never takes your recovery 
 // recovering.
 func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.PrivateKey, version uint64) error {
 	d.withStamp(&chain)
+	// The record of where this machine runs is the passkey's word on its key, whatever shared key
+	// certifies it, so a new chain of the same user keeps it (D-373, the user's passkey attests where
+	// each of their machines runs).
+	if cur := d.id.Chain; chain.Custody == nil && cur != nil && cur.Custody != nil && d.id.User == user && cur.Custody.Machine == d.id.PeerID {
+		c := *cur.Custody
+		chain.Custody = &c
+	}
 	if _, err := chain.Verify(user, d.id.PeerID); err != nil {
 		return fmt.Errorf("the certificates made for this machine do not verify: %w", err)
 	}

@@ -156,6 +156,7 @@ func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
 	if done.Status != "created" || done.User != p.ID(t) {
 		t.Fatalf("the identity was not made: %+v", done)
 	}
+	m.pk = p
 	return done.User
 }
 

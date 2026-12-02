@@ -440,8 +440,7 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.waitFor("the signing page making the passkey", `location.origin === "https://`+testDomain+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
 	b.waitFor("the signing page signing the first shared key", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("your first shared key")`)
-	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
-	b.waitFor("the signing page signing where the machine runs", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("Sign where this machine runs")`)
+	// One tap signs the first shared key and where the machine runs together (D-397).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))
 

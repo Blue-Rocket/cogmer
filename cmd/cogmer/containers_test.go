@@ -785,10 +785,10 @@ func (m *box) createUserAs(p *softPasskey, req createRequest) string {
 	return res.User
 }
 
-// addMachine adds fresh, a machine with no user identity, to the user of existing,
-// with the machine words: fresh's page shows its string, the user enters it in
-// existing's page, both pages show two words, and the user confirms on both only when
-// the words are the same. name is what the user calls fresh.
+// addBoxMachine adds fresh, a machine with no user identity, to the user of existing with the
+// user's passkey alone (D-398, a machine is added with the user's passkey alone): fresh's page sends
+// the user to the signing page, the passkey signs where fresh runs, and fresh asks existing, which the
+// browser remembers, to add it. name is what the user calls fresh.
 func addBoxMachine(t *testing.T, existing, fresh *box, name string) {
 	t.Helper()
 	addBoxMachineWith(t, existing, fresh, name, createRequest{})
@@ -797,66 +797,46 @@ func addBoxMachine(t *testing.T, existing, fresh *box, name string) {
 // addBoxMachineWith is addBoxMachine with custody as the user's answer to where fresh runs.
 func addBoxMachineWith(t *testing.T, existing, fresh *box, name string, custody createRequest) {
 	t.Helper()
-	var js joinStartResponse
-	fresh.mustPost("/identity/join/start", struct{}{}, &js)
-	if js.Error != "" {
-		t.Fatalf("%s: the page offered no string: %s", fresh.name, js.Error)
+	if existing.passkey == nil {
+		t.Fatalf("%s's user has no passkey to add %s with", existing.name, fresh.name)
 	}
-	var as addStartResponse
-	existing.mustPost("/machines/add/start", addStartRequest{String: js.String}, &as)
-	if as.Error != "" {
-		t.Fatalf("%s: adding %s did not start: %s", existing.name, fresh.name, as.Error)
+	var st identityState
+	existing.mustPost("/identity/state", struct{}{}, &st)
+	self := ""
+	for _, m := range st.Machines {
+		if m.Self {
+			self = m.Machine
+		}
 	}
-	var st joinStatus
-	eventually(t, 30*time.Second, fresh.name+"'s page showing words", func() (bool, string) {
-		st = joinStatus{}
-		if err := fresh.post("/identity/join/status", struct{}{}, &st); err != nil {
+	// The new machine makes no user unless its domain is certified, as for the first machine.
+	cert, _ := json.Marshal(testDomainCert(t, existing.passkey.domain))
+	if _, err := fresh.drive("write", "/h/.cogmer/"+domainCertFile, cert); err != nil {
+		t.Fatalf("%s: writing the certificate of %s: %v", fresh.name, existing.passkey.domain, err)
+	}
+	req := custody
+	req.DisplayName, req.MachineName = "ignored", name
+	var start passkeyPage
+	fresh.mustPost("/identity/passkey/create", req, &start)
+	if start.Error != "" || len(start.Templates) != 2 {
+		t.Fatalf("%s: the page did not send the user to the signing page: %+v", fresh.name, start)
+	}
+	raw, _ := json.Marshal(start.Templates[1])
+	var c MachineCustody
+	_ = json.Unmarshal(raw, &c)
+	c.User = existing.passkey.ID(t)
+	h := c.Hash()
+	a := existing.passkey.assert(t, h[:])
+	var res identityResult
+	eventually(t, 60*time.Second, fresh.name+" added by "+existing.name, func() (bool, string) {
+		res = identityResult{}
+		if err := fresh.post("/identity/passkey/joined", joinedRequest{
+			passkeySigned: passkeySigned{Credential: "Y3JlZA", AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature},
+			User:          c.User, Machines: []string{self}}, &res); err != nil {
 			return false, err.Error()
 		}
-		return st.State == "compare", st.State + " " + st.Error
+		return res.Status == "joined", res.Status + " " + res.Error
 	})
-	if st.Words != as.Words {
-		_ = existing.post("/machines/add/confirm", addConfirmRequest{AddID: as.AddID, Matched: false}, nil)
-		t.Fatalf("the machine words differ: %s shows %q and %s shows %q", existing.name, as.Words, fresh.name, st.Words)
-	}
-	var wg sync.WaitGroup
-	var confirm addConfirmResponse
-	var confirmErr error
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		confirmErr = existing.post("/machines/add/confirm", addConfirmRequest{AddID: as.AddID, Matched: true}, &confirm)
-	}()
-	var jc joinStatus
-	fresh.mustPost("/identity/join/confirm", joinConfirmRequest{Matched: true, MachineName: name}, &jc)
-	wg.Wait()
-	if confirmErr != nil || confirm.Status != "added" {
-		t.Fatalf("%s did not add %s: %v %s", existing.name, fresh.name, confirmErr, confirm.Error)
-	}
-	eventually(t, 30*time.Second, fresh.name+" taking its certificate", func() (bool, string) {
-		st = joinStatus{}
-		_ = fresh.post("/identity/join/status", struct{}{}, &st)
-		return st.State == "added", st.State + " " + st.Error
-	})
-	// A passkey user's new machine has the passkey sign where it runs before colleagues take
-	// part with it (D-373, the user's passkey attests where each of their machines runs).
-	if existing.passkey != nil {
-		fresh.passkey = existing.passkey
-		var page passkeyPage
-		fresh.mustPost("/identity/custody", custody, &page)
-		if page.Status != "sign" {
-			t.Fatalf("%s: the page did not ask the passkey to sign where it runs: %+v", fresh.name, page)
-		}
-		var done identityResult
-		signThrough(t, fresh.passkey, page.Credential, page, func(s passkeySigned) []byte {
-			var raw json.RawMessage
-			fresh.mustPost("/identity/passkey/signed", s, &raw)
-			return raw
-		}, &done)
-		if done.Status != "attested" {
-			t.Fatalf("%s: where it runs was not signed: %+v", fresh.name, done)
-		}
-	}
+	fresh.passkey = existing.passkey
 }
 
 var createdLine = regexp.MustCompile(`(?m)^created (\S+)`)

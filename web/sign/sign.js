@@ -6,8 +6,8 @@
 // sign that hash, so that what is shown is what is signed (D-330).
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate, firstRun } from "./record.js";
-import { hostedPageOfUser } from "./hosting.js";
-import { remember, pendingTaskRecord, pendingApproval } from "./memory.js";
+import { hostedPageOfUser, userOfCredential } from "./hosting.js";
+import { remember, known, pendingTaskRecord, pendingApproval } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
@@ -150,6 +150,76 @@ async function createAndSign(name, templates) {
   back(back_);
 }
 
+// continueWith is the one way in for a machine with no user (D-398, a machine is added with the
+// user's passkey alone): the user's passkey, when they have one, signs where the new machine runs,
+// and the page hands that back for one of the user's machines to add it; a user with none makes one
+// here, and it signs the first run's records (D-397). The passkey answers whether the user has one,
+// so the page never asks. A browser that remembers the user asks for one tap; one that does not
+// first asks which passkey is the user's, then for the tap that signs.
+function continueWith(name, templates) {
+  const host = new URL(ret).host;
+  const mem = known();
+  const custodyFor = (user) => completeTemplate(templates[1], user);
+  const signCustody = async (user, credential, machines) => {
+    const custody = custodyFor(user);
+    show(await describe(custody, null));
+    ask.textContent = `Sign where this machine runs, so that one of your machines adds it to your identity.`;
+    go.textContent = "Sign with my passkey";
+    go.hidden = false;
+    const challenge = await recordHash(custody);
+    go.onclick = async () => {
+      try {
+        const s = await sign(challenge, credential);
+        remember(user, s.id, custody.machine);
+        back({ mode: "joined", id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
+          signature: s.signature, user, machines: machines.join(",") });
+      } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
+    };
+  };
+  const make = () => {
+    ask.textContent = `You have no cogmer passkey on this device, or you chose none. Make one, named ${name}: it then signs your first shared key and where this machine runs with one tap, shown to you first. If you use cogmer on another device, choose your passkey there instead.`;
+    go.textContent = "Make my passkey";
+    go.hidden = false;
+    go.onclick = async () => {
+      try { await createAndSign(name, templates); } catch (e) { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }
+    };
+    again.hidden = false;
+  };
+  const again = document.createElement("button");
+  again.textContent = "Use my passkey after all";
+  again.hidden = true;
+  again.onclick = () => { again.hidden = true; out.textContent = ""; start(); };
+  go.after(again);
+  const start = () => {
+    ask.textContent = `${host} asks for your cogmer passkey, to add this machine to your identity or, if you have none, to make it.`;
+    go.textContent = "Continue with my passkey";
+    go.hidden = false;
+    go.onclick = async () => {
+      if (mem.user && mem.credential) { await signCustody(mem.user, mem.credential, mem.machines); return; }
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      let a;
+      try {
+        a = await navigator.credentials.get({ publicKey: { challenge, rpId: SITE, userVerification: "required" } });
+      } catch (e) {
+        if (e.name === "NotAllowedError") { make(); return; }
+        out.textContent = `The passkey did not answer: ${e.name}: ${e.message}`;
+        return;
+      }
+      const r = a.response;
+      const id = b64u(new Uint8Array(a.rawId));
+      const user = await userOfCredential(id, { authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
+        clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)), signature: b64u(new Uint8Array(r.signature)) }, challenge);
+      if (!user) {
+        out.textContent = `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, try again from a browser you used cogmer in, or make a new passkey.`;
+        make();
+        return;
+      }
+      await signCustody(user, id, user === mem.user ? mem.machines : []);
+    };
+  };
+  start();
+}
+
 async function main() {
   if (!returnAllowed(ret, null, SITE)) {
     ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
@@ -159,6 +229,12 @@ async function main() {
   if (mode === "create") {
     const name = (params.get("name") || "cogmer").slice(0, 64);
     const templates = params.get("templates") ? decodeRecord(params.get("templates")) : null;
+    // A hosted machine's claim makes its user's first identity (D-360), and a daemon on the user's
+    // own computer takes the passkey's answer either way (D-398).
+    if (templates && hostedName(ret) === null) {
+      continueWith(name, templates);
+      return;
+    }
     if (templates) {
       ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`;
       go.textContent = "Make my passkey";

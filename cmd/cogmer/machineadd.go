@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,148 +13,23 @@ import (
 	"time"
 )
 
-// --- adding a machine from another of the user's machines (D-229) ---
+// --- adding a machine with the passkey alone (D-398) ---
 //
-// The new machine's page shows its pairing string, which is its machine key and an
-// address. The user enters it in the page of a machine that already speaks for the
-// user, which dials the new machine over a connection pinned to that key and runs the
-// commit-then-reveal exchange of D-048 under the machine tags, so both pages show two
-// words. The new machine's page also asks for its name. Only once the user has said
-// the words match on both pages does the existing machine certify the new one with
-// the shared key and send it, over the same pinned connection, the shared key, the
-// user's machines with their addresses and every record of the user, the copied lists
-// among them (D-228). The new machine writes them and is a machine of the user.
-//
-// Nothing in the exchange is signed apart from TLS: both ends are the keys of the
-// pinned connection, which is what the words are computed over, so a machine in the
-// middle has to present one of the two keys to take part.
+// A new machine's page sends the user to the signing page, where the user's passkey, if they have
+// one, signs the custody record of the new machine's key (D-373, the user's passkey attests where
+// each of their machines runs). The new machine then dials one of the user's machines, presenting in
+// its TLS certificate that record in place of a chain, and the machine it reaches, finding its own
+// user's passkey behind the record, certifies the new machine with the shared key and sends it, over
+// the same pinned connection, the shared key, the user's machines with their addresses and every
+// record of the user, the copied lists among them (D-228). A user with no passkey makes one on the
+// same visit to the signing page instead (D-397).
 
-// joinTTL bounds how long a page waits to be added.
-const joinTTL = 15 * time.Minute
-
-// pendingJoin is this machine's page waiting to be added by another machine.
-type pendingJoin struct {
-	nonce, commit []byte
-	created       time.Time
-	// The machine that runs the exchange, and its user, once its commitment arrives.
-	adder, adderUser        string
-	theirCommit, theirNonce []byte
-	words                   string
-	// state is "waiting", "compare", "confirmed", "refused", "added" or "failed".
-	state string
-	name  string
-	err   string
-}
-
-// awaitingAdd reports whether this machine's page is waiting to be added, which is
-// the only time it accepts a connection from a machine of a user it does not know.
-func (d *Daemon) awaitingAdd() bool {
-	d.flows.mu.Lock()
-	defer d.flows.mu.Unlock()
-	j := d.flows.join
-	return j != nil && time.Since(j.created) < joinTTL && (j.state == "waiting" || j.state == "compare" || j.state == "confirmed")
-}
-
-type joinStartResponse struct {
-	String string `json:"string,omitempty"`
-	Error  string `json:"error,omitempty"`
-}
-
-// handleJoinStart is the new machine's page asking to be added: a fresh nonce is
-// drawn and committed to, and the page is given the string to enter on the other
-// machine.
-func (d *Daemon) handleJoinStart(w http.ResponseWriter, r *http.Request) {
-	if d.isCloudSession() {
-		writeJSON(w, joinStartResponse{Error: cloudNoPhrase})
-		return
-	}
-	if d.id.HasUser() {
-		writeJSON(w, joinStartResponse{Error: "this machine already speaks for a user"})
-		return
-	}
-	nonce := make([]byte, 32)
-	if _, err := rand.Read(nonce); err != nil {
-		writeJSON(w, joinStartResponse{Error: "could not draw a nonce"})
-		return
-	}
-	d.flows.mu.Lock()
-	d.flows.join = &pendingJoin{nonce: nonce, commit: sasMachineCommitment(d.id.PeerID, nonce), created: time.Now(), state: "waiting"}
-	d.flows.mu.Unlock()
-	writeJSON(w, joinStartResponse{String: pairingString(d.id.PeerID, d.advertised(), "")})
-}
-
-type joinStatus struct {
-	State string `json:"state"`
-	Words string `json:"words,omitempty"`
-	Error string `json:"error,omitempty"`
-}
-
-func (d *Daemon) handleJoinStatus(w http.ResponseWriter, r *http.Request) {
-	d.flows.mu.Lock()
-	defer d.flows.mu.Unlock()
-	j := d.flows.join
-	if j == nil {
-		writeJSON(w, joinStatus{State: "none"})
-		return
-	}
-	if time.Since(j.created) > joinTTL && j.state != "added" {
-		writeJSON(w, joinStatus{State: "failed", Error: "The page waited too long. Start again."})
-		return
-	}
-	writeJSON(w, joinStatus{State: j.state, Words: j.words, Error: j.err})
-}
-
-type joinConfirmRequest struct {
-	Matched     bool   `json:"matched"`
-	MachineName string `json:"machineName"`
-}
-
-// handleJoinConfirm records the user's answer on the new machine's page, with the
-// name the user gave this machine.
-func (d *Daemon) handleJoinConfirm(w http.ResponseWriter, r *http.Request) {
-	var req joinConfirmRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	name := sanitizeName(req.MachineName)
-	if req.Matched && name == "" {
-		writeJSON(w, joinStatus{State: "compare", Error: "Give this machine a name."})
-		return
-	}
-	d.flows.mu.Lock()
-	defer d.flows.mu.Unlock()
-	j := d.flows.join
-	if j == nil || j.state != "compare" {
-		writeJSON(w, joinStatus{State: "none", Error: "There are no words waiting for an answer."})
-		return
-	}
-	if req.Matched {
-		j.state, j.name = "confirmed", name
-	} else {
-		j.state = "refused"
-	}
-	writeJSON(w, joinStatus{State: j.state})
-}
-
-// --- the exchange, on the machine being added ---
-
-type machineAddMessage struct {
-	// Step is "commit", "reveal", "await", "deliver" or "abort".
-	Step     string           `json:"step"`
-	Payload  string           `json:"payload,omitempty"`
-	Delivery *machineDelivery `json:"delivery,omitempty"`
-}
-
-type machineAddReply struct {
-	Payload string `json:"payload,omitempty"`
-	State   string `json:"state,omitempty"`
-	Name    string `json:"name,omitempty"`
-}
+// joinWithin bounds how long the new machine spends reaching the user's machines.
+const joinWithin = 45 * time.Second
 
 // machineDelivery is what the adding machine sends the machine it added: the user,
 // the name colleagues see, the shared key and its version, the new machine's chain,
-// every record of the user, and where each of the user's machines listens (D-229).
+// every record of the user, and where each of the user's machines listens (D-398).
 type machineDelivery struct {
 	User          string        `json:"user"`
 	DisplayName   string        `json:"displayName"`
@@ -167,111 +41,6 @@ type machineDelivery struct {
 	// Passkey is the credential of the user's passkey, which the machine added keeps
 	// so that it asks the browser for that passkey alone.
 	Passkey string `json:"passkey,omitempty"`
-}
-
-// handleMachineAdd answers the adding machine's steps on the machine being added. It
-// answers only while this machine's page waits to be added, and only the machine that
-// sent the first commitment.
-func (d *Daemon) handleMachineAdd(w http.ResponseWriter, r *http.Request) {
-	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
-		return
-	}
-	pub, ok := r.TLS.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
-	if !ok {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
-		return
-	}
-	adder := PeerIDFromPublic(pub)
-	chain, err := certChain(r.TLS.PeerCertificates[0])
-	if err != nil || chain == nil {
-		http.Error(w, "only a machine that speaks for a user adds a machine", http.StatusUnauthorized)
-		return
-	}
-	var msg machineAddMessage
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&msg); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(msg.Payload)
-	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	d.flows.mu.Lock()
-	j := d.flows.join
-	if j == nil || time.Since(j.created) > joinTTL || d.id.HasUser() {
-		d.flows.mu.Unlock()
-		http.Error(w, "this machine is not waiting to be added", http.StatusConflict)
-		return
-	}
-	if j.adder != "" && j.adder != adder {
-		d.flows.mu.Unlock()
-		http.Error(w, "another machine is already adding this one", http.StatusConflict)
-		return
-	}
-	switch msg.Step {
-	case "commit":
-		if j.state != "waiting" {
-			d.flows.mu.Unlock()
-			http.Error(w, "the exchange has already begun", http.StatusConflict)
-			return
-		}
-		j.adder, j.adderUser, j.theirCommit = adder, chain.Shared.User, payload
-		reply := machineAddReply{Payload: base64.RawURLEncoding.EncodeToString(j.commit)}
-		d.flows.mu.Unlock()
-		writeJSON(w, reply)
-	case "reveal":
-		// A reveal must open the commitment that came first, or the other machine
-		// could choose its nonce after seeing this one's (D-048).
-		if j.theirCommit == nil || j.state != "waiting" {
-			d.flows.mu.Unlock()
-			http.Error(w, "reveal before commit", http.StatusBadRequest)
-			return
-		}
-		if !sasMachineOpens(j.theirCommit, adder, payload) {
-			j.state, j.err = "failed", "The other machine revealed something other than what it committed to. Something is relaying this exchange."
-			d.flows.mu.Unlock()
-			http.Error(w, "revealed nonce does not open the commitment", http.StatusBadRequest)
-			return
-		}
-		j.theirNonce = payload
-		j.words = SASMachine(adder, payload, d.id.PeerID, j.nonce)
-		j.state = "compare"
-		reply := machineAddReply{Payload: base64.RawURLEncoding.EncodeToString(j.nonce)}
-		d.flows.mu.Unlock()
-		writeJSON(w, reply)
-	case "await":
-		reply := machineAddReply{State: j.state, Name: j.name}
-		d.flows.mu.Unlock()
-		writeJSON(w, reply)
-	case "abort":
-		j.state, j.err = "failed", "The other machine's page said the words were different. Nothing was added."
-		d.flows.mu.Unlock()
-		writeJSON(w, machineAddReply{State: "failed"})
-	case "deliver":
-		if j.state != "confirmed" || msg.Delivery == nil {
-			d.flows.mu.Unlock()
-			http.Error(w, "the words have not been confirmed on this machine", http.StatusConflict)
-			return
-		}
-		del, adderUser := *msg.Delivery, j.adderUser
-		d.flows.mu.Unlock()
-		if err := d.acceptDelivery(del, adderUser); err != nil {
-			d.flows.mu.Lock()
-			j.state, j.err = "failed", err.Error()
-			d.flows.mu.Unlock()
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		d.flows.mu.Lock()
-		j.state = "added"
-		d.flows.mu.Unlock()
-		writeJSON(w, machineAddReply{State: "added"})
-	default:
-		d.flows.mu.Unlock()
-		http.Error(w, "unknown step", http.StatusBadRequest)
-	}
 }
 
 // acceptDelivery makes this machine one of the user's from what the adding machine
@@ -311,214 +80,266 @@ func (d *Daemon) acceptDelivery(del machineDelivery, adderUser string) error {
 	return nil
 }
 
-// --- the exchange, on the machine that adds ---
-
-// pendingAdd is a machine being added from this one, between the words and the
-// user's answer.
-type pendingAdd struct {
-	machine, endpoint string
-	words             string
-	created           time.Time
+// joinRequest is what the new machine asks of one of the user's machines: the name it is to carry,
+// and where it listens, which the connection is pinned to its key whatever the address. The custody
+// record that admits it is in its TLS certificate.
+type joinRequest struct {
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
-type addStartRequest struct {
-	String string `json:"string"`
-}
-
-type addStartResponse struct {
-	AddID string `json:"addId,omitempty"`
-	Words string `json:"words,omitempty"`
-	Error string `json:"error,omitempty"`
-}
-
-// handleAddStart runs the exchange with the machine whose string the user entered,
-// and shows the words.
-func (d *Daemon) handleAddStart(w http.ResponseWriter, r *http.Request) {
-	var req addStartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+// handleSelfJoin answers a new machine whose certificate carries a custody record that this
+// machine's own user's passkey signed for the certificate's key: it certifies the machine with the
+// shared key and sends it what it needs (D-398). A key the user's records remove, retire or disown is
+// refused, and so is a suspended machine that presents a custody record this machine already holds,
+// since only a record the passkey signed again shows that the user asked for it back.
+func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return
+	}
+	cert := r.TLS.PeerCertificates[0]
+	pub, ok := cert.PublicKey.(ed25519.PublicKey)
+	if !ok {
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return
+	}
+	machine := PeerIDFromPublic(pub)
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) {
+		http.Error(w, "this machine adds no machine: its user has no passkey", http.StatusForbidden)
+		return
+	}
+	cust, err := certJoining(cert)
+	if err != nil || cust == nil {
+		http.Error(w, "the new machine presents no custody record", http.StatusUnauthorized)
+		return
+	}
+	if err := cust.VerifyFor(id.User, machine); err != nil {
+		http.Error(w, "the custody record is not this user's passkey's word on this key: "+err.Error(), http.StatusForbidden)
+		return
+	}
+	var req joinRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if !d.id.HasUser() {
-		writeJSON(w, addStartResponse{Error: "This machine speaks for no user yet, so it cannot add one."})
+	name := sanitizeName(req.Name)
+	if name == "" {
+		http.Error(w, "the new machine gave no name", http.StatusBadRequest)
 		return
 	}
-	if _, _, ok, _ := loadSharedKeyIn(d.homeDirectory()); !ok {
-		writeJSON(w, addStartResponse{Error: "This machine holds no shared key, so it cannot certify a machine."})
+	if why := d.joinRefusal(machine, *cust); why != "" {
+		http.Error(w, why, http.StatusForbidden)
 		return
 	}
-	machine, endpoint, _ := parsePairing(req.String)
-	if _, err := PublicFromPeerID(machine); err != nil || endpoint == "" {
-		writeJSON(w, addStartResponse{Error: "That is not the string the new machine's page shows. It is a key, an @ and an address."})
-		return
-	}
-	if machine == d.id.PeerID {
-		writeJSON(w, addStartResponse{Error: "That is this machine's own string."})
-		return
-	}
-	words, err := d.runMachineExchange(machine, endpoint)
+	del, err := d.deliveryFor(machine, name)
 	if err != nil {
-		writeJSON(w, addStartResponse{Error: err.Error()})
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		writeJSON(w, addStartResponse{Error: "could not draw an identifier"})
-		return
+	if req.Endpoint != "" {
+		if err := d.members.SetMachineEndpoint(machine, d.id.User, req.Endpoint); err != nil {
+			log.Printf("add: could not record where %s listens: %v", name, err)
+		}
 	}
-	aid := base64.RawURLEncoding.EncodeToString(raw)
-	d.flows.mu.Lock()
-	if d.flows.adds == nil {
-		d.flows.adds = map[string]*pendingAdd{}
-	}
-	d.flows.adds[aid] = &pendingAdd{machine: machine, endpoint: endpoint, words: words, created: time.Now()}
-	d.flows.mu.Unlock()
-	writeJSON(w, addStartResponse{AddID: aid, Words: words})
+	log.Printf("add: %s joined as %s with its user's passkey", PeerName(machine), name)
+	d.notify()
+	writeJSON(w, del)
 }
 
-func (d *Daemon) machineClient(machine, endpoint string) (*http.Client, error) {
-	conf, err := d.machineClientConfig(machine)
-	if err != nil {
-		return nil, err
+// joinRefusal says why a machine that presents cust may not join, or is empty when it may.
+func (d *Daemon) joinRefusal(machine string, cust MachineCustody) string {
+	st := d.members.UserState(d.id.User, nil)
+	ms, known := st.Machines[machine]
+	switch {
+	case !known:
+		return ""
+	case ms.Removed || ms.Retired || ms.Disowned:
+		return "this machine was removed from the user's machines, and joins again only as a new machine"
+	case ms.Current:
+		return "this machine is already one of the user's"
 	}
-	return clientFor(endpoint, 15*time.Second, conf)
+	for _, held := range d.members.custodyRecords(d.id.User, machine) {
+		if held.Assertion != nil && cust.Assertion != nil && held.Assertion.Signature == cust.Assertion.Signature {
+			return "this machine is suspended, and joins again only with a record the user's passkey signs again"
+		}
+	}
+	return ""
 }
 
-// machineStep posts one step to the machine being added.
-func machineStep(client *http.Client, msg machineAddMessage) (machineAddReply, error) {
-	body, err := json.Marshal(msg)
+// custodyRecords is every custody record of machine that this machine keeps for user.
+func (m *Membership) custodyRecords(user, machine string) []MachineCustody {
+	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordCustody)
 	if err != nil {
-		return machineAddReply{}, err
+		return nil
 	}
-	resp, err := client.Post(peerURL("/self/add"), "application/json", bytes.NewReader(body))
+	defer rows.Close()
+	var out []MachineCustody
+	for rows.Next() {
+		var body string
+		var c MachineCustody
+		if rows.Scan(&body) == nil && json.Unmarshal([]byte(body), &c) == nil && c.Machine == machine {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// joinEndpoint is where the new machine dials one of the user's machines: where this machine has
+// recorded it listens, or the relay of the user's domain, where every machine of a passkey user
+// registers by its key (D-342, a machine is reached through its domain's relay or at a hosted
+// machine's certified public name). A test replaces it.
+var joinEndpoint = func(d *Daemon, machine string) string {
+	if e, _ := d.members.MachineEndpoint(machine); e != "" {
+		return e
+	}
+	pub, err := PublicFromPeerID(machine)
 	if err != nil {
-		return machineAddReply{}, err
+		return ""
+	}
+	return relayEndpoint(pub, relayBaseURL(d.domain()))
+}
+
+// joinThrough asks one of the user's machines, at endpoint, to add this machine under name,
+// presenting cust, and gives what it sent.
+func (d *Daemon) joinThrough(machine, endpoint, name string, cust MachineCustody) (machineDelivery, error) {
+	conf, err := d.joiningClientConfig(machine, cust)
+	if err != nil {
+		return machineDelivery{}, err
+	}
+	client, err := clientFor(endpoint, 20*time.Second, conf)
+	if err != nil {
+		return machineDelivery{}, err
+	}
+	body, _ := json.Marshal(joinRequest{Name: name, Endpoint: d.advertised()})
+	resp, err := client.Post(peerURL("/self/join"), "application/json", bytes.NewReader(body))
+	if err != nil {
+		return machineDelivery{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<12))
-		return machineAddReply{}, fmt.Errorf("the new machine refused: %s", bytes.TrimSpace(text))
+		return machineDelivery{}, fmt.Errorf("%s", bytes.TrimSpace(text))
 	}
-	var out machineAddReply
-	return out, json.NewDecoder(resp.Body).Decode(&out)
+	var del machineDelivery
+	return del, json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&del)
 }
 
-// runMachineExchange commits, then reveals, and returns the two words.
-func (d *Daemon) runMachineExchange(machine, endpoint string) (string, error) {
-	client, err := d.machineClient(machine, endpoint)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, 32)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	enc := base64.RawURLEncoding.EncodeToString
-	theirs, err := machineStep(client, machineAddMessage{Step: "commit", Payload: enc(sasMachineCommitment(d.id.PeerID, nonce))})
-	if err != nil {
-		return "", fmt.Errorf("could not reach the new machine: %w", err)
-	}
-	theirCommit, err := base64.RawURLEncoding.DecodeString(theirs.Payload)
-	if err != nil {
-		return "", err
-	}
-	revealed, err := machineStep(client, machineAddMessage{Step: "reveal", Payload: enc(nonce)})
-	if err != nil {
-		return "", err
-	}
-	theirNonce, err := base64.RawURLEncoding.DecodeString(revealed.Payload)
-	if err != nil {
-		return "", err
-	}
-	if !sasMachineOpens(theirCommit, machine, theirNonce) {
-		return "", errors.New("the new machine revealed something other than what it committed to; something is relaying this exchange, and it must not be retried")
-	}
-	return SASMachine(d.id.PeerID, nonce, machine, theirNonce), nil
+// joinedRequest is what the signing page hands back when the user's passkey signed this machine's
+// custody record: the assertion, the credential, the user this browser remembers, if it does, and
+// the user's machines it remembers.
+type joinedRequest struct {
+	passkeySigned
+	User     string   `json:"user,omitempty"`
+	Machines []string `json:"machines,omitempty"`
 }
 
-type addConfirmRequest struct {
-	AddID   string `json:"addId"`
-	Matched bool   `json:"matched"`
-}
-
-type addConfirmResponse struct {
-	Status string `json:"status,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Error  string `json:"error,omitempty"`
-}
-
-// addAwait is how long the adding machine waits for the user to answer on the new
-// machine's page, and how often it asks.
-var addAwait, addAwaitEvery = 3 * time.Minute, time.Second
-
-// handleAddConfirm records the user's answer on the adding machine. A match waits for
-// the same answer on the new machine's page, then certifies the new machine with the
-// name given there and sends it everything it needs (D-229).
-func (d *Daemon) handleAddConfirm(w http.ResponseWriter, r *http.Request) {
-	var req addConfirmRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+// handlePasskeyJoined takes the passkey's signature of this machine's custody record, finds the user
+// whose passkey made it, and has one of the user's machines add this one (D-398). The user is the one
+// the page names or one the domain's copy of chains files under the credential, whose key the
+// signature verifies under, and the machines asked are the ones the page remembers and the hosted
+// machines the copy names.
+func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
+	var req joinedRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	d.flows.mu.Lock()
-	pa, ok := d.flows.adds[req.AddID]
-	delete(d.flows.adds, req.AddID)
+	pc := d.flows.passkeyCreate
 	d.flows.mu.Unlock()
-	if !ok || time.Since(pa.created) > joinTTL {
-		writeJSON(w, addConfirmResponse{Error: "These words are no longer waiting. Start again from the new machine's page."})
+	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() {
+		writeJSON(w, identityResult{Error: "Nothing here was waiting for your passkey. Start again from this page."})
 		return
 	}
-	client, err := d.machineClient(pa.machine, pa.endpoint)
-	if err != nil {
-		writeJSON(w, addConfirmResponse{Error: err.Error()})
-		return
+	machineKey := PeerIDFromPublic(pc.machinePriv.Public().(ed25519.PublicKey))
+	var filed []filedChain
+	if req.Credential != "" {
+		filed, _ = taskLookup(d, req.Credential)
 	}
-	if !req.Matched {
-		_, _ = machineStep(client, machineAddMessage{Step: "abort"})
-		writeJSON(w, addConfirmResponse{Status: "not added"})
-		return
+	candidates := []string{}
+	if req.User != "" {
+		candidates = append(candidates, req.User)
 	}
-	name, err := awaitNewMachine(client)
-	if err != nil {
-		writeJSON(w, addConfirmResponse{Error: err.Error()})
-		return
+	for _, f := range filed {
+		candidates = append(candidates, f.User)
 	}
-	del, err := d.deliveryFor(pa.machine, name)
-	if err != nil {
-		writeJSON(w, addConfirmResponse{Error: err.Error()})
-		return
-	}
-	if _, err := machineStep(client, machineAddMessage{Step: "deliver", Delivery: &del}); err != nil {
-		writeJSON(w, addConfirmResponse{Error: err.Error()})
-		return
-	}
-	if err := d.members.SetMachineEndpoint(pa.machine, d.id.User, pa.endpoint); err != nil {
-		log.Printf("add: could not record where %s listens: %v", name, err)
-	}
-	d.notify()
-	writeJSON(w, addConfirmResponse{Status: "added", Name: name})
-}
-
-// awaitNewMachine waits for the user's answer on the new machine's page.
-func awaitNewMachine(client *http.Client) (string, error) {
-	deadline := time.Now().Add(addAwait)
-	for {
-		reply, err := machineStep(client, machineAddMessage{Step: "await"})
-		if err != nil {
-			return "", err
+	var cust MachineCustody
+	user := ""
+	for _, c := range candidates {
+		if _, dom, err := splitUserID(c); err != nil || dom != d.domain() || !IsP256ID(c) {
+			continue
 		}
-		switch reply.State {
-		case "confirmed":
-			return reply.Name, nil
-		case "refused", "failed":
-			return "", errors.New("the new machine's page said the words were different, so nothing was added; " +
-				"something may be relaying this exchange")
+		signed, err := signedCustody(NewCustody(c, machineKey, pc.where, pc.holder), req.passkeySigned, c, nil)
+		if err == nil {
+			cust, user = signed, c
+			break
 		}
+	}
+	if user == "" {
+		writeJSON(w, identityResult{Error: "Your passkey signed, but no cogmer user of " + d.domain() + " whose passkey it is is known: the signing page remembers none, and the domain's copy of signed keys holds none under that passkey."})
+		return
+	}
+	machines := []string{}
+	seen := map[string]bool{}
+	add := func(m string) {
+		if _, err := PublicFromPeerID(m); err == nil && !seen[m] && m != machineKey {
+			seen[m] = true
+			machines = append(machines, m)
+		}
+	}
+	for _, m := range req.Machines {
+		add(m)
+	}
+	for _, f := range filed {
+		if f.User != user {
+			continue
+		}
+		for _, h := range f.Hosting {
+			if _, err := h.Verify(user, h.Machine.Machine); err == nil {
+				add(h.Machine.Machine)
+			}
+		}
+	}
+	deadline := time.Now().Add(joinWithin)
+	var reasons []string
+	for _, m := range machines {
 		if time.Now().After(deadline) {
-			return "", errors.New("nobody answered on the new machine's page, so nothing was added")
+			break
 		}
-		time.Sleep(addAwaitEvery)
+		endpoint := joinEndpoint(d, m)
+		if endpoint == "" {
+			continue
+		}
+		del, err := d.joinThrough(m, endpoint, pc.machine, cust)
+		if err != nil {
+			reasons = append(reasons, PeerName(m)+": "+err.Error())
+			continue
+		}
+		del.Chain.Custody = &cust
+		if err := d.acceptDelivery(del, user); err != nil {
+			reasons = append(reasons, PeerName(m)+": "+err.Error())
+			continue
+		}
+		if err := d.members.SetMachineEndpoint(m, user, endpoint); err != nil {
+			log.Printf("add: could not record where %s listens: %v", PeerName(m), err)
+		}
+		d.flows.mu.Lock()
+		d.flows.passkeyCreate = nil
+		d.flows.mu.Unlock()
+		d.publishChain()
+		writeJSON(w, identityResult{Status: "joined", User: user})
+		return
 	}
+	msg := "None of your machines answered, so this machine was not added. Open cogmer on one of them, or wait for your hosted machine to start, and try again."
+	if len(machines) == 0 {
+		msg = "This browser remembers none of your machines, and " + d.domain() + " names none, so this machine has none to ask. Continue with your passkey from a browser where you used cogmer before, or recover with your passkey if you have lost every machine."
+	}
+	if len(reasons) > 0 {
+		log.Printf("add: no machine of %s added this one: %v", PeerName(user), reasons)
+	}
+	writeJSON(w, identityResult{Status: "unanswered", User: user, Error: msg})
 }
 
 // deliveryFor certifies the new machine and gathers what it is sent.

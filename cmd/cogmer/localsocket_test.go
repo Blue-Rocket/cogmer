@@ -102,7 +102,7 @@ func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
 		"/stream", "/rooms", "/rooms/stream", "/peers", "/self", "/image/x", "/identity",
 		"/hook/prompt", "/hook/stop", "/cloud/take", "/view/link", "/pair/new", "/offer/send",
 		"/room/guests", "/verify/start", "/verify/confirm", "/identity/state",
-		"/machines/cloud/add", "/machines/remove", "/machines/newkey",
+		"/machines/cloud/add", "/machines/remove", "/identity/passkey/joined",
 		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
 		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified",
 		"/identity/move/start", "/identity/move/finish", "/identity/move/afresh",

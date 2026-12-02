@@ -6,19 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Removal, recovery and what the user sees (D-220, D-223, D-232, D-233, D-234, D-194,
-// D-241): removing a machine from the page, certifying a new shared key with the phrase
-// typed into the page, and what the view, the export, injection and the room status say
+// Removal, recovery and what the user sees (D-220, D-232, D-233, D-234, D-194,
+// D-241): removing a machine from the page, certifying a new shared key with the passkey, and what the view, the export, injection and the room status say
 // of removed, suspended and expelled turns.
 
 // otherPhrase is a second fixed phrase, for a second user made through the page.
@@ -108,137 +104,6 @@ func keepAddresses(t *testing.T, ms ...*machine) {
 			if err := m.d.members.SetMachineEndpoint(o.d.id.PeerID, o.d.id.User, o.addr); err != nil {
 				t.Fatal(err)
 			}
-		}
-	}
-}
-
-// The new-key flow takes the phrase in the page's request body and nowhere else: no
-// command parses a phrase, the routes refuse a request without the guard header, and no
-// response, log line or file written carries a word of it (D-223, the recovery phrase
-// is typed only into the daemon's browser page).
-func TestThePhraseReachesNoCommandArgumentOrLogInTheNewKeyFlow(t *testing.T) {
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	a, b := twoMachines(t)
-	sharedWith(t, a, b, "BEFORE THE NEW KEY")
-
-	words := fixedPhrase().Words()
-	var bodies []string
-	var pv newKeyPreview
-	bodies = append(bodies, a.local(t, "/machines/newkey/preview", struct{}{}, &pv))
-	var res newKeyResult
-	bodies = append(bodies, a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(words, " "),
-		Machines: []string{b.d.id.PeerID}}, &res))
-	if res.Status != "certified" || res.Version != 2 {
-		t.Fatalf("certifying a new key: %+v", res)
-	}
-	// A wrong phrase is refused without a word of it.
-	wrong := append([]string{}, words...)
-	wrong[3] = words[5]
-	bodies = append(bodies, a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(wrong, " ")}, &res))
-	if res.Error == "" {
-		t.Fatal("a wrong phrase was taken")
-	}
-	a.d.exchangeSelfLists()
-
-	var files []string
-	for _, m := range []*machine{a, b} {
-		_ = filepath.Walk(m.d.home, func(path string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() {
-				if raw, err := os.ReadFile(path); err == nil {
-					files = append(files, path+"\n"+string(raw))
-				}
-			}
-			return nil
-		})
-	}
-	for _, w := range words {
-		for i, body := range bodies {
-			if hasWord(body, w) {
-				t.Errorf("response %d holds a word of the phrase: %s", i, body)
-			}
-		}
-		if hasWord(logs.String(), w) {
-			t.Errorf("the log holds a word of the phrase:\n%s", logs.String())
-		}
-		for _, f := range files {
-			if hasWord(f, w) {
-				t.Errorf("a file holds a word of the phrase: %s", strings.SplitN(f, "\n", 2)[0])
-			}
-		}
-	}
-
-	// Without the guard header a page from another site cannot send the phrase.
-	for _, path := range []string{"/machines/newkey", "/machines/newkey/preview", "/machines/remove", "/machines/remove/propose"} {
-		w := httptest.NewRecorder()
-		a.d.LocalRoutes().ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`)))
-		if w.Code == http.StatusOK {
-			t.Errorf("%s answered a request without the guard header", path)
-		}
-	}
-	// Only the page's handlers parse a phrase; no command or argument does.
-	srcs, _ := filepath.Glob("*.go")
-	for _, src := range srcs {
-		if strings.HasSuffix(src, "_test.go") || src == "userphrase.go" {
-			continue
-		}
-		raw, _ := os.ReadFile(src)
-		if bytes.Contains(raw, []byte("ParsePhrase(")) && src != "identitypage.go" && src != "removal.go" {
-			t.Errorf("%s parses a phrase outside the page's handlers", src)
-		}
-	}
-}
-
-// Not stolen, the page proposes in each room the last of the machine's turns this machine
-// holds; stolen, it proposes 0 in every room, and a cutoff past the last held turn is
-// refused (D-220). Two rooms, each with its own last turn.
-func TestARemovalProposesTheLastHeldTurnPerRoomOrZeroWhenStolen(t *testing.T) {
-	a, b := twoMachines(t)
-	first := sharedWith(t, a, b, "FIRST ROOM")
-	second := foundAndSay(t, a, "SECOND ROOM")
-	a.d.exchangeSelfLists()
-	joinByName(t, b, second.RoomName, "b-second")
-	pullOn(t, b, a.addr)
-	keepAddresses(t, a, b)
-	say1(t, b, first, "ONE")
-	say1(t, b, first, "TWO")
-	say1(t, b, second, "THREE")
-	pullOn(t, a, b.addr)
-
-	var p removeProposeResponse
-	a.local(t, "/machines/remove/propose", removeProposeRequest{Machine: b.d.id.PeerID}, &p)
-	got := map[string][2]int64{}
-	for _, r := range p.Rooms {
-		got[r.Room] = [2]int64{r.Last, r.Proposed}
-	}
-	if got[first.RoomID] != [2]int64{2, 2} || got[second.RoomID] != [2]int64{1, 1} || p.Name != "desk" {
-		t.Fatalf("not stolen, the proposal is %+v", p)
-	}
-	a.local(t, "/machines/remove/propose", removeProposeRequest{Machine: b.d.id.PeerID, Stolen: true}, &p)
-	for _, r := range p.Rooms {
-		if r.Proposed != 0 || r.Last == 0 {
-			t.Errorf("stolen, %s proposes %d with last %d", r.RoomName, r.Proposed, r.Last)
-		}
-	}
-
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{first.RoomID: 3}}, &res)
-	if res.Error == "" {
-		t.Error("a cutoff past the last held turn was taken")
-	}
-	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{first.RoomID: 1}}, &res)
-	if res.Status != "removed" {
-		t.Fatalf("removing: %+v", res)
-	}
-	st := a.d.members.UserState(a.d.id.User, nil)
-	ms := st.Machines[b.d.id.PeerID]
-	if ms == nil || !ms.Removed || ms.Cutoffs[first.RoomID] != 1 || ms.Cutoffs[second.RoomID] != 1 {
-		t.Fatalf("the removal left %+v", ms)
-	}
-	for h, r := range st.Removals {
-		if r.SignerLevel != LevelShared || r.SignerVersion != 1 {
-			t.Errorf("removal %x is signed at level %d version %d, not by the current shared key", h[:4], r.SignerLevel, r.SignerVersion)
 		}
 	}
 }
@@ -370,8 +235,8 @@ func TestANewSharedKeyCarriesOnlyTheConfirmedRemovalsAndSuspendsAMachineNotCerti
 		t.Fatalf("the page lists %+v", pv)
 	}
 	var nk newKeyResult
-	a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(fixedPhrase().Words(), " "), Keep: keep,
-		Machines: []string{b.d.id.PeerID, c.d.id.PeerID}}, &nk)
+	nk = passkeyNewKey(t, a, a.pk, newKeyRequest{Keep: keep,
+		Machines: []string{b.d.id.PeerID, c.d.id.PeerID}})
 	if nk.Status != "certified" || nk.Removals != 1 || nk.Suspended != 1 {
 		t.Fatalf("certifying: %+v", nk)
 	}
@@ -874,7 +739,7 @@ func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAga
 	}
 
 	var nk newKeyResult
-	a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(fixedPhrase().Words(), " ")}, &nk)
+	nk = passkeyNewKey(t, a, a.pk, newKeyRequest{})
 	if nk.Status != "certified" || nk.Suspended != 1 {
 		t.Fatalf("certifying: %+v", nk)
 	}
@@ -1005,7 +870,7 @@ func TestTheStaticPageIsToldWhichTurnsAppearNowhere(t *testing.T) {
 		t.Fatal("the desk's turn is not shown before the suspension")
 	}
 	var nk newKeyResult
-	a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(fixedPhrase().Words(), " ")}, &nk)
+	nk = passkeyNewKey(t, a, a.pk, newKeyRequest{})
 	if nk.Suspended != 1 {
 		t.Fatalf("certifying: %+v", nk)
 	}

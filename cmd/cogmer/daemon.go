@@ -134,10 +134,9 @@ type Daemon struct {
 	// Pairings awaiting their ceremony, one per opened page (D-180).
 	pairs pairRegistry
 
-	// The identity page's flows in progress: a user being created, this machine
-	// waiting to be added, another machine being added from this one, and which of
-	// the user's records each of the user's machines has acknowledged (D-230, D-229,
-	// D-222). home is the state directory the page writes identity.json and shared.key
+	// The identity page's flows in progress: a user being created or this machine
+	// joining one, and which of the user's records each of the user's machines has
+	// acknowledged (D-230, D-398, D-222). home is the state directory the page writes identity.json and shared.key
 	// into, which is homeDir() unless a test runs several machines in one process, and
 	// advertise is the address this machine tells the user's other machines, which is
 	// AdvertisedEndpoint unless a test runs several machines that share one.
@@ -328,7 +327,32 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 	mux.HandleFunc("/identity/fetch", d.handleIdentityFetch)
 	mux.HandleFunc("/identity/push", d.handleIdentityPush)
 	d.selfPeerRoutes(mux)
-	return mux
+	// A machine joining this machine's user, which presents a custody record in place of a
+	// chain, reaches the route that adds it and no other (D-398, a machine is added with the
+	// user's passkey alone).
+	gated := http.NewServeMux()
+	gated.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if joiningCaller(r) && r.URL.Path != "/self/join" {
+			http.Error(w, "a machine that is joining reaches only /self/join", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return gated
+}
+
+// joiningCaller reports whether the request comes over a connection whose certificate carries no
+// chain and a custody record, which is a machine joining this machine's user.
+func joiningCaller(r *http.Request) bool {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return false
+	}
+	cert := r.TLS.PeerCertificates[0]
+	if c, err := certChain(cert); err != nil || c != nil {
+		return err != nil
+	}
+	cust, err := certJoining(cert)
+	return err != nil || cust != nil
 }
 
 // peerServer serves the peer routes with bounds on what a caller can make this

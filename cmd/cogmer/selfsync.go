@@ -150,8 +150,8 @@ func (d *Daemon) ownMachineAddrs() []machineAddr {
 
 // recordMachineAddrs keeps the addresses of the user's machines another of them sent.
 // An address is kept for a machine this machine has none for, since the sender's
-// knowledge is no fresher than this machine's own (D-229, each exchange of machine
-// lists also repairs the addresses it carries).
+// knowledge is no fresher than this machine's own (D-108, pairing is not how an address
+// is updated; each exchange of machine lists repairs the addresses it carries).
 func (d *Daemon) recordMachineAddrs(addrs []machineAddr) {
 	for _, a := range addrs {
 		if a.Machine == d.id.PeerID || a.Endpoint == "" {

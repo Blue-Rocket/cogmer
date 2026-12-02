@@ -17,12 +17,9 @@ func TestRemovingAMachineSomeoneElseCouldUseCertifiesANewKeyInTheSameAct(t *test
 	if err := a.d.members.BindSession("a-session", room.RoomID); err != nil {
 		t.Fatal(err)
 	}
-	phrase := strings.Join(fixedPhrase().Words(), " ")
-
-	var nk newKeyResult
-	a.local(t, "/machines/newkey", newKeyRequest{Phrase: phrase,
+	nk := passkeyNewKey(t, a, a.pk, newKeyRequest{
 		Machines: []string{b.d.id.PeerID},
-		Remove:   []newKeyRemoval{{Machine: b.d.id.PeerID}}}, &nk)
+		Remove:   []newKeyRemoval{{Machine: b.d.id.PeerID}}})
 	if nk.Status != "certified" || nk.Removed != 1 || nk.Version != 2 {
 		t.Fatalf("certifying and removing: %+v", nk)
 	}
@@ -58,9 +55,8 @@ func TestANewKeyRemovalNamesTheTurnsTheUserConfirmed(t *testing.T) {
 	if len(prop.Rooms) != 1 || prop.Rooms[0].Proposed != 0 || prop.Rooms[0].Last < 2 {
 		t.Fatalf("the page proposes %+v for a machine someone else could use", prop.Rooms)
 	}
-	var nk newKeyResult
-	a.local(t, "/machines/newkey", newKeyRequest{Phrase: strings.Join(fixedPhrase().Words(), " "),
-		Remove: []newKeyRemoval{{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{prop.Rooms[0].Room: 1}}}}, &nk)
+	nk := passkeyNewKey(t, a, a.pk, newKeyRequest{
+		Remove: []newKeyRemoval{{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{prop.Rooms[0].Room: 1}}}})
 	if nk.Status != "certified" || nk.Removed != 1 {
 		t.Fatalf("certifying: %+v", nk)
 	}
@@ -75,17 +71,16 @@ func TestACombinedRemovalIsRefusedWhenItCannotBeCarriedOut(t *testing.T) {
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "FROM THE DESK")
 	pullOn(t, a, b.addr)
-	phrase := strings.Join(fixedPhrase().Words(), " ")
 	for name, remove := range map[string][]newKeyRemoval{
 		"this machine":                {{Machine: a.d.id.PeerID}},
 		"a stranger":                  {{Machine: testIdentity(t).PeerID}},
 		"a machine named twice":       {{Machine: b.d.id.PeerID}, {Machine: b.d.id.PeerID}},
 		"a cutoff past the last turn": {{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{room.RoomID: 99}}},
 	} {
-		var nk newKeyResult
-		a.local(t, "/machines/newkey", newKeyRequest{Phrase: phrase, Remove: remove}, &nk)
-		if nk.Error == "" || nk.Status != "" {
-			t.Errorf("%s: answered %+v", name, nk)
+		var page passkeyPage
+		a.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{newKeyRequest: newKeyRequest{Remove: remove}}, &page)
+		if page.Error == "" || page.Status != "" {
+			t.Errorf("%s: answered %+v", name, page)
 		}
 		if v := a.d.members.UserState(a.d.id.User, nil).Current; v != 1 {
 			t.Fatalf("%s: a refused request still certified key %d", name, v)

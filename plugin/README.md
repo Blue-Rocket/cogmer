@@ -72,7 +72,7 @@ stop.
 | `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser |
 | `start` | set cogmer up here before creating or joining a room; in a cloud task with no identity, print the link where your passkey approves the task |
 | `self-status` | who you are, what you send colleagues, whether they can reach you, and which versions are running |
-| `self-machines` | open the page where you add, rename and remove your machines and cloud environments, or recover with your phrase |
+| `self-machines` | open the page where you rename and remove your machines and add cloud environments, or recover with your passkey |
 | `self-name [what people should call you]` | show or set the name other people see for you |
 | `self-stop` | stop the daemon on this machine; nothing is captured or shared until a new session starts one |
 | `self-restart` | stop the daemon and start it again, without a new session |
@@ -92,9 +92,9 @@ before passkeys came from a recovery phrase of 18 words, and this plugin does no
 the identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the start of
 each session say so. Such an identity moves to a passkey with the cogmer move release, which is sent
 to you as a file, `cogmer-move-0.10.9.zip`, whose README says how to install it in place of this
-plugin, move, and then install this plugin again. A second machine is added from one you already have, by comparing two
-words on both screens, and colleagues who verified you once see your turns from every one of
-your machines, each with the machine's name.
+plugin, move, and then install this plugin again. A second machine is added with your passkey: on the new machine, the
+page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. Colleagues who
+verified you once see your turns from every one of your machines, each with the machine's name.
 
 ## Sessions in a cloud environment
 
@@ -113,8 +113,8 @@ The session's daemon makes a key of its own, which the key in the value vouches 
 time, and
 fetches your colleagues, rooms and machines from one of your machines every few minutes. Until
 one of them answers, the session shares nothing, and its room view says how old the lists it
-holds are. A session joins one of your rooms by name, as a second machine does, and never asks
-for your recovery phrase.
+holds are. A session joins one of your rooms by name, as a second machine does, and never makes
+an identity of its own.
 
 ## Pairing happens in your browser, not through the model
 

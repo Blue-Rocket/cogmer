@@ -44,10 +44,7 @@ presumes acquaintance. D-051 (stranger pairing is not a supported case). Nothing
 rate-limits attempts, so protection against repetition rests on a mismatch stopping a
 person, which is a claim about the interface and not the protocol. A commitment step
 implemented wrongly degrades to a value that can be ground while still looking like a
-ceremony, and the test above fails when the check is removed. Adding one of the user's own
-machines is a different exchange, whose words come from the two machine keys under a
-purpose tag of its own (D-229, a machine is added from another of the user's machines,
-with the two-word check).
+ceremony, and the test above fails when the check is removed.
 
 **Revisit when** verification is wanted between peers that cannot be connected at the
 same moment, since the short form is unavailable there.

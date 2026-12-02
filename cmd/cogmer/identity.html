@@ -1,7 +1,6 @@
 <!doctype html>
-<!-- Served from the binary; no external requests. This page is the only place the
-     recovery phrase is shown or typed (D-223), and the only place a user identity is
-     made (D-230) and a machine added (D-229). Every request it makes carries the
+<!-- Served from the binary; no external requests. This page is the only place a user
+     identity is made (D-230) and a machine added (D-398). Every request it makes carries the
      header a page from another site cannot send (D-087). -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,8 +33,6 @@
   input,textarea{font:inherit;width:100%;padding:9px 11px;border-radius:6px;border:1px solid var(--line);
          background:var(--bg);color:var(--fg)}
   label{display:block;margin:14px 0 4px;font-weight:600}
-  ol.phrase{columns:3;column-gap:24px;font:600 17px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0 0}
-  @media (max-width:520px){ol.phrase{columns:2}}
   .words{font:600 32px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;padding:12px 0 16px;overflow-wrap:anywhere}
   code{background:var(--code);padding:2px 6px;border-radius:4px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
   .fp{display:block;padding:10px 12px;margin:12px 0}
@@ -95,6 +92,8 @@ function afterPasskey(res){
     return;
   }
   if(res.status === 'created'){ done('Your identity is made, and your passkey is its key.'); return; }
+  if(res.status === 'joined'){ done('This machine is now one of yours.'); return; }
+  if(res.status === 'unanswered'){ unanswered(res.error); return; }
   if(res.value){ showCloud(res); return; }
   if(res.status === 'attested'){ load(); return; }
   if(res.status === 'moving'){ load(); return; }
@@ -105,7 +104,11 @@ async function fromSigningPage(){
   history.replaceState(null, '', location.pathname);
   const mode = f.get('mode');
   let res;
-  if(mode === 'identified'){
+  if(mode === 'joined'){
+    const machines = (f.get('machines') || '').split(',').filter(Boolean);
+    res = await post('/identity/passkey/joined', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
+      clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature'), user: f.get('user') || undefined, machines}).catch(e => ({error:e.message}));
+  } else if(mode === 'identified'){
     res = await post('/identity/passkey/identified', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
   } else if(mode === 'created'){
@@ -121,7 +124,7 @@ async function fromSigningPage(){
 }
 
 async function load(){
-  if(/^#mode=(created|signed|identified)&/.test(location.hash)){ fromSigningPage(); return; }
+  if(/^#mode=(created|signed|identified|joined)&/.test(location.hash)){ fromSigningPage(); return; }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It takes its
@@ -131,27 +134,18 @@ async function load(){
       upload the plugin it offers.</p></div>`);
     return;
   }
-  state.hasUser ? machines() : ask();
+  state.hasUser ? machines() : passkeyForm();
 }
 
-// --- no user yet: which of the three ways in ---
+// --- no user yet: one way in, the passkey (D-398, a machine is added with the user's passkey alone) ---
 
-function ask(){
-  show(`<p class="lead">Have you used cogmer on another machine?</p>
-    ${pendingCard()}
-    <div class="card">
-      <p style="margin:0 0 6px">Your identity is the same on every machine you use, so that a colleague
-      who knows you on one knows you on all of them. Answer carefully: saying no when you have
-      would make you a second person to your colleagues.</p>
-      <div class="row">
-        <button class="yes" id="first">No, this is my first</button>
-        <button id="athand">Yes, and I have that machine with me</button>
-        <button id="none">Yes, but I no longer have any of them</button>
-      </div>
-    </div>`);
-  el('first').onclick = passkeyForm;
-  el('athand').onclick = joinName;
-  el('none').onclick = passkeyRecoverForm;
+// unanswered says that the passkey signed but none of the user's machines added this one, and offers
+// to try again or to recover.
+function unanswered(msg){
+  show(`<div class="card stop"><h2>Not added yet</h2><p style="margin:0 0 6px">${esc(msg||'')}</p>
+    <div class="row"><button class="yes" id="again">Try again</button><button id="recover">Recover with my passkey</button></div></div>`);
+  el('again').onclick = () => passkeyForm();
+  el('recover').onclick = () => passkeyRecoverForm();
 }
 
 // --- recovering with the passkey, after losing every machine ---
@@ -203,30 +197,35 @@ function wireCustody(){
   };
 }
 
-// --- creating a user ---
+// --- making a user, or adding this machine to one, with the passkey ---
 
 function passkeyForm(msg){
-  show(`<p class="lead">Make your identity with a passkey.</p>
+  show(`<p class="lead">Continue with your cogmer passkey.</p>
+    ${pendingCard()}
     <div class="card">
       <p style="margin:0 0 6px">Your identity is a passkey for <code>${esc(state.domain)}</code>, which your device makes and keeps,
-      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)} once,
-      where your passkey is made and then signs, with one tap, your first key and where this machine runs, which your
-      colleagues are shown. Whoever runs ${esc(state.domain)} serves that page and sees your
+      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)},
+      where your passkey signs where this machine runs, which your colleagues are shown. If you already use cogmer, one of
+      your machines then adds this one. If you have no cogmer passkey yet, that page makes one and signs, with one tap, your
+      first key and where this machine runs. Whoever runs ${esc(state.domain)} serves that page and sees your
       network address, and if ${esc(state.domain)} is ever lost no passkey made under it can sign again. This machine also fetches
       from ${esc(state.domain)} once a day the list of hosting operators cogmer has revoked, and before it sends a turn or a request
       to a colleague's machine that an operator hosts, it asks that operator's wake host, <code>wake.cogmer.ai</code> for
       cogmer, to start it; each sees this machine's network address.</p>
-      <label for="display">The name your colleagues will see</label>
+      <label for="display">The name your colleagues will see, if you are new to cogmer</label>
       <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
       <label for="machine">This machine's name</label>
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
+      <p class="hint">The name is shown beside your turns and in the list of your machines. Give each of your machines a different one.</p>
       ${custodyFields()}
-      <div class="row"><button class="yes" id="make">Make my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
+      <div class="row"><button class="yes" id="make">Continue with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}
+      <p class="hint"><a href="#" id="recoverLink">I have lost every machine I used cogmer on</a></p></div>`);
   el('make').onclick = async () => {
     const res = await post('/identity/passkey/create', Object.assign({displayName: el('display').value, machineName: el('machine').value}, custodyAnswer())).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
   };
+  el('recoverLink').onclick = (e) => { e.preventDefault(); passkeyRecoverForm(); };
 }
 
 // done says the identity is made. A command typed before it existed runs by itself once it is made
@@ -255,70 +254,6 @@ function pendingCard(){
     <p style="margin:0">The command you typed is running for your session.</p></div>`;
   return `<div class="card"><h2>${esc(p.command)} is waiting</h2>
     <p style="margin:0">The command you typed runs by itself in your session once your identity is made.</p></div>`;
-}
-
-// --- adding this machine from another of yours ---
-
-// The name is asked for before the string and the words, as a question of its own, so that a
-// user who adds several machines is not left to notice a field beside the words (D-229).
-let joinMachineName = '';
-function joinName(){
-  show(`<p class="lead">What should this machine be called?</p>
-    <div class="card">
-      <label for="machine">This machine's name</label>
-      <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <p class="hint">The name is shown beside your turns and in the list of your machines, so that you and your
-      colleagues can tell your machines apart. Keep the computer's own name or give it one, and give each of
-      your machines a different one.</p>
-      <div class="row"><button class="yes" id="named">Continue</button></div></div>`);
-  el('named').onclick = () => { joinMachineName = el('machine').value; joinStart(); };
-}
-
-async function joinStart(){
-  let res;
-  try { res = await post('/identity/join/start'); } catch(e){ show(errorBox(e.message)); return; }
-  if(res.error){ show(errorBox(res.error)); return; }
-  show(`<p class="lead">Add this machine from the one you already have.</p>
-    <div class="card"><p style="margin:0 0 6px">On that machine, run <code>/cogmer:self-machines</code>,
-      choose to add a machine, and enter this:</p>
-      <code class="fp" id="fp">${esc(res.string)}</code>
-      <div class="row"><button class="yes" id="copyString">Copy</button></div>
-      <p class="hint"><span class="spin"></span>Waiting for it. Both pages will then show two words.</p></div>`);
-  el('copyString').onclick = async () => {
-    try { await navigator.clipboard.writeText(res.string); }
-    catch(e){ const r = document.createRange(); r.selectNodeContents(el('fp')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); }
-    el('copyString').textContent = 'Copied';
-  };
-  pollJoin();
-}
-
-async function pollJoin(){
-  let st;
-  try { st = await post('/identity/join/status'); } catch(e){ setTimeout(pollJoin, 1500); return; }
-  if(st.state === 'compare'){ joinCompare(st.words); return; }
-  if(st.state === 'failed'){ stop(st.error); return; }
-  if(st.state === 'added'){ done('This machine is now one of yours.'); return; }
-  setTimeout(pollJoin, 1000);
-}
-
-function joinCompare(words, msg){
-  show(`<p class="lead">Compare these two words with the other machine's page.</p>
-    <div class="card"><div class="words">${esc(words)}</div>
-      <p class="hint" style="margin:0 0 6px">This machine will be called <b>${esc(joinMachineName)}</b>.</p>
-      <div class="row">
-        <button class="yes" id="same">The other page shows the same two words</button>
-        <button class="no" id="diff">It shows something different</button>
-      </div>${errorBox(msg)}</div>`);
-  el('same').onclick = async () => {
-    const res = await post('/identity/join/confirm', {matched:true, machineName: joinMachineName}).catch(e => ({error:e.message}));
-    if(res.error){ joinCompare(words, res.error); return; }
-    show(`<p class="lead"><span class="spin"></span>Waiting for you to confirm on the other machine…</p>`);
-    pollJoin();
-  };
-  el('diff').onclick = async () => {
-    await post('/identity/join/confirm', {matched:false}).catch(() => {});
-    stop('Different words mean the two pages are not talking to each other. Something is relaying the exchange, and this machine was not added.');
-  };
 }
 
 function stop(msg){
@@ -360,11 +295,8 @@ function machines(msg){
       on top of it here with your passkey.</p><div class="row"><button class="yes" id="signAgain">Sign a new key here</button></div></div>` : ''}
     <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>
     <div class="card"><h2>Add a machine</h2>
-      ${state.canCertify ? `<p style="margin:0 0 6px">On the new machine, run any cogmer command; its page asks whether you
-      have used cogmer before. Answer that you have the machine with you, and enter the string it shows here.</p>
-      <input id="string" autocomplete="off" spellcheck="false" placeholder="ed25519:…@…">
-      <div class="row"><button class="yes" id="add">Add</button></div>`
-      : `<p class="hint" style="margin:0">This machine holds no shared key, so it cannot add a machine.</p>`}</div>
+      <p style="margin:0">On the new machine, run any cogmer command and continue with your passkey on the page it opens.
+      One of your machines that is on, this one among them, then adds it.</p></div>
     <div class="card" id="cloud"><h2>Add a cloud environment</h2>
       ${!state.canCertify ? `<p class="hint" style="margin:0">This machine holds no shared key, so it cannot add a cloud environment.</p>`
       : haveCloud ? `<p class="hint" style="margin:0">You have a cloud environment, ${esc(haveCloud.name)}. Remove it above first, then add another:
@@ -376,14 +308,13 @@ function machines(msg){
       <input id="cloudName" autocomplete="off">
       <div class="row"><button class="yes" id="addCloud">Add a cloud environment</button></div>`}</div>
     <div class="card"><h2>A new shared key</h2><p class="hint" style="margin:0 0 6px">If someone other than you could still use one of your machines,
-      a new shared key, certified with your recovery phrase, vouches again for the machines you keep, and any
+      a new shared key, certified with your passkey, vouches again for the machines you keep, and any
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
       <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
   if(el('signAgain')) el('signAgain').onclick = () => newKeyForm();
   wireCustody();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
-  if(el('add')) el('add').onclick = addStart;
   if(el('addCloud')) el('addCloud').onclick = addCloud;
   el('newkey').onclick = newKeyForm;
 }
@@ -519,7 +450,7 @@ async function retireFirst(machine){
 }
 
 // Removing a machine that someone other than the user could still use: the page proposes that none of
-// its turns count, and the new shared key is certified with the phrase in the same act.
+// its turns count, and the new shared key is certified with the passkey in the same act.
 async function removeWithNewKey(machine){
   const p = await post('/machines/remove/propose', {machine, stolen: true}).catch(e => ({error:e.message}));
   if(p.error){ machines(p.error); return; }
@@ -648,14 +579,11 @@ async function newKeyForm(msg, rm){
       <p class="hint" style="margin:0 0 6px">Untick any machine you do not recognize. A machine left out stops speaking as you
       until you add it again, and its turns are hidden until then.</p><table>${ms}</table></div>
     <div class="card">
-      ${state.passkey ? `<label for="lastOwn">Which was the last shared key you made yourself?</label>
+      ${`<label for="lastOwn">Which was the last shared key you made yourself?</label>
       <select id="lastOwn">${Array.from({length: p.version - 1}, (_, i) => p.version - 1 - i).map(v =>
         `<option value="${v}">version ${v}${v === p.version - 1 ? ', the current one' : ''}</option>`).join('')}</select>
       <p class="hint">Every key after the last one you made is disowned: every machine only those keys certified is removed,
-      and their turns are marked as under a key you did not make. You will sign the new key with your passkey on ${esc(state.domain)}.</p>` : `
-      <label for="phrase">Your recovery phrase, eighteen words</label>
-      <textarea id="phrase" rows="4" autocomplete="off" spellcheck="false"></textarea>
-      <p class="hint">The phrase is used here and forgotten. Never type it into a session or a terminal.</p>`}
+      and their turns are marked as under a key you did not make. You will sign the new key with your passkey on ${esc(state.domain)}.</p>`}
       <div class="row"><button class="yes" id="go">${rm ? 'Remove it and certify the new key' : 'Certify the new key'}</button><button id="back">Back</button></div>
       ${errorBox(typeof msg === 'string' ? msg : '')}</div>`);
   el('back').onclick = () => machines();
@@ -669,20 +597,11 @@ async function newKeyForm(msg, rm){
       (rm.rooms||[]).forEach((r, i) => { cutoffs[r.room] = parseInt(el('c'+i).value, 10) || 0; });
       body.remove = [{machine: rm.machine, cutoffs}];
     }
-    if(state.passkey){
-      const last = parseInt(el('lastOwn').value, 10);
-      body.disownFrom = last < p.version - 1 ? last + 1 : 0;
-      const res = await post('/machines/newkey/passkey', body).catch(e => ({error:e.message}));
-      if(res.error){ newKeyForm(res.error, rm); return; }
-      afterPasskey(res);
-      return;
-    }
-    body.phrase = el('phrase').value;
-    el('phrase').value = '';
-    const res = await post('/machines/newkey', body).catch(e => ({error:e.message}));
+    const last = parseInt(el('lastOwn').value, 10);
+    body.disownFrom = last < p.version - 1 ? last + 1 : 0;
+    const res = await post('/machines/newkey/passkey', body).catch(e => ({error:e.message}));
     if(res.error){ newKeyForm(res.error, rm); return; }
-    state = await post('/identity/state');
-    machines();
+    afterPasskey(res);
   };
 }
 
@@ -692,30 +611,6 @@ async function rename(machine){
   const res = await post('/machines/rename', {machine, name}).catch(e => ({error:e.message}));
   state = await post('/identity/state');
   machines(res.error);
-}
-
-async function addStart(){
-  const s = el('string').value.trim();
-  show(`<p class="lead"><span class="spin"></span>Reaching the new machine…</p>`);
-  const res = await post('/machines/add/start', {string: s}).catch(e => ({error:e.message}));
-  if(res.error){ machines(res.error); return; }
-  show(`<p class="lead">Compare these two words with the new machine's page.</p>
-    <div class="card"><div class="words">${esc(res.words)}</div>
-      <div class="row">
-        <button class="yes" id="same">The new machine shows the same two words</button>
-        <button class="no" id="diff">It shows something different</button>
-      </div></div>`);
-  el('same').onclick = async () => {
-    show(`<p class="lead"><span class="spin"></span>Waiting for you to confirm on the new machine…</p>`);
-    const r = await post('/machines/add/confirm', {addId: res.addId, matched:true}).catch(e => ({error:e.message}));
-    if(r.error){ stop(r.error); return; }
-    state = await post('/identity/state');
-    machines();
-  };
-  el('diff').onclick = async () => {
-    await post('/machines/add/confirm', {addId: res.addId, matched:false}).catch(() => {});
-    stop('Different words mean the two pages are not talking to each other. Something is relaying the exchange, and nothing was added.');
-  };
 }
 
 load();

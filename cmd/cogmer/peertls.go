@@ -41,6 +41,13 @@ import (
 // already hold, and regenerating it on restart costs nothing because nobody pins the
 // certificate -- they pin the key inside it.
 func peerCert(id *Identity) (tls.Certificate, error) {
+	return peerCertWith(id, nil)
+}
+
+// peerCertWith is the machine's certificate, carrying the custody record cust in place of a chain
+// when the machine has no user yet and is joining one (D-398, a machine is added with the user's
+// passkey alone).
+func peerCertWith(id *Identity, cust *MachineCustody) (tls.Certificate, error) {
 	pub, ok := id.private.Public().(ed25519.PublicKey)
 	if !ok {
 		return tls.Certificate{}, errors.New("identity key is not ed25519")
@@ -64,6 +71,12 @@ func peerCert(id *Identity) (tls.Certificate, error) {
 		// Not critical: a peer on a build that does not read the extension pins
 		// the key, as it always did, and ignores the rest.
 		tmpl.ExtraExtensions = []pkix.Extension{{Id: chainExtensionOID, Critical: false, Value: raw}}
+	} else if cust != nil {
+		raw, err := json.Marshal(cust)
+		if err != nil {
+			return tls.Certificate{}, err
+		}
+		tmpl.ExtraExtensions = []pkix.Extension{{Id: joiningExtensionOID, Critical: false, Value: raw}}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, id.private)
 	if err != nil {
@@ -83,6 +96,26 @@ func peerCert(id *Identity) (tls.Certificate, error) {
 // to use it. It never changes, since a certificate made by one build is read by
 // another.
 var chainExtensionOID = asn1.ObjectIdentifier{2, 25, 2060991052}
+
+// joiningExtensionOID names the certificate extension that carries the custody record of a machine
+// joining its user, which the user's passkey signed for the certificate's key (D-398). It is the
+// chain's arc with one more number, and never changes.
+var joiningExtensionOID = asn1.ObjectIdentifier{2, 25, 2060991052, 1}
+
+// certJoining reads the custody record a joining machine's certificate carries, or nil when it
+// carries none.
+func certJoining(cert *x509.Certificate) (*MachineCustody, error) {
+	for _, ext := range cert.Extensions {
+		if ext.Id.Equal(joiningExtensionOID) {
+			var c MachineCustody
+			if err := json.Unmarshal(ext.Value, &c); err != nil {
+				return nil, fmt.Errorf("the certificate's custody record does not parse: %w", err)
+			}
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
 
 // certChain reads the chain a certificate carries, or nil when it carries none.
 func certChain(cert *x509.Certificate) (*Chain, error) {
@@ -107,9 +140,6 @@ type pinTrust struct {
 	knows func(string) bool
 	self  string
 	live  func(user, signer string, c Chain) error
-	// anyUser accepts a verified chain to a user this machine does not know. It is
-	// true only on a machine with no user whose page is waiting to be added.
-	anyUser bool
 }
 
 // pinnedVerifier checks that whoever is on the other end holds a key this machine
@@ -152,6 +182,16 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 		if chain != nil {
 			return pinChain(trust, expect, got, *chain)
 		}
+		// A machine joining this machine's user presents a custody record the user's passkey
+		// signed for its key, and reaches no route but the one that adds it (D-398).
+		if expect == "" && trust.self != "" && IsP256ID(trust.self) {
+			if cust, err := certJoining(cert); err == nil && cust != nil {
+				if err := cust.VerifyFor(trust.self, got); err != nil {
+					return fmt.Errorf("%s presents a custody record that is not its user's passkey's word on its key: %w", PeerName(got), err)
+				}
+				return nil
+			}
+		}
 		if expect != "" && got != expect {
 			return fmt.Errorf("expected %s and reached %s: the address answers for a different key",
 				PeerName(expect), PeerName(got))
@@ -183,7 +223,7 @@ func pinChain(trust pinTrust, expect, got string, c Chain) error {
 		return fmt.Errorf("expected %s and reached a machine of %s: the address answers for a different user",
 			PeerName(expect), PeerName(user))
 	}
-	known := trust.anyUser || (trust.self != "" && user == trust.self) || (trust.knows != nil && (trust.knows(user) || trust.knows(got)))
+	known := (trust.self != "" && user == trust.self) || (trust.knows != nil && (trust.knows(user) || trust.knows(got)))
 	if !known {
 		return fmt.Errorf("%s speaks for %s, who is not a peer this machine knows", PeerName(got), PeerName(user))
 	}
@@ -217,13 +257,6 @@ func (d *Daemon) pinTrust() pinTrust {
 			return d.carryMachineKey(signer, user, false)
 		},
 	}
-	// A machine whose page is waiting to be added has no user yet and knows nobody,
-	// and the machine that adds it is one it has never heard of, so for as long as
-	// the page waits it accepts a machine of any user whose chain verifies. Nothing
-	// is given to that machine but the exchange of D-229 (a machine is added from
-	// another of the user's machines, with the two-word check), whose words the user
-	// compares before anything is written.
-	t.anyUser = !d.id.HasUser() && d.awaitingAdd()
 	return t
 }
 
@@ -341,16 +374,15 @@ func (d *Daemon) clientConfig(expect string) (*tls.Config, error) {
 	}, nil
 }
 
-// machineClientConfig is the client configuration for dialling a machine being added,
-// which has no user yet and is known here by nothing but the key in the string the
-// user entered: the connection is pinned to exactly that key (D-229, a machine is
-// added from another of the user's machines, with the two-word check).
-func (d *Daemon) machineClientConfig(machine string) (*tls.Config, error) {
-	cert, err := d.tls.certificate(d.id)
+// joiningClientConfig is the client configuration of a machine with no user that joins one: it
+// presents cust in its certificate and pins the key of the user's machine it dials (D-398).
+func (d *Daemon) joiningClientConfig(machine string, cust MachineCustody) (*tls.Config, error) {
+	cert, err := peerCertWith(d.id, &cust)
 	if err != nil {
 		return nil, err
 	}
-	trust := pinTrust{knows: func(k string) bool { return k == machine }}
+	trust := pinTrust{self: cust.User, live: func(user, signer string, c Chain) error { return nil },
+		knows: func(k string) bool { return k == machine }}
 	return &tls.Config{
 		Certificates:          []tls.Certificate{cert},
 		MinVersion:            tls.VersionTLS13,

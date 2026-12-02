@@ -17,8 +17,8 @@ import (
 	"time"
 )
 
-// A user's own machines (D-229, D-230, D-231, D-228): the identity page that makes the
-// user, adding a machine with its two words, recovery, renaming, and the user's lists
+// A user's own machines (D-398, D-230, D-231, D-228): the identity page that makes the
+// user, adding a machine with the passkey, recovery, renaming, and the user's lists
 // copied between the user's machines.
 
 // machine is one daemon of a test, with a state directory of its own and its peer
@@ -27,6 +27,8 @@ type machine struct {
 	d    *Daemon
 	home string
 	addr string
+	// pk is the user's passkey, once a test has made this machine's user with one.
+	pk *softPasskey
 }
 
 // newMachine makes a daemon with no user identity, as a fresh install has.
@@ -104,43 +106,48 @@ func createUser(t *testing.T, m *machine, p Phrase, display, name string) {
 	}
 }
 
-// addMachine adds b to a's user through both pages, and returns the words each page
-// showed.
-func addMachine(t *testing.T, a, b *machine, name string) (string, string) {
+// addMachine adds b to a's user with the user's passkey alone (D-398, a machine is added with the
+// user's passkey alone): b's page sends the user to the signing page, where the passkey signs b's
+// custody record, and b asks a, which the browser remembers, to add it.
+func addMachine(t *testing.T, a, b *machine, name string) {
 	t.Helper()
-	addAwaitEvery = 20 * time.Millisecond
-	var js joinStartResponse
-	b.local(t, "/identity/join/start", struct{}{}, &js)
-	key, _, _ := parsePairing(js.String)
-	if key != b.d.id.PeerID {
-		t.Fatalf("the new machine's string names %s, not its own key", key)
+	if res := joinWith(t, a, b, name, a.pk); res.Status != "joined" {
+		t.Fatalf("the machine was not added: %+v", res)
 	}
-	var as addStartResponse
-	a.local(t, "/machines/add/start", addStartRequest{String: js.String}, &as)
-	if as.Error != "" {
-		t.Fatalf("adding: %s", as.Error)
+	b.pk = a.pk
+}
+
+// joinWith has b's page ask p to sign b's custody record and send it to a, as the browser would
+// with a remembered, and gives b's answer.
+func joinWith(t *testing.T, a, b *machine, name string, p *softPasskey) identityResult {
+	t.Helper()
+	reach := map[string]string{a.d.id.PeerID: a.addr}
+	prev := joinEndpoint
+	joinEndpoint = func(d *Daemon, m string) string { return reach[m] }
+	t.Cleanup(func() { joinEndpoint = prev })
+	var start passkeyPage
+	b.local(t, "/identity/passkey/create", createRequest{DisplayName: "ignored", MachineName: name, Custody: CustodyControlled}, &start)
+	if start.Status != "create" || len(start.Templates) != 2 {
+		t.Fatalf("the page was not sent to the signing page: %+v", start)
 	}
-	var st joinStatus
-	b.local(t, "/identity/join/status", struct{}{}, &st)
-	if st.State != "compare" {
-		t.Fatalf("the new machine's page is in state %q, want compare", st.State)
-	}
-	b.local(t, "/identity/join/confirm", joinConfirmRequest{Matched: true, MachineName: name}, nil)
-	var ac addConfirmResponse
-	a.local(t, "/machines/add/confirm", addConfirmRequest{AddID: as.AddID, Matched: true}, &ac)
-	if ac.Status != "added" {
-		t.Fatalf("the machine was not added: %+v", ac)
-	}
-	return as.Words, st.Words
+	raw, _ := json.Marshal(start.Templates[1])
+	var c MachineCustody
+	_ = json.Unmarshal(raw, &c)
+	c.User = p.ID(t)
+	h := c.Hash()
+	as := p.assert(t, h[:])
+	var res identityResult
+	b.local(t, "/identity/passkey/joined", joinedRequest{
+		passkeySigned: passkeySigned{Credential: "Y3JlZA", AuthenticatorData: as.AuthenticatorData, ClientDataJSON: as.ClientDataJSON, Signature: as.Signature},
+		User:          p.ID(t), Machines: []string{a.d.id.PeerID}}, &res)
+	return res
 }
 
 // twoMachines is a user made on one machine through the page and a second machine
 // added from it.
 func twoMachines(t *testing.T) (*machine, *machine) {
 	t.Helper()
-	a, b := newMachine(t), newMachine(t)
-	createUser(t, a, fixedPhrase(), "Dana", "laptop")
-	addMachine(t, a, b, "desk")
+	a, b, _ := twoPasskeyMachines(t)
 	return a, b
 }
 
@@ -153,13 +160,7 @@ func twoPasskeyMachines(t *testing.T) (a, b *machine, p *softPasskey) {
 	makePasskeyUser(t, a, p)
 	addMachine(t, a, b, "desk")
 	if b.d.identityState().NeedsCustody {
-		var page passkeyPage
-		b.local(t, "/identity/custody", createRequest{Custody: CustodyControlled}, &page)
-		var done identityResult
-		b.localSign(t, p, page.Credential, page, &done)
-		if done.Status != "attested" {
-			t.Fatalf("the added machine did not sign where it runs: %+v", done)
-		}
+		t.Fatal("the machine added with the passkey does not hold its custody record")
 	}
 	return a, b, p
 }
@@ -223,8 +224,9 @@ func TestCreatingAUserWithAPasskeyWritesTheIdentityAndKeepsTheSharedKeyApart(t *
 }
 
 func TestAddingAMachineCertifiesItAndGivesItTheSharedKeyAndTheUsersColleagues(t *testing.T) {
-	a, b := newMachine(t), newMachine(t)
-	createUser(t, a, fixedPhrase(), "Dana", "laptop")
+	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
+	makePasskeyUser(t, a, p)
+	a.pk = p
 	carol := testIdentity(t).PeerID
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
@@ -236,18 +238,18 @@ func TestAddingAMachineCertifiesItAndGivesItTheSharedKeyAndTheUsersColleagues(t 
 		t.Fatal(err)
 	}
 
-	wa, wb := addMachine(t, a, b, "desk")
-	if wa == "" || wa != wb {
-		t.Fatalf("the two pages showed %q and %q", wa, wb)
-	}
+	addMachine(t, a, b, "desk")
 	if !b.d.id.HasUser() || b.d.id.User != a.d.id.User {
 		t.Fatalf("the new machine does not speak for the user: %+v", b.d.id)
 	}
 	if st := b.d.members.UserState(b.d.id.User, nil); st.Machines[b.d.id.PeerID] == nil || !st.Machines[b.d.id.PeerID].Current {
 		t.Error("the new machine's own certificate is not among its records of the user")
 	}
-	if b.d.id.Chain.Machine.Name != "desk" || b.d.id.Chain.Machine.Serial != 2 || b.d.id.UserDisplayName != "Dana" {
+	if b.d.id.Chain.Machine.Name != "desk" || b.d.id.Chain.Machine.Serial != 2 || b.d.id.UserDisplayName != "Ann" {
 		t.Errorf("the new machine's chain is %+v and its name %q", b.d.id.Chain.Machine, b.d.id.UserDisplayName)
+	}
+	if c := b.d.id.Chain.Custody; c == nil || c.Machine != b.d.id.PeerID || c.Where != CustodyControlled {
+		t.Errorf("the new machine's chain carries no custody record of its own: %+v", c)
 	}
 	sa, va, _, _ := loadSharedKeyIn(a.d.home)
 	sb, vb, ok, _ := loadSharedKeyIn(b.d.home)
@@ -262,62 +264,66 @@ func TestAddingAMachineCertifiesItAndGivesItTheSharedKeyAndTheUsersColleagues(t 
 	if certs[b.d.id.PeerID].Name != "desk" {
 		t.Error("the adding machine does not hold the new machine's certificate")
 	}
-}
-
-func TestADifferentAnswerOnTheNewMachineAddsNothing(t *testing.T) {
-	a, b := newMachine(t), newMachine(t)
-	createUser(t, a, fixedPhrase(), "Dana", "laptop")
-	addAwaitEvery = 20 * time.Millisecond
-	var js joinStartResponse
-	b.local(t, "/identity/join/start", struct{}{}, &js)
-	var as addStartResponse
-	a.local(t, "/machines/add/start", addStartRequest{String: pairingString(b.d.id.PeerID, b.addr, "")}, &as)
-	b.local(t, "/identity/join/confirm", joinConfirmRequest{Matched: false}, nil)
-	var ac addConfirmResponse
-	a.local(t, "/machines/add/confirm", addConfirmRequest{AddID: as.AddID, Matched: true}, &ac)
-	if ac.Status == "added" || ac.Error == "" {
-		t.Fatalf("a machine whose page said the words differ was added: %+v", ac)
-	}
-	if b.d.id.HasUser() {
-		t.Error("the new machine speaks for the user")
-	}
-	if _, ok := func() (MachineCert, bool) {
-		c, _ := a.d.members.displayCerts(a.d.id.User)
-		x, ok := c[b.d.id.PeerID]
-		return x, ok
-	}(); ok {
-		t.Error("the new machine was certified")
+	if b.d.id.Passkey != "Y3JlZA" {
+		t.Errorf("the new machine does not keep the passkey's credential: %q", b.d.id.Passkey)
 	}
 }
 
-func TestTheMachineWordsAreFrozenAndDifferFromAColleaguePairingsWords(t *testing.T) {
-	raw, err := os.ReadFile("testdata/identity_vectors.json")
+// Another user's passkey, a key the user removed, and a machine already the user's are refused,
+// and a refused machine speaks for nobody (D-398).
+func TestOnlyTheUsersOwnPasskeyAddsAMachineAndARemovedKeyIsNotAddedAgain(t *testing.T) {
+	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
+	makePasskeyUser(t, a, p)
+	a.pk = p
+	if res := joinWith(t, a, b, "desk", newSoftPasskey(t)); res.Status == "joined" || b.d.id.HasUser() {
+		t.Fatalf("another user's passkey added a machine: %+v", res)
+	}
+	if res := joinWith(t, a, b, "desk", p); res.Status != "joined" {
+		t.Fatalf("the user's own passkey did not add the machine: %+v", res)
+	}
+	// The same key again is the user's already.
+	if why := a.d.joinRefusal(b.d.id.PeerID, *b.d.id.Chain.Custody); why == "" {
+		t.Error("a machine already the user's was added again")
+	}
+}
+
+// A connection that presents a custody record in place of a chain reaches the route that adds it
+// and no other.
+func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
+	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
+	makePasskeyUser(t, a, p)
+	cust := NewCustody(p.ID(t), b.d.id.PeerID, CustodyControlled, "")
+	h := cust.Hash()
+	as := p.assert(t, h[:])
+	cust.Assertion = &as
+	conf, err := b.d.joiningClientConfig(a.d.id.PeerID, cust)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var v struct {
-		MachineSAS struct{ MachineA, NonceA, MachineB, NonceB, Words, CommitmentA string } `json:"machineSAS"`
-	}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	client, err := clientFor(a.addr, 5*time.Second, conf)
+	if err != nil {
 		t.Fatal(err)
 	}
-	f := v.MachineSAS
-	na, _ := base64.RawURLEncoding.DecodeString(f.NonceA)
-	nb, _ := base64.RawURLEncoding.DecodeString(f.NonceB)
-	if got := SASMachine(f.MachineA, na, f.MachineB, nb); got != f.Words {
-		t.Errorf("the machine words for a frozen exchange are %q, were %q; two versions would show the user different words", got, f.Words)
+	for _, path := range []string{"/sync", "/self/lists", "/identity/fetch", "/offer"} {
+		resp, err := client.Post(peerURL(path), "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("a joining machine reached %s: %d", path, resp.StatusCode)
+		}
 	}
-	if got := SASMachine(f.MachineB, nb, f.MachineA, na); got != f.Words {
-		t.Errorf("the machine words depend on which machine computes them: %q", got)
-	}
-	if got := base64.RawURLEncoding.EncodeToString(sasMachineCommitment(f.MachineA, na)); got != f.CommitmentA {
-		t.Errorf("the frozen machine commitment changed to %s", got)
-	}
-	if colleague := SAS(f.MachineA, na, f.MachineB, nb); colleague == f.Words {
-		t.Errorf("a colleague pairing and a machine-add derive the same words, %q, for the same keys and nonces", colleague)
-	}
-	if bytes.Equal(sasCommitment(f.MachineA, na), sasMachineCommitment(f.MachineA, na)) {
-		t.Error("a colleague commitment opens as a machine-add commitment")
+	// A record the passkey did not sign for this key is refused in the handshake.
+	other := NewCustody(p.ID(t), a.d.id.PeerID, CustodyControlled, "")
+	oh := other.Hash()
+	oa := p.assert(t, oh[:])
+	other.Assertion = &oa
+	conf2, _ := b.d.joiningClientConfig(a.d.id.PeerID, other)
+	client2, _ := clientFor(a.addr, 5*time.Second, conf2)
+	if resp, err := client2.Post(peerURL("/self/join"), "application/json", strings.NewReader(`{"name":"x"}`)); err == nil {
+		resp.Body.Close()
+		t.Error("a custody record for another key opened a connection")
 	}
 }
 
@@ -705,8 +711,7 @@ func TestSelfMachinesExistsAndOpensThePageAtItsMachines(t *testing.T) {
 func TestTheIdentityPagesRoutesRefuseARequestWithoutTheGuardHeader(t *testing.T) {
 	m := newMachine(t)
 	for _, path := range []string{"/identity/state",
-		"/identity/join/start", "/identity/join/status", "/identity/join/confirm",
-		"/machines/add/start", "/machines/add/confirm", "/machines/rename",
+		"/identity/passkey/joined", "/machines/rename",
 		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
 		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified"} {
 		w := httptest.NewRecorder()

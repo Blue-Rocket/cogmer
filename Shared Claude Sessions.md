@@ -605,8 +605,8 @@ others.
 A phrase copied with the numbers of the list before its words is read as the same phrase,
 so that pasting it takes no editing.
 
-A session in a cloud environment speaks as its user as a machine does, and never asks
-for the recovery phrase, because its container is not a place the user controls.
+A session in a cloud environment speaks as its user as a machine does, and never makes an
+identity, because its container is not a place the user controls.
 
 A cloud session that holds no cloud value shares as its user once the user approves it with their
 passkey, on the page whose link a command that needs the user's identity prints, so that a user whose
@@ -875,8 +875,9 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
-The page first asks whether the user has used cogmer on another machine, so that a
-user who has is never made into a second peer by accident.
+The page asks for the user's passkey and never asks whether the user has used cogmer before,
+since the passkey answers that, so that a user who has is never made into a second peer by
+accident.
 
 A user who has not is given a new identity made with a passkey for the site of the
 service the user's plugin names, cogmer.ai for cogmer's own, which the user's device makes and keeps and syncs to the user's other devices, and which
@@ -918,8 +919,8 @@ Anyone can rebuild the signing page, and the page a cloud session's link opens b
 release of cogmer and compare them with what a domain serves, so that a passkey user need not take
 their service's word for the script that chooses what their passkey signs.
 
-A user who has another machine at hand adds this machine from it. A user who has no
-machine left recovers from the phrase.
+A user who has a passkey adds this machine with it, and one of their machines adds it. A user
+who has no machine left recovers with the passkey.
 
 A machine that used cogmer before its user had an identity carries its colleagues'
 verifications, its rooms and their history into the user's identity, so that upgrading
@@ -930,22 +931,22 @@ every other room has, so that its guests never disagree about who is in it.
 
 ## Adding a machine
 
-A machine is added from a machine the user already has, and never by typing the
-recovery phrase into it, so that the phrase is typed only to recover.
+A machine is added with the user's passkey alone: the new machine's page asks what the machine
+is to be called and where it runs, the user's passkey signs that answer on the signing page,
+which shows the new machine's key, and one of the user's machines that is on adds it, so that
+adding a machine asks for nothing to be carried or compared between two screens.
 
-The new machine's page first asks what the machine is to be called, offering the
-computer's own name and saying that each of the user's machines needs a different one,
-so that the user can tell their machines apart.
+The new machine's page asks what the machine is to be called, offering the computer's own name
+and saying that each of the user's machines needs a different one, so that the user can tell
+their machines apart.
 
-The new machine's page shows its pairing string with a button that copies it whole, so
-that a character lost in copying never fails the exchange.
+When none of the user's machines answers, the new machine's page says so and offers to try again
+or to recover with the passkey, so that a user whose other machines are off is not left waiting
+without knowing why.
 
-The user enters the string in the page of the machine they already have, and both pages
-show two words, which the user compares and confirms, so that a string replaced on the
-way never adds someone else's machine as the user's.
-
-The words for adding a machine can never be mistaken for the words of a pairing with a
-colleague, so that neither exchange can pass for the other.
+A machine the user removed is never added again under its old key, and a machine left out of a
+new key returns only with the passkey's new signature, so that a machine the user gave up on does
+not come back without the user asking.
 
 A machine that has been added receives from the machine that added it the user's
 machines and how to reach them, the user's colleagues, their verifications and labels,
@@ -954,9 +955,9 @@ and the user's room list, so that it works as the user from its first session.
 Every machine of a user whose identity is a passkey says where it runs, on a computer the
 user controls or on a computer held by someone the user names, and the user's passkey signs
 the answer on the signing page, which shows it first. A new user answers while making their
-identity, and makes the passkey, signs their first key and signs the answer in one visit to the
+identity, and makes the passkey and signs their first key and the answer in one visit to the
 signing page, so that making an identity sends the user away from their own page once. A machine
-added or recovered asks on its own page. Colleagues' machines take
+added answers on its own page before its passkey signs, and a machine recovered asks on its own page. Colleagues' machines take
 part with a machine only once its answer is signed, so that nobody but the user, an operator
 included, can say where the user's machines keep what colleagues share with them.
 
@@ -1207,7 +1208,7 @@ counting. A marked turn is shown in the room view as from a removed machine and 
 never given to an assistant, so that a thief's turns never reach a model as the user's.
 
 The last turn a removal lets count can only move earlier, so that whoever holds a
-removed machine, or later obtains the phrase, cannot make its marked turns count.
+removed machine, or later has the user's passkey sign, cannot make its marked turns count.
 
 The page that removes a machine lists the machine's newest turns in each room by when each
 was written and how each begins. Choosing a turn from the list names that turn as the last
@@ -1226,7 +1227,7 @@ under a new key, and its old key is refused when it connects or syncs, with none
 turns marked, so that the turns it wrote after the copy, which colleagues still hold, count
 as they did.
 
-A user whose machine was stolen renews, with the recovery phrase in the daemon's page,
+A user whose machine was stolen renews, with their passkey on the signing page,
 the vouching that lets their machines speak as them. Every machine the user still has is
 vouched for again, and any machine the user does not recognize, such as one a thief
 added, stops speaking as the user, so that a theft ends without the user having to find
@@ -3067,16 +3068,16 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 ```
 # once, the first time a command needs your identity
 /cogmer:self-status
-→ points to the daemon's page: have you used cogmer on another machine?
-→ no: give your name, then make your passkey and sign your first key on cogmer.ai, or on your service's domain
+→ points to the daemon's page: continue with your passkey
+→ no passkey yet: give your name, then make your passkey and sign your first key on cogmer.ai, or on your service's domain
 
 # once with each colleague, on a call with them, both at the same time
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
 → a page opens: ribcage tambourine   → both say yes → verified
 
-# once for each further machine, from one you already have
-/cogmer:self-machines
-→ enter the new machine's string; both pages show two words → same → added
+# once for each further machine, on that machine
+/cogmer:self-status
+→ the daemon's page: continue with your passkey → it signs where this machine runs → one of your machines adds it
 
 # thereafter, per room, from inside a session
 /cogmer:room-create          → misty-canyon

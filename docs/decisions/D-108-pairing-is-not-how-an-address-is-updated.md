@@ -4,8 +4,8 @@
 
 **Decision.** Neither pairing nor any dedicated command updates a machine's stored address. The
 machine's next synchronization of a room repairs it, and so does its next exchange of machine
-lists with another machine of its user, since a user's machines may share no room (D-229, a
-machine is added from another of the user's machines, with the two-word check).
+lists with another machine of its user, since a user's machines may share no room (D-398, a
+machine is added with the user's passkey alone).
 
 **Support.**
 - Pairing is a security act, and one that silently writes network state is a quiet mutation, and
