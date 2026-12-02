@@ -9,4 +9,4 @@
 - *Saying it at the start of each session through the session-start hook.* The words would reach the model, which would raise cogmer in sessions started for something else.
 - *Checking on the user's own computer too.* Claude Code there updates a plugin from its marketplace as `plugin/README.md` says, and the status says when the plugin and the program disagree.
 
-**Limits.** The domain decides what the document says, so a domain that serves an old version silences the notice and one that serves a version not yet released shows it for nothing; neither runs anything. The words name claude.ai's menus as they were on 2026-11-20 (`db8eced`), which can move.
+**Limits.** The domain decides what the document says, so a domain that serves an old version silences the notice and one that serves a version not yet released shows it for nothing; neither runs anything. The words name claude.ai's menus as `plugin/README.md` gives them, which can move.

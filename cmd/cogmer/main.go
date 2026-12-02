@@ -1541,7 +1541,7 @@ func runJoin(args []string) {
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
-		if !id.HasUser() {
+		if !id.HasUser() && !userIdentityGateOff() {
 			// A join is run again once the user approves a cloud task or makes the identity on a
 			// computer, with nobody there to answer, so an invitation from somebody this machine
 			// cannot know yet needs the name for them now (D-388, a command in a cloud task runs
