@@ -13,7 +13,9 @@ import (
 // fakeDirectory is the copy of each user's chain that cogmer.ai keeps, in memory, which
 // files a chain only when its head's assertion verifies under its user, a hosted machine's
 // certificates only when they verify and name that user, and a stamp only when it stamps the
-// user, keeping one held when a filing has none, as the directory does.
+// user, keeping one held when a filing has none, and a machine's certificate and custody record
+// only when they verify under the chain filed with them and the user's passkey, keeping the
+// latest of each machine, as the directory does.
 type fakeDirectory struct {
 	mu    sync.Mutex
 	filed map[string][]filedChain // by credential
@@ -21,7 +23,7 @@ type fakeDirectory struct {
 
 func newFakeDirectory() *fakeDirectory { return &fakeDirectory{filed: map[string][]filedChain{}} }
 
-func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp) error {
+func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
 	if len(chain) == 0 {
 		return errors.New("no chain")
 	}
@@ -38,6 +40,9 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 	if stamp != nil && stamp.VerifyFor(user) != nil {
 		stamp = nil
 	}
+	if machine != nil && !filesMachine(user, chain, *machine) {
+		return errors.New("the machine's certificate or custody record does not verify")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i, c := range f.filed[credential] {
@@ -47,11 +52,45 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 			if c.Stamp == nil {
 				f.filed[credential][i].Stamp = stamp
 			}
+			if machine != nil {
+				f.filed[credential][i].Machines = withFiledMachine(c.Machines, *machine)
+			}
 			return nil
 		}
 	}
-	f.filed[credential] = append(f.filed[credential], filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...), Hosting: hosted, Stamp: stamp})
+	fc := filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...), Hosting: hosted, Stamp: stamp}
+	if machine != nil {
+		fc.Machines = []FiledMachine{*machine}
+	}
+	f.filed[credential] = append(f.filed[credential], fc)
 	return nil
+}
+
+// filesMachine is the directory's check of a machine it files: its certificate verifies under the
+// shared key of the version it names in chain, and its custody record is the user's passkey's word
+// on that machine.
+func filesMachine(user string, chain []SharedKeyCert, m FiledMachine) bool {
+	st := Resolve(user, RecordSet{Shared: chain})
+	shared, err := PublicFromPeerID(st.SharedKeys[m.Certificate.SharedVersion])
+	return err == nil && m.Certificate.User == user && m.Certificate.VerifyBy(shared) == nil &&
+		m.Custody != nil && m.Custody.VerifyFor(user, m.Certificate.Machine) == nil
+}
+
+// withFiledMachine keeps one filing of each machine, a later version or serial replacing an
+// earlier one.
+func withFiledMachine(have []FiledMachine, m FiledMachine) []FiledMachine {
+	out := []FiledMachine{}
+	for _, h := range have {
+		if h.Certificate.Machine != m.Certificate.Machine {
+			out = append(out, h)
+			continue
+		}
+		if h.Certificate.SharedVersion > m.Certificate.SharedVersion ||
+			(h.Certificate.SharedVersion == m.Certificate.SharedVersion && h.Certificate.Serial > m.Certificate.Serial) {
+			m = h
+		}
+	}
+	return append(out, m)
 }
 
 func (f *fakeDirectory) Lookup(credential string) ([]filedChain, error) {
@@ -93,11 +132,11 @@ func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T)
 	// Somebody files the user's credential under a chain of their own, which the
 	// directory takes, since its head's assertion verifies under its own user.
 	eve := newPasskeyUser(t, "eve")
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}, nil, nil); err != nil {
+	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	unsigned := NewPasskeySharedCert(eve.id(t), nil, nil, eve.sharedKey("two").pub)
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}, nil, nil); err == nil {
+	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}, nil, nil, nil); err == nil {
 		t.Fatal("the directory filed a chain whose head carries no assertion")
 	}
 

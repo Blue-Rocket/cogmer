@@ -89,19 +89,21 @@ account, not from your computer, so cogmer installed in Claude Code does not rea
 offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
 nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,
 including the model's shell, can read it. The sandbox reaches only the domains your account or organization
-allows, so cogmer works in a Cowork task only once `*.cogmer.ai` is among them. On a Team or Enterprise plan
-an owner of your organization allows it under Organization settings, Capabilities, as allowed domains. If you made
-your identity with a passkey, the domains are `cogmer.ai` and `*.cogmer.ai`. The wildcard covers the
-relay, the wake host that starts a hosted machine before a request to it, and the hosted machines
-themselves. `cogmer.ai` serves the list of operators cogmer has revoked, and the records from which a
-task you approve with your passkey learns who you are and which hosted machines are yours. A wildcard
-entry does not reach the domain without a subdomain, so both entries are needed. A colleague whose identity
-belongs to another service is reached only where that service's domain is allowed the same way. That
-setting applies to every member of the organization. A task you approve with your passkey can
-create a room, or join one from an invitation, before any of your machines answers, but a join by a room's
-name waits for one of your machines to send the task your rooms. A task that holds an uploaded cloud
-value shares nothing until one of your machines is awake to send it your colleagues and rooms.
-Whether a Pro or Max plan can allow those domains is not yet known.
+allows, so cogmer works in a Cowork task only once `*.cogmer.ai` is among them. That one entry covers
+everything a task reaches at cogmer: the relay, `id.cogmer.ai`, which serves the list of operators
+cogmer has revoked and the records from which a task you approve learns who you are and which machines
+are yours, the wake host that starts a hosted machine before a request to it, and the hosted machines
+themselves. On a Team or Enterprise plan an owner of your organization allows it under Organization
+settings, Capabilities, as allowed domains, and that setting applies to every member. On a Pro or Max
+plan you add it to your account's allowed domains in Cowork's network settings. When a task cannot
+reach it, `/cogmer:self-status` and the task's page give you a message to send your owner that names
+the entry. A colleague whose identity belongs to another service is reached only where that service's
+domain is allowed the same way. A task you approve with your passkey can create a room, or join one from
+an invitation, before any of your machines answers. A join by a room's name is approved in the same tap
+when your browser has signed for one of your machines and that machine is on, and otherwise waits for
+one of your machines to send the task your rooms, then asks you to approve the room. A task that holds
+an uploaded cloud value shares nothing until one of your machines is awake to send it your colleagues
+and rooms.
 
 A conversation in Chat mode captures and shares nothing, since Chat mode does not run plugin hooks.
 Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a
@@ -114,11 +116,12 @@ site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included,
 passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
 you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
 passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys,
-your passkey's credential and the certificates that name your hosted machines, so that you can
-recover with the passkey after losing every machine, and so that the passkey page can send you
-back to a hosted machine's page your passkey was not made on; it can withhold that copy, and
-cannot forge it. Your daemon also fetches from
-`cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
+your passkey's credential, the certificates that name your hosted machines, and each of your
+machines' keys and names and where you said each runs, so that you can recover with the passkey
+after losing every machine, so that the passkey page can send you back to a hosted machine's page
+your passkey was not made on, and so that a cloud task you approve from any browser reaches your
+machines; it can withhold that copy, and cannot forge it. Your daemon also fetches from
+`id.cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
 network address and nothing else. When your daemon sends a turn or a request to a colleague's
 machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
 cogmer, to start the machine, which shows the operator your network address, when you did so,

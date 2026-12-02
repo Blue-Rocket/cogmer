@@ -2160,6 +2160,7 @@ func runWhoami() {
 		fmt.Printf("\n%s\n", line)
 	}
 	writeOutdatedPlugin(os.Stdout)
+	writeEgressNotice(os.Stdout)
 
 	running, answering := daemonVersionAt(addr())
 	fmt.Printf("\n%s", versionReport(pluginVersion(), version, running, answering))

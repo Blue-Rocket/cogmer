@@ -70,7 +70,7 @@ func whileStarting(woken bool, send func() error) error {
 
 // wakeClient sends the ping through the system's proxy, as a cloud session's sandbox
 // requires, and never through a peer's pinned TLS, since the wake host is not a peer.
-var wakeClient = &http.Client{Timeout: wakePingTimeout}
+var wakeClient = egressClient(wakePingTimeout)
 
 // wakeLog says once for each public name that a ping failed, until one succeeds.
 var wakeLog struct {

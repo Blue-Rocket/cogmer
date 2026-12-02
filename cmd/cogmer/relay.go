@@ -60,9 +60,12 @@ var (
 	// names, as a cloud session's and a Cowork sandbox's traffic has to, and a test replaces it with
 	// one that trusts its own relay's certificate or goes through a proxy of its own.
 	relayHTTPClient = &http.Client{Transport: &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		TLSHandshakeTimeout: 10 * time.Second,
-		IdleConnTimeout:     90 * time.Second,
+		Proxy: http.ProxyFromEnvironment,
+		// A proxy that refuses the relay's host is remembered, so that the user is told what to
+		// allow (D-401, a daemon reaches its user's domain only at names under it).
+		OnProxyConnectResponse: noteProxyConnect,
+		TLSHandshakeTimeout:    10 * time.Second,
+		IdleConnTimeout:        90 * time.Second,
 		// HTTP/1.1 only: a WebSocket opens with an HTTP/1.1 upgrade, which a connection the
 		// transport had agreed as HTTP/2 cannot carry.
 		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},

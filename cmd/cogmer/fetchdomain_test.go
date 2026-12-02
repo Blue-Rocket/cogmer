@@ -11,7 +11,7 @@ func TestARecoveryPhraseUsersMachineFetchesFromCogmersDomain(t *testing.T) {
 	if got := phrase.fetchDomain(); got != defaultDomain {
 		t.Errorf("a recovery-phrase user's machine registers at %s, not %s", got, defaultDomain)
 	}
-	if got := revocationsURL(phrase.fetchDomain()); got != "https://"+defaultDomain+"/operator-revocations.json" {
+	if got := revocationsURL(phrase.fetchDomain()); got != "https://id."+defaultDomain+"/operator-revocations.json" {
 		t.Errorf("a recovery-phrase user's machine fetches the list from %s", got)
 	}
 	passkey := &Daemon{id: &Identity{User: newSoftPasskey(t).ID(t)}}

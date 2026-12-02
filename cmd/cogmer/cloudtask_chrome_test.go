@@ -99,3 +99,88 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 		t.Errorf("the user's laptop refused the task in the room it created: %v", err)
 	}
 }
+
+// A task that joins a room by its name is approved for that room with one tap in Chrome when the
+// browser remembers the user: the page asks the user's laptop, which it remembers, for the room's
+// identifier through the relay before the tap, shows the room, and the one assertion names it (D-403,
+// a task's page that joins a room by its name reads the room's identifier from one of the user's
+// machines before the tap).
+func TestChromeApprovesATaskThatJoinsARoomByItsNameWithOneTap(t *testing.T) {
+	a := newMachine(t)
+	p := newCloudUser(t, a)
+	user := a.d.id.User
+	const room, name = "room-of-blue-fox", "blue-fox"
+	if err := a.d.members.RecordRoomOnList(a.d.id, room, name, withMachine(a.d.id.PeerID)); err != nil {
+		t.Fatal(err)
+	}
+	c := pendingTask(t)
+	_, _, base := useTestRelay(t)
+	for _, m := range []*machine{a, c} {
+		l := listenRelay(base, m.d.id.private, true)
+		t.Cleanup(func() { _ = l.Close() })
+		if m == c {
+			c.d.viewKey = l.key
+			go c.d.ServeView(l.View())
+		} else {
+			go a.d.ServeReads(l.View())
+		}
+		select {
+		case <-l.first:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a machine did not register with the relay")
+		}
+	}
+	realLookup, realRun := taskLookup, runTaskCommand
+	t.Cleanup(func() { taskLookup, runTaskCommand = realLookup, realRun })
+	credential := a.d.id.Passkey
+	taskLookup = func(_ *Daemon, cred string) ([]filedChain, error) {
+		if cred != credential {
+			return nil, errNoFiling
+		}
+		return []filedChain{{User: user, Stamp: a.d.id.Chain.Stamp}}, nil
+	}
+	ran := make(chan []string, 1)
+	runTaskCommand = func(in taskIntent, env []string) (string, error) {
+		select {
+		case ran <- env:
+		default:
+		}
+		return "joined " + name, nil
+	}
+
+	var res taskIntentResponse
+	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "join", Args: []string{name}, RoomName: name, Session: "the-session", Host: "claude"}}, &res)
+	if res.Error != "" {
+		t.Fatalf("the command was answered %+v", res)
+	}
+	site := newCloudPageSite(t, base)
+	b := openChrome(t, site)
+	b.importPasskey(p.key, credential, "cloud-user")
+	b.open(res.URL)
+	known, _ := json.Marshal(map[string]any{"user": user, "credential": credential, "machines": []string{a.d.id.PeerID}})
+	if _, err := eval[any](b, `localStorage.setItem("cogmer.known", `+jsString(string(known))+`); location.reload(); true`); err != nil {
+		t.Fatal(err)
+	}
+	b.waitFor("the panel asking to approve the task for the room it found",
+		`document.body.innerText.includes("This cloud task asks to speak for you, and to join the room `+name+`.")`+
+			` && document.body.innerText.includes("`+room+`")`)
+	b.click("the panel's button", `//button[normalize-space()="Approve this task with my passkey"]`)
+	b.waitFor("the page saying the task is approved", `document.body.innerText.includes("You approved this task.")`)
+
+	c.d.mu.Lock()
+	id := *c.d.id
+	c.d.mu.Unlock()
+	if id.User != user || id.Chain.Task == nil || id.Chain.Task.Room != room {
+		t.Fatalf("the task's identity is %+v", id)
+	}
+	if held, err := webauthnUses(b); err != nil || held != 1 {
+		t.Errorf("Chrome's authenticator gave %d assertions, want 1, the one tap (%v)", held, err)
+	}
+	link, err := a.d.members.checkLiveChain(user, id.PeerID, *id.Chain, time.Now())
+	if err != nil {
+		t.Fatalf("the user's laptop refused the task: %v", err)
+	}
+	if err := a.d.members.checkJoined(user, link, id.Chain, room); err != nil {
+		t.Errorf("the user's laptop refused the task in the room the one tap approved: %v", err)
+	}
+}

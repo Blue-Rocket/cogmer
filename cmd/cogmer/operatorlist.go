@@ -41,8 +41,9 @@ const revocationsEvery = 24 * time.Hour
 // under 600KB.
 const maxRevocationsBody = 1 << 20
 
-// revocationsURL is where this daemon fetches the list: its user's domain's (D-368, a user's
-// identifier names the domain their passkey belongs to), another named by
+// revocationsURL is where this daemon fetches the list: at id.<domain>, its user's domain's
+// (D-368, a user's identifier names the domain their passkey belongs to; D-401, a daemon reaches
+// its user's domain only at names under it), another named by
 // COGMER_REVOCATIONS_URL, or nowhere when COGMER_REVOCATIONS is off, in which case the
 // daemon holds only the lists releases carry.
 func revocationsURL(domain string) string {
@@ -52,7 +53,7 @@ func revocationsURL(domain string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_REVOCATIONS_URL")); v != "" {
 		return v
 	}
-	return "https://" + domain + "/operator-revocations.json"
+	return idBase(domain) + "/operator-revocations.json"
 }
 
 // operatorsSchema is membership.db's one row holding the newest revocation list this
@@ -175,10 +176,11 @@ func (d *Daemon) fetchRevocations(ctx context.Context, client *http.Client, url 
 // RunRevocations fetches the list at url now and once a day after, until ctx ends. A
 // failed fetch leaves the list held as it was and is tried again the next day.
 func (d *Daemon) RunRevocations(ctx context.Context, url string, every time.Duration) {
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := egressClient(30 * time.Second)
 	for {
 		d.refreshDomainCert(ctx)
 		d.reloadHosting(true)
+		d.fileIfChanged()
 		if err := d.fetchRevocations(ctx, client, url); err != nil && ctx.Err() == nil {
 			log.Printf("operators: fetching the revocation list: %v", err)
 		}

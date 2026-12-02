@@ -43,6 +43,24 @@ export function checkTaskAsk(ask, now = Date.now()) {
   return out;
 }
 
+// roomLookup is the first line of a session with one of the user's machines that asks for the
+// identifier of the user's room called name, naming the passkey this browser remembers (D-403, a
+// task's page that joins a room by its name reads the room's identifier from one of the user's
+// machines before the tap). The machine's side is cmd/cogmer/roomnamed.go.
+export function roomLookup(credential, name) {
+  return 'room ' + JSON.stringify({ credential, name });
+}
+
+// foundRoom is the room a machine's answer names, or null for an answer that names none or names
+// another room than the one asked for.
+export function foundRoom(answer, name) {
+  if (!answer || answer.status !== 200) return null;
+  let a;
+  try { a = JSON.parse(dec.decode(answer.body)); } catch { return null; }
+  if (!a || typeof a.room !== 'string' || !a.room || a.room.length > 256 || a.name !== name) return null;
+  return { room: a.room, name: a.name };
+}
+
 // shown is what the page shows of the record before the passkey signs it.
 export async function shown(ask, record) {
   const lines = await describe(record, null);

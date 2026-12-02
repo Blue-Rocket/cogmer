@@ -238,8 +238,9 @@ type joinedRequest struct {
 // handlePasskeyJoined takes the passkey's signature of this machine's custody record, finds the user
 // whose passkey made it, and has one of the user's machines add this one (D-398). The user is the one
 // the page names or one the domain's copy of chains files under the credential, whose key the
-// signature verifies under, and the machines asked are the ones the page remembers and the hosted
-// machines the copy names.
+// signature verifies under, and the machines asked are the ones the page remembers and the machines
+// the copy files, hosted or not (D-402, every machine's certificate and custody record is filed with
+// the domain's copy of chains).
 func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 	var req joinedRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
@@ -300,6 +301,9 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 			if _, err := h.Verify(user, h.Machine.Machine); err == nil {
 				add(h.Machine.Machine)
 			}
+		}
+		for _, m := range f.machineKeys() {
+			add(m)
 		}
 	}
 	deadline := time.Now().Add(joinWithin)

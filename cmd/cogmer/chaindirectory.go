@@ -17,7 +17,9 @@ import (
 // The copy of each passkey user's chain that the user's domain keeps (D-309, a user's master key is a
 // passkey for their domain's site), reached over HTTPS. A machine files its user's chain with
 // POST /chains/<credential> and a body of the user, the chain from version 1 to its head, the
-// certificates of the user's hosted machines and the user's stamp, and a lookup is GET /chains/<credential>, which
+// certificates of the user's hosted machines, the user's stamp and the machine's own certificate
+// and custody record (D-402, every machine's certificate and custody record is filed with the
+// domain's copy of chains), and a lookup is GET /chains/<credential>, which
 // answers every chain filed under the credential as filedChain encodes it, or 404 when there is
 // none. The copy answers a refusal with {"error": <why>}.
 
@@ -29,14 +31,15 @@ const chainsTimeout = 10 * time.Second
 // keeps under a credential is well under 4MB.
 const maxChainsBody = 4 << 20
 
-// chainsURL is the copy this daemon files with and looks up in: the one at domain, its user's
-// (D-368, a user's identifier names the domain their passkey belongs to), or another that
-// COGMER_CHAINS_URL names, which a test sets.
+// chainsURL is the copy this daemon files with and looks up in: the one at id.<domain>, its
+// user's domain's (D-368, a user's identifier names the domain their passkey belongs to; D-401, a
+// daemon reaches its user's domain only at names under it), or another that COGMER_CHAINS_URL
+// names, which a test sets.
 func chainsURL(domain string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_CHAINS_URL")); v != "" {
 		return strings.TrimRight(v, "/")
 	}
-	return "https://" + domain
+	return idBase(domain)
 }
 
 // httpDirectory is the chainDirectory at base.
@@ -46,15 +49,16 @@ type httpDirectory struct {
 }
 
 func newHTTPDirectory(base string) *httpDirectory {
-	return &httpDirectory{base: strings.TrimRight(base, "/"), client: &http.Client{Timeout: chainsTimeout}}
+	return &httpDirectory{base: strings.TrimRight(base, "/"), client: egressClient(chainsTimeout)}
 }
 
 // publishBody is what a filing sends.
 type publishBody struct {
-	User    string          `json:"user"`
-	Chain   []SharedKeyCert `json:"chain"`
-	Hosting []Hosting       `json:"hosting,omitempty"`
-	Stamp   *UserStamp      `json:"stamp,omitempty"`
+	User     string          `json:"user"`
+	Chain    []SharedKeyCert `json:"chain"`
+	Hosting  []Hosting       `json:"hosting,omitempty"`
+	Stamp    *UserStamp      `json:"stamp,omitempty"`
+	Machines []FiledMachine  `json:"machines,omitempty"`
 }
 
 func (h *httpDirectory) address(credential string) string {
@@ -73,8 +77,12 @@ func copyRefusal(resp *http.Response) error {
 	return fmt.Errorf("the copy at %s answered %d", resp.Request.URL.Host, resp.StatusCode)
 }
 
-func (h *httpDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp) error {
-	body, err := json.Marshal(publishBody{User: user, Chain: chain, Hosting: hosting, Stamp: stamp})
+func (h *httpDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
+	pb := publishBody{User: user, Chain: chain, Hosting: hosting, Stamp: stamp}
+	if machine != nil {
+		pb.Machines = []FiledMachine{*machine}
+	}
+	body, err := json.Marshal(pb)
 	if err != nil {
 		return err
 	}

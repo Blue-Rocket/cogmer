@@ -28,13 +28,13 @@ const domainCertFile = "domain-certificate.json"
 // maxDomainCertBody bounds a fetched certificate, which is under 2KB.
 const maxDomainCertBody = 64 << 10
 
-// domainCertURL is where a machine fetches the root's certificate of domain: at the domain
-// itself, or at the place COGMER_DOMAIN_CERT_URL names, which a test sets.
+// domainCertURL is where a machine fetches the root's certificate of domain: at id.<domain>
+// (D-401, a daemon reaches its user's domain only at names under it), or at the place COGMER_DOMAIN_CERT_URL names, which a test sets.
 func domainCertURL(domain string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_DOMAIN_CERT_URL")); v != "" {
 		return v
 	}
-	return "https://" + domain + "/operator.json"
+	return idBase(domain) + "/operator.json"
 }
 
 // certifiesDomainAt checks that the root signed c for exactly domain, that c counts at now,
@@ -95,7 +95,7 @@ var errNotThisDomain = errors.New("the certificate it served is for another doma
 
 // fetchDomainCert fetches a certificate of the root from url.
 func fetchDomainCert(ctx context.Context, url string) (OperatorCert, error) {
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := egressClient(20 * time.Second)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return OperatorCert{}, err

@@ -272,6 +272,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	// The newest release's version, which a cloud session's status compares with its plugin's
 	// (D-395).
 	mux.HandleFunc("/release", guardLocal(d.handleRelease))
+	mux.HandleFunc("/egress", guardLocal(d.handleEgress))
 	mux.HandleFunc("/events", d.handleEvents)
 	mux.HandleFunc("/peers", d.handlePeers)
 	mux.HandleFunc("/self", d.handleSelf)

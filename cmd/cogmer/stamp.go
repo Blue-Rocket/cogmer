@@ -204,14 +204,15 @@ func (m *Membership) checkStamped(user string, link ChainLink) error {
 	return fmt.Errorf("the user carries no stamp from cogmer's stamp service, which stamps only users of a domain cogmer certifies, such as %s would need", domain)
 }
 
-// stampURL is where a machine asks for a stamp: the stamp route of its user's domain, which
+// stampURL is where a machine asks for a stamp: the stamp route at id.<domain>, its user's
+// domain's (D-401, a daemon reaches its user's domain only at names under it), which
 // passes the request to cogmer's stamp service, or the place COGMER_STAMP_URL names, which a
 // test sets.
 func stampURL(domain string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_STAMP_URL")); v != "" {
 		return v
 	}
-	return "https://" + domain + "/.cogmer/stamp"
+	return idBase(domain) + "/.cogmer/stamp"
 }
 
 // stampRequest is what a machine sends for a stamp: the domain and the hash of the identifier,
@@ -233,7 +234,7 @@ func requestStamp(ctx context.Context, user string) (UserStamp, error) {
 	}
 	url := stampURL(domain)
 	body, _ := json.Marshal(stampRequest{Domain: domain, UserHash: stampUserHash(user)})
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := egressClient(20 * time.Second)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return UserStamp{}, err

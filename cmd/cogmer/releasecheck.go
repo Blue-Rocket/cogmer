@@ -45,7 +45,7 @@ func releaseDocURL(domain string) string {
 	if v := strings.TrimSpace(os.Getenv("COGMER_RELEASE_DOC_URL")); v != "" {
 		return v
 	}
-	return "https://id." + domain + releaseDocPath
+	return idBase(domain) + releaseDocPath
 }
 
 // parseReleaseDoc reads the document and refuses a version that is not dotted numbers.
@@ -110,7 +110,7 @@ func (d *Daemon) fetchNewestRelease(ctx context.Context, client *http.Client, ur
 // RunReleaseCheck reads the document now and every releaseCheckEvery. A failure is logged, and
 // the session then says nothing about its plugin's age.
 func (d *Daemon) RunReleaseCheck(ctx context.Context, url string, every time.Duration) {
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := egressClient(15 * time.Second)
 	for {
 		if err := d.fetchNewestRelease(ctx, client, url); err != nil && ctx.Err() == nil {
 			log.Printf("release: reading the newest release's version: %v", err)

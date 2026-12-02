@@ -615,6 +615,11 @@ only Claude runs in a browser or on a phone takes part in rooms with nothing upl
 One tap of the passkey approves such a session and, with it, the room the command that printed the
 link creates or joins, so that sharing a session in a room asks the user for one approval.
 
+A session that joins a room by its name is approved for that room in the same tap when the browser
+has signed for one of the user's machines and that machine is on, since the page then finds the room
+there before the user taps, so that joining by name costs no more than joining from an invitation.
+Elsewhere the page asks for the room in a second tap once the session has the user's rooms.
+
 The command that printed the link completes once the user approves the session, so that the user
 types nothing more and returns to a session that is in its room.
 
@@ -1251,8 +1256,12 @@ of their signed keys that their service keeps, or, for a user made before passke
 the recovery phrase into the daemon's page. Colleagues recognize the recovered user with
 no new comparison, so that losing every machine does not cost a user their colleagues.
 
-The copy the service keeps holds only what the user's passkey signed, so that whoever keeps
-it can refuse a recovery and can never make a key speak for the user.
+The copy the service keeps holds only what the user's passkey and the keys it certified signed,
+so that whoever keeps it can refuse a recovery and can never make a key speak for the user.
+
+Each of the user's machines files with that copy its own signed key and where the user says it
+runs, so that a session the user approves from any browser, a phone's included, reaches the user's
+machines, and the service learns which machines are the user's, which its relay sees as well.
 
 ## An identifier must be safe to know
 
@@ -3150,8 +3159,11 @@ from the task itself.
 
 A Cowork task's sandbox reaches only the domains the user's account or organization allows, so
 cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
-for cogmer's own, are among them, and a user is told so when a task cannot reach them, so that a
-user whose task shares nothing learns what to ask an owner for.
+for cogmer's own, are among them. That one entry covers everything a task reaches at the user's
+service, so that an owner allows one thing. When a task's sandbox refuses one of those names, the
+task's status and its page give the user a message, ready to send, that names the entry and where an
+owner or the user adds it, so that a user whose task shares nothing learns what to ask for and has
+nothing to compose.
 
 ## Where each command lives
 

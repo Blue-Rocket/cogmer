@@ -187,14 +187,22 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - A cloud task with no cloud value prints the same link when a command needs your identity, and you
   approve the task there with your passkey, once for the task and the room its command creates or
   joins. The page sends the task your passkey's credential identifier, and the user and machines
-  this browser remembers from signing on `cogmer.ai`, and the task asks `cogmer.ai`'s copy of
-  signed keys which user that credential is, so `cogmer.ai` sees the task's network address and the
-  credential. The browser keeps, in its storage for `cogmer.ai`, your identifier, the credential and
+  this browser remembers from signing on `cogmer.ai`, and the task asks `id.cogmer.ai`'s copy of
+  signed keys which user that credential is and which machines are yours, so `cogmer.ai` sees the
+  task's network address and the credential. The browser keeps, in its storage for `cogmer.ai`, your identifier, the credential and
   the keys of the machines your passkey signed for, all of them public. Your machines renew the
   task's approval while it fetches your lists from them, for up to 30 days, and a task none of them
   renews for three days pauses its sharing until one does or you approve it again. The browser also
   keeps there the task's request while you make your identity elsewhere, and your passkey's answer
-  to it until you return, so that the tap that makes your identity approves the task too.
+  to it until you return, so that the tap that makes your identity approves the task too. When you
+  choose a hosted machine there, the page sends `account.cogmer.ai` its own address with nothing of
+  the task's in it, and your new machine's page sends you back to it.
+- When a task's command joins a room by its name and this browser remembers your machines, the task's
+  page asks those machines, through `cogmer.ai`'s relay and sealed to each machine's key, whether you
+  have a room of that name, naming your passkey's credential and the name, and shows you the room
+  before you tap. A machine answers only for your credential, with that one room's identifier. The
+  credential is not secret: whoever knows it and one of your machines' keys, such as `cogmer.ai`, can
+  ask whether you have a room of a name they guess, and learn its identifier, which admits nobody.
 - A token you add for tasks that nobody is there to approve is a file in a plugin you upload to your
   Claude account, which every such task can read, the model's shell included. A task presents it to
   one of your machines through the relay, so that machine sees the task's key and its network address
@@ -206,28 +214,32 @@ not be unpacked, so that a session asked why a command does not work answers fro
   signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
   could no longer certify a new shared key, though everything signed before still verifies. The
   gain is that nobody, cogmer included, can copy your identity's key.
-- Each of your machines sends `cogmer.ai` the chain of your shared-key certificates, your
+- Each of your machines sends `id.cogmer.ai` the chain of your shared-key certificates, your
   passkey's credential and the certificates that name your hosted machines whenever a key is
-  certified, so that a new machine can recover your identity with your passkey after you lose every
-  machine, and so that the passkey page can send you back to a hosted machine's page your passkey
-  was not made on, which it checks against that copy. These are public records your passkey signed:
-  cogmer learns them and when you certify a key, and can withhold them or serve an old copy, which
-  would stop a recovery, but cannot forge them. `COGMER_CHAINS_URL` names another place to keep
+  certified, and its own certificate and custody record when it is made and whenever either changes,
+  so that a new machine can recover your identity with your passkey after you lose every machine, so
+  that the passkey page can send you back to a hosted machine's page your passkey was not made on,
+  which it checks against that copy, and so that a cloud task you approve from any browser, a phone's
+  included, reaches your machines. These are public records your passkey or your shared key signed:
+  cogmer learns them, which includes each of your machines' keys and names and where you said each
+  runs, and when you certify a key, as its relay sees each machine's key when the machine connects.
+  It can withhold them or serve an old copy, which would stop a recovery or leave a task without your
+  machines, but cannot forge them. `COGMER_CHAINS_URL` names another place to keep
   that copy.
 - When your daemon makes your identity, it fetches cogmer's certificate of your domain from
-  `https://cogmer.ai/operator.json`, or from your organization's domain under a plugin that names
-  it, and makes no identity under a domain cogmer has not certified. It fetches the certificate
+  `https://id.cogmer.ai/operator.json`, or from `id.` and your organization's domain under a plugin
+  that names it, and makes no identity under a domain cogmer has not certified. It fetches the certificate
   again once a day, with the list of revoked operators from the same place, and sends it to your
   colleagues so that they see your operator's statement of where it departs from cogmer's
   commitments, so whoever serves it sees your network address daily. `COGMER_DOMAIN_CERT_URL` names
   another place to fetch it from.
 - When your daemon makes your identity, it asks cogmer's stamp service, through
-  `https://cogmer.ai/.cogmer/stamp` or the same path at your organization's domain, to stamp it,
+  `https://id.cogmer.ai/.cogmer/stamp` or the same path at `id.` and your organization's domain, to stamp it,
   sending your domain and a hash of your identity's identifier and nothing else. Colleagues
   accept your identity only with that stamp. cogmer learns how many identities each domain makes
   and when; the stamp is never checked against a date, so it counts for as long as your identity
   does. `COGMER_STAMP_URL` names another place to ask.
-- Your daemon fetches the list of hosting operators that cogmer has revoked from `cogmer.ai` when
+- Your daemon fetches the list of hosting operators that cogmer has revoked from `id.cogmer.ai` when
   it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
   reaching you within a day. cogmer sees your network address at each fetch and learns nothing
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
@@ -312,6 +324,13 @@ does not always follow a release by itself. `/cogmer:self-status` in a cloud tas
 page, say when that copy is older than the newest release. On claude.ai under Settings,
 Customize, Plugins, open Manage marketplaces and choose Check for updates on cogmer's
 marketplace. Cogmer's page there then shows the version a cloud task will run.
+
+A cloud task's sandbox reaches only the domains your account or organization allows, and cogmer needs
+`*.cogmer.ai` among them, one entry for every name cogmer's daemon reaches there. When the sandbox
+refuses one of those names, `/cogmer:self-status` in the task, and the task's page with a button that
+copies it, give a message to send an owner of your organization, naming the entry and where it goes.
+On a Pro or Max plan you add the entry yourself, to your account's allowed domains in Cowork's network
+settings.
 
 cogmer has no Cowork bridge. If you set one up with `/cogmer:self-cowork`, remove the `cogmer` entry
 under `mcpServers` in Claude Desktop's configuration file and the cogmer plugin you uploaded in Cowork,

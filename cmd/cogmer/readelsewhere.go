@@ -270,7 +270,8 @@ func (d *Daemon) serveRoomRead(c net.Conn, r *bufio.Reader, request string, hash
 }
 
 // ServeReads serves the page sessions that reach a machine serving no page of its own: a session
-// that opens with a read request reads one room, and any other is refused.
+// that opens with a read request reads one room, one that opens with a room lookup is told the
+// identifier of the user's room of that name (D-403), and any other is refused.
 func (d *Daemon) ServeReads(l net.Listener) {
 	slots := make(chan struct{}, viewMaxConns)
 	for {
@@ -295,6 +296,10 @@ func (d *Daemon) ServeReads(l net.Listener) {
 					return
 				}
 				verb, rest, _ := strings.Cut(line, " ")
+				if verb == "room" {
+					d.serveRoomNamed(nc, rest)
+					return
+				}
 				if verb != "read" {
 					_ = writeViewReply(nc, http.StatusUnauthorized, "text/plain", []byte("this machine serves no page; a page of its user's reads a room here with a request another machine of the user's signs\n"))
 					return

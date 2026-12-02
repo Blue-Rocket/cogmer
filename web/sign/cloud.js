@@ -10,7 +10,7 @@
 
 import { dial, supported } from './relay-client.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin } from './cloud-join.js';
-import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask } from './cloud-task.js';
+import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, roomLookup, foundRoom } from './cloud-task.js';
 import { pending, known, pendingTaskRecord, pendingApproval } from './memory.js';
 
 const { ViewConn, showImages: showImagesBy } = window.cogmerPoll;
@@ -93,10 +93,16 @@ taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, f
 const outdated = element('p', 'max-width:40em;margin:16px auto;padding:8px 16px;border:1px solid #b58900;border-radius:8px;font:14px/1.5 system-ui;background:#fffdf3;color:#1b1b1b');
 outdated.hidden = true;
 
+// The message for whoever sets the sandbox's allowed domains, when its proxy refused a name under the
+// domain that the session needs (D-401, a daemon reaches its user's domain only at names under it).
+const egress = element('div', outdated.style.cssText);
+egress.hidden = true;
+
 document.addEventListener('DOMContentLoaded', () => {
   document.body.appendChild(banner);
   const feed = document.getElementById('feed');
   if (feed && feed.parentNode) feed.parentNode.insertBefore(outdated, feed);
+  if (feed && feed.parentNode) feed.parentNode.insertBefore(egress, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(taskPanel, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(panel, feed);
   const exp = document.getElementById('export');
@@ -195,6 +201,39 @@ async function checkJoin() {
 
 // ---- a cloud task's approval ------------------------------------------------------------------------
 
+// How long the page waits on each of the user's machines it asks for a room, and how many it asks.
+const LOOKUP_WITHIN = 6000;
+const LOOKUP_MACHINES = 4;
+
+// findNamedRoom asks the user's machines this browser remembers, one at a time, for the identifier of
+// the user's room called name, so that the one tap that approves the task names that room (D-403, a
+// task's page that joins a room by its name reads the room's identifier from one of the user's
+// machines before the tap). It resolves to the room, or to null when the browser remembers no machine
+// or none answers with one room of that name.
+async function findNamedRoom(name) {
+  const mem = known();
+  if (!mem.user || !mem.credential) return null;
+  for (const m of mem.machines.slice(-LOOKUP_MACHINES).reverse()) {
+    if (!m.startsWith('ed25519:')) continue;
+    let vc = null;
+    let timer;
+    const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), LOOKUP_WITHIN); });
+    try {
+      const found = await Promise.race([limit, (async () => {
+        vc = new ViewConn(await dial(RELAY, m.slice('ed25519:'.length)), null);
+        return foundRoom(await vc.get(roomLookup(mem.credential, name)), name);
+      })()]);
+      if (found) return found;
+    } catch {
+      // That machine is off, or answered nothing; the next is asked.
+    } finally {
+      clearTimeout(timer);
+      if (vc) vc.close();
+    }
+  }
+  return null;
+}
+
 let taskAsked = false;
 
 // taskDone shows what the command the user approved did, asking the task again while it runs.
@@ -240,6 +279,14 @@ async function checkTask() {
     taskPanel.hidden = false;
     return;
   }
+  // A join by name is approved for the room in the same tap when one of the user's machines this
+  // browser remembers names it; otherwise the page asks for the room once the task has the lists.
+  if (!ask.paused && ask.op === 'join' && !record.room && !record.founds && ask.roomName) {
+    taskAsk.textContent = 'Finding your room ' + ask.roomName + ' on your machines\u2026';
+    taskPanel.hidden = false;
+    const found = await findNamedRoom(ask.roomName);
+    if (found) record.room = found.room;
+  }
   if (ask.paused) {
     taskAsk.textContent = 'This cloud task\u2019s approval ran out at ' + ask.expires + ', and none of your machines has renewed it, so its sharing is paused. Approve it again to share the turns it kept.';
     noPasskey.hidden = true;
@@ -261,11 +308,11 @@ async function checkTask() {
     pending.set(location.hash.slice(1));
   };
   hosted.onclick = () => {
-    // The sign-up sends the user to their new machine's page, which sends them back here once the
-    // identity is made.
+    // The sign-up sends the user to their new machine's page, which sends them back to this page's
+    // address with no token, since the page keeps the link's fragment in this browser.
     pendingTaskRecord.set({ record, roomName: ask.roomName || '' });
     pending.set(location.hash.slice(1));
-    location.assign('https://account.' + SITE + '/?then=cloud');
+    location.assign('https://account.' + SITE + '/#' + new URLSearchParams({ return: location.origin + location.pathname + '#resume' }).toString());
   };
   const approved = (() => {
     const a = pendingApproval.get();
@@ -317,6 +364,28 @@ async function checkRelease() {
   outdated.hidden = false;
 }
 
+// ---- the sandbox's allowed domains ------------------------------------------------------------------
+
+// checkEgress asks the session which names its sandbox's proxy refused, and shows the message the
+// session gives for whoever sets the allowed domains, with a button that copies it.
+async function checkEgress() {
+  let st;
+  try {
+    const r = await request('/egress');
+    if (r.status !== 200) return;
+    st = JSON.parse(new TextDecoder().decode(r.body));
+  } catch {
+    return;
+  }
+  if (!st || !st.message) return;
+  const text = element('pre', 'margin:0 0 .5em;white-space:pre-wrap;font:inherit', st.message);
+  const copy = element('button', 'font:inherit;padding:.25em .75em', 'Copy the message');
+  copy.type = 'button';
+  copy.onclick = () => { navigator.clipboard.writeText(st.message).then(() => { copy.textContent = 'Copied'; }, () => {}); };
+  egress.replaceChildren(text, copy);
+  egress.hidden = false;
+}
+
 // ---- the view ---------------------------------------------------------------------------------------
 
 let roomStream = null;
@@ -362,5 +431,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   } else {
     checkTask();
     checkRelease();
+    checkEgress();
   }
 });

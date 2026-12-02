@@ -113,14 +113,24 @@ if (params.get('mode') === 'signed') {
 const waiting = pending.get();
 // The claim token is kept in this browser and taken out of the address, so that it is not left in
 // the history or copied with a room's link.
-// A sign-up begun on a cloud task's page carries then=cloud, and the page sends the user back there
-// once the identity is made, where the task is approved with the new passkey (D-386, a cloud task
-// with no cloud value is certified by one passkey assertion that also approves it for its first
-// room).
+// A sign-up begun on a page of the domain, such as a cloud task's page, carries that page's address
+// as return, which the account service passes on beside the claim, and this page sends the user back
+// there once the identity is made, where the task is approved with the new passkey (D-386, a cloud
+// task with no cloud value is certified by one passkey assertion that also approves it for its first
+// room). The address carries no token: the task's page keeps its own in the browser's storage at the
+// domain, so only a page at the domain itself is returned to.
+function returnPage(v) {
+  try {
+    const u = new URL(v || '');
+    return u.origin === 'https://' + DOMAIN ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 if (params.get('claim')) {
-  claimKept.set({ token: params.get('claim'), then: params.get('then') === 'cloud' ? 'cloud' : undefined });
+  claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')) });
   params.delete('claim');
-  params.delete('then');
+  params.delete('return');
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();
@@ -444,7 +454,7 @@ async function claimMachineNow() {
     claimKept.clear();
     certifiedAt.set();
     claiming = null;
-    if (then === 'cloud') { location.assign('https://' + DOMAIN + '/sign/cloud.html#resume'); return; }
+    if (returnPage(then)) { location.assign(returnPage(then)); return; }
     location.reload();
   }
   function form() {

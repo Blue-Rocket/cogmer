@@ -280,6 +280,11 @@ type taskIntent struct {
 	Room   string `json:"room,omitempty"`
 	// RoomName is the room's name as the command gave it, which the page shows.
 	RoomName string `json:"roomName,omitempty"`
+	// Approved is the identifier of the room a join by name was approved for, which the page found
+	// on one of the user's machines before the tap and the passkey's record names (D-403, a task's
+	// page that joins a room by its name reads the room's identifier from one of the user's machines
+	// before the tap).
+	Approved string `json:"approved,omitempty"`
 	Done     string `json:"done,omitempty"`
 	Failed   string `json:"failed,omitempty"`
 }
@@ -444,12 +449,19 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	id := d.id
 	d.mu.Unlock()
 	st := d.loadTask()
+	byName := false
 	if !id.HasUser() {
 		want := CloudTask{}
 		if st.Intent != nil {
 			want.Room, want.Founds = st.Intent.Room, st.Intent.Founds
 		}
-		if rec.Room != want.Room || rec.Founds != want.Founds {
+		// A join by a room's name names no room in what the task asks, and the page names the one it
+		// found on one of the user's machines, which the user saw before the tap (D-403).
+		byName = st.Intent != nil && st.Intent.Op == "join" && want.Room == "" && rec.Founds == "" && rec.Room != ""
+		if byName && (len(rec.Room) > maxJoinRoom || strings.IndexFunc(rec.Room, unicode.IsControl) >= 0) {
+			return "", errors.New("the record names no room identifier")
+		}
+		if !byName && (rec.Room != want.Room || rec.Founds != want.Founds) {
 			return "", errors.New("the record names another room than the one this task asked for")
 		}
 	} else if rec.Room != "" || rec.Founds != "" {
@@ -510,6 +522,11 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 				machines = append(machines, d.taskMachine(h.Machine.Machine, hl.OperatorName))
 			}
 		}
+		// Every machine of the user files its own certificate with the copy, so a task approved from
+		// a browser that never signed for the user's computer reaches it (D-402).
+		for _, m := range f.machineKeys() {
+			machines = append(machines, d.taskMachine(m, ""))
+		}
 	}
 	for _, m := range s.Machines {
 		if _, err := PublicFromPeerID(m); err == nil {
@@ -558,6 +575,9 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	c.setup.machines = st.Machines
 	c.nextFetch = time.Time{}
 	c.mu.Unlock()
+	if byName {
+		st.Intent.Approved = rec.Room
+	}
 	for _, m := range st.Machines {
 		_ = d.members.SetMachineEndpoint(m.Machine, user, m.Endpoint)
 	}
@@ -600,6 +620,7 @@ func (d *Daemon) completeIntent() {
 		return
 	}
 	if in.Op == "join" && in.Room == "" {
+		// A join by name, approved for a room or not, joins from the user's room list.
 		deadline := time.Now().Add(3 * time.Minute)
 		for !d.cloudListsArrived() {
 			if time.Now().After(deadline) {
@@ -616,6 +637,9 @@ func (d *Daemon) completeIntent() {
 	}
 	if in.Founds != "" {
 		env = append(env, taskNonceVar+"="+in.Founds)
+	}
+	if in.Approved != "" {
+		env = append(env, taskRoomVar+"="+in.Approved)
 	}
 	out, err := runTaskCommand(*in, env)
 	st = d.loadTask()
@@ -643,6 +667,10 @@ func (d *Daemon) cloudListsArrived() bool {
 	defer c.mu.Unlock()
 	return c.answered
 }
+
+// taskRoomVar carries the identifier of the room a join by name was approved for to the command the
+// daemon runs, which joins the room of that name only when it is that room (D-403).
+const taskRoomVar = "COGMER_TASK_ROOM"
 
 // taskNonceVar carries the nonce of the room a task's approved create founds to the command the
 // daemon runs, so that the room is the one the passkey's record names.

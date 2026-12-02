@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -36,18 +40,63 @@ import (
 // stamp, which the directory files only when it stamps the user, so that a machine that
 // recovers takes it from the copy (D-370, a passkey user counts only with a stamp from
 // cogmer's stamp service).
+//
+// Each machine also files its own certificate and custody record (D-402, every machine's
+// certificate and custody record is filed with the domain's copy of chains) as machines, at most 64:
+// the directory files them only when each is of kind machine, certified by the shared key of the
+// chain version its certificate names, with a custody record saying the machine runs on a computer
+// the user controls or one held by someone named, which the user's passkey signed, and refuses a
+// filing that holds a cloud key whole. It keeps the newest certificate of each machine key, drops
+// no machine a filing leaves out, and answers in a lookup only machines the current chain
+// certifies. A reader checks the same, so that a cloud task approved from a browser that never
+// signed for the user's computer reaches it.
 type chainDirectory interface {
-	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp) error
+	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error
 	Lookup(credential string) ([]filedChain, error)
 }
 
+// FiledMachine is a machine's certificate and custody record as the directory files them.
+type FiledMachine struct {
+	Certificate MachineCert     `json:"machine"`
+	Custody     *MachineCustody `json:"custody,omitempty"`
+}
+
 // filedChain is one chain the directory holds under a credential, with the certificates of
-// the user's hosted machines and the user's stamp.
+// the user's hosted machines, the user's stamp and each machine's certificate and custody record.
 type filedChain struct {
-	User    string          `json:"user"`
-	Chain   []SharedKeyCert `json:"chain"`
-	Hosting []Hosting       `json:"hosting,omitempty"`
-	Stamp   *UserStamp      `json:"stamp,omitempty"`
+	User     string          `json:"user"`
+	Chain    []SharedKeyCert `json:"chain"`
+	Hosting  []Hosting       `json:"hosting,omitempty"`
+	Stamp    *UserStamp      `json:"stamp,omitempty"`
+	Machines []FiledMachine  `json:"machines,omitempty"`
+}
+
+// machineKeys are the keys of the machines f files whose certificate the head of f's chain's
+// shared key signed and whose custody record the user's passkey signed, so that the copy can
+// leave a machine out and cannot add one.
+func (f filedChain) machineKeys() []string {
+	st := Resolve(f.User, RecordSet{Shared: f.Chain})
+	if st.Current == 0 {
+		return nil
+	}
+	shared, err := PublicFromPeerID(st.SharedKeys[st.Current])
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range f.Machines {
+		c := m.Certificate
+		if seen[c.Machine] || c.User != f.User || c.SharedVersion != st.Current || c.Kind != KindMachine || c.VerifyBy(shared) != nil {
+			continue
+		}
+		if m.Custody == nil || m.Custody.VerifyFor(f.User, c.Machine) != nil || (m.Custody.Where != CustodyControlled && m.Custody.Where != CustodyHeld) {
+			continue
+		}
+		seen[c.Machine] = true
+		out = append(out, c.Machine)
+	}
+	return out
 }
 
 // assertionChallenge is the challenge an assertion's client data names, so that an
@@ -84,9 +133,60 @@ func (d *Daemon) publishChain() {
 	}
 	own := Chain{Shared: d.id.Chain.Shared}
 	d.withStamp(&own)
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User), own.Stamp); err != nil {
+	machine := d.ownFiling()
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User), own.Stamp, machine); err != nil {
 		log.Printf("identity: the copy of your keys at %s was not updated: %v", d.domain(), err)
+		return
 	}
+	d.markFiled(machine)
+}
+
+// ownFiling is this machine's certificate and custody record, or nil for a cloud session or a
+// machine whose chain carries no custody record.
+func (d *Daemon) ownFiling() *FiledMachine {
+	c := d.id.Chain
+	// A cloud key is never filed, and the copy refuses a filing that holds one whole.
+	if c == nil || c.IsSession() || c.IsTask() || c.Custody == nil || c.Machine.Machine != d.id.PeerID || c.Machine.Kind != KindMachine ||
+		(c.Custody.Where != CustodyControlled && c.Custody.Where != CustodyHeld) {
+		return nil
+	}
+	return &FiledMachine{Certificate: c.Machine, Custody: c.Custody}
+}
+
+// filedMachineFile holds the hash of this machine's certificate and custody record as last filed,
+// so that a machine whose certificate changed files it again at its next daily check.
+const filedMachineFile = "filed-machine"
+
+func filingHash(m *FiledMachine) string {
+	if m == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(m)
+	return HashString(sha256.Sum256(raw))
+}
+
+func (d *Daemon) markFiled(m *FiledMachine) {
+	if m == nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(d.homeDirectory(), filedMachineFile), []byte(filingHash(m)+"\n"), 0o600)
+}
+
+// fileIfChanged files this machine's chain and its own certificate and custody record when they
+// differ from what it last filed, as after another machine certified it under a new shared key.
+func (d *Daemon) fileIfChanged() {
+	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {
+		return
+	}
+	m := d.ownFiling()
+	if m == nil {
+		return
+	}
+	raw, _ := os.ReadFile(filepath.Join(d.homeDirectory(), filedMachineFile))
+	if strings.TrimSpace(string(raw)) == filingHash(m) {
+		return
+	}
+	d.publishChain()
 }
 
 // sharedChain is the user's chain of shared-key certificates from version 1 to the head, as

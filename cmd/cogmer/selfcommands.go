@@ -247,6 +247,10 @@ func joinFromList(m *Membership, id *Identity, name string, showOnly bool) (bool
 	if !ok {
 		return false, nil
 	}
+	// A task's join by name joins only the room its passkey's record names (D-403).
+	if want := os.Getenv(taskRoomVar); want != "" && want != roomID {
+		return false, fmt.Errorf("your room named %s is not the one you approved this task for (%s); run the join again", name, want)
+	}
 	return true, m.JoinFromList(id, roomID, v, showOnly)
 }
 
@@ -288,6 +292,7 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 			}
 			fmt.Fprintf(w, "Nothing was done yet: this cloud task shares nothing until you approve it with your passkey, and the\n")
 			fmt.Fprintf(w, "link for that could not be made yet (%s). Run the same command again in a moment.\n", why)
+			writeEgressNotice(w)
 			return
 		}
 		res = taskIntentResponse{}
@@ -305,7 +310,8 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 		fmt.Fprintf(w, "Once you approve it, this session joins %s, with nothing more to do here.\n", firstNonEmpty(in.RoomName, "the room"))
 	case in.Op == "join":
 		fmt.Fprintf(w, "Once you approve it, this session joins %s as soon as one of your machines sends this task your\n", firstNonEmpty(in.RoomName, "the room"))
-		fmt.Fprintln(w, "rooms, and the page then asks you to approve the task for that room as well.")
+		fmt.Fprintln(w, "rooms. If your browser has signed for one of your machines and it is on, the page finds the room")
+		fmt.Fprintln(w, "there and one approval covers it; otherwise the page asks you to approve the room as well.")
 	default:
 		fmt.Fprint(w, commandText("Once you approve it, this task speaks for you, and /cogmer:room-create or /cogmer:room-join works here.\n"))
 	}
