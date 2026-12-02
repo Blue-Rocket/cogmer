@@ -37,6 +37,15 @@ export async function confirm(api, pairId, matched) {
   return r;
 }
 
+// offers resolves to the rooms the colleague of an open pairing has offered the user and the user has
+// not joined, each { roomName, enclave }, where enclave is what the user is told of an enclave before
+// joining it. The colleague's machine sends them once the two are paired (D-106).
+export async function offers(api, pairId) {
+  const r = await api.post('/pair/offers', { pairId });
+  if (r.error) throw new Error(r.error);
+  return r.offers || [];
+}
+
 // ---- the screens -----------------------------------------------------------------------------
 
 function el(tag, text, css) {
@@ -116,6 +125,30 @@ export function openPairing(api) {
     }
   }
 
+  // Each room the colleague invited the user to, as it arrives while the screen is open, an enclave
+  // with the operators it allows (D-371).
+  const invited = el('div');
+  function watchOffers(p, box) {
+    let shown = '';
+    const tick = async () => {
+      if (!box.isConnected) return;
+      let list;
+      try { list = await offers(api, p.pairId); } catch { return; }
+      const key = JSON.stringify(list);
+      if (key !== shown) {
+        shown = key;
+        box.replaceChildren(...list.map((o) => {
+          const div = el('div', undefined, 'margin:12px 0 0');
+          div.append(el('p', `${p.peer} invited you to the room ${o.roomName}. Join it from a session with /cogmer:room-join ${o.roomName} in Claude Code or $cogmer room-join ${o.roomName} in Codex.`, 'margin:0'));
+          if (o.enclave) div.append(el('p', o.enclave, 'margin:6px 0 0'));
+          return div;
+        }));
+      }
+      setTimeout(tick, 3000);
+    };
+    tick();
+  }
+
   async function answer(p, matched) {
     show(el('p', 'Recording…'));
     try {
@@ -123,7 +156,9 @@ export function openPairing(api) {
       if (matched) {
         show(el('p', 'Paired', 'font-weight:600;letter-spacing:.08em;text-transform:uppercase'),
           el('p', `You and ${p.peer} are verified. This holds for every room you ever share, and you will not be asked again.`),
-          el('p', 'If their key ever changes, that is an alarm, not a new first meeting.', 'color:var(--dim,#666);font-size:13px'));
+          el('p', 'If their key ever changes, that is an alarm, not a new first meeting.', 'color:var(--dim,#666);font-size:13px'),
+          invited);
+        watchOffers(p, invited);
       } else {
         show(el('p', 'Stop', 'font-weight:600;letter-spacing:.08em;text-transform:uppercase'),
           el('p', 'Different words mean you are not connected to each other. Something is relaying this exchange and showing each of you a different key.'),

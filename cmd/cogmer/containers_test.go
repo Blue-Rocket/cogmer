@@ -748,6 +748,13 @@ func (m *box) createUser(display, machineName string) string {
 
 // createUserWith is createUser with the passkey p, which may belong to a domain of its own.
 func (m *box) createUserWith(p *softPasskey, display, machineName string) string {
+	m.c.t.Helper()
+	return m.createUserAs(p, createRequest{DisplayName: display, MachineName: machineName})
+}
+
+// createUserAs is createUserWith for the identity page's request req, which says where the
+// first machine runs as well as the names.
+func (m *box) createUserAs(p *softPasskey, req createRequest) string {
 	t := m.c.t
 	t.Helper()
 	m.passkey = p
@@ -759,7 +766,7 @@ func (m *box) createUserWith(p *softPasskey, display, machineName string) string
 		t.Fatalf("%s: writing the certificate of %s: %v", m.name, p.domain, err)
 	}
 	var start passkeyPage
-	m.mustPost("/identity/passkey/create", createRequest{DisplayName: display, MachineName: machineName}, &start)
+	m.mustPost("/identity/passkey/create", req, &start)
 	if start.Error != "" {
 		t.Fatalf("%s: the identity page made no passkey: %s", m.name, start.Error)
 	}

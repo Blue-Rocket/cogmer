@@ -179,11 +179,16 @@ func (d *Daemon) checkCustodianChoice(chosen []string) ([]string, error) {
 // enclaveRefusal says why this machine may hold no enclave whose custodians are those given, and
 // is empty when it may.
 func (d *Daemon) enclaveRefusal(custodians []string) string {
-	id := d.id
+	return enclaveRefusalOf(d.id, d.cloud != nil, custodians)
+}
+
+// enclaveRefusalOf is enclaveRefusal for the machine whose identity is id, a cloud session when
+// cloud is set.
+func enclaveRefusalOf(id *Identity, cloud bool, custodians []string) string {
 	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil {
 		return "An enclave is only for a user whose identity is a passkey, on a machine that says where it runs."
 	}
-	if d.cloud != nil {
+	if cloud {
 		return ""
 	}
 	link := ChainLink{Kind: id.Chain.Machine.Kind, Machine: id.PeerID, Custody: id.Chain.Custody}
@@ -600,4 +605,13 @@ func (d *Daemon) inheritPending(roomID string) []string {
 	}
 	sort.Strings(pending)
 	return pending
+}
+
+// enclaveJoinRefusal says why this machine holds none of roomID, when the room is an enclave
+// that does not admit it, and is empty otherwise.
+func enclaveJoinRefusal(m *Membership, id *Identity, roomID string) string {
+	if !m.IsEnclave(roomID) {
+		return ""
+	}
+	return enclaveRefusalOf(id, id.Chain != nil && id.Chain.Session != nil, m.EnclaveCustodians(roomID))
 }

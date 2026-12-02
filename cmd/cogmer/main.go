@@ -1584,12 +1584,14 @@ func runJoin(args []string) {
 			return
 		}
 		name, roomID, endpoint, host, full := parseInvitation(args[0])
+		var founding *EnclaveFounding
 		// A name on its own may be an offer already delivered over the channel
 		// (D-105), in which case the four facts an invitation line carries are
 		// already here and the person types only what they were shown.
 		if !full {
 			if o, ok := m.FindOffer(name); ok {
 				name, roomID, endpoint, host, full = o.RoomName, o.RoomID, o.Endpoint, o.Host, true
+				founding = o.Enclave
 				defer func() { _ = m.DropOffer(o.RoomID) }()
 			}
 		}
@@ -1647,6 +1649,9 @@ func runJoin(args []string) {
 			// A room learned from an invitation: the guest did not create it, so
 			// its identity comes from the invitation rather than being invented.
 			if err := m.RecordRoom(roomID, name, showOnly); err != nil {
+				log.Fatalf("join: %v", err)
+			}
+			if err := m.RecordEnclaveFounding(roomID, founding); err != nil {
 				log.Fatalf("join: %v", err)
 			}
 			// Admit whoever offered the invitation. Synchronization is a pull in
@@ -1724,8 +1729,14 @@ func runJoin(args []string) {
 			log.Fatalf("join: %v", err)
 		}
 		// The room and this machine's joining it go on the user's room list, so the
-		// user's other machines can join it by name and sync it with this one (D-228).
-		if err := m.RecordRoomOnList(id, r.RoomID, r.RoomName, withMachine(id.PeerID)); err != nil {
+		// user's other machines can join it by name and sync it with this one (D-228). A
+		// machine an enclave does not admit holds none of it, so it stays off the list and
+		// the offer stays there, from which the user's cloud sessions learn the machine that
+		// invited them (D-371, a hosted user's cloud session in an enclave syncs with the
+		// machines the enclave admits).
+		if why := enclaveJoinRefusal(m, id, r.RoomID); why != "" {
+			fmt.Printf("%s\n", why)
+		} else if err := m.RecordRoomOnList(id, r.RoomID, r.RoomName, withMachine(id.PeerID)); err != nil {
 			fmt.Printf("joined here, but your other machines were not told: %v\n", err)
 		}
 		fmt.Printf("joined %s. %s\n", r.RoomName, watchLine(r.RoomName))

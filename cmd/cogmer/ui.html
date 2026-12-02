@@ -106,6 +106,13 @@
   #rooms .line .in{color:var(--me)} #rooms .line .warn{color:var(--warn)}
   #rooms .none{padding:16px;color:var(--dim);font-size:13px}
   #rooms .head button{float:right;display:none;font:inherit;font-size:12px;letter-spacing:0;text-transform:none;background:none;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer}
+  #create{padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px}
+  #create button{font:inherit;font-size:12px;background:none;color:var(--fg);border:1px solid var(--line);
+                 border-radius:4px;padding:2px 10px;cursor:pointer}
+  #create label{display:block;margin:4px 0}
+  #create .say{color:var(--dim);margin:6px 0}
+  #create .err{color:var(--warn);margin:6px 0}
+  #create fieldset{border:0;margin:0;padding:0}
   #roomsShade{display:none;position:fixed;top:0;right:0;bottom:0;left:260px;z-index:1;cursor:pointer}
   #roomsToggle{display:none;font:inherit;font-size:12px;background:none;color:var(--dim);
                border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer}
@@ -117,7 +124,7 @@
   }
 </style>
 <div id="roomsShade"></div>
-<nav id="rooms" aria-label="Rooms"><div class="head">Rooms<button id="roomsClose" type="button">Close</button></div><div id="roomList"></div></nav>
+<nav id="rooms" aria-label="Rooms"><div class="head">Rooms<button id="roomsClose" type="button">Close</button></div><div id="create" hidden></div><div id="roomList"></div></nav>
 <header>
   <button id="roomsToggle" type="button">Rooms</button>
   <h1 id="room">—</h1>
@@ -144,6 +151,15 @@
 // defines one before this script runs (D-302): the room, the stream of a path, and the link to a room.
 const VIEW = window.cogmerView || null;
 const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6)) : '');
+// An action is a POST that carries the header no other site's page can send (D-087), and a hosted
+// user's page carries it over its session with the machine (D-345). The page that reads a cloud
+// session's room has no actions.
+function post(path,body){
+  if(VIEW&&VIEW.post) return VIEW.post(path,body);
+  return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
+    .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
+}
+const CAN_ACT = !VIEW || !!VIEW.post;
 (function(){
   const feed=document.getElementById('feed');
 
@@ -234,12 +250,6 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   // named, asked about once with their claim offered as the name (D-316). Built from
   // text nodes, since names come from other machines.
   const namesEl=document.getElementById('names');
-  // A hosted user's page carries an action over its session with the machine (D-345).
-  function post(path,body){
-    if(VIEW&&VIEW.post) return VIEW.post(path,body);
-    return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
-      .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
-  }
   function showNames(state){
     const n=state.names;
     namesEl.hidden=!n;
@@ -445,7 +455,11 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
 
     if(!state.events.length){
       turns.clear();
-      feed.innerHTML='<div class="empty">No conversation yet. Start a Claude Code or Codex session with the hooks enabled.</div>';
+      // A room made on this page has no session in it, so the page says how to put one there.
+      const n=roomTitle;
+      feed.innerHTML=state.sessionsInRoom>0||!CAN_ACT
+        ?'<div class="empty">No conversation yet. Start a Claude Code or Codex session with the hooks enabled.</div>'
+        :'<div class="empty">No conversation yet. Join this room from a session with <code>/cogmer:room-join '+esc(n)+'</code> in Claude Code or <code>$cogmer room-join '+esc(n)+'</code> in Codex, and invite a colleague from there with <code>/cogmer:room-invite &lt;name&gt;</code>.</div>';
       return;
     }
     const empty=feed.querySelector('.empty'); if(empty) empty.remove();
@@ -556,7 +570,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     // Until the first list arrives the pane does not know there are no rooms, and saying so tells a
     // user whose page is still connecting to go and create one.
     if(!loaded){ list.appendChild(node('div','none','Loading rooms\u2026')); return; }
-    if(!rooms.length){ list.appendChild(node('div','none','No rooms yet. Create one in a session with /cogmer:room-create, or $cogmer room-create in Codex.')); }
+    if(!rooms.length){ list.appendChild(node('div','none',CAN_ACT?'No rooms yet. Make one with New room above, or in a session with /cogmer:room-create, or $cogmer room-create in Codex.':'No rooms yet. Create one in a session with /cogmer:room-create, or $cogmer room-create in Codex.')); }
     for(const r of rooms){
       const a=node('a',r.name===ROOM?'here':'');
       a.href=VIEW ? VIEW.roomHref(r.name) : '/room/'+encodeURIComponent(r.name);
@@ -580,6 +594,61 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       list.appendChild(a);
     }
   }
+  // A new room is made here as by /cogmer:room-create: an ordinary room, or an enclave whose
+  // operators are chosen with a box for each domain this machine can offer, its user's own first,
+  // none ticked and none typed, under the line the command prints (D-374, an enclave is a room type
+  // fixed at creation, which admits only machines on computers their users control or held by
+  // operators it allows). Every name is written as text.
+  const create=document.getElementById('create');
+  function createClosed(){
+    const b=node('button','','New room'); b.type='button';
+    b.onclick=createOpen;
+    create.replaceChildren(b);
+  }
+  function createOpen(){
+    const form=node('fieldset');
+    const kind=n=>{ const l=node('label'); const r=document.createElement('input'); r.type='radio'; r.name='kind'; r.value=n; l.append(r,' '+(n==='room'?'Room':'Enclave')); return [l,r]; };
+    const [roomL,roomR]=kind('room'), [encL,encR]=kind('enclave');
+    roomR.checked=true;
+    const ops=node('div'); ops.hidden=true;
+    const err=node('p','err'); err.hidden=true;
+    const go=node('button','','Create'); go.type='button';
+    const cancel=node('button','','Cancel'); cancel.type='button'; cancel.style.marginLeft='6px';
+    cancel.onclick=createClosed;
+    let boxes=[];
+    let asked=false;
+    encR.onchange=roomR.onchange=()=>{
+      ops.hidden=!encR.checked;
+      if(!encR.checked||asked) return;
+      asked=true;
+      ops.replaceChildren(node('p','say','Machines on computers your guests control are always allowed.'));
+      post('/room/guests',{op:'custodians'}).then(r=>{
+        const list=r.custodians||[];
+        if(r.error){ ops.append(node('p','err',r.error)); return; }
+        if(!list.length){ ops.append(node('p','say','No operator\u2019s certificate is held here, so an enclave can allow no machine held by others.')); return; }
+        ops.append(node('p','say','Also allow machines held by the operator of:'));
+        boxes=list.map(dom=>{
+          const l=node('label'); const c=document.createElement('input'); c.type='checkbox'; c.value=dom;
+          l.append(c,' '+dom); ops.append(l); return c;
+        });
+      });
+    };
+    go.onclick=()=>{
+      go.disabled=true; err.hidden=true;
+      const enclave=encR.checked;
+      const custodians=enclave?boxes.filter(c=>c.checked).map(c=>c.value):[];
+      post('/room/guests',{op:'found',enclave,custodians}).then(r=>{
+        go.disabled=false;
+        if(r.error||!r.room){ err.textContent=r.error||'No room was created.'; err.hidden=false; return; }
+        const name=r.room.roomName;
+        location.href=VIEW ? VIEW.roomHref(name) : '/room/'+encodeURIComponent(name);
+      });
+    };
+    form.append(roomL,encL,ops,err,go,cancel);
+    create.replaceChildren(form);
+  }
+  if(CAN_ACT){ create.hidden=false; createClosed(); }
+
   function connect(){
     const es=VIEW ? VIEW.stream('/rooms/stream') : new EventSource('/rooms/stream');
     es.onmessage=m=>{ rooms=JSON.parse(m.data)||[]; loaded=true; render(); };

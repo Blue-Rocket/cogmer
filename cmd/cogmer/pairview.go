@@ -214,3 +214,62 @@ p{color:var(--dim)}code{font:13px ui-monospace,Menlo,monospace}</style>
 Start a new one with <code>/cogmer:peer-pair</code> and this page will be replaced.</p>
 <p>Nothing was recorded, and nobody was verified.</p></main>`)
 }
+
+type pairOffersRequest struct {
+	PairID string `json:"pairId"`
+}
+
+// pairOffer is a room the colleague being paired with has offered this machine's user.
+type pairOffer struct {
+	RoomName string `json:"roomName"`
+	// Enclave says, for a room the offer proves an enclave, that it is one, which operators
+	// it allows, and what that means for the user's own machines (D-371, a hosted user's
+	// cloud session in an enclave syncs with the machines the enclave admits).
+	Enclave string `json:"enclave,omitempty"`
+}
+
+type pairOffersResponse struct {
+	Offers []pairOffer `json:"offers"`
+	Error  string      `json:"error,omitempty"`
+}
+
+// handlePairOffers answers, for a pairing still open, the rooms the colleague has offered this
+// machine's user and that the user has not joined. A host withholds an offer until the two are
+// paired (D-106), so the pairing page asks again after the words match, and shows each room
+// with what the user is told of it before joining wherever offers are listed.
+func (d *Daemon) handlePairOffers(w http.ResponseWriter, r *http.Request) {
+	var req pairOffersRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	p, ok := d.pairing(req.PairID)
+	if !ok {
+		writeJSON(w, pairOffersResponse{Error: "this pairing link has expired"})
+		return
+	}
+	writeJSON(w, pairOffersResponse{Offers: d.offersFrom(p.peerID)})
+}
+
+// offersFrom is each room peer offered this machine's user that is not recorded here as joined.
+func (d *Daemon) offersFrom(peer string) []pairOffer {
+	out := []pairOffer{}
+	host := d.userOf(peer)
+	if host == "" {
+		host = peer
+	}
+	user := ""
+	if d.id.HasUser() {
+		user = d.id.User
+	}
+	for _, o := range d.members.Offers() {
+		if o.Host != peer && o.Host != host && d.userOf(o.Host) != host {
+			continue
+		}
+		if _, joined := d.members.RoomByID(o.RoomID); joined {
+			continue
+		}
+		out = append(out, pairOffer{RoomName: o.RoomName, Enclave: d.members.offerEnclaveNote(user, o.Enclave)})
+	}
+	return out
+}

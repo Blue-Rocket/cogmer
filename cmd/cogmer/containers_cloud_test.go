@@ -72,9 +72,9 @@ func approveCloudJoin(t *testing.T, c *cluster, cloud *box, p *softPasskey, room
 	t.Helper()
 	var link viewLink
 	cloud.mustPost("/view/link", map[string]string{"room": room}, &link)
-	want := "https://" + testDomain + cloudPagePath + "#"
+	want := "https://" + p.domain + cloudPagePath + "#"
 	if !strings.HasPrefix(link.URL, want) || !link.WaitsForJoin {
-		t.Fatalf("the cloud session's link is %+v, not its page on %s waiting for approval", link, testDomain)
+		t.Fatalf("the cloud session's link is %+v, not its page on %s waiting for approval", link, p.domain)
 	}
 	frag, err := url.ParseQuery(strings.TrimPrefix(link.URL, want))
 	if err != nil {
