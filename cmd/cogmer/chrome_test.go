@@ -148,8 +148,9 @@ func (s *chromeSite) account(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
 }
 
-// chromeCertificate makes a certificate for cogmer.ai and every name under it, and gives the
-// base64 SHA-256 of its public key, as --ignore-certificate-errors-spki-list takes it.
+// chromeCertificate makes a certificate for cogmer.ai, the test users' domain and every name under
+// each, and gives the base64 SHA-256 of its public key, as --ignore-certificate-errors-spki-list
+// takes it.
 func chromeCertificate(t *testing.T) (tls.Certificate, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -159,7 +160,7 @@ func chromeCertificate(t *testing.T) (tls.Certificate, string) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "cogmer.ai"},
-		DNSNames:     []string{"cogmer.ai", "*.cogmer.ai"},
+		DNSNames:     []string{"cogmer.ai", "*.cogmer.ai", testDomain, "*." + testDomain},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -201,7 +202,7 @@ func openChrome(t *testing.T, site *chromeSite) *chromeBrowser {
 		// The sandbox needs user namespaces, which a test machine may not allow, and these pages are
 		// the test's own.
 		chromedp.NoSandbox,
-		chromedp.Flag("host-resolver-rules", fmt.Sprintf("MAP cogmer.ai %s, MAP *.cogmer.ai %s", addr, addr)),
+		chromedp.Flag("host-resolver-rules", fmt.Sprintf("MAP cogmer.ai %s, MAP *.cogmer.ai %s, MAP %s %s", addr, addr, testDomain, addr)),
 		chromedp.Flag("ignore-certificate-errors-spki-list", site.spki),
 	)
 	actx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)

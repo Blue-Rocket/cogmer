@@ -173,7 +173,7 @@ func TestAMachineRefusesACloudSessionsRequestForARoomUntilItIsJoined(t *testing.
 // that page opened with the token, as the page on the user's domain opens one (D-382).
 func cloudPage(t *testing.T) (c *machine, p *softPasskey, room Room, page *pageSession) {
 	t.Helper()
-	c, p, room, base := cloudServing(t)
+	_, c, p, room, base := cloudServing(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	pub := c.d.id.private.Public().(ed25519.PublicKey)
@@ -186,11 +186,11 @@ func cloudPage(t *testing.T) (c *machine, p *softPasskey, room Room, page *pageS
 	return c, p, room, page
 }
 
-// cloudServing is a passkey user's cloud session that holds a room of its user's and serves its page
-// through the relay at base.
-func cloudServing(t *testing.T) (c *machine, p *softPasskey, room Room, base string) {
+// cloudServing is a passkey user's cloud session that holds a room of its user's laptop a and serves
+// its page through the relay at base.
+func cloudServing(t *testing.T) (a, c *machine, p *softPasskey, room Room, base string) {
 	t.Helper()
-	a := newMachine(t)
+	a = newMachine(t)
 	p = newCloudUser(t, a)
 	room = foundAndSay(t, a, "FROM THE LAPTOP")
 	c = newCloudMachine(t, addCloudEnv(t, a, "web"))
@@ -207,7 +207,7 @@ func cloudServing(t *testing.T) (c *machine, p *softPasskey, room Room, base str
 	case <-time.After(5 * time.Second):
 		t.Fatal("the session did not register with the relay")
 	}
-	return c, p, room, base
+	return a, c, p, room, base
 }
 
 // The session's page asks the session for the record of the room its link names, and the session
@@ -369,7 +369,7 @@ func TestTheCloudSessionsPageSignsItsJoiningInNode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cloud-join.test.mjs"), mustRead(t, "../../web/sign/cloud-join.test.mjs"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c, p, room, base := cloudServing(t)
+	_, c, p, room, base := cloudServing(t)
 	pkcs8, err := x509.MarshalPKCS8PrivateKey(p.key)
 	if err != nil {
 		t.Fatal(err)

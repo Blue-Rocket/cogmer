@@ -1,0 +1,190 @@
+//go:build chrome
+
+package main
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+// newCloudPageSite serves, on one loopback listener at https://<the test users' domain>, the signing
+// page's directory as scripts/build-sign.sh builds it, with the hosted page's policy as its header,
+// and forwards each path under /.cogmer/relay/ to the relay at base with the prefix taken off, as the
+// domain's edge proxy does (D-382, a passkey user's cloud session's link opens a page on their domain
+// that reads the room and signs the session's joining).
+func newCloudPageSite(t *testing.T, base string) *chromeSite {
+	t.Helper()
+	cert, spki := chromeCertificate(t)
+	dir := buildSignPage(t)
+	policy := strings.TrimSpace(string(mustRead(t, "../../web/hosted/policy.txt")))
+	files := http.StripPrefix("/sign/", http.FileServer(http.Dir(dir)))
+	relay, err := url.Parse("http" + strings.TrimPrefix(base, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(relay)
+		r.Out.URL.Path = strings.TrimPrefix(r.In.URL.Path, "/.cogmer/relay")
+		r.Out.Header.Del("Cookie")
+	}}
+	s := &chromeSite{spki: spki}
+	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Host != testDomain:
+			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
+		case strings.HasPrefix(r.URL.Path, "/.cogmer/relay/"):
+			proxy.ServeHTTP(w, r)
+		case strings.HasPrefix(r.URL.Path, "/sign/"):
+			w.Header().Set("Content-Security-Policy", policy)
+			files.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	// The relay's WebSocket is HTTP/1.1.
+	s.srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}
+	s.srv.StartTLS()
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// A passkey user's cloud session's link opens its page on the user's domain in Chrome, which reaches
+// the session through the domain's relay, reads the room, and draws the panel that asks the user to
+// approve the session's joining it. The page's button has Chrome's own navigator.credentials.get sign
+// the record with the user's passkey, the session keeps the record once it verifies, and the user's
+// laptop then serves the session's requests for the room and stores its turns, the ones written
+// before the approval among them (D-381, a passkey user's cloud session takes part in a room only
+// with a record their passkey signs for that session and room; D-382).
+func TestChromeApprovesACloudSessionsJoiningOnItsPage(t *testing.T) {
+	a, c, p, room, base := cloudServing(t)
+	site := newCloudPageSite(t, base)
+	b := openChrome(t, site)
+	credential := b64Strict.EncodeToString([]byte("the user's passkey"))
+	b.importPasskey(p.key, credential, "cloud-user")
+
+	// The session writes a turn while it waits, which the laptop does not store.
+	say1(t, c, room, "WRITTEN BEFORE THE APPROVAL")
+	before := cloudEventSaying(t, c, room, "WRITTEN BEFORE THE APPROVAL")
+	a.d.mu.Lock()
+	err := a.d.judgeEvent(&before)
+	a.d.mu.Unlock()
+	if !errors.Is(err, errNotJoined) {
+		t.Fatalf("the laptop judged the waiting session's turn: %v", err)
+	}
+	if err := requestAs(t, a, c, room); err == nil || !strings.Contains(err.Error(), "has not signed") {
+		t.Fatalf("the laptop served the waiting session the room, or refused it for another reason: %v", err)
+	}
+
+	var link viewLink
+	c.local(t, "/view/link", map[string]string{"room": room.RoomName}, &link)
+	if !strings.HasPrefix(link.URL, "https://"+testDomain+cloudPagePath+"#") || !link.WaitsForJoin {
+		t.Fatalf("the session's link is %+v", link)
+	}
+	b.open(link.URL)
+	b.waitFor("the session's turn read through the relay", `document.body.innerText.includes("WRITTEN BEFORE THE APPROVAL")`)
+	b.waitFor("the panel asking to approve the session",
+		`document.body.innerText.includes("This cloud session wants to join the room "+`+jsString(room.RoomName)+`)`+
+			` && document.body.innerText.includes(`+jsString(room.RoomID)+`)`)
+	b.click("the panel's button", `//button[normalize-space()="Approve with my passkey"]`)
+	b.waitFor("the page saying the session is approved",
+		`document.body.innerText.includes("You approved this session for the room "+`+jsString(room.RoomName)+`)`)
+
+	c.d.mu.Lock()
+	chain := *c.d.id.Chain
+	c.d.mu.Unlock()
+	if len(chain.Joins) != 1 || chain.Joins[0].Room != room.RoomID || chain.Joins[0].Session != c.d.id.PeerID {
+		t.Fatalf("the session's chain carries %+v", chain.Joins)
+	}
+	if _, err := chain.Verify(c.d.id.User, c.d.id.PeerID); err != nil {
+		t.Fatalf("the session's chain does not verify with the record Chrome's passkey signed: %v", err)
+	}
+	cd, _ := b64Strict.DecodeString(chain.Joins[0].Assertion.ClientDataJSON)
+	var client struct {
+		Type, Origin string
+	}
+	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != "https://"+testDomain {
+		t.Errorf("Chrome's client data for the record is %s", cd)
+	}
+	t.Logf("Chrome's client data: %s", cd)
+	held, err := webauthnUses(b)
+	if err != nil || held != 1 {
+		t.Errorf("Chrome's authenticator gave %d assertions, want 1: the join record (%v)", held, err)
+	}
+
+	// The laptop serves the session the room and stores its turns, the one written while it waited
+	// once a turn carrying the record has reached the laptop.
+	if err := requestAs(t, a, c, room); err != nil {
+		t.Errorf("the laptop refused the approved session's request: %v", err)
+	}
+	say1(t, c, room, "WRITTEN AFTER THE APPROVAL")
+	after := cloudEventSaying(t, c, room, "WRITTEN AFTER THE APPROVAL")
+	a.d.mu.Lock()
+	errAfter := a.d.judgeEvent(&after)
+	errBefore := a.d.judgeEvent(&before)
+	a.d.mu.Unlock()
+	if errAfter != nil || errBefore != nil {
+		t.Errorf("the laptop judged the approved session's turns: %v, and the earlier one: %v", errAfter, errBefore)
+	}
+
+	var again viewLink
+	c.local(t, "/view/link", map[string]string{"room": room.RoomName}, &again)
+	if again.WaitsForJoin {
+		t.Error("the link says the approved session still waits")
+	}
+}
+
+// cloudEventSaying is the event in c's store of room whose content is say.
+func cloudEventSaying(t *testing.T, c *machine, room Room, say string) Event {
+	t.Helper()
+	store, err := c.d.storeFor(room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, err := store.EventsSince(room.RoomID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range evs {
+		if ev.Content == say {
+			return ev
+		}
+	}
+	t.Fatalf("the session's store holds no event saying %q", say)
+	return Event{}
+}
+
+// requestAs is a's judgment of a sync request c signs for room.
+func requestAs(t *testing.T, a, c *machine, room Room) error {
+	t.Helper()
+	c.d.mu.Lock()
+	creds, err := signRequestAs(c.d.id, room.RoomID, "")
+	c.d.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.d.verifyRequest(syncRequest{Protocol: wireVersion, RoomID: room.RoomID, PeerID: creds.PeerID,
+		Timestamp: creds.Timestamp, Nonce: creds.Nonce, Signature: creds.Signature, Signer: creds.Signer, Chain: creds.Chain}, room.RoomID)
+}
+
+// webauthnUses is how many assertions Chrome's authenticator has given, waiting a moment for the
+// event that counts the last one.
+func webauthnUses(b *chromeBrowser) (int, error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		b.mu.Lock()
+		used := b.used
+		b.mu.Unlock()
+		if used > 0 || time.Now().After(deadline) {
+			return used, nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
