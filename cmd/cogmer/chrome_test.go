@@ -13,9 +13,11 @@ package main
 // the origin against the RP ID, and the daemon verifies the client data and authenticator data
 // Chrome writes.
 //
-// Each page is served at its real address, https://<id>.cogmer.ai for the hosted page and
-// https://cogmer.ai/sign/ for the signing page, by one listener on loopback that Chrome reaches
-// through --host-resolver-rules. Chrome turns WebAuthn off on a page whose certificate fails, so
+// Each page is served at its address under the test users' domain, https://<id>.<domain> for the
+// hosted page and https://<domain>/sign/ for the signing page, since a machine takes a claim or a
+// sign-in only for a hosted page under its user's domain and the signing page sends a signature back
+// only to a page under its own (D-368, a user's identifier names the domain their passkey belongs
+// to). One listener on loopback serves both, and Chrome reaches it through --host-resolver-rules. Chrome turns WebAuthn off on a page whose certificate fails, so
 // the listener's certificate is trusted by its key's hash with --ignore-certificate-errors-spki-list,
 // which Chrome counts as a valid certificate. Run with:
 //
@@ -53,12 +55,14 @@ import (
 )
 
 // chromePageHost is the hosted page's host name in these tests.
-const chromePageHost = "abc.cogmer.ai"
+const chromePageHost = "abc." + testDomain
 
-// chromeSite serves, on one loopback listener, every address under cogmer.ai the two pages reach:
-// the hosted page, its machine's key and its session at https://<id>.cogmer.ai, the signing page
-// at https://cogmer.ai/sign/, and stand-ins for the account service and the wake endpoint. The
-// relay's name answers nothing, so the page reaches its machine at its own address.
+// chromeSite serves, on one loopback listener, every address under the test users' domain the two
+// pages reach: the hosted page, its machine's key and its session at https://<id>.<domain>, the
+// signing page at https://<domain>/sign/, and, at the hosted page's /.cogmer/ paths, stand-ins for
+// the account service and the wake endpoint as the operator's edge proxy forwards them (D-369, a
+// hosted page reaches every service through its own origin). The relay's path answers nothing, so
+// the page reaches its machine at its own address.
 type chromeSite struct {
 	srv  *httptest.Server
 	spki string
@@ -88,11 +92,19 @@ func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
 				_ = json.NewEncoder(w).Encode(map[string]string{"machine": m.d.ownMachineKey(), "name": r.Host})
 			case "/session":
 				socket.ServeHTTP(w, r)
+			case "/.cogmer/account/api/claim":
+				s.account(w, r)
+			case "/.cogmer/wake":
+				w.WriteHeader(http.StatusOK)
 			default:
+				if strings.HasPrefix(r.URL.Path, "/.cogmer/") {
+					http.NotFound(w, r)
+					return
+				}
 				w.Header().Set("Content-Security-Policy", policy)
 				pageFiles.ServeHTTP(w, r)
 			}
-		case "cogmer.ai":
+		case testDomain:
 			if !strings.HasPrefix(r.URL.Path, "/sign/") {
 				// The copy of the users' chains has none, so the signing page returns a signature
 				// only to the page a passkey's user handle names.
@@ -100,10 +112,6 @@ func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
 				return
 			}
 			signFiles.ServeHTTP(w, r)
-		case "account.cogmer.ai":
-			s.account(w, r)
-		case "wake.cogmer.ai":
-			w.WriteHeader(http.StatusOK)
 		default:
 			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
 		}
@@ -119,22 +127,15 @@ func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
 // identity is made (D-360, a new hosted machine makes its first identity only for the page that
 // holds its claim token), from the page's own origin only.
 func (s *chromeSite) account(w http.ResponseWriter, r *http.Request) {
-	page := "https://" + chromePageHost
-	if r.Header.Get("Origin") != page {
+	if r.Header.Get("Origin") != "https://"+chromePageHost {
 		http.Error(w, "only the machine's own page claims it", http.StatusForbidden)
-		return
-	}
-	w.Header().Set("Access-Control-Allow-Origin", page)
-	if r.Method == http.MethodOptions {
-		w.Header().Set("Access-Control-Allow-Methods", "POST")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		return
 	}
 	var req struct {
 		Claim string `json:"claim"`
 		Chain Chain  `json:"chain"`
 	}
-	if r.Method != http.MethodPost || r.URL.Path != "/api/claim" || json.NewDecoder(r.Body).Decode(&req) != nil {
+	if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil {
 		http.Error(w, "not a claim", http.StatusBadRequest)
 		return
 	}
@@ -148,8 +149,8 @@ func (s *chromeSite) account(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
 }
 
-// chromeCertificate makes a certificate for cogmer.ai, the test users' domain and every name under
-// each, and gives the base64 SHA-256 of its public key, as --ignore-certificate-errors-spki-list
+// chromeCertificate makes a certificate for the test users' domain and every name under it, and
+// gives the base64 SHA-256 of its public key, as --ignore-certificate-errors-spki-list
 // takes it.
 func chromeCertificate(t *testing.T) (tls.Certificate, string) {
 	t.Helper()
@@ -159,8 +160,8 @@ func chromeCertificate(t *testing.T) (tls.Certificate, string) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "cogmer.ai"},
-		DNSNames:     []string{"cogmer.ai", "*.cogmer.ai", testDomain, "*." + testDomain},
+		Subject:      pkix.Name{CommonName: testDomain},
+		DNSNames:     []string{testDomain, "*." + testDomain},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -202,7 +203,7 @@ func openChrome(t *testing.T, site *chromeSite) *chromeBrowser {
 		// The sandbox needs user namespaces, which a test machine may not allow, and these pages are
 		// the test's own.
 		chromedp.NoSandbox,
-		chromedp.Flag("host-resolver-rules", fmt.Sprintf("MAP cogmer.ai %s, MAP *.cogmer.ai %s, MAP %s %s", addr, addr, testDomain, addr)),
+		chromedp.Flag("host-resolver-rules", fmt.Sprintf("MAP %s %s, MAP *.%s %s", testDomain, addr, testDomain, addr)),
 		chromedp.Flag("ignore-certificate-errors-spki-list", site.spki),
 	)
 	actx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
@@ -343,11 +344,11 @@ func (b *chromeBrowser) signInOnTheSigningPage() {
 	b.t.Helper()
 	b.waitFor("asking the user to sign in", bannerSays("Sign in on this browser"))
 	b.click("the hosted page's sign-in button", `//div[@id="cogmerHostedBanner"]/button[normalize-space()="Sign in with your passkey"]`)
-	b.waitFor("the signing page showing the sign-in", `location.origin === "https://cogmer.ai" && document.body.innerText.includes("signing in to your page on this browser")`)
+	b.waitFor("the signing page showing the sign-in", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("signing in to your page on this browser")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 }
 
-// importPasskey replaces the authenticator's passkeys with one for cogmer.ai with key, under the
+// importPasskey replaces the authenticator's passkeys with one for the test users' domain with key, under the
 // credential the machine names, carrying the user handle a passkey made for the page <handle>
 // carries.
 func (b *chromeBrowser) importPasskey(key *ecdsa.PrivateKey, credential, handle string) {
@@ -406,7 +407,7 @@ func (b *chromeBrowser) logWhatThePasskeyGave() {
 			b.t.Logf("Chrome's authenticator data: %d bytes, flags %#02x, counter %x", len(ad), ad[32], ad[33:37])
 		}
 	}
-	b.t.Logf(`softPasskey writes {"type":"webauthn.get","challenge":…,"origin":"https://cogmer.ai","crossOrigin":false}, 37 bytes, flags %#02x, counter 00000000`, flagUserPresent|flagUserVerified)
+	b.t.Logf(`softPasskey writes {"type":"webauthn.get","challenge":…,"origin":"https://%s","crossOrigin":false}, 37 bytes, flags %#02x, counter 00000000`, testDomain, flagUserPresent|flagUserVerified)
 }
 
 // certifiedAtThePage gives d's chain its operator's certificate for the page's name (D-357, a hosted
@@ -421,8 +422,9 @@ func certifiedAtThePage(d *Daemon) {
 }
 
 // A new hosted machine is claimed on its page in Chrome: the page makes the user's passkey on the
-// signing page with navigator.credentials.create, the passkey signs the first shared key there,
-// the machine becomes the passkey's user, and the account service is sent the claim (D-360). A
+// signing page with navigator.credentials.create, the passkey signs the first shared key and where
+// the machine runs there (D-373, the user's passkey attests where each of their machines runs), the
+// machine becomes the passkey's user, and the account service is sent the claim (D-360). A
 // browser that then loses the key the page kept signs in again with that passkey on the signing
 // page, and the page reads and acts in its session (D-345).
 func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *testing.T) {
@@ -435,9 +437,11 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.waitFor("the claim's form", `!!document.querySelector('input[type=text]')`)
 	b.do("typing a name", chromedp.SendKeys(chromedp.CSS(`input[type=text]`), "Ada"))
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
-	b.waitFor("the signing page making the passkey", `location.origin === "https://cogmer.ai" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
+	b.waitFor("the signing page making the passkey", `location.origin === "https://`+testDomain+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing the first shared key", `location.origin === "https://cogmer.ai" && document.body.innerText.includes("your first shared key")`)
+	b.waitFor("the signing page signing the first shared key", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("your first shared key")`)
+	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
+	b.waitFor("the signing page signing where the machine runs", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("Sign where this machine runs")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))
 
@@ -463,6 +467,9 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	}
 	if m.d.id.User != user || m.d.id.Passkey != b64Strict.EncodeToString(c.CredentialID) {
 		t.Errorf("the machine's user is %q with the credential %q, want the passkey Chrome made, %q", m.d.id.User, m.d.id.Passkey, user)
+	}
+	if cust := m.d.id.Chain.Custody; cust == nil || cust.User != user || cust.Machine != m.d.id.PeerID || cust.Assertion == nil {
+		t.Errorf("the machine's chain carries the custody record %+v, want one Chrome's passkey signed for this machine", cust)
 	}
 	site.mu.Lock()
 	claims := append([]string(nil), site.claims...)
@@ -492,8 +499,8 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.mu.Lock()
 	made, used := b.made, b.used
 	b.mu.Unlock()
-	if made != 1 || used != 2 {
-		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 2: the first shared key and the sign-in", made, used)
+	if made != 1 || used != 3 {
+		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 3: the first shared key, where the machine runs and the sign-in", made, used)
 	}
 	b.logWhatThePasskeyGave()
 }
@@ -556,7 +563,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	b.open(page)
 	b.signInOnTheSigningPage()
 	b.waitFor("the signing page refusing a passkey made for another page",
-		`location.origin === "https://cogmer.ai" && document.getElementById("out").innerText.includes("was not made for the page that sent you here")`)
+		`location.origin === "https://`+testDomain+`" && document.getElementById("out").innerText.includes("was not made for the page that sent you here")`)
 
 	// The user's passkey, signing the sign-in on the hosted page. The page asks the machine for a
 	// challenge and keeps the record, and goes to the signing page, where the user does not sign.
@@ -564,7 +571,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	b.open(page)
 	b.waitFor("asking the user to sign in", bannerSays("Sign in on this browser"))
 	b.click("the hosted page's sign-in button", `//div[@id="cogmerHostedBanner"]/button[normalize-space()="Sign in with your passkey"]`)
-	b.waitFor("the signing page", `location.origin === "https://cogmer.ai" && !document.getElementById("go").hidden`)
+	b.waitFor("the signing page", `location.origin === "https://`+testDomain+`" && !document.getElementById("go").hidden`)
 	b.open(page)
 	kept, err := eval[string](b, `sessionStorage.getItem('cogmer.signin')`)
 	if err != nil {
@@ -584,7 +591,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 		const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 		const u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 		const a = await navigator.credentials.get({ publicKey: {
-			challenge: b64(`+jsString(base64.StdEncoding.EncodeToString(hash[:]))+`), rpId: 'cogmer.ai', userVerification: 'required',
+			challenge: b64(`+jsString(base64.StdEncoding.EncodeToString(hash[:]))+`), rpId: `+jsString(testDomain)+`, userVerification: 'required',
 			allowCredentials: [{ type: 'public-key', id: b64(`+jsString(base64.StdEncoding.EncodeToString(credential))+`) }] } });
 		return { mode: 'signed', id: u(a.rawId), authenticatorData: u(a.response.authenticatorData),
 			clientDataJSON: u(a.response.clientDataJSON), signature: u(a.response.signature) };
@@ -593,7 +600,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 		t.Fatalf("the passkey did not sign on the hosted page: %v", err)
 	}
 	cd, _ := b64Strict.DecodeString(signed["clientDataJSON"])
-	if !strings.Contains(string(cd), `"origin":"https://abc.cogmer.ai"`) {
+	if !strings.Contains(string(cd), `"origin":"https://`+chromePageHost+`"`) {
 		t.Fatalf("Chrome's client data on the hosted page is %s", cd)
 	}
 	v := url.Values{}
@@ -602,7 +609,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	}
 	b.open("about:blank")
 	b.open(page + "#" + v.Encode())
-	b.waitFor("the machine refusing an assertion made on the hosted page", bannerSays("not on https://cogmer.ai"))
+	b.waitFor("the machine refusing an assertion made on the hosted page", bannerSays("not on https://"+testDomain))
 
 	// The user's passkey, made for this page, signing on the signing page.
 	b.open(page)
