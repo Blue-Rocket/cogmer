@@ -472,3 +472,57 @@ func TestThePagesRouteWakesTheRoomOnlyWhenAPageOpensIt(t *testing.T) {
 		t.Error("a page asking for earlier turns woke the room's addresses")
 	}
 }
+
+// A turn of a cloud session enters the room with each link to the session's page, which reads the
+// room, replaced by a placeholder, whether the link is plain, a Markdown link or in a code block, so
+// that the session's own view and every colleague's machine hold the same turn and neither holds
+// the link (D-384). A turn without the link enters as it was written.
+func TestATurnEntersTheRoomWithLinksToTheSessionsPageReplaced(t *testing.T) {
+	h := newStopHarness(t)
+	h.d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	token := h.d.viewToken()
+	page := cloudPageURL(testDomain, "nodekey:abc", token, "quiet-otter")
+	view := viewLinkURL("100.64.0.1:4784", token, "")
+	ph := ownLinkPlaceholder
+	cases := []struct{ kind, text, want string }{
+		{EventAssistantMessage, "Approve this session at " + page + ".", "Approve this session at " + ph + "."},
+		{EventAssistantMessage, "Open it [here](" + page + ") with your passkey.", "Open it " + ph + " with your passkey."},
+		{EventAssistantMessage, "[" + page + "](<" + page + ">)", ph},
+		{EventAssistantMessage, "The link:\n\n```\n" + page + "\n```", "The link:\n\n```\n" + ph + "\n```"},
+		{EventAssistantMessage, "Read the room at `" + view + "`, token " + token, "Read the room at `" + ph + "`, token " + ph},
+		{EventUserPrompt, "what was " + page + " for?", "what was " + ph + " for?"},
+		{EventAssistantMessage, "See https://example.com/a?b=c#d and [docs](https://example.com).", "See https://example.com/a?b=c#d and [docs](https://example.com)."},
+	}
+	for i, c := range cases {
+		id := fmt.Sprintf("p%d", i)
+		if c.kind == EventUserPrompt {
+			h.post("/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: id, Prompt: c.text})
+			continue
+		}
+		h.prompt(id)
+		h.appendTranscript(userLine("prompt " + id))
+		h.appendTranscript(assistantLine(c.text))
+		h.stop(id, c.text)
+	}
+	evs, err := h.store().ListRoom(h.room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range evs {
+		if ev.EventType == EventAssistantMessage || strings.HasPrefix(ev.Content, "what was") {
+			got = append(got, ev.Content)
+		}
+	}
+	if len(got) != len(cases) {
+		t.Fatalf("the room holds %d of the %d turns: %q", len(got), len(cases), got)
+	}
+	for i, c := range cases {
+		if got[i] != c.want {
+			t.Errorf("%q entered the room as %q, not %q", c.text, got[i], c.want)
+		}
+		if strings.Contains(got[i], token) {
+			t.Errorf("a turn entered the room with the token: %q", got[i])
+		}
+	}
+}

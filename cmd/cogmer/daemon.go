@@ -1051,6 +1051,10 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 	}
 	if isTurnType(kind) {
 		meta = d.enclaveMeta(room.RoomID, meta)
+		// A link to this session's page reads the room, and reaches nobody through a turn
+		// (D-384, a cloud session's daemon puts a placeholder in place of each link to the session's
+		// page before a turn enters the room).
+		content = withoutOwnLinks(content, d.viewToken())
 	}
 	ev, err := store.AppendAs(seq, id, removals, room.RoomID, sessionID, kind, content, meta)
 	if err == nil {

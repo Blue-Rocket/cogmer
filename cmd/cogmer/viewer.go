@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -185,6 +186,31 @@ func cloudPageURL(domain, key, token, room string) string {
 		v.Set("r", room)
 	}
 	return "https://" + domain + cloudPagePath + "#" + v.Encode()
+}
+
+// ownLinkPlaceholder stands in a turn of the room for a link to this session's page (D-384, a cloud
+// session's daemon puts a placeholder in place of each link to the session's page before a turn
+// enters the room).
+const ownLinkPlaceholder = "[link to this session's page]"
+
+// ownLinkChars are the characters of a link to a session's page, which escapes its fragment's
+// values with url.Values, so a link ends at the first character outside them.
+const ownLinkChars = `[A-Za-z0-9\-._~%+=&#:/?]*`
+
+// withoutOwnLinks is text with each link that carries token, and the token wherever else it
+// appears, replaced by ownLinkPlaceholder. A Markdown link whose target carries the token is
+// replaced whole, and a full stop after a link is left after the placeholder. Text that does not
+// hold the token comes back as it is.
+func withoutOwnLinks(text, token string) string {
+	if token == "" || !strings.Contains(text, token) {
+		return text
+	}
+	link := `(?:https?://` + ownLinkChars + `)?` + regexp.QuoteMeta(token) + ownLinkChars
+	text = regexp.MustCompile(`\[[^\]\n]*\]\(\s*<?`+link+`>?\s*\)`).ReplaceAllString(text, ownLinkPlaceholder)
+	return regexp.MustCompile(link).ReplaceAllStringFunc(text, func(m string) string {
+		kept := strings.TrimRight(m, ".")
+		return ownLinkPlaceholder + m[len(kept):]
+	})
 }
 
 // viewLinkURL is the link that opens the room in a browser: the address of the daemon, the

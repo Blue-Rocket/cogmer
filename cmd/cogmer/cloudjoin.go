@@ -267,8 +267,8 @@ type joinTold struct {
 // cloudJoinNotice tells a passkey user's cloud session once, at a prompt in room, that its
 // colleagues' machines and the user's own take part with it there only once the user approves it
 // with their passkey on the page its link opens, and gives the link, so that the assistant hands
-// it to the user (D-381). It says nothing once the session holds the record. Called with d.mu
-// held.
+// it to the user (D-381). The turn that holds the link enters the room with a placeholder in its
+// place (D-384). It says nothing once the session holds the record. Called with d.mu held.
 func (d *Daemon) cloudJoinNotice(session string, room Room) string {
 	if !d.needsJoin(room.RoomID) || d.viewToken() == "" || d.viewKey == "" {
 		return ""
