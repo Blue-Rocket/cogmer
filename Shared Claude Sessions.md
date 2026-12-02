@@ -631,9 +631,9 @@ so that a user is not led to approve a session someone else runs with a copy of 
 A cloud session that waits for its user's approval says so and gives the link, so that a user does not
 believe a session shares that does not.
 
-The user approves a cloud session once for each room for the session's life, and the approval passes
-from each key the session gives up to the key that replaces it, so that a session that runs for days
-never stops sharing to wait for an approval.
+The user approves a cloud session once for each room for as long as the session runs with the same
+cloud environment value, and the approval passes from each key the session gives up to the key that
+replaces it, so that a session that runs for days never stops sharing to wait for an approval.
 
 Only a key of the session that holds an approval passes it on, and only while that key's own
 certificate runs, so that a copy of the cloud environment's value, which can make keys of its own,
