@@ -114,6 +114,8 @@ type Daemon struct {
 
 	// The prompts that were commands (D-209).
 	commandPrompts commandPrompts
+	// tokens counts the tasks this machine certified with each of its user's tokens (D-399).
+	tokens tokenUses
 
 	// pull asks one peer for what it holds, which is pullFrom unless a test stands in, and
 	// askRooms chooses the rooms to ask it about, which is roomsToAsk unless a test pulls
@@ -332,8 +334,8 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 	// user's passkey alone).
 	gated := http.NewServeMux()
 	gated.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if joiningCaller(r) && r.URL.Path != "/self/join" {
-			http.Error(w, "a machine that is joining reaches only /self/join", http.StatusForbidden)
+		if only := admittedFor(r); only != "" && r.URL.Path != only {
+			http.Error(w, "this connection reaches only "+only, http.StatusForbidden)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -341,18 +343,27 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 	return gated
 }
 
-// joiningCaller reports whether the request comes over a connection whose certificate carries no
-// chain and a custody record, which is a machine joining this machine's user.
-func joiningCaller(r *http.Request) bool {
+// admittedFor is the one route a connection may reach whose certificate carries no chain and a
+// custody record, a machine joining this machine's user (D-398), or a token, a task its user's
+// token started (D-399), and empty for any other connection.
+func admittedFor(r *http.Request) string {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-		return false
+		return ""
 	}
 	cert := r.TLS.PeerCertificates[0]
 	if c, err := certChain(cert); err != nil || c != nil {
-		return err != nil
+		if err != nil {
+			return "/healthz"
+		}
+		return ""
 	}
-	cust, err := certJoining(cert)
-	return err != nil || cust != nil
+	if cust, err := certJoining(cert); err != nil || cust != nil {
+		return "/self/join"
+	}
+	if g, err := certToken(cert); err != nil || g != nil {
+		return "/self/task-token"
+	}
+	return ""
 }
 
 // peerServer serves the peer routes with bounds on what a caller can make this

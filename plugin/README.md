@@ -192,7 +192,13 @@ not be unpacked, so that a session asked why a command does not work answers fro
   credential. The browser keeps, in its storage for `cogmer.ai`, your identifier, the credential and
   the keys of the machines your passkey signed for, all of them public. Your machines renew the
   task's approval while it fetches your lists from them, for up to 30 days, and a task none of them
-  renews for three days pauses its sharing until one does or you approve it again.
+  renews for three days pauses its sharing until one does or you approve it again. The browser also
+  keeps there the task's request while you make your identity elsewhere, and your passkey's answer
+  to it until you return, so that the tap that makes your identity approves the task too.
+- A token you add for tasks that nobody is there to approve is a file in a plugin you upload to your
+  Claude account, which every such task can read, the model's shell included. A task presents it to
+  one of your machines through the relay, so that machine sees the task's key and its network address
+  through the relay, and approves the task for three days in the rooms you chose for the token.
 - Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. A plugin that an
   organization gives its users names that organization's domain, which serves its own page, copy
   and relay in place of cogmer's for each item below, and its users share rooms with cogmer's. Whoever serves it sees

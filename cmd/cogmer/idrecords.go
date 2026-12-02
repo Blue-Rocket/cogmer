@@ -190,18 +190,27 @@ type Chain struct {
 	Task     *CloudTask   `json:"task,omitempty"`
 	Renewal  *TaskRenewal `json:"renewal,omitempty"`
 	TaskUser string       `json:"taskUser,omitempty"`
+	// Grant and Vouch are, for a task a token started in place of Task, the passkey's grant of
+	// the token and the token's vouch for the task's key (D-399, a task with nobody there to
+	// approve it is certified by one of the user's machines on a token the passkey granted).
+	Grant *UnattendedGrant `json:"grant,omitempty"`
+	Vouch *TokenVouch      `json:"vouch,omitempty"`
 }
+
+// IsTask reports whether the chain is a cloud task's, approved by the passkey or started with a
+// token.
+func (c *Chain) IsTask() bool { return c != nil && (c.Task != nil || c.Grant != nil) }
 
 // UserID is the user the chain speaks for: its shared key's, or a task's that carries none.
 func (c Chain) UserID() string {
-	if c.Task != nil {
+	if c.IsTask() {
 		return c.TaskUser
 	}
 	return c.Shared.User
 }
 
 // IsSession reports whether the chain is a cloud session's: a cloud key's session or a task.
-func (c *Chain) IsSession() bool { return c != nil && (c.Session != nil || c.Task != nil) }
+func (c *Chain) IsSession() bool { return c != nil && (c.Session != nil || c.IsTask()) }
 
 // ChainLink is what a verified chain says about the key at its end.
 type ChainLink struct {
@@ -875,10 +884,13 @@ func NewPasskeyCloudRemoval(user, cloud string, cutoffs []SessionCutoff) (Remova
 // the clock, so that a relayed event verifies after its session expired; a live
 // act also calls LiveAt.
 func (c Chain) Verify(user, signer string) (ChainLink, error) {
-	if c.Task != nil {
+	if c.Task != nil && c.Grant == nil && c.Vouch == nil {
 		return c.verifyTask(user, signer)
 	}
-	if c.Renewal != nil || c.TaskUser != "" {
+	if c.Task == nil && c.Grant != nil {
+		return c.verifyTokenTask(user, signer)
+	}
+	if c.Renewal != nil || c.TaskUser != "" || c.Vouch != nil {
 		return ChainLink{}, errors.New("a task's renewal or user in a chain that is not a task's")
 	}
 	s := c.Shared

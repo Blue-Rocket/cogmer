@@ -99,6 +99,15 @@ export function signingBytes(r) {
       b.num(8);
       b.str(r.session); b.str(r.expires); b.str(r.room || ""); b.str(r.founds || "");
       return b.done();
+    case 10:
+      // A token whose tasks the user's machines certify in the rooms it names (D-399).
+      if (!Array.isArray(r.rooms)) break;
+      b.str(NS + "/unattended-grant/v10");
+      b.num(10);
+      b.str(r.user); b.str(r.token); b.str(r.name || "");
+      b.num(r.rooms.length);
+      for (const room of r.rooms) b.str(room);
+      return b.done();
     case 9:
       // A user's first run: the hashes of the records one assertion signs together (D-397).
       if (!r.shared || !r.custody) break;
@@ -157,6 +166,11 @@ export async function describe(r, disowned) {
     lines.push(["What", "a cloud task speaking as you until " + r.expires + ", which your machines then renew"]);
     lines.push(["Task's key", r.session]);
     lines.push(["Room", r.founds ? "a new room it creates" : r.room ? "the room whose identifier is " + r.room : "none yet"]);
+  } else if (r.scheme === 10) {
+    lines.push(["What", "a token with which your machines approve cloud tasks that nobody is there to approve"]);
+    lines.push(["You", r.user]);
+    lines.push(["Token", r.name + ", " + r.token]);
+    lines.push(["Rooms its tasks take part in", r.rooms.join(", ")]);
   } else if (r.scheme === 9) {
     lines.push(["What", "the records above, signed together with one tap"]);
   } else if (r.scheme === 5) {

@@ -191,6 +191,18 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 				}
 				return nil
 			}
+			// A task that presents its user's token reaches the route that certifies it and no
+			// other (D-399, a task with nobody there to approve it is certified by one of the
+			// user's machines on a token the passkey granted).
+			if g, err := certToken(cert); err == nil && g != nil {
+				if err := g.Grant.VerifyFor(trust.self); err != nil {
+					return fmt.Errorf("%s presents a token the user's passkey did not grant: %w", PeerName(got), err)
+				}
+				if _, err := g.Vouch.verifyUnder(g.Grant, got); err != nil {
+					return fmt.Errorf("%s presents a token that does not vouch for its key: %w", PeerName(got), err)
+				}
+				return nil
+			}
 		}
 		if expect != "" && got != expect {
 			return fmt.Errorf("expected %s and reached %s: the address answers for a different key",

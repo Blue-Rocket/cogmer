@@ -81,6 +81,9 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/custody", guardLocal(d.handleCustodySign))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
 	mux.HandleFunc("/identity/passkey/joined", guardLocal(d.handlePasskeyJoined))
+	// Tokens for tasks with nobody there to approve them (D-399).
+	mux.HandleFunc("/machines/token/add", guardLocal(d.handleTokenAdd))
+	mux.HandleFunc("/machines/token/withdraw", guardLocal(d.handleTokenWithdraw))
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
 	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
 	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
@@ -89,6 +92,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 
 func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/self/join", d.handleSelfJoin)
+	mux.HandleFunc("/self/task-token", d.handleTokenTask)
 	mux.HandleFunc("/self/lists", d.handleSelfLists)
 	mux.HandleFunc("/self/fetch", d.handleSelfFetch)
 	mux.HandleFunc("/self/retire", d.handleSelfRetire)
@@ -156,6 +160,16 @@ type identityState struct {
 	// Pending is the command typed before the identity existed, which runs once it is made
 	// (D-394), and what it printed once it has run.
 	Pending *pendingCommandView `json:"pending,omitempty"`
+	// Tokens are the user's tokens for tasks with nobody there to approve them, and Rooms the
+	// rooms a new one may name (D-399).
+	Tokens []tokenView `json:"tokens,omitempty"`
+	Rooms  []roomView  `json:"rooms,omitempty"`
+}
+
+// roomView is one of this machine's rooms, as the page offers it for a token.
+type roomView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func hostname() string {
@@ -179,6 +193,14 @@ func (d *Daemon) identityState() identityState {
 	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
 	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
 	st.Passkey = IsP256ID(id.User)
+	if st.Passkey && !st.Cloud {
+		st.Tokens = d.tokenViews()
+		if rooms, err := d.members.Rooms(); err == nil {
+			for _, r := range rooms {
+				st.Rooms = append(st.Rooms, roomView{ID: r.RoomID, Name: r.RoomName})
+			}
+		}
+	}
 	if st.Passkey {
 		if ms, ok := d.members.UserState(id.User, nil).Machines[id.PeerID]; !ok || !ms.Current {
 			st.Suspended = true

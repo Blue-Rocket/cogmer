@@ -273,6 +273,11 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 		if left := time.Until(deadline); left > 0 {
 			err = postLocalWithin("/task/intent", taskIntentRequest{Intent: in}, &res, left)
 		}
+		if err == nil && res.Token != "" {
+			fmt.Fprintf(w, "One of your machines approved this cloud task with %s, and the command runs now, with nobody there to\n", res.Token)
+			fmt.Fprintln(w, "approve it. /cogmer:room-status shows what it did.")
+			return
+		}
 		if err == nil && res.URL != "" {
 			break
 		}

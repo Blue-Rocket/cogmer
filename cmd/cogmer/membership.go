@@ -1701,6 +1701,10 @@ const (
 	// user it verified for, since the record names none (D-386, a cloud task with no cloud value
 	// is certified by one passkey assertion that also approves it for its first room).
 	RecordCloudTask = "cloud-task"
+	// RecordTokenTask is the grant of a token and the token's vouch for a task's key, kept with the
+	// user (D-399, a task with nobody there to approve it is certified by one of the user's
+	// machines on a token the passkey granted).
+	RecordTokenTask = "token-task"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1774,6 +1778,14 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		if err = decodeExactly(body, &k); err == nil {
 			_, schemeErr = k.Task.signingBytes()
 			user, hash = k.User, k.Task.Hash()
+		}
+	case RecordTokenTask:
+		var k storedTokenTask
+		if err = decodeExactly(body, &k); err == nil {
+			if _, schemeErr = k.Grant.signingBytes(); schemeErr == nil {
+				_, schemeErr = k.Vouch.signingBytes()
+			}
+			user, hash = k.User, k.Vouch.Hash()
 		}
 	case RecordHosting:
 		var h Hosting

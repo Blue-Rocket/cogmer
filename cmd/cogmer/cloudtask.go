@@ -238,6 +238,9 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 
 // taskJoined reports whether a task's chain approves it for room.
 func (c *Chain) taskJoined(user, room string) bool {
+	if c != nil && c.Grant != nil {
+		return c.Grant.names(room)
+	}
 	return c != nil && c.Task != nil && c.Task.RoomFor(user) == room
 }
 
@@ -315,7 +318,7 @@ func (d *Daemon) isTask() bool { return d.cloud != nil && d.cloud.task }
 // speaking for no user or for one through a task's chain. Its own key is the task's key, so the
 // link its commands print stays the same after every wake.
 func (d *Daemon) startTask() {
-	if d.id.HasUser() && d.id.Chain.Task == nil {
+	if d.id.HasUser() && !d.id.Chain.IsTask() {
 		return
 	}
 	d.cloudEnv = true
@@ -335,7 +338,7 @@ func (d *Daemon) startTask() {
 // taskExpires is when the task's certificate runs out, renewal included, or "" for none.
 func (d *Daemon) taskExpires() string {
 	id := d.id
-	if !id.HasUser() || id.Chain.Task == nil {
+	if !id.HasUser() || !id.Chain.IsTask() {
 		return ""
 	}
 	link, err := id.Chain.Verify(id.User, id.PeerID)
@@ -655,6 +658,9 @@ type taskIntentRequest struct {
 type taskIntentResponse struct {
 	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Token is the user's token's name, when one of the user's machines certified the task with it
+	// and the command runs with nobody there to approve it (D-399).
+	Token string `json:"token,omitempty"`
 }
 
 // handleTaskIntent keeps the command a task with no user asks its user to approve, and answers
@@ -688,6 +694,16 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 	if err := d.saveTask(st); err != nil {
 		writeJSON(w, taskIntentResponse{Error: err.Error()})
 		return
+	}
+	// A task that holds its user's token is certified by one of the user's machines and runs the
+	// command with nobody there to approve it (D-399).
+	if v, key := readTokenPlugins(syncedPluginsRoot()); v != nil && in.Op != "create" {
+		if _, err := d.takeToken(v, key, time.Now()); err == nil {
+			writeJSON(w, taskIntentResponse{Token: firstNonEmpty(v.Grant.Name, "your token")})
+			return
+		} else {
+			log.Printf("cloud: %v", err)
+		}
 	}
 	if d.viewKey == "" {
 		writeJSON(w, taskIntentResponse{Error: "the task has not reached the relay of " + d.domain() + " yet"})
@@ -759,7 +775,7 @@ func (d *Daemon) takeRenewal(r TaskRenewal, shared SharedKeyCert) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	id := d.id
-	if !id.HasUser() || id.Chain.Task == nil {
+	if !id.HasUser() || !id.Chain.IsTask() {
 		return errors.New("only a task takes a renewal")
 	}
 	before, err := id.Chain.Verify(id.User, id.PeerID)
@@ -809,6 +825,24 @@ func (m *Membership) taskKeys(user string, extra *Chain) map[string]bool {
 	out := map[string]bool{}
 	if extra != nil && extra.Task != nil && extra.TaskUser == user && extra.Task.VerifyFor(user, extra.Task.Session) == nil {
 		out[extra.Task.Session] = true
+	}
+	if extra != nil && extra.Grant != nil && extra.Vouch != nil && extra.TaskUser == user && extra.Grant.VerifyFor(user) == nil {
+		if _, err := extra.Vouch.verifyUnder(*extra.Grant, extra.Vouch.Session); err == nil {
+			out[extra.Vouch.Session] = true
+		}
+	}
+	if tokenRows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordTokenTask); err == nil {
+		for tokenRows.Next() {
+			var body string
+			var k storedTokenTask
+			if tokenRows.Scan(&body) != nil || json.Unmarshal([]byte(body), &k) != nil || k.User != user || k.Grant.VerifyFor(user) != nil {
+				continue
+			}
+			if _, err := k.Vouch.verifyUnder(k.Grant, k.Vouch.Session); err == nil {
+				out[k.Vouch.Session] = true
+			}
+		}
+		tokenRows.Close()
 	}
 	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordCloudTask)
 	if err != nil {

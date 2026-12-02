@@ -3133,8 +3133,9 @@ Every Claude Cowork task runs in a sandbox, whether Claude Desktop runs it on th
 runs in the cloud, and cogmer treats each as a cloud task, so that a Cowork user installs and shares
 the same way wherever their tasks run. A Cowork task loads plugins from the user's Claude account, so the
 user installs cogmer there from the same marketplace as in Claude Code, and approves each task that
-shares with their passkey, or uploads once the plugin that holds their cloud value so that a task
-with nobody there to approve it shares too. One plugin then serves every host, so a release reaches a Cowork user
+shares with their passkey, or uploads once a token that only the user's own machines honor, in the
+rooms the user chose for it, so that a task with nobody there to approve it, such as a scheduled one,
+shares too while a copied token is stopped by any one of the user's machines. One plugin then serves every host, so a release reaches a Cowork user
 as it reaches a Claude Code user.
 
 A cloud session's status, and the page its commands link to, say when the plugin the session runs

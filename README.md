@@ -76,8 +76,11 @@ cloud, and cogmer works the same way in each. In a task, `/cogmer:room-create`,
 `/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the task with your passkey,
 once for the task and its room. If you have no cogmer passkey yet, the page offers a machine cogmer
 hosts for you or a computer of your own, where your identity lives and which renews your tasks'
-approval while they run. A task that nobody is there to approve, such as a scheduled one, needs the
-cloud value described next, which you add from one of your machines.
+approval while they run. A task that nobody is there to approve, such as a scheduled one, needs a
+token: on the machines page of one of your machines, `/cogmer:self-machines`, add one for the rooms such
+tasks take part in, sign it with your passkey, and upload the plugin the page offers once. Only your
+own machines honor the token, and withdrawing it there stops them; a task it approved shares for up to
+three days after that.
 
 cogmer runs inside the task's sandbox and speaks as you. A Cowork task loads plugins from your Claude
 account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace

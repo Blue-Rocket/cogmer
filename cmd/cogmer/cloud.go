@@ -548,7 +548,7 @@ func (d *Daemon) startCloud(raw string) { d.startCloudFrom(raw, cloudKeyVar) }
 // value. A daemon that already holds a session takes the new value's, certifying a
 // session key under the new cloud key.
 func (d *Daemon) startCloudFrom(raw, source string) {
-	if d.id.HasUser() && d.id.Chain != nil && d.id.Chain.Task != nil {
+	if d.id.HasUser() && d.id.Chain != nil && d.id.Chain.IsTask() {
 		log.Printf("cloud: this task speaks for %s with a key their passkey certified, so it ignores %s", PeerName(d.id.User), source)
 		return
 	}
@@ -1123,7 +1123,7 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Machines = d.ownMachinesForCloud()
-	if req.Chain.Task != nil {
+	if req.Chain.IsTask() {
 		if link, err := d.members.UserState(id.User, req.Chain).Check(*req.Chain, req.Signer); err == nil {
 			out.Renewal = d.renewalFor(link, time.Now())
 		}
