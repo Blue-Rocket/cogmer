@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -490,6 +491,27 @@ func (d *Daemon) roomFromPath(path string) (Room, bool) {
 const roomPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
 	"connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
+// roomElsewherePolicy is roomPagePolicy for the page of a room another machine of the user's
+// holds (D-375): it also runs the view's scripts the daemon serves, which reach that machine through
+// the daemon, and shows a pasted image from the bytes the page fetched from that machine.
+const roomElsewherePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
+	"connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// elsewherePage is the room page with the scripts that read the room from another machine of the
+// user's at the place the view marks for them.
+var elsewherePage = bytes.Replace(uiPage, []byte("<!-- cogmer:view-hooks -->"),
+	[]byte("<script src=\"/script/poll.js\"></script>\n<script src=\"/script/elsewhere-page.js\"></script>"), 1)
+
+// readsElsewhere reports whether name is an ordinary room on the user's room list that this
+// machine does not hold and another machine of the user's joined, which the page reads there.
+func (d *Daemon) readsElsewhere(name string) bool {
+	if !d.id.HasUser() || d.cloudPageOnly() {
+		return false
+	}
+	id, v, ok := d.members.RoomOnList(d.id.User, name)
+	return ok && len(v.Machines) > 0 && v.Enclave == nil && !d.members.IsEnclave(id)
+}
+
 func (d *Daemon) handleUI(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/":
@@ -502,6 +524,13 @@ func (d *Daemon) handleUI(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasPrefix(r.URL.Path, "/room/"):
 		if _, ok := d.roomFromPath(r.URL.Path); !ok {
+			if d.readsElsewhere(strings.TrimPrefix(r.URL.Path, "/room/")) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Content-Security-Policy", roomElsewherePolicy)
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				_, _ = w.Write(elsewherePage)
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}

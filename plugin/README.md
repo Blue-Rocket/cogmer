@@ -260,7 +260,8 @@ it can say so when a command does not work.
 - cogmer's relay, at `relay.cogmer.ai`, connects two machines on different networks, or in
   sandboxes, and carries what passes between them. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The
-  daemon holds a connection to the relay for as long as it runs, so the relay sees this machine's
+  page on this computer reads a room only another of your machines holds through the relay, by way
+  of the daemon, which passes on what is encrypted and cannot read it. The daemon holds a connection to the relay for as long as it runs, so the relay sees this machine's
   key and network address whenever the daemon is up. For each connection made through it, the
   relay sees the network address it comes from, the key it reaches, whether it is a page or a
   machine, when and for how long, and how many bytes pass each way. It does not see who is

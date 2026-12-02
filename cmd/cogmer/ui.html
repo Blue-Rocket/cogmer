@@ -90,7 +90,7 @@
   #guests ul{margin:6px 0 0;padding-left:1.2em}
   .empty{color:var(--dim);text-align:center;padding:60px 20px}
   .empty code{background:var(--code);padding:2px 6px;border-radius:3px;font-size:13px}
-  /* The rooms pane: every room on this machine, beside whichever room is shown (D-289). */
+  /* The rooms pane: every room on the user's room list, beside whichever room is shown (D-289). */
   #rooms{position:fixed;top:0;left:0;bottom:0;width:260px;border-right:1px solid var(--line);
          background:var(--bg);overflow-y:auto;z-index:2}
   #rooms .head{padding:14px 16px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;
@@ -105,6 +105,7 @@
   #rooms .line{font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #rooms .line .in{color:var(--me)} #rooms .line .warn{color:var(--warn)}
   #rooms .none{padding:16px;color:var(--dim);font-size:13px}
+  #rooms .closed{padding:9px 16px;border-bottom:1px solid var(--line);color:var(--dim)}
   #rooms .head button{float:right;display:none;font:inherit;font-size:12px;letter-spacing:0;text-transform:none;background:none;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer}
   #roomsShade{display:none;position:fixed;top:0;right:0;bottom:0;left:260px;z-index:1;cursor:pointer}
   #roomsToggle{display:none;font:inherit;font-size:12px;background:none;color:var(--dim);
@@ -518,8 +519,8 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   }
 })();
 
-// The rooms pane lists every room on this machine from the daemon's /rooms/stream, the
-// most recently active first. Every value is written as text, since a colleague's chosen
+// The rooms pane lists every room on the user's room list from the daemon's /rooms/stream, the
+// most recently active first, with the user's other machines that hold each. Every value is written as text, since a colleague's chosen
 // name is among them. What the reader has seen is kept in this browser only, as the count
 // of a room's colleague turns at the last look, and without storage every room reads as
 // seen (D-289).
@@ -558,6 +559,17 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
     if(!loaded){ list.appendChild(node('div','none','Loading rooms\u2026')); return; }
     if(!rooms.length){ list.appendChild(node('div','none','No rooms yet. Create one in a session with /cogmer:room-create, or $cogmer room-create in Codex.')); }
     for(const r of rooms){
+      // A room another machine of the user's holds says which, and an enclave there is not a link,
+      // since a page shows an enclave only where the machine serving it holds it (D-375).
+      const others=(r.machines||[]).filter(m=>!m.here).map(m=>m.name);
+      const on=others.length?'your '+others.join(', your '):'';
+      if(r.elsewhere&&r.enclave){
+        const d=node('div','closed');
+        d.appendChild(node('div','top')).appendChild(node('span','rname',r.name));
+        d.appendChild(node('div','line','an enclave on '+on+', which shows it'));
+        list.appendChild(d);
+        continue;
+      }
       const a=node('a',r.name===ROOM?'here':'');
       a.href=VIEW ? VIEW.roomHref(r.name) : '/room/'+encodeURIComponent(r.name);
       const top=node('div','top');
@@ -565,6 +577,11 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       const n=fresh(r);
       if(n) top.appendChild(node('span','new',String(n)));
       a.appendChild(top);
+      if(r.elsewhere){
+        a.appendChild(node('div','line','held on '+on));
+        list.appendChild(a);
+        continue;
+      }
       a.appendChild(node('div','line',r.lastAt?(r.lastBy+', '+ago(r.lastAt)):'no turns yet'));
       const bits=[];
       if(r.removed) bits.push(['warn','you were removed']);
@@ -572,6 +589,7 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
       if(r.colleagues) bits.push(['',r.reachable+' of '+r.colleagues+(r.colleagues===1?' colleague':' colleagues')+' reachable']);
       if(r.waiting) bits.push(['warn',r.waiting+' not yet given to your assistant']);
       if(r.showOnly) bits.push(['','show only']);
+      if(on) bits.push(['','also on '+on]);
       if(bits.length){
         const st=node('div','line');
         bits.forEach((b,i)=>{ if(i) st.appendChild(document.createTextNode(' \u00b7 ')); st.appendChild(node('span',b[0],b[1])); });

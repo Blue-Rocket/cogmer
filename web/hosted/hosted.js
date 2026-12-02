@@ -15,6 +15,7 @@ import {
   claimLine, createURL, createdSignatures, claimMachine, finishClaim, CertifiedError, pageMachine,
 } from './session.js';
 import { openPairing } from './pairing.js';
+import { elsewhereReader, where } from './elsewhere.js';
 
 // The page reaches the relay, the wake host and the account service through its own origin, which
 // the operator's edge proxy forwards, so that its files name no domain and its policy allows only
@@ -483,8 +484,37 @@ const earlier = window.cogmerPoll.earlierButton(async () => {
   if (roomStream && roomStream.loadEarlier) roomStream.loadEarlier();
 });
 
+// A room this page's machine does not hold is read from a machine of the user's that does (D-375, a
+// user's page reads each ordinary room of theirs from a machine of theirs that holds it), through the
+// relay at the page's own origin, with a request this page's machine signs for each session. The
+// page learns that from the list of rooms, and roomRequest reads the room from wherever it is held.
+let elsewhere = null;
+const elsewhereNote = document.createElement('div');
+elsewhereNote.id = 'elsewhere';
+elsewhereNote.style.cssText = 'max-width:820px;margin:16px auto 0;padding:8px 12px;font-size:13px;color:var(--dim);border-left:3px solid var(--line);background:var(--card)';
+elsewhereNote.hidden = true;
+async function roomRequest(path) {
+  if (elsewhere === null) {
+    const list = await request('/rooms').then(parse);
+    const r = Array.isArray(list) ? list.find((x) => x.name === room) : null;
+    elsewhere = r && r.elsewhere ? elsewhereReader(r, {
+      relay: RELAY,
+      sign: (body) => open().then((h) => withTimeout(h.post('/room/read', JSON.stringify(body)))).then(parse),
+      opened(machine) { elsewhereNote.textContent = where(machine); elsewhereNote.hidden = false; },
+    }) : false;
+  }
+  if (!elsewhere) return request(path);
+  try {
+    return await elsewhere(path);
+  } catch (err) {
+    elsewhereNote.textContent = 'This room is held on another machine of yours, and this page could not read it there: ' + err.message;
+    elsewhereNote.hidden = false;
+    throw err;
+  }
+}
+
 function stream(path) {
-  return window.cogmerPoll.stream(path, request, {
+  return window.cogmerPoll.stream(path, path.startsWith('/stream?') ? roomRequest : request, {
     pollEvery: POLL_EVERY,
     showEarlier: earlier.show,
     earlierBusy: earlier.busy,
@@ -495,7 +525,8 @@ function stream(path) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const feed = document.getElementById('feed');
-  if (feed) new MutationObserver(() => window.cogmerPoll.showImages(feed, request)).observe(feed, { childList: true, subtree: true });
+  if (feed) new MutationObserver(() => window.cogmerPoll.showImages(feed, roomRequest)).observe(feed, { childList: true, subtree: true });
+  if (feed && feed.parentNode) feed.parentNode.insertBefore(elsewhereNote, feed);
   // Pairing happens on the page, since a hosted user may have no computer to run a command on.
   const status = document.querySelector('header .status');
   if (status) machineKnown.then(() => {

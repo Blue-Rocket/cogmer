@@ -294,6 +294,11 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	// Guarded: it writes a change to a room's guest list into the room (D-235, a
 	// room's one guest list, changed by any guest through events in the room).
 	mux.HandleFunc("/room/guests", guardLocal(d.handleGuestChange))
+	// Guarded: it signs a request that reads a room from another of the user's machines, and the
+	// relay dial carries the page's session there (D-375). The page's scripts for it are reads.
+	mux.HandleFunc("/room/read", guardLocal(d.handleRoomRead))
+	mux.HandleFunc("/relay/dial", d.handleRelayDial)
+	mux.HandleFunc("/script/", handlePageScript)
 	// The ceremony page itself is a GET somebody navigated to.
 	mux.HandleFunc("/pair/", d.handlePairPage)
 	mux.HandleFunc("/verify/start", guardLocal(d.handleVerifyStart))

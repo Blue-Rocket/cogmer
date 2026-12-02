@@ -49,7 +49,9 @@ import (
 //   - "key <page key> <proof>": the page key's signature over this session's handshake hash, from
 //     a page key the machine admitted.
 //
-// "challenge" asks for a challenge to sign in with, and gets nothing else. A page that proves
+// "challenge" asks for a challenge to sign in with, and gets nothing else. "read <request>" is a page
+// of the user's served by another machine, which reads one room here with a request that machine
+// signed (D-375, in readelsewhere.go). A page that proves
 // nothing gets a refusal and the connection ends. A machine with no user yet takes only
 // "claim <json>", with the token its operator wrote the hash of, and serves that session nothing
 // but the making of an identity (D-360, in hostedclaim.go).
@@ -535,6 +537,11 @@ func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) (*page
 		return &cl, true
 	}
 	switch verb {
+	case "read":
+		// A page of the user's served by another machine reads one room here (D-375), and the
+		// session serves nothing else, so it ends here once that read is over.
+		d.serveRoomRead(c, r, rest, hash)
+		return nil, false
 	case "challenge":
 		if !IsP256ID(d.id.User) {
 			return refuse("this machine's user has no passkey to sign in with")
@@ -616,6 +623,7 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/verify/start", sessionAction(d.handleVerifyStart))
 	mux.HandleFunc("/verify/confirm", sessionAction(d.handleVerifyConfirm))
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
+	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))
 	return mux
 }
 
