@@ -165,6 +165,41 @@ func TestAReadRequestFromAMachineNotOfTheUserIsRefused(t *testing.T) {
 	}
 }
 
+// A cloud session's page reads only the rooms its daemon holds (D-382, a passkey user's cloud
+// session's link opens a page on their domain that reads the room and signs the session's joining),
+// so its daemon signs no read of a room held elsewhere.
+func TestACloudSessionsDaemonSignsNoReadOfARoomHeldElsewhere(t *testing.T) {
+	holder, page, room := heldElsewhere(t)
+	ask := roomReadAsk{Room: room.RoomName, Machine: machineKeyOf(holder), Session: sessionOf([32]byte{6})}
+	if _, err := page.d.signRoomRead(ask, time.Now()); err != nil {
+		t.Fatalf("the page's machine did not sign the read before it was a cloud session's: %v", err)
+	}
+	page.d.cloudEnv = true
+	if _, err := page.d.signRoomRead(ask, time.Now()); err == nil || !strings.Contains(err.Error(), "cloud session") {
+		t.Fatalf("a cloud session's daemon answered a read of a room held elsewhere with %v", err)
+	}
+}
+
+// A cloud session's daemon is never read from, so it refuses a read request that would
+// otherwise open a session to a room it holds.
+func TestACloudSessionsDaemonRefusesARequestToReadItsRoom(t *testing.T) {
+	holder, page, room := heldElsewhere(t)
+	now := time.Now()
+	hash := [32]byte{7}
+	q, err := page.d.signRoomRead(roomReadAsk{Room: room.RoomName, Machine: machineKeyOf(holder), Session: sessionOf(hash)}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder.use(t)
+	if _, err := holder.d.checkRoomRead(*q, hash, now); err != nil {
+		t.Fatalf("the machine that holds the room refused the request before it was a cloud session's: %v", err)
+	}
+	holder.d.cloudEnv = true
+	if _, err := holder.d.checkRoomRead(*q, hash, now); err == nil || !strings.Contains(err.Error(), "cloud session") {
+		t.Fatalf("a cloud session's daemon answered a request to read its room with %v", err)
+	}
+}
+
 // The page's machine lists the room as held on the other machine, and a page reads it there through
 // the relay: through its daemon's own dial at /relay/dial, as the daemon's page does, with the
 // request its machine signs, and nothing but that room.

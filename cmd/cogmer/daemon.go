@@ -489,7 +489,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	store, err := d.storeFor(room.RoomID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hookFailed(w, "USER_PROMPT", req.SessionID, "opening the room's store", err)
 		return
 	}
 	// A newcomer to an enclave whom the user has not acknowledged is told once in each
@@ -515,7 +515,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	if room.ShowOnly {
 		ev, err := d.appendLocal(store, room, req.SessionID, EventUserPrompt, req.Prompt, meta)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			hookFailed(w, "USER_PROMPT", req.SessionID, "storing the prompt", err)
 			return
 		}
 		d.watchForLateImages(host, room, store, req, ev)
@@ -529,13 +529,13 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// never echoed back into their own context.
 	pending, err := store.UndeliveredFor(room.RoomID, req.SessionID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hookFailed(w, "USER_PROMPT", req.SessionID, "reading what is undelivered", err)
 		return
 	}
 
 	ev, err := d.appendLocal(store, room, req.SessionID, EventUserPrompt, req.Prompt, meta)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hookFailed(w, "USER_PROMPT", req.SessionID, "storing the prompt", err)
 		return
 	}
 	d.watchForLateImages(host, room, store, req, ev)
@@ -562,13 +562,21 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// a report marked as the user's).
 	text := notice + FormatTeamContext(pending, receivingFacts{m: d.members, self: d.id.Peer()})
 	if err := store.RecordPending(req.PromptID, req.SessionID, pending, text); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hookFailed(w, "USER_PROMPT", req.SessionID, "recording what was offered", err)
 		return
 	}
 	_ = store.PrunePending(req.SessionID, maxPendingPerSession)
 	d.notify()
 	log.Printf("USER_PROMPT room=%s session=%.8s offered=%d events", room.RoomName, req.SessionID, len(pending))
 	writeJSON(w, map[string]any{"context": text, "notice": keyNotice})
+}
+
+// hookFailed answers a hook request the daemon could not complete, and says so in the
+// log. The hook client fails open without a word, so the log is the only place a prompt
+// or a turn the room never received shows.
+func hookFailed(w http.ResponseWriter, hook, sessionID, step string, err error) {
+	log.Printf("%s session=%.8s: %s failed: %v", hook, sessionID, step, err)
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 // handleStop reassembles and stores the completed assistant response (§15).
@@ -600,7 +608,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	store, serr := d.storeFor(room.RoomID)
 	if serr != nil {
-		http.Error(w, serr.Error(), http.StatusInternalServerError)
+		hookFailed(w, "ASSISTANT_MESSAGE", req.SessionID, "opening the room's store", serr)
 		return
 	}
 	t := stopTranscriptFor(store, req.SessionID, req.TranscriptPath)
@@ -612,7 +620,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hookFailed(w, "ASSISTANT_MESSAGE", req.SessionID, "reading the turn", err)
 		return
 	}
 	confirmed := d.confirmDelivery(store, req, host, t)
@@ -627,7 +635,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	defer d.mu.Unlock()
 	if _, err := d.appendLocal(store, room, req.SessionID, EventAssistantMessage, turn.Text,
 		map[string]any{"toolCalls": turn.ToolCalls}); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hookFailed(w, "ASSISTANT_MESSAGE", req.SessionID, "storing the turn", err)
 		return
 	}
 	// The cursor moves only once the turn and the delivery it showed are stored, so a stop that

@@ -240,7 +240,7 @@ func OpenStore(room string) (*Store, error) {
 	}
 	path := filepath.Join(dir, room+".db")
 	// WAL keeps the UI's reads from blocking hook writes.
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma)
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma+sqliteWriteLock)
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +275,16 @@ func (s *Store) Close() error { return s.db.Close() }
 // fills it for as long as the daemon runs, which is most of an idle daemon's memory on a
 // store of a few days of turns.
 const sqliteCachePragma = "&_pragma=cache_size(-256)"
+
+// sqliteWriteLock makes every transaction begun with Begin on a room store or the
+// membership store take the write lock when it begins (BEGIN IMMEDIATE), so that it
+// waits out busy_timeout for another connection's write. A transaction begun deferred
+// takes the lock at its first write, and in WAL mode SQLite fails that step with
+// SQLITE_BUSY at once, without waiting, when another connection has written since the
+// transaction's first read. Each of these transactions reads before it writes, and a
+// prompt hook's write lost that way lost the prompt. A transaction begun read-only
+// begins deferred.
+const sqliteWriteLock = "&_txlock=immediate"
 
 // migrate brings an existing room's schema up to date.
 //
