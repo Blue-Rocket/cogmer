@@ -188,6 +188,10 @@ type Daemon struct {
 	// viewAddr is the overlay address a page in a browser dials to read the room, set when this
 	// daemon serves the page's port (D-301).
 	viewAddr string
+	// viewKey is the key a passkey user's cloud session registered with the relay, which its page
+	// dials (D-382). joinTold is the sessions told that the session waits for its user's approval.
+	viewKey  string
+	joinTold joinTold
 	// pageStatic is the machine key's X25519 form, set on a hosted machine, whose user's page
 	// signs in over a Noise session to it (D-345). hostedPage is what that page's sign-in holds.
 	pageStatic *ecdh.PrivateKey
@@ -491,7 +495,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// A session in a room its user was removed from is told so once, and keeps
 	// capturing its own turns (D-241, an expelled user is told; capture continues). A
 	// failure to read the room's list tells nothing and blocks nothing.
-	notice := d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID)
+	notice := d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.cloudJoinNotice(req.SessionID, room)
 
 	meta := map[string]any{"cwd": req.CWD, "promptId": req.PromptID}
 	if refs := storeImages(store, pasted); len(refs) > 0 {

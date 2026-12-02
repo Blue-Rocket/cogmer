@@ -1,14 +1,35 @@
 #!/usr/bin/env bash
-# Builds the signing page (D-309, a user's master key is a passkey for their domain's site)
-# into the directory given, for each domain's host to serve at https://<domain>/sign/, cogmer's at
-# https://cogmer.ai/sign/.
-# The page needs no build step: it is the files of web/sign/ but its test.
+# Builds the signing page (D-309, a user's master key is a passkey for their domain's site) into the
+# directory given, for each domain's host to serve at https://<domain>/sign/, cogmer's at
+# https://cogmer.ai/sign/, with the page of a passkey user's cloud session beside it at
+# https://<domain>/sign/cloud.html (D-382, a passkey user's cloud session's link opens a page on their
+# domain that reads the room and signs the session's joining).
+#
+# The signing page needs no build step: it is the files of web/sign/ but its tests. The cloud
+# session's page is the view as scripts/build-hosted.sh builds it, with the same policy, and with
+# web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client and
+# poll.js that page uses.
 #   scripts/build-sign.sh <directory>
 set -euo pipefail
+export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: scripts/build-sign.sh <directory>}
 mkdir -p "$out"
-for f in index.html sign.js record.js hosting.js; do
+for f in index.html sign.js record.js hosting.js cloud.js cloud-join.js; do
   cp "$root/web/sign/$f" "$out/$f"
 done
-echo "built the signing page into $out"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"$root/scripts/build-hosted.sh" "$work/hosted" > /dev/null
+hook='<script type="module" src="hosted.js"></script>'
+if [ "$(grep -cxF -- "$hook" "$work/hosted/index.html")" != 1 ]; then
+  echo "the hosted page does not hold the line $hook exactly once" >&2
+  exit 1
+fi
+awk -v hook="$hook" '$0 == hook { print "<script type=\"module\" src=\"cloud.js\"></script>"; next } { print }' \
+  "$work/hosted/index.html" > "$out/cloud.html"
+for f in view.css view.js poll.js relay-client.js; do
+  cp "$work/hosted/$f" "$out/$f"
+done
+echo "built the signing page and the cloud session's page into $out"

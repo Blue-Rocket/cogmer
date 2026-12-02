@@ -74,6 +74,13 @@ func (m *Membership) StoreChain(c Chain) error {
 			return err
 		}
 	}
+	for _, j := range c.Joins {
+		if c.Session != nil && j.VerifyFor(c.Shared.User, c.Session.Session) == nil {
+			if err := put(RecordCloudJoin, j); err != nil {
+				return err
+			}
+		}
+	}
 	if c.Session != nil {
 		return put(RecordSession, *c.Session)
 	}
@@ -164,6 +171,11 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	}
 	if !st.Counts(link.Machine, link.Signer, ev.RoomID, ev.PeerSequence) {
 		return errNotCounting
+	}
+	// A passkey user's cloud session's events count in a room only once its user's passkey has
+	// signed that the session takes part there (D-381).
+	if err := d.members.checkJoined(ev.PeerID, link, ev.Chain, ev.RoomID); err != nil {
+		return err
 	}
 	// An enclave's events count only from a machine it admits (D-374).
 	if d.members.IsEnclave(ev.RoomID) {

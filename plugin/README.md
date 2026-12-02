@@ -177,9 +177,16 @@ it can say so when a command does not work.
   your list of colleagues with their labels, addresses and whether you verified them, your list of
   rooms, and your machines' names and addresses, but never the shared key. Anything that runs in
   that session, including the model's shell, can read the value and these lists.
+- A passkey identity's cloud session prints a link to a page that `cogmer.ai` serves beside the
+  signing page, at `cogmer.ai/sign/cloud.html`. On it you approve the session for the room with your
+  passkey, and until you do, neither your colleagues' machines nor your own take part with the
+  session there. `cogmer.ai` sees your network address and that you opened the page, and serves its
+  script, which chooses what your passkey signs. It does not receive your session's key or the token,
+  which are the part of the link after the `#`. The page reaches your session through
+  `cogmer.ai`'s relay, which sees your browser's network address as it sees a daemon's, and reads the
+  room while the session's daemon is awake. Anyone who has the link can read the room.
 - A cloud session of an identity that came from a recovery phrase prints a link for reading its
-  room, which opens a page that GitHub serves, at `blue-rocket.github.io`. A passkey identity's
-  cloud session prints no such link until the page reads rooms through `relay.cogmer.ai`. GitHub sees your network address and that you opened the page, and serves it
+  room, which opens a page that GitHub serves, at `blue-rocket.github.io`. GitHub sees your network address and that you opened the page, and serves it
   the page's script and a module of 27 MB, which GitHub sends as 6.5 MB compressed. It does not receive the address of your
   session or the token, which are the part of the link after the `#`. The page then asks `tailcat.dev`
   for the list of relays, connects to a relay, which sees your browser's network address as it sees a

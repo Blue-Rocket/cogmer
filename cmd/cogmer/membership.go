@@ -1692,6 +1692,10 @@ const (
 	// RecordCustody is the user's passkey's word on where one of their machines runs (D-373,
 	// the user's passkey attests where each of their machines runs).
 	RecordCustody = "custody"
+	// RecordCloudJoin is the user's passkey's word that one cloud session takes part in one room
+	// (D-381, a passkey user's cloud session takes part in a room only with a record their
+	// passkey signs for that session and room).
+	RecordCloudJoin = "cloud-join"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1753,6 +1757,12 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		if err = decodeExactly(body, &c); err == nil {
 			_, schemeErr = c.signingBytes()
 			user, hash = c.User, c.Hash()
+		}
+	case RecordCloudJoin:
+		var j CloudJoin
+		if err = decodeExactly(body, &j); err == nil {
+			_, schemeErr = j.signingBytes()
+			user, hash = j.User, j.Hash()
 		}
 	case RecordHosting:
 		var h Hosting

@@ -43,21 +43,24 @@ func (d *Daemon) viewToken() string {
 }
 
 // viewMux is the routes a page reads the room through: the room as the view draws it, the rooms, an
-// image of a turn and the export, and nothing that changes anything.
+// image of a turn and the export, and, for a passkey user's cloud session, the join record it asks
+// the user to sign and the one write, which takes the record the passkey signed (D-382).
 func (d *Daemon) viewMux() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", d.health)
-	mux.HandleFunc("/snapshot", d.handleSnapshot)
-	mux.HandleFunc("/rooms", d.handleRooms)
-	mux.HandleFunc("/image/", d.handleImage)
-	mux.HandleFunc("/export", d.handleExport)
+	mux.HandleFunc("/healthz", sessionRead(d.health))
+	mux.HandleFunc("/snapshot", sessionRead(d.handleSnapshot))
+	mux.HandleFunc("/rooms", sessionRead(d.handleRooms))
+	mux.HandleFunc("/image/", sessionRead(d.handleImage))
+	mux.HandleFunc("/export", sessionRead(d.handleExport))
+	mux.HandleFunc("/join", sessionRead(d.handleJoinAsk))
+	mux.HandleFunc("/join/signed", sessionAction(d.handleJoinSigned))
 	return mux
 }
 
 // The port speaks lines, not HTTP, so that the page needs no HTTP client, and what it parses is a
 // length (D-301). The connection opens with the token on a line. Each request after it is a path on
-// a line, always a read. Each answer is a line of the status, the media type and the length of the
-// body, then the body.
+// a line, which is a read, or "POST <path> <length>" and the body, which only the signed join record
+// is. Each answer is a line of the status, the media type and the length of the body, then the body.
 const (
 	viewMaxLine  = 4096
 	viewIdle     = 2 * time.Minute
@@ -138,22 +141,15 @@ func (d *Daemon) serveViewConn(c net.Conn) {
 	mux := d.viewMux()
 	for {
 		_ = c.SetReadDeadline(time.Now().Add(viewIdle))
-		path, err := readViewLine(r)
+		req, err := readSessionRequest(r)
+		if errors.Is(err, errBadSessionRequest) {
+			if writeViewReply(c, http.StatusBadRequest, "text/plain", []byte(err.Error()+"\n")) != nil {
+				return
+			}
+			continue
+		}
 		if err != nil {
 			return
-		}
-		if !strings.HasPrefix(path, "/") {
-			if writeViewReply(c, http.StatusBadRequest, "text/plain", []byte("a request is a path\n")) != nil {
-				return
-			}
-			continue
-		}
-		req, err := http.NewRequest(http.MethodGet, path, nil)
-		if err != nil {
-			if writeViewReply(c, http.StatusBadRequest, "text/plain", []byte("a request is a path\n")) != nil {
-				return
-			}
-			continue
 		}
 		reply := &viewReply{header: http.Header{}, status: http.StatusOK}
 		mux.ServeHTTP(reply, req)
@@ -168,10 +164,28 @@ func (d *Daemon) serveViewConn(c net.Conn) {
 	}
 }
 
-// viewPageURL is where the page that reads the room is served, a static page that holds no
-// secret, and the link to it carries what the page needs in its fragment, which a browser does not
-// send to the host of the page.
+// viewPageURL is where the page that reads an overlay session's room is served, a static page that
+// holds no secret, and the link to it carries what the page needs in its fragment, which a browser
+// does not send to the host of the page.
 const viewPageURL = "https://blue-rocket.github.io/cogmer/view/"
+
+// cloudPagePath is where the user's domain serves the page of a passkey user's cloud session, beside
+// the signing page, so that the page's own origin is the one whose passkey assertions count (D-382,
+// a passkey user's cloud session's link opens a page on their domain that reads the room and signs
+// the session's joining).
+const cloudPagePath = "/sign/cloud.html"
+
+// cloudPageURL is the link that opens a passkey user's cloud session's page on domain: the key the
+// page dials through the relay, the token and the room, in the fragment.
+func cloudPageURL(domain, key, token, room string) string {
+	v := url.Values{}
+	v.Set("m", key)
+	v.Set("k", token)
+	if room != "" {
+		v.Set("r", room)
+	}
+	return "https://" + domain + cloudPagePath + "#" + v.Encode()
+}
 
 // viewLinkURL is the link that opens the room in a browser: the address of the daemon, the
 // token, and the room when there is one.
@@ -193,11 +207,29 @@ func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	token := d.viewToken()
-	if token == "" || d.viewAddr == "" {
+	switch {
+	case token != "" && d.viewKey != "":
+		// A passkey user's session, whose page signs its joining as well as reading the room, and
+		// says whether the session waits for that.
+		d.mu.Lock()
+		waits := false
+		if room, ok := d.roomFromPath("/room/" + req.Room); ok {
+			waits = d.needsJoin(room.RoomID)
+		}
+		d.mu.Unlock()
+		writeJSON(w, viewLink{URL: cloudPageURL(d.domain(), d.viewKey, token, req.Room), WaitsForJoin: waits})
+	case token != "" && d.viewAddr != "":
+		writeJSON(w, viewLink{URL: viewLinkURL(d.viewAddr, token, req.Room)})
+	default:
 		http.Error(w, "this daemon serves no page: it holds no cloud key, or it is not reachable through the relay", http.StatusServiceUnavailable)
-		return
 	}
-	writeJSON(w, map[string]string{"url": viewLinkURL(d.viewAddr, token, req.Room)})
+}
+
+// viewLink is the link to a cloud session's page, and whether the session waits for its user to
+// approve it for the room on that page.
+type viewLink struct {
+	URL          string `json:"url"`
+	WaitsForJoin bool   `json:"waitsForJoin,omitempty"`
 }
 
 // cloudWatchLine is the line that says where to read the room from a cloud session, whose own
@@ -210,11 +242,14 @@ func cloudWatchLine(room string) string {
 		return "the room's page is in this cloud workspace and no browser of yours reaches it, and the link for yours could not be made because the daemon did not answer"
 	}
 	defer resp.Body.Close()
-	var out struct {
-		URL string `json:"url"`
-	}
+	var out viewLink
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil || out.URL == "" {
 		return "the room's page is in this cloud workspace and no browser of yours reaches it, and the link for yours could not be made yet; try again in a moment"
+	}
+	if out.WaitsForJoin {
+		return fmt.Sprintf("Approve this session for the room with your passkey, and read the room, in your browser: %s\n"+
+			"Until you approve it there, neither your colleagues' machines nor your own take part with this session in the room, and its turns are not shared.\n"+
+			"Anyone who has this link can read the room while this session's daemon is awake.", out.URL)
 	}
 	return fmt.Sprintf("Read this room in your browser: %s\nAnyone who has this link can read the room while this session's daemon is awake.", out.URL)
 }

@@ -239,6 +239,7 @@ type cloudTurns struct {
 	room  Room
 	user  string
 	cloud string
+	setup *cloudSetup
 	keys  []ed25519.PrivateKey
 	chain []Chain
 	// events[i] is session i's turns, in order. The last session's turns are held by
@@ -253,13 +254,13 @@ func (f *cloudTurns) session(i int) string {
 func newCloudTurns(t *testing.T, turns ...int) *cloudTurns {
 	t.Helper()
 	a := newMachine(t)
-	newCloudUser(t, a)
+	passkey := newCloudUser(t, a)
 	setup, err := parseCloudValue(addCloudEnv(t, a, "web"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
-	f := &cloudTurns{a: a, room: room, user: a.d.id.User, cloud: setup.cloud.Machine}
+	f := &cloudTurns{a: a, room: room, user: a.d.id.User, cloud: setup.cloud.Machine, setup: setup}
 	ben := newTestUser(t)
 	f.bp = newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
 	for _, pair := range []struct {
@@ -285,7 +286,9 @@ func newCloudTurns(t *testing.T, turns ...int) *cloudTurns {
 			t.Fatal(err)
 		}
 		cert := CertifySession(setup.key, f.user, pub, time.Now().Add(24*time.Hour))
-		chain := Chain{Shared: setup.shared, Machine: setup.cloud, Session: &cert}
+		// The user's passkey signs that each session takes part in the room (D-381).
+		chain := Chain{Shared: setup.shared, Machine: setup.cloud, Session: &cert,
+			Joins: []CloudJoin{testJoin(t, passkey, f.user, PeerIDFromPublic(pub), room.RoomID)}}
 		f.keys, f.chain = append(f.keys, priv), append(f.chain, chain)
 		var evs []Event
 		for seq := 1; seq <= n; seq++ {

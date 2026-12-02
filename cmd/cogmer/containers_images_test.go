@@ -96,6 +96,7 @@ func TestContainerAPastedImageCrossesBetweenACloudSessionAndAColleague(t *testin
 	cloud, _ := addCloudBox(t, c, r.alice, "alice-web")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
+	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)
 
 	// The cloud session pastes a picture, with the hooks of a cloud task: no transcript path.
 	fromCloud := pngBytes(t, 11)
@@ -115,9 +116,11 @@ func TestContainerAnImageAttachedInACloudTaskReachesAColleague(t *testing.T) {
 	c := newCluster(t)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
 	added := addCloudOn(t, r.alice, "alice-web")
-	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+added.Value, "COGMER_UPLOADS_DIR=/mnt/user-data/uploads")
+	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+added.Value, "COGMER_UPLOADS_DIR=/mnt/user-data/uploads",
+		"COGMER_RELAY_URL="+containerRelay(t, c))
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
+	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)
 
 	attached := pngBytes(t, 99)
 	if _, err := cloud.drive("write", "/mnt/user-data/uploads/8d4b5751-image.png", attached); err != nil {

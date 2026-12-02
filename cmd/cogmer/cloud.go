@@ -619,6 +619,8 @@ func (d *Daemon) renewSession(now time.Time) error {
 	}
 	shared, cloud := d.cloudCerts()
 	cert := CertifySession(c.setup.key, c.setup.user, pub, now.Add(c.ttl))
+	// A new key carries no join record of a passkey user's, since each names the key it lets take
+	// part in a room, so the user approves the new key for each room again (D-381).
 	chain := Chain{Shared: shared, Machine: cloud, Session: &cert, Stamp: c.setup.stamp, Custody: c.setup.custody}
 	signer := PeerIDFromPublic(pub)
 	if _, err := chain.Verify(c.setup.user, signer); err != nil {
@@ -678,7 +680,7 @@ func (d *Daemon) refreshCloudChain() error {
 		return nil
 	}
 	sess := *id.Chain.Session
-	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp, Custody: id.Chain.Custody}
+	chain := Chain{Shared: shared, Machine: cloud, Session: &sess, Stamp: id.Chain.Stamp, Custody: id.Chain.Custody, Joins: id.Chain.Joins}
 	if _, err := chain.Verify(id.User, id.PeerID); err != nil {
 		return nil
 	}

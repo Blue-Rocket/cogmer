@@ -87,6 +87,12 @@ export function signingBytes(r) {
       b.num(6);
       b.str(r.user); b.str(r.machine); b.str(r.where); b.str(r.holder || "");
       return b.done();
+    case 7:
+      // A cloud session's key taking part in one room for the user (D-381).
+      b.str(NS + "/cloud-join/v7");
+      b.num(7);
+      b.str(r.user); b.str(r.session); b.str(r.room);
+      return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
 }
@@ -129,6 +135,11 @@ export async function describe(r, disowned) {
     lines.push(["You", r.user]);
     lines.push(["Machine", r.machine]);
     lines.push(["It runs on", r.where === "held" ? "a computer held by " + (r.holder || "") : "a computer you control"]);
+  } else if (r.scheme === 7) {
+    lines.push(["What", "a cloud session taking part in one of your rooms, where it speaks as you"]);
+    lines.push(["You", r.user]);
+    lines.push(["Room's identifier", r.room]);
+    lines.push(["Session's key", r.session]);
   } else if (r.scheme === 5) {
     lines.push(["What", "signing in to your page on this browser"]);
     lines.push(["You", r.user]);
