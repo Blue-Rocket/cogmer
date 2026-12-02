@@ -47,11 +47,13 @@ func needsUserIdentityFor(id *Identity, in taskIntent) bool {
 	}
 	if os.Getenv(cloudKeyVar) != "" || os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
 		found, ok := cloudValueHere()
-		if !ok && os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
+		// A value named in the variable is always found, so a session that found none is a cloud
+		// container's with no value: a task.
+		if !ok {
 			askTaskApproval(os.Stdout, in)
 			return true
 		}
-		writeCloudIdentityNeeded(os.Stdout, found, ok)
+		writeCloudIdentityNeeded(os.Stdout, found)
 		return true
 	}
 	writeIdentityNeeded(os.Stdout)
@@ -111,21 +113,15 @@ func cloudValueHere() (cloudValueFound, bool) {
 	return cloudValueFound{}, false
 }
 
-// writeCloudIdentityNeeded is the gate's word in a cloud session, which takes its identity
-// from a cloud value its daemon reads (D-246, D-279) and has no page to make one in. With no
-// value it says that the session shares nothing until the user has cogmer on one of their own
-// computers (D-281, a command in a cloud session with no value says the user must first set
-// cogmer up on one of their own computers). With one it says whether it reads. It never
+// writeCloudIdentityNeeded is the gate's word in a cloud session that found a cloud value, which
+// takes its identity from the value its daemon reads (D-246, a cloud environment is added from the
+// machines page; D-279, a cloud session's daemon reads its cloud value from the plugin files it
+// finds) and has no page to make one in: whether the value reads, and what to do. A session with no
+// value prints the link that approves the task instead (D-388, a command in a cloud task with no
+// identity and no cloud value runs once the user approves the task on the link it prints). It never
 // repeats any part of the value.
-func writeCloudIdentityNeeded(w io.Writer, found cloudValueFound, ok bool) {
+func writeCloudIdentityNeeded(w io.Writer, found cloudValueFound) {
 	switch {
-	case !ok:
-		fmt.Fprintln(w, "Nothing was done yet: this is a cloud session, and it shares nothing, because no cloud")
-		fmt.Fprintf(w, "value was found, either in %s or in a %s file in a plugin you uploaded. A cloud\n", cloudKeyVar, pluginValueFile)
-		fmt.Fprintln(w, "session takes its identity from that value. You get one by having cogmer on one of your own")
-		fmt.Fprint(w, commandText("computers and running /cogmer:self-machines there, which adds a cloud environment and gives you the\n"))
-		fmt.Fprintln(w, "value to paste into this environment, or a plugin to upload. The install steps are in the")
-		fmt.Fprintln(w, "README under \"Install in Claude Code\".")
 	case found.reads:
 		fmt.Fprintf(w, "Nothing was done yet: this cloud session has no cogmer identity yet. A cloud value was found in %s\n", found.where)
 		fmt.Fprintln(w, "and it reads, but the session's daemon has not taken it. The daemon takes it when it starts and")
