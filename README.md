@@ -127,6 +127,11 @@ machine that an operator hosts, it first asks that operator's wake host, `wake.c
 cogmer, to start the machine, which shows the operator your network address, when you did so,
 and which hosted machine you reached.
 
+Each release publishes the SHA-256 of every file of the page your passkey signs on, and of the page
+beside it that a cloud session's link opens, in `plugin/sign-checksums.txt`. From a clone of this
+repository, `scripts/check-page.sh --sign v<version> https://cogmer.ai/sign/` rebuilds both pages
+from that release and compares them, and what `cogmer.ai` serves at `/sign/`, with those hashes.
+
 ## A hosted machine's page
 
 If cogmer hosts a machine for you, you read and act on your rooms on a page at an address of your

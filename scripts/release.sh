@@ -4,7 +4,7 @@
 # Usage: scripts/release.sh 0.1.0
 #
 # Writes dist/ and rewrites every file that names the version: plugin/checksums.txt,
-# plugin/page-checksums.txt, plugin/VERSION, and the version fields in both plugin
+# plugin/page-checksums.txt, plugin/sign-checksums.txt, plugin/VERSION, and the version fields in both plugin
 # manifests. The checksums file is what the installer checks a download against, so
 # producing it here -- from the bytes just built -- is the only point at which the two
 # are known to agree.
@@ -54,11 +54,14 @@ done
   done
 } > plugin/checksums.txt
 
-# The page cogmer serves a hosted user, built twice and hashed beside the binaries, so that
-# anyone can rebuild it from this commit and compare (D-349). page-checksums.sh fails when the
-# two builds differ, and a release then publishes no hashes nobody could reproduce.
+# The page cogmer serves a hosted user, and the signing page with the cloud session's page that
+# every domain serves under /sign/, each built twice and hashed beside the binaries, so that anyone
+# can rebuild them from this commit and compare (D-349). page-checksums.sh fails when the two builds
+# differ, and a release then publishes no hashes nobody could reproduce.
 pagesums="$(scripts/page-checksums.sh "$version")"
+signsums="$(scripts/page-checksums.sh --sign "$version")"
 printf '%s\n' "$pagesums" > plugin/page-checksums.txt
+printf '%s\n' "$signsums" > plugin/sign-checksums.txt
 
 echo "$version" > plugin/VERSION
 
@@ -83,5 +86,5 @@ for manifest in plugin/.claude-plugin/plugin.json plugin/.codex-plugin/plugin.js
 done
 
 echo
-echo "wrote plugin/checksums.txt, plugin/page-checksums.txt, plugin/VERSION and both manifest versions for v${version}"
+echo "wrote plugin/checksums.txt, plugin/page-checksums.txt, plugin/sign-checksums.txt, plugin/VERSION and both manifest versions for v${version}"
 echo "commit these files, then publish dist/* as release v${version}"

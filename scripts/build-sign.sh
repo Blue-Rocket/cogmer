@@ -8,7 +8,11 @@
 # The signing page needs no build step: it is the files of web/sign/ but its tests. The cloud
 # session's page is the view as scripts/build-hosted.sh builds it, with the same policy, and with
 # web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client and
-# poll.js that page uses.
+# poll.js that page uses. The build reads only files of this tree and writes only text it copies or
+# fixed lines, so the same commit builds the same bytes on any machine, whose hashes release.sh
+# publishes in plugin/sign-checksums.txt (D-349, each release publishes the hashes of a hosted user's
+# page and of the signing pages).
+#
 #   scripts/build-sign.sh <directory>
 set -euo pipefail
 export LC_ALL=C

@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -320,6 +322,28 @@ func buildSignPage(t *testing.T) string {
 		t.Fatalf("build-sign.sh: %v\n%s", err, b)
 	}
 	return out
+}
+
+// Two builds of the signing page and the cloud session's page in different places are the same
+// bytes, so the hashes a release publishes of them name files anyone can rebuild (D-349).
+func TestTheSigningPagesBuildToTheSameBytesInAnotherPlace(t *testing.T) {
+	a, b := buildSignPage(t), buildSignPage(t)
+	files := func(dir string) map[string]string {
+		out := map[string]string{}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			sum := sha256.Sum256(mustRead(t, filepath.Join(dir, e.Name())))
+			out[e.Name()] = fmt.Sprintf("%x", sum)
+		}
+		return out
+	}
+	fa, fb := files(a), files(b)
+	if len(fa) != 11 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
+	}
 }
 
 // The cloud session's page is built beside the signing page as the hosted page is, with the hosted

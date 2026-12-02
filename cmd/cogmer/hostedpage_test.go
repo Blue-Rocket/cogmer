@@ -773,17 +773,36 @@ func TestTheHostedPageBuildsToTheSameBytesInAnotherPlace(t *testing.T) {
 	}
 }
 
-// A release's hashes of the hosted page are checked by rebuilding the page from the release's commit,
-// and against what an address serves: scripts/check-page.sh passes for the page as built and served,
-// and fails for a served file that differs and for a commit whose page no longer matches its hashes.
+// A release's hashes of a page a domain serves are checked by rebuilding the page from the release's
+// commit, and against what an address serves: scripts/check-page.sh passes for the page as built and
+// served, and fails for a served file that differs and for a commit whose page no longer matches its
+// hashes. It does so for the hosted page and, with --sign, for the signing page and the cloud
+// session's page beside it, at the address under /sign/ that a domain serves them at (D-349).
 func TestCheckPageComparesARebuiltAndAServedPageWithTheReleasesHashes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the page and runs git")
 	}
+	for _, c := range []struct {
+		name, flag, build, sums, under, script, source string
+	}{
+		{"hosted", "", "scripts/build-hosted.sh", "page-checksums.txt", "", "hosted.js", "cmd/cogmer/ui.html"},
+		{"sign", "--sign", "scripts/build-sign.sh", "sign-checksums.txt", "sign", "cloud.js", "web/sign/sign.js"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			checkPageAgainstARelease(t, c.flag, c.build, c.sums, c.under, c.script, c.source)
+		})
+	}
+}
+
+// checkPageAgainstARelease releases the page that build builds in a repository of its own, checks it
+// with check-page.sh and flag, as built and as served under the path under, and then changes script
+// as served and source in a later commit, each of which the check has to report.
+func checkPageAgainstARelease(t *testing.T, flag, build, sums, under, script, source string) {
 	repo := t.TempDir()
 	for _, f := range []string{
-		"scripts/build-hosted.sh", "scripts/check-page.sh", "scripts/page-checksums.sh", "cmd/cogmer/ui.html",
+		"scripts/build-hosted.sh", "scripts/build-sign.sh", "scripts/check-page.sh", "scripts/page-checksums.sh", "cmd/cogmer/ui.html",
 		"web/view/poll.js", "web/view/relay-client.js", "web/hosted/session.js", "web/hosted/pairing.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
+		"web/sign/index.html", "web/sign/sign.js", "web/sign/record.js", "web/sign/hosting.js", "web/sign/cloud.js", "web/sign/cloud-join.js",
 	} {
 		if err := os.MkdirAll(filepath.Join(repo, filepath.Dir(f)), 0o755); err != nil {
 			t.Fatal(err)
@@ -815,46 +834,62 @@ func TestCheckPageComparesARebuiltAndAServedPageWithTheReleasesHashes(t *testing
 	if err := os.MkdirAll(filepath.Join(repo, "plugin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	sums := must("bash", "scripts/page-checksums.sh", "1.2.3")
-	if err := os.WriteFile(filepath.Join(repo, "plugin", "page-checksums.txt"), []byte(sums), 0o644); err != nil {
+	check := func(args ...string) []string {
+		if flag != "" {
+			return append([]string{"scripts/check-page.sh", flag}, args...)
+		}
+		return append([]string{"scripts/check-page.sh"}, args...)
+	}
+	sumsArgs := []string{"scripts/page-checksums.sh"}
+	if flag != "" {
+		sumsArgs = append(sumsArgs, flag)
+	}
+	hashes := must("bash", append(sumsArgs, "1.2.3")...)
+	if err := os.WriteFile(filepath.Join(repo, "plugin", sums), []byte(hashes), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	commit("release")
-	if out := must("bash", "scripts/check-page.sh"); !strings.Contains(out, "matches") {
+	if out := must("bash", check()...); !strings.Contains(out, "matches") {
 		t.Errorf("the release's own page: %s", out)
 	}
 
 	if _, err := exec.LookPath("curl"); err == nil {
-		served := filepath.Join(t.TempDir(), "served")
-		must("bash", "scripts/build-hosted.sh", served)
-		srv := httptest.NewServer(http.FileServer(http.Dir(served)))
+		root := filepath.Join(t.TempDir(), "served")
+		served := filepath.Join(root, under)
+		must("bash", build, served)
+		srv := httptest.NewServer(http.FileServer(http.Dir(root)))
 		t.Cleanup(srv.Close)
-		if out := must("bash", "scripts/check-page.sh", "HEAD", srv.URL); !strings.Contains(out, "served   ok  index.html") {
+		address := srv.URL + "/" + under
+		if out := must("bash", check("HEAD", address)...); !strings.Contains(out, "served   ok  index.html") || strings.Contains(out, "MISMATCH") {
 			t.Errorf("the page as served: %s", out)
 		}
-		f, _ := os.OpenFile(filepath.Join(served, "hosted.js"), os.O_APPEND|os.O_WRONLY, 0)
+		f, _ := os.OpenFile(filepath.Join(served, script), os.O_APPEND|os.O_WRONLY, 0)
 		f.WriteString("\nfetch('https://elsewhere.example/');\n")
 		f.Close()
-		if out, err := run("bash", "scripts/check-page.sh", "HEAD", srv.URL); err == nil || !strings.Contains(out, "served   MISMATCH  hosted.js") {
+		if out, err := run("bash", check("HEAD", address)...); err == nil || !strings.Contains(out, "served   MISMATCH  "+script) {
 			t.Errorf("a served script that differs passed: %v\n%s", err, out)
 		}
 	}
 
-	ui := filepath.Join(repo, "cmd", "cogmer", "ui.html")
-	if err := os.WriteFile(ui, append(mustRead(t, ui), "<p>changed</p>\n"...), 0o644); err != nil {
+	changed := filepath.Join(repo, source)
+	if err := os.WriteFile(changed, append(mustRead(t, changed), "\n// changed\n"...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	commit("a page its hashes do not name")
-	if out, err := run("bash", "scripts/check-page.sh"); err == nil || !strings.Contains(out, "built    MISMATCH  index.html") {
+	if out, err := run("bash", check()...); err == nil || !strings.Contains(out, "built    MISMATCH  ") {
 		t.Errorf("a page that differs from its commit's hashes passed: %v\n%s", err, out)
 	}
 }
 
-// release.sh writes the hosted page's hashes beside the binaries' with the script that builds the
-// page twice, so a release cannot publish hashes of a page that does not rebuild to them.
-func TestReleaseWritesTheHostedPagesHashes(t *testing.T) {
+// release.sh writes the hashes of the hosted page and of the signing pages beside the binaries' with
+// the script that builds each page twice, so a release cannot publish hashes of a page that does not
+// rebuild to them.
+func TestReleaseWritesTheHashesOfThePagesDomainsServe(t *testing.T) {
 	src := string(mustRead(t, "../../scripts/release.sh"))
-	for _, want := range []string{`scripts/page-checksums.sh "$version"`, "> plugin/page-checksums.txt"} {
+	for _, want := range []string{
+		`scripts/page-checksums.sh "$version"`, "> plugin/page-checksums.txt",
+		`scripts/page-checksums.sh --sign "$version"`, "> plugin/sign-checksums.txt",
+	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("release.sh lacks %q", want)
 		}

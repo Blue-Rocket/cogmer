@@ -1,26 +1,36 @@
 #!/usr/bin/env bash
-# Checks a hosted user's page against the hashes a release published (D-349, each release publishes
-# the hashes of a hosted user's page, which anyone can rebuild to the same bytes). It rebuilds the
-# page from the commit named, with that commit's own build script, and compares every file with the
-# commit's plugin/page-checksums.txt. Given a page's address, such as https://<id>.cogmer.ai, it also
-# fetches each file the address serves and compares it with the same hashes.
+# Checks a page a domain serves against the hashes a release published (D-349, each release publishes
+# the hashes of a hosted user's page and of the signing pages, which anyone can rebuild to the same
+# bytes). It rebuilds the page from the commit named, with that commit's own build script, and
+# compares every file with the commit's hashes: a hosted user's page, built by build-hosted.sh, with
+# plugin/page-checksums.txt, or with --sign the signing page and the cloud session's page, built by
+# build-sign.sh, with plugin/sign-checksums.txt. Given the address the page is served at, such as
+# https://<id>.cogmer.ai or https://<domain>/sign/, it also fetches each file the address serves and
+# compares it with the same hashes.
 #
-#   scripts/check-page.sh [commit] [page address]     (default HEAD, and no address)
+#   scripts/check-page.sh [--sign] [commit] [page address]     (default HEAD, and no address)
 set -euo pipefail
 export LC_ALL=C
 
+build=build-hosted.sh
+sums=plugin/page-checksums.txt
+if [ "${1:-}" = --sign ]; then
+  build=build-sign.sh
+  sums=plugin/sign-checksums.txt
+  shift
+fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 commit=$(git -C "$root" rev-parse --verify "${1:-HEAD}^{commit}")
 address=${2:-}
-pins=$(git -C "$root" show "$commit:plugin/page-checksums.txt" 2> /dev/null) || {
-  echo "$(git -C "$root" rev-parse --short "$commit") holds no plugin/page-checksums.txt, so no release published its page" >&2
+pins=$(git -C "$root" show "$commit:$sums" 2> /dev/null) || {
+  echo "$(git -C "$root" rev-parse --short "$commit") holds no $sums, so no release published its page" >&2
   exit 1
 }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/src"
 git -C "$root" archive "$commit" | tar -x -C "$work/src"
-"$work/src/scripts/build-hosted.sh" "$work/page" > /dev/null
+"$work/src/scripts/$build" "$work/page" > /dev/null
 
 sha256() {
   if command -v shasum > /dev/null 2>&1; then shasum -a 256; else sha256sum; fi | awk '{print $1}'

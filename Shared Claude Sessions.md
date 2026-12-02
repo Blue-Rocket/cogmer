@@ -863,6 +863,10 @@ chooses what is signed, and if the name is lost no passkey made under it signs a
 The page that makes the passkey tells the user so before it is made, so that a user
 accepts the dependence knowing it.
 
+Anyone can rebuild the signing page, and the page a cloud session's link opens beside it, from a
+release of cogmer and compare them with what a domain serves, so that a passkey user need not take
+their service's word for the script that chooses what their passkey signs.
+
 A user who has another machine at hand adds this machine from it. A user who has no
 machine left recovers from the phrase.
 
