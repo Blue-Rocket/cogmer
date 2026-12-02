@@ -617,7 +617,10 @@ func runDaemon() {
 	}
 	if relayEnabled() {
 		base := relayBaseURL(d.fetchDomain())
-		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
+		// Every machine answers a page's dial, since a page of its user's served by another machine
+		// reads a room this one holds (D-375, a user's page reads each ordinary room of theirs from a
+		// machine of theirs that holds it).
+		rl := listenRelay(base, d.id.private, true)
 		relayL = rl
 		defer rl.Close()
 		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
@@ -625,15 +628,17 @@ func runDaemon() {
 			advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
 			d.selfCheck = relaySelfCheck(rl)
 			d.relayNow = rl.Registered
-			if v := rl.View(); v != nil && d.pageStatic == nil {
-				d.viewKey = rl.key
-				go d.ServeView(v)
-				log.Printf("  browser view  through the relay, for a page that holds the link's token")
-			}
 		}
-		if v := rl.View(); v != nil && d.pageStatic != nil {
+		switch v := rl.View(); {
+		case d.pageStatic != nil:
 			go d.ServeHostedView(v)
 			log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
+		case relayOnly && d.servesView():
+			d.viewKey = rl.key
+			go d.ServeView(v)
+			log.Printf("  browser view  through the relay, for a page that holds the link's token")
+		default:
+			go d.ServeReads(v)
 		}
 	}
 	// The page is served where the daemon is a cloud session's: in a cloud container, or when it read

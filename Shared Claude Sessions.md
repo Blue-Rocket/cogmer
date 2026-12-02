@@ -2272,13 +2272,22 @@ Each room has its own address:
 http://127.0.0.1:4782/room/misty-canyon
 ```
 
-Every page of the view lists every room on the machine in a pane beside the room it shows,
-so that a user in several rooms sees which are active from wherever they are reading. The
-pane puts the most recently active room first, and for each room says who wrote the newest
-turn and when, how many of the colleagues' turns arrived since the user last looked, how
-many no session on the machine has been given, whether a session on the machine is in the
-room, and how many of the room's colleagues can be reached. It updates as rooms change. The
-view's own address with no room named shows the pane alone, however many rooms there are.
+Every page of a user's view lists every room on the user's room list in a pane beside the room
+it shows, so that a user in several rooms sees which are active from wherever they are
+reading. The pane puts the most recently active room first, and for each room the machine
+holds says who wrote the newest turn and when, how many of the colleagues' turns arrived
+since the user last looked, how many no session on the machine has been given, whether a
+session on the machine is in the room, how many of the room's colleagues can be reached,
+and which of the user's other machines also hold it. It updates as rooms change. The view's
+own address with no room named shows the pane alone, however many rooms there are.
+
+A room the machine does not hold is listed as held on the user's other machines that do,
+by their names, so that a user never has to remember which machine joined which room.
+Opening it shows its turns read from one of those machines, and says which, so that the
+user knows where what they read is kept. An enclave held only elsewhere is listed with the
+machines that can show it and does not open, so that the user is told where to read it
+while the enclave's turns never reach a page whose script someone the enclave does not admit
+may serve.
 
 Machines synchronize their event stores, so every user sees roughly the same room:
 

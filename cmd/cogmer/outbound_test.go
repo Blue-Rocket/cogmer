@@ -71,6 +71,7 @@ var outboundCalls = map[site]struct {
 	{"wake.go", "http.NewRequestWithContext"}:           {1, "the same ping"},
 	{"relay.go", "http.Client"}:                         {1, "cogmer's relay, or the one COGMER_RELAY_URL or an address names, through the proxy the environment names (D-338, D-340)"},
 	{"relay.go", "http.Transport"}:                      {1, "the same client"},
+	{"readelsewhere.go", "websocket.Dial"}:              {1, "the relay this machine registers with, for its own page's dial of another machine of the user's, whose sealed messages it carries (D-375)"},
 	{"relay.go", "websocket.Dial"}:                      {3, "the relay, on the same client: the machine's registration, a dial of a machine's key, and this machine's side of a dial the relay announces"},
 	{"rekey.go", "net.DialTimeout"}:                     {2, "the daemon's own socket or its loopback addresses on this machine, connected to and closed at once, to refuse a re-key while a daemon answers there (D-367)"},
 	{"localsocket.go", "net.DialTimeout"}:               {1, "the daemon's own socket on this machine, to find whether a daemon answers there before taking it (D-325)"},
@@ -152,6 +153,7 @@ var knownDependencies = map[string]string{
 	"github.com/yuin/goldmark/util":          "renders text to HTML locally; its packages import no network or process package",
 	"modernc.org/sqlite":                     "the local stores",
 	"golang.org/x/term":                      "reads a terminal",
+	"github.com/Blue-Rocket/cogmer/web":      "this repository's page scripts, embedded and served to the daemon's own page; it imports only embed",
 	"github.com/coder/websocket":             "WebSockets to cogmer's relay from the daemon (relay.go), and the relay's own, which `cogmer relay` serves on a server (relayserver.go)",
 }
 

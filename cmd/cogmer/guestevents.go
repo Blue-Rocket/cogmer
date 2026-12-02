@@ -291,7 +291,17 @@ func (d *Daemon) FoundRoom(showOnly, enclave bool, custodians ...string) (Room, 
 	}
 	// The room is the user's, so it goes on the room list the user's machines share,
 	// with this machine as one that joined it (D-228).
-	if err := d.members.RecordRoomOnList(d.id, roomID, room.RoomName, withMachine(d.id.PeerID)); err != nil {
+	// An enclave goes on it with its founding, as an offered enclave does (D-371, a hosted user's
+	// cloud session in an enclave syncs with the machines the enclave admits), so that the user's
+	// other machines know it for one before any of them joins it, and their pages do not read it
+	// (D-375, a user's page reads each ordinary room of theirs from a machine of theirs that holds
+	// it, and an enclave only where the page's machine holds it).
+	onList := withMachine(d.id.PeerID)
+	if enclave {
+		founding := &EnclaveFounding{Founder: d.id.User, Nonce: nonce, Custodians: custodians}
+		onList = func(v *roomEntry) { withMachine(d.id.PeerID)(v); v.Enclave = founding }
+	}
+	if err := d.members.RecordRoomOnList(d.id, roomID, room.RoomName, onList); err != nil {
 		log.Printf("guests: %s was not written to your room list: %v", room.RoomName, err)
 	}
 	return room, nil

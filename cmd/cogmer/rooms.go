@@ -33,22 +33,58 @@ type roomSummary struct {
 	Reachable  int `json:"reachable"`
 	// Removed says the room's list expels this user (D-241).
 	Removed bool `json:"removed,omitempty"`
+	// Machines is the user's machines that joined the room, as the user's room list holds them,
+	// this one marked, so that the pane says where each room is held (D-375, a user's page reads
+	// each ordinary room of theirs from a machine of theirs that holds it).
+	Machines []roomMachine `json:"machines,omitempty"`
+	// Elsewhere says this machine does not hold the room, which another of the user's machines
+	// does, and RoomID is then its identifier, by which the page asks to read it there. Enclave
+	// says such a room is an enclave, which the page does not read from here.
+	Elsewhere bool   `json:"elsewhere,omitempty"`
+	RoomID    string `json:"roomId,omitempty"`
+	Enclave   bool   `json:"enclave,omitempty"`
 }
 
-// roomSummaries lists every room on this machine, the most recently active first and
-// rooms with no turn last, by name among equals.
+// roomMachine is one of the user's machines that joined a room: the name its user gave it, its key
+// as a relay address writes it, which a page dials, and whether it is this machine.
+type roomMachine struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
+	Here bool   `json:"here,omitempty"`
+}
+
+// roomSummaries lists every room on this machine, and every other room on the user's room list
+// that another of the user's machines joined, the most recently active first and rooms with no
+// turn last, by name among equals. A cloud session's daemon lists only the rooms it holds, since
+// its page is the session's own (D-382).
 func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 	rooms, err := d.members.Rooms()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]roomSummary, 0, len(rooms))
+	var listed map[string]roomEntry
+	if d.id.HasUser() && !d.cloudPageOnly() {
+		listed = d.members.lists(d.id.User).rooms
+	}
+	machines := d.ownMachineNames()
+	out := make([]roomSummary, 0, len(rooms)+len(listed))
+	held := map[string]bool{}
 	for _, r := range rooms {
 		st, err := d.snapshot(r)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, summarize(r, st))
+		s := summarize(r, st)
+		s.Machines = d.roomMachines(listed[r.RoomID].Machines, machines)
+		held[r.RoomID] = true
+		out = append(out, s)
+	}
+	for id, v := range listed {
+		if held[id] || len(v.Machines) == 0 {
+			continue
+		}
+		out = append(out, roomSummary{Name: firstNonEmpty(v.Name, id), RoomID: id, Elsewhere: true,
+			Enclave: v.Enclave != nil, Machines: d.roomMachines(v.Machines, machines)})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].LastAt != out[j].LastAt {
@@ -57,6 +93,39 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// ownMachineNames is the name of each current machine of the user, by key.
+func (d *Daemon) ownMachineNames() map[string]string {
+	out := map[string]string{}
+	if !d.id.HasUser() {
+		return out
+	}
+	certs, _ := d.members.displayCerts(d.id.User)
+	for k, c := range certs {
+		out[k] = c.Name
+	}
+	return out
+}
+
+// roomMachines is the machines of keys as the pane names them, this machine first. A machine the
+// user's records do not name is left out, since the page could not say which it is.
+func (d *Daemon) roomMachines(keys []string, names map[string]string) []roomMachine {
+	var out []roomMachine
+	for _, k := range keys {
+		name, ok := names[k]
+		pub, err := PublicFromPeerID(k)
+		if !ok || err != nil {
+			continue
+		}
+		m := roomMachine{Name: name, Key: relayKey(pub), Here: k == d.id.PeerID}
+		if m.Here {
+			out = append([]roomMachine{m}, out...)
+		} else {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func summarize(r Room, st uiState) roomSummary {

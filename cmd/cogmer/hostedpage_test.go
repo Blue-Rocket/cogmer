@@ -768,7 +768,7 @@ func TestTheHostedPageBuildsToTheSameBytesInAnotherPlace(t *testing.T) {
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 8 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 9 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
 	}
 }
@@ -801,7 +801,7 @@ func checkPageAgainstARelease(t *testing.T, flag, build, sums, under, script, so
 	repo := t.TempDir()
 	for _, f := range []string{
 		"scripts/build-hosted.sh", "scripts/build-sign.sh", "scripts/check-page.sh", "scripts/page-checksums.sh", "cmd/cogmer/ui.html",
-		"web/view/poll.js", "web/view/relay-client.js", "web/hosted/session.js", "web/hosted/pairing.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
+		"web/view/poll.js", "web/view/relay-client.js", "web/view/elsewhere.js", "web/hosted/session.js", "web/hosted/pairing.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
 		"web/sign/index.html", "web/sign/sign.js", "web/sign/record.js", "web/sign/hosting.js", "web/sign/cloud.js", "web/sign/cloud-join.js",
 	} {
 		if err := os.MkdirAll(filepath.Join(repo, filepath.Dir(f)), 0o755); err != nil {
