@@ -56,6 +56,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				Shows: []string{"a cloud environment you are adding", "Cloud key: " + m.id}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"a cloud session taking part in one of your rooms", "Room's identifier: room-a", "Session's key: " + m.id}},
+			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
+			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
 		},
 		// A new passkey's public key, the user the page makes of it, and records sent before the
 		// passkey existed, with the hash each has once the page fills in that user: only a first
@@ -221,4 +223,16 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	if len(released) == 0 || strings.Join(got.RootKeys, ",") != strings.Join(released, ",") {
 		t.Errorf("the signing page holds the root keys %v and the program %v", got.RootKeys, released)
 	}
+}
+
+// firstRunFixture and firstRunTaskFixture are first-run records the signing page and the daemon
+// encode alike (D-397).
+func firstRunFixture() FirstRun {
+	return FirstRun{Scheme: firstRunScheme, Shared: HashString([32]byte{1}), Custody: HashString([32]byte{2})}
+}
+
+func firstRunTaskFixture() FirstRun {
+	f := firstRunFixture()
+	f.Task = HashString([32]byte{3})
+	return f
 }

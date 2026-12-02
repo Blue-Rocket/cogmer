@@ -880,7 +880,9 @@ user who has is never made into a second peer by accident.
 
 A user who has not is given a new identity made with a passkey for the site of the
 service the user's plugin names, cogmer.ai for cogmer's own, which the user's device makes and keeps and syncs to the user's other devices, and which
-signs the vouching for the user's first machine. No page, machine or operator can copy
+signs the vouching for the user's first machine. Making it asks the user to answer the device's
+prompt twice, once to make the passkey and once to sign everything the first run needs, so that a
+first-time user is not asked again and again on one page for records they accept together. No page, machine or operator can copy
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 

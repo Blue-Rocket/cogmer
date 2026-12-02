@@ -83,9 +83,10 @@ stop.
 The first time you pair, create or join a room, cogmer opens a page in your browser to make
 your identity, and asks for the name colleagues will see. Your identity is a passkey for the
 site `cogmer.ai`, the domain this plugin names in `service-domain.txt`, which your device makes and keeps, as it keeps the passkeys of other sites,
-and syncs through your Apple or Google account. The page sends you to `cogmer.ai` three times,
-once to make the passkey, once to sign your first key with it and once to sign where this machine
-runs, on a computer you control or on one someone else holds, which your colleagues are shown; again
+and syncs through your Apple or Google account. The page sends you to `cogmer.ai`, where you tap
+your passkey twice: once to make it, and once to sign your first key and where this machine
+runs, on a computer you control or on one someone else holds, which your colleagues are shown, and,
+if you came from a cloud task's page, that task as well; again
 for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. An identity made
 before passkeys came from a recovery phrase of 18 words, and this plugin does not run it: it leaves
 the identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the start of

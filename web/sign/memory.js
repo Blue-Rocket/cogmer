@@ -40,3 +40,20 @@ export const pending = {
   set(v) { try { localStorage.setItem("cogmer.pendingTask", v); } catch { /* the user opens the link again */ } },
   clear() { try { localStorage.removeItem("cogmer.pendingTask"); } catch { /* nothing kept */ } },
 };
+
+// stored is a value kept as JSON under one name in this browser's storage at the domain.
+function stored(name) {
+  return {
+    get() { try { return JSON.parse(localStorage.getItem(name) || "null"); } catch { return null; } },
+    set(v) { try { localStorage.setItem(name, JSON.stringify(v)); } catch { /* the user approves on return */ } },
+    clear() { try { localStorage.removeItem(name); } catch { /* nothing kept */ } },
+  };
+}
+
+// pendingTaskRecord is the certificate a cloud task asked the passkey to sign, kept while the user
+// makes their identity elsewhere, so that the signing page signs it with the first run's records
+// (D-397, a first run's records are signed by one passkey assertion over a record that names each of
+// their hashes), and pendingApproval is that certificate signed, which the task's page opened at
+// #resume sends the task with no further tap. Both are public: a task's key and the passkey's answer.
+export const pendingTaskRecord = stored("cogmer.pendingTaskRecord");
+export const pendingApproval = stored("cogmer.pendingApproval");

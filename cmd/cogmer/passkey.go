@@ -169,6 +169,9 @@ type Assertion struct {
 	AuthenticatorData string `json:"authenticatorData"`
 	ClientDataJSON    string `json:"clientDataJSON"`
 	Signature         string `json:"signature"`
+	// FirstRun is the record the passkey signed when it signed this record with others in a
+	// user's first run, which names this record's hash (D-397), and nil otherwise.
+	FirstRun *FirstRun `json:"firstRun,omitempty"`
 }
 
 // clientData is what a receiver reads of the client data. Every other member, such
@@ -213,7 +216,11 @@ func (a Assertion) VerifyBy(user string, hash [32]byte) error {
 	if err != nil {
 		return err
 	}
-	return a.verifyFor(userParty(domain), pub, hash)
+	over, err := a.signedOver(hash)
+	if err != nil {
+		return err
+	}
+	return a.verifyFor(userParty(domain), pub, over)
 }
 
 // verifyFor is VerifyOver for the relying party rp, which is the user's passkey or

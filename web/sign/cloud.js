@@ -11,7 +11,7 @@
 import { dial, supported } from './relay-client.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin } from './cloud-join.js';
 import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask } from './cloud-task.js';
-import { pending, known } from './memory.js';
+import { pending, known, pendingTaskRecord, pendingApproval } from './memory.js';
 
 const { ViewConn, showImages: showImagesBy } = window.cogmerPoll;
 
@@ -83,7 +83,7 @@ firstTime.append(
   element('p', 'margin:.75em 0 .25em;font-weight:600', 'A computer of my own'),
   element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
   element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer-plugin\n/plugin install cogmer@blue-rocket'),
-  element('p', 'margin:0', 'Then come back to this page and approve the task.'),
+  element('p', 'margin:0', 'The passkey you make there approves this task too, and the task starts sharing when you open this page again.'),
 );
 taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, firstTime);
 
@@ -251,18 +251,34 @@ async function checkTask() {
     taskAsk.textContent = 'This cloud task asks to speak for you.';
   }
   taskWhat.replaceChildren(...(await shownTask(ask, record)).flatMap(([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)]));
-  noPasskey.onclick = () => { firstTime.hidden = false; };
+  // A user with no passkey yet makes their identity elsewhere, and the signing page signs this task's
+  // certificate with the first run's records, so that the task is approved with no tap of its own
+  // when the user returns (D-397, a first run's records are signed by one passkey assertion over a
+  // record that names each of their hashes).
+  noPasskey.onclick = () => {
+    firstTime.hidden = false;
+    pendingTaskRecord.set({ record, roomName: ask.roomName || '' });
+    pending.set(location.hash.slice(1));
+  };
   hosted.onclick = () => {
     // The sign-up sends the user to their new machine's page, which sends them back here once the
     // identity is made.
+    pendingTaskRecord.set({ record, roomName: ask.roomName || '' });
     pending.set(location.hash.slice(1));
     location.assign('https://account.' + SITE + '/?then=cloud');
   };
+  const approved = (() => {
+    const a = pendingApproval.get();
+    const r = a && a.record;
+    return r && r.session === record.session && r.expires === record.expires && (r.room || '') === (record.room || '') &&
+      (r.founds || '') === (record.founds || '') ? a : null;
+  })();
   taskApprove.onclick = async () => {
     taskApprove.disabled = true;
     taskOut.textContent = '';
     try {
-      await sendTask(post, await signTask(record, SITE, ask));
+      await sendTask(post, approved || await signTask(record, SITE, ask));
+      if (approved) pendingApproval.clear();
       taskAsk.textContent = 'You approved this task. It speaks for you, and your machines renew its approval while it runs.';
       taskWhat.replaceChildren();
       taskNote.textContent = ask.op === 'create' ? 'Creating the room…' : ask.op === 'join' ? 'Joining the room…' : '';
@@ -277,6 +293,8 @@ async function checkTask() {
     }
   };
   taskPanel.hidden = false;
+  // The first run signed this task already, so it is sent at once.
+  if (approved) taskApprove.onclick();
 }
 
 // ---- the plugin's age ------------------------------------------------------------------------------

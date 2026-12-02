@@ -279,12 +279,16 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 // passkeyCreated is the passkey's credential and public key, as the signing page hands
-// them back, with its assertions over the first certificate and the custody record it was
-// sent, in that order.
+// them back, with its one assertion over the first-run record that names the first
+// certificate and the custody record it was sent (D-397, a first run's records are signed by
+// one passkey assertion over a record that names each of their hashes), and the hash of the
+// cloud task's certificate the same assertion approves, when the first run started from a
+// task's page.
 type passkeyCreated struct {
 	Credential string          `json:"id"`
 	PublicKey  string          `json:"publicKey"`
 	Signed     []passkeySigned `json:"signed"`
+	Task       string          `json:"task,omitempty"`
 }
 
 // handlePasskeyCreated takes the passkey the signing page made, makes shared key 1
@@ -317,14 +321,15 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	credential := req.Credential
 	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
 	cust := NewCustody(user, machineKey, pc.where, pc.holder)
-	// The signing page made the passkey and signed both records in one visit, so the identity
-	// is made here once both signatures verify, for the user the new passkey's key is.
-	if len(req.Signed) != 2 {
+	// The signing page made the passkey and signed both records with one assertion in the same
+	// visit, so the identity is made here once it verifies, for the user the new passkey's key is.
+	if len(req.Signed) != 1 {
 		writeJSON(w, passkeyPage{Error: "The signing page handed back the passkey without signing your first key and where this machine runs. Start again from this page."})
 		return
 	}
-	if cert, err = signedCert(cert, req.Signed[0], user); err == nil {
-		cust, err = signedCustody(cust, req.Signed[1], user)
+	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(cert.Hash()), Custody: HashString(cust.Hash()), Task: req.Task}
+	if cert, err = signedCert(cert, req.Signed[0], user, &fr); err == nil {
+		cust, err = signedCustody(cust, req.Signed[0], user, &fr)
 	}
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
@@ -361,10 +366,10 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, identityResult{Status: "created", User: user})
 }
 
-// signedCert is the first certificate with the assertion the signing page gave over it, once
-// the assertion verifies for user.
-func signedCert(c SharedKeyCert, s passkeySigned, user string) (SharedKeyCert, error) {
-	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature}
+// signedCert is the first certificate with the assertion the signing page gave over the first-run
+// record fr, or over the certificate itself when fr is nil, once the assertion verifies for user.
+func signedCert(c SharedKeyCert, s passkeySigned, user string, fr *FirstRun) (SharedKeyCert, error) {
+	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature, FirstRun: fr}
 	if c.User != user {
 		return c, errors.New("the record signed is for another user")
 	}
@@ -374,10 +379,11 @@ func signedCert(c SharedKeyCert, s passkeySigned, user string) (SharedKeyCert, e
 	return c, nil
 }
 
-// signedCustody is the machine's custody record with the assertion the signing page gave over
-// it, once the assertion verifies for user and the machine.
-func signedCustody(c MachineCustody, s passkeySigned, user string) (MachineCustody, error) {
-	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature}
+// signedCustody is the machine's custody record with the assertion the signing page gave over the
+// first-run record fr, or over the record itself when fr is nil, once the assertion verifies for
+// user and the machine.
+func signedCustody(c MachineCustody, s passkeySigned, user string, fr *FirstRun) (MachineCustody, error) {
+	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature, FirstRun: fr}
 	if err := c.VerifyFor(user, c.Machine); err != nil {
 		return c, fmt.Errorf("The passkey's signature on where this machine runs was refused: %v.", err)
 	}

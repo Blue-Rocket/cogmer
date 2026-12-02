@@ -457,7 +457,7 @@ async function claimMachineNow() {
       next(await claimStep('/identity/passkey/create', { displayName: name.value, machineName: 'hosted' }));
     });
     show(
-      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' once, where your passkey is made and then signs your first key and that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. Whoever runs ' + DOMAIN + ' serves that page and sees your network address, and if ' + DOMAIN + ' is ever lost no passkey made under it can sign again.'),
+      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' once, where your passkey is made and then signs, with one tap, your first key and that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. Whoever runs ' + DOMAIN + ' serves that page and sees your network address, and if ' + DOMAIN + ' is ever lost no passkey made under it can sign again.'),
       el('p', 'Your machine sends ' + DOMAIN + ' a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'),
       el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
   }
@@ -465,7 +465,7 @@ async function claimMachineNow() {
   if (created || signed) {
     show(el('p', 'Making your identity…'));
     const res = created
-      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created) })
+      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created), task: created.task || undefined })
       : await claimStep('/identity/passkey/signed', {
         id: signed.id, authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature,
       });

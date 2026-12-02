@@ -99,6 +99,13 @@ export function signingBytes(r) {
       b.num(8);
       b.str(r.session); b.str(r.expires); b.str(r.room || ""); b.str(r.founds || "");
       return b.done();
+    case 9:
+      // A user's first run: the hashes of the records one assertion signs together (D-397).
+      if (!r.shared || !r.custody) break;
+      b.str(NS + "/first-run/v9");
+      b.num(9);
+      b.str(hashField(r.shared)); b.str(hashField(r.custody)); b.str(hashField(r.task)); b.str(hashField(r.accepts));
+      return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
 }
@@ -150,6 +157,8 @@ export async function describe(r, disowned) {
     lines.push(["What", "a cloud task speaking as you until " + r.expires + ", which your machines then renew"]);
     lines.push(["Task's key", r.session]);
     lines.push(["Room", r.founds ? "a new room it creates" : r.room ? "the room whose identifier is " + r.room : "none yet"]);
+  } else if (r.scheme === 9) {
+    lines.push(["What", "the records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
     lines.push(["What", "signing in to your page on this browser"]);
     lines.push(["You", r.user]);
@@ -233,4 +242,14 @@ export function completeTemplate(t, user) {
     throw new Error("the page that sent you here asked to sign, with a new passkey, a record other than your first key and where this machine runs");
   }
   return Object.assign({}, t, { user });
+}
+
+// firstRun is the record one assertion signs in a user's first run, naming the hash of each record
+// the page shows: the first certificate, the custody record and, when there is one, the cloud task's
+// certificate (D-397, a first run's records are signed by one passkey assertion over a record that
+// names each of their hashes).
+export async function firstRun(cert, custody, task) {
+  const r = { scheme: 9, shared: b64u(await recordHash(cert)), custody: b64u(await recordHash(custody)) };
+  if (task) r.task = b64u(await recordHash(task));
+  return r;
 }

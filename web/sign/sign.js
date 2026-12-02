@@ -5,9 +5,10 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate, firstRun } from "./record.js";
 import { hostedPageOfUser } from "./hosting.js";
-import { remember } from "./memory.js";
+import { remember, pendingTaskRecord, pendingApproval } from "./memory.js";
+import { checkTaskAsk } from "./cloud-task.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
@@ -107,28 +108,44 @@ async function identify() {
   };
 }
 
-// createAndSign makes the passkey and, in the same visit, has it sign each record the daemon sent
-// with the new user filled in: the page shows each record and computes its hash itself, so that
-// what is shown is what is signed (D-309), and each signature waits for the user's own press,
-// which a browser asks of each use of a passkey. The page hands back the passkey and every
-// signature together.
+// createAndSign makes the passkey and, in the same visit, has it sign the records the daemon sent,
+// with the new user filled in, and the certificate of a cloud task the user left to make this
+// identity, with one assertion over the first-run record that names each of their hashes (D-397, a
+// first run's records are signed by one passkey assertion over a record that names each of their
+// hashes). The page shows every record and computes each hash itself, so that what is shown is what
+// is signed (D-309), and the one signature waits for the user's own press, which a browser asks of
+// each use of a passkey. The page hands back the passkey, the signature and the task's hash, and keeps
+// the task's signed certificate for the task's page.
 async function createAndSign(name, templates) {
   const made = await create(name);
   const user = userFromSPKI(unb64u(made.publicKey), SITE);
-  const records = templates.map((t) => completeTemplate(t, user));
-  const back_ = { mode: "created", id: made.id, publicKey: made.publicKey };
-  for (let i = 0; i < records.length; i++) {
-    const challenge = await recordHash(records[i]);
-    show(await describe(records[i], null));
-    ask.textContent = `Your passkey is made. Sign ${i === 0 ? "your first shared key" : "where this machine runs"} with it.`;
-    go.textContent = "Sign with my passkey";
-    const signed = await new Promise((resolve, reject) => {
-      go.onclick = () => sign(challenge, made.id).then(resolve, reject);
-    });
-    back_["s" + i + "authenticatorData"] = signed.authenticatorData;
-    back_["s" + i + "clientDataJSON"] = signed.clientDataJSON;
-    back_["s" + i + "signature"] = signed.signature;
-    if (records[i].scheme === 6 && records[i].where !== "cloud") remember(user, made.id, records[i].machine);
+  const [cert, custody] = templates.map((t) => completeTemplate(t, user));
+  if (!cert || cert.scheme !== 2 || !custody || custody.scheme !== 6) throw new Error("the page that sent you here sent no first key and no record of where the machine runs");
+  let task = null;
+  const kept = pendingTaskRecord.get();
+  if (kept && kept.record) {
+    try { task = checkTaskAsk({ record: kept.record }); } catch { task = null; }
+  }
+  const fr = await firstRun(cert, custody, task);
+  const lines = [...await describe(cert, null), ...await describe(custody, null)];
+  if (task) lines.push(...await describe(task, null), ...(kept.roomName ? [["Room’s name", kept.roomName]] : []));
+  show(lines);
+  ask.textContent = task
+    ? "Your passkey is made. Sign your first shared key, where this machine runs and the cloud task you left, all with one tap."
+    : "Your passkey is made. Sign your first shared key and where this machine runs with one tap.";
+  go.textContent = "Sign with my passkey";
+  const challenge = await recordHash(fr);
+  const signed = await new Promise((resolve, reject) => {
+    go.onclick = () => sign(challenge, made.id).then(resolve, reject);
+  });
+  remember(user, made.id, custody.machine);
+  const back_ = { mode: "created", id: made.id, publicKey: made.publicKey,
+    s0authenticatorData: signed.authenticatorData, s0clientDataJSON: signed.clientDataJSON, s0signature: signed.signature };
+  if (task) {
+    back_.task = fr.task;
+    const assertion = { authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature, firstRun: fr };
+    pendingApproval.set({ record: Object.assign({}, task, { assertion }), credential: made.id, user, machines: [custody.machine] });
+    pendingTaskRecord.clear();
   }
   back(back_);
 }
@@ -143,7 +160,7 @@ async function main() {
     const name = (params.get("name") || "cogmer").slice(0, 64);
     const templates = params.get("templates") ? decodeRecord(params.get("templates")) : null;
     if (templates) {
-      ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs, each shown to you first.`;
+      ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`;
       go.textContent = "Make my passkey";
       go.onclick = async () => {
         try { await createAndSign(name, templates); } catch (e) { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }

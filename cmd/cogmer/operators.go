@@ -168,6 +168,9 @@ func verifyByRoot(root string, a *Assertion, msg []byte) error {
 	if a == nil {
 		return errors.New("it carries no signature of the root")
 	}
+	if a.FirstRun != nil {
+		return errors.New("the root signs no first-run record")
+	}
 	pub, _ := P256FromID(root)
 	return a.verifyFor(rootParty, pub, sha256.Sum256(msg))
 }

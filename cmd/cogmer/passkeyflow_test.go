@@ -36,38 +36,49 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 }
 
 // createdBy is what the signing page hands back after making p's passkey in the visit that start
-// sends the user on: the passkey's credential and public key, and its signature over each record
-// the daemon sent with the user filled in, as the page fills it in (D-309).
+// sends the user on: the passkey's credential and public key, and its one signature over the
+// first-run record that names each record the daemon sent with the user filled in, as the page
+// fills it in (D-397, a first run's records are signed by one passkey assertion over a record that
+// names each of their hashes).
 func createdBy(t *testing.T, p *softPasskey, credential string, start passkeyPage) passkeyCreated {
+	t.Helper()
+	out, fr := createdWith(t, p, credential, start, "")
+	h := fr.Hash()
+	a := p.assert(t, h[:])
+	out.Signed = []passkeySigned{{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}}
+	return out
+}
+
+// createdWith is the passkey made and the first-run record the page would have it sign, naming
+// task as the task's certificate's hash.
+func createdWith(t *testing.T, p *softPasskey, credential string, start passkeyPage, task string) (passkeyCreated, FirstRun) {
 	t.Helper()
 	spki, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := passkeyCreated{Credential: credential, PublicKey: b64Strict.EncodeToString(spki)}
+	out := passkeyCreated{Credential: credential, PublicKey: b64Strict.EncodeToString(spki), Task: task}
+	fr := FirstRun{Scheme: firstRunScheme, Task: task}
 	for _, tmpl := range start.Templates {
 		raw, _ := json.Marshal(tmpl)
 		var probe struct{ Scheme int }
 		_ = json.Unmarshal(raw, &probe)
-		var h [32]byte
 		switch probe.Scheme {
 		case passkeySharedScheme:
 			var c SharedKeyCert
 			_ = json.Unmarshal(raw, &c)
 			c.User = p.ID(t)
-			h = c.Hash()
+			fr.Shared = HashString(c.Hash())
 		case custodyScheme:
 			var c MachineCustody
 			_ = json.Unmarshal(raw, &c)
 			c.User = p.ID(t)
-			h = c.Hash()
+			fr.Custody = HashString(c.Hash())
 		default:
 			t.Fatalf("the daemon sent a record under scheme %d to sign with a new passkey", probe.Scheme)
 		}
-		a := p.assert(t, h[:])
-		out.Signed = append(out.Signed, passkeySigned{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature})
 	}
-	return out
+	return out, fr
 }
 
 // signThrough posts the passkey's signature of page's record and of each record the daemon
@@ -130,11 +141,15 @@ func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
 	if first.Error == "" || m.d.id.HasUser() {
 		t.Fatalf("a passkey handed back with no signature made the identity: %+v", first)
 	}
-	swapped := createdBy(t, p, "Y3JlZA", start)
-	swapped.Signed[0], swapped.Signed[1] = swapped.Signed[1], swapped.Signed[0]
-	m.local(t, "/identity/passkey/created", swapped, &first)
+	// A signature over the first certificate alone, as a page that signed each record apart would
+	// give, makes no identity: the first run's records are signed together.
+	apart, fr := createdWith(t, p, "Y3JlZA", start, "")
+	certHash, _ := b64Strict.DecodeString(fr.Shared)
+	one := p.assert(t, certHash)
+	apart.Signed = []passkeySigned{{Credential: "Y3JlZA", AuthenticatorData: one.AuthenticatorData, ClientDataJSON: one.ClientDataJSON, Signature: one.Signature}}
+	m.local(t, "/identity/passkey/created", apart, &first)
 	if first.Error == "" || m.d.id.HasUser() {
-		t.Fatalf("signatures over each other's record made the identity: %+v", first)
+		t.Fatalf("a signature over the certificate alone made the identity: %+v", first)
 	}
 	var done identityResult
 	m.local(t, "/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &done)
