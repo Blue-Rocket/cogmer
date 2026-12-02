@@ -1,6 +1,6 @@
 # D-362 — A hosted page asks its own server for its machine's key, and no link carries it
 
-**Date:** 2026-11-29 · **Status:** not built · **Areas:** view, trust
+**Date:** 2026-11-29 · **Status:** active · **Areas:** view, trust
 
 **Decision.** A hosted user's page at `https://<id>.<domain>` (D-346, a hosted user's page is at `<id>` under its operator's domain, a name that tells nothing of the user, under one wildcard certificate) learns its machine's key only by asking its own origin, at `GET /.well-known/cogmer-machine` with the browser's cache bypassed, each time it loads. The proxy that serves the page answers from the hosting service's record of the machine at that name, with `Cache-Control: no-store` and JSON holding `machine`, the machine's Ed25519 key in base64url, and `name`, the page's host name. It answers 404 for a name that has no machine. The page uses the key only when `name` is its own host name and the key is one a machine can have, and every session it opens, the claim of D-360 (a new hosted machine makes its first identity only for the page that holds its claim token) among them, is to that key. The page reads no key from its address and keeps none in the browser, and no link to the page carries one, so a link to the user's own page cannot send the page to another machine. That machine could show the user rooms of its choosing, receive what the user does there, and receive a new machine's claim token, with which it could make the new machine's identity with its own passkey.
 

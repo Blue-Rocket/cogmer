@@ -1,6 +1,6 @@
 # D-312 — A record the master passkey signs counts as soon as a receiver verifies it
 
-**Date:** 2026-11-28 · **Status:** not built · **Areas:** identity, sync, trust
+**Date:** 2026-11-28 · **Status:** active · **Areas:** identity, sync, trust
 
 **Decision.** A shared-key certificate or a removal that the user's passkey signs (D-309, a user's master key is a passkey for their domain's site) counts as soon as a receiver verifies it, with no wait in which the user could cancel it. The user's other machines are certified under a new shared key only once the key counts (D-234, a machine not certified under the current shared key is suspended until it is certified again), and a key the user did not make is undone by the user's next certificate (D-310, a shared key's version is the length of the chain of certificates that leads to it), which the notice of each machine prompts as soon as the user sees it (D-311, each of the user's machines tells the user when a new shared key is certified).
 

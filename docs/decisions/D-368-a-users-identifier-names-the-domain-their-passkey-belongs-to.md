@@ -1,6 +1,6 @@
 # D-368 — A user's identifier names the domain their passkey belongs to
 
-**Date:** 2026-12-01 · **Status:** not built · **Areas:** identity, trust, transport, project
+**Date:** 2026-12-01 · **Status:** active · **Areas:** identity, trust, transport, project
 
 **Decision.** A user whose master key is a passkey is written `p256:<point>@<domain>`: the passkey's compressed P-256 point in base64url, as an Ed25519 key is written `ed25519:` and its key (D-042, peer identity is an Ed25519 key pair), and the domain that is the passkey's WebAuthn site, a host name in lower case. A receiver checks the passkey's assertion against the identifier's own domain: the authenticator data must carry the SHA-256 of that domain, and the client data's origin must be `https://<domain>` itself, not an origin under it (D-330, a record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among them). Every record that names a user therefore carries the domain inside what is signed, and the authenticator attests it, since a passkey signs only for its own site. A user of `cogmer.ai`, a user of an enterprise operator's domain and a tester on `cogmer.dev` can share a room, admitted by its guest list as any colleague is (D-024, admission is a guest list), with each user's records checked against that user's own domain. A domain grants nothing by itself, since a guest list names the whole identifier. The root's keys are not users and carry no domain (D-361, cogmer's root is an AWS KMS key and a security key kept offline, either of which signs).
 

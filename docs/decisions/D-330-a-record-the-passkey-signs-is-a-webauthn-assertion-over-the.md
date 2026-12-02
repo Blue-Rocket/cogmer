@@ -1,6 +1,6 @@
 # D-330 — A record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among them
 
-**Date:** 2026-11-29 · **Status:** not built · **Areas:** identity, trust
+**Date:** 2026-11-29 · **Status:** active · **Areas:** identity, trust
 
 **Decision.** A record the user's passkey signs (D-309, a user's master key is a passkey for their domain's site) is encoded as the other identity records are, each string as its 4-byte big-endian length and its bytes and each number as 8 bytes big-endian, behind a purpose tag (D-238, identity records are signed over length-prefixed fields and carried as JSON), with its scheme number as the field after the tag, and the SHA-256 of those bytes is both the record's hash and the challenge of the WebAuthn assertion that signs it. The fields, in order, are:
 

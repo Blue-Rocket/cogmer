@@ -269,9 +269,12 @@ persuaded us. The first sentence must make sense on its own.>
 **Revisit when** <a condition somebody could observe>.
 ```
 
-A decision is active when a user of the program built from the commit that holds it can use
-what it decides, and not built otherwise, including when its code is written but something it
-depends on, such as a key, a served file or another decision that is not built, is missing.
+A decision is not built when the program built from the commit that holds it lacks code that
+does what it decides, and active when that code is written and tested. A decision whose code is
+written and tested is active even while what it decides waits on a step outside the program,
+such as a key the root signs, a file a domain serves, a page published or a hosting service
+run, and `docs/open.md` names that step. A status read this way changes with the code, and
+not with the step that lets users reach the code.
 
 A new entry has no **Support.** An older entry that has one keeps it until somebody
 rewrites the entry. **Limits.** is rare: an entry has one only when something that
