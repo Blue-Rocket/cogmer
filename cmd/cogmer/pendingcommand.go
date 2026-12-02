@@ -1,0 +1,179 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// A command that needs the user's identity, typed on a computer that has none, is kept by the
+// daemon and run once the identity is made in the daemon's page, so that the user does not type it
+// again (D-394, a command typed on a computer before the identity exists runs once the identity is
+// made). A cloud task does the same once its user approves it (D-388).
+
+// pendingCommandFile keeps the command across a restart of the daemon, which making an identity
+// does not need but an update between the command and the page could cause.
+const pendingCommandFile = "pending-command.json"
+
+// pendingCommandLife is how long a kept command waits for the identity. A command older than this
+// is dropped unrun, since a user who makes the identity later may no longer want what they typed.
+const pendingCommandLife = time.Hour
+
+// pendingCommand is the command kept, with when it was asked for.
+type pendingCommand struct {
+	Intent taskIntent `json:"intent"`
+	Asked  time.Time  `json:"asked"`
+}
+
+func (d *Daemon) pendingCommandPath() string {
+	return filepath.Join(d.homeDirectory(), pendingCommandFile)
+}
+
+func (d *Daemon) loadPendingCommand() *pendingCommand {
+	raw, err := os.ReadFile(d.pendingCommandPath())
+	if err != nil {
+		return nil
+	}
+	var p pendingCommand
+	if json.Unmarshal(raw, &p) != nil {
+		return nil
+	}
+	return &p
+}
+
+func (d *Daemon) savePendingCommand(p pendingCommand) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	tmp := d.pendingCommandPath() + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, d.pendingCommandPath())
+}
+
+// handlePendingCommand keeps the command a computer with no identity asks to run once the identity
+// is made, replacing any command kept before it.
+func (d *Daemon) handlePendingCommand(w http.ResponseWriter, r *http.Request) {
+	var req taskIntentRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if d.isCloudSession() || d.id.HasUser() {
+		writeJSON(w, taskIntentResponse{Error: "this machine is not waiting for its identity"})
+		return
+	}
+	in := req.Intent
+	if in.Op != "create" && in.Op != "join" {
+		writeJSON(w, taskIntentResponse{Error: "only a create or a join is kept"})
+		return
+	}
+	in.Done, in.Failed, in.Founds = "", "", ""
+	if len(in.Room) > maxJoinRoom || strings.IndexFunc(in.Room, unicode.IsControl) >= 0 {
+		in.Room = ""
+	}
+	if err := d.savePendingCommand(pendingCommand{Intent: in, Asked: time.Now().UTC()}); err != nil {
+		writeJSON(w, taskIntentResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, taskIntentResponse{URL: identityPageURL("")})
+}
+
+// completePendingCommand runs, once, the command kept for the identity this machine has just
+// made, for the session that typed it, as the user's command would have run, and keeps what it
+// printed for the page to show.
+func (d *Daemon) completePendingCommand() {
+	p := d.loadPendingCommand()
+	if p == nil || p.Intent.Done != "" || p.Intent.Failed != "" {
+		return
+	}
+	if time.Since(p.Asked) > pendingCommandLife {
+		log.Printf("identity: the %s typed at %s waited more than %s for the identity and was not run", p.Intent.Op, p.Asked.Format(time.RFC3339), pendingCommandLife)
+		_ = os.Remove(d.pendingCommandPath())
+		return
+	}
+	in := p.Intent
+	env := []string{"COGMER_HOST=" + firstNonEmpty(in.Host, "claude")}
+	if h, ok := hostByName(in.Host); ok && h.SessionEnv() != "" && in.Session != "" {
+		env = append(env, h.SessionEnv()+"="+in.Session)
+	}
+	out, err := runTaskCommand(in, env)
+	if err != nil {
+		p.Intent.Failed = strings.TrimSpace(out)
+		if p.Intent.Failed == "" {
+			p.Intent.Failed = err.Error()
+		}
+		log.Printf("identity: the %s typed before the identity existed did not complete: %v: %s", in.Op, err, strings.TrimSpace(out))
+	} else {
+		p.Intent.Done = strings.TrimSpace(out)
+		log.Printf("identity: the %s typed before the identity existed completed", in.Op)
+	}
+	if err := d.savePendingCommand(*p); err != nil {
+		log.Printf("identity: what the %s printed was not kept for the page: %v", in.Op, err)
+	}
+	d.notify()
+}
+
+// pendingCommandView is the kept command as the identity page shows it.
+type pendingCommandView struct {
+	Command string `json:"command"`
+	Done    string `json:"done,omitempty"`
+	Failed  string `json:"failed,omitempty"`
+}
+
+// pendingView is the kept command for the page, or nil when there is none or it waited too long.
+func (d *Daemon) pendingView() *pendingCommandView {
+	p := d.loadPendingCommand()
+	if p == nil || time.Since(p.Asked) > pendingCommandLife+10*time.Minute {
+		return nil
+	}
+	name := map[string]string{"create": "room-create", "join": "room-join"}[p.Intent.Op]
+	return &pendingCommandView{Command: strings.TrimSpace(commandText("/cogmer:" + name)), Done: p.Intent.Done, Failed: p.Intent.Failed}
+}
+
+// keepCommandForIdentity is the command's side: it asks the daemon to keep in, with the session
+// that typed it, and reports whether the daemon did.
+func keepCommandForIdentity(in taskIntent) bool {
+	if h, err := currentHost(); err == nil && h != nil {
+		in.Host = h.Name()
+		if env := h.SessionEnv(); env != "" {
+			in.Session = os.Getenv(env)
+		}
+	}
+	if in.Session == "" {
+		return false
+	}
+	var res taskIntentResponse
+	if err := postLocalWithin("/identity/pending", taskIntentRequest{Intent: in}, &res, 3*time.Second); err != nil || res.Error != "" {
+		return false
+	}
+	return true
+}
+
+// writeIdentityNeededFor is the gate's word on a computer with no identity: the page that makes
+// it, and whether the command runs by itself once it is made.
+func writeIdentityNeededFor(w io.Writer, in taskIntent) {
+	kept := (in.Op == "create" || in.Op == "join") && daemonAlreadyServing(addr()) && keepCommandForIdentity(in)
+	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
+	fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
+	fmt.Fprintln(w)
+	openPage(w, identityPageURL(""))
+	fmt.Fprintln(w)
+	if kept {
+		fmt.Fprintln(w, "The page asks first whether you have used cogmer on another machine. Once your identity")
+		fmt.Fprintln(w, "is made, this command runs by itself for this session, and the page shows what it did.")
+		fmt.Fprintln(w, "Nothing more is typed here.")
+		return
+	}
+	fmt.Fprintln(w, "The page asks first whether you have used cogmer on another machine. When it is")
+	fmt.Fprintln(w, "done, run this command again.")
+}

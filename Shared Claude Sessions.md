@@ -871,6 +871,10 @@ Until the user's identity exists, a command that needs it points the user to the
 daemon's page and does nothing else, so that no identity is made without the user
 taking part.
 
+A command that creates or joins a room, typed before the identity exists, completes by itself
+for the session that typed it once the user has made the identity in the page, and the page shows
+what it did, so that the user does not type it a second time.
+
 The page first asks whether the user has used cogmer on another machine, so that a
 user who has is never made into a second peer by accident.
 

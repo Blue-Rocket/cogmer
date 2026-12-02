@@ -1534,9 +1534,12 @@ func runJoin(args []string) {
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
-		if !id.HasUser() && os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
-			// A cloud task's join is run again once its user approves the task, so an invitation
-			// from somebody this task cannot know yet needs the name for them now (D-388, a command in a cloud task runs once the user approves it).
+		if !id.HasUser() {
+			// A join is run again once the user approves a cloud task or makes the identity on a
+			// computer, with nobody there to answer, so an invitation from somebody this machine
+			// cannot know yet needs the name for them now (D-388, a command in a cloud task runs
+			// once the user approves it; D-394, a command typed on a computer before the identity
+			// exists runs once the identity is made).
 			name, roomID, _, host, full := parseInvitation(args[0])
 			if full && host != "" && len(args) < 2 {
 				fmt.Println("This invitation needs a name for whoever sent it as well, which is what you will call them:")

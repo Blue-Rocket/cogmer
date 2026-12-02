@@ -56,7 +56,7 @@ func needsUserIdentityFor(id *Identity, in taskIntent) bool {
 		writeCloudIdentityNeeded(os.Stdout, found)
 		return true
 	}
-	writeIdentityNeeded(os.Stdout)
+	writeIdentityNeededFor(os.Stdout, in)
 	return true
 }
 

@@ -138,6 +138,7 @@ async function load(){
 
 function ask(){
   show(`<p class="lead">Have you used cogmer on another machine?</p>
+    ${pendingCard()}
     <div class="card">
       <p style="margin:0 0 6px">Your identity is the same on every machine you use, so that a colleague
       who knows you on one knows you on all of them. Answer carefully: saying no when you have
@@ -228,9 +229,32 @@ function passkeyForm(msg){
   };
 }
 
-function done(text){
+// done says the identity is made. A command typed before it existed runs by itself once it is made
+// (D-394), so the page shows that command and, once it has run, what it printed.
+async function done(text){
+  try { state = await post('/identity/state'); } catch(e){}
+  if(state && state.pending){ pendingDone(text, Date.now() + 60000); return; }
   show(`<div class="card ok"><h2>Done</h2><p style="margin:0">${esc(text)}</p>
     <p class="hint">Go back to your session and run the command again.</p></div>`);
+}
+function pendingDone(text, deadline){
+  show(`<div class="card ok"><h2>Done</h2><p style="margin:0">${esc(text)}</p></div>${pendingCard()}`);
+  const p = state.pending;
+  if(p && !p.done && !p.failed && Date.now() < deadline){
+    setTimeout(async () => { try { state = await post('/identity/state'); } catch(e){} pendingDone(text, deadline); }, 1500);
+  }
+}
+function pendingCard(){
+  const p = state && state.pending;
+  if(!p) return '';
+  if(p.done) return `<div class="card ok"><h2>${esc(p.command)} ran in your session</h2>
+    <p style="margin:0;white-space:pre-wrap">${esc(p.done)}</p><p class="hint">Nothing more needs typing there.</p></div>`;
+  if(p.failed) return `<div class="card stop"><h2>${esc(p.command)} did not complete</h2>
+    <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
+  if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
+    <p style="margin:0">The command you typed is running for your session.</p></div>`;
+  return `<div class="card"><h2>${esc(p.command)} is waiting</h2>
+    <p style="margin:0">The command you typed runs by itself in your session once your identity is made.</p></div>`;
 }
 
 // --- adding this machine from another of yours ---
@@ -325,6 +349,7 @@ function machines(msg){
       <td><button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
+    ${pendingCard()}
     ${custodyCard()}
     ${state.statement ? `<div class="card"><h2>Where ${esc(state.domain)} departs from cogmer's commitments</h2>
       <p style="margin:0 0 6px;white-space:pre-wrap">${esc(state.statement)}</p>

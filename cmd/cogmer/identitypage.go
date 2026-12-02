@@ -72,6 +72,8 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// script asks the guarded routes below.
 	mux.HandleFunc("/identity", d.handleIdentityPage)
 	mux.HandleFunc("/identity/state", guardLocal(d.handleIdentityState))
+	// A command typed before the identity exists, which the daemon runs once it is made (D-394).
+	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
 	mux.HandleFunc("/identity/join/start", guardLocal(d.handleJoinStart))
 	mux.HandleFunc("/identity/join/status", guardLocal(d.handleJoinStatus))
 	mux.HandleFunc("/identity/join/confirm", guardLocal(d.handleJoinConfirm))
@@ -164,6 +166,9 @@ type identityState struct {
 	// commitments, which the user's colleagues are shown too (D-380). It is empty for an
 	// operator that departs from none.
 	Statement string `json:"statement,omitempty"`
+	// Pending is the command typed before the identity existed, which runs once it is made
+	// (D-394), and what it printed once it has run.
+	Pending *pendingCommandView `json:"pending,omitempty"`
 }
 
 func hostname() string {
@@ -178,6 +183,9 @@ func (d *Daemon) handleIdentityState(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) identityState() identityState {
 	id := d.id
 	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isCloudSession()}
+	if !st.Cloud {
+		st.Pending = d.pendingView()
+	}
 	if !id.HasUser() {
 		return st
 	}
@@ -331,6 +339,12 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	// so that upgrading costs no room (D-243, a room from before user identities takes
 	// one guest list, founded by the users whose machines wrote its turns).
 	d.carryRooms()
+	// A command typed before the identity existed runs now, once the lock this holds is let go
+	// (D-394, a command typed on a computer before the identity exists runs once the identity is
+	// made).
+	if !d.isCloudSession() {
+		go d.completePendingCommand()
+	}
 	return nil
 }
 
