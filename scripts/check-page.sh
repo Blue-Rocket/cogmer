@@ -6,7 +6,9 @@
 # plugin/page-checksums.txt, or with --sign the signing page and the cloud session's page, built by
 # build-sign.sh, with plugin/sign-checksums.txt. Given the address the page is served at, such as
 # https://<id>.cogmer.ai or https://<domain>/sign/, it also fetches each file the address serves and
-# compares it with the same hashes.
+# compares it with the same hashes. With --sign it also fetches /i and /r at the address's origin, which
+# serve the bytes of link.html (D-404, an invitation link and its reply verify two colleagues over a
+# channel they trust, with no call), and compares each with link.html's hash.
 #
 #   scripts/check-page.sh [--sign] [commit] [page address]     (default HEAD, and no address)
 set -euo pipefail
@@ -60,6 +62,19 @@ while read -r sum name; do
     fi
   fi
 done <<< "$pins"
+if [ -n "$address" ] && [ "$build" = build-sign.sh ]; then
+  origin=$(printf '%s' "$address" | sed -E 's|^([a-z]+://[^/]+).*|\1|')
+  link=$(awk '$2 == "link.html" {print $1}' <<< "$pins")
+  for path in i r; do
+    served=$(curl -fsSL --max-time 60 "$origin/$path" | sha256 || true)
+    if [ -n "$link" ] && [ "$served" = "$link" ]; then
+      printf '  served   ok  /%s as link.html\n' "$path"
+    else
+      printf '  served   MISMATCH  /%s as link.html\n' "$path"
+      fail=1
+    fi
+  done
+fi
 for f in $(cd "$work/page" && find . -type f | sed 's|^\./||' | sort); do
   case " $pinned " in *" $f "*) ;; *) printf '  built    UNPINNED  %s\n' "$f"; fail=1 ;; esac
 done

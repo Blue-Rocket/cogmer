@@ -81,8 +81,8 @@ once for the task and its room. If you have no cogmer passkey yet, the page lead
 a machine cogmer hosts for you, and offers a computer of your own beneath it, where your identity
 lives and which renews your tasks' approval while they run; with a computer of your own, no
 operator holds your rooms, and your tasks share only while that computer is on. The start page,
-https://cogmer.ai/start, gives the marketplace to add on claude.ai and a link to your account's
-plugin settings. A task that nobody is there to approve, such as a scheduled one, needs a
+https://cogmer.ai/start, gives the marketplace to add on claude.ai and names in words the path to
+your account's plugin settings. A task that nobody is there to approve, such as a scheduled one, needs a
 token: on the machines page of one of your machines, `/cogmer:self-machines`, add one for the rooms such
 tasks take part in, sign it with your passkey, and upload the plugin the page offers once. Only your
 own machines honor the token, and withdrawing it there stops them; a task it approved shares for up to
@@ -133,10 +133,11 @@ machine that an operator hosts, it first asks that operator's wake host, `wake.c
 cogmer, to start the machine, which shows the operator your network address, when you did so,
 and which hosted machine you reached.
 
-Each release publishes the SHA-256 of every file of the page your passkey signs on, and of the page
-beside it that a cloud session's link opens, in `plugin/sign-checksums.txt`. From a clone of this
-repository, `scripts/check-page.sh --sign v<version> https://cogmer.ai/sign/` rebuilds both pages
-from that release and compares them, and what `cogmer.ai` serves at `/sign/`, with those hashes.
+Each release publishes the SHA-256 of every file of the page your passkey signs on, of the page
+beside it that a cloud session's link opens, and of the page an invitation link opens, in
+`plugin/sign-checksums.txt`. From a clone of this repository, `scripts/check-page.sh --sign
+v<version> https://cogmer.ai/sign/` rebuilds the pages from that release and compares them, what
+`cogmer.ai` serves at `/sign/`, and what it serves at `/i` and `/r`, with those hashes.
 
 ## A hosted machine's page
 

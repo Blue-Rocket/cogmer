@@ -777,7 +777,8 @@ func TestTheHostedPageBuildsToTheSameBytesInAnotherPlace(t *testing.T) {
 // commit, and against what an address serves: scripts/check-page.sh passes for the page as built and
 // served, and fails for a served file that differs and for a commit whose page no longer matches its
 // hashes. It does so for the hosted page and, with --sign, for the signing page and the cloud
-// session's page beside it, at the address under /sign/ that a domain serves them at (D-349).
+// session's page beside it, at the address under /sign/ that a domain serves them at (D-349), and
+// for the link's page that the domain serves at /i and /r (D-404).
 func TestCheckPageComparesARebuiltAndAServedPageWithTheReleasesHashes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the page and runs git")
@@ -858,11 +859,29 @@ func checkPageAgainstARelease(t *testing.T, flag, build, sums, under, script, so
 		root := filepath.Join(t.TempDir(), "served")
 		served := filepath.Join(root, under)
 		must("bash", build, served)
+		if flag == "--sign" {
+			for _, p := range []string{"i", "r"} {
+				if err := os.WriteFile(filepath.Join(root, p), mustRead(t, filepath.Join(served, "link.html")), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		srv := httptest.NewServer(http.FileServer(http.Dir(root)))
 		t.Cleanup(srv.Close)
 		address := srv.URL + "/" + under
 		if out := must("bash", check("HEAD", address)...); !strings.Contains(out, "served   ok  index.html") || strings.Contains(out, "MISMATCH") {
 			t.Errorf("the page as served: %s", out)
+		}
+		if flag == "--sign" {
+			f, _ := os.OpenFile(filepath.Join(root, "r"), os.O_APPEND|os.O_WRONLY, 0)
+			f.WriteString("\n<script src=https://elsewhere.example/x.js></script>\n")
+			f.Close()
+			if out, err := run("bash", check("HEAD", address)...); err == nil || !strings.Contains(out, "served   MISMATCH  /r as link.html") || !strings.Contains(out, "served   ok  /i as link.html") {
+				t.Errorf("a reply page that differs from link.html passed: %v\n%s", err, out)
+			}
+			if err := os.WriteFile(filepath.Join(root, "r"), mustRead(t, filepath.Join(served, "link.html")), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		f, _ := os.OpenFile(filepath.Join(served, script), os.O_APPEND|os.O_WRONLY, 0)
 		f.WriteString("\nfetch('https://elsewhere.example/');\n")
