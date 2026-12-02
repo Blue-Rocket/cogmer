@@ -269,6 +269,10 @@ persuaded us. The first sentence must make sense on its own.>
 **Revisit when** <a condition somebody could observe>.
 ```
 
+A decision is active when a user of the program built from the commit that holds it can use
+what it decides, and not built otherwise, including when its code is written but something it
+depends on, such as a key, a served file or another decision that is not built, is missing.
+
 A new entry has no **Support.** An older entry that has one keeps it until somebody
 rewrites the entry. **Limits.** is rare: an entry has one only when something that
 nothing checks could hurt a reader who did not know it.

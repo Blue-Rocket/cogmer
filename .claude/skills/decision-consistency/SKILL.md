@@ -64,9 +64,11 @@ changed decision.
 6. **A limit crossed.** The changed decision relies on something another decision's
    **Limits.** says does not hold.
 7. **A status the code does not bear out.** A changed or cited decision says "not built"
-   and code or tests cite it, or says "active" and nothing in the code, the tests or
-   `docs/open.md` bears on it. The second is a question and not a finding, since a
-   decision can govern a choice that no code names. A decision whose status just changed to
+   and a user of the program can use what it decides, or says "active" and a user cannot,
+   because its code is not written or something it depends on is missing, as the paragraph
+   after the decision template in `docs/writing.md` defines the two. A decision that says
+   "active" and that nothing in the code, the tests or `docs/open.md` bears on is a question
+   and not a finding, since a decision can govern a choice that no code names. A decision whose status just changed to
    "active" is read against any open item that says when it becomes active, and reported
    when that condition is not met. Whether a decision is built in full is the person's
    to judge: say what the code covers and what the decision says, and stop there.
