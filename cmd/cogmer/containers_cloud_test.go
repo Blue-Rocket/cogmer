@@ -62,6 +62,15 @@ func containerRelay(t *testing.T, c *cluster) string {
 	return c.relay
 }
 
+// withClusterRelay has every machine c starts from now on register with containerRelay, as every
+// machine of a passkey user registers with its domain's relay, so that a machine added with the
+// passkey alone dials an existing one there by its key (D-398, a machine is added with the user's
+// passkey alone).
+func withClusterRelay(t *testing.T, c *cluster) {
+	t.Helper()
+	c.env = append(c.env, "COGMER_RELAY_URL="+containerRelay(t, c))
+}
+
 // approveCloudJoin does what the user does on the cloud session's page for room: it
 // takes the link the session's commands print, dials the key the link names through the
 // relay with the page's Noise handshake, opens with the token, asks for the join record

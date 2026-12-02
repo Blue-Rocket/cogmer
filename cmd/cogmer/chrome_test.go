@@ -498,8 +498,8 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.mu.Lock()
 	made, used := b.made, b.used
 	b.mu.Unlock()
-	if made != 1 || used != 3 {
-		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 3: the first shared key, where the machine runs and the sign-in", made, used)
+	if made != 1 || used != 2 {
+		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 2: the first run's records and the sign-in (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes)", made, used)
 	}
 	b.logWhatThePasskeyGave()
 }

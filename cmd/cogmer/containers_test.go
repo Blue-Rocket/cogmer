@@ -948,13 +948,14 @@ func TestContainerMainTurnCrossesAPartitionAndACrash(t *testing.T) {
 	mustSee(t, "bob", got, "alice says this after bob is back")
 }
 
-// TestContainerUsersMachineAddedWithWordsSharesTheRoom runs this tree's binary: two
+// TestContainerUsersMachineAddedWithThePasskeySharesTheRoom runs this tree's binary: two
 // users make their identities in the identity page, pair, and share a room, and bob
-// adds a second machine with the machine words. A turn from bob's second machine
+// adds a second machine with his passkey. A turn from bob's second machine
 // reaches alice as bob's, and reaches bob's first machine marked as bob's own (D-232,
 // a user's own turn from another session is injected as a report marked as the user's).
-func TestContainerUsersMachineAddedWithWordsSharesTheRoom(t *testing.T) {
+func TestContainerUsersMachineAddedWithThePasskeySharesTheRoom(t *testing.T) {
 	c := newCluster(t)
+	withClusterRelay(t, c)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
 
 	got := handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")

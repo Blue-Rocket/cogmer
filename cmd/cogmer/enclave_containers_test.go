@@ -27,6 +27,7 @@ func (m *box) joinAs(t *testing.T, session, room string) {
 // acknowledges him (D-377). Bob's held machine joins the enclave and receives nothing (D-374).
 func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t *testing.T) {
 	c := newCluster(t)
+	withClusterRelay(t, c)
 	img := harnessImage(t, imageWork)
 	alice, bob, cal := c.start("alice", img), c.start("bob", img), c.start("cal", img)
 	alice.createUser("Alice", "alice-laptop")
