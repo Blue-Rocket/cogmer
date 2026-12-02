@@ -2,15 +2,14 @@ package main
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
 // An offer of an enclave carries its founding, which the invited user's machine keeps with
 // the offer only when it hashes to the room offered, and the user is told before joining that
-// the room is an enclave and that it keeps no copy on their machine that someone else holds,
-// so that a cloud session of theirs takes its history from the machines the enclave admits
-// (D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave
+// the room is an enclave, that their machine someone else holds will keep no copy of it, and
+// where their cloud sessions get its history: their colleagues' computers and their own, or the
+// machines the enclave allows when it allows an operator (D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave
 // admits). An ordinary room's offer carries none.
 func TestAnEnclavesOfferTellsTheInvitedUserBeforeJoining(t *testing.T) {
 	ana := newPasskeyTestUser(t, "ana")
@@ -36,12 +35,17 @@ func TestAnEnclavesOfferTellsTheInvitedUserBeforeJoining(t *testing.T) {
 	if !ok || !got.Enclave.founds(room.RoomID) {
 		t.Fatalf("the offer kept is %+v", got)
 	}
-	note := m.offerEnclaveNote(bo.id, got.Enclave)
-	if !strings.Contains(note, "an enclave") || !strings.Contains(note, "keeps no copy on your ‘server’, held by acme.test") {
+	want := "This room is an enclave: its turns are kept only on computers its guests control. Your ‘server’, held by acme.test, won't keep a copy. Your cloud sessions get the room's history from your colleagues' computers and your own, so a new session sees earlier turns only while one of those is on."
+	if note := m.offerEnclaveNote(bo.id, got.Enclave); note != want {
 		t.Errorf("the user with a machine someone else holds is told %q", note)
 	}
-	if note := m.offerEnclaveNote(ana.id, got.Enclave); !strings.Contains(note, "an enclave") || strings.Contains(note, "no copy") {
+	if note := m.offerEnclaveNote(ana.id, got.Enclave); note != "This room is an enclave: its turns are kept only on computers its guests control." {
 		t.Errorf("a user with no machine someone else holds is told %q", note)
+	}
+	allowing := EnclaveFounding{Custodians: []string{"acme.example"}}
+	want = "This room is an enclave: its turns are kept only on computers its guests control, or by acme.example. Your ‘server’, held by acme.test, won't keep a copy. Your cloud sessions get the room's history from the machines the enclave allows, so a new session sees earlier turns only while one of those is on."
+	if note := m.offerEnclaveNote(bo.id, &allowing); note != want {
+		t.Errorf("the user is told of an enclave that allows an operator %q", note)
 	}
 
 	forged := *o.Enclave

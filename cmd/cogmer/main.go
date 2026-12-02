@@ -1374,7 +1374,7 @@ func runRooms() {
 				fmt.Printf(commandText("  %-24s from %-20s  /cogmer:room-join %s\n"),
 					o.RoomName, m.ShownAs(o.Host), o.RoomName)
 				if note := m.offerEnclaveNote(id.User, o.Enclave); note != "" {
-					fmt.Printf("    %s is %s.\n", o.RoomName, note)
+					fmt.Printf("    %s\n", note)
 				}
 			}
 		}
@@ -1695,7 +1695,7 @@ func runJoin(args []string) {
 					fmt.Printf("  %-20s from %s\n", o.RoomName,
 						m.ShownAs(o.Host))
 					if note := m.offerEnclaveNote(id.User, o.Enclave); note != "" {
-						fmt.Printf("    %s is %s.\n", o.RoomName, note)
+						fmt.Printf("    %s\n", note)
 					}
 				}
 				return

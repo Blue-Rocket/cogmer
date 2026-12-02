@@ -1015,10 +1015,12 @@ when they run on a computer the user controls, and never from that hosted machin
 enclave need not shut a hosted colleague out.
 
 A user invited to an enclave is told, before joining, that the room is an enclave and which
-operators it allows, and, when they have a machine on a computer someone else holds that the
-enclave does not allow, that the enclave keeps no copy there, and a cloud session's view in the
-enclave tells them so again, so that the user knows before joining where their history of it
-comes from.
+operators it allows. When they have a machine on a computer someone else holds that the enclave
+does not allow, they are also told that the machine will keep no copy, that their cloud
+sessions get the enclave's history from the machines the enclave admits, their colleagues' and
+their own, and that a new session therefore sees earlier turns only while one of those is on. A
+cloud session's view in the enclave tells them so again, so that the user knows before joining
+where their history of it comes from and when a new session lacks it.
 
 A machine on a computer someone else holds says, in its view of an enclave, that it holds
 none of the enclave and why, so that a user is not left wondering why it shows nothing.

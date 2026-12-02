@@ -463,9 +463,9 @@ const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns
 
 // enclaveViewNote is what the view says about an enclave on this machine: why the machine holds
 // none of it, or, in a cloud session of a user with a machine on a computer someone else holds,
-// that the enclave keeps no copy on that machine and the session takes its history from the
-// enclave's other machines (D-371, a hosted user's cloud session in an enclave syncs with the machines
-// the enclave admits).
+// that the machine keeps no copy of the enclave and where the user's cloud sessions get its
+// history (D-371, a hosted user's cloud session in an enclave syncs with the machines the
+// enclave admits).
 func (d *Daemon) enclaveViewNote(roomID string) string {
 	if why := d.enclaveRefusal(d.members.EnclaveCustodians(roomID)); why != "" {
 		return why
@@ -474,47 +474,73 @@ func (d *Daemon) enclaveViewNote(roomID string) string {
 		return ""
 	}
 	allowed := d.members.EnclaveCustodians(roomID)
-	var held []uiHeld
-	for _, h := range d.members.HeldElsewhere(d.id.User) {
-		if !slices.Contains(allowed, h.Holder) {
-			held = append(held, h)
-		}
-	}
+	held := heldOutsideEnclave(d.members.HeldElsewhere(d.id.User), allowed)
 	if len(held) == 0 {
 		return ""
 	}
-	var names []string
-	for _, h := range held {
-		names = append(names, "\u2018"+h.Machine+"\u2019, held by "+h.Holder)
+	verb := "keeps"
+	if len(held) > 1 {
+		verb = "keep"
 	}
-	return "This enclave keeps no copy on your " + strings.Join(names, "; ") + ". This session takes its history from the machines the enclave admits, yours on computers you control among them."
+	return "Your " + joinHeld(held) + ", " + verb + " no copy of this enclave. " + enclaveHistoryText(allowed)
 }
 
 // offerEnclaveNote is what a user is told, before joining, of an offered room the offer
 // proves an enclave: that it is one and which operators it allows, and for each machine of
-// the user's own held by somebody it does not allow, that the enclave keeps no copy there,
-// so that a cloud session takes the enclave's history from the machines it admits (D-371, a
-// hosted user's cloud session in an enclave syncs with the machines the enclave admits). It is
-// empty for an ordinary room.
+// the user's own held by somebody it does not allow, that the machine will keep no copy and
+// where the user's cloud sessions get the enclave's history (D-371, a hosted user's cloud
+// session in an enclave syncs with the machines the enclave admits). It is empty for an
+// ordinary room.
 func (m *Membership) offerEnclaveNote(user string, f *EnclaveFounding) string {
 	if f == nil {
 		return ""
 	}
-	note := "an enclave, which keeps its turns only on computers its guests control"
+	note := "This room is an enclave: its turns are kept only on computers its guests control"
 	if len(f.Custodians) > 0 {
-		note += " or held by " + custodianText(f.Custodians)
+		note += ", or by " + strings.Join(f.Custodians, " or ")
 	}
-	var names []string
-	for _, h := range m.HeldElsewhere(user) {
-		if !slices.Contains(f.Custodians, h.Holder) {
-			names = append(names, "\u2018"+h.Machine+"\u2019, held by "+h.Holder)
-		}
-	}
-	if len(names) > 0 {
-		note += ". It keeps no copy on your " + strings.Join(names, "; ") +
-			", so a cloud session of yours takes its history from the machines the enclave admits"
+	note += "."
+	if held := heldOutsideEnclave(m.HeldElsewhere(user), f.Custodians); len(held) > 0 {
+		note += " Your " + joinHeld(held) + ", won't keep a copy. " + enclaveHistoryText(f.Custodians)
 	}
 	return note
+}
+
+// heldOutsideEnclave is each of held whose holder is not among an enclave's custodians.
+func heldOutsideEnclave(held []uiHeld, custodians []string) []uiHeld {
+	var out []uiHeld
+	for _, h := range held {
+		if !slices.Contains(custodians, h.Holder) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// joinHeld names machines someone else holds, each with its holder.
+func joinHeld(held []uiHeld) string {
+	var names []string
+	for _, h := range held {
+		names = append(names, "\u2018"+h.Machine+"\u2019, held by "+h.Holder)
+	}
+	switch len(names) {
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + ", and " + names[1]
+	}
+	return strings.Join(names[:len(names)-1], "; ") + "; and " + names[len(names)-1]
+}
+
+// enclaveHistoryText says where a user's cloud sessions get an enclave's history. Where the
+// enclave allows operators, their hosted machines hold it too, so it names the machines the
+// enclave allows rather than computers.
+func enclaveHistoryText(custodians []string) string {
+	from := "your colleagues' computers and your own"
+	if len(custodians) > 0 {
+		from = "the machines the enclave allows"
+	}
+	return "Your cloud sessions get the room's history from " + from + ", so a new session sees earlier turns only while one of those is on."
 }
 
 // UsersWithHosting is every user this machine keeps a hosted machine's certificates for.
