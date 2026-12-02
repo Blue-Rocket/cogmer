@@ -173,8 +173,8 @@ func runMachines() {
 		writeIdentityNeeded(os.Stdout)
 		return
 	}
-	fmt.Println("Your machines are managed in a page in your browser, where adding one shows two words")
-	fmt.Println("to compare and nothing passes through this session.")
+	fmt.Println("Your machines are managed in a page in your browser, where your passkey adds one")
+	fmt.Println("and nothing passes through this session.")
 	fmt.Println()
 	openPage(os.Stdout, identityPageURL("machines"))
 }
