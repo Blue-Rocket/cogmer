@@ -91,8 +91,9 @@ including the model's shell, can read it. The sandbox then needs to reach the ho
 of your organization allows under Organization settings, Capabilities, as allowed domains. If you made
 your identity with a passkey, the domains are `cogmer.ai` and `*.cogmer.ai`. The wildcard covers the
 relay, the wake host that starts a hosted machine before a request to it, and the hosted machines
-themselves, and `cogmer.ai` serves the list of operators cogmer has revoked. A wildcard entry does not
-reach the domain without a subdomain, so both entries are needed. If your identity came from a
+themselves. `cogmer.ai` serves the list of operators cogmer has revoked, and the records from which a
+task you approve with your passkey learns who you are and which hosted machines are yours. A wildcard
+entry does not reach the domain without a subdomain, so both entries are needed. If your identity came from a
 recovery phrase, the domains are those two and `tailcat.dev`, `tc301a.ipn.dev`, `tc302a.ipn.dev`,
 `tc303a.ipn.dev` and `tc304a.ipn.dev`, until you move to a passkey. A colleague whose identity
 belongs to another service is reached only where that service's domain is allowed the same way. That
