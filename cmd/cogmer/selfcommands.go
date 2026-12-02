@@ -140,7 +140,7 @@ func writeIdentityNeeded(w io.Writer) {
 	fmt.Fprintln(w)
 	openPage(w, identityPageURL(""))
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "The page asks first whether you have used cogmer on another machine. When it is")
+	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")
 	fmt.Fprintln(w, "done, run this command again.")
 }
 

@@ -169,11 +169,11 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	openPage(w, identityPageURL(""))
 	fmt.Fprintln(w)
 	if kept {
-		fmt.Fprintln(w, "The page asks first whether you have used cogmer on another machine. Once your identity")
+		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. Once your identity")
 		fmt.Fprintln(w, "is made, this command runs by itself for this session, and the page shows what it did.")
 		fmt.Fprintln(w, "Nothing more is typed here.")
 		return
 	}
-	fmt.Fprintln(w, "The page asks first whether you have used cogmer on another machine. When it is")
+	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")
 	fmt.Fprintln(w, "done, run this command again.")
 }
