@@ -1806,11 +1806,11 @@ Alice, in a session in the room:
          /cogmer:room-invite Ben
          → https://cogmer.ai/i#…   sent to Ben in a chat they share
 
-Ben opens it, sees "Join misty-canyon from Alice?", and taps his passkey
-         → a reply link, which he sends back in the same chat
+Ben opens it, sees "Join misty-canyon from Alice?", and taps their passkey
+         → a reply link, which Ben sends back in the same chat
 
 Alice opens the reply, sees "Add Ben to misty-canyon?", and taps her passkey
-         → Ben is verified and admitted, and the room is offered to his machines
+         → Ben is verified and admitted, and the room is offered to Ben's machines
 ```
 
 An invitation names the room and the colleague the inviting user means it for, and it
@@ -3161,7 +3161,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 → a page opens: ribcage tambourine   → both say yes → verified
 
 # or with no call, by links in a chat you both use
-/cogmer:room-invite David   → a link you send David → he taps, sends a reply → you tap → verified
+/cogmer:room-invite David   → a link you send David → David taps, sends a reply → you tap → verified
 
 # once for each further machine, on that machine
 /cogmer:self-status
