@@ -258,3 +258,31 @@ func TestTheRealOverlayCheckPassesForALiveServerAndFailsForADeadOne(t *testing.T
 		t.Errorf("an address nobody serves was reported reached: %+v", got)
 	}
 }
+
+// A cloud session's daemon that is not attached to its relay is most often refused by the
+// sandbox's network settings, which a restart does not change, so the status names the host the
+// sandbox has to be allowed to reach and who allows it. A session on a computer says nothing of it.
+func TestACloudSessionNotAttachedToItsRelayNamesTheHostToAllow(t *testing.T) {
+	t.Setenv("COGMER_HOME", t.TempDir())
+	t.Setenv(cloudKeyVar, "")
+	key := strings.Repeat("A", 43)
+	overlayAnswers(t, SelfCheck{Overlay: true, Error: "not registered with the relay: 403 Forbidden"}, true)
+	for _, c := range []struct {
+		endpoint, host string
+	}{
+		{"cr://" + key, "relay.cogmer.ai"},
+		{"cr://" + key + "@relay.example.org", "relay.example.org"},
+	} {
+		t.Setenv("CLAUDE_CODE_REMOTE", "true")
+		_, why, _ := checkReachable(c.endpoint)
+		for _, w := range []string{"not attached to a relay", "may not reach " + c.host, "owner of your organization", "allowed domain", "network access setting"} {
+			if !strings.Contains(why, w) {
+				t.Errorf("%s in a cloud session: the reason lacks %q: %q", c.endpoint, w, why)
+			}
+		}
+		t.Setenv("CLAUDE_CODE_REMOTE", "")
+		if _, why, _ := checkReachable(c.endpoint); strings.Contains(why, "cloud session") {
+			t.Errorf("%s outside a cloud session speaks of one: %q", c.endpoint, why)
+		}
+	}
+}

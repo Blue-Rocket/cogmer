@@ -6,7 +6,7 @@
 
 **Rejected.**
 - *Waiting in every session.* A machine of the user's own fetches the program once, at its first session, so answering at once costs a second command only once there, and a wait would hold up a session the user may want to go on working in.
-- *A bound longer than about a minute.* Claude Code 2.1.328 runs a command's shell line through its Bash tool with no timeout of its own, so the tool's default of 120 seconds applies, and the same default applies when the model runs the line (read in Claude Code's code on 2026-12-02, `BASH_DEFAULT_TIMEOUT_MS`). A line still running at that limit is stopped, and a command whose line does not end cleanly is abandoned with no model turn to explain it, as D-191 (a command answers at once and says what to do when the install is not finished) records for one that exits non-zero, so the wait and the command after it have to finish well inside the limit.
+- *A bound longer than about a minute.* Claude Code 2.1.328 runs a command's shell line through its Bash tool with no timeout of its own, so the tool's default of 120 seconds applies, and the same default applies when the model runs the line (`5ad2574`). A line still running at that limit is stopped, and a command whose line does not end cleanly is abandoned with no model turn to explain it, as D-191 (a command answers at once and says what to do when the install is not finished) records for one that exits non-zero, so the wait and the command after it have to finish well inside the limit.
 
 **Limits.** No behavior check covers the 120-second default, so a Claude Code that lowered it below the wait and the command together would fail the first command of a task with no explanation.
 
