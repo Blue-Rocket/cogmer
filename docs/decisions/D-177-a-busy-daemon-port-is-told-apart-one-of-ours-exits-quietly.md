@@ -9,10 +9,11 @@ session-start hook relays to the model.
 **Support.**
 - Several sessions start at once and race to start the daemon, and one wins, so
   losing the race is the ordinary outcome. §29 (starting the daemon).
-- Anything else holding the port is a real fault, and the only route from a detached daemon
-  to a person is by way of what the model says. D-033 (the room cannot be displayed inside
-  Claude Code), D-036 (MCP logging notifications are not a display channel), D-075 (the
-  install has a state, and absence is not an inference).
+- Anything else holding the port is a real fault, and a detached daemon reaches a person only
+  through the session-start hook, which gives the model the reason and shows the person one
+  line. D-033 (the room cannot be displayed inside Claude Code), D-036 (MCP logging
+  notifications are not a display channel), D-282 (the person is shown one line when the
+  install finishes and when cogmer needs repair), `plugin/hooks-handlers/session-start.sh`.
 - `daemonAlreadyServing` reads `/healthz`, which names the peer the daemon belongs to.
   `cmd/cogmer/main.go`, `daemonAlreadyServing` and `daemonStateFile`.
 

@@ -134,7 +134,15 @@ func (d *Daemon) publishChain() {
 	own := Chain{Shared: d.id.Chain.Shared}
 	d.withStamp(&own)
 	machine := d.ownFiling()
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, d.members.HostingOf(d.id.User), own.Stamp, machine); err != nil {
+	// A machine files only its own records, since one that has not heard of another machine's
+	// newer certificates would file stale ones for it (D-402, every machine's certificate and
+	// custody record is filed with the domain's copy of chains): a hosted machine files its
+	// operator's certificates of itself, and any other machine files none.
+	var hosting []Hosting
+	if h := d.id.Chain.Hosting; h != nil {
+		hosting = []Hosting{*h}
+	}
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, hosting, own.Stamp, machine); err != nil {
 		log.Printf("identity: the copy of your keys at %s was not updated: %v", d.domain(), err)
 		return
 	}

@@ -18,8 +18,12 @@ domain's site).
 - Not passing through the model and being a terminal are different properties, and the view
   has the first without the second. D-175 (a terminal command exists for diagnostics, the
   daemon's lifecycle, a machine's identity and testing).
-- The ceremony is unchanged by moving its display: two words from a live exchange, compared
-  aloud on a call by both people at once, with no way to skip the call. D-055 (a peer is verified by the two words or by links, never by a whole key).
+- The word ceremony is unchanged by moving its display: two words from a live exchange,
+  compared aloud on a call by both people at once. The other way to verify, an invitation
+  link and its reply, needs no call. D-055 (a peer
+  is verified by the two-word comparison or by an invitation link and its reply, never by
+  comparing a whole key), D-404 (an invitation link and its reply verify two colleagues over
+  a channel they trust, with no call).
 - The daemon and its view are a local service and a web page, so every piece of experience
   placed there is a piece a second host does not have to reimplement, and it gets there
   without an adapter or a speculative abstraction. D-043 (a second host is prepared for by

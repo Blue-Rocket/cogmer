@@ -660,7 +660,7 @@ func TestACertificateCarriesItsMachinesChain(t *testing.T) {
 
 // Two users pair: each machine names its user, the two words are computed over the
 // two users' identifiers and match, and the verification then covers a machine one of
-// them adds later (D-048, verification is a live commit-then-reveal exchange; D-052, verifying a peer is its own act, run once).
+// them adds later (D-048, verification is a live commit-then-reveal exchange; D-052, the two-word comparison is its own act, run by both users at once).
 func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachine(t *testing.T) {
 	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)

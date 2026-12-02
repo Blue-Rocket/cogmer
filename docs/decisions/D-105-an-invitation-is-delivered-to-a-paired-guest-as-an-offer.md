@@ -22,10 +22,12 @@ given a string to send by hand only when the daemon reaches none of the guest's 
 - A host who cannot reach the guest is told at the moment of inviting and handed the string to
   send, where a string as the only path means nobody learns whether it was needed.
   `cmd/cogmer/offer.go`.
-- Recovery from an address change is an outlier and forming a room is an everyday act, and with
-  a stable overlay address a host fails to reach a guest only after a restart and an
-  unreachable relay. D-104 (the overlay address holds no secret and is the same at every
-  start).
+- Recovery from an address change is an outlier and forming a room is an everyday act, and a
+  machine's relay address is its machine key, the same at every start and on every network,
+  so a host fails to reach a guest only when the guest's machines or their relay cannot be
+  reached. D-335 (a machine's relay address is its machine key, and cogmer's relay serves it
+  unless the address names another), D-342 (a machine is reached through its domain's relay
+  or at a hosted machine's certified public name).
 
 **Rejected.**
 - *The guest polling for offers.* It requires every pair of paired users to keep contact

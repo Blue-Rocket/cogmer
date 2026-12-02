@@ -18,4 +18,8 @@ finds no daemon listening just after one was started is held for it).
 **Rejected.**
 - *The user starting the daemon by hand.* Installing would not be the whole of setup.
 
+**Limits.** The first session after an install or an update waits while its session-start hook
+unpacks the program, under 0.7s in `b95bd2c` (D-392, the plugin carries the program for each
+target, compressed, and its first hook unpacks the one for the machine).
+
 **Revisit when** starting the daemon is found to delay a session.

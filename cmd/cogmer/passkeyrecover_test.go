@@ -12,7 +12,8 @@ import (
 
 // fakeDirectory is the copy of each user's chain that cogmer.ai keeps, in memory, which
 // files a chain only when its head's assertion verifies under its user, a hosted machine's
-// certificates only when they verify and name that user, and a stamp only when it stamps the
+// certificates only when they verify and name that user, keeping the latest of each hosted machine
+// and dropping none a filing leaves out, and a stamp only when it stamps the
 // user, keeping one held when a filing has none, and a machine's certificate and custody record
 // only when they verify under the chain filed with them and the user's passkey, keeping the
 // latest of each machine, as the directory does.
@@ -48,7 +49,7 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 	for i, c := range f.filed[credential] {
 		if c.User == user {
 			f.filed[credential][i].Chain = append([]SharedKeyCert{}, chain...)
-			f.filed[credential][i].Hosting = hosted
+			f.filed[credential][i].Hosting = withHosted(c.Hosting, hosted)
 			if c.Stamp == nil {
 				f.filed[credential][i].Stamp = stamp
 			}
@@ -64,6 +65,25 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 	}
 	f.filed[credential] = append(f.filed[credential], fc)
 	return nil
+}
+
+// withHosted keeps one pair of hosting certificates for each hosted machine, a later filing's
+// replacing an earlier one, and drops none that a filing leaves out, since each hosted machine
+// files only its own.
+func withHosted(have, filed []Hosting) []Hosting {
+	out := []Hosting{}
+	for _, h := range have {
+		kept := true
+		for _, n := range filed {
+			if n.Machine.Machine == h.Machine.Machine {
+				kept = false
+			}
+		}
+		if kept {
+			out = append(out, h)
+		}
+	}
+	return append(out, filed...)
 }
 
 // filesMachine is the directory's check of a machine it files: its certificate verifies under the

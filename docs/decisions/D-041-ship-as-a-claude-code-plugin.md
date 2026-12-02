@@ -8,10 +8,9 @@ loads its own hooks and commands from the same package, installed through its ma
 **Support.**
 - A user installs only what Claude Code loads as an extension. §3.8 (the host is
   launched and used unchanged).
-- The repository is both the marketplace and the release host, so the two install lines
-  name the same repository. D-121 (the repository is both the release host and the
-  marketplace).
-
+- The distribution repository is both the marketplace and the release, holding the plugin
+  with its builds, so a user adds one repository and a host fetches one release's files.
+  D-393 (a release is published as the one commit of a distribution repository).
 - Codex loads the command skill and its hook configuration from its manifest.
   `plugin/.codex-plugin/plugin.json`, `plugin/codex-skills/cogmer/SKILL.md`.
 

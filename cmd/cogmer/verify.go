@@ -245,7 +245,7 @@ func reply(w http.ResponseWriter, d *Daemon, s *verifySession, step string, payl
 //
 // A colleague is a user who may have several machines, each with an address, and
 // the exchange runs with whichever of them answers, since each is certified to the
-// user asked for (D-052, verifying a peer is its own act, run by both users at once).
+// user asked for (D-052, the two-word comparison is its own act, run by both users at once).
 func (d *Daemon) verifyTargets(peerID string) []string {
 	seen := map[string]bool{}
 	var out []string

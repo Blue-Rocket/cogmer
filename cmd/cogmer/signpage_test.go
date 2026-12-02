@@ -189,13 +189,17 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	// A pair the operator gave another user, which the copy does not file under this user, and
 	// which the page refuses here even when it is handed one.
 	bob := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, serviceDomain(), newPasskeyUser(t, "bob").id(t), hosted.pub, "b0b."+serviceDomain())}
+	// The computer files no hosted machine's certificates, which the hosted machine files itself
+	// (D-402, every machine's certificate and custody record is filed with the domain's copy of
+	// chains), and the copy keeps them across the computer's filing.
 	m.d.publishChain()
-	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 1 || f[0].Hosting[0].Machine.PublicName != "k3x9q."+serviceDomain() {
-		t.Fatalf("the machine published %+v", f)
+	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 0 {
+		t.Fatalf("the computer published %+v", f)
 	}
 	if err := dir.Publish(user, m.d.id.Passkey, dir.filed[m.d.id.Passkey][0].Chain, []Hosting{ann, bob}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
+	m.d.publishChain()
 	filed, err := dir.Lookup(m.d.id.Passkey)
 	if err != nil || len(filed) != 1 || len(filed[0].Hosting) != 1 || filed[0].Hosting[0].Machine.PublicName != "k3x9q."+serviceDomain() {
 		t.Fatalf("the copy filed %+v, %v", filed, err)

@@ -1,12 +1,16 @@
-# D-052 — Verifying a peer is its own act, run by both users at once
+# D-052 — The two-word comparison is its own act, run by both users at once
 
 **Date:** 2026-09-17 · **Status:** active · **Areas:** pairing
 
-**Decision.** Verification is separate from joining a room and from host approval, and a
-user verifies a colleague once, whichever machines the two of them use. Both users
-run it at the same time on a call. Each user's daemon runs the exchange with one of the
-colleague's machines, both show the same two words, and each user says whether the other
-read out the same ones.
+**Decision.** The two-word comparison, one of the two ways a peer is verified (D-055, a peer
+is verified by the two-word comparison or by an invitation link and its reply), is separate
+from joining a room and from host approval, and a user verifies a colleague once, whichever
+machines the two of them use. Both users run it at the same time on a call. Each user's
+daemon runs the exchange with one of the colleague's machines, both show the same two words,
+and each user says whether the other read out the same ones. The other way, an invitation
+link and its reply, travels with an invitation, which carries the pairing, and the reply
+confirms it (D-404, an invitation link and its reply verify two colleagues over a channel
+they trust, with no call).
 
 **Support.**
 - Verification confirms a key that is on file, whichever way the key arrived, so it
@@ -20,7 +24,7 @@ read out the same ones.
   `cmd/cogmer/verify_test.go`, `TestVerifyDialsOnlyTheNamedPeer`.
 
 **Rejected.**
-- *Running the exchange as a step of joining a room, where both daemons are connected.*
+- *Running the word exchange as a step of joining a room, where both daemons are connected.*
   Joining is a room operation and verifying a key is not, and the exchange is interactive
   and blocks on another person.
 
