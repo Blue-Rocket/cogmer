@@ -256,7 +256,7 @@ The options, each with its cost:
 - The losing identity, on seeing the `moved` entry name another identity, revokes itself from its rooms and offers to start afresh. The finished machine no longer runs the old identity, so it has to keep reading the old identity's lists from the user's other machines after the move, which is code kept only for the three installs that move.
 - The user revokes the extra identity from the view, and starts the machine afresh by hand. Nothing is added, and the user has to notice two identities of their own in a room and know which one to remove.
 
-**cogmer's commitments are not written down as one document, so an operator's statement has nothing published to depart from.** D-380 (an operator's certificate carries its statement of where it departs from cogmer's commitments, which its users' colleagues are shown) carries each operator's statement, and cogmer.ai's is empty. A document that lists what cogmer commits to, such as who can read a room, how long turns are kept and what is done on a legal request, would be what each statement is read against, and cogmer.ai is held to it as any operator is.
+**cogmer's commitments are not written down as one document, so an operator's statement has nothing published to depart from.** D-380 (an operator's certificate carries its statement of where it departs from cogmer's commitments, which its users' colleagues are shown) carries each operator's statement, and cogmer.ai's is empty. A document that lists what cogmer commits to, such as who can read a room, how long turns are kept and what is done on a legal request, would be what each statement is read against.
 
 ## Somebody else uses it
 

@@ -225,12 +225,12 @@ it can say so when a command does not work.
   maintainer's second factor, and no server cogmer runs can sign with it. AWS, anyone who becomes
   an administrator of that account, or anyone who holds the security key and its PIN could sign a
   list or certify an operator, and your daemon would then show a machine as hosted by that
-  operator. The gain is yours: cogmer can sign the revocation of an operator that breaks cogmer's
-  commitments within minutes, from any computer, with a second factor, where a key kept in a safe
-  could sign it only when someone could reach the safe, so your daemon, which fetches the list of
-  revoked operators once a day, stops trusting such an operator sooner. cogmer can also still
-  revoke an operator, and certify operators, after losing either key, since an AWS account fails
-  by lockout or suspension and a security key by loss.
+  operator. The gain is yours: cogmer can sign the revocation of an operator within minutes, from
+  any computer, with a second factor, where a key kept in a safe could sign it only when someone
+  could reach the safe, so your daemon, which fetches the list of revoked operators once a day,
+  stops trusting a revoked operator sooner. cogmer can also still revoke an operator, and certify
+  operators, after losing either key, since an AWS account fails by lockout or suspension and a
+  security key by loss.
 - Before your daemon sends a turn, an invitation or a verification step to a machine that an
   operator hosts, it sends an empty request naming that machine to the operator's wake host,
   `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The

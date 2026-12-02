@@ -952,13 +952,12 @@ A colleague whose operator's certificate never reached the user's machine is sho
 disclosure from that domain, which is not the same as departing from nothing.
 
 cogmer's root can sign a list of revoked operators within minutes, from any computer, with a
-second factor, so that an operator that breaks cogmer's commitments is shut out of users' machines
-sooner than a key kept offline would allow.
+second factor, so that an operator cogmer revokes is shut out of users' machines sooner than a
+key kept offline would allow.
 
 cogmer's root keeps the power to revoke and to certify operators through the loss of either of
 its keys, since an AWS account fails by lockout or suspension and a security key by loss, so that
-a user stays protected from an operator that breaks cogmer's commitments after cogmer loses one
-of the keys.
+a user's machine can still be told to refuse an operator after cogmer loses one of the keys.
 
 A user is told that AWS, anyone who becomes an administrator of the AWS account that holds
 cogmer's root key, or anyone who holds its backup security key and PIN could make an
@@ -966,9 +965,8 @@ operator that machines trust, and what holding a key at AWS gains them, so that 
 knows whom the mark of a hosted machine rests on and why.
 
 A machine refuses to connect or sync with a hosted machine whose operator cogmer has
-revoked, or whose operator's certificate has ended, so that an operator that breaks
-cogmer's commitments loses its place in every room without each colleague having to
-notice.
+revoked, or whose operator's certificate has ended, so that a revoked operator
+loses its place in every room without each colleague having to notice.
 
 Every machine fetches the list of operators cogmer has revoked from its user's service once a day,
 and each release carries the newest list, so that a revocation reaches a machine within a
