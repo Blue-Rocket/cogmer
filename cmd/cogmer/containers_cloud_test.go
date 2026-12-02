@@ -283,3 +283,103 @@ func TestContainerCloudSessionTakesPartInARoomOnlyOnceItsUserApprovesItOnItsPage
 	got = handOver(t, r.name, r.bob, r.bobS, cloud, cloudS, "bob answers the approved session")
 	mustSee(t, "the cloud session", got, "bob answers the approved session")
 }
+
+// approveTask does what the user does on a cloud task's page the first time: it takes the link the
+// task's command printed, dials the key it names through the relay with the page's Noise handshake,
+// opens with the token, asks for the task's certificate, has the user's passkey sign it as on the
+// user's domain, and sends it with what the browser remembers, the user and their machine (D-386, a
+// cloud task with no cloud value is certified by one passkey assertion that also approves it for
+// its first room; D-389, a task finds its user and the user's machines from the domain's copy of
+// chains and from what the browser on the domain remembers).
+func approveTask(t *testing.T, c *cluster, link string, p *softPasskey, machine string) {
+	t.Helper()
+	want := "https://" + p.domain + cloudPagePath + "#"
+	i := strings.Index(link, want)
+	if i < 0 {
+		t.Fatalf("no link to the task's page in:\n%s", link)
+	}
+	frag, err := url.ParseQuery(strings.Fields(link[i+len(want):])[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(frag.Get("m"))
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		t.Fatalf("the link names no key: %q", frag.Get("m"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, containerRelay(t, c)+"/dial?"+url.Values{"key": {frag.Get("m")}, "proto": {relayProtoNoise}}.Encode(), nil)
+	if err != nil {
+		t.Fatalf("dialing the task through the relay: %v", err)
+	}
+	page := openPageSession(t, ctx, ws, ed25519.PublicKey(raw))
+	page.line(frag.Get("k"))
+	status, body := page.get("/task")
+	var ask taskAsk
+	if status != "200" || json.Unmarshal(body, &ask) != nil || ask.Record == nil {
+		t.Fatalf("the task's page was answered %s %s", status, body)
+	}
+	rec := *ask.Record
+	h := rec.Hash()
+	a := p.assert(t, h[:])
+	rec.Assertion = &a
+	signed := taskSigned{Record: rec, Credential: "the-users-passkey", User: p.ID(t), Machines: []string{machine}}
+	if status, body := page.postJSON("/task/signed", signed); status != "200" {
+		t.Fatalf("the task did not take its certificate: %s %s", status, body)
+	}
+}
+
+// A Cowork task with no cloud value joins its user's room by name from the link its command printed:
+// the user approves the task on its page with their passkey, the task finds its user's machine and
+// takes the lists from it, the join the user typed completes by itself, the user approves the task
+// for that room, and the task and a colleague then exchange turns (D-386; D-388, a command in a cloud
+// task with no identity and no cloud value runs once the user approves the task on the link it
+// prints).
+func TestContainerCloudTaskWithNoValueJoinsItsUsersRoomOnceTheUserApprovesIt(t *testing.T) {
+	c := newCluster(t)
+	c.env = []string{"COGMER_RELAY_URL=" + containerRelay(t, c)}
+	img := harnessImage(t, imageWork)
+	r := pairedRoom(t, c, img, true)
+	handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")
+	var st identityState
+	r.alice.mustPost("/identity/state", struct{}{}, &st)
+	laptop := ""
+	for _, m := range st.Machines {
+		if m.Self {
+			laptop = m.Machine
+		}
+	}
+	if laptop == "" {
+		t.Fatalf("alice's machine names no key of its own: %+v", st.Machines)
+	}
+
+	task := c.startWith("alice-task", img, "CLAUDE_CODE_REMOTE=true", "COGMER_SYNCED_PLUGINS=/h/no-plugins")
+	taskS := "session-task-1"
+	out, _ := task.cli(taskS, "join", r.name)
+	if !strings.Contains(out, "approve it") || !strings.Contains(out, cloudPagePath+"#") || strings.Contains(out, "own computers") {
+		t.Fatalf("the task's join did not print the link that approves it:\n%s", out)
+	}
+	approveTask(t, c, out, r.alice.passkey, laptop)
+
+	// Once the task holds the user's lists, the join the user typed completes, and the task asks the
+	// user to approve it for that room.
+	eventually(t, 3*time.Minute, "the task joining "+r.name+" by itself", func() (bool, string) {
+		var link viewLink
+		if err := task.post("/view/link", map[string]string{"room": r.name}, &link); err != nil {
+			return false, err.Error()
+		}
+		return link.WaitsForJoin, link.URL
+	})
+	approveCloudJoin(t, c, task, r.alice.passkey, r.name)
+	task.turn(taskS, "alice in the task, first", "noted")
+	for _, m := range []*box{r.alice, r.bob} {
+		eventually(t, 3*time.Minute, "the task's first turn reaching "+m.name, func() (bool, string) {
+			task.turn(taskS, "probe from the task", "noted")
+			return m.viewHas(r.name, "alice in the task, first"), "not in the view"
+		})
+	}
+	got := handOver(t, r.name, task, taskS, r.bob, r.bobS, "alice in the task once approved")
+	mustSee(t, "bob", got, "alice in the task once approved")
+	got = handOver(t, r.name, r.bob, r.bobS, task, taskS, "bob answers the task")
+	mustSee(t, "the task", got, "bob answers the task")
+}

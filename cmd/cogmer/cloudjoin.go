@@ -117,10 +117,13 @@ func (notJoinedError) Is(target error) bool { return target == errNotCounting }
 // verified with every join record it carries, holds none for room, and of which this machine keeps
 // none. Any other key, and an act that names no room, passes.
 func (m *Membership) checkJoined(user string, link ChainLink, c *Chain, room string) error {
-	if room == "" || !IsP256ID(user) || link.Kind != KindCloud {
+	if room == "" || !IsP256ID(user) || (link.Kind != KindCloud && link.Kind != KindTask) {
 		return nil
 	}
 	inRoom := func(j CloudJoin) bool { return j.Room == room }
+	if c.taskJoined(user, room) {
+		return nil
+	}
 	if c != nil && (slices.ContainsFunc(c.Joins, inRoom) || slices.ContainsFunc(c.EarlierJoins, inRoom)) {
 		return nil
 	}
@@ -164,7 +167,10 @@ func (m *Membership) heldJoin(user, session, room string) bool {
 // join record of its key and room.
 func (d *Daemon) needsJoin(room string) bool {
 	id := d.id
-	if d.cloud == nil || !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.Session == nil {
+	if d.cloud == nil || !id.HasUser() || !IsP256ID(id.User) || !id.Chain.IsSession() {
+		return false
+	}
+	if id.Chain.taskJoined(id.User, room) {
 		return false
 	}
 	for _, j := range append(append([]CloudJoin{}, id.Chain.Joins...), id.Chain.EarlierJoins...) {
@@ -181,7 +187,7 @@ func (d *Daemon) setOwnJoin(j CloudJoin) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	id := d.id
-	if d.cloud == nil || !id.HasUser() || id.Chain == nil || id.Chain.Session == nil {
+	if d.cloud == nil || !id.HasUser() || !id.Chain.IsSession() {
 		return errors.New("only a cloud session takes a join record")
 	}
 	if err := j.VerifyFor(id.User, id.PeerID); err != nil {

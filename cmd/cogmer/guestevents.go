@@ -240,12 +240,22 @@ func (d *Daemon) appendGuestEvent(store *Store, room Room, kind string, c guestC
 // admit themselves (D-240, a room's identifier is the hash of its creator and a
 // random value).
 func (d *Daemon) FoundRoom(showOnly, enclave bool, custodians ...string) (Room, error) {
+	return d.foundRoom(showOnly, enclave, nil, custodians)
+}
+
+// foundRoom is FoundRoom with the founding nonce given, which only a task does, with the nonce
+// its user's passkey's record names, so that the room is the one the record approves it for
+// (D-386, a cloud task with no cloud value is certified by one passkey assertion that also
+// approves it for its first room). A nil nonce is made at random.
+func (d *Daemon) foundRoom(showOnly, enclave bool, nonce []byte, custodians []string) (Room, error) {
 	if !d.id.HasUser() {
 		return Room{}, errors.New("this machine speaks for no user, so its rooms keep their guest list as before")
 	}
-	nonce := make([]byte, 16)
-	if _, err := rand.Read(nonce); err != nil {
-		return Room{}, err
+	if nonce == nil {
+		nonce = make([]byte, 16)
+		if _, err := rand.Read(nonce); err != nil {
+			return Room{}, err
+		}
 	}
 	if len(custodians) > 0 && !enclave {
 		return Room{}, errors.New("only an enclave names the domains whose operators may hold its machines")
@@ -427,6 +437,8 @@ type guestChangeRequest struct {
 	// Custodians, on an enclave's "found", are the domains whose operators may hold its
 	// machines, each one this machine holds a root certificate of (D-374).
 	Custodians []string `json:"custodians,omitempty"`
+	// Founds, on "found" in a task, is the nonce its user's passkey's record names, in base64url.
+	Founds string `json:"founds,omitempty"`
 }
 
 type guestChangeResponse struct {
@@ -456,7 +468,17 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 	switch req.Op {
 	case "found":
 		var room Room
-		if room, err = d.FoundRoom(req.ShowOnly, req.Enclave, req.Custodians...); err == nil {
+		var nonce []byte
+		if req.Founds != "" {
+			// Only the nonce the task's own record names is taken.
+			id := d.id
+			if !id.HasUser() || id.Chain.Task == nil || id.Chain.Task.Founds != req.Founds || req.Enclave {
+				err = errors.New("a room is founded with a given nonce only by a task whose record names it")
+				break
+			}
+			nonce, _ = base64.RawURLEncoding.DecodeString(req.Founds)
+		}
+		if room, err = d.foundRoom(req.ShowOnly, req.Enclave, nonce, req.Custodians); err == nil {
 			out.Room = &room
 		}
 	case "invite":

@@ -98,6 +98,8 @@ func main() {
 		runVerify(os.Args[2:])
 	case "rooms":
 		runRooms()
+	case "start":
+		runStart()
 	case "create":
 		runCreateRoom(os.Args[2:])
 	case "join":
@@ -182,6 +184,7 @@ Peers — durable, above any room. Done once with each colleague:
 Rooms — per room, repeated as often as you like:
 
   cogmer rooms           List rooms
+  cogmer start           Set up your identity here, or in a cloud task print the link that approves it
   cogmer create          Create a room
   cogmer join <room>     Put this session in a room, from its invitation or its name
   cogmer leave           Take this session out of its room
@@ -537,6 +540,12 @@ func runDaemon() {
 		// again at each prompt of a session in a room and when a command asks (D-279).
 		d.pluginRoot = syncedPluginsRoot()
 		d.startCloudFromPlugins()
+		// With no value, the daemon is a task's, whose own key the user's passkey certifies on the
+		// link a command prints (D-386, a cloud task with no cloud value is certified by one passkey
+		// assertion that also approves it for its first room).
+		if d.cloud == nil {
+			d.startTask()
+		}
 	}
 	// The machine's own chain is kept with the user's records, so that its own state
 	// and the removals its events name include its own certificates, whatever wrote
@@ -611,7 +620,7 @@ func runDaemon() {
 	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
 	// (D-342, a passkey identity is reached through its domain's relay or at a hosted machine's
 	// certified public name, and a recovery-phrase identity runs the overlay and registers with cogmer's relay for its move). Every daemon registers with the relay, so that such a colleague reaches it.
-	relayOnly := relayOnlyIdentity(d.id)
+	relayOnly := relayOnlyIdentity(d.id) || d.isTask()
 	if relayOnly {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	}
@@ -1396,6 +1405,7 @@ func runRooms() {
 }
 
 func runCreateRoom(args []string) {
+	original := args
 	rest, showOnly := takeFlag(args, "--show-only")
 	rest, another := takeFlag(rest, "--another")
 	rest, enclave := takeFlag(rest, "--enclave")
@@ -1420,7 +1430,13 @@ func runCreateRoom(args []string) {
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
-		if needsUserIdentity(id) || phraseOnlyMoves(id) {
+		// A cloud task's create founds, once its user approves the task, the room the approval
+		// names; an enclave is named by its custodians as well, so its create is run again then.
+		in := taskIntent{Op: "create", Args: original}
+		if enclave {
+			in = taskIntent{Op: "start"}
+		}
+		if needsUserIdentityFor(id, in) || phraseOnlyMoves(id) {
 			return
 		}
 		if !another {
@@ -1513,7 +1529,8 @@ func createRoom(m *Membership, id *Identity, showOnly, enclave bool, custodians 
 		return r, m.RecordRoomMachine(r.RoomID, id.PeerID, id.Peer())
 	}
 	var res guestChangeResponse
-	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly, Enclave: enclave, Custodians: custodians}, &res); err != nil {
+	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly, Enclave: enclave, Custodians: custodians,
+		Founds: os.Getenv(taskNonceVar)}, &res); err != nil {
 		return Room{}, fmt.Errorf("the daemon did not answer, so no room was created: %w", err)
 	}
 	if res.Error != "" || res.Room == nil {
@@ -1579,12 +1596,31 @@ func parseInvitation(arg string) (name, id, endpoint, host string, full bool) {
 }
 
 func runJoin(args []string) {
+	original := args
 	args, showOnlyFlag := takeFlag(args, "--show-only")
 	if len(args) == 0 {
 		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [name] [--show-only]   (or a room you already know)"))
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
+		if !id.HasUser() && os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
+			// A cloud task's join is run again once its user approves the task, so an invitation
+			// from somebody this task cannot know yet needs the name for them now (D-388, a command in a cloud task runs once the user approves it).
+			name, roomID, _, host, full := parseInvitation(args[0])
+			if full && host != "" && len(args) < 2 {
+				fmt.Println("This invitation needs a name for whoever sent it as well, which is what you will call them:")
+				fmt.Println()
+				fmt.Printf(commandText("  /cogmer:room-join %s <name>\n"), args[0])
+				os.Exit(1)
+			}
+			in := taskIntent{Op: "join", Args: original, RoomName: name}
+			if full {
+				in.Room = roomID
+			}
+			if needsUserIdentityFor(id, in) {
+				return
+			}
+		}
 		if needsUserIdentity(id) || phraseOnlyMoves(id) {
 			return
 		}

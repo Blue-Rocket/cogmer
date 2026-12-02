@@ -76,6 +76,12 @@ func (s *standings) of(e Event) standing {
 			s.states[key] = st
 		}
 		ms, ok := st.Machines[e.machineKey()]
+		if !ok && st.Tasks[signer] {
+			if !st.CountsTask(signer, s.room, e.PeerSequence) {
+				return standingRemovedMachine
+			}
+			ok, ms = true, &MachineState{Current: true}
+		}
 		if ok && ms.Disowned {
 			return standingDisowned
 		}

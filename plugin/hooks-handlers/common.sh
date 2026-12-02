@@ -89,11 +89,15 @@ hook_for_session_in_no_room() {
 # plugin folder of the name the daemon reads one from (D-279, a cloud session's daemon reads
 # its cloud value from the plugin files it finds), and the file is never read here. Any doubt
 # fails the check, which starts the daemon. COGMER_SYNCED_PLUGINS names another folder, for a
-# test, as it does for the daemon.
+# test, as it does for the daemon. A task one of whose sessions is in a room, which its user
+# approved with their passkey (D-386), starts the daemon, so that a woken task shares again.
 cowork_cloud_without_value() {
   local root f name re='^cogmer-cloud-[0-9a-f]{8}(~g[0-9]+)?$'
   [ "${CLAUDE_CODE_ENTRYPOINT:-}" = remote_cowork ] || return 1
   [ -z "${COGMER_CLOUD_KEY:-}" ] || return 1
+  for f in "${COGMER_HOME:-$HOME/.cogmer}"/bound-sessions/*; do
+    [ -e "$f" ] && return 1
+  done
   root="${COGMER_SYNCED_PLUGINS:-$HOME/.claude/plugins/synced}"
   for f in "$root"/*/cogmer-cloud-*/cloud.value; do
     [ -e "$f" ] || continue

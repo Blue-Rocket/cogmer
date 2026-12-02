@@ -277,6 +277,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/hook/stop", guardLocal(d.handleStop))
 	mux.HandleFunc("/cloud/take", guardLocal(d.handleCloudTake))
 	mux.HandleFunc("/view/link", guardLocal(d.handleViewLink))
+	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
 	mux.HandleFunc("/events", d.handleEvents)
 	mux.HandleFunc("/peers", d.handlePeers)
 	mux.HandleFunc("/self", d.handleSelf)
@@ -502,7 +503,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// A session in a room its user was removed from is told so once, and keeps
 	// capturing its own turns (D-241, an expelled user is told; capture continues). A
 	// failure to read the room's list tells nothing and blocks nothing.
-	notice := d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.cloudJoinNotice(req.SessionID, room)
+	notice := d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.taskPausedNotice(req.SessionID) + d.cloudJoinNotice(req.SessionID, room)
 
 	meta := map[string]any{"cwd": req.CWD, "promptId": req.PromptID}
 	if refs := storeImages(store, pasted); len(refs) > 0 {

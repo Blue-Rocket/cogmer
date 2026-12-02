@@ -92,3 +92,22 @@ func TestASessionThatMayHaveAUserStartsTheDaemon(t *testing.T) {
 		}
 	}
 }
+
+// A Cowork cloud task with no cloud value in which a session is in a room, which its user approved
+// with their passkey, starts the daemon at its start, so that a woken task shares again (D-286, a
+// Cowork cloud session with no cloud value fetches and starts nothing; D-386, a cloud task with no
+// cloud value is certified by one passkey assertion that also approves it for its first room).
+func TestACoworkTaskWithASessionInARoomStartsTheDaemonWithNoValue(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "bound-sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "bound-sessions", "claude_s1"), []byte("room"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true",
+		"COGMER_SYNCED_PLUGINS="+t.TempDir(), "COGMER_HOME="+home)
+	if !waitFor(t, filepath.Join(home, "started")) {
+		t.Error("the installer did not run in a task whose session is in a room")
+	}
+}

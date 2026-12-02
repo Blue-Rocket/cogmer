@@ -38,7 +38,14 @@ func (d *Daemon) viewToken() string {
 	if c == nil {
 		return ""
 	}
-	mac := hmac.New(sha256.New, c.setup.key.Seed())
+	seed := []byte(nil)
+	if c.task {
+		// A task's token is made from its own key, which its user's passkey certifies (D-386, a cloud task is certified by one passkey assertion).
+		seed = d.id.private.Seed()
+	} else {
+		seed = c.setup.key.Seed()
+	}
+	mac := hmac.New(sha256.New, seed)
 	mac.Write([]byte(viewTokenLabel))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
@@ -55,6 +62,10 @@ func (d *Daemon) viewMux() http.Handler {
 	mux.HandleFunc("/export", sessionRead(d.handleExport))
 	mux.HandleFunc("/join", sessionRead(d.handleJoinAsk))
 	mux.HandleFunc("/join/signed", sessionAction(d.handleJoinSigned))
+	// A cloud task with no cloud value asks the page for its user's passkey's certificate, and
+	// takes it, the second write the port takes (D-386, a cloud task is certified by one passkey assertion).
+	mux.HandleFunc("/task", sessionRead(d.handleTaskAsk))
+	mux.HandleFunc("/task/signed", sessionAction(d.handleTaskSigned))
 	return mux
 }
 

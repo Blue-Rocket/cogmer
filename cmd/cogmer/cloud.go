@@ -514,6 +514,12 @@ const (
 // cloudSession is what a cloud session's daemon holds beside its identity.
 type cloudSession struct {
 	setup *cloudSetup
+	// task is set for a cloud task with no cloud value, whose key the user's passkey certifies
+	// and the user's machines renew (D-386, a cloud task is certified by one passkey assertion; D-387, the user's machines renew a cloud task's certificate). paused is whether its certificate has run out
+	// with no renewal, and pauseTold the sessions told so.
+	task      bool
+	paused    bool
+	pauseTold map[string]bool
 
 	ttl, renewBefore  time.Duration
 	listsEvery, retry time.Duration
@@ -549,6 +555,10 @@ func (d *Daemon) startCloud(raw string) { d.startCloudFrom(raw, cloudKeyVar) }
 // value. A daemon that already holds a session takes the new value's, certifying a
 // session key under the new cloud key.
 func (d *Daemon) startCloudFrom(raw, source string) {
+	if d.id.HasUser() && d.id.Chain != nil && d.id.Chain.Task != nil {
+		log.Printf("cloud: this task speaks for %s with a key their passkey certified, so it ignores %s", PeerName(d.id.User), source)
+		return
+	}
 	if d.id.HasUser() && (d.id.Chain == nil || d.id.Chain.Session == nil) {
 		log.Printf("cloud: this machine already speaks for %s as a machine of its own, so it ignores %s and shares as that machine", PeerName(d.id.User), source)
 		return
@@ -722,7 +732,20 @@ func (d *Daemon) cloudRound(now time.Time) {
 	if c == nil {
 		return
 	}
-	if err := d.ensureSessionKey(now); err != nil {
+	if c.task {
+		if c.setup.user == "" {
+			return
+		}
+		d.mu.Lock()
+		paused := d.taskPaused(now)
+		d.mu.Unlock()
+		c.mu.Lock()
+		if paused && !c.paused {
+			log.Printf("cloud: this task's certificate ran out and none of your machines has renewed it, so its sharing is paused and its turns are kept until one does")
+		}
+		c.paused = paused
+		c.mu.Unlock()
+	} else if err := d.ensureSessionKey(now); err != nil {
 		log.Printf("cloud: the session key was not renewed, and is tried again: %v", err)
 	}
 	c.mu.Lock()
@@ -856,6 +879,9 @@ type selfFetchResponse struct {
 	Chain    Chain          `json:"chain"`
 	Records  []selfRecord   `json:"records,omitempty"`
 	Machines []cloudMachine `json:"machines,omitempty"`
+	// Renewal is a later expiry for a task's key, signed by the shared key Chain's certificate
+	// names, when the task's certificate runs out soon (D-387, the user's machines renew a cloud task's certificate).
+	Renewal *TaskRenewal `json:"renewal,omitempty"`
 }
 
 // fetchListsFrom asks one machine for the user's lists, and takes its answer only when
@@ -993,6 +1019,11 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 		log.Printf("cloud: your lists were not all applied: %v", err)
 	}
 	_ = d.refreshCloudChain()
+	if a.Renewal != nil {
+		if err := d.takeRenewal(*a.Renewal, a.Chain.Shared); err != nil {
+			log.Printf("cloud: the renewal %s gave this task was not taken: %v", firstNonEmpty(certs[h.Machine].Name, PeerName(h.Machine)), err)
+		}
+	}
 	c := d.cloud
 	c.mu.Lock()
 	hh := h
@@ -1063,7 +1094,7 @@ func (d *Daemon) cloudRefusalNotice(session string) string {
 // or suspended in what this machine holds.
 func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 	id := d.id
-	if !id.HasUser() || id.Chain.Session != nil {
+	if !id.HasUser() || id.Chain.IsSession() {
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return
 	}
@@ -1099,6 +1130,11 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Machines = d.ownMachinesForCloud()
+	if req.Chain.Task != nil {
+		if link, err := d.members.UserState(id.User, req.Chain).Check(*req.Chain, req.Signer); err == nil {
+			out.Renewal = d.renewalFor(link, time.Now())
+		}
+	}
 	writeJSON(w, out)
 }
 

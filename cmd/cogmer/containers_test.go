@@ -176,7 +176,9 @@ type cluster struct {
 	network  string
 	stampURL string
 	// relay is the relay on the host that cloud sessions register with, once a test starts it.
-	relay    string
+	relay string
+	// env is set in the daemon's environment of every machine started after it is set.
+	env      []string
 	mu       sync.Mutex
 	machines []*box
 }
@@ -316,7 +318,7 @@ func (m *box) env() []string {
 		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_TAILCAT=off", "COGMER_PREFLIGHT=off",
 		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_PEER_ENDPOINT=" + m.name + ":4783", "COGMER_HOST=claude",
 		"COGMER_DOMAIN=" + testDomain, "COGMER_STAMP_URL=" + m.c.stampURL,
-	}, m.extraEnv...)
+	}, append(append([]string{}, m.c.env...), m.extraEnv...)...)
 }
 
 func (m *box) waitHealthy() {

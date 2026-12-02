@@ -92,7 +92,7 @@ const enclaveReadRefusal = "this room is an enclave, which a page shows only whe
 // and reads only the rooms its daemon holds (D-382, a passkey user's cloud session's link opens a
 // page on their domain that reads the room and signs the session's joining).
 func (d *Daemon) cloudPageOnly() bool {
-	return d.isCloudSession() || d.id.HasUser() && d.id.Chain != nil && d.id.Chain.Session != nil
+	return d.isCloudSession() || d.id.HasUser() && d.id.Chain.IsSession()
 }
 
 // signRoomRead signs a read request for the page's session with another machine of the user's, for

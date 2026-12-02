@@ -59,7 +59,7 @@ func audienceOf(meta json.RawMessage) (enclaveAudience, bool) {
 // cloud session's key is admitted, since its custodian is the model provider, which receives
 // the turns injected into it anyway.
 func admitsToEnclave(link ChainLink, custodians []string) error {
-	if link.Kind == KindCloud {
+	if link.Kind == KindCloud || link.Kind == KindTask {
 		return nil
 	}
 	if link.Custody == nil {
@@ -613,5 +613,5 @@ func enclaveJoinRefusal(m *Membership, id *Identity, roomID string) string {
 	if !m.IsEnclave(roomID) {
 		return ""
 	}
-	return enclaveRefusalOf(id, id.Chain != nil && id.Chain.Session != nil, m.EnclaveCustodians(roomID))
+	return enclaveRefusalOf(id, id.Chain.IsSession(), m.EnclaveCustodians(roomID))
 }

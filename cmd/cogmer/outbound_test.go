@@ -39,6 +39,7 @@ var outboundCalls = map[site]struct {
 	{"daemonstart.go", "exec.Command"}:                  {1, "starts a daemon of this binary, detached, as the plugin's shell function does"},
 	{"daemonstart.go", "exec.CommandContext"}:           {1, "runs this binary's stop subcommand for a Cowork user"},
 	{"command.go", "exec.CommandContext"}:               {1, "runs this binary's own subcommands for a command typed in a Cowork session, with no shell"},
+	{"cloudtask.go", "exec.Command"}:                    {1, "runs this binary's own create or join for a cloud task's session once its user approves the task"},
 	{"codex_probe.go", "exec.Command"}:                  {1, "asks the user's own codex for its version"},
 	{"codex_probe.go", "exec.CommandContext"}:           {1, "runs the user's own codex on a fixed behavior probe"},
 	{"codex_skillprobe.go", "exec.CommandContext"}:      {2, "runs the user's own codex to add a probe plugin to a Codex home made for the probe and to ask its app server for the skills it offers"},

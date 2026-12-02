@@ -175,7 +175,7 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 // machine's own, the machine must be neither removed nor suspended, and a named peer
 // must be the user or the key itself.
 func pinChain(trust pinTrust, expect, got string, c Chain) error {
-	user := c.Shared.User
+	user := c.UserID()
 	if _, err := c.Verify(user, got); err != nil {
 		return fmt.Errorf("%s presents a chain that does not verify: %w", PeerName(got), err)
 	}
@@ -207,7 +207,9 @@ func (d *Daemon) pinTrust() pinTrust {
 		knows: d.members.Knows,
 		self:  self,
 		live: func(user, signer string, c Chain) error {
-			if _, err := d.members.checkLiveChain(user, signer, c, time.Now()); err != nil {
+			// A task of this machine's own user connects after its certificate has run out, so
+			// that this machine can renew it; every route but the lists' checks it again (D-387, the user's machines renew a cloud task's certificate).
+			if _, err := d.members.checkLiveChainFor(user, signer, c, time.Now(), self != "" && user == self); err != nil {
 				return err
 			}
 			// The handshake proves the key signs for the user, so a key known here as

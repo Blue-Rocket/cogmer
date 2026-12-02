@@ -14,6 +14,7 @@ commands and ask which the user wants.
 
 | Command | Binary arguments |
 |---|---|
+| `start` | `start` |
 | `self-status` | `whoami` |
 | `self-machines` | `machines` |
 | `self-name` | `name [name]` |

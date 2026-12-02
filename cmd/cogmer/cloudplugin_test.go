@@ -6,12 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A cloud session's daemon takes its cloud value from the plugin files its account syncs
@@ -300,24 +302,28 @@ func cloudValueSaid(t *testing.T, root string) (string, bool) {
 	return strings.Join(strings.Fields(words), " "), stopped
 }
 
-// The words a command gives in a cloud session that has no identity (D-281, a command in a
-// cloud session with no value says the user must first set cogmer up on one of their own
-// computers).
+// The words a command gives in a cloud session that has no identity.
 
 // gateWords runs the identity gate as a command does and returns what it printed and
 // whether it stopped the command.
 func gateWords(t *testing.T, id *Identity) (string, bool) {
+	return gateWordsFor(t, id, taskIntent{Op: "start"})
+}
+
+func gateWordsFor(t *testing.T, id *Identity, in taskIntent) (string, bool) {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No daemon answers here, so a command's request to take a cloud value fails as it
-	// does in a session whose daemon is down.
-	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	// No daemon answers here unless the test serves one, so a command's request to take a cloud
+	// value fails as it does in a session whose daemon is down.
+	if os.Getenv("COGMER_ADDR") == "" {
+		t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	}
 	real := os.Stdout
 	os.Stdout = w
-	stopped := needsUserIdentity(id)
+	stopped := needsUserIdentityFor(id, in)
 	os.Stdout = real
 	w.Close()
 	var out bytes.Buffer
@@ -327,24 +333,66 @@ func gateWords(t *testing.T, id *Identity) (string, bool) {
 	return out.String(), stopped
 }
 
-func TestACloudSessionWithNoValueSaysItSharesNothingAndSendsTheUserToTheirOwnComputer(t *testing.T) {
+// A command that needs the user's identity, in a cloud task with no identity and no cloud value,
+// gives the task's daemon the command to complete and prints the link where the user's passkey
+// approves the task, saying what happens once they do, and never sends the user to set cogmer up
+// on a computer first (D-388, a command in a cloud task with no identity and no cloud value runs
+// once the user approves the task on the link it prints).
+func TestACloudTaskWithNoValuePrintsTheLinkWhereThePasskeyApprovesIt(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "the-task-session")
+	t.Setenv("COGMER_HOST", "claude")
 	t.Setenv(cloudKeyVar, "")
 	t.Setenv("COGMER_SYNCED_PLUGINS", t.TempDir())
-	words, stopped := gateWords(t, &Identity{})
-	if !stopped {
-		t.Fatal("a command went on with no identity")
+	started := false
+	startTaskDaemon = func() error { started = true; return nil }
+	t.Cleanup(func() { startTaskDaemon = startDaemon })
+	var got taskIntentRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/healthz":
+			http.NotFound(w, r)
+		case "/task/intent":
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			writeJSON(w, taskIntentResponse{URL: "https://example.test/sign/cloud.html#m=key&k=token"})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+
+	words, stopped := gateWordsFor(t, &Identity{}, taskIntent{Op: "join", Args: []string{"inv"}, Room: "room-id", RoomName: "blue-fox"})
+	if !stopped || !started {
+		t.Fatalf("the command went on, or started no daemon: %v %v", stopped, started)
 	}
 	flat := strings.Join(strings.Fields(words), " ")
-	for _, want := range []string{"shares nothing", "no cloud value was found", cloudKeyVar, pluginValueFile, "own computers", "self-machines", "Install in Claude Code"} {
+	for _, want := range []string{"approve it with your passkey", "https://example.test/sign/cloud.html#m=key&k=token",
+		"this session joins blue-fox", "sets one up first", "keep it to yourself"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("the words do not say %q: %s", want, words)
 		}
 	}
-	for _, forbidden := range []string{"recovery phrase", "phrase", "127.0.0.1", "http://", "browser", "Opened the page"} {
+	for _, forbidden := range []string{"recovery phrase", "own computers", "self-machines", "127.0.0.1"} {
 		if strings.Contains(strings.ToLower(words), strings.ToLower(forbidden)) {
 			t.Errorf("the words mention %q: %s", forbidden, words)
 		}
+	}
+	if in := got.Intent; in.Op != "join" || in.Room != "room-id" || in.Session != "the-task-session" || in.Host != "claude" {
+		t.Errorf("the daemon was given %+v", in)
+	}
+}
+
+// A task whose daemon does not answer says that the link could not be made yet, and to run the
+// command again, rather than waiting on the user.
+func TestACloudTaskWhoseDaemonDoesNotAnswerSaysToRunTheCommandAgain(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	t.Setenv(cloudKeyVar, "")
+	t.Setenv("COGMER_SYNCED_PLUGINS", t.TempDir())
+	startTaskDaemon = func() error { return nil }
+	taskAskWait = 100 * time.Millisecond
+	t.Cleanup(func() { startTaskDaemon, taskAskWait = startDaemon, 15*time.Second })
+	words, stopped := gateWords(t, &Identity{})
+	if flat := strings.Join(strings.Fields(words), " "); !stopped || !strings.Contains(flat, "could not be made yet") || !strings.Contains(flat, "again") {
+		t.Errorf("a task whose daemon is down said: %s", words)
 	}
 }
 

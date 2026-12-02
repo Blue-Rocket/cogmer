@@ -113,9 +113,14 @@ if (params.get('mode') === 'signed') {
 const waiting = pending.get();
 // The claim token is kept in this browser and taken out of the address, so that it is not left in
 // the history or copied with a room's link.
+// A sign-up begun on a cloud task's page carries then=cloud, and the page sends the user back there
+// once the identity is made, where the task is approved with the new passkey (D-386, a cloud task
+// with no cloud value is certified by one passkey assertion that also approves it for its first
+// room).
 if (params.get('claim')) {
-  claimKept.set({ token: params.get('claim') });
+  claimKept.set({ token: params.get('claim'), then: params.get('then') === 'cloud' ? 'cloud' : undefined });
   params.delete('claim');
+  params.delete('then');
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();
@@ -435,9 +440,11 @@ async function claimMachineNow() {
       failed('The operator of ' + DOMAIN + ' did not certify this machine yet: ' + err.message, certify);
       return;
     }
+    const then = claiming.then;
     claimKept.clear();
     certifiedAt.set();
     claiming = null;
+    if (then === 'cloud') { location.assign('https://' + DOMAIN + '/sign/cloud.html#resume'); return; }
     location.reload();
   }
   function form() {
@@ -465,7 +472,7 @@ async function claimMachineNow() {
     created = null;
     signed = null;
     if (res.status === 'created' && res.chain) {
-      claiming = { token: claiming.token, machine: { chain: res.chain, sharedChain: res.sharedChain, credential: res.credential } };
+      claiming = { token: claiming.token, then: claiming.then, machine: { chain: res.chain, sharedChain: res.sharedChain, credential: res.credential } };
       claimKept.set(claiming);
       certify();
       return;

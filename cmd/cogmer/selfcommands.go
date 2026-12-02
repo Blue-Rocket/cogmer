@@ -33,11 +33,24 @@ func userIdentityGateOff() bool { return os.Getenv("COGMER_IDENTITY_PAGE") == "o
 // reports whether the command must stop, and the command then exits 0, as every
 // command that cannot proceed does.
 func needsUserIdentity(id *Identity) bool {
+	return needsUserIdentityFor(id, taskIntent{Op: "start"})
+}
+
+// needsUserIdentityFor is needsUserIdentity for a command that a cloud task with no cloud value
+// completes once its user approves the task: such a task's command prints the link where the
+// user's passkey approves it, and the daemon runs the command once it has (D-388, a command in a
+// cloud task with no identity and no cloud value runs once the user approves the task on the link
+// it prints).
+func needsUserIdentityFor(id *Identity, in taskIntent) bool {
 	if id.HasUser() || userIdentityGateOff() {
 		return false
 	}
 	if os.Getenv(cloudKeyVar) != "" || os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
 		found, ok := cloudValueHere()
+		if !ok && os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
+			askTaskApproval(os.Stdout, in)
+			return true
+		}
 		writeCloudIdentityNeeded(os.Stdout, found, ok)
 		return true
 	}
@@ -126,9 +139,8 @@ func writeCloudIdentityNeeded(w io.Writer, found cloudValueFound, ok bool) {
 }
 
 func writeIdentityNeeded(w io.Writer) {
-	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, in a page")
-	fmt.Fprintln(w, "in your browser rather than here, because it shows your recovery phrase and nothing")
-	fmt.Fprintln(w, "typed here should ever hold it.")
+	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
+	fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
 	fmt.Fprintln(w)
 	openPage(w, identityPageURL(""))
 	fmt.Fprintln(w)
@@ -240,4 +252,75 @@ func joinFromList(m *Membership, id *Identity, name string, showOnly bool) (bool
 		return false, nil
 	}
 	return true, m.JoinFromList(id, roomID, v, showOnly)
+}
+
+// askTaskApproval is a cloud task's command with no identity and no cloud value: it starts the
+// task's daemon when none answers, gives the daemon the command to complete, and prints the link
+// where the user's passkey approves the task, and for a create or a join the room as well
+// (D-388, a command in a cloud task runs once the user approves it). It never waits for the user.
+func askTaskApproval(w io.Writer, in taskIntent) {
+	if h, err := currentHost(); err == nil && h != nil {
+		in.Host = h.Name()
+		if env := h.SessionEnv(); env != "" {
+			in.Session = os.Getenv(env)
+		}
+	}
+	if !daemonAlreadyServing(addr()) {
+		_ = startTaskDaemon()
+	}
+	var res taskIntentResponse
+	deadline := time.Now().Add(taskAskWait)
+	for {
+		err := postLocal("/task/intent", taskIntentRequest{Intent: in}, &res)
+		if err == nil && res.URL != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			why := res.Error
+			if err != nil {
+				why = "the daemon did not answer"
+			}
+			fmt.Fprintf(w, "Nothing was done yet: this cloud task shares nothing until you approve it with your passkey, and the\n")
+			fmt.Fprintf(w, "link for that could not be made yet (%s). Run the same command again in a moment.\n", why)
+			return
+		}
+		res = taskIntentResponse{}
+		time.Sleep(500 * time.Millisecond)
+	}
+	fmt.Fprintln(w, "This cloud task shares nothing until you approve it. Open this link in your browser and approve it")
+	fmt.Fprintln(w, "with your passkey; if you have no cogmer passkey yet, the page sets one up first:")
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "  %s\n", res.URL)
+	fmt.Fprintln(w)
+	switch {
+	case in.Op == "create":
+		fmt.Fprintln(w, "Once you approve it, a new room is created and this session is in it, with nothing more to do here.")
+	case in.Op == "join" && in.Room != "":
+		fmt.Fprintf(w, "Once you approve it, this session joins %s, with nothing more to do here.\n", firstNonEmpty(in.RoomName, "the room"))
+	case in.Op == "join":
+		fmt.Fprintf(w, "Once you approve it, this session joins %s as soon as one of your machines sends this task your\n", firstNonEmpty(in.RoomName, "the room"))
+		fmt.Fprintln(w, "rooms, and the page then asks you to approve the task for that room as well.")
+	default:
+		fmt.Fprint(w, commandText("Once you approve it, this task speaks for you, and /cogmer:room-create or /cogmer:room-join works here.\n"))
+	}
+	fmt.Fprintln(w, "Anyone who has this link can read this task's rooms while it runs, so keep it to yourself.")
+}
+
+// taskAskWait is how long a command waits for a task's daemon to start and reach its domain's
+// relay before it says to run the command again.
+var taskAskWait = 15 * time.Second
+
+// startTaskDaemon starts the task's daemon, which a test replaces.
+var startTaskDaemon = startDaemon
+
+// runStart sets cogmer up where it is run, for a user who would before creating or joining a room:
+// a machine with no identity is sent to the page that makes one, and a cloud task with no identity
+// and no cloud value prints the link where the user's passkey approves it (D-388, a command in a cloud task runs once the user approves it).
+func runStart() {
+	withMembership(func(m *Membership, id *Identity) {
+		if needsUserIdentityFor(id, taskIntent{Op: "start"}) {
+			return
+		}
+		fmt.Print(commandText("cogmer is set up here and speaks for you. /cogmer:room-create makes a room, and /cogmer:room-join joins one.\n"))
+	})
 }
