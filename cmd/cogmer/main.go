@@ -2639,8 +2639,7 @@ func verifyWith(pairID, peerID, name string) {
 // looked like a room where nobody was talking.
 //
 // This writes the reason to a file the session-start hook reads and hands to the
-// model, which is the only route from here to a person (D-033, D-036). It is the
-// same mechanism D-075 built for a half-finished install, for the same reason:
+// model, which is the only route from here to a person (D-033, D-036), because
 // absence meant several things and every reader guessed the same one.
 
 func daemonStateFile() string { return filepath.Join(homeDir(), "daemon-state") }
@@ -2876,8 +2875,8 @@ func reportDaemonBlocked(what, address string, cause error) {
 	}
 }
 
-// recordDaemonState mirrors the install-state format -- state, when, detail -- so
-// the shell side has one shape to read rather than two.
+// recordDaemonState writes one line of state, when and detail, tab-separated, so
+// the shell side reads it with one read.
 func recordDaemonState(state, detail string) {
 	_ = ensureStateDir()
 	line := fmt.Sprintf("%s\t%d\t%s\n", state, time.Now().Unix(), strings.ReplaceAll(detail, "\t", " "))

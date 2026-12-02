@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // runStartIn runs the session-start hook with the installer replaced by a stand-in that
@@ -50,8 +49,10 @@ func syncedWith(t *testing.T, names ...string) string {
 	return root
 }
 
-// A Cowork cloud session with no cloud value fetches nothing, starts nothing and adds
-// nothing to the session, since a daemon there would speak for nobody (D-286).
+// A Cowork cloud session with no cloud value unpacks nothing, starts nothing and adds
+// nothing to the session, since a daemon there would speak for nobody (D-286). An unpack
+// that ran would log to install.log, which the harness's plugin, carrying no program,
+// makes it do.
 func TestACoworkCloudSessionWithNoCloudValueStartsNothing(t *testing.T) {
 	for name, synced := range map[string]string{
 		"no synced plugins":           filepath.Join(t.TempDir(), "absent"),
@@ -61,10 +62,8 @@ func TestACoworkCloudSessionWithNoCloudValueStartsNothing(t *testing.T) {
 	} {
 		out, home := runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true",
 			"COGMER_SYNCED_PLUGINS="+synced)
-		// The hook returns before it would start the installer, so a short wait is enough.
-		time.Sleep(300 * time.Millisecond)
-		if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
-			t.Errorf("%s: the installer ran", name)
+		if _, err := os.Stat(filepath.Join(home, "install.log")); err == nil {
+			t.Errorf("%s: the program was unpacked", name)
 		}
 		if strings.TrimSpace(out) != "" {
 			t.Errorf("%s: the hook printed %q", name, out)
@@ -84,8 +83,8 @@ func TestASessionThatMayHaveAUserStartsTheDaemon(t *testing.T) {
 		"a local session":             nil,
 	} {
 		out, home := runStartIn(t, env...)
-		if !waitFor(t, filepath.Join(home, "started")) {
-			t.Errorf("%s: the installer did not run", name)
+		if _, err := os.Stat(filepath.Join(home, "install.log")); err != nil {
+			t.Errorf("%s: the program was not unpacked", name)
 		}
 		if !strings.Contains(out, "standing policy") {
 			t.Errorf("%s: the hook printed %q", name, out)
@@ -107,7 +106,7 @@ func TestACoworkTaskWithASessionInARoomStartsTheDaemonWithNoValue(t *testing.T) 
 	}
 	_, _ = runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true",
 		"COGMER_SYNCED_PLUGINS="+t.TempDir(), "COGMER_HOME="+home)
-	if !waitFor(t, filepath.Join(home, "started")) {
-		t.Error("the installer did not run in a task whose session is in a room")
+	if _, err := os.Stat(filepath.Join(home, "install.log")); err != nil {
+		t.Error("the program was not unpacked in a task whose session is in a room")
 	}
 }

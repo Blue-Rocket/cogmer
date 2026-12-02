@@ -44,7 +44,7 @@ var outboundCalls = map[site]struct {
 	{"codex_probe.go", "exec.CommandContext"}:           {1, "runs the user's own codex on a fixed behavior probe"},
 	{"codex_skillprobe.go", "exec.CommandContext"}:      {2, "runs the user's own codex to add a probe plugin to a Codex home made for the probe and to ask its app server for the skills it offers"},
 	{"doctor.go", "exec.Command"}:                       {1, "asks the user's own claude for its version"},
-	{"probe.go", "exec.Command"}:                        {5, "runs the user's own claude and this binary on fixed test prompts, and launchctl"},
+	{"probe.go", "exec.Command"}:                        {7, "runs the user's own claude and this binary on fixed test prompts, launchctl, and git and claude's plugin commands on a marketplace in the probe's own folder"},
 	{"stop_unix.go", "exec.Command"}:                    {2, "lsof and ps, which read this machine's processes"},
 	{"stop_windows.go", "exec.Command"}:                 {2, "netstat and tasklist, which read this machine's processes"},
 	{"main.go", "http.Get"}:                             {0, ""},
@@ -201,7 +201,6 @@ var scriptFetches = map[string]struct {
 	"plugin/cli.sh":                          {1, "the daemon's health address on loopback, to see whether a restart answers"},
 	"plugin/hooks-handlers/common.sh":        {1, "the daemon's health address on loopback"},
 	"plugin/hooks-handlers/session-start.sh": {1, "the daemon's health address on loopback"},
-	"plugin/hooks-handlers/install.sh":       {2, "the release host, for the binary, and Go's module download when building from source (D-121)"},
 }
 
 func TestEveryFetchInThePluginScriptsIsAccountedFor(t *testing.T) {

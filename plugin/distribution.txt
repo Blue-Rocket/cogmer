@@ -1,0 +1,6 @@
+# The repository the released plugin is published from: a single commit holding the plugin
+# with its builds, replaced at each release (D-392). scripts/publish.sh publishes there, and a
+# copy of the plugin that carries no builds names it to the user. scripts/stage.sh writes the
+# staging repository here in the tree it publishes. The name below is a placeholder until the
+# repository is made (docs/open.md).
+Blue-Rocket/cogmer-plugin

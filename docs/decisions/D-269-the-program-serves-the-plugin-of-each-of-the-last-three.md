@@ -8,6 +8,6 @@
 - *Checking only the plugin in the working tree.* The lagging host is the one that holds an older plugin, and the working tree's plugin is the one that matches the program.
 - *Checking every release that was ever tagged.* The oldest tags carry layouts that no host still holds, and a check against them would keep every rename out of the program for good.
 
-**Limits.** The test checks the names of the subcommands, the hook lines' exit and output, and two contracts the scripts read. It does not check what a subcommand prints, an argument or flag it takes, or what a hook sends to the daemon, and it skips the session-start line, which fetches a binary. It reads release tags, so a checkout without them skips it, as a shallow clone does.
+**Limits.** The test checks the names of the subcommands, the hook lines' exit and output, and two contracts the scripts read. It does not check what a subcommand prints, an argument or flag it takes, or what a hook sends to the daemon, and it skips the session-start line, which unpacks a program. It reads release tags, so a checkout without them skips it, as a shallow clone does.
 
 **Revisit when** a host is found to hold a plugin older than three releases.

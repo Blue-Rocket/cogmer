@@ -10,7 +10,7 @@ and `COGMER_HOME` overrides the whole path for the binary and the installer alik
   `stateDirName`.
 - The installer and the binary read the same variable, so a user who sets it gets the
   binary and its state in one place. `cmd/cogmer/identity.go`, `homeDir`, and
-  `plugin/hooks-handlers/install.sh`.
+  `plugin/hooks-handlers/common.sh`, `unpack_program`.
 
 **Rejected.**
 - *The literal repeated wherever the directory is named.* A rename becomes a search that

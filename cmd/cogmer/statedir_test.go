@@ -178,9 +178,6 @@ func TestSessionStartUnderUmask022CreatesAPrivateStateDirectory(t *testing.T) {
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
 		}
-		if !waitFor(t, filepath.Join(home, "started")) {
-			t.Fatal("startup did not start the installer")
-		}
 		wantTight(t, home)
 		for _, f := range []string{"install.log", "daemon.log"} {
 			if m := modeOf(t, filepath.Join(home, f)); m&0o077 != 0 {
@@ -193,16 +190,20 @@ func TestSessionStartUnderUmask022CreatesAPrivateStateDirectory(t *testing.T) {
 func TestCLIUnderUmask022CreatesAPrivateStateDirectory(t *testing.T) {
 	skipWithoutModeBits(t)
 	root, base := cliHarness(t)
+	withBuilds(t, root, "0.11.4")
 	home := filepath.Join(base, "state")
 	cmd := exec.Command("bash", "-c", `umask 022; exec bash "$1" whoami`, "x", filepath.Join(root, "cli.sh"))
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + base, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + base, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root, "COGMER_ADDR=127.0.0.1:1"}
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(t, filepath.Join(home, "started")) {
-		t.Fatal("the command did not start the installer")
+	if _, err := os.Stat(filepath.Join(home, "bin", "cogmer")); err != nil {
+		t.Fatalf("the command did not unpack the program: %v", err)
 	}
 	wantTight(t, home)
+	if m := modeOf(t, filepath.Join(home, "bin")); m&0o077 != 0 {
+		t.Errorf("the program's folder is %o, writable or readable by other accounts", m)
+	}
 	if m := modeOf(t, filepath.Join(home, "install.log")); m&0o077 != 0 {
 		t.Errorf("install.log is %o, readable by other accounts", m)
 	}

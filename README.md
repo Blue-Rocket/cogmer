@@ -23,35 +23,35 @@ Run these two commands inside a Claude Code session, one at a time. Pasted toget
 they arrive as a single command, and the first one fails.
 
 ```
-/plugin marketplace add Blue-Rocket/cogmer
+/plugin marketplace add Blue-Rocket/cogmer-plugin
 ```
 
 ```
 /plugin install cogmer@blue-rocket
 ```
 
-The first `/cogmer:` command you run starts the download and tells you to run it again
-in about 15 to 20 seconds, so the session you installed from needs no restart. A session
-started afterwards fetches the binary for your platform with a hook and starts a daemon on
-your machine. The binary is about 18MB.
-Installing changes nothing about how Claude Code starts, edits no shell profile, and
-registers no service with the operating system.
+The plugin carries cogmer's program for each platform it runs on, compressed, which is about
+36MB in all. The first session that starts, or the first `/cogmer:` command you run, unpacks the
+one for your machine, about 18MB, into `~/.cogmer/bin` in under a second and starts a daemon on
+your machine, so the session you installed from needs no restart and no command is typed twice.
+Installing changes nothing about how Claude Code starts, edits no shell profile, downloads
+nothing, and registers no service with the operating system.
 
-Run `/cogmer:self-status` as that first command. Once the download has finished it prints
-the string to send a colleague and, when your machine can be reached, a line saying that a
-connection from outside reached your machine through the relay, which is how you know the install
-works. If it prints a reason instead, the reason says what is wrong.
+Run `/cogmer:self-status` as that first command. It prints the string to send a colleague and,
+when your machine can be reached, a line saying that a connection from outside reached your
+machine through the relay, which is how you know the install works. If it prints a reason
+instead, the reason says what is wrong.
 
-Each binary is authorized by a SHA-256 hash pinned in the plugin. A download whose
-hash does not match is deleted without being run. If there is no verified download
-and the machine has Go installed, the binary is built from source instead.
+The plugin also carries the SHA-256 of each compressed program and of each program unpacked
+from it, and the program is checked against both before it is put in place. A copy that does not
+match is deleted without being run.
 
 ## Install in Codex
 
 Codex CLI and the desktop app use the same plugin. Add the repository marketplace:
 
 ```sh
-codex plugin marketplace add Blue-Rocket/cogmer
+codex plugin marketplace add Blue-Rocket/cogmer-plugin
 codex plugin add cogmer@blue-rocket
 ```
 
@@ -66,8 +66,8 @@ Claude Code and Codex, and both hosts can share the same daemon on one machine.
 
 When testing an unpublished build, run `go build -o bin/cogmer ./cmd/cogmer`, set
 `COGMER_BIN` to that binary's absolute path before launching Codex, and add this
-checkout with `codex plugin marketplace add .`. The release download is available
-only after that version has been published.
+checkout with `codex plugin marketplace add .`. A checkout's plugin carries no programs, which
+`scripts/release.sh` builds, so without `COGMER_BIN` it has nothing to run.
 
 ## Use it from Claude Cowork
 
@@ -82,7 +82,7 @@ cloud value described next, which you add from one of your machines.
 In a task that runs in the cloud, cogmer runs inside the task's sandbox and speaks as you. A cloud
 task loads plugins from your Claude account, not from your computer, so cogmer installed in Claude Code
 does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
-`Blue-Rocket/cogmer`, then add Cogmer from it. Then run
+`Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Then run
 `/cogmer:self-machines` on your computer, add a cloud environment, and download the plugin the page
 offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
 nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,

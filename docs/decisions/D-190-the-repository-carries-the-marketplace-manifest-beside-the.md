@@ -2,18 +2,7 @@
 
 **Date:** 2026-09-22 · **Status:** active · **Areas:** release, commands
 
-**Decision.** The repository carries `.claude-plugin/marketplace.json` beside the `plugin/` directory
-it lists, so `/plugin marketplace add Blue-Rocket/cogmer` and `/plugin install cogmer@blue-rocket` name
-the same repository.
-
-**Support.**
-- A plugin is installed from a marketplace and a marketplace is added by name, so installing takes two
-  lines, and one repository gives a user one name to know and not two. §29 (installation),
-  `.claude-plugin/marketplace.json`.
-- The plugin still carries the hooks, and the session-start hook still starts the daemon. D-041 (ship
-  as a Claude Code plugin), D-150 (the session-start hook starts the daemon, and never delays the
-  session).
+**Decision.** The distribution repository (D-393, a release is published as the one commit of a distribution repository) carries `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` beside the `plugin/` directory they list, so `/plugin marketplace add` and `/plugin install cogmer@blue-rocket` name one repository, and a user knows one name and not two. The source repository carries the same manifests, which `scripts/publish.sh` copies from the release commit.
 
 **Rejected.**
-- *A separate marketplace repository.* One more name for a user to know and one more thing to keep in
-  step with every release, whose only entry would be a plugin that lives somewhere else.
+- *A separate marketplace repository.* One more name for a user to know and one more thing to keep in step with every release, whose only entry would be a plugin that lives somewhere else.

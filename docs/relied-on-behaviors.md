@@ -87,6 +87,10 @@ If this changes so that a skill in another folder of the plugin is offered, the 
 
 If this changes, nothing breaks: cli.sh exits 0 on every path, which is correct either way. The check fails so that the reason for that rule can be revisited, since a failing line that still ran a turn would let a command report failure by its exit status. Where it holds, a command that exits non-zero leaves the model unable to explain or act on what happened, and the person sees only a failed shell line, so a path that exited 1 again would fail silently.
 
+### B37: A marketplace whose one commit is replaced by an unrelated commit updates to it, and its plugin updates with it
+
+If this changes, a user who installed cogmer from its distribution repository receives no release after the one they installed, since each release replaces that repository's one commit with a new one that shares no history with it (D-392). It fails silently: the plugin stays at the old version and runs the program it carries.
+
 ## Tier: compaction
 
 ### B14: session_id and transcript_path survive compaction

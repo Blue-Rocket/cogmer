@@ -2,7 +2,7 @@
 
 This is the reference for the cogmer plugin once it is installed. What cogmer is,
 and how to install it, are in the repository's `README.md`. To install it on another
-machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer`.
+machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer-plugin`.
 
 ## What it adds to a session
 
@@ -11,7 +11,7 @@ Claude Code or Codex starts, and it replaces or wraps nothing.
 
 | hook | what it does |
 |---|---|
-| `SessionStart` | starts the daemon if it is not running, replaces a running daemon of another version, and fetches the binary in the background if it has not been fetched; in Claude Code it also shows one line when the install, the daemon or an upgrade needs repair |
+| `SessionStart` | unpacks the program the plugin carries when this machine has none of the plugin's version or newer, starts the daemon if it is not running, and replaces a running daemon of an older version; in Claude Code it also shows one line when the program could not be unpacked, or the daemon or an upgrade needs repair |
 | `UserPromptSubmit` | captures your prompt, and injects the colleagues' turns this session has not seen; in Claude Code, when a first install has just finished, it also shows one line that says so |
 | `Stop` | captures the completed response |
 
@@ -135,13 +135,17 @@ member as unverified.
 
 ## Where the hooks look for the binary
 
+The plugin carries the program for each platform, compressed, in its `builds/` folder, and the
+session-start hook and the commands unpack the one for this machine into `~/.cogmer/bin/cogmer`
+(under `$COGMER_HOME` instead, if that is set) when the program there is older than the plugin,
+or missing. `~/.cogmer/install.log` records each unpacking, and why one failed.
+
 The hooks run a `cogmer` binary, and look for it in this order: `$COGMER_BIN`, then
-`~/.cogmer/bin/cogmer` (under `$COGMER_HOME` instead, if that is set), then the
-plugin's own `bin/`, then `PATH`. If none is found, the prompt and response hooks
-exit without output, and the session carries on as if the plugin were not installed:
-you lose collaboration, and nothing else. The session-start hook tells the model why
-there is no binary yet, such as a download still running or one that failed, so that
-it can say so when a command does not work.
+`~/.cogmer/bin/cogmer`, then the plugin's own `bin/`, then `PATH`. While `$COGMER_BIN` names a
+program, nothing is unpacked. If none is found, the prompt and response hooks exit without
+output, and the session carries on as if the plugin were not installed: you lose collaboration,
+and nothing else. The session-start hook shows you, and tells the model, why the program could
+not be unpacked, so that a session asked why a command does not work answers from the reason.
 
 ## What leaves your machine
 
@@ -297,8 +301,8 @@ does not always follow a release by itself. After a release, on claude.ai under 
 Customize, Plugins, open Manage marketplaces and choose Check for updates on the `cogmer`
 marketplace. Cogmer's page there then shows the version a cloud task will run.
 
-The next session after an update fetches the new binary in the background and
-replaces the daemon that is running, so there is nothing to stop or restart.
+The next session after an update unpacks the new program and replaces the daemon that is
+running, so there is nothing to stop or restart.
 
 If cogmer is installed in two places on one machine, such as with the terminal commands above and from the
 desktop app's Plugins page, the newer plugin's program stays whichever one starts a session, and

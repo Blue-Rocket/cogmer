@@ -9,9 +9,9 @@
 # A session in no room ends here, before the program is found or started, so its
 # prompts and responses reach nothing of cogmer's (D-284).
 #
-# A first install is announced by the first hook after the installer leaves its mark
-# (D-282), which is usually the prompt hook of the session that started the install,
-# and that session is in no room. So a Claude Code prompt that finds the mark runs
+# A first install is announced by the first hook after the unpacking leaves its mark
+# (D-282), which is usually the session-start hook that unpacked it, and otherwise the prompt
+# hook of a session whose command unpacked it, which is in no room. So a Claude Code prompt that finds the mark runs
 # `cogmer notice`, which takes it, and is shown the line. The prompt still reaches
 # nothing, and once the mark is gone the hook costs one file test.
 payload="$(cat)"

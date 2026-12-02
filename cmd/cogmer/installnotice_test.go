@@ -139,30 +139,71 @@ func systemMessage(v map[string]any) string {
 	return s
 }
 
-func TestTheSessionStartHookShowsAFaultInOneLineAndNothingWhileTheInstallRuns(t *testing.T) {
-	_, home := cliHarness(t)
-	writeInstallState(t, home, "failed", 5*time.Minute, "no verified download and no usable Go toolchain")
-	v := startHook(t, home, "/missing")
-	if got := systemMessage(v); !strings.Contains(got, "cogmer failed to install: no verified download and no usable Go toolchain") ||
-		!strings.Contains(got, "tries again in about an hour") {
-		t.Errorf("a failed install is shown as %q", got)
+// startHookIn runs the session-start hook with the plugin root root, as startHook does.
+func startHookIn(t *testing.T, root, home, bin string) map[string]any {
+	t.Helper()
+	src, err := os.ReadFile("../../plugin/hooks-handlers/session-start.sh")
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The model's note is still there, so a session asked why answers from the fact.
+	path := filepath.Join(root, "hooks-handlers", "session-start.sh")
+	if err := writeExecutable(path, src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", path)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
+		"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1"}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(out, &v); err != nil {
+		t.Fatalf("the hook did not print one JSON value: %v\n%s", err, out)
+	}
+	return v
+}
+
+// A machine with no program whose plugin's program cannot be unpacked is shown why in one line, and
+// the model is given the same reason. A machine whose older program still runs is shown nothing.
+func TestTheSessionStartHookShowsAnUnpackThatFailedWhenThereIsNoProgram(t *testing.T) {
+	root, home := cliHarness(t)
+	writeFile(t, filepath.Join(root, "VERSION"), []byte("0.11.4\n"))
+	writeFile(t, filepath.Join(root, "distribution.txt"), []byte("Some/repository\n"))
+	v := startHookIn(t, root, home, "/missing")
+	if got := systemMessage(v); !strings.Contains(got, "cogmer could not unpack its program") || !strings.Contains(got, "Some/repository") {
+		t.Errorf("a failed unpack is shown as %q", got)
+	}
 	if h, _ := v["hookSpecificOutput"].(map[string]any); !strings.Contains(h["additionalContext"].(string), "standing policy") ||
-		!strings.Contains(h["additionalContext"].(string), "cogmer failed to install") {
+		!strings.Contains(h["additionalContext"].(string), "could not unpack its program") {
 		t.Errorf("the note for the model is %v", h)
 	}
 
-	_, home = cliHarness(t)
-	writeInstallState(t, home, "installing", 5*time.Second, "fetching v0.10.6")
-	if got := systemMessage(startHook(t, home, "/missing")); got != "" {
-		t.Errorf("an install in progress is shown as %q", got)
+	if err := os.MkdirAll(filepath.Join(home, "bin"), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), versionScript("0.11.1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemMessage(startHookIn(t, root, home, "/missing")); got != "" {
+		t.Errorf("a machine whose older program runs is shown %q", got)
+	}
+}
 
-	_, home = cliHarness(t)
-	writeInstallState(t, home, "installing", 20*time.Minute, "fetching v0.10.6")
-	if got := systemMessage(startHook(t, home, "/missing")); !strings.Contains(got, "did not finish") {
-		t.Errorf("a stalled install is shown as %q", got)
+// The first session of a new install unpacks the program and starts its daemon itself, and
+// prints nothing but the hook's one JSON value.
+func TestTheSessionStartHookUnpacksTheProgramOnAMachineWithNone(t *testing.T) {
+	root, home := cliHarness(t)
+	withBuilds(t, root, "0.11.4")
+	start := time.Now()
+	startHookIn(t, root, home, "/missing")
+	t.Logf("the hook took %s with an unpack", time.Since(start))
+	if out, err := exec.Command(filepath.Join(home, "bin", "cogmer"), "version").Output(); err != nil || strings.TrimSpace(string(out)) != "0.11.4" {
+		t.Errorf("the hook left %q: %v", out, err)
+	}
+	log, _ := os.ReadFile(filepath.Join(home, "daemon.log"))
+	if !strings.Contains(string(log), "hook: starting "+filepath.Join(home, "bin", "cogmer")) {
+		t.Errorf("the hook did not start the unpacked program:\n%s", log)
 	}
 }
 

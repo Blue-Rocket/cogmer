@@ -16,8 +16,9 @@
 - A hook's stdout is injected into the user's turn, so a stray line there corrupts a prompt,
   and a detail assembled from error text must be made safe for a JSON string or the hook
   emits malformed JSON. `plugin/hooks-handlers/common.sh`, `json_safe`.
-- The installer writes `install.log` and reports a failure to create its own directory
-  before it can log anything else. `plugin/hooks-handlers/install.sh`.
+- The installer writes `install.log` through the shared logger, which creates the state
+  directory before it writes, so a failure to create a directory is logged too.
+  `plugin/hooks-handlers/common.sh`, `ct_say`, `unpack_program`.
 
 **Rejected.**
 - *`/dev/null` for output that is usually empty.* It hid a missing `setsid` for an hour,

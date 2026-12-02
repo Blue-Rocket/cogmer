@@ -65,6 +65,10 @@ type Probe struct {
 	// CodexPluginSkills is the skills Codex offered when it loaded a plugin whose manifest names
 	// a skills folder of its own (B36).
 	CodexPluginSkills []string
+	// MarketplaceUpdated is the version of a plugin Claude Code held after its marketplace's one
+	// commit was replaced by an unrelated one and the marketplace and plugin were updated, or why
+	// the probe could not tell (B37).
+	MarketplaceUpdated string
 
 	// What the Cowork check saw: the model's answer, whether the session failed, the events
 	// the probe server was called with, and the words and server name the hooks used.
@@ -272,6 +276,7 @@ func RunProbe(deep bool) (*Probe, error) {
 	p.FailingLineOutput, p.ControlLineOutput, p.ControlPrompt, p.BudgetBlock = runCommandProbe(claude, dir)
 	p.BudgetSize = defaultMaxInjectedBlock
 	p.PluginSkills = runSkillProbe(claude, dir)
+	p.MarketplaceUpdated = runMarketplaceProbe(claude, dir)
 
 	if deep {
 		if _, err := run("-p", "/compact", "--resume", p.SessionID, "--settings", settings); err != nil {
@@ -545,6 +550,107 @@ func runSkillProbe(claude, dir string) []string {
 	cmd.Env = append(os.Environ(), "COGMER_ADDR=127.0.0.1:1")
 	out, _ := cmd.Output()
 	return initSkills(out)
+}
+
+// marketplaceProbeRepo is the GitHub name the marketplace probe adds, which the probe's own git
+// configuration sends to a repository in the probe's folder, so nothing reaches the network.
+const marketplaceProbeRepo = "cogmer-probe/marketplace-probe"
+
+// runMarketplaceProbe adds a marketplace whose repository holds one commit, installs its plugin,
+// replaces that commit with an unrelated one of the next version, as each release replaces the
+// distribution repository's one commit, updates the marketplace and the plugin, and
+// returns the version Claude Code then holds. Claude Code runs under a home folder of the probe's
+// own, whose git configuration sends the repository's GitHub address to a bare repository in the
+// probe's folder. It starts no session and needs no answer from the model.
+func runMarketplaceProbe(claude, dir string) string {
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		return "no git on PATH, which Claude Code clones a marketplace with"
+	}
+	work := filepath.Join(dir, "marketplaceprobe")
+	home, bare := filepath.Join(work, "home"), filepath.Join(work, "dist.git")
+	git := func(cwd string, args ...string) error {
+		cmd := exec.Command(gitPath, args...)
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), "HOME="+home, "GIT_AUTHOR_NAME=probe", "GIT_AUTHOR_EMAIL=probe@example.invalid",
+			"GIT_COMMITTER_NAME=probe", "GIT_COMMITTER_EMAIL=probe@example.invalid")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err.Error()
+	}
+	url := "file://" + filepath.ToSlash(bare)
+	conf := "[url \"" + url + "\"]\n\tinsteadOf = https://github.com/" + marketplaceProbeRepo + ".git\n" +
+		"\tinsteadOf = https://github.com/" + marketplaceProbeRepo + "\n" +
+		"\tinsteadOf = git@github.com:" + marketplaceProbeRepo + ".git\n[protocol \"file\"]\n\tallow = always\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(conf), 0o600); err != nil {
+		return err.Error()
+	}
+	if err := git(work, "init", "-q", "--bare", bare); err != nil {
+		return err.Error()
+	}
+	if err := git(bare, "symbolic-ref", "HEAD", "refs/heads/main"); err != nil {
+		return err.Error()
+	}
+	// publish replaces the repository's main with one commit holding the plugin at version v.
+	publish := func(v string) error {
+		tree := filepath.Join(work, "tree-"+v)
+		files := map[string]string{
+			".claude-plugin/marketplace.json":   `{"name":"cogmer-mkprobe","owner":{"name":"probe"},"plugins":[{"name":"probe","source":"./plugin","description":"a probe"}]}`,
+			"plugin/.claude-plugin/plugin.json": `{"name":"probe","version":"` + v + `","description":"a probe"}`,
+			"plugin/VERSION":                    v + "\n",
+		}
+		for name, body := range files {
+			path := filepath.Join(tree, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				return err
+			}
+		}
+		for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", v}, {"push", "-q", "--force", url, "main:refs/heads/main"}} {
+			if err := git(tree, args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command(claude, claudeArgs(args...)...)
+		cmd.Dir = work
+		cmd.Stdin = strings.NewReader("")
+		cmd.Env = append(os.Environ(), "HOME="+home, "COGMER_ADDR=127.0.0.1:1")
+		out, err := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	if err := publish("0.0.1"); err != nil {
+		return err.Error()
+	}
+	for _, args := range [][]string{{"plugin", "marketplace", "add", marketplaceProbeRepo}, {"plugin", "install", "probe@cogmer-mkprobe"}} {
+		if out, err := run(args...); err != nil {
+			return fmt.Sprintf("claude %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	if err := publish("0.0.2"); err != nil {
+		return err.Error()
+	}
+	for _, args := range [][]string{{"plugin", "marketplace", "update", "cogmer-mkprobe"}, {"plugin", "update", "probe@cogmer-mkprobe"}} {
+		if out, err := run(args...); err != nil {
+			return fmt.Sprintf("claude %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	held := ""
+	versions, _ := filepath.Glob(filepath.Join(home, ".claude", "plugins", "cache", "cogmer-mkprobe", "probe", "*", "VERSION"))
+	for _, f := range versions {
+		if b, err := os.ReadFile(f); err == nil && strings.TrimSpace(string(b)) > held {
+			held = strings.TrimSpace(string(b))
+		}
+	}
+	return held
 }
 
 // initSkills is the skills listed in the init event of a stream-json run.

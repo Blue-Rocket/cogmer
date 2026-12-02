@@ -308,9 +308,10 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 }
 
 // taskAskWait is how long a command waits for a task's daemon to start and reach its domain's
-// relay before it says to run the command again. It follows the download wait in plugin/cli.sh,
-// and the two share the 120 seconds Claude Code gives the command's line (D-385, a command in a
-// cloud session waits for the download and then runs).
+// relay before it says to run the command again. It sits well inside the 120 seconds Claude Code
+// gives the command's line, with the unpacking of the program before it (D-392, the plugin
+// carries the program for each target, compressed, and its first hook unpacks the one for the
+// machine).
 var taskAskWait = 15 * time.Second
 
 // startTaskDaemon starts the task's daemon, which a test replaces.

@@ -1,95 +1,117 @@
 #!/usr/bin/env bash
-# Publish the built artifacts as the GitHub release the installer downloads from.
+# Publish a release commit's plugin, with the builds in dist/, as the one commit of a distribution
+# repository.
 #
-# Usage: scripts/publish.sh [commit]     (default HEAD)
+# Usage: scripts/publish.sh [commit]                 (default HEAD)
 #        scripts/publish.sh --where [commit]
+#        scripts/publish.sh --tree <dir> [commit]
+#        scripts/publish.sh --to <repository> --domain <domain> [--tree <dir>] [commit]
+#        scripts/publish.sh --builds <dir> ...
 #
-# Separate from release.sh on purpose. Building and hashing are host-agnostic and
-# will outlive any particular host; putting the files somewhere is not. This script
-# is the one that changes when the host does, and release.sh is the one that does
-# not -- which is what made replacing the pre-GA droplet a change to this file and
-# release-url.txt alone (D-121).
+# A distribution repository holds only the latest release: its main branch is one commit whose tree
+# is the plugin with its builds, beside the two marketplace manifests that list it, and each
+# release replaces that commit (D-392, the plugin carries the program for each target, compressed,
+# and its first hook unpacks the one for the machine). A user's Claude Code, Codex and Claude
+# account then fetch one release's files and no history of builds.
 #
-# Everything it publishes is read from the commit named: the version, the hashes, and
-# the address in plugin/release-url.txt, whose repository is where the release is made.
-# A release commit names Blue-Rocket/cogmer, and the commit scripts/stage.sh makes on
-# top of it names the staging repository, so one script publishes both (D-292).
-# --where prints the repository and tag and publishes nothing.
-#
-# The release is created on the tag, and the tag must name a commit whose
-# checksums.txt pins these assets, because the plugin at that tag is what authorizes
-# them. GitHub creates a missing tag on its default branch when the commit named is
-# not one it holds, and says nothing, so this checks before it publishes rather than
-# trusting the call.
+# Everything published is read from the commit named: the plugin, the manifests, the hashes in
+# plugin/checksums.txt that every build in dist/builds must match, and the repository named in
+# plugin/distribution.txt. --to and --domain publish to another repository and write it and the
+# domain into the plugin, which is how scripts/stage.sh publishes to the staging repository
+# (D-292). --where prints the repository and the version and publishes nothing. --tree writes the
+# commit into <dir>, a new repository, and pushes nothing. --builds takes the builds from a
+# directory other than dist/builds, for a test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-where=""
-[ "${1:-}" = "--where" ] && { where=1; shift; }
+where="" tree="" to="" domain="" builds=dist/builds
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --where) where=1; shift ;;
+    --tree) tree="${2:?--tree takes a directory}"; shift 2 ;;
+    --to) to="${2:?--to takes a repository}"; shift 2 ;;
+    --domain) domain="${2:?--domain takes a domain}"; shift 2 ;;
+    --builds) builds="${2:?--builds takes a directory}"; shift 2 ;;
+    *) break ;;
+  esac
+done
 commit="$(git rev-parse --verify "${1:-HEAD}^{commit}")"
-
 version="$(git show "$commit:plugin/VERSION" | tr -d '[:space:]')"
-tag="v${version}"
-base="$(git show "$commit:plugin/release-url.txt" | grep -v '^#' | head -1 | tr -d '[:space:]')"
-repo="$(printf '%s\n' "$base" | sed -nE 's#^https://github\.com/([^/]+/[^/]+)/releases/download$#\1#p')"
-[ -n "$repo" ] || { echo "plugin/release-url.txt at $commit names $base, which is not a GitHub release address" >&2; exit 1; }
-if [ -n "$where" ]; then echo "$repo $tag"; exit 0; fi
-checksums="$(git show "$commit:plugin/checksums.txt")"
+repo="${to:-$(git show "$commit:plugin/distribution.txt" | grep -v '^#' | head -1 | tr -d '[:space:]')}"
+[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "the distribution repository '$repo' is not owner/name" >&2; exit 1; }
+if [ -n "$where" ]; then echo "$repo $version"; exit 0; fi
 
-command -v gh > /dev/null 2>&1 || { echo "gh is required to publish" >&2; exit 1; }
-[ -d dist ] || { echo "no dist/ -- run scripts/release.sh $version first" >&2; exit 1; }
+sha256() {
+  if command -v shasum > /dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    sha256sum "$1" | awk '{print $1}'
+  fi
+}
 
-# The assets must be the ones checksums.txt pins, and the cheapest place to find out
-# otherwise is here rather than on somebody's machine at install time.
-echo "checking dist/ against plugin/checksums.txt:"
-while read -r sum name; do
-  case "$sum" in \#*|"") continue ;; esac
-  got="$(shasum -a 256 "dist/$name" 2>/dev/null | awk '{print $1}')"
-  [ "$got" = "$sum" ] || { echo "  $name does not match its pin; rerun release.sh $version" >&2; exit 1; }
-done <<< "$checksums"
+# check_builds <dir> checks every .gz line of the commit's checksums.txt against <dir>, which must
+# hold each of them and nothing else.
+check_builds() {
+  local d="$1" sum name n=0
+  while read -r sum name; do
+    case "$sum" in \#*|"") continue ;; esac
+    case "$name" in *.gz) ;; *) continue ;; esac
+    [ "$(sha256 "$d/$name" 2>/dev/null || true)" = "$sum" ] || { echo "  $name does not match its hash; rerun scripts/release.sh $version" >&2; return 1; }
+    n=$((n + 1))
+  done < <(git show "$commit:plugin/checksums.txt")
+  [ "$n" -eq 5 ] || { echo "  plugin/checksums.txt names $n builds, not five" >&2; return 1; }
+  [ "$(find "$d" -maxdepth 1 -name '*.gz' | wc -l | tr -d ' ')" -eq 5 ] || { echo "  $d holds builds checksums.txt does not name" >&2; return 1; }
+}
+
+[ -d "$builds" ] || { echo "no $builds -- run scripts/release.sh $version first" >&2; exit 1; }
+echo "checking $builds against plugin/checksums.txt at $(git rev-parse --short "$commit"):"
+check_builds "$builds"
 echo "  all five match"
 
-if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
-  # Uploading to an existing release puts these assets under whatever commit its tag
-  # names, so that commit's pins must be these.
-  tagged="$(git ls-remote "https://github.com/${repo}.git" "refs/tags/${tag}^{}" | awk '{print $1}')"
-  [ -n "$tagged" ] || tagged="$(git ls-remote "https://github.com/${repo}.git" "refs/tags/${tag}" | awk '{print $1}')"
-  if [ -z "$tagged" ] || ! git cat-file -e "${tagged}^{commit}" 2>/dev/null \
-    || ! git show "${tagged}:plugin/checksums.txt" 2>/dev/null | cmp -s - <(printf '%s\n' "$checksums"); then
-    echo "release $tag exists, but its tag names ${tagged:-nothing}, whose plugin/checksums.txt" >&2
-    echo "does not pin dist/. Move the tag to the commit that does before uploading." >&2
-    exit 1
-  fi
-  echo "release $tag exists at $(git rev-parse --short "$tagged"); uploading assets"
-  gh release upload "$tag" dist/* --clobber -R "$repo"
-else
-  # The tag is created on GitHub, from a commit GitHub must already hold.
-  if ! gh api "repos/${repo}/commits/${commit}" --silent > /dev/null 2>&1; then
-    echo "$(git rev-parse --short "$commit") is not in ${repo} on GitHub, so the tag would be" >&2
-    echo "created on the default branch instead. Push it there first." >&2
-    exit 1
-  fi
-  echo "creating release $tag in ${repo} from $(git rev-parse --short "$commit")"
-  gh release create "$tag" dist/* -R "$repo" \
-    --target "$commit" \
-    --title "$tag" \
-    --notes "Binaries for $tag. Each is authorized by the sha256 pinned in plugin/checksums.txt at this tag; a download that does not match is deleted rather than run."
+work="${tree:-$(mktemp -d)}"
+[ -n "$tree" ] || trap 'rm -rf "$work"' EXIT
+mkdir -p "$work"
+[ -z "$(ls -A "$work")" ] || { echo "$work is not empty" >&2; exit 1; }
+git archive "$commit" plugin .claude-plugin .agents LICENSE NOTICE | tar -x -C "$work"
+mkdir -p "$work/plugin/builds"
+cp "$builds"/*.gz "$work/plugin/builds/"
+if [ -n "$to" ]; then
+  # The staging tree names its own repository, so a copy of it with no builds names the staging
+  # repository to the tester, and its users belong to the domain given (D-368).
+  { git show "$commit:plugin/distribution.txt" | grep '^#'; echo "$to"; } > "$work/plugin/distribution.txt"
+  [ -n "$domain" ] && echo "$domain" > "$work/plugin/service-domain.txt"
 fi
+cat > "$work/README.md" <<EOF
+# cogmer plugin
 
-# Verify what is actually served, against the same hashes the installer will check.
-# A publish that succeeded and served something else is the one failure a person
-# would not think to look for.
-echo "verifying what GitHub is serving:"
-fail=0
-while read -r sum name; do
-  case "$sum" in \#*|"") continue ;; esac
-  got="$(curl -fsSL --max-time 120 "${base}/${tag}/${name}" | shasum -a 256 | awk '{print $1}')" || got=""
-  if [ "$got" = "$sum" ]; then
-    printf '  ok       %s\n' "$name"
-  else
-    printf '  MISMATCH %s\n           served %s\n           pinned %s\n' "$name" "${got:-nothing}" "$sum"
-    fail=1
-  fi
-done <<< "$checksums"
-[ "$fail" -eq 0 ] || { echo "the release is not serving what the plugin will accept" >&2; exit 1; }
-echo "published and verified $tag"
+This repository holds the cogmer plugin for Claude Code and Codex as released, version ${version},
+with the program for each platform it runs on. It is replaced at each release.
+
+The source, and how to install cogmer, are at https://github.com/Blue-Rocket/cogmer, and this
+release was built from its commit ${commit}.
+EOF
+(
+  cd "$work"
+  git init -q -b main
+  git add -A
+  git -c user.name="${GIT_AUTHOR_NAME:-$(git -C "$OLDPWD" config user.name)}" \
+      -c user.email="${GIT_AUTHOR_EMAIL:-$(git -C "$OLDPWD" config user.email)}" \
+      commit -q -m "cogmer ${version}, built from Blue-Rocket/cogmer ${commit}"
+)
+published="$(git -C "$work" rev-parse HEAD)"
+echo "the plugin for ${version} is $(du -sh "$work/plugin" | cut -f1), as commit ${published:0:12}"
+if [ -n "$tree" ]; then echo "$published"; exit 0; fi
+
+git -C "$work" push --force "git@github.com:${repo}.git" "main:refs/heads/main"
+
+# What the repository serves is checked against the same hashes the plugin's hook will check. A
+# push that succeeded while the repository serves something else is the one failure a user would
+# meet and the maintainer would not.
+echo "verifying what ${repo} serves:"
+served="$(git ls-remote "https://github.com/${repo}.git" refs/heads/main | awk '{print $1}')"
+[ "$served" = "$published" ] || { echo "  main is ${served:-nothing}, not ${published}" >&2; exit 1; }
+fetched="$(mktemp -d)"
+git clone -q --depth 1 "https://github.com/${repo}.git" "$fetched/repo"
+check_builds "$fetched/repo/plugin/builds"
+rm -rf "$fetched"
+echo "published and verified ${version} as ${repo} ${published:0:12}"

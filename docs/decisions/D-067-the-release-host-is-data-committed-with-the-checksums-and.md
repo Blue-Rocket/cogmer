@@ -2,27 +2,7 @@
 
 **Date:** 2026-09-18 · **Status:** active · **Areas:** release
 
-**Decision.** The address where release assets are served is the file
-`plugin/release-url.txt`, committed with `plugin/checksums.txt` and `plugin/VERSION`.
-`scripts/release.sh` builds and hashes and knows no host, and `scripts/publish.sh` puts
-the files on the host and fetches each one back to hash it against the pinned value.
-
-**Support.**
-- The address and the hashes change in one commit, so a move cannot leave hashes that
-  name bytes the new host does not serve, which would be a refusal nobody could explain.
-  `plugin/release-url.txt`.
-- Moving hosts changes `publish.sh` and leaves `release.sh` alone. `scripts/publish.sh`.
-- A publish that succeeded while the host served something else is a failure nobody would
-  look for, and a colleague's install would refuse the binary for no reason on their
-  machine. `scripts/publish.sh`.
+**Decision.** The repository a release is published to is the file `plugin/distribution.txt`, committed with `plugin/checksums.txt` and `plugin/VERSION`. `scripts/release.sh` builds and hashes and knows no repository, and `scripts/publish.sh` reads the repository from the commit it is given, publishes there (D-393, a release is published as the one commit of a distribution repository), and fetches what the repository serves back to check every build against the commit's hashes. Moving the repository is then one commit and no change to a script, a publish that succeeded while the repository serves something else fails at the maintainer and not at a user, and the plugin names the repository to a user whose copy carries no builds.
 
 **Rejected.**
-- *A host written into the installer.* A wrong host costs a failed download, and hashes
-  that did not move with it cost a refusal.
-- *Serving the assets from a machine the maintainer operates, over plain HTTP.* It is a
-  component that fails D-115's test, an availability dependency serving the maintainer and
-  not the person installing. D-121 (the repository is both the release host and the
-  marketplace).
-
-**Limits.** What authorizes a binary is the pinned hash and not the transport, which is
-D-066 (the binary is fetched and verified, never shipped in the plugin).
+- *A repository written into the scripts.* `scripts/stage.sh` publishes the same commit to the staging repository (D-292, a release is tested from a staging repository first), and a name in the scripts would differ from the one the plugin tells a user.

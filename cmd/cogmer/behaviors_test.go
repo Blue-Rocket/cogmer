@@ -368,3 +368,25 @@ func TestCodexOffersTheCogmerSkillFromThePluginAsShipped(t *testing.T) {
 	}
 	t.Errorf("Codex offered %v and not cogmer:cogmer, so the Codex manifest does not reach the skill in plugin/codex-skills", skills)
 }
+
+func TestB37DetectsAMarketplaceThatDoesNotFollowAReplacedCommit(t *testing.T) {
+	mustPass(t, "B37", &Probe{MarketplaceUpdated: "0.0.2"})
+	mustDetect(t, "B37", &Probe{MarketplaceUpdated: "0.0.1"}, "a plugin left at the first version")
+	mustDetect(t, "B37", &Probe{MarketplaceUpdated: "claude plugin marketplace update cogmer-mkprobe: exit status 1: refusing to merge unrelated histories"}, "an update that failed")
+	mustDetect(t, "B37", &Probe{}, "a probe that saw nothing")
+}
+
+// The probe itself, against the Claude Code on this machine. It starts no session and touches no
+// network, since the probe's git configuration sends the marketplace's address to a local repository.
+func TestTheMarketplaceProbeSeesTheReplacedCommit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs Claude Code's plugin commands")
+	}
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("no claude on PATH")
+	}
+	if got := runMarketplaceProbe(claude, t.TempDir()); got != "0.0.2" {
+		t.Errorf("the probe saw %q", got)
+	}
+}

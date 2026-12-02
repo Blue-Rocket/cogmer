@@ -417,6 +417,18 @@ var Behaviors = []Behavior{
 		},
 	},
 	{
+		ID:       "B37",
+		Title:    "A marketplace whose one commit is replaced by an unrelated commit updates to it, and its plugin updates with it",
+		Reliance: "If this changes, a user who installed cogmer from its distribution repository receives no release after the one they installed, since each release replaces that repository's one commit with a new one that shares no history with it. It fails silently: the plugin stays at the old version and runs the program it carries.",
+		Tier:     TierSession,
+		Check: func(p *Probe) error {
+			if p.MarketplaceUpdated != "0.0.2" {
+				return fmt.Errorf("after the probe marketplace's one commit was replaced by an unrelated one of version 0.0.2, Claude Code's marketplace and plugin updates left %q, so a release that replaces the distribution repository's commit would not reach users; publish releases as commits that follow the last one instead", p.MarketplaceUpdated)
+			}
+			return nil
+		},
+	},
+	{
 		ID:       "B19",
 		Title:    "Injected teammate context survives compaction",
 		Reliance: "If this changes, a session counts a colleague's turns as delivered after a compaction has dropped them, so it never receives them again, and a later reference to them finds nothing. It fails silently. Delivery is therefore not reset at compaction. Only context that was the conversation's subject is checked here; that incidental context also survived is recorded in 84a0751:docs/phase0a-findings.md.",

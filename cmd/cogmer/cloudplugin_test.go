@@ -397,9 +397,8 @@ func TestACloudTaskWhoseDaemonDoesNotAnswerSaysToRunTheCommandAgain(t *testing.T
 }
 
 // A task whose daemon accepts the request and never answers holds the command no longer than the
-// command's wait, since that wait and the download wait before it share the 120 seconds Claude
-// Code gives the command's line (D-385, a command in a cloud session waits for the download and
-// then runs).
+// command's wait, which has to end well inside the 120 seconds Claude Code gives the command's
+// line.
 func TestACloudTaskWhoseDaemonAcceptsAndStallsEndsAtTheWait(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_REMOTE", "true")
 	t.Setenv("COGMER_HOST", "claude")

@@ -169,34 +169,40 @@ one machine. `codegraph sync` takes about 0.2s, and `codegraph status` says what
 index holds. Hooks keep it fresh, but only for edits the current session made.
 
 **Releasing is four steps in one order.** Bump `plugin/VERSION` and run
-`scripts/release.sh <that same version>`. Run `scripts/stage.sh` on that commit, and
-install from `Blue-Rocket/cogmer-staging` as `README.md` says. Then push the commit to
-`main`, and run `scripts/publish.sh` on it.
+`scripts/release.sh <that same version>`, and commit what it rewrites. Run
+`scripts/stage.sh` on that commit, and install from `Blue-Rocket/cogmer-staging` as
+`README.md` says for the distribution repository. Then push the commit to `main`, and run
+`scripts/publish.sh` on it.
 
-- **`release.sh` builds five targets and rewrites every file that names the
-  version:** `plugin/checksums.txt`, computed from the bytes it just built,
-  `plugin/VERSION`, and the `version` in `plugin.json`. `checksums.txt` is the only
-  thing that authorizes a downloaded binary to run, so never edit it by hand: a hash
-  typed rather than computed authorizes something nobody has seen.
+- **`release.sh` builds five targets, compresses each into `dist/builds/`, and
+  rewrites every file that names the version:** `plugin/checksums.txt`, computed from
+  the bytes it just built, `plugin/VERSION`, and the `version` in both manifests. The
+  plugin's first hook checks a build against `checksums.txt` before and after it
+  unpacks it, so never edit the file by hand: a hash typed rather than computed names
+  something nobody has seen.
 - **The manifest `version` is what pins an installed plugin.** A user receives
-  a new plugin, and with it the checksums that authorize the new binary, only when
-  that string moves. A test fails if it and `plugin/VERSION` disagree.
-- **Publishing without rerunning `release.sh` leaves the installer refusing the new
-  asset.** That is the correct failure, not a bug to work around.
+  a new plugin, and with it the new program, only when that string moves. A test fails
+  if it and `plugin/VERSION` disagree.
+- **Publishing without rerunning `release.sh` is refused by `publish.sh`**, because the
+  builds in `dist/` do not match the commit's hashes. That is the correct failure, not a
+  bug to work around.
 - **Move the `toolchain` line in `go.mod` to each Go security release before the next
   release.** `TestNoKnownVulnerabilityIsInCodeThisModuleCalls` runs govulncheck in the
   whole suite and fails on a known vulnerability in code cogmer calls, but it skips when
   the vulnerability database cannot be reached, and nothing checks a release built then.
-- **`publish.sh` reads the version, the hashes and the address from the commit it
-  is given, requires `dist/`**, and publishes to the repository that
-  `plugin/release-url.txt` names in that commit.
-- **`stage.sh` adds one commit that points `plugin/release-url.txt` at the staging
-  repository's releases** and changes nothing else. It replaces that repository's
-  `main` with the commit and publishes `dist/` there, so a plugin installed from the
-  staging repository downloads from it (D-292, a release is tested from a staging
-  repository whose plugin downloads from that repository's releases). The commit
-  never goes to `Blue-Rocket/cogmer`. A candidate rebuilt after a failed test takes
-  the next version, or it never reaches a machine that installed the first.
+- **`publish.sh` publishes the plugin tree as the one commit of the repository
+  `plugin/distribution.txt` names, replacing the commit there** (D-393, a release is
+  published as the one commit of a distribution repository). It reads the plugin, the
+  manifests and the hashes from the commit it is given, takes the builds from
+  `dist/builds/`, and fetches what it pushed back to check every build.
+- **`stage.sh` runs `publish.sh` against the staging repository**, with
+  `plugin/distribution.txt` and `plugin/service-domain.txt` changed in the tree it
+  publishes and nothing else (D-292, a release is tested from a staging repository
+  first). A candidate rebuilt after a failed test takes the next version, or it never
+  reaches a machine that installed the first.
+- **Never edit the distribution repository by hand.** Each release replaces its commit,
+  so a change made there is lost at the next release and differs from the source until
+  then.
 
 ## Facts that are not obvious from the code
 

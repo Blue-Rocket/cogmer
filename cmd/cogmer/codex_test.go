@@ -343,10 +343,7 @@ func TestSharedStartupEmitsOneJSONValueWhileInstallAndDaemonFail(t *testing.T) {
 	if err := json.Unmarshal(out, &value); err != nil {
 		t.Fatalf("startup emitted more than one JSON value: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "standing policy") || !strings.Contains(string(out), "not been fetched") {
+	if !strings.Contains(string(out), "standing policy") || !strings.Contains(string(out), "could not unpack its program") {
 		t.Fatalf("startup lost policy or installation status: %s", out)
-	}
-	if !waitFor(t, filepath.Join(home, "started")) {
-		t.Fatal("startup did not start the installer")
 	}
 }

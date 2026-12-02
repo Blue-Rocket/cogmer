@@ -14,7 +14,7 @@ one namespace that never changes) says.
   nothing a signature covers. D-069 (every signing tag uses one namespace that never changes).
 - The module path in `go.mod` carries the organization's actual casing, which a path that had never
   resolved was free to leave and one that names a real repository is not.
-  `plugin/hooks-handlers/install.sh`.
+  `c9881f9:plugin/hooks-handlers/install.sh`.
 - The plugin manifest name is what a user types before every colon, so it is the command namespace.
   D-118 (the plugin manifest name is the command namespace, and commands keep their prefixes under
   it).

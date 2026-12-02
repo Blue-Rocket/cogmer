@@ -3089,7 +3089,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 A Claude Code user installs one plugin through the host’s marketplace:
 
 ```
-/plugin marketplace add Blue-Rocket/cogmer
+/plugin marketplace add Blue-Rocket/cogmer-plugin
 /plugin install cogmer@blue-rocket
 ```
 
@@ -3102,6 +3102,16 @@ The plugin carries the hooks. Installing modifies no shell profile, needs no
 configuration file edited by hand, registers no service with the operating system, and
 changes nothing about how Claude Code starts.
 
+The plugin also carries cogmer's program for each platform cogmer runs on, so that installing the
+plugin is all there is to fetch, and the user's first session, or first command, has the program
+with no download to wait for and no command to type twice.
+
+The program the plugin carries is checked against the hashes the plugin holds before it is put on
+the machine, so that a damaged or incomplete copy of the plugin is never run.
+
+The repository a user installs from holds only the newest release, so that installing fetches one
+release's files however many releases there have been.
+
 Claude Code loads a plugin wherever it loads plugins, so cogmer reaches every surface
 Claude Code runs on without knowing which they are (section 3.8).
 
@@ -3109,7 +3119,7 @@ Claude Code runs on without knowing which they are (section 3.8).
 
 Codex CLI and desktop users install the same cogmer plugin through Codex's plugin
 marketplace. The plugin carries host-specific hooks and a command skill, with
-shared binary installation and daemon startup. Users review and trust Codex hooks
+the same program and daemon startup. Users review and trust Codex hooks
 through the host's own controls before those hooks can capture or inject anything.
 Codex commands use the cogmer skill with the room, peer and self command names.
 They bind the session that invoked them, never a session selected for the machine.
@@ -3224,7 +3234,7 @@ plugin a user has installed, and an unprefixed `create` or `status` would collid
 A user never has to start the daemon, notice that it has stopped, or know that it
 exists. The session-start hook starts it when it is not already running, so installing
 is the whole of setup. In a Cowork cloud session that holds no cloud value and in which
-no session is in a room the hook fetches and starts nothing, since a daemon there speaks
+no session is in a room the hook unpacks and starts nothing, since a daemon there speaks
 for nobody until the user types a command, which starts it.
 
 A Cowork session that runs in the cloud and holds the user's cloud value starts the daemon
@@ -3235,13 +3245,14 @@ When cogmer's first install has finished, the user is told once, in one line, th
 and what to run next, so that a user knows the install worked. After that line, a session
 shows nothing of cogmer unless something needs repair.
 
-A command typed in a cloud session before cogmer's program has arrived waits up to a minute for
-the download and then answers, since every cloud task starts without the program and the user
-would otherwise type the first command of each task twice.
+A command typed in a session whose machine has no program of the plugin's version, such as the
+first of a cloud task, which starts without one, puts the plugin's program in place and then
+answers, so that no command is typed twice.
 
-Starting the daemon never delays the session. The hook returns at once, and the daemon
-becomes useful when it is ready, so a session that begins before the daemon is
-listening simply has nothing to inject yet.
+Starting the daemon never delays the session. The hook returns without waiting for the daemon,
+and the daemon becomes useful when it is ready, so a session that begins before the daemon is
+listening simply has nothing to inject yet. The one wait is putting a new version's program in
+place, once, which takes under a second.
 
 A prompt sent in the first seconds after a daemon is started is kept for it when nothing is
 listening yet, and the daemon records it in the room once it is up, although that prompt is

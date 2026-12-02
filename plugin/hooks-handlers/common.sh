@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Shared by every entry point: the hooks, the installer, and the slash commands.
+# Shared by every entry point: the hooks and the slash commands.
 #
 # One resolution rule, in one place. The slash commands used to invoke a bare
 # `cogmer`, which resolves only if the person installed it themselves — and
-# the installer puts it in ~/.cogmer/bin, which is on nobody's PATH. So every
+# the plugin's program is unpacked into ~/.cogmer/bin, which is on nobody's PATH. So every
 # command failed for every installed user, while the hooks worked, because only
 # the hooks knew where to look. Two rules meant one of them was wrong.
 
 # The domain whose service this plugin's users belong to, from service-domain.txt beside
-# release-url.txt, which a staging or operator's plugin changes (D-368, a user's identifier
+# distribution.txt, which a staging or operator's plugin changes (D-368, a user's identifier
 # names the domain their passkey belongs to). A value already in the environment wins, as
 # a hosted machine's operator or a test sets it. The program reads it only to make a new
 # user; a user that exists keeps the domain its identifier names.
@@ -130,18 +130,15 @@ json_safe() { printf '%s' "$*" | tr -d '\\"' | tr '\r\n\t' '   '; }
 
 # start_daemon_if_needed starts the daemon unless it is already answering.
 #
-# Called from the session-start hook and again from the installer when it has just
-# fetched the binary. Without the second call the first session installs and the
-# SECOND one starts the daemon, because the hook looked for a binary that was still
-# downloading — a two-session warm-up nobody would guess at.
+# Called from the session-start hook once the program is unpacked, and from a command that
+# had to unpack it, since a plugin installed inside a running session never runs its
+# session-start hook.
 start_daemon_if_needed() {
   local bin addr log
   if ! bin="$(cogmer_binary)"; then
-    # Ordinary on a first session -- the binary is still downloading -- and a real
-    # fault on any later one. install-state tells those apart (D-075); this records
-    # that the start was attempted and found nothing, which is the half that used
-    # to be missing.
-    ct_say daemon.log "hook: no binary yet (searched COGMER_BIN, ${COGMER_HOME:-$HOME/.cogmer}/bin, plugin bin, PATH); not starting"
+    # The program is unpacked before this runs, so finding none means the unpack failed, and
+    # the unpack's own line in install.log says why. This records that the start was attempted.
+    ct_say daemon.log "hook: no binary (searched COGMER_BIN, ${COGMER_HOME:-$HOME/.cogmer}/bin, plugin bin, PATH); not starting"
     return 0
   fi
 
@@ -199,7 +196,7 @@ start_daemon_if_needed() {
   return 0
 }
 
-# daemon_state prints "<state> <age-seconds> <detail>", mirroring install_state.
+# daemon_state prints "<state> <age-seconds> <detail>".
 #
 # Written by the daemon itself when it cannot bind. A busy port used to kill it
 # silently: no daemon, no capture, no injection, and nothing anywhere saying why.
@@ -212,30 +209,8 @@ daemon_state() {
   printf '%s %s %s' "$state" "$age" "$detail"
 }
 
-# --- what the install is doing, as a fact rather than an inference ---
-#
-# Absence of the binary used to mean three different things, and every reader
-# guessed the same one: never started, arriving now, or failed an hour ago and
-# waiting out a cooldown. Telling a person "it may still be arriving" when nothing
-# is arriving sends them to wait for something that will not happen (D-075).
-#
-# One file, three readers: the installer sets it and honors the cooldown, the
-# command wrapper explains it, and the session-start hook passes it to the model so
-# an answer to "why isn't this working" is true rather than invented.
-
-install_state_file() { printf '%s' "${COGMER_HOME:-$HOME/.cogmer}/install-state"; }
-
-# set_install_state <installing|failed> <detail>
-set_install_state() {
-  local f; f="$(install_state_file)"
-  ct_state_dir
-  (umask 077; printf '%s\t%s\t%s\n' "$1" "$(date +%s)" "${2:-}" > "$f") 2>/dev/null
-}
-
-clear_install_state() { rm -f "$(install_state_file)" 2>/dev/null; }
-
 # The mark that says a first install has finished and the person has not been told. The
-# installer writes the version into it, and the first hook that runs afterwards shows the person
+# unpacking writes the version into it, and the first hook that runs afterwards shows the person
 # one line and removes it (D-282).
 install_notice_file() { printf '%s' "${COGMER_HOME:-$HOME/.cogmer}/install-notice"; }
 
@@ -244,17 +219,145 @@ write_install_notice() {
   (umask 077; printf '%s\n' "$1" > "$(install_notice_file)") 2>/dev/null
 }
 
-# install_state prints "<state> <age-seconds> <detail>".
+# version_newer A B succeeds when version A is newer than version B. Each is dotted numbers,
+# compared number by number, so 0.10.2 is newer than 0.9.1, and a missing number is zero. A
+# version that is not dotted numbers of up to nine digits, without leading zeros, such as dev, is
+# neither newer nor older than anything, and is replaced when it differs.
+version_newer() {
+  local num='(0|[1-9][0-9]{0,8})'
+  [[ "$1" =~ ^$num(\.$num)*$ && "$2" =~ ^$num(\.$num)*$ ]] || return 1
+  local -a a b
+  local IFS=. i x y
+  read -r -a a <<< "$1"
+  read -r -a b <<< "$2"
+  for ((i = 0; i < ${#a[@]} || i < ${#b[@]}; i++)); do
+    x=$((10#${a[i]:-0}))
+    y=$((10#${b[i]:-0}))
+    ((x > y)) && return 0
+    ((x < y)) && return 1
+  done
+  return 1
+}
+
+# sha256_of prints the SHA-256 of a file, with whichever of the two common tools the machine
+# has: sha256sum on Linux and in Git for Windows, and shasum on macOS. sha256sum is tried first,
+# since shasum is a Perl script that made an unpack of an 18MB program half as long again on Linux.
+sha256_of() {
+  local got
+  got="$(sha256sum "$1" 2>/dev/null | awk '{print $1}')"
+  [ -z "$got" ] && got="$(shasum -a 256 "$1" 2>/dev/null | awk '{print $1}')"
+  printf '%s' "$got"
+}
+
+# unpack_program puts the program this plugin carries on the machine, and succeeds when a program
+# of the plugin's version or a newer one is there afterwards (D-392, the plugin carries the
+# program for each target, compressed, and its first hook unpacks the one for the machine).
 #
-# An `installing` mark older than staleAfter is reported as `stalled`: a crash
-# between setting the mark and clearing it would otherwise leave the file saying
-# a download is in progress forever, which is the one answer worse than silence.
-install_state() {
-  local f line state when detail age
-  f="$(install_state_file)"
-  [ -f "$f" ] || { printf 'none 0 '; return 0; }
-  IFS=$'\t' read -r state when detail < "$f" || { printf 'none 0 '; return 0; }
-  age=$(( $(date +%s) - ${when:-0} ))
-  if [ "$state" = installing ] && [ "$age" -gt 300 ]; then state=stalled; fi
-  printf '%s %s %s' "$state" "$age" "$detail"
+# The plugin holds builds/cogmer_<os>_<arch>.gz for each of the five targets, and checksums.txt
+# holds the SHA-256 of each compressed file and of each program. The compressed file is checked
+# before gzip reads it and the program after, and only a program that matches is moved into
+# ~/.cogmer/bin, outside the plugin directory, where every host's copy of the plugin finds it.
+# A program already there of the plugin's version or newer is left alone, so two copies of the
+# plugin of different versions leave the newest in place (D-215, a program is replaced only by a
+# newer version).
+#
+# Two sessions that start at once each write a file of their own in the same directory and rename
+# it over the program, so neither reads the other's half-written file and either result is the
+# same program. It writes nothing to stdout, which a hook would put in the user's turn. It sets
+# ct_unpacked when it put a program in place. On failure it sets ct_unpack_failed to the reason,
+# logs it to install.log, and returns 1.
+#
+# COGMER_BIN names a program the caller chose, such as a maintainer's build or a test's stand-in,
+# and nothing is unpacked while it names one.
+unpack_program() {
+  ct_unpack_failed="" ct_unpacked=""
+  if [ -n "${COGMER_BIN:-}" ] && [ -x "$COGMER_BIN" ]; then return 0; fi
+  local root home_dir bin_dir target want installed os arch name gz want_gz want_raw tmp got
+  root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)}"
+  home_dir="${COGMER_HOME:-$HOME/.cogmer}"
+  bin_dir="$home_dir/bin"
+  target="$bin_dir/cogmer"
+  want="$(tr -d '[:space:]' < "$root/VERSION" 2>/dev/null)"
+  installed=""
+  [ -x "$target" ] && installed="$("$target" version 2>/dev/null)"
+  if [ -n "$installed" ] && { [ "$installed" = "$want" ] || version_newer "$installed" "$want"; }; then
+    [ "$installed" != "$want" ] && ct_say install.log "keeping $installed: this plugin carries ${want:-no version}, which is older"
+    return 0
+  fi
+  [ -n "$want" ] || { _unpack_fail "the plugin names no version"; return 1; }
+  case "$(uname -s)" in
+    Darwin) os=darwin ;;
+    Linux)  os=linux ;;
+    MINGW*|MSYS*|CYGWIN*) os=windows ;;
+    *) _unpack_fail "cogmer has no build for the operating system $(uname -s)"; return 1 ;;
+  esac
+  case "$(uname -m)" in
+    arm64|aarch64) arch=arm64 ;;
+    x86_64|amd64)  arch=amd64 ;;
+    *) _unpack_fail "cogmer has no build for the processor $(uname -m)"; return 1 ;;
+  esac
+  name="cogmer_${os}_${arch}"
+  [ "$os" = windows ] && name="$name.exe"
+  gz="$root/builds/$name.gz"
+  if [ ! -r "$gz" ]; then
+    _unpack_fail "this copy of the cogmer plugin carries no program for $os/$arch; install cogmer from the $(_unpack_distribution "$root") marketplace"
+    return 1
+  fi
+  want_gz="$(awk -v n="$name.gz" '$2 == n {print $1; exit}' "$root/checksums.txt" 2>/dev/null)"
+  want_raw="$(awk -v n="$name" '$2 == n {print $1; exit}' "$root/checksums.txt" 2>/dev/null)"
+  if [ -z "$want_gz" ] || [ -z "$want_raw" ]; then
+    _unpack_fail "the plugin's checksums.txt lists no hash for $name"
+    return 1
+  fi
+  command -v gzip > /dev/null 2>&1 || { _unpack_fail "this machine has no gzip, which unpacks the program"; return 1; }
+  ct_state_dir
+  if ! (umask 077; mkdir -p "$bin_dir") 2>/dev/null; then
+    _unpack_fail "cannot create $bin_dir"
+    return 1
+  fi
+  # A file left by an unpack that was killed halfway is removed once it is old enough that no
+  # unpack still running can own it.
+  find "$bin_dir" -maxdepth 1 -name '.unpack.*' -mmin +10 -exec rm -f {} + 2> /dev/null
+  got="$(sha256_of "$gz")"
+  if [ "$got" != "$want_gz" ]; then
+    _unpack_fail "the plugin's $name.gz hashed ${got:-nothing}, not $want_gz, so the plugin's copy is damaged; reinstall the plugin"
+    return 1
+  fi
+  tmp="$(mktemp "$bin_dir/.unpack.XXXXXX" 2>/dev/null)" || { _unpack_fail "cannot write in $bin_dir"; return 1; }
+  if ! gzip -dc < "$gz" > "$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    _unpack_fail "gzip could not unpack $name.gz"
+    return 1
+  fi
+  got="$(sha256_of "$tmp")"
+  if [ "$got" != "$want_raw" ]; then
+    rm -f "$tmp"
+    _unpack_fail "the program unpacked from $name.gz hashed ${got:-nothing}, not $want_raw; it was deleted and not run"
+    return 1
+  fi
+  chmod 755 "$tmp" 2>/dev/null
+  if ! mv -f "$tmp" "$target" 2>/dev/null; then
+    rm -f "$tmp"
+    # Windows refuses to replace a program that is running, which another session's unpack of the
+    # same version may have started already.
+    if [ "$("$target" version 2>/dev/null)" = "$want" ]; then return 0; fi
+    _unpack_fail "cannot put the program at $target"
+    return 1
+  fi
+  ct_unpacked=1
+  ct_say install.log "unpacked $want for $os/$arch${installed:+ over $installed}"
+  [ -z "$installed" ] && write_install_notice "$want"
+  return 0
+}
+
+_unpack_fail() {
+  ct_unpack_failed="$*"
+  ct_say install.log "FAILED: $*"
+}
+
+# _unpack_distribution is the repository the released plugin is published from, as the plugin at
+# root names it, which a copy of the plugin without builds, such as the source repository's, names
+# for the user.
+_unpack_distribution() {
+  grep -v '^#' "$1/distribution.txt" 2>/dev/null | head -1 | tr -d '[:space:]'
 }

@@ -1,33 +1,40 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
 
-// A release is installed and tested from the staging repository before it reaches
-// anybody (D-292). The plugin a tester installs from there must download from the
-// staging repository's releases, or the test downloads nothing and proves nothing, and
-// make its users on cogmer's staging service, cogmer.dev, or the test makes users on
-// cogmer.ai (D-368). Everything else in it must be the release commit's, or the test is of something
-// other than what is released. scripts/publish.sh reads where to publish from the
-// commit, so the same check says each commit publishes where its plugin downloads.
-func TestTheStagingCommitChangesOnlyWhereThePluginDownloadsAndItsDomain(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
+// A release is published as one commit of a distribution repository, the plugin with its builds
+// (D-392), and tested first from the staging repository (D-292). The staging plugin must differ from
+// the released one only in the repository it names and the domain its users belong to, or the test
+// is of something other than what is released, and each must carry the builds its checksums.txt
+// names. These run the two scripts on a commit made for the test, whose checksums.txt names builds
+// made for the test, and push nothing.
+func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles(t *testing.T) {
+	for _, tool := range []string{"bash", "git", "tar", "gzip"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
 	}
 	if err := exec.Command("git", "-C", "../..", "rev-parse", "--verify", "HEAD").Run(); err != nil {
 		t.Skip("not a git checkout with a commit")
 	}
-	run := func(args ...string) string {
+	env := append(os.Environ(),
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid",
+		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid")
+	run := func(stdin string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid",
-			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid")
+		cmd.Env = env
+		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", strings.Join(args, " "), err, out)
@@ -35,29 +42,92 @@ func TestTheStagingCommitChangesOnlyWhereThePluginDownloadsAndItsDomain(t *testi
 		return strings.TrimSpace(string(out))
 	}
 
-	// The suite also runs on a staging commit, when the push hook checks it, and the
-	// release commit is then its parent.
-	release := run("git", "rev-parse", "HEAD")
-	if strings.HasPrefix(run("scripts/publish.sh", "--where", release), "Blue-Rocket/cogmer-staging ") {
-		release = run("git", "rev-parse", release+"^")
+	// The working tree's plugin and manifests, with five builds and the checksums.txt that names
+	// them, in a commit on top of HEAD that nothing points at.
+	builds := t.TempDir()
+	var sums strings.Builder
+	for _, name := range []string{"cogmer_darwin_amd64", "cogmer_darwin_arm64", "cogmer_linux_amd64", "cogmer_linux_arm64", "cogmer_windows_amd64.exe"} {
+		gz := []byte("compressed " + name)
+		writeFile(t, filepath.Join(builds, name+".gz"), gz)
+		a, b := sha256.Sum256(gz), sha256.Sum256([]byte("program "+name))
+		sums.WriteString(hex.EncodeToString(a[:]) + "  " + name + ".gz\n" + hex.EncodeToString(b[:]) + "  " + name + "\n")
 	}
-	staged := run("scripts/stage.sh", "--commit-only", release)
-	if got := run("git", "rev-parse", staged+"^"); got != release {
-		t.Errorf("the staging commit's parent is %s, not the release commit", got)
+	blob := run(sums.String(), "git", "hash-object", "-w", "--stdin")
+	index := filepath.Join(t.TempDir(), "index")
+	env = append(env, "GIT_INDEX_FILE="+index)
+	run("", "git", "read-tree", "HEAD")
+	run("", "git", "add", "-A", "--", "plugin", ".claude-plugin", ".agents")
+	run("", "git", "update-index", "--cacheinfo", "100644,"+blob+",plugin/checksums.txt")
+	tree := run("", "git", "write-tree")
+	env = env[:len(env)-1]
+	commit := run("", "git", "commit-tree", tree, "-p", "HEAD", "-m", "a release for the test")
+
+	released, staged := filepath.Join(t.TempDir(), "released"), filepath.Join(t.TempDir(), "staged")
+	run("", "scripts/publish.sh", "--builds", builds, "--tree", released, commit)
+	run("", "scripts/stage.sh", "--builds", builds, "--tree", staged, commit)
+
+	// The released plugin is the commit's plugin, file for file, with the builds beside it.
+	files := func(root string) map[string]string {
+		out := map[string]string{}
+		_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() && !strings.Contains(p, string(filepath.Separator)+".git"+string(filepath.Separator)) {
+				rel, _ := filepath.Rel(root, p)
+				b, _ := os.ReadFile(p)
+				out[filepath.ToSlash(rel)] = string(b)
+			}
+			return nil
+		})
+		return out
 	}
-	if changed := run("git", "diff", "--name-only", release, staged); changed != "plugin/release-url.txt\nplugin/service-domain.txt" {
-		t.Errorf("the staging commit changes %q; it must change plugin/release-url.txt and plugin/service-domain.txt alone", changed)
+	rel, stg := files(released), files(staged)
+	for _, path := range strings.Split(run("", "git", "ls-tree", "-r", "--name-only", commit, "plugin", ".claude-plugin", ".agents"), "\n") {
+		if want := run("", "git", "show", commit+":"+path); strings.TrimSpace(rel[path]) != want {
+			t.Errorf("the published %s is not the commit's", path)
+		}
 	}
-	if got := run("git", "show", staged+":plugin/service-domain.txt"); got != "cogmer.dev" {
-		t.Errorf("the staging commit names the domain %q, not cogmer.dev", got)
+	for _, name := range []string{"cogmer_linux_amd64.gz", "cogmer_windows_amd64.exe.gz"} {
+		if rel["plugin/builds/"+name] != "compressed "+strings.TrimSuffix(name, ".gz") {
+			t.Errorf("the published plugin lacks the build %s", name)
+		}
+	}
+	if !strings.Contains(rel["README.md"], commit) {
+		t.Error("the published README does not name the commit it was built from")
+	}
+
+	// Staging changes two files and nothing else.
+	var changed []string
+	for path, body := range rel {
+		if stg[path] != body {
+			changed = append(changed, path)
+		}
+	}
+	for path := range stg {
+		if _, ok := rel[path]; !ok {
+			changed = append(changed, path)
+		}
+	}
+	sort.Strings(changed)
+	if got := strings.Join(changed, " "); got != "plugin/distribution.txt plugin/service-domain.txt" {
+		t.Errorf("staging changes %q; it must change plugin/distribution.txt and plugin/service-domain.txt alone", got)
+	}
+	if got := strings.TrimSpace(stg["plugin/service-domain.txt"]); got != "cogmer.dev" {
+		t.Errorf("the staged plugin names the domain %q, not cogmer.dev", got)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(stg["plugin/distribution.txt"]), "\nBlue-Rocket/cogmer-staging") {
+		t.Errorf("the staged plugin names the repository %q", stg["plugin/distribution.txt"])
 	}
 	if raw, err := os.ReadFile("../../plugin/service-domain.txt"); err != nil || strings.TrimSpace(string(raw)) != defaultDomain {
 		t.Errorf("the plugin names the domain %q, not %s: %v", raw, defaultDomain, err)
 	}
-	if got, want := run("scripts/publish.sh", "--where", staged), "Blue-Rocket/cogmer-staging "; !strings.HasPrefix(got, want) {
-		t.Errorf("publish.sh would publish the staging commit to %q, not the staging repository", got)
+	if got := run("", "scripts/publish.sh", "--where", commit); !strings.HasPrefix(got, "Blue-Rocket/cogmer-plugin ") {
+		t.Errorf("publish.sh would publish the release to %q, not the repository plugin/distribution.txt names", got)
 	}
-	if got, want := run("scripts/publish.sh", "--where", release), "Blue-Rocket/cogmer "; !strings.HasPrefix(got, want) {
-		t.Errorf("publish.sh would publish the release commit to %q, not Blue-Rocket/cogmer", got)
+
+	// A build that does not match its hash publishes nothing.
+	writeFile(t, filepath.Join(builds, "cogmer_linux_amd64.gz"), []byte("something else"))
+	cmd := exec.Command("scripts/publish.sh", "--builds", builds, "--tree", filepath.Join(t.TempDir(), "bad"), commit)
+	cmd.Dir, cmd.Env = "../..", env
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "does not match its hash") {
+		t.Errorf("a build that does not match its hash was published: %v\n%s", err, out)
 	}
 }
