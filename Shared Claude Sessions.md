@@ -618,7 +618,8 @@ link creates or joins, so that sharing a session in a room asks the user for one
 A session that joins a room by its name is approved for that room in the same tap when the browser
 has signed for one of the user's machines and that machine is on, since the page then finds the room
 there before the user taps, so that joining by name costs no more than joining from an invitation.
-Elsewhere the page asks for the room in a second tap once the session has the user's rooms.
+On a browser that has not signed for one of the user's machines, or while those machines are off,
+the page asks for the room in a second tap once the session has the user's rooms.
 
 The command that printed the link completes once the user approves the session, so that the user
 types nothing more and returns to a session that is in its room.
@@ -3160,7 +3161,9 @@ from the task itself.
 A Cowork task's sandbox reaches only the domains the user's account or organization allows, so
 cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
 for cogmer's own, are among them. That one entry covers everything a task reaches at the user's
-service, so that an owner allows one thing. When a task's sandbox refuses one of those names, the
+service, so that an owner allows one thing.
+
+When a task's sandbox refuses one of the names under the domain of the user's service, the
 task's status and its page give the user a message, ready to send, that names the entry and where an
 owner or the user adds it, so that a user whose task shares nothing learns what to ask for and has
 nothing to compose.
