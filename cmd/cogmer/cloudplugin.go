@@ -165,7 +165,11 @@ func (d *Daemon) takeNewerPluginValue() {
 	if best == nil {
 		return
 	}
-	if c := d.cloud; c != nil {
+	if c := d.cloud; c != nil && c.task && c.setup.user != "" {
+		// A task its user's passkey certified speaks through that, and takes no value.
+		return
+	}
+	if c := d.cloud; c != nil && !(c.task && c.setup.user == "") {
 		if best.setup.user != c.setup.user {
 			d.notePlugins("other:"+best.setup.user, "cloud: a plugin holds a cloud value for another user, which is ignored")
 			return

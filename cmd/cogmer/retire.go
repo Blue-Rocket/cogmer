@@ -93,7 +93,7 @@ func (d *Daemon) handleSelfRetire(w http.ResponseWriter, r *http.Request) {
 // the shared key, and is not this machine, signed the request now. A cloud key alone
 // has no live chain, since only its session keys sign, and a cloud session is refused by name.
 func (d *Daemon) checkRetireRequest(req selfListsRequest, r *http.Request) error {
-	if req.Chain != nil && req.Chain.Session != nil {
+	if req.Chain.IsSession() {
 		return errors.New("a cloud session holds no shared key and cannot ask a machine to erase its keys")
 	}
 	if req.Signer == d.id.PeerID {
@@ -120,7 +120,7 @@ func (d *Daemon) retireSelf(askedBy string) {
 // other than the user could still use (D-252).
 func (d *Daemon) askToRetire(machine string) error {
 	id := d.id
-	if !id.HasUser() || id.Chain == nil || id.Chain.Session != nil {
+	if !id.HasUser() || id.Chain.IsSession() {
 		return errors.New("this machine holds no shared key, so it cannot ask another to erase its keys")
 	}
 	addr, _ := d.members.MachineEndpoint(machine)

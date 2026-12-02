@@ -70,6 +70,7 @@ stop.
 | `peer-rename <peer> <new name>` | change what you call a colleague, on all your machines; whether they are verified, and their place in rooms, are unchanged |
 | `peer-forget <peer>` | stop recognizing a colleague on all your machines; their place in rooms is unchanged |
 | `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser |
+| `start` | set cogmer up here before creating or joining a room; in a cloud task with no identity, print the link where your passkey approves the task |
 | `self-status` | who you are, what you send colleagues, whether they can reach you, and which versions are running |
 | `self-machines` | open the page where you add, rename and remove your machines and cloud environments, or recover with your phrase |
 | `self-name [what people should call you]` | show or set the name other people see for you |
@@ -185,6 +186,15 @@ it can say so when a command does not work.
   which are the part of the link after the `#`. The page reaches your session through
   `cogmer.ai`'s relay, which sees your browser's network address as it sees a daemon's, and reads the
   room while the session's daemon is awake. Anyone who has the link can read the room.
+- A cloud task with no cloud value prints the same link when a command needs your identity, and you
+  approve the task there with your passkey, once for the task and the room its command creates or
+  joins. The page sends the task your passkey's credential identifier, and the user and machines
+  this browser remembers from signing on `cogmer.ai`, and the task asks `cogmer.ai`'s copy of
+  signed keys which user that credential is, so `cogmer.ai` sees the task's network address and the
+  credential. The browser keeps, in its storage for `cogmer.ai`, your identifier, the credential and
+  the keys of the machines your passkey signed for, all of them public. Your machines renew the
+  task's approval while it fetches your lists from them, for up to 30 days, and a task none of them
+  renews for three days pauses its sharing until one does or you approve it again.
 - A cloud session of an identity that came from a recovery phrase prints a link for reading its
   room, which opens a page that GitHub serves, at `blue-rocket.github.io`. GitHub sees your network address and that you opened the page, and serves it
   the page's script and a module of 27 MB, which GitHub sends as 6.5 MB compressed. It does not receive the address of your

@@ -1,0 +1,101 @@
+//go:build chrome
+
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A cloud task with no cloud value prints a link that opens its page on the user's domain in Chrome,
+// which reaches the task through the domain's relay and asks the user to approve it and the room its
+// create founds. One tap of the user's passkey, Chrome's own navigator.credentials.get, certifies the
+// task's key and approves the room: the task then speaks for the user, the create the user asked for
+// runs, and the user's laptop takes the task in the room it created (D-386, a cloud task with no
+// cloud value is certified by one passkey assertion that also approves it for its first room; D-388,
+// a command in a cloud task with no identity and no cloud value runs once the user approves the task
+// on the link it prints).
+func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
+	a := newMachine(t)
+	p := newCloudUser(t, a)
+	user := a.d.id.User
+	c := pendingTask(t)
+	_, _, base := useTestRelay(t)
+	l := listenRelay(base, c.d.id.private, true)
+	t.Cleanup(func() { _ = l.Close() })
+	c.d.viewKey = l.key
+	go c.d.ServeView(l.View())
+	select {
+	case <-l.first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the task did not register with the relay")
+	}
+	realLookup, realRun := taskLookup, runTaskCommand
+	t.Cleanup(func() { taskLookup, runTaskCommand = realLookup, realRun })
+	credential := b64Strict.EncodeToString([]byte("the user's passkey"))
+	taskLookup = func(_ *Daemon, cred string) ([]filedChain, error) {
+		if cred != credential {
+			return nil, errNoFiling
+		}
+		return []filedChain{{User: user, Stamp: a.d.id.Chain.Stamp}}, nil
+	}
+	// The daemon runs the user's create as the command would, which founds the room with the nonce
+	// the passkey's record names.
+	runTaskCommand = func(in taskIntent, env []string) (string, error) {
+		nonce, _ := base64.RawURLEncoding.DecodeString(in.Founds)
+		room, err := c.d.foundRoom(false, false, nonce, nil)
+		if err != nil {
+			return err.Error(), err
+		}
+		return "created " + room.RoomName, nil
+	}
+
+	var res taskIntentResponse
+	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "create", Session: "the-session", Host: "claude"}}, &res)
+	if res.Error != "" || !strings.HasPrefix(res.URL, "https://"+testDomain+cloudPagePath+"#") {
+		t.Fatalf("the command was answered %+v", res)
+	}
+	site := newCloudPageSite(t, base)
+	b := openChrome(t, site)
+	b.importPasskey(p.key, credential, "cloud-user")
+	b.open(res.URL)
+	b.waitFor("the panel asking to approve the task and its room",
+		`document.body.innerText.includes("This cloud task asks to speak for you, and to create a new room.")`+
+			` && document.body.innerText.includes("Approve only a link that your own cloud task printed for you.")`)
+	b.click("the button for a user with no passkey", `//button[normalize-space()="I have no cogmer passkey yet"]`)
+	b.waitFor("the two places an identity can live",
+		`document.body.innerText.includes("A machine cogmer hosts for me") && document.body.innerText.includes("/plugin install cogmer@blue-rocket")`)
+	b.click("the panel's button", `//button[normalize-space()="Approve this task with my passkey"]`)
+	b.waitFor("the page saying the task is approved and the room created",
+		`document.body.innerText.includes("You approved this task.") && document.body.innerText.includes("created ")`)
+
+	c.d.mu.Lock()
+	id := *c.d.id
+	c.d.mu.Unlock()
+	if id.User != user || id.Chain.Task == nil || id.Chain.Task.Founds == "" {
+		t.Fatalf("the task's identity is %+v", id)
+	}
+	cd, _ := b64Strict.DecodeString(id.Chain.Task.Assertion.ClientDataJSON)
+	var client struct{ Type, Origin string }
+	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != "https://"+testDomain {
+		t.Errorf("Chrome's client data for the task's certificate is %s", cd)
+	}
+	if held, err := webauthnUses(b); err != nil || held != 1 {
+		t.Errorf("Chrome's authenticator gave %d assertions, want 1, the one tap (%v)", held, err)
+	}
+	nonce, _ := base64.RawURLEncoding.DecodeString(id.Chain.Task.Founds)
+	room := RoomIDFor(user, nonce)
+	if _, err := c.d.members.FindRoom(room); err != nil {
+		t.Fatalf("the task holds no room it created: %v", err)
+	}
+	link, err := a.d.members.checkLiveChain(user, id.PeerID, *id.Chain, time.Now())
+	if err != nil {
+		t.Fatalf("the user's laptop refused the task: %v", err)
+	}
+	if err := a.d.members.checkJoined(user, link, id.Chain, room); err != nil {
+		t.Errorf("the user's laptop refused the task in the room it created: %v", err)
+	}
+}

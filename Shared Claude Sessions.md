@@ -594,9 +594,27 @@ so that pasting it takes no editing.
 A session in a cloud environment speaks as its user as a machine does, and never asks
 for the recovery phrase, because its container is not a place the user controls.
 
-A session in a cloud environment that has no cloud value says that it shares nothing until the user
-has cogmer on one of their own computers, so that a user is never sent to make an identity in a place
-they cannot reach.
+A cloud session that holds no cloud value shares as its user once the user approves it with their
+passkey, on the page whose link a command that needs the user's identity prints, so that a user whose
+only Claude runs in a browser or on a phone takes part in rooms with nothing uploaded.
+
+One tap of the passkey approves such a session and, with it, the room the command that printed the
+link creates or joins, so that sharing a session in a room asks the user for one approval.
+
+The command that printed the link completes once the user approves the session, so that the user
+types nothing more and returns to a session that is in its room.
+
+The user's machines renew such a session's approval while it runs, so that the user approves a
+session once however long it runs, and a session that no machine of the user's renews for three days
+pauses its sharing, keeps capturing its turns, says so, and shares them once a machine answers or the
+user approves it again, so that a session survives the user's machines being away for a weekend.
+
+A session's approval is renewed for at most 30 days after the user approved it, so that a session key
+copied out of a sandbox stops speaking for the user within that time even if nobody removes it.
+
+The page offers a user who has no passkey yet the two places their identity can live, a machine cogmer
+hosts or a computer of their own, and after a hosted sign-up it returns the user to the session, so
+that a user's first session can be a cloud session.
 
 A cloud environment is added from the daemon's page, which shows the value to paste into
 the environment, and that value is never shown to an assistant, because whoever holds it
@@ -3085,8 +3103,9 @@ They bind the session that invoked them, never a session selected for the machin
 ## Claude Cowork installation
 
 A Claude Cowork task that runs in the cloud loads plugins from the user's Claude account, so the
-user installs cogmer there from the same marketplace as in Claude Code, and uploads once the plugin
-that holds their cloud value. One plugin then serves every host, so a release reaches a Cowork user
+user installs cogmer there from the same marketplace as in Claude Code, and approves each task that
+shares with their passkey, or uploads once the plugin that holds their cloud value so that a task
+with nobody there to approve it shares too. One plugin then serves every host, so a release reaches a Cowork user
 as it reaches a Claude Code user.
 
 A command typed in a Cowork cloud task does the same as in Claude Code, although the task does not
@@ -3190,9 +3209,9 @@ plugin a user has installed, and an unprefixed `create` or `status` would collid
 
 A user never has to start the daemon, notice that it has stopped, or know that it
 exists. The session-start hook starts it when it is not already running, so installing
-is the whole of setup. In a Cowork cloud session that holds no cloud value the hook
-fetches and starts nothing, since a daemon there would have no user to speak for and
-could join no room.
+is the whole of setup. In a Cowork cloud session that holds no cloud value and in which
+no session is in a room the hook fetches and starts nothing, since a daemon there speaks
+for nobody until the user types a command, which starts it.
 
 A Cowork session that runs in the cloud and holds the user's cloud value starts the daemon
 as its user, as a session in a cloud environment does, so that a user whose Cowork tasks

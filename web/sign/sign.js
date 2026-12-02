@@ -7,6 +7,7 @@
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate } from "./record.js";
 import { hostedPageOfUser } from "./hosting.js";
+import { remember } from "./memory.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
@@ -127,6 +128,7 @@ async function createAndSign(name, templates) {
     back_["s" + i + "authenticatorData"] = signed.authenticatorData;
     back_["s" + i + "clientDataJSON"] = signed.clientDataJSON;
     back_["s" + i + "signature"] = signed.signature;
+    if (records[i].scheme === 6 && records[i].where !== "cloud") remember(user, made.id, records[i].machine);
   }
   back(back_);
 }
@@ -163,7 +165,7 @@ async function main() {
     const record = decodeRecord(params.get("record"));
     // A cloud session's joining a room is signed only on that session's own page, which shows the
     // room it reads (D-382).
-    if (record.scheme === 7) {
+    if (record.scheme === 7 || record.scheme === 8) {
       ask.textContent = "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
       return;
     }
@@ -177,7 +179,13 @@ async function main() {
     ask.textContent = `${host} asks your passkey to sign this. Sign only if you asked for it.`;
     go.textContent = "Sign with my passkey";
     go.onclick = async () => {
-      try { back(await sign(challenge, params.get("id"))); } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
+      try {
+        const s = await sign(challenge, params.get("id"));
+        // A machine whose place the passkey signs is the user's, which a cloud task's page names to
+        // the task it approves (D-386).
+        if (record.scheme === 6 && record.where !== "cloud") remember(record.user, s.id, record.machine);
+        back(s);
+      } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
     };
     go.hidden = false;
     return;

@@ -110,6 +110,11 @@ type UserState struct {
 	Machines    map[string]*MachineState
 	Removals    map[[32]byte]Removal // every valid removal, by hash
 	Discarded   []Discarded
+	// Tasks holds each cloud task key of the user that a verified passkey certificate this
+	// machine holds or was given names, which no machine certificate does (D-386, a cloud task
+	// with no cloud value is certified by one passkey assertion that also approves it for its
+	// first room). Resolve sets none; Membership.UserState does.
+	Tasks map[string]bool
 	// Disowned holds each version of the winning chain whose key a later certificate
 	// on that chain disowns: the one it names and every one after it before itself
 	// (D-314).
@@ -659,7 +664,7 @@ func bestHash[T any](m map[[32]byte]T, claim func([32]byte) Claim) [32]byte {
 func (s *UserState) Counts(machine, signer, room string, sequence int64) bool {
 	m, ok := s.Machines[machine]
 	if !ok {
-		return false
+		return machine == signer && s.Tasks[signer] && s.CountsTask(signer, room, sequence)
 	}
 	return m.counts(signer, room, sequence)
 }
@@ -711,6 +716,19 @@ func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
 	if err != nil {
 		return ChainLink{}, err
 	}
+	// A task's key is the passkey's to certify, and no shared key suspends it; a renewal under a
+	// shared key the user has since replaced extends nothing.
+	if link.Kind == KindTask {
+		if link.SharedVersion != 0 && link.SharedVersion < s.Current {
+			link.Expires = link.TaskExpires
+		}
+		for _, r := range s.Removals {
+			if r.Machine == link.Machine {
+				return ChainLink{}, fmt.Errorf("task %.24s has been removed", link.Machine)
+			}
+		}
+		return link, nil
+	}
 	if m, ok := s.Machines[link.Machine]; ok && m.Disowned {
 		return ChainLink{}, fmt.Errorf("machine %.24s was certified only under a shared key its user disowned", link.Machine)
 	}
@@ -744,7 +762,7 @@ func (s *UserState) CheckEvent(c Chain, signer string) (ChainLink, error) {
 	if err != nil {
 		return ChainLink{}, err
 	}
-	if key, ok := s.SharedKeys[c.Shared.Version]; ok && key != c.Shared.SharedKey {
+	if key, ok := s.SharedKeys[c.Shared.Version]; ok && c.Shared != (SharedKeyCert{}) && key != c.Shared.SharedKey {
 		return ChainLink{}, fmt.Errorf("the chain's shared-key certificate for version %d lost to another under D-224 (a conflict goes to the higher level, then a removal, then the lowest hash)",
 			c.Shared.Version)
 	}

@@ -149,7 +149,8 @@ func (c MachineCustody) Text() string {
 // record of the cloud kind, which the passkey signs when the cloud environment is added
 // (D-379, a passkey user's cloud key counts only with a record their passkey signs).
 func checkCustody(user string, link ChainLink) error {
-	if !IsP256ID(user) {
+	// A task's key is certified by the passkey itself, which is its record of where it runs.
+	if !IsP256ID(user) || link.Kind == KindTask {
 		return nil
 	}
 	switch {

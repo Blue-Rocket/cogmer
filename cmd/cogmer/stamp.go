@@ -264,7 +264,7 @@ func requestStamp(ctx context.Context, user string) (UserStamp, error) {
 // withStamp sets a passkey user's new chain to carry the user's stamp, from this machine's own
 // chain or from the stamps it holds, when the chain carries none.
 func (d *Daemon) withStamp(c *Chain) {
-	user := c.Shared.User
+	user := c.UserID()
 	if c.Stamp != nil || !IsP256ID(user) {
 		return
 	}

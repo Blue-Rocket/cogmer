@@ -19,7 +19,7 @@ export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: scripts/build-sign.sh <directory>}
 mkdir -p "$out"
-for f in index.html sign.js record.js hosting.js cloud.js cloud-join.js; do
+for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js; do
   cp "$root/web/sign/$f" "$out/$f"
 done
 

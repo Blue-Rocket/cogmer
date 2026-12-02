@@ -53,6 +53,7 @@ var typedCommands = map[string][]commandStep{
 	"self-status":    {{"", "whoami"}},
 	"self-machines":  {{"", "machines"}},
 	"self-doctor":    {{"", "health"}},
+	"start":          {{"", "start"}},
 }
 
 // typedCommandsUnavailable are the commands that cannot run from the daemon, with what a

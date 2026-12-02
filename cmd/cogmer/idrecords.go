@@ -181,7 +181,27 @@ type Chain struct {
 	// predecessor signs).
 	Handovers    []SessionHandover `json:"handovers,omitempty"`
 	EarlierJoins []CloudJoin       `json:"earlierJoins,omitempty"`
+	// Task is the passkey's certificate of a cloud task's key, which carries no machine
+	// certificate, and Renewal a later expiry a shared key gave it, with Shared the certificate of
+	// that shared key. TaskUser is the user a task's chain speaks for, which the task's record
+	// does not name and whose key its assertion verifies under (D-386, a cloud task with no cloud value is certified by one passkey
+	// assertion that also approves it for its first room; D-387, the user's machines renew a cloud
+	// task's certificate for three days at a time, and a task none renews pauses its sharing).
+	Task     *CloudTask   `json:"task,omitempty"`
+	Renewal  *TaskRenewal `json:"renewal,omitempty"`
+	TaskUser string       `json:"taskUser,omitempty"`
 }
+
+// UserID is the user the chain speaks for: its shared key's, or a task's that carries none.
+func (c Chain) UserID() string {
+	if c.Task != nil {
+		return c.TaskUser
+	}
+	return c.Shared.User
+}
+
+// IsSession reports whether the chain is a cloud session's: a cloud key's session or a task.
+func (c *Chain) IsSession() bool { return c != nil && (c.Session != nil || c.Task != nil) }
 
 // ChainLink is what a verified chain says about the key at its end.
 type ChainLink struct {
@@ -199,6 +219,8 @@ type ChainLink struct {
 	Stamped bool
 	// Custody is the passkey's word on where the machine runs, for a chain that carries it.
 	Custody *MachineCustody
+	// TaskExpires is when a task's passkey certificate runs out, whatever a renewal says.
+	TaskExpires string
 }
 
 // idBytes builds signing bytes in the encoding events use: a string is its
@@ -853,6 +875,12 @@ func NewPasskeyCloudRemoval(user, cloud string, cutoffs []SessionCutoff) (Remova
 // the clock, so that a relayed event verifies after its session expired; a live
 // act also calls LiveAt.
 func (c Chain) Verify(user, signer string) (ChainLink, error) {
+	if c.Task != nil {
+		return c.verifyTask(user, signer)
+	}
+	if c.Renewal != nil || c.TaskUser != "" {
+		return ChainLink{}, errors.New("a task's renewal or user in a chain that is not a task's")
+	}
 	s := c.Shared
 	if s.User != user {
 		return ChainLink{}, errors.New("shared-key certificate is for another user")
@@ -979,7 +1007,7 @@ func (l ChainLink) LiveAt(now time.Time) error {
 	if l.Hosted != nil {
 		return l.Hosted.LiveAt(now)
 	}
-	if l.Kind != KindCloud {
+	if l.Kind != KindCloud && l.Kind != KindTask {
 		return nil
 	}
 	exp, err := time.Parse(time.RFC3339, l.Expires)

@@ -253,7 +253,7 @@ func (d *Daemon) checkSelfListsRequest(req selfListsRequest, r *http.Request) er
 	// A cloud session takes the user's lists from the user's machines and gives them
 	// none, so it fetches over its own route and never exchanges here (D-245, a cloud
 	// session takes its user's lists only from one of the user's machines).
-	if req.Chain != nil && req.Chain.Session != nil {
+	if req.Chain.IsSession() {
 		return errors.New("a cloud session fetches the user's lists and does not exchange them")
 	}
 	return d.checkSelfRequest(selfListsTag, req, r)
@@ -281,7 +281,8 @@ func (d *Daemon) checkSelfRequest(tag string, req selfListsRequest, r *http.Requ
 			return errors.New("the request is signed by a machine other than the one connected")
 		}
 	}
-	if _, err := d.members.checkLiveChain(req.User, req.Signer, *req.Chain, time.Now()); err != nil {
+	// A task whose certificate has run out asks for the lists and is renewed (D-387, the user's machines renew a cloud task's certificate).
+	if _, err := d.members.checkLiveChainFor(req.User, req.Signer, *req.Chain, time.Now(), tag == selfFetchTag); err != nil {
 		return err
 	}
 	t, err := time.Parse(time.RFC3339Nano, req.Timestamp)
@@ -302,7 +303,7 @@ func (d *Daemon) checkSelfRequest(tag string, req selfListsRequest, r *http.Requ
 // round, and its records stay unacknowledged until it does.
 func (d *Daemon) exchangeSelfLists() {
 	// A cloud session fetches the user's lists instead (D-245).
-	if !d.id.HasUser() || d.id.Chain.Session != nil {
+	if !d.id.HasUser() || d.id.Chain.IsSession() {
 		return
 	}
 	ms, err := d.members.UserMachines(d.id.User)

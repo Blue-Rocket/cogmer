@@ -11,6 +11,8 @@
 
 import { dial, supported } from './relay-client.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin } from './cloud-join.js';
+import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask } from './cloud-task.js';
+import { pending, known } from './memory.js';
 
 const { ViewConn, showImages: showImagesBy } = window.cogmerPoll;
 
@@ -20,6 +22,12 @@ const DIAL_WITHIN = 15000;
 const REQUEST_WITHIN = 10000;
 const POLL_EVERY = 3000;
 
+// A page opened at #resume is the cloud task's page the user left to set an identity up, which the
+// page kept in this browser (D-386).
+if (location.hash === '#resume' && pending.get()) {
+  location.replace(location.pathname + '#' + pending.get());
+  pending.clear();
+}
 const params = new URLSearchParams(location.hash.slice(1));
 const key = params.get('m');
 const token = params.get('k');
@@ -53,9 +61,37 @@ approve.type = 'button';
 const panelOut = element('p', 'margin:.5em 0 0;color:#a40000');
 panel.append(panelAsk, panelWhat, panelNote, approve, panelOut);
 
+// The panel that asks the user to approve a cloud task with no cloud value, which certifies the task's
+// key and approves it for the room its command named with one tap (D-386), and offers a user with no
+// passkey yet the two places their identity can live.
+const taskPanel = element('section', panel.style.cssText);
+taskPanel.hidden = true;
+const taskAsk = element('p', 'margin:0 0 .5em;font-weight:600');
+const taskWhat = element('dl', 'margin:0 0 .5em;word-break:break-all');
+const taskNote = element('p', 'margin:0 0 .5em', 'Approve only a link that your own cloud task printed for you. cogmer never sends this link to you, so if someone sent it to you, do not approve it. Once you approve, the task speaks as you, and your machines renew its approval while it runs.');
+const taskApprove = element('button', 'font:inherit;padding:.5em 1em', 'Approve this task with my passkey');
+taskApprove.type = 'button';
+const noPasskey = element('button', 'font:inherit;padding:.5em 1em;margin-left:.5em', 'I have no cogmer passkey yet');
+noPasskey.type = 'button';
+const taskOut = element('p', 'margin:.5em 0 0;color:#a40000');
+const firstTime = element('div', 'margin:.75em 0 0');
+firstTime.hidden = true;
+const hosted = element('button', 'font:inherit;padding:.5em 1em', 'A machine cogmer hosts for me');
+hosted.type = 'button';
+firstTime.append(
+  element('p', 'margin:0 0 .5em', 'Your identity is a passkey, and it needs a machine that keeps your rooms and renews your tasks while they run. Choose where that machine is:'),
+  hosted,
+  element('p', 'margin:.75em 0 .25em;font-weight:600', 'A computer of my own'),
+  element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
+  element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer\n/plugin install cogmer@blue-rocket'),
+  element('p', 'margin:0', 'Then come back to this page and approve the task.'),
+);
+taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, firstTime);
+
 document.addEventListener('DOMContentLoaded', () => {
   document.body.appendChild(banner);
   const feed = document.getElementById('feed');
+  if (feed && feed.parentNode) feed.parentNode.insertBefore(taskPanel, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(panel, feed);
   const exp = document.getElementById('export');
   if (exp) exp.hidden = true;
@@ -151,6 +187,92 @@ async function checkJoin() {
   panel.hidden = false;
 }
 
+// ---- a cloud task's approval ------------------------------------------------------------------------
+
+let taskAsked = false;
+
+// taskDone shows what the command the user approved did, asking the task again while it runs.
+async function taskDone(deadline) {
+  let ask;
+  try { ask = await askTask(request); } catch { ask = null; }
+  if (ask && ask.done) { taskNote.textContent = ask.done; return; }
+  if (ask && ask.failed) { taskOut.textContent = 'The command did not complete: ' + ask.failed; return; }
+  if (Date.now() < deadline) setTimeout(() => taskDone(deadline), 2000);
+}
+
+// checkTask asks the session whether it is a task waiting for its user's passkey, or one whose
+// approval ran out, and shows the panel while it is.
+async function checkTask() {
+  if (taskAsked) return;
+  taskAsked = true;
+  let ask;
+  try {
+    ask = await askTask(request);
+  } catch (err) {
+    taskAsked = false;
+    return;
+  }
+  if (!ask) return;
+  if (!ask.record) {
+    // A task someone else approved with their own passkey speaks for them, which the page says to a
+    // user whose browser remembers another identity (D-386).
+    const mine = known().user;
+    if (ask.user && mine && ask.user !== mine) {
+      taskAsk.textContent = 'This cloud task speaks for another cogmer user than the one this browser signed as. If you did not approve it, it is not yours: do not use it to share.';
+      taskApprove.hidden = noPasskey.hidden = true;
+      taskNote.hidden = true;
+      taskPanel.hidden = false;
+    }
+    return;
+  }
+  let record;
+  try {
+    record = checkTaskAsk(ask);
+  } catch (err) {
+    taskAsk.textContent = 'This page will not sign what the task asked: ' + err.message;
+    taskApprove.hidden = noPasskey.hidden = true;
+    taskPanel.hidden = false;
+    return;
+  }
+  if (ask.paused) {
+    taskAsk.textContent = 'This cloud task\u2019s approval ran out at ' + ask.expires + ', and none of your machines has renewed it, so its sharing is paused. Approve it again to share the turns it kept.';
+    noPasskey.hidden = true;
+  } else if (record.founds) {
+    taskAsk.textContent = 'This cloud task asks to speak for you, and to create a new room.';
+  } else if (record.room || ask.op === 'join') {
+    taskAsk.textContent = 'This cloud task asks to speak for you, and to join the room ' + (ask.roomName || record.room) + '.';
+  } else {
+    taskAsk.textContent = 'This cloud task asks to speak for you.';
+  }
+  taskWhat.replaceChildren(...(await shownTask(ask, record)).flatMap(([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)]));
+  noPasskey.onclick = () => { firstTime.hidden = false; };
+  hosted.onclick = () => {
+    // The sign-up sends the user to their new machine's page, which sends them back here once the
+    // identity is made.
+    pending.set(location.hash.slice(1));
+    location.assign('https://account.' + SITE + '/?then=cloud');
+  };
+  taskApprove.onclick = async () => {
+    taskApprove.disabled = true;
+    taskOut.textContent = '';
+    try {
+      await sendTask(post, await signTask(record, SITE, ask));
+      taskAsk.textContent = 'You approved this task. It speaks for you, and your machines renew its approval while it runs.';
+      taskWhat.replaceChildren();
+      taskNote.textContent = ask.op === 'create' ? 'Creating the room…' : ask.op === 'join' ? 'Joining the room…' : '';
+      taskApprove.hidden = noPasskey.hidden = true;
+      firstTime.hidden = true;
+      if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
+    } catch (err) {
+      taskOut.textContent = 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
+        (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');
+    } finally {
+      taskApprove.disabled = false;
+    }
+  };
+  taskPanel.hidden = false;
+}
+
 // ---- the view ---------------------------------------------------------------------------------------
 
 let roomStream = null;
@@ -193,5 +315,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     say('Open this page from the link a /cogmer: command gives in your cloud session.');
   } else if (!(await supported())) {
     say('This browser cannot open a session with your cloud session. A current Chrome, Safari, Firefox or Edge can.');
+  } else {
+    checkTask();
   }
 });

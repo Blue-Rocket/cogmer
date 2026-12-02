@@ -31,10 +31,22 @@ import (
 // suspends it (D-234, a machine not certified under the current shared key is
 // suspended).
 func (m *Membership) UserState(user string, extra *Chain) *UserState {
+	st := m.userState(user, extra)
+	st.Tasks = m.taskKeys(user, extra)
+	return st
+}
+
+func (m *Membership) userState(user string, extra *Chain) *UserState {
 	rs, _, _ := m.IdentityRecords(user)
 	if extra != nil {
-		rs.Shared = append(rs.Shared, extra.Shared)
-		rs.Machines = append(rs.Machines, extra.Machine)
+		// A task's chain carries no machine certificate, and a shared-key certificate only
+		// with a renewal.
+		if extra.Shared != (SharedKeyCert{}) {
+			rs.Shared = append(rs.Shared, extra.Shared)
+		}
+		if extra.Machine != (MachineCert{}) {
+			rs.Machines = append(rs.Machines, extra.Machine)
+		}
 	}
 	return Resolve(user, rs)
 }
@@ -43,39 +55,52 @@ func (m *Membership) UserState(user string, extra *Chain) *UserState {
 // of the user's machines has them without the chain (D-239, the certificates travel
 // with events, and a store keeps each once). A record already held is left as it was.
 func (m *Membership) StoreChain(c Chain) error {
+	user := c.UserID()
 	put := func(kind string, v any) error {
 		raw, err := json.Marshal(v)
 		if err != nil {
 			return err
 		}
-		_, _, err = m.PutIdentityRecord(kind, c.Shared.User, raw)
+		_, _, err = m.PutIdentityRecord(kind, user, raw)
 		return err
 	}
-	if err := put(RecordShared, c.Shared); err != nil {
-		return err
+	if c.Shared != (SharedKeyCert{}) {
+		if err := put(RecordShared, c.Shared); err != nil {
+			return err
+		}
 	}
-	if err := put(RecordMachine, c.Machine); err != nil {
-		return err
+	if c.Machine != (MachineCert{}) {
+		if err := put(RecordMachine, c.Machine); err != nil {
+			return err
+		}
 	}
-	if c.Stamp != nil && c.Stamp.VerifyFor(c.Shared.User) == nil {
-		if err := m.HoldStamp(c.Shared.User, *c.Stamp); err != nil {
+	// The key a join record names: a cloud key's session's, or a task's.
+	session := ""
+	switch {
+	case c.Session != nil:
+		session = c.Session.Session
+	case c.Task != nil:
+		session = c.Task.Session
+	}
+	if c.Stamp != nil && c.Stamp.VerifyFor(user) == nil {
+		if err := m.HoldStamp(user, *c.Stamp); err != nil {
 			return err
 		}
 	}
 	if c.Domain != nil {
-		if _, domain, err := splitUserID(c.Shared.User); err == nil && c.Domain.Domain == domain {
+		if _, domain, err := splitUserID(user); err == nil && c.Domain.Domain == domain {
 			if _, err := m.HoldDomainCert(*c.Domain); err != nil {
 				log.Printf("operators: the certificate of %.64s in a chain does not verify: %v", domain, err)
 			}
 		}
 	}
-	if c.Custody != nil && c.Custody.VerifyFor(c.Shared.User, c.Machine.Machine) == nil {
+	if c.Custody != nil && c.Custody.VerifyFor(user, c.Machine.Machine) == nil {
 		if err := put(RecordCustody, *c.Custody); err != nil {
 			return err
 		}
 	}
 	for _, j := range c.Joins {
-		if c.Session != nil && j.VerifyFor(c.Shared.User, c.Session.Session) == nil {
+		if session != "" && j.VerifyFor(user, session) == nil {
 			if err := put(RecordCloudJoin, j); err != nil {
 				return err
 			}
@@ -84,17 +109,22 @@ func (m *Membership) StoreChain(c Chain) error {
 	// An earlier key's record is kept as that key's, once it verifies for it; whether the
 	// session's key takes part under it is checkJoined's question, with the chain's handovers.
 	for _, j := range c.EarlierJoins {
-		if c.Session != nil && j.VerifyFor(c.Shared.User, j.Session) == nil {
+		if c.Session != nil && j.VerifyFor(user, j.Session) == nil {
 			if err := put(RecordCloudJoin, j); err != nil {
 				return err
 			}
+		}
+	}
+	if c.Task != nil && c.Task.VerifyFor(user, c.Task.Session) == nil {
+		if err := put(RecordCloudTask, storedTask{User: user, Task: *c.Task}); err != nil {
+			return err
 		}
 	}
 	if c.Session != nil {
 		return put(RecordSession, *c.Session)
 	}
 	if c.Hosting != nil {
-		return m.StoreHosting(c.Shared.User, *c.Hosting)
+		return m.StoreHosting(user, *c.Hosting)
 	}
 	return nil
 }
@@ -135,15 +165,25 @@ func (m *Membership) RemovalsSeen(user string) []string {
 // certificate has not expired (D-101, peer connections are TLS pinned
 // to a key this machine has recorded, and refuse a removed machine).
 func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time) (ChainLink, error) {
-	if c.Shared.User != user {
+	return m.checkLiveChainFor(user, signer, c, now, false)
+}
+
+// checkLiveChainFor is checkLiveChain that, when renewing is true, also passes a task whose
+// certificate has run out, so that one of its user's machines can renew it (D-387, the user's
+// machines renew a cloud task's certificate for three days at a time, and a task none renews
+// pauses its sharing).
+func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Time, renewing bool) (ChainLink, error) {
+	if c.UserID() != user {
 		return ChainLink{}, errors.New("the chain ends at another user")
 	}
 	link, err := m.UserState(user, &c).Check(c, signer)
 	if err != nil {
 		return ChainLink{}, err
 	}
-	if err := link.LiveAt(now); err != nil {
-		return ChainLink{}, err
+	if !(renewing && link.Kind == KindTask) {
+		if err := link.LiveAt(now); err != nil {
+			return ChainLink{}, err
+		}
 	}
 	if err := m.checkOperator(link.Hosted); err != nil {
 		return ChainLink{}, err
@@ -178,7 +218,11 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	if err := d.members.StoreChain(*ev.Chain); err != nil {
 		return fmt.Errorf("keeping the chain: %w", err)
 	}
-	if !st.Counts(link.Machine, link.Signer, ev.RoomID, ev.PeerSequence) {
+	if link.Kind == KindTask {
+		if !st.CountsTask(link.Signer, ev.RoomID, ev.PeerSequence) {
+			return errNotCounting
+		}
+	} else if !st.Counts(link.Machine, link.Signer, ev.RoomID, ev.PeerSequence) {
 		return errNotCounting
 	}
 	// A passkey user's cloud session's events count in a room only once its user's passkey has

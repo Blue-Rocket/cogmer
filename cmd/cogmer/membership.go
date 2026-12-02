@@ -1697,6 +1697,10 @@ const (
 	// (D-381, a passkey user's cloud session takes part in a room only with a record their
 	// passkey signs for that session and room).
 	RecordCloudJoin = "cloud-join"
+	// RecordCloudTask is the user's passkey's certificate of a cloud task's key, kept with the
+	// user it verified for, since the record names none (D-386, a cloud task with no cloud value
+	// is certified by one passkey assertion that also approves it for its first room).
+	RecordCloudTask = "cloud-task"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1764,6 +1768,12 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		if err = decodeExactly(body, &j); err == nil {
 			_, schemeErr = j.signingBytes()
 			user, hash = j.User, j.Hash()
+		}
+	case RecordCloudTask:
+		var k storedTask
+		if err = decodeExactly(body, &k); err == nil {
+			_, schemeErr = k.Task.signingBytes()
+			user, hash = k.User, k.Task.Hash()
 		}
 	case RecordHosting:
 		var h Hosting

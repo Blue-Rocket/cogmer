@@ -93,6 +93,12 @@ export function signingBytes(r) {
       b.num(7);
       b.str(r.user); b.str(r.session); b.str(r.room);
       return b.done();
+    case 8:
+      // A cloud task's key speaking for the user until it expires, in the room it starts in (D-386).
+      b.str(NS + "/cloud-task/v8");
+      b.num(8);
+      b.str(r.session); b.str(r.expires); b.str(r.room || ""); b.str(r.founds || "");
+      return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
 }
@@ -140,6 +146,10 @@ export async function describe(r, disowned) {
     lines.push(["You", r.user]);
     lines.push(["Room's identifier", r.room]);
     lines.push(["Session's key", r.session]);
+  } else if (r.scheme === 8) {
+    lines.push(["What", "a cloud task speaking as you until " + r.expires + ", which your machines then renew"]);
+    lines.push(["Task's key", r.session]);
+    lines.push(["Room", r.founds ? "a new room it creates" : r.room ? "the room whose identifier is " + r.room : "none yet"]);
   } else if (r.scheme === 5) {
     lines.push(["What", "signing in to your page on this browser"]);
     lines.push(["You", r.user]);

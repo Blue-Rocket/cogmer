@@ -66,3 +66,8 @@ line of its own, and say in a sentence that the user approves this session for t
 their passkey, that until they do neither their colleagues' machines nor their own take part with
 this session in the room, and that anyone who has the link can read the room while this session's
 daemon is awake.
+
+If the output has a link to approve this cloud task, give the link whole, on a line of its own, and
+say in a sentence that the user approves the task there with their passkey, that the page sets a
+passkey up first if they have none, that the command completes by itself once they approve, and that
+anyone who has the link can read this task's rooms while it runs. Do not run the command again.
