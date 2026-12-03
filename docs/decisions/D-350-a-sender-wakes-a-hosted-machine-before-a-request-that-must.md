@@ -9,6 +9,6 @@
 - *A ping before every request, polls among them.* A colleague's polls would keep the machine running all the time.
 - *Signing the ping.* The wake host would have to know the keys of every colleague of every hosted machine, and a ping that cost an attacker a signature would still only start a machine that then refuses the attacker.
 
-**Limits.** The wake host, which the operator runs for the machines it hosts, sees the network address of each machine of its own domain's users that wakes a hosted machine, and its domain's relay for a machine of another domain, and when, and which hosted machine it wakes, though nothing of what the request carries. The interval a started machine runs for is set by what starts and stops hosted machines, not here.
+**Limits.** The wake host, which the operator runs for the machines it hosts, sees when each hosted machine is woken and which one, though nothing of what the request carries. For a waking machine whose user is on the operator's domain it sees that machine's network address, and for one whose user is on another domain it sees the address of the operator's domain's relay. The interval a started machine runs for is set by what starts and stops hosted machines, not here.
 
 **Revisit when** an operator is found to need its wake host somewhere other than under its certified domain, or the pings are measured to keep hosted machines running most of the time.
