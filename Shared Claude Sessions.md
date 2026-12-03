@@ -935,8 +935,9 @@ certification later lapses.
 cogmer can withdraw the key its stamp service stamps with, when that key leaks, so that a thief
 of the key cannot make users that every colleague accepts. Each of a user's machines then has
 the user stamped again by itself, with no action of the user's, within a day, whether or not
-cogmer still certifies the user's service, so that withdrawing a key costs no user their
-identity. A user none of whose machines runs in that time is not accepted by colleagues until
+cogmer still certifies the user's service, so that withdrawing a key does not by itself cost a
+user their identity. A user whose service no longer passes requests on to cogmer's stamp service
+is not stamped again. A user none of whose machines runs in that time is not accepted by colleagues until
 one of them does.
 
 cogmer's stamp service learns how many users each service makes and when, and nothing of what

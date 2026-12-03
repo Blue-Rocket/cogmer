@@ -259,7 +259,8 @@ not be unpacked, so that a session asked why a command does not work answers fro
   the stamp is never checked against a date, so it counts for as long as your identity
   does, unless cogmer withdraws the key that stamped it, as after that key leaks. Your daemon then
   asks for a new stamp in the same way, by itself, when it starts and after each daily fetch of the
-  list below, and is stamped again even if cogmer no longer certifies your domain's operator.
+  list below, and is stamped again even if cogmer no longer certifies your domain's operator, as long as your
+  domain still passes the request on.
   `COGMER_STAMP_URL` names another place to ask.
 - Your daemon fetches the list of hosting operators and stamp keys that cogmer has revoked from
   `id.cogmer.ai` when it starts and once a day after, so that a machine hosted by an operator cogmer

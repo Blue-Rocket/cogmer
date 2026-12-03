@@ -22,10 +22,12 @@ import (
 //
 // cogmer's stamp service holds an Ed25519 stamp key that the root certifies, and stamps a new
 // passkey user only while the user's domain has an operator certificate the root signed that
-// counts and is not revoked. A stamp is the stamp key's signature over the user's domain and the
+// counts and is not revoked, and stamps again a user it stamped before whatever that certificate
+// says by then. A stamp is the stamp key's signature over the user's domain and the
 // SHA-256 of the user's identifier, so the service learns neither the identifier nor anything
 // the user does. A receiver accepts a passkey user only when it holds a stamp for that user, and
-// compares no times, so a user made while their domain was certified counts for good (D-370, a
+// compares no times, so a user made while their domain was certified counts until the root
+// withdraws the stamp key, and then with the next key's stamp of the same user (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a
 // domain the root certifies).
 
