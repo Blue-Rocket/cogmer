@@ -460,3 +460,36 @@ func encodeSeed(t *testing.T, priv ed25519.PrivateKey) string {
 	t.Helper()
 	return base64.RawURLEncoding.EncodeToString(priv.Seed()) + "\n"
 }
+
+// A colleague whose domain's certificate the own relay does not accept now is dialed at that
+// domain's relay itself, which a computer reaches, so that a domain whose certificate ended keeps
+// its users' colleagues on other domains (D-408; D-368, a user's identifier names the domain their
+// passkey belongs to).
+func TestADialTheOwnRelayRefusesToForwardGoesToTheOtherRelayItself(t *testing.T) {
+	f := newForwardFixture(t, false)
+	delete(f.certs, testDomain) // the far domain's certificate is gone
+	const roomID = "room-unforwarded"
+	a := newOfflinePeer(t, roomID, "unforwarded")
+	b := newOfflinePeer(t, roomID, "unforwarded")
+	introduce(t, a, b, roomID)
+	atB := f.farAddress(t, b)
+	f.dialer(t)
+	var asked []string
+	saved := relayHostURL
+	relayHostURL = func(host string) string {
+		asked = append(asked, host)
+		if host == "relay."+testDomain {
+			return f.farBase
+		}
+		return saved(host)
+	}
+	t.Cleanup(func() { relayHostURL = saved })
+
+	b.say(t, roomID, "sess-b", EventUserPrompt, "from a domain no longer certified")
+	if n, err := a.d.pullFrom(atB); err != nil || n != 1 {
+		t.Fatalf("a pull after the own relay refused to forward took %d, %v", n, err)
+	}
+	if len(asked) != 1 || asked[0] != "relay."+testDomain {
+		t.Errorf("after the refusal the dialer reached %v, want the far domain's relay", asked)
+	}
+}

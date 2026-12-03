@@ -12,9 +12,10 @@ colleague the user has not paired with carries the pairing in its link instead, 
 colleague's reply confirms it (D-404, an invitation link and its reply verify two colleagues
 over a channel they trust, with no call): `invite` given a name no colleague has makes that
 link, and confirming the reply records the colleague on the user's own list and then on the
-room's guest list, each at its own scope. `pair` given the reply link confirms the reply,
-and `join` given the invitation link confirms the invitation, each acting on what its link
-names.
+room's guest list, each at its own scope. `pair` given the reply link opens the reply's page,
+and `join` given the invitation link opens the invitation's page, where the user's passkey
+confirms what the link names (D-404, an invitation link and its reply verify two colleagues
+over a channel they trust, with no call).
 
 **Support.**
 - A user's known peers and a room's guests are two lists at two scopes. D-025 (a user

@@ -131,8 +131,12 @@ func relayURLFor(host string) string {
 	if base := ownRelayURL(); base != "" && relayHostOf(base) == host {
 		return base
 	}
-	return "wss://" + host
+	return relayHostURL(host)
 }
+
+// relayHostURL is the URL of the relay at host, which a test replaces to reach a relay of its own
+// at a name of the form relay.<domain>.
+var relayHostURL = func(host string) string { return "wss://" + host }
 
 // splitRelayValue reads what follows cr://: the key, and the relay's host when the address names
 // one.
@@ -413,6 +417,19 @@ func dialThroughRelay(ctx context.Context, base, key, proto string) (net.Conn, e
 // dialRelayVia is dialThroughRelay with the relay at base asked to forward the dial to the relay of
 // domain via, when via is not "".
 func dialRelayVia(ctx context.Context, base, key, proto, via string) (net.Conn, error) {
+	c, err := dialRelayOnce(ctx, base, key, proto, via)
+	// A relay forwards only to a domain the root certifies now, so a colleague whose domain's
+	// certificate ended or was revoked is dialed at that domain's relay itself, which a computer
+	// reaches and a sandbox refuses (D-408; D-368, a domain whose certificate ends keeps its
+	// users).
+	var refused relayStatusError
+	if via != "" && errors.As(err, &refused) && refused.status == http.StatusForbidden {
+		return dialRelayOnce(ctx, relayURLFor("relay."+via), key, proto, "")
+	}
+	return c, err
+}
+
+func dialRelayOnce(ctx context.Context, base, key, proto, via string) (net.Conn, error) {
 	q := url.Values{"key": {key}, "proto": {proto}}
 	if via != "" {
 		q.Set("via", via)
