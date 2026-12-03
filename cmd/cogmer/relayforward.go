@@ -153,6 +153,13 @@ type relayIdentity struct {
 	creds relayCredentials
 }
 
+// countsAt says whether the relay certificate's period holds at now.
+func (id *relayIdentity) countsAt(now time.Time) bool {
+	from, err1 := parseCertTime("start", id.creds.Relay.NotBefore)
+	until, err2 := parseCertTime("end", id.creds.Relay.NotAfter)
+	return err1 == nil && err2 == nil && !now.Before(from) && now.Before(until)
+}
+
 // header is the value of relayPeerHeader for a request to u.
 func (id *relayIdentity) header(u *url.URL, now time.Time) string {
 	at := now.UTC().Format(time.RFC3339)
@@ -306,6 +313,11 @@ func (r *relayServer) viaOf(req *http.Request) string {
 // messages between it and the dialer without reading them.
 func (r *relayServer) forwardDial(w http.ResponseWriter, req *http.Request, key, proto, via string) {
 	from := r.clientIP(req)
+	id, err := r.forwardingIdentity()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	if err := r.certified(req.Context(), via); err != nil {
 		r.v.printf("forward refused key=%s via=%s from-address=%s: %s", key, via, from, verboseErr(err))
 		http.Error(w, fmt.Sprintf("this relay forwards only to a domain cogmer's root certifies now, and %s is not one: %v", via, err), http.StatusForbidden)
@@ -342,8 +354,8 @@ func (r *relayServer) forwardDial(w http.ResponseWriter, req *http.Request, key,
 	// registered (D-337), reaches the dialer as the same status.
 	target, _ := url.Parse(wsOf(r.cfg.peerRelay(via)) + "/dial?" + url.Values{"key": {key}, "proto": {proto}}.Encode())
 	hdr := http.Header{}
-	if r.ident != nil {
-		hdr.Set(relayPeerHeader, r.ident.header(target, time.Now()))
+	if id != nil {
+		hdr.Set(relayPeerHeader, id.header(target, time.Now()))
 	}
 	dctx, cancel := context.WithTimeout(req.Context(), r.cfg.answerWait+5*time.Second)
 	far, resp, err := websocket.Dial(dctx, target.String(), &websocket.DialOptions{HTTPClient: r.cfg.client, HTTPHeader: hdr})
@@ -456,9 +468,17 @@ func httpOf(base string) string {
 	return base
 }
 
+// relayWakeForHeader names, on a wake request the relay posts to its own domain's wake host, whom
+// it posts for: the address of the client that asked, or relay.<domain> for the relay of another
+// domain that proved its operator, so that the wake host counts each against an allowance of its
+// own rather than counting them all as the relay's (D-410, a relay tells its own domain's wake host
+// whom each wake request is for). A wake host takes it only from its own domain's relay.
+const relayWakeForHeader = "Cogmer-Wake-For"
+
 // wake is /wake: an empty POST that names a hosted machine's public name. With via naming another
 // domain, the relay forwards it to that domain's relay once the root's certificate of the domain
-// counts. Without, it posts to its own domain's wake host, for a public name under its domain.
+// counts. Without, it posts to its own domain's wake host, for a public name under its domain,
+// saying whom for. Each address may ask cfg.wakeBurst at once and then cfg.wakePerSecond.
 func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodPost {
 		http.Error(w, "a wake request is an empty POST", http.StatusMethodNotAllowed)
@@ -469,7 +489,17 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	release, ok := r.admit(w, req)
+	peer := r.peerDomain(req)
+	who := "relay." + peer
+	if peer == "" {
+		who = r.clientIP(req)
+		if !r.wakeAllowed(who, time.Now()) {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "too many wake requests from this address", http.StatusTooManyRequests)
+			return
+		}
+	}
+	release, ok := r.admitAs(w, req, peer)
 	if !ok {
 		return
 	}
@@ -483,14 +513,21 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "the public name is not under "+via, http.StatusBadRequest)
 			return
 		}
+		id, err := r.forwardingIdentity()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 		if err := r.certified(ctx, via); err != nil {
 			http.Error(w, fmt.Sprintf("this relay forwards only to a domain cogmer's root certifies now, and %s is not one: %v", via, err), http.StatusForbidden)
 			return
 		}
+		// The other domain's relay is told only which relay this is, never the client's address
+		// (D-408).
 		target = r.cfg.peerRelay(via) + "/wake?" + url.Values{"name": {name}}.Encode()
-		if r.ident != nil {
+		if id != nil {
 			u, _ := url.Parse(target)
-			hdr.Set(relayPeerHeader, r.ident.header(u, time.Now()))
+			hdr.Set(relayPeerHeader, id.header(u, time.Now()))
 		}
 	} else {
 		if r.cfg.domain == "" || r.cfg.wakeBase == "" || !strings.HasSuffix(name, "."+r.cfg.domain) {
@@ -498,6 +535,7 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		target = strings.TrimRight(r.cfg.wakeBase, "/") + "/" + name
+		hdr.Set(relayWakeForHeader, who)
 	}
 	out, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
 	if err != nil {
@@ -524,6 +562,33 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// wakeAllowed takes one wake request from who's allowance, which holds cfg.wakeBurst and refills
+// at cfg.wakePerSecond, and says whether there was one. An allowance that is full again is
+// dropped within a minute, so the relay keeps no list of who asked.
+func (r *relayServer) wakeAllowed(who string, now time.Time) bool {
+	rate, burst := r.cfg.wakePerSecond, r.cfg.wakeBurst
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Sub(r.wakeSwept) > time.Minute {
+		for k, b := range r.wakeBuckets {
+			if b.tokens+now.Sub(b.at).Seconds()*rate >= burst {
+				delete(r.wakeBuckets, k)
+			}
+		}
+		r.wakeSwept = now
+	}
+	b := r.wakeBuckets[who]
+	if b == nil {
+		b = &relayBucket{tokens: burst, at: now}
+		r.wakeBuckets[who] = b
+	}
+	if b.take(now, 1, rate, burst) > 0 {
+		b.tokens++
+		return false
+	}
+	return true
+}
+
 // --- the relay's key and certificate ---
 
 // loadRelayKey reads the seed of a relay's Ed25519 key, base64url on one line.
@@ -542,6 +607,10 @@ func loadRelayKey(path string) (ed25519.PrivateKey, error) {
 // loadRelayIdentity reads a relay's key and its credentials, and checks that they verify now and
 // name the key.
 func loadRelayIdentity(keyPath, certPath string, revoked *RevocationList) (*relayIdentity, error) {
+	return loadRelayIdentityAt(keyPath, certPath, time.Now(), revoked)
+}
+
+func loadRelayIdentityAt(keyPath, certPath string, now time.Time, revoked *RevocationList) (*relayIdentity, error) {
 	priv, err := loadRelayKey(keyPath)
 	if err != nil {
 		return nil, err
@@ -554,7 +623,7 @@ func loadRelayIdentity(keyPath, certPath string, revoked *RevocationList) (*rela
 	if err := decodeExactly(raw, &creds); err != nil {
 		return nil, fmt.Errorf("%s: %w", certPath, err)
 	}
-	pub, err := creds.verifyAt(time.Now(), revoked)
+	pub, err := creds.verifyAt(now, revoked)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", certPath, err)
 	}
@@ -697,15 +766,84 @@ func (r *relayServer) startForwarding(keyPath, certPath, revocationsURL string) 
 		return errors.New("-key and -cert go together")
 	}
 	if keyPath != "" {
-		id, err := loadRelayIdentity(keyPath, certPath, r.revocations())
-		if err != nil {
-			return err
-		}
-		if r.cfg.domain != "" && id.creds.Operator.Domain != r.cfg.domain {
-			return fmt.Errorf("%s certifies a relay of %s, not of %s", certPath, id.creds.Operator.Domain, r.cfg.domain)
-		}
-		r.ident = id
-		log.Printf("relay presenting its certificate from the operator of %s, until %s", id.creds.Operator.Domain, id.creds.Relay.NotAfter)
+		r.keyPath, r.certPath = keyPath, certPath
+		r.checkCredentials(time.Now())
+		go func() {
+			for range time.Tick(r.cfg.credsEvery) {
+				r.checkCredentials(time.Now())
+			}
+		}()
 	}
 	return nil
+}
+
+// relayCertWarn is how long before its certificate ends a relay starts to log that it ends, each
+// hour. A certificate renewed on time is replaced with at least 28 of its 90 days left.
+const relayCertWarn = 21 * 24 * time.Hour
+
+// forwardingIdentity is the identity the relay presents to the relays it forwards to: nil with no
+// error for a relay started without -key and -cert, which forwards as one more network address,
+// and an error for one started with them that holds no certificate that counts now, which
+// forwards nothing until it does, so that a daemon dials the other domain's relay itself (D-409, a
+// relay reads its key and certificate again every minute and forwards only while one it holds
+// counts).
+func (r *relayServer) forwardingIdentity() (*relayIdentity, error) {
+	id := r.ident.Load()
+	if id != nil && id.countsAt(time.Now()) {
+		return id, nil
+	}
+	if r.keyPath == "" && id == nil {
+		return nil, nil
+	}
+	return nil, errors.New("this relay holds no certificate from its operator that counts now, so it forwards to no other domain")
+}
+
+// checkCredentials reads the relay's key and credentials again and presents them from now on when
+// they verify and name the relay's domain. Otherwise it keeps presenting what it held while that
+// still counts, and forwards nothing once it does not. It logs when it takes new credentials, and
+// each hour while the files do not verify or what it presents ends within relayCertWarn, so that
+// a renewal that keeps failing shows in its log weeks before forwarding stops (D-409). A relay
+// serves its own domain's machines and dials whatever it holds.
+func (r *relayServer) checkCredentials(now time.Time) {
+	r.credsMu.Lock()
+	defer r.credsMu.Unlock()
+	id, err := loadRelayIdentityAt(r.keyPath, r.certPath, now, r.revocations())
+	if err == nil && r.cfg.domain != "" && id.creds.Operator.Domain != r.cfg.domain {
+		err = fmt.Errorf("%s certifies a relay of %s, not of %s", r.certPath, id.creds.Operator.Domain, r.cfg.domain)
+	}
+	held := r.ident.Load()
+	if held != nil {
+		if _, err := held.creds.verifyAt(now, r.revocations()); err != nil {
+			held = nil
+		}
+	}
+	switch {
+	case err == nil:
+		if held == nil || held.creds.Relay != id.creds.Relay {
+			log.Printf("relay presenting its certificate from the operator of %s, until %s", id.creds.Operator.Domain, id.creds.Relay.NotAfter)
+			r.credsLogged = map[string]time.Time{}
+		}
+		held = id
+	case held != nil:
+		r.credsLog(now, "kept", "relay: WARNING: %v; it keeps presenting its certificate until %s", err, held.creds.Relay.NotAfter)
+	default:
+		r.credsLog(now, "off", "relay: WARNING: forwarding to no other domain, since it holds no certificate from its operator that counts now: %v", err)
+	}
+	r.ident.Store(held)
+	if held == nil {
+		return
+	}
+	if until, err := parseCertTime("end", held.creds.Relay.NotAfter); err == nil && until.Sub(now) < relayCertWarn {
+		r.credsLog(now, "ending", "relay: WARNING: its certificate from the operator of %s ends at %s, in %d days, after which it forwards to no other domain; renew it with cogmer relay-certify",
+			held.creds.Operator.Domain, held.creds.Relay.NotAfter, int(until.Sub(now).Hours()/24))
+	}
+}
+
+// credsLog logs a line of a kind at most once an hour.
+func (r *relayServer) credsLog(now time.Time, kind, format string, args ...any) {
+	if at, ok := r.credsLogged[kind]; ok && now.Sub(at) < time.Hour {
+		return
+	}
+	r.credsLogged[kind] = now
+	log.Printf(format, args...)
 }

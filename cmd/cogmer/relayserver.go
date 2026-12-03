@@ -83,6 +83,11 @@ type relayConfig struct {
 	// proves its operator, in place of the limits of one address.
 	peerMaxConns                   int
 	peerNewPerSecond, peerNewBurst float64
+	// wakePerSecond and wakeBurst limit the wake requests from one address. The relay of another
+	// domain that proves its operator is limited only as a peer.
+	wakePerSecond, wakeBurst float64
+	// credsEvery is how often the relay reads its key and credentials again.
+	credsEvery time.Duration
 	// peerRelay is the https:// base of a domain's relay, certURL where the root's certificate of
 	// a domain is fetched, and client what forwarding and waking send with; a test replaces them.
 	peerRelay func(domain string) string
@@ -100,9 +105,11 @@ func defaultRelayConfig() relayConfig {
 		keyBytesPerDay: 2 << 30,
 		answerWait:     10 * time.Second,
 		peerMaxConns:   4096, peerNewPerSecond: 100, peerNewBurst: 400,
-		peerRelay: func(domain string) string { return "https://relay." + domain },
-		certURL:   func(domain string) string { return idBase(domain) + "/operator.json" },
-		client:    &http.Client{Timeout: 30 * time.Second},
+		wakePerSecond: 1, wakeBurst: 20,
+		credsEvery: time.Minute,
+		peerRelay:  func(domain string) string { return "https://relay." + domain },
+		certURL:    func(domain string) string { return idBase(domain) + "/operator.json" },
+		client:     &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
@@ -152,9 +159,18 @@ type relayServer struct {
 	// presents to the relays it forwards to, and certs the certificates of the domains it forwards
 	// to.
 	revoked atomic.Pointer[RevocationList]
-	ident   *relayIdentity
+	ident   atomic.Pointer[relayIdentity]
 	certMu  sync.Mutex
 	certs   map[string]relayCertEntry
+	// keyPath and certPath are the files of -key and -cert, which the relay reads again every
+	// credsEvery, and credsLogged is when it last logged each kind of line about them.
+	keyPath, certPath string
+	credsMu           sync.Mutex
+	credsLogged       map[string]time.Time
+	// wakeBuckets hold each address's allowance of wake requests, and wakeSwept is when the full
+	// ones were last dropped.
+	wakeBuckets map[string]*relayBucket
+	wakeSwept   time.Time
 	// beforeRegister, when a test sets it, runs after a machine has proved its key and before the
 	// key is entered in machines.
 	beforeRegister func()
@@ -163,7 +179,8 @@ type relayServer struct {
 func newRelayServer(cfg relayConfig) *relayServer {
 	return &relayServer{cfg: cfg, perIP: map[string]int{}, buckets: map[string]*relayBucket{},
 		perKey: map[string]int{}, keyDays: map[string]*relayDay{}, machines: map[string]*relayMachine{},
-		waiting: map[string]relayPending{}, certs: map[string]relayCertEntry{}}
+		waiting: map[string]relayPending{}, certs: map[string]relayCertEntry{},
+		credsLogged: map[string]time.Time{}, wakeBuckets: map[string]*relayBucket{}}
 }
 
 func (r *relayServer) handler() http.Handler {
@@ -206,6 +223,8 @@ func runRelay(args []string) {
 	fs.Float64Var(&cfg.bytesPerSecond, "bytes-per-second", cfg.bytesPerSecond, "bytes one relayed connection carries each second, on average")
 	fs.Float64Var(&cfg.bytesBurst, "bytes-burst", cfg.bytesBurst, "bytes one relayed connection carries at once")
 	fs.Int64Var(&cfg.keyBytesPerDay, "key-bytes-per-day", cfg.keyBytesPerDay, "bytes the relayed connections of one key carry in a UTC day")
+	fs.Float64Var(&cfg.wakePerSecond, "wake-per-second", cfg.wakePerSecond, "wake requests from one address each second, on average")
+	fs.Float64Var(&cfg.wakeBurst, "wake-burst", cfg.wakeBurst, "wake requests from one address at once")
 	fs.BoolVar(&cfg.forwardedFor, "forwarded-for", false, "read a dialer's address from the last X-Forwarded-For entry, which the proxy in front sets")
 	verbose := fs.Bool("verbose", false, "log each request, connection, registration and dial, for a staging domain; refused for "+verboseRefused)
 	fs.StringVar(&cfg.domain, "domain", "", "the domain whose relay this is, which -verbose and waking need, and to which a dial is not forwarded")
@@ -258,10 +277,16 @@ func (r *relayServer) clientIP(req *http.Request) string {
 // admit counts a new connection from the request's address against the limits, and returns the
 // function that releases it, or false with the response already written.
 func (r *relayServer) admit(w http.ResponseWriter, req *http.Request) (func(), bool) {
+	return r.admitAs(w, req, r.peerDomain(req))
+}
+
+// admitAs is admit for a request whose proof of another domain's relay was already checked, and
+// names that domain as peer, or "" for none.
+func (r *relayServer) admitAs(w http.ResponseWriter, req *http.Request, peer string) (func(), bool) {
 	// The relay of another domain that proves its operator is counted as that relay, under limits
 	// of its own, so that every user of its domain is not counted as one address (D-408).
 	ip, maxConns, rate, burst := r.clientIP(req), r.cfg.maxPerIP, r.cfg.newPerSecond, r.cfg.newBurst
-	if peer := r.peerDomain(req); peer != "" {
+	if peer != "" {
 		ip, maxConns, rate, burst = "relay of "+peer, r.cfg.peerMaxConns, r.cfg.peerNewPerSecond, r.cfg.peerNewBurst
 	}
 	now := time.Now()

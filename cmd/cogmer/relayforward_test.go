@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +38,8 @@ type forwardFixture struct {
 	certs         map[string]OperatorCert
 	wake          *wakeHost
 	farRelayCalls *sync.Map
+	// wakeFor is what each post to the far domain's wake host said it was for, in order.
+	wakeFor []string
 }
 
 const ownDomain = "own.test"
@@ -65,6 +69,7 @@ func newForwardFixture(t *testing.T, ownTLS bool) *forwardFixture {
 	wakeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.wake.mu.Lock()
 		f.wake.pings[strings.TrimPrefix(r.URL.Path, "/")]++
+		f.wakeFor = append(f.wakeFor, r.Header.Get(relayWakeForHeader))
 		f.wake.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
 	}))
@@ -93,8 +98,8 @@ func newForwardFixture(t *testing.T, ownTLS bool) *forwardFixture {
 	}
 	f.own = newRelayServer(ownCfg)
 	relayPub, relayPriv, _ := ed25519.GenerateKey(nil)
-	f.own.ident = &relayIdentity{priv: relayPriv, creds: relayCredentials{Operator: f.ownOperator.cert,
-		Relay: CertifyRelay(f.ownOperator.key.priv, ownDomain, relayPub, now.Add(-time.Hour), now.Add(time.Hour))}}
+	f.own.ident.Store(&relayIdentity{priv: relayPriv, creds: relayCredentials{Operator: f.ownOperator.cert,
+		Relay: CertifyRelay(f.ownOperator.key.priv, ownDomain, relayPub, now.Add(-time.Hour), now.Add(time.Hour))}})
 	var ownSrv *httptest.Server
 	if ownTLS {
 		ownSrv = httptest.NewTLSServer(f.own.handler())
@@ -221,7 +226,7 @@ func TestARelayProvesItsOperatorAndIsLimitedAsAPeer(t *testing.T) {
 	u, _ := url.Parse("http://relay." + testDomain + "/dial?key=k&proto=tls1")
 	signed := func(target *url.URL) *http.Request {
 		req := httptest.NewRequest(http.MethodGet, u.String(), nil)
-		req.Header.Set(relayPeerHeader, f.own.ident.header(target, time.Now()))
+		req.Header.Set(relayPeerHeader, f.own.ident.Load().header(target, time.Now()))
 		return req
 	}
 	if got := f.far.peerDomain(signed(u)); got != ownDomain {
@@ -236,13 +241,13 @@ func TestARelayProvesItsOperatorAndIsLimitedAsAPeer(t *testing.T) {
 		t.Errorf("a proof made for another dial counted as the relay of %q", got)
 	}
 	old := httptest.NewRequest(http.MethodGet, u.String(), nil)
-	old.Header.Set(relayPeerHeader, f.own.ident.header(u, time.Now().Add(-10*time.Minute)))
+	old.Header.Set(relayPeerHeader, f.own.ident.Load().header(u, time.Now().Add(-10*time.Minute)))
 	if got := f.far.peerDomain(old); got != "" {
 		t.Errorf("a proof ten minutes old counted as the relay of %q", got)
 	}
 	// A relay key that its own operator did not certify proves nothing.
 	_, strayPriv, _ := ed25519.GenerateKey(nil)
-	stray := &relayIdentity{priv: strayPriv, creds: f.own.ident.creds}
+	stray := &relayIdentity{priv: strayPriv, creds: f.own.ident.Load().creds}
 	sreq := httptest.NewRequest(http.MethodGet, u.String(), nil)
 	sreq.Header.Set(relayPeerHeader, stray.header(u, time.Now()))
 	if got := f.far.peerDomain(sreq); got != "" {
@@ -436,8 +441,11 @@ func TestARelayLoadsTheKeyAndCertificateItsOperatorGaveIt(t *testing.T) {
 	}
 	r := newRelayServer(defaultRelayConfig())
 	r.cfg.domain = "elsewhere.test"
-	if err := r.startForwarding(keyPath, credPath, "off"); err == nil {
-		t.Error("a relay of elsewhere.test started with a certificate of own.test")
+	if err := r.startForwarding(keyPath, credPath, "off"); err != nil {
+		t.Fatalf("a relay with a certificate of another domain did not start for its own: %v", err)
+	}
+	if _, err := r.forwardingIdentity(); err == nil {
+		t.Error("a relay of elsewhere.test forwards with a certificate of own.test")
 	}
 	creds.Relay.NotAfter = certTime(now.Add(-time.Second))
 	raw, _ = json.Marshal(creds)
@@ -491,5 +499,167 @@ func TestADialTheOwnRelayRefusesToForwardGoesToTheOtherRelayItself(t *testing.T)
 	}
 	if len(asked) != 1 || asked[0] != "relay."+testDomain {
 		t.Errorf("after the refusal the dialer reached %v, want the far domain's relay", asked)
+	}
+}
+
+// writeRelayCreds writes credentials certifying the key in keyPath for ownDomain from from until
+// until to credPath, whole, as relay-certify.sh replaces them.
+func writeRelayCreds(t *testing.T, op *testOperator, keyPath, credPath string, from, until time.Time) relayCredentials {
+	t.Helper()
+	priv, err := loadRelayKey(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := relayCredentials{Operator: op.cert, Relay: CertifyRelay(op.key.priv, ownDomain, priv.Public().(ed25519.PublicKey), from, until)}
+	raw, _ := json.Marshal(creds)
+	if err := os.WriteFile(credPath+".new", raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(credPath+".new", credPath); err != nil {
+		t.Fatal(err)
+	}
+	return creds
+}
+
+// A relay presents renewed credentials once it reads its files again, with no restart, keeps
+// presenting the last ones that verified while new files do not, and forwards nothing once what it
+// holds has ended (D-408).
+func TestARelayTakesRenewedCredentialsWithoutARestart(t *testing.T) {
+	f := newForwardFixture(t, false)
+	dir := t.TempDir()
+	keyPath, credPath := filepath.Join(dir, "relay.key"), filepath.Join(dir, "relay-cert.json")
+	if err := os.WriteFile(keyPath, []byte(encodeSeed(t, ed25519.NewKeyFromSeed(make([]byte, 32)))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	first := writeRelayCreds(t, f.ownOperator, keyPath, credPath, now.Add(-time.Minute), now.Add(10*time.Minute))
+	f.own.cfg.credsEvery = time.Hour
+	if err := f.own.startForwarding(keyPath, credPath, "off"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := f.own.forwardingIdentity(); err != nil || id.creds.Relay != first.Relay {
+		t.Fatalf("the relay started presenting %v, %v, want its certificate", id, err)
+	}
+
+	renewed := writeRelayCreds(t, f.ownOperator, keyPath, credPath, now.Add(-time.Minute), now.Add(30*time.Minute))
+	f.own.checkCredentials(time.Now())
+	if id, err := f.own.forwardingIdentity(); err != nil || id.creds.Relay != renewed.Relay {
+		t.Fatalf("after renewal the relay presents %v, %v, want the renewed certificate", id, err)
+	}
+	// A dial forwarded now carries the renewed certificate, which the far relay accepts.
+	u, _ := url.Parse("http://relay." + testDomain + "/dial?key=k&proto=tls1")
+	req := httptest.NewRequest(http.MethodGet, u.String(), nil)
+	id, _ := f.own.forwardingIdentity()
+	req.Header.Set(relayPeerHeader, id.header(u, time.Now()))
+	if got := f.far.peerDomain(req); got != ownDomain {
+		t.Errorf("the far relay counted the renewed relay as %q, want the relay of %s", got, ownDomain)
+	}
+
+	if err := os.WriteFile(credPath, []byte("half a file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.own.checkCredentials(time.Now())
+	if id, err := f.own.forwardingIdentity(); err != nil || id.creds.Relay != renewed.Relay {
+		t.Errorf("with credentials that do not verify the relay presents %v, %v, want the last that did", id, err)
+	}
+	f.own.checkCredentials(now.Add(31 * time.Minute))
+	if _, err := f.own.forwardingIdentity(); err == nil {
+		t.Error("the relay still forwards once its certificate has ended")
+	}
+}
+
+// A relay whose certificate has ended starts all the same and serves its own domain's machines,
+// and refuses with 403 to forward a dial or a wake request, so that a daemon dials the other
+// domain's relay itself (D-408).
+func TestARelayWithAnEndedCertificateServesItsOwnDomainAndForwardsNothing(t *testing.T) {
+	f := newForwardFixture(t, false)
+	f.own.ident.Store(nil)
+	dir := t.TempDir()
+	keyPath, credPath := filepath.Join(dir, "relay.key"), filepath.Join(dir, "relay-cert.json")
+	if err := os.WriteFile(keyPath, []byte(encodeSeed(t, ed25519.NewKeyFromSeed(make([]byte, 32)))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	writeRelayCreds(t, f.ownOperator, keyPath, credPath, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	f.own.cfg.credsEvery = time.Hour
+	if err := f.own.startForwarding(keyPath, credPath, "off"); err != nil {
+		t.Fatalf("a relay with an ended certificate did not start: %v", err)
+	}
+
+	const roomID = "room-ended-cert"
+	a := newOfflinePeer(t, roomID, "ended-cert")
+	b := newOfflinePeer(t, roomID, "ended-cert")
+	introduce(t, a, b, roomID)
+	key := relayKey(b.d.id.private.Public().(ed25519.PublicKey))
+	serveThroughRelay(t, f.ownBase, b)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := dialThroughRelay(ctx, f.ownBase, key, relayProtoTLS)
+	if err != nil {
+		t.Fatalf("the relay did not relay a dial to its own domain's machine: %v", err)
+	}
+	c.Close()
+
+	var refused relayStatusError
+	if _, err := dialRelayOnce(ctx, f.ownBase, key, relayProtoTLS, testDomain); !errors.As(err, &refused) || refused.status != http.StatusForbidden {
+		t.Errorf("a dial to forward was answered %v, want 403", err)
+	}
+	resp, err := http.Post(httpOf(f.ownBase)+"/wake?"+url.Values{"via": {testDomain}, "name": {"m1." + testDomain}}.Encode(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || f.wake.count("m1."+testDomain) != 0 {
+		t.Errorf("a wake request to forward was answered %s and reached the far wake host %d times", resp.Status, f.wake.count("m1."+testDomain))
+	}
+}
+
+// The relay tells its own domain's wake host whom each wake request is for, the address of the
+// client that asked or the relay of the domain that forwarded it, so that the wake host gives each
+// an allowance of its own, and tells the other domain's relay nothing of the client (D-350, a
+// sender wakes a hosted machine before a request that must reach it; D-408).
+func TestTheRelayTellsTheWakeHostWhomAWakeIsFor(t *testing.T) {
+	f := newForwardFixture(t, false)
+	sendWakeThroughRelay(f.ownBase, testDomain, "m1."+testDomain)
+	resp, err := http.Post(httpOf(f.farBase)+"/wake?name=m2."+testDomain, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	f.wake.mu.Lock()
+	got := append([]string(nil), f.wakeFor...)
+	f.wake.mu.Unlock()
+	if want := []string{"relay." + ownDomain, "127.0.0.1"}; !slices.Equal(got, want) {
+		t.Errorf("the wake host was told the wakes were for %q, want %q", got, want)
+	}
+}
+
+// Each address may ask the relay for wakeBurst wake requests at once, and the relay of another
+// domain that proves its operator is limited as a peer, not as an address (D-339, the relay
+// limits connections, new connections, dials to one key, message size and bytes).
+func TestTheRelayLimitsTheWakeRequestsOfEachAddress(t *testing.T) {
+	f := newForwardFixture(t, false)
+	f.far.cfg.wakeBurst, f.far.cfg.wakePerSecond = 2, 0.001
+	post := func(name string) int {
+		resp, err := http.Post(httpOf(f.farBase)+"/wake?name="+name, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for i := 0; i < 2; i++ {
+		if got := post("m1." + testDomain); got != http.StatusAccepted {
+			t.Fatalf("wake request %d from an address was answered %d under an allowance of 2", i+1, got)
+		}
+	}
+	if got := post("m1." + testDomain); got != http.StatusTooManyRequests {
+		t.Errorf("a third wake request from an address was answered %d, want 429", got)
+	}
+	for i := 0; i < 3; i++ {
+		sendWakeThroughRelay(f.ownBase, testDomain, "m2."+testDomain)
+	}
+	if n := f.wake.count("m2." + testDomain); n != 3 {
+		t.Errorf("the far wake host was posted %d of 3 wakes the relay of %s forwarded, past the allowance of one address", n, ownDomain)
 	}
 }

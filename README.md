@@ -133,8 +133,8 @@ network address and nothing else. When your daemon sends a turn or a request to 
 machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
 cogmer, to start the machine, which shows the operator your network address, when you did so,
 and which hosted machine you reached. For a colleague on another service, your daemon asks through
-cogmer's relay, which passes the request to that service's relay, so that operator sees its relay's
-address and not yours.
+cogmer's relay, which passes the request to that service's relay, so that operator is told which service's
+relay passed it on, and not your address.
 
 Each release publishes the SHA-256 of every file of the page your passkey signs on, of the page
 beside it that a cloud session's link opens, and of the page an invitation link opens, in

@@ -287,7 +287,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   operator sees your network address, when you did so, and which hosted machine you reached, and
   nothing of what you send it. For a machine an operator of another service hosts, your daemon sends
   the request to cogmer's relay, which passes it to that service's relay and on to its wake host, so
-  that operator sees its relay's address in place of yours, and cogmer's relay sees which machine you
+  that operator is told which service's relay passed it on, in place of your address, and cogmer's relay sees which machine you
   woke. Your daemon's
   polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
   your turns only while something else keeps it running.
