@@ -13,8 +13,8 @@ configurable sort, and a requirement that arrives as an order is met as a filter
   RFC 8305 (Happy Eyeballs version 2), https://www.rfc-editor.org/rfc/rfc8305.
 - Trying the first few at once makes a dead candidate cost a round trip and not a timeout, and
   a learned winner dominates any static order after the first success, which makes a
-  configured order dead weight that is wrong in the cases it was added for. D-091 (identity is
-  advertised and location is discovered).
+  configured order dead weight that is wrong in the cases it was added for.
+  `f288913:docs/decisions/D-091-identity-is-advertised-location-is-discovered.md`.
 - Every real requirement that arrives as an order is a filter, such as never using a relay for
   a site that will not route through third-party infrastructure, or never exposing a direct
   address, and a preference order cannot express never.

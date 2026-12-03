@@ -24,5 +24,4 @@ behaviors document. D-085 (a line telling a user to run cogmer uses the path the
 reports for itself).
 
 **Revisit when** a pairing string carries a set of addresses, and "no address" becomes "no
-address that worked", which is a different message. D-091 (identity is advertised and
-location is discovered).
+address that worked", which is a different message.

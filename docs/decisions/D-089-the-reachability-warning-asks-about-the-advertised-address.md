@@ -44,5 +44,5 @@ remedy.
 - *A warning on the address the daemon binds.* It fired on every string.
 - *Printing the string with a note after it.* The string goes out looking sendable.
 
-**Limits.** What a machine advertises as its location is D-091 (identity is advertised, and
-location is discovered).
+**Limits.** What a machine advertises is D-342 (a machine is reached through its domain's relay
+or at a hosted machine's certified public name).

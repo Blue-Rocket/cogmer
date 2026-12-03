@@ -263,12 +263,6 @@ Two peers on different networks, each behind its own router, reach each other wi
 
 No container test runs two domains: the harness gives every machine one `COGMER_DOMAIN` and one relay served on the host at a port, an address at a relay served at a port is not `relay.<domain>`, and the relay fetches each domain's certificate from `https://id.<domain>`, so a test needs a relay image, a network for each domain and a TLS server of each domain's documents. A run on staging with a second certified domain, a machine on each and a sandbox that allows only one of them would show the route end to end.
 
-**Peers on one network meet through the relay.** Section 4 orders a direct connection on the
-same network before the relay. A pairing string carries one endpoint, a `cr://` address whenever
-the relay is on, so two peers on one network reach each other only through the relay (read from
-the daemon's start in `cmd/cogmer/main.go` on 2026-12-02, not run). Advertising both endpoints and trying the direct one first would follow section 4, and it
-changes the pairing string, whose format is permanent once strings circulate.
-
 **Only one address is ever tried for a peer, and none is demoted, aged or
 rehabilitated.** Section 4 of the specification, "The lifecycle of a peer address",
 has an address used as one of several candidates tried together, demoted by
@@ -277,8 +271,7 @@ restored by evidence. `known_peers` holds one endpoint per peer with the time it
 recorded, replaced when the peer advertises another (read on 2026-09-28). D-103 (an
 address belongs to a machine, and is stored in one place) gave each address the owner
 the lifecycle needs, and nothing past that is built. D-183 (a receiver orders candidate
-addresses by class and never by a configured sort) and D-091 (identity is advertised
-and location is discovered) are the decisions that would build it.
+addresses by class and never by a configured sort) is the decision that would build it.
 
 ## First contact without a paste
 
@@ -315,12 +308,6 @@ Who vouches that an address belongs to a key, each with its cost:
 - A name at cogmer.ai that is not an email address, for a user who wants a handle not tied to an employer. cogmer decides who may hold a name and what happens to a name given up.
 
 Every form leaves pairing strings working, so no directory is needed before two people can work together. An address changes when its user changes jobs, and a former employer can give it to somebody else, so how long a vouching lasts and how a colleague learns it was withdrawn is not decided. How a handle relates to the display name, which is not unique, and to the label a colleague gives, is not decided either.
-
-## Discovery on a local network
-
-Peers on the same network find each other without an address being typed.
-
-**Local network discovery** (D-138, local discovery locates a room and never admits anyone) is not built.
 
 ## Three peers
 
