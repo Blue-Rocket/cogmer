@@ -326,6 +326,11 @@ Manage plugin updates through the host where you installed cogmer. The marketpla
 commands and desktop controls below apply to Claude Code. Codex users manage cogmer
 through Codex’s plugin controls.
 
+Releases are published only to the marketplace `Blue-Rocket/cogmer-plugin`. If you added
+cogmer's source repository, `Blue-Rocket/cogmer`, as a marketplace, remove that marketplace and
+add `Blue-Rocket/cogmer-plugin` in its place, in each host and on claude.ai: a copy installed from
+the source repository carries no program and receives no release.
+
 Claude Code learns that a new version exists only when it refreshes its copy of the
 `blue-rocket` marketplace, and for a marketplace from outside Anthropic it does that
 on its own only once auto-update is on. Until then, the plugin's update button stays

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,6 +93,22 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 	}
 	if !strings.Contains(rel["README.md"], commit) {
 		t.Error("the published README does not name the commit it was built from")
+	}
+	// The repository is a marketplace that users add directly, so its manifest lists the plugin at
+	// the tree's own plugin directory (D-393, a release is published as the one commit of a
+	// distribution repository).
+	var market struct {
+		Name    string `json:"name"`
+		Plugins []struct {
+			Name   string `json:"name"`
+			Source string `json:"source"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal([]byte(rel[".claude-plugin/marketplace.json"]), &market); err != nil {
+		t.Fatalf("the published marketplace manifest: %v", err)
+	}
+	if market.Name != "blue-rocket" || len(market.Plugins) != 1 || market.Plugins[0].Name != "cogmer" || market.Plugins[0].Source != "./plugin" {
+		t.Errorf("the published marketplace manifest lists %+v", market)
 	}
 
 	// Staging changes two files and nothing else.
