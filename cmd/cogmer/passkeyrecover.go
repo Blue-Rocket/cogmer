@@ -47,9 +47,10 @@ import (
 // chain version its certificate names, with a custody record saying the machine runs on a computer
 // the user controls or one their domain's operator hosts, which the user's passkey signed, and refuses a
 // filing that holds a cloud key whole. It keeps the newest certificate of each machine key, drops
-// no machine a filing leaves out, and answers in a lookup only machines the current chain
-// certifies. A reader checks the same, so that a cloud task approved from a browser that never
-// signed for the user's computer reaches it.
+// no machine a filing leaves out, and answers in a lookup every machine it holds that the shared
+// key of any version of the chain it keeps certified. A reader keeps only those the head's shared
+// key certified (machineKeys), so that a cloud task approved from a browser that never signed for
+// the user's computer reaches it.
 type chainDirectory interface {
 	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error
 	Lookup(credential string) ([]filedChain, error)
