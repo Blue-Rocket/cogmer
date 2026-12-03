@@ -8,4 +8,6 @@
 - *Creating the user automatically at first use.* A passkey is made only when the person answers their device's prompt, so nothing can make one before the person is at the page.
 - *Offering the choice of name where the user's identity first travels, in the pairing string.* The user identity is made before any pairing string exists, with the user at the page, so the name is asked for there (D-186, a user chooses the name colleagues see when the user identity is made in the daemon's page).
 
+**Limits.** Making the identity with a passkey rests on D-309 (a user's master key is a passkey for their domain's site), which is not built.
+
 **Revisit when** a user is found unable to reach the daemon's page the first time they need the identity.

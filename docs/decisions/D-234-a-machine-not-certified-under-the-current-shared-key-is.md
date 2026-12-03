@@ -10,6 +10,6 @@
 - *Showing a suspended machine's turns marked, as a removed machine's later turns are.* A machine the user never recognized has no turns of the user's to show, and its marked turns would still fill the room view and the export.
 - *Letting a machine under the old key work until something removes it.* A machine a thief added would speak as the user after the user certified a new key, which is what certifying one is for.
 
-**Limits.** An assistant that read a suspended machine's turn before the new key reached its receiver cannot unread it.
+**Limits.** A new shared key certified by the passkey rests on D-309 (a user's master key is a passkey for their domain's site), which is not built. An assistant that read a suspended machine's turn before the new key reached its receiver cannot unread it.
 
 **Revisit when** a user's own machine is found suspended often enough that adding it again is a burden.
