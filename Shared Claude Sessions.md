@@ -430,7 +430,7 @@ The machines a room polls are those from which a session has joined the room, th
 user's own other machines included, and the address recorded for each, so that a
 machine holding none of the room is never asked for it.
 
-An address enters in one of five ways, and each says something different about how
+An address enters in one of four ways, and each says something different about how
 far it can be trusted:
 
 - from a pairing string a user typed in, which is a colleague's claim about where
@@ -442,15 +442,12 @@ far it can be trusted:
   colleague's newly joined machine becomes known by polling;
 - from another of the user's own machines, which passes on the addresses of all the
   user's machines whenever the two exchange what they know, since a user's machines
-  may share no room;
-- from discovery on the network in use, the only source that reports where a machine
-  is rather than where it was.
+  may share no room.
 
 Only an address that identifies a machine is advertised. A relay address or an overlay
 address may appear in a pairing string, an invitation or a stored record. A private address may
 not appear in any of them, because an advertisement outlives the network it was true
-on. A private address enters only from discovery, where it is a fact about the
-network in use.
+on.
 
 An address is a candidate, not a fact. Which address works is a property of the pair
 of machines, so only the side attempting the connection can find out.
@@ -1922,33 +1919,19 @@ is the moment a user should be deciding.
 ## The endpoint is a bootstrap hint
 
 An endpoint is opaque to the collaboration protocol. It is whatever the transport in
-use can reach, such as a direct address, a relay address or an overlay address (section 4), and
-synchronization never depends on its form.
+use can reach, which is the inviting machine's relay address, or an overlay address for a
+machine of the move release (section 4), and synchronization never depends on its form.
 
 An endpoint needs to be correct only once. Having joined, a machine learns the
 machines of the room's members and how to reach them, so the inviting machine's
 endpoint stops being special at once, just as the inviting machine is not
 authoritative.
 
-An invitation may carry more than one endpoint, because which one works depends on
-where the joining machine is: a colleague on the same network and one across the internet
-do not reach the same address. Endpoints change when a machine moves between networks,
-so an invitation may be stale, and joining with a stale one fails clearly rather than
-hanging.
-
-## Discovery on a shared network
-
-On a shared network, a room can be found by local service discovery rather than by
-being told an address. The daemon advertises its live rooms, and a daemon that is
-joining looks for the name it was given:
-
-```
-cogmer join misty-canyon
-```
-
-That needs no account, no external service, no configuration and nothing secret,
-because the guest list decides who may enter. Discovery locates a room, and never
-admits anyone to one.
+An invitation carries one endpoint. A relay address names a machine's key and the relay the
+machine registers with, and nothing of the network the machine is on, so the address reaches the
+inviting machine wherever either machine is, and holds when either moves between networks. An invitation can
+still be stale, as when the inviting machine is gone, and joining with a stale one fails
+clearly rather than hanging.
 
 ## The room name is not a credential
 
@@ -1958,13 +1941,9 @@ against a guess.
 
 Authorization is never the name. It is an entry on a guest list, proved by possession
 of a key, or a host's explicit approval of a request, and no machine admits a session
-to a room on the strength of a name. On a shared network, such as an office, a conference
-or a cafe, any listener can list the advertised room names, and a room holds source
-code, customer information and whatever a user has pasted into a prompt.
-
-The guest list also tells rooms apart. Names are unique only among one user's rooms,
-so local discovery may find two unrelated rooms with the same name, and the guest
-lists say which of them, if either, admits the joining user.
+to a room on the strength of a name. A name is spoken aloud and read off screens, so anyone
+nearby can learn it. A room holds source code, customer information and whatever a user has
+pasted into a prompt.
 
 ## Room names
 
