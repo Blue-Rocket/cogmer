@@ -334,6 +334,12 @@ A dialer that reached a hosted machine through the relay dials that machine thro
 the next ten minutes, so that the dialer does not wait a second at every connection on a public
 name it cannot reach.
 
+A machine notices within a minute that its relay has gone, whether the relay closed the
+connection or stopped answering, and tries to register again within seconds, at another of the
+relay's addresses when its name has several, so that when a relay restarts, or one of the relays
+behind a name fails, the machine's colleagues lose it for less than a minute rather than for
+several.
+
 Which path connected appears in no room's identity, in no event, and in no ordinary output a
 user sees.
 

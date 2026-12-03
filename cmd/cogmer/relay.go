@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -60,7 +61,8 @@ var (
 	// names, as a cloud session's and a Cowork sandbox's traffic has to, and a test replaces it with
 	// one that trusts its own relay's certificate or goes through a proxy of its own.
 	relayHTTPClient = &http.Client{Transport: &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy:       http.ProxyFromEnvironment,
+		DialContext: relayDial,
 		// A proxy that refuses the relay's host is remembered, so that the user is told what to
 		// allow (D-401, a daemon reaches its user's domain only at names under it).
 		OnProxyConnectResponse: noteProxyConnect,
@@ -71,9 +73,48 @@ var (
 		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
 	}}
 	// relayRegisterEvery bounds the wait between attempts to register, which starts at a second and
-	// doubles while the relay cannot be reached.
+	// doubles while the relay cannot be reached (D-415, a daemon holds its relay registration so
+	// that relays can change behind one name without a daemon upgrade).
 	relayRegisterEvery = 30 * time.Second
+	// relayHeldLong is how long a registration holds before the wait after its loss starts again at
+	// a second.
+	relayHeldLong = time.Minute
+	// relayDialWait bounds the opening of each WebSocket to a relay, a registration's or an
+	// accept's, and the TCP connection under it, which a name with several addresses shares among
+	// them, so that an address that drops packets costs a share of it and the next is tried.
+	relayDialWait = 20 * time.Second
+	// relayPingEvery and relayPingWait are how often the daemon pings its relay over the
+	// registration and how long it waits for the answer before it registers again.
+	relayPingEvery = 30 * time.Second
+	relayPingWait  = 15 * time.Second
+	// relayResolver resolves a relay's name, the system's resolver when nil. A test replaces it.
+	relayResolver *net.Resolver
 )
+
+// relayDial opens the TCP connection under a WebSocket to a relay, or to the proxy that reaches
+// it. net/http dials with a context that carries no deadline of the request's, so the deadline is
+// the dialer's own, which Go divides among the addresses a name resolves to, trying them in turn.
+// It bounds only the dial: the connection, once open, lasts as long as the registration.
+func relayDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: relayDialWait, Resolver: relayResolver}
+	return d.DialContext(ctx, network, addr)
+}
+
+// relayWait is the wait between one registration's end and the next attempt. It starts at a
+// second, doubles after each attempt up to relayRegisterEvery, and starts at a second again after
+// a registration that held for relayHeldLong. Each wait is a random time between half and the
+// whole of it, so that the machines a relay drops together do not return together.
+type relayWait struct{ next time.Duration }
+
+// after is the wait to take after a registration that held for held, which is 0 for one never made.
+func (w *relayWait) after(held time.Duration) time.Duration {
+	if w.next == 0 || held >= relayHeldLong {
+		w.next = time.Second
+	}
+	d := w.next/2 + rand.N(w.next/2+1)
+	w.next = min(2*w.next, relayRegisterEvery)
+	return d
+}
 
 // relayBaseURL is the relay this daemon registers with: COGMER_RELAY_URL, for a user who runs their
 // own, or the relay of domain, its user's (D-368, a user's identifier names the domain their passkey
@@ -474,19 +515,18 @@ func listenRelay(base string, priv ed25519.PrivateKey, view bool) *relayListener
 		l.view = &connListener{conns: make(chan net.Conn), closed: make(chan struct{}), addr: l.Addr()}
 	}
 	go func() {
-		wait := time.Second
+		var wait relayWait
 		for ctx.Err() == nil {
-			err := l.register(ctx, priv)
+			held, err := l.register(ctx, priv)
 			if ctx.Err() != nil {
 				return
 			}
 			l.lost(err)
 			select {
-			case <-time.After(wait):
+			case <-time.After(wait.after(held)):
 			case <-ctx.Done():
 				return
 			}
-			wait = min(2*wait, relayRegisterEvery)
 		}
 	}()
 	return l
@@ -510,30 +550,35 @@ func (l *relayListener) lost(err error) {
 		relayHostOf(l.base), roughDuration(time.Since(l.since)), shortReason(fmt.Sprint(err)))
 }
 
-func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) error {
-	c, _, err := websocket.Dial(ctx, l.base+"/serve?key="+l.key, &websocket.DialOptions{HTTPClient: l.client})
+// register holds one registration with the relay until it ends, and says how long it held, 0
+// when it was never made.
+func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) (time.Duration, error) {
+	dctx, dcancel := context.WithTimeout(ctx, relayDialWait)
+	c, _, err := websocket.Dial(dctx, l.base+"/serve?key="+l.key, &websocket.DialOptions{HTTPClient: l.client})
+	dcancel()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer c.CloseNow()
 	hctx, hcancel := context.WithTimeout(ctx, 15*time.Second)
 	defer hcancel()
 	_, msg, err := c.Read(hctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	challenge, ok := strings.CutPrefix(string(msg), "challenge ")
 	if !ok {
-		return errors.New("the relay sent no challenge")
+		return 0, errors.New("the relay sent no challenge")
 	}
 	if err := c.Write(hctx, websocket.MessageBinary, ed25519.Sign(priv, relayMessage(relayHostOf(l.base), challenge))); err != nil {
-		return err
+		return 0, err
 	}
 	if _, msg, err = c.Read(hctx); err != nil {
-		return fmt.Errorf("the relay refused the registration: %w", err)
+		return 0, fmt.Errorf("the relay refused the registration: %w", err)
 	} else if string(msg) != "ok" {
-		return fmt.Errorf("the relay refused the registration: %q", msg)
+		return 0, fmt.Errorf("the relay refused the registration: %q", msg)
 	}
+	began := time.Now()
 	l.mu.Lock()
 	if !l.registered && !l.reported.IsZero() {
 		log.Printf("relay: registered with %s again after %s", relayHostOf(l.base), roughDuration(time.Since(l.since)))
@@ -542,17 +587,51 @@ func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) e
 	l.mu.Unlock()
 	vlog.printf("relay registered with %s key=%s", relayHostOf(l.base), l.key)
 	l.firstOnce.Do(func() { close(l.first) })
+	pctx, pcancel := context.WithCancel(ctx)
+	defer pcancel()
+	unanswered := make(chan error, 1)
+	go pingRelay(pctx, c, unanswered)
 	for {
 		_, msg, err := c.Read(ctx)
 		if err != nil {
-			return err
+			select {
+			case err = <-unanswered:
+			default:
+			}
+			return time.Since(began), err
 		}
+		// A dial is acted on by its first three words, so that a relay can add words to it that a
+		// daemon reading only three passes over.
 		f := strings.Fields(string(msg))
-		if len(f) != 3 || f[0] != "dial" {
+		if len(f) < 3 || f[0] != "dial" {
 			continue
 		}
 		vlog.printf("relay dial to this machine proto=%s", f[2])
 		go l.answer(ctx, f[1], f[2])
+	}
+}
+
+// pingRelay pings the relay over a registration every relayPingEvery and, when an answer does not
+// come within relayPingWait, says so on unanswered and closes the connection, so that the daemon
+// registers again. A relay that is gone without closing would otherwise hold the registration for
+// as long as TCP or a proxy between them takes to notice. The pong arrives through the read loop.
+func pingRelay(ctx context.Context, c *websocket.Conn, unanswered chan<- error) {
+	t := time.NewTicker(relayPingEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			pctx, cancel := context.WithTimeout(ctx, relayPingWait)
+			err := c.Ping(pctx)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				unanswered <- fmt.Errorf("the relay answered no ping within %s", relayPingWait)
+				c.CloseNow()
+				return
+			}
+		}
 	}
 }
 
@@ -566,7 +645,9 @@ func (l *relayListener) answer(ctx context.Context, id, proto string) {
 	default:
 		return // the dial is closed by the relay when this side never opens
 	}
-	a, _, err := websocket.Dial(ctx, l.base+"/accept?id="+url.QueryEscape(id), &websocket.DialOptions{HTTPClient: l.client})
+	dctx, dcancel := context.WithTimeout(ctx, relayDialWait)
+	a, _, err := websocket.Dial(dctx, l.base+"/accept?id="+url.QueryEscape(id), &websocket.DialOptions{HTTPClient: l.client})
+	dcancel()
 	if err != nil {
 		return
 	}
