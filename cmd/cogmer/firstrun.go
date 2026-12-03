@@ -73,23 +73,52 @@ func (f FirstRun) signingBytes() ([]byte, error) {
 // Hash is the challenge the passkey signs.
 func (f FirstRun) Hash() [32]byte { return recordHash(f.signingBytes()) }
 
-// covers reports whether the record names hash in one of its slots.
-func (f FirstRun) covers(hash [32]byte) bool {
-	h := HashString(hash)
-	return h == f.Shared || h == f.Custody || (f.Task != "" && h == f.Task) || (f.Accepts != "" && h == f.Accepts)
+// firstRunSlot is the field of a first-run record that may name a record of one kind: a first
+// shared-key certificate, a custody record, a cloud task's certificate, or the acceptance of an
+// invitation link. A record of any other kind has none, and no first run covers it.
+type firstRunSlot int
+
+const (
+	slotNone firstRunSlot = iota
+	slotShared
+	slotCustody
+	slotTask
+	slotAccepts
+)
+
+// named is the hash the record names in slot, or "" for none.
+func (f FirstRun) named(slot firstRunSlot) string {
+	switch slot {
+	case slotShared:
+		return f.Shared
+	case slotCustody:
+		return f.Custody
+	case slotTask:
+		return f.Task
+	case slotAccepts:
+		return f.Accepts
+	}
+	return ""
 }
 
 // signedOver is the hash an assertion carried by a record with hash signs: the record's own, or,
-// for an assertion over a first-run record, that record's once it names hash.
-func (a Assertion) signedOver(hash [32]byte) ([32]byte, error) {
+// for an assertion over a first-run record, that record's once it names hash in slot, the field of
+// the record's kind. A record of a kind no first run signs passes slotNone, and is refused an
+// assertion over a first-run record, so that one tap in a first run signs only the records
+// the page showed for it (D-397, a first run's records are signed by one passkey assertion over a
+// record that names each of their hashes).
+func (a Assertion) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, error) {
 	if a.FirstRun == nil {
 		return hash, nil
+	}
+	if slot == slotNone {
+		return [32]byte{}, errors.New("a first run's assertion signs no record of this kind")
 	}
 	if _, err := a.FirstRun.signingBytes(); err != nil {
 		return [32]byte{}, err
 	}
-	if !a.FirstRun.covers(hash) {
-		return [32]byte{}, errors.New("the first-run record the passkey signed does not name this record")
+	if n := a.FirstRun.named(slot); n == "" || n != HashString(hash) {
+		return [32]byte{}, errors.New("the first-run record the passkey signed does not name this record in its field")
 	}
 	return a.FirstRun.Hash(), nil
 }

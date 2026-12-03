@@ -5,7 +5,7 @@
 # compares every file with the commit's hashes: a hosted user's page, built by build-hosted.sh, with
 # plugin/page-checksums.txt, or with --sign the signing page and the cloud session's page, built by
 # build-sign.sh, with plugin/sign-checksums.txt. Given the address the page is served at, such as
-# https://<id>.cogmer.ai or https://<domain>/sign/, it also fetches each file the address serves and
+# https://<id>.cogmer.ai or https://sign.<domain>/sign/, it also fetches each file the address serves and
 # compares it with the same hashes. With --sign it also fetches /i and /r at the address's origin, which
 # serve the bytes of link.html (D-404, an invitation link and its reply verify two colleagues over a
 # channel they trust, with no call), and compares each with link.html's hash.

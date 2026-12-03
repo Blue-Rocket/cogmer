@@ -26,6 +26,9 @@ func testRelayConfig() relayConfig {
 	c.pingEvery, c.pingWait = time.Minute, time.Second
 	c.maxPerIP, c.newPerSecond, c.newBurst = 1000, 1000, 1000
 	c.answerWait = 3 * time.Second
+	// The servers of a test are on loopback, which the relay's own client refuses to reach.
+	c.certClient = &http.Client{Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return c
 }
 

@@ -386,6 +386,30 @@ func (d *Daemon) clientConfig(expect string) (*tls.Config, error) {
 	}, nil
 }
 
+// identityClientConfig is clientConfig for fetching a user's records, which also reaches a
+// machine whose shared-key certificate this machine cannot yet follow back to the user's passkey:
+// what it answers are records that prove themselves, and the certificates before its own are what
+// this machine asks it for (D-310, a shared key's version is the length of the chain of
+// certificates that leads to it; D-221, an event whose identity version the receiver lacks is
+// withheld from the assistant until fetched).
+func (d *Daemon) identityClientConfig() (*tls.Config, error) {
+	conf, err := d.clientConfig("")
+	if err != nil {
+		return nil, err
+	}
+	trust := d.pinTrust()
+	live := trust.live
+	trust.live = func(user, signer string, c Chain) error {
+		var lacks *lacksLinksError
+		if err := live(user, signer, c); err != nil && !errors.As(err, &lacks) {
+			return err
+		}
+		return nil
+	}
+	conf.VerifyPeerCertificate = pinnedVerifier(trust, "")
+	return conf, nil
+}
+
 // joiningClientConfig is the client configuration of a machine with no user that joins one: it
 // presents cust in its certificate and pins the key of the user's machine it dials (D-398).
 func (d *Daemon) joiningClientConfig(machine string, cust MachineCustody) (*tls.Config, error) {

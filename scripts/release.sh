@@ -16,6 +16,15 @@ set -euo pipefail
 
 version="${1:?usage: scripts/release.sh <version>}"
 cd "$(dirname "$0")/.."
+
+# The test root's key is derived from a string in the source, and the testroot tag builds it in as
+# one of cogmer's root keys, so a release built with that tag would take anything anybody signs
+# with it. GOFLAGS can carry the tag from the environment or from go env, so the build refuses
+# either, and each program is checked for the tag after it is built.
+if go env GOFLAGS | grep -q testroot; then
+  echo "GOFLAGS names the testroot tag, which builds the test root's key into the program; refusing to build a release" >&2
+  exit 1
+fi
 rm -rf dist && mkdir -p dist/programs dist/builds
 
 # Stripped, because -s -w removes a symbol table and DWARF that nothing here reads and that cost
@@ -37,6 +46,10 @@ for t in $targets; do
   name="cogmer_${os}_${arch}"
   [ "$os" = windows ] && name="${name}.exe"
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -ldflags "$flags" -o "dist/programs/$name" ./cmd/cogmer
+  if go version -m "dist/programs/$name" | grep -q testroot; then
+    echo "dist/programs/$name was built with the testroot tag; refusing to release it" >&2
+    exit 1
+  fi
   # -n leaves the name and time out of the header, so the same program compresses to the same
   # bytes on every machine.
   gzip -9 -n -c "dist/programs/$name" > "dist/builds/$name.gz"

@@ -220,7 +220,7 @@ func TestACloudSessionTakesItsJoinRecordFromItsPage(t *testing.T) {
 	c, p, room, page := cloudPage(t)
 	var link viewLink
 	c.local(t, "/view/link", map[string]string{"room": room.RoomName}, &link)
-	want := "https://" + testDomain + cloudPagePath + "#"
+	want := signBase(testDomain) + cloudPagePath + "#"
 	if !strings.HasPrefix(link.URL, want) || !link.WaitsForJoin {
 		t.Fatalf("the session's link is %+v, not one to %s that waits for the user's approval", link, want)
 	}
@@ -309,7 +309,7 @@ func TestAWaitingCloudSessionIsToldOnceWhereItsUserApprovesIt(t *testing.T) {
 	first := c.d.cloudJoinNotice("s1", room)
 	again := c.d.cloudJoinNotice("s1", room)
 	c.d.mu.Unlock()
-	if !strings.Contains(first, "has not yet approved") || !strings.Contains(first, "https://"+testDomain+cloudPagePath+"#") {
+	if !strings.Contains(first, "has not yet approved") || !strings.Contains(first, signBase(testDomain)+cloudPagePath+"#") {
 		t.Fatalf("the session was told %q", first)
 	}
 	if again != "" {

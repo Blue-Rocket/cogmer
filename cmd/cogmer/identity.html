@@ -70,7 +70,7 @@ function errorBox(msg){ return msg ? `<p class="err">${esc(msg)}</p>` : ''; }
 // user to the signing page there, which makes the passkey or signs the record this daemon
 // made, and sends the user back here with the answer after #, which this page posts to the
 // daemon.
-function signPage(){ return 'https://' + state.domain + '/sign/'; }
+function signPage(){ return 'https://sign.' + state.domain + '/sign/'; }
 function b64uText(s){
   const b = new TextEncoder().encode(s);
   let t = ''; b.forEach(c => { t += String.fromCharCode(c); });

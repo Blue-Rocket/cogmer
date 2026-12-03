@@ -285,7 +285,7 @@ func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request)
 	for _, f := range filed {
 		if err == nil && answer.VerifyBy(f.User, challenge) == nil {
 			user, chain = f.User, f.Chain
-			if f.Stamp != nil && f.Stamp.VerifyFor(user) == nil {
+			if f.Stamp != nil && f.Stamp.VerifyFor(user) == nil && !d.members.stampKeyWithdrawn(f.Stamp.KeyCert.Key) {
 				stamp = f.Stamp
 			}
 			break

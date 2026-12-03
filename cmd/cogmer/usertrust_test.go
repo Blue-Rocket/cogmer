@@ -734,7 +734,7 @@ func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachi
 // A verification step signed by a machine and carrying a chain to another user, or no
 // chain at all for a user's identifier, is refused.
 func TestAVerificationStepMustBeSignedByAMachineOfTheUserItNames(t *testing.T) {
-	ana, ben := newTestUser(t), newTestUser(t)
+	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a := userDaemon(t, ana.machine(t, "laptop"))
 	b := userDaemon(t, ben.machine(t, "desktop"))
 	msg := a.signedVerifyMessage("commit", []byte("payload"))

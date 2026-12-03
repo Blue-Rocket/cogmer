@@ -35,11 +35,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -130,21 +133,29 @@ func (rc relayCredentials) verifyAt(now time.Time, revoked *RevocationList) (ed2
 // relayPeerHeader carries a forwarding relay's credentials and its signature over the request.
 const relayPeerHeader = "Cogmer-Relay-Peer"
 
-// relayPeerLabel begins what a forwarding relay signs: the label, the receiving relay's host, the
-// request's path and query, and the time, each on a line, so that a signature is good for one
-// request to one relay within relayPeerSkew of when it was made.
-const relayPeerLabel = "cogmer-relay-peer-v1"
+// relayPeerLabel begins what a forwarding relay signs: the label, the receiving relay's name,
+// relay.<its domain>, the request's path and query, the time and a nonce, each on a line, so that a
+// signature is good for one request to one relay, once, within relayPeerSkew of when it was made.
+// The receiving relay checks the signature over its own name, whatever host the request names, and
+// remembers each signature it took for twice relayPeerSkew, so that a relay that received a proof
+// can use it at no other relay and no relay can use it twice.
+const relayPeerLabel = "cogmer-relay-peer-v2"
 
 const relayPeerSkew = 2 * time.Minute
+
+// maxRelayProofsHeld bounds the signatures a relay remembers. A proof that would need one more is
+// not taken, and its request is counted by its network address.
+const maxRelayProofsHeld = 1 << 18
 
 type relayPeerProof struct {
 	relayCredentials
 	At        string `json:"at"`
+	Nonce     string `json:"nonce"`
 	Signature string `json:"signature"`
 }
 
-func relayPeerMessage(host, requestURI, at string) []byte {
-	return []byte(relayPeerLabel + "\n" + host + "\n" + requestURI + "\n" + at)
+func relayPeerMessage(relayName, requestURI, at, nonce string) []byte {
+	return []byte(relayPeerLabel + "\n" + relayName + "\n" + requestURI + "\n" + at + "\n" + nonce)
 }
 
 // relayIdentity is a relay's key and the credentials that certify it.
@@ -160,20 +171,24 @@ func (id *relayIdentity) countsAt(now time.Time) bool {
 	return err1 == nil && err2 == nil && !now.Before(from) && now.Before(until)
 }
 
-// header is the value of relayPeerHeader for a request to u.
-func (id *relayIdentity) header(u *url.URL, now time.Time) string {
+// header is the value of relayPeerHeader for a request to u at the relay of domain.
+func (id *relayIdentity) header(domain string, u *url.URL, now time.Time) string {
 	at := now.UTC().Format(time.RFC3339)
-	p := relayPeerProof{relayCredentials: id.creds, At: at,
-		Signature: signID(id.priv, relayPeerMessage(u.Host, u.RequestURI(), at))}
+	n := make([]byte, 16)
+	_, _ = rand.Read(n)
+	nonce := base64.RawURLEncoding.EncodeToString(n)
+	p := relayPeerProof{relayCredentials: id.creds, At: at, Nonce: nonce,
+		Signature: signID(id.priv, relayPeerMessage("relay."+domain, u.RequestURI(), at, nonce))}
 	raw, _ := json.Marshal(p)
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// peerDomain is the domain of the relay that signed req's relayPeerHeader, or "" when req carries
-// none or one that does not verify, which leaves req counted by its network address.
+// peerDomain is the domain of the relay that signed req's relayPeerHeader for this relay, or ""
+// when req carries none, one that does not verify, or one already taken, which leaves req counted
+// by its network address.
 func (r *relayServer) peerDomain(req *http.Request) string {
 	v := req.Header.Get(relayPeerHeader)
-	if v == "" || len(v) > 32<<10 {
+	if v == "" || len(v) > 32<<10 || r.cfg.domain == "" {
 		return ""
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(v)
@@ -181,7 +196,7 @@ func (r *relayServer) peerDomain(req *http.Request) string {
 		return ""
 	}
 	var p relayPeerProof
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Nonce == "" || len(p.Nonce) > 64 {
 		return ""
 	}
 	now := time.Now()
@@ -194,10 +209,37 @@ func (r *relayServer) peerDomain(req *http.Request) string {
 		r.v.printf("relay peer refused from-address=%s: %s", r.clientIP(req), verboseErr(err))
 		return ""
 	}
-	if err := checkID(pub, relayPeerMessage(req.Host, req.URL.RequestURI(), p.At), p.Signature, "the relay's key"); err != nil {
+	if err := checkID(pub, relayPeerMessage("relay."+r.cfg.domain, req.URL.RequestURI(), p.At, p.Nonce), p.Signature, "the relay's key"); err != nil {
+		return ""
+	}
+	if !r.takeProof(p.Signature, now) {
+		r.v.printf("relay peer refused from-address=%s: a proof already taken", r.clientIP(req))
 		return ""
 	}
 	return p.Operator.Domain
+}
+
+// takeProof records sig as taken at now and says whether it was not taken before. Signatures older
+// than twice relayPeerSkew are dropped, since a proof that old is refused for its time.
+func (r *relayServer) takeProof(sig string, now time.Time) bool {
+	r.proofMu.Lock()
+	defer r.proofMu.Unlock()
+	if r.proofs == nil {
+		r.proofs = map[string]time.Time{}
+	}
+	if now.Sub(r.proofsSwept) > relayPeerSkew {
+		for k, at := range r.proofs {
+			if now.Sub(at) > 2*relayPeerSkew {
+				delete(r.proofs, k)
+			}
+		}
+		r.proofsSwept = now
+	}
+	if _, seen := r.proofs[sig]; seen || len(r.proofs) >= maxRelayProofsHeld {
+		return false
+	}
+	r.proofs[sig] = now
+	return true
 }
 
 // --- the revocation list a relay holds ---
@@ -205,17 +247,17 @@ func (r *relayServer) peerDomain(req *http.Request) string {
 // holdRevocations keeps body as the relay's list when it verifies and its version is higher than
 // the one held, as a daemon does (D-358).
 func (r *relayServer) holdRevocations(body []byte) (bool, error) {
-	l, err := parseRevocations(body)
+	l, err := listVerifies(body)
 	if err != nil {
-		return false, err
-	}
-	if err := l.Verify(); err != nil {
 		return false, err
 	}
 	for {
 		old := r.revoked.Load()
 		if old != nil && old.Version >= l.Version {
 			return false, nil
+		}
+		if err := checkRevocationsStep(l, revocationsBase(old)); err != nil {
+			return false, err
 		}
 		if r.revoked.CompareAndSwap(old, &l) {
 			return true, nil
@@ -258,6 +300,10 @@ const (
 	// and relayRefusalFresh how long it keeps a failure to fetch or verify one.
 	relayCertFresh    = time.Hour
 	relayRefusalFresh = time.Minute
+	// maxRelayCertFetches bounds the fetches of certificates a relay makes at once, and
+	// maxRelayCertsHeld the domains whose certificate or failure it keeps.
+	maxRelayCertFetches = 16
+	maxRelayCertsHeld   = 10000
 )
 
 type relayCertEntry struct {
@@ -266,11 +312,17 @@ type relayCertEntry struct {
 	at   time.Time
 }
 
+// errRelayFetchesBusy is a certificate the relay did not fetch because maxRelayCertFetches were
+// under way.
+var errRelayFetchesBusy = errors.New("the relay is fetching as many certificates as it allows at once")
+
 // certified checks that the root certified domain for an operator whose certificate counts now and
 // is not revoked. It fetches the certificate from the domain's https://id.<domain>/operator.json
 // (D-401, a daemon reaches its user's domain only at names under it), where every domain serves
 // it, and keeps it for relayCertFresh, checking the period and the revocation list again at each
-// use; a failure is kept for relayRefusalFresh.
+// use; a failure is kept for relayRefusalFresh. One fetch of a domain is made at a time, and at
+// most maxRelayCertFetches at once, over a client that follows no redirect and reaches no private
+// address (D-408, a daemon reaches a machine on another domain through its own domain's relay).
 func (r *relayServer) certified(ctx context.Context, domain string) error {
 	if err := checkPublicName(domain); err != nil {
 		return err
@@ -278,25 +330,92 @@ func (r *relayServer) certified(ctx context.Context, domain string) error {
 	now := time.Now()
 	r.certMu.Lock()
 	e, ok := r.certs[domain]
-	r.certMu.Unlock()
 	fresh := ok && (e.err == nil && now.Sub(e.at) < relayCertFresh || e.err != nil && now.Sub(e.at) < relayRefusalFresh)
-	if !fresh {
-		c, err := fetchDomainCert(ctx, r.cfg.certURL(domain))
-		if err == nil {
-			err = c.certifiesDomainAt(domain, now, r.revocations())
-		}
-		e = relayCertEntry{cert: c, err: err, at: now}
-		r.certMu.Lock()
-		if len(r.certs) > 10000 {
-			r.certs = map[string]relayCertEntry{}
-		}
-		r.certs[domain] = e
+	if fresh {
 		r.certMu.Unlock()
+		if e.err != nil {
+			return e.err
+		}
+		return e.cert.certifiesDomainAt(domain, now, r.revocations())
 	}
-	if e.err != nil {
-		return e.err
+	if wait, busy := r.certFetching[domain]; busy {
+		r.certMu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return r.certified(ctx, domain)
 	}
-	return e.cert.certifiesDomainAt(domain, now, r.revocations())
+	if len(r.certFetching) >= maxRelayCertFetches {
+		r.certMu.Unlock()
+		return errRelayFetchesBusy
+	}
+	done := make(chan struct{})
+	r.certFetching[domain] = done
+	r.certMu.Unlock()
+
+	c, err := fetchDomainCertWith(ctx, r.cfg.certClient, r.cfg.certURL(domain))
+	if err == nil {
+		err = c.certifiesDomainAt(domain, now, r.revocations())
+	}
+	e = relayCertEntry{cert: c, err: err, at: now}
+	r.certMu.Lock()
+	delete(r.certFetching, domain)
+	close(done)
+	if len(r.certs) >= maxRelayCertsHeld {
+		// Failures and stale entries go first, so that a flood of names that certify nothing does
+		// not push out the certificates in use.
+		for k, old := range r.certs {
+			if old.err != nil || now.Sub(old.at) >= relayCertFresh {
+				delete(r.certs, k)
+			}
+		}
+	}
+	if len(r.certs) < maxRelayCertsHeld {
+		r.certs[domain] = e
+	}
+	r.certMu.Unlock()
+	return err
+}
+
+// relayCertClient is the client a relay fetches another domain's certificate with: it follows no
+// redirect and connects to no loopback, private, link-local or unspecified address, since the
+// domain is whatever a client of the relay names.
+func relayCertClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: refusePrivateAddress}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = dialer.DialContext
+	return &http.Client{Timeout: 20 * time.Second, Transport: t,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// refusePrivateAddress refuses a connection to an address that is not a public one.
+func refusePrivateAddress(network, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return err
+	}
+	ip = ip.Unmap()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || cgnat.Contains(ip) {
+		return fmt.Errorf("%s is not a public address", ip)
+	}
+	return nil
+}
+
+// cgnat is the shared address space of RFC 6598, which a provider's network uses inside itself.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// notCertifiedText is the refusal a client is sent for a domain the relay does not forward to. It
+// carries nothing the relay fetched, which the relay's own log holds.
+func notCertifiedText(via string) string {
+	return fmt.Sprintf("this relay forwards only to a domain cogmer's root certifies now, and %s is not one", via)
 }
 
 // viaOf is the other domain a request asks the relay to forward to, or "" when it names none or
@@ -318,11 +437,6 @@ func (r *relayServer) forwardDial(w http.ResponseWriter, req *http.Request, key,
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	if err := r.certified(req.Context(), via); err != nil {
-		r.v.printf("forward refused key=%s via=%s from-address=%s: %s", key, via, from, verboseErr(err))
-		http.Error(w, fmt.Sprintf("this relay forwards only to a domain cogmer's root certifies now, and %s is not one: %v", via, err), http.StatusForbidden)
-		return
-	}
 	r.mu.Lock()
 	busy := r.perKey[key] >= r.cfg.maxPerKey
 	r.mu.Unlock()
@@ -334,11 +448,18 @@ func (r *relayServer) forwardDial(w http.ResponseWriter, req *http.Request, key,
 		http.Error(w, "that key has carried what the relay allows it today", http.StatusTooManyRequests)
 		return
 	}
+	// A dial is admitted before the relay fetches anything for it, so that the limits of an address
+	// bound the fetches it causes.
 	release, ok := r.admit(w, req)
 	if !ok {
 		return
 	}
 	defer release()
+	if err := r.certified(req.Context(), via); err != nil {
+		r.v.printf("forward refused key=%s via=%s from-address=%s: %s", key, via, from, verboseErr(err))
+		http.Error(w, notCertifiedText(via), http.StatusForbidden)
+		return
+	}
 	r.mu.Lock()
 	r.perKey[key]++
 	r.mu.Unlock()
@@ -355,7 +476,7 @@ func (r *relayServer) forwardDial(w http.ResponseWriter, req *http.Request, key,
 	target, _ := url.Parse(wsOf(r.cfg.peerRelay(via)) + "/dial?" + url.Values{"key": {key}, "proto": {proto}}.Encode())
 	hdr := http.Header{}
 	if id != nil {
-		hdr.Set(relayPeerHeader, id.header(target, time.Now()))
+		hdr.Set(relayPeerHeader, id.header(via, target, time.Now()))
 	}
 	dctx, cancel := context.WithTimeout(req.Context(), r.cfg.answerWait+5*time.Second)
 	far, resp, err := websocket.Dial(dctx, target.String(), &websocket.DialOptions{HTTPClient: r.cfg.client, HTTPHeader: hdr})
@@ -366,7 +487,7 @@ func (r *relayServer) forwardDial(w http.ResponseWriter, req *http.Request, key,
 			status = resp.StatusCode
 		}
 		r.v.printf("forward failed key=%s via=%s from-address=%s: %s", key, via, from, verboseErr(err))
-		http.Error(w, fmt.Sprintf("the relay of %s: %v", via, err), status)
+		http.Error(w, fmt.Sprintf("the relay of %s did not take the dial", via), status)
 		return
 	}
 	defer far.CloseNow()
@@ -489,6 +610,17 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	via := r.viaOf(req)
+	// The name is checked against the domain it is woken under before anything is counted or
+	// fetched for it.
+	switch {
+	case via != "" && !strings.HasSuffix(name, "."+via):
+		http.Error(w, "the public name is not under "+via, http.StatusBadRequest)
+		return
+	case via == "" && (r.cfg.domain == "" || r.cfg.wakeBase == "" || !strings.HasSuffix(name, "."+r.cfg.domain)):
+		http.Error(w, "this relay wakes only a machine under its own domain", http.StatusNotFound)
+		return
+	}
 	peer := r.peerDomain(req)
 	who := "relay." + peer
 	if peer == "" {
@@ -508,18 +640,15 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 	defer cancel()
 	var target string
 	hdr := http.Header{}
-	if via := r.viaOf(req); via != "" {
-		if !strings.HasSuffix(name, "."+via) {
-			http.Error(w, "the public name is not under "+via, http.StatusBadRequest)
-			return
-		}
+	if via != "" {
 		id, err := r.forwardingIdentity()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
 		if err := r.certified(ctx, via); err != nil {
-			http.Error(w, fmt.Sprintf("this relay forwards only to a domain cogmer's root certifies now, and %s is not one: %v", via, err), http.StatusForbidden)
+			r.v.printf("wake forward refused name=%s via=%s: %s", name, via, verboseErr(err))
+			http.Error(w, notCertifiedText(via), http.StatusForbidden)
 			return
 		}
 		// The other domain's relay is told only which relay this is, never the client's address
@@ -527,13 +656,9 @@ func (r *relayServer) wake(w http.ResponseWriter, req *http.Request) {
 		target = r.cfg.peerRelay(via) + "/wake?" + url.Values{"name": {name}}.Encode()
 		if id != nil {
 			u, _ := url.Parse(target)
-			hdr.Set(relayPeerHeader, id.header(u, time.Now()))
+			hdr.Set(relayPeerHeader, id.header(via, u, time.Now()))
 		}
 	} else {
-		if r.cfg.domain == "" || r.cfg.wakeBase == "" || !strings.HasSuffix(name, "."+r.cfg.domain) {
-			http.Error(w, "this relay wakes only a machine under its own domain", http.StatusNotFound)
-			return
-		}
 		target = strings.TrimRight(r.cfg.wakeBase, "/") + "/" + name
 		hdr.Set(relayWakeForHeader, who)
 	}

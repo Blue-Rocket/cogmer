@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // --- operators: who may run a hosted machine, and how every daemon knows ---
@@ -192,6 +194,12 @@ func (c OperatorCert) Verify() error {
 	}
 	if err := checkPublicName(c.Domain); err != nil {
 		return fmt.Errorf("operator domain: %w", err)
+	}
+	// A public suffix, such as co.uk or github.io, is a name under which unrelated parties
+	// register their own, so it names no one operator (D-356, the root certifies an operator's
+	// domain and key for a period).
+	if suffix, _ := publicsuffix.PublicSuffix(c.Domain); suffix == c.Domain {
+		return fmt.Errorf("operator domain %.64q is a public suffix", c.Domain)
 	}
 	from, err := parseCertTime("start", c.NotBefore)
 	if err != nil {

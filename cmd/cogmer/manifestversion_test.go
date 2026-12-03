@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -77,5 +79,34 @@ func TestTheInstallLinesNameTheDistributionRepository(t *testing.T) {
 				t.Errorf("%s adds the marketplace %s, and releases are published to %s", doc, m[1], repo)
 			}
 		}
+	}
+}
+
+// The test root's key is derived from the source, and a release built with the testroot tag would
+// carry it as a root key, so scripts/release.sh refuses to build when GOFLAGS names the tag and
+// checks each program it built for it.
+func TestTheReleaseScriptRefusesTheTestRootTag(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/release.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `go version -m "dist/programs/$name" | grep -q testroot`) {
+		t.Error("scripts/release.sh does not check each program it builds for the testroot tag")
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "release.sh"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(dir, "scripts", "release.sh"), "0.0.0")
+	cmd.Env = append(os.Environ(), "GOFLAGS=-tags=testroot")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "testroot") {
+		t.Errorf("release.sh with GOFLAGS naming testroot exited %v:\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dist")); err == nil {
+		t.Error("release.sh began a build before refusing the testroot tag")
 	}
 }

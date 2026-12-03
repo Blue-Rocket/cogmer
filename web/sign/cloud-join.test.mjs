@@ -35,7 +35,7 @@ const live = { skip: !env.COGMER_TEST_RELAY && 'no cloud session named' };
 
 // softAssert signs as navigator.credentials.get does on a page at origin, with the P-256 key the test
 // was given: over the authenticator data and the SHA-256 of the client data.
-async function softAssert(challenge, site, origin = 'https://' + site) {
+async function softAssert(challenge, site, origin = 'https://sign.' + site) {
   const key = await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const authData = new Uint8Array(37);
   authData.set(new Uint8Array(await subtle.digest('SHA-256', enc.encode(site))));

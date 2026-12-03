@@ -139,8 +139,10 @@ relay passed it on, and not your address, unless you set `COGMER_RELAY=off`.
 Each release publishes the SHA-256 of every file of the page your passkey signs on, of the page
 beside it that a cloud session's link opens, and of the page an invitation link opens, in
 `plugin/sign-checksums.txt`. From a clone of this repository, `scripts/check-page.sh --sign
-v<version> https://cogmer.ai/sign/` rebuilds the pages from that release and compares them, what
-`cogmer.ai` serves at `/sign/`, and what it serves at `/i` and `/r`, with those hashes.
+v<version> https://sign.cogmer.ai/sign/` rebuilds the pages from that release and compares them, what
+`sign.cogmer.ai` serves at `/sign/`, and what it serves at `/i` and `/r`, with those hashes. Your
+passkey's signature counts only when it is made at `sign.cogmer.ai`, so no other page of `cogmer.ai`
+can have your passkey sign anything that counts.
 
 ## A hosted machine's page
 
@@ -200,7 +202,7 @@ In a session in the room, name the colleague you have not paired with:
 /cogmer:room-invite Ben
 ```
 
-It prints a link to `cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
+It prints a link to `sign.cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
 share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
 page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
 opens the same page, or prints its address in a cloud task, and confirms nothing by itself. When you open the reply and

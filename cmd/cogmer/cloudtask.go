@@ -116,7 +116,7 @@ func (t CloudTask) VerifyFor(user, session string) error {
 	if t.Assertion == nil {
 		return errors.New("the task's certificate carries no signature of the user's passkey")
 	}
-	if err := t.Assertion.VerifyBy(user, t.Hash()); err != nil {
+	if err := t.Assertion.VerifyIn(user, t.Hash(), slotTask); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
 	}
 	return nil

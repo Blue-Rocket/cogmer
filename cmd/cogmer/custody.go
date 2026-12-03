@@ -126,7 +126,7 @@ func (c MachineCustody) VerifyFor(user, machine string) error {
 	if c.Assertion == nil {
 		return errors.New("the custody record carries no signature of the user's passkey")
 	}
-	if err := c.Assertion.VerifyBy(user, c.Hash()); err != nil {
+	if err := c.Assertion.VerifyIn(user, c.Hash(), slotCustody); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
 	}
 	return nil

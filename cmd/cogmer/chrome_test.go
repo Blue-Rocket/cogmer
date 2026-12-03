@@ -14,7 +14,7 @@ package main
 // Chrome writes.
 //
 // Each page is served at its address under the test users' domain, https://<id>.<domain> for the
-// hosted page and https://<domain>/sign/ for the signing page, since a machine takes a claim or a
+// hosted page and https://sign.<domain>/sign/ for the signing page, since a machine takes a claim or a
 // sign-in only for a hosted page under its user's domain and the signing page sends a signature back
 // only to a page under its own (D-368, a user's identifier names the domain their passkey belongs
 // to). One listener on loopback serves both, and Chrome reaches it through --host-resolver-rules. Chrome turns WebAuthn off on a page whose certificate fails, so
@@ -59,7 +59,7 @@ const chromePageHost = "abc." + testDomain
 
 // chromeSite serves, on one loopback listener, every address under the test users' domain the two
 // pages reach: the hosted page, its machine's key and its session at https://<id>.<domain>, the
-// signing page at https://<domain>/sign/, and, at the hosted page's /.cogmer/ paths, stand-ins for
+// signing page at https://sign.<domain>/sign/, and, at the hosted page's /.cogmer/ paths, stand-ins for
 // the account service and the wake endpoint as the operator's edge proxy forwards them (D-369, a
 // hosted page reaches every service through its own origin). The relay's path answers nothing, so
 // the page reaches its machine at its own address.
@@ -104,7 +104,7 @@ func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
 				w.Header().Set("Content-Security-Policy", policy)
 				pageFiles.ServeHTTP(w, r)
 			}
-		case testDomain:
+		case "sign." + testDomain:
 			if !strings.HasPrefix(r.URL.Path, "/sign/") {
 				// The copy of the users' chains has none, so the signing page returns a signature
 				// only to the page a passkey's user handle names.
@@ -344,7 +344,7 @@ func (b *chromeBrowser) signInOnTheSigningPage() {
 	b.t.Helper()
 	b.waitFor("asking the user to sign in", bannerSays("Sign in on this browser"))
 	b.click("the hosted page's sign-in button", `//div[@id="cogmerHostedBanner"]/button[normalize-space()="Sign in with your passkey"]`)
-	b.waitFor("the signing page showing the sign-in", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("signing in to your page on this browser")`)
+	b.waitFor("the signing page showing the sign-in", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("signing in to your page on this browser")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 }
 
@@ -407,7 +407,7 @@ func (b *chromeBrowser) logWhatThePasskeyGave() {
 			b.t.Logf("Chrome's authenticator data: %d bytes, flags %#02x, counter %x", len(ad), ad[32], ad[33:37])
 		}
 	}
-	b.t.Logf(`softPasskey writes {"type":"webauthn.get","challenge":…,"origin":"https://%s","crossOrigin":false}, 37 bytes, flags %#02x, counter 00000000`, testDomain, flagUserPresent|flagUserVerified)
+	b.t.Logf(`softPasskey writes {"type":"webauthn.get","challenge":…,"origin":"%s","crossOrigin":false}, 37 bytes, flags %#02x, counter 00000000`, signBase(testDomain), flagUserPresent|flagUserVerified)
 }
 
 // certifiedAtThePage gives d's chain its operator's certificate for the page's name (D-357, a hosted
@@ -437,9 +437,9 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.waitFor("the claim's form", `!!document.querySelector('input[type=text]')`)
 	b.do("typing a name", chromedp.SendKeys(chromedp.CSS(`input[type=text]`), "Ada"))
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
-	b.waitFor("the signing page making the passkey", `location.origin === "https://`+testDomain+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
+	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing the first shared key", `location.origin === "https://`+testDomain+`" && document.body.innerText.includes("your first shared key")`)
+	b.waitFor("the signing page signing the first shared key", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("your first shared key")`)
 	// One tap signs the first shared key and where the machine runs together (D-397).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))
@@ -562,7 +562,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	b.open(page)
 	b.signInOnTheSigningPage()
 	b.waitFor("the signing page refusing a passkey made for another page",
-		`location.origin === "https://`+testDomain+`" && document.getElementById("out").innerText.includes("was not made for the page that sent you here")`)
+		`location.origin === "`+signBase(testDomain)+`" && document.getElementById("out").innerText.includes("was not made for the page that sent you here")`)
 
 	// The user's passkey, signing the sign-in on the hosted page. The page asks the machine for a
 	// challenge and keeps the record, and goes to the signing page, where the user does not sign.
@@ -570,7 +570,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	b.open(page)
 	b.waitFor("asking the user to sign in", bannerSays("Sign in on this browser"))
 	b.click("the hosted page's sign-in button", `//div[@id="cogmerHostedBanner"]/button[normalize-space()="Sign in with your passkey"]`)
-	b.waitFor("the signing page", `location.origin === "https://`+testDomain+`" && !document.getElementById("go").hidden`)
+	b.waitFor("the signing page", `location.origin === "`+signBase(testDomain)+`" && !document.getElementById("go").hidden`)
 	b.open(page)
 	kept, err := eval[string](b, `sessionStorage.getItem('cogmer.signin')`)
 	if err != nil {
@@ -608,7 +608,7 @@ func TestChromesSignInsThatAreNotTheUsersAreRefused(t *testing.T) {
 	}
 	b.open("about:blank")
 	b.open(page + "#" + v.Encode())
-	b.waitFor("the machine refusing an assertion made on the hosted page", bannerSays("not on https://"+testDomain))
+	b.waitFor("the machine refusing an assertion made on the hosted page", bannerSays("not on "+signBase(testDomain)))
 
 	// The user's passkey, made for this page, signing on the signing page.
 	b.open(page)

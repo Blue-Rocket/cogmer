@@ -81,7 +81,7 @@ func approveCloudJoin(t *testing.T, c *cluster, cloud *box, p *softPasskey, room
 	t.Helper()
 	var link viewLink
 	cloud.mustPost("/view/link", map[string]string{"room": room}, &link)
-	want := "https://" + p.domain + cloudPagePath + "#"
+	want := signBase(p.domain) + cloudPagePath + "#"
 	if !strings.HasPrefix(link.URL, want) || !link.WaitsForJoin {
 		t.Fatalf("the cloud session's link is %+v, not its page on %s waiting for approval", link, p.domain)
 	}
@@ -302,7 +302,7 @@ func TestContainerCloudSessionTakesPartInARoomOnlyOnceItsUserApprovesItOnItsPage
 // chains and from what the browser on the domain remembers).
 func approveTask(t *testing.T, c *cluster, link string, p *softPasskey, machine string) {
 	t.Helper()
-	want := "https://" + p.domain + cloudPagePath + "#"
+	want := signBase(p.domain) + cloudPagePath + "#"
 	i := strings.Index(link, want)
 	if i < 0 {
 		t.Fatalf("no link to the task's page in:\n%s", link)

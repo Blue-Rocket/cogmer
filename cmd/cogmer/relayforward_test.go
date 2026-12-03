@@ -224,24 +224,36 @@ func TestARelayProvesItsOperatorAndIsLimitedAsAPeer(t *testing.T) {
 	f := newForwardFixture(t, false)
 	f.far.cfg.maxPerIP, f.far.cfg.peerMaxConns = 1, 3
 	u, _ := url.Parse("http://relay." + testDomain + "/dial?key=k&proto=tls1")
-	signed := func(target *url.URL) *http.Request {
+	signedFor := func(domain string, target *url.URL) *http.Request {
 		req := httptest.NewRequest(http.MethodGet, u.String(), nil)
-		req.Header.Set(relayPeerHeader, f.own.ident.Load().header(target, time.Now()))
+		req.Header.Set(relayPeerHeader, f.own.ident.Load().header(domain, target, time.Now()))
 		return req
 	}
-	if got := f.far.peerDomain(signed(u)); got != ownDomain {
+	signed := func(target *url.URL) *http.Request { return signedFor(testDomain, target) }
+	first := signed(u)
+	if got := f.far.peerDomain(first); got != ownDomain {
 		t.Fatalf("a signed request is counted as the relay of %q, want %s", got, ownDomain)
 	}
-	elsewhere, _ := url.Parse("http://relay.elsewhere.test/dial?key=k&proto=tls1")
-	if got := f.far.peerDomain(signed(elsewhere)); got != "" {
+	if got := f.far.peerDomain(first); got != "" {
+		t.Errorf("a proof taken once counted again as the relay of %q", got)
+	}
+	if got := f.far.peerDomain(signedFor("elsewhere.test", u)); got != "" {
 		t.Errorf("a proof made for another relay counted as the relay of %q", got)
+	}
+	// A proof the relay of elsewhere.test received counts at no other relay, whatever host the
+	// request names.
+	elsewhere, _ := url.Parse("http://relay.elsewhere.test/dial?key=k&proto=tls1")
+	misused := httptest.NewRequest(http.MethodGet, elsewhere.String(), nil)
+	misused.Header.Set(relayPeerHeader, f.own.ident.Load().header("elsewhere.test", elsewhere, time.Now()))
+	if got := f.far.peerDomain(misused); got != "" {
+		t.Errorf("a proof made for the relay of elsewhere.test counted here as the relay of %q", got)
 	}
 	other, _ := url.Parse("http://relay." + testDomain + "/dial?key=other&proto=tls1")
 	if got := f.far.peerDomain(signed(other)); got != "" {
 		t.Errorf("a proof made for another dial counted as the relay of %q", got)
 	}
 	old := httptest.NewRequest(http.MethodGet, u.String(), nil)
-	old.Header.Set(relayPeerHeader, f.own.ident.Load().header(u, time.Now().Add(-10*time.Minute)))
+	old.Header.Set(relayPeerHeader, f.own.ident.Load().header(testDomain, u, time.Now().Add(-10*time.Minute)))
 	if got := f.far.peerDomain(old); got != "" {
 		t.Errorf("a proof ten minutes old counted as the relay of %q", got)
 	}
@@ -249,7 +261,7 @@ func TestARelayProvesItsOperatorAndIsLimitedAsAPeer(t *testing.T) {
 	_, strayPriv, _ := ed25519.GenerateKey(nil)
 	stray := &relayIdentity{priv: strayPriv, creds: f.own.ident.Load().creds}
 	sreq := httptest.NewRequest(http.MethodGet, u.String(), nil)
-	sreq.Header.Set(relayPeerHeader, stray.header(u, time.Now()))
+	sreq.Header.Set(relayPeerHeader, stray.header(testDomain, u, time.Now()))
 	if got := f.far.peerDomain(sreq); got != "" {
 		t.Errorf("a key the operator did not certify counted as the relay of %q", got)
 	}
@@ -550,7 +562,7 @@ func TestARelayTakesRenewedCredentialsWithoutARestart(t *testing.T) {
 	u, _ := url.Parse("http://relay." + testDomain + "/dial?key=k&proto=tls1")
 	req := httptest.NewRequest(http.MethodGet, u.String(), nil)
 	id, _ := f.own.forwardingIdentity()
-	req.Header.Set(relayPeerHeader, id.header(u, time.Now()))
+	req.Header.Set(relayPeerHeader, id.header(testDomain, u, time.Now()))
 	if got := f.far.peerDomain(req); got != ownDomain {
 		t.Errorf("the far relay counted the renewed relay as %q, want the relay of %s", got, ownDomain)
 	}
@@ -661,5 +673,66 @@ func TestTheRelayLimitsTheWakeRequestsOfEachAddress(t *testing.T) {
 	}
 	if n := f.wake.count("m2." + testDomain); n != 3 {
 		t.Errorf("the far wake host was posted %d of 3 wakes the relay of %s forwarded, past the allowance of one address", n, ownDomain)
+	}
+}
+
+// A dial that names another domain is admitted before the relay fetches that domain's certificate,
+// the fetch follows no redirect, and the refusal carries nothing the fetch returned, so that a
+// client cannot use the relay to send requests elsewhere or read what they answer (D-408, a daemon
+// reaches a machine on another domain through its own domain's relay).
+func TestARelayFetchesACertificateOnlyForAnAdmittedDialAndFollowsNoRedirect(t *testing.T) {
+	var internalHits, certHits sync.Map
+	count := func(m *sync.Map) int {
+		n := 0
+		m.Range(func(any, any) bool { n++; return true })
+		return n
+	}
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		internalHits.Store(r.URL.String()+time.Now().String(), true)
+		_, _ = w.Write([]byte(`{"secret_field_name":"x"}`))
+	}))
+	t.Cleanup(internal.Close)
+	certSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		certHits.Store(r.URL.Path, true)
+		http.Redirect(w, r, internal.URL+"/latest/meta-data", http.StatusFound)
+	}))
+	t.Cleanup(certSrv.Close)
+	cfg := testRelayConfig()
+	cfg.domain = "own.test"
+	cfg.newPerSecond, cfg.newBurst = 0.0001, 1
+	cfg.certURL = func(d string) string { return certSrv.URL + "/" + d }
+	r := newRelayServer(cfg)
+	h := r.handler()
+	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	var answers []string
+	for i := 0; i < 20; i++ {
+		req := httptest.NewRequest(http.MethodGet, "http://relay.own.test/dial?key="+key+"&proto=tls1&via=n"+string(rune('a'+i))+".attacker.test", nil)
+		req.RemoteAddr = "203.0.113.9:1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		answers = append(answers, strings.TrimSpace(w.Body.String()))
+	}
+	if n := count(&certHits); n > 1 {
+		t.Errorf("20 dials from one address under a burst of 1 fetched %d certificates", n)
+	}
+	if n := count(&internalHits); n != 0 {
+		t.Errorf("the relay followed a redirect to another server %d times", n)
+	}
+	for _, a := range answers {
+		if strings.Contains(a, "secret_field_name") || strings.Contains(a, "302") || strings.Contains(a, "Found") {
+			t.Errorf("the relay told the client what the fetch returned: %q", a)
+		}
+	}
+}
+
+// The relay's own client for certificates connects to no loopback, private or link-local address.
+func TestTheRelaysCertificateClientReachesNoPrivateAddress(t *testing.T) {
+	for _, a := range []string{"127.0.0.1:443", "10.1.2.3:443", "192.168.0.1:443", "169.254.169.254:80", "[::1]:443", "100.100.100.200:80", "0.0.0.0:443", "[fd00::1]:443"} {
+		if err := refusePrivateAddress("tcp", a, nil); err == nil {
+			t.Errorf("the relay would fetch a certificate from %s", a)
+		}
+	}
+	if err := refusePrivateAddress("tcp", "93.184.216.34:443", nil); err != nil {
+		t.Errorf("the relay refuses a public address: %v", err)
 	}
 }

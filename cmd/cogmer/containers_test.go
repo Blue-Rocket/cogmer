@@ -1009,7 +1009,7 @@ func TestContainerUsersOfTwoDomainsShareARoom(t *testing.T) {
 		aliceS: "session-alice-1", bobS: "session-bob-1"}
 	alice := r.alice.createUser("Alice", "alice-laptop")
 	p := newSoftPasskey(t)
-	p.domain, p.rpID, p.origin = otherDomain, otherDomain, "https://"+otherDomain
+	p.domain, p.rpID, p.origin = otherDomain, otherDomain, signBase(otherDomain)
 	bob := r.bob.createUserWith(p, "Bob", "bob-desktop")
 	if !strings.HasSuffix(alice, "@"+testDomain) || !strings.HasSuffix(bob, "@"+otherDomain) {
 		t.Fatalf("the users are %s and %s, not one of each domain", alice, bob)

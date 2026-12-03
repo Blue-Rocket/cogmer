@@ -89,10 +89,12 @@ type relayConfig struct {
 	// credsEvery is how often the relay reads its key and credentials again.
 	credsEvery time.Duration
 	// peerRelay is the https:// base of a domain's relay, certURL where the root's certificate of
-	// a domain is fetched, and client what forwarding and waking send with; a test replaces them.
-	peerRelay func(domain string) string
-	certURL   func(domain string) string
-	client    *http.Client
+	// a domain is fetched, certClient what fetches it, and client what forwarding and waking send
+	// with; a test replaces them.
+	peerRelay  func(domain string) string
+	certURL    func(domain string) string
+	certClient *http.Client
+	client     *http.Client
 }
 
 func defaultRelayConfig() relayConfig {
@@ -109,6 +111,7 @@ func defaultRelayConfig() relayConfig {
 		credsEvery: time.Minute,
 		peerRelay:  func(domain string) string { return "https://relay." + domain },
 		certURL:    func(domain string) string { return idBase(domain) + "/operator.json" },
+		certClient: relayCertClient(),
 		client:     &http.Client{Timeout: 30 * time.Second},
 	}
 }
@@ -162,6 +165,14 @@ type relayServer struct {
 	ident   atomic.Pointer[relayIdentity]
 	certMu  sync.Mutex
 	certs   map[string]relayCertEntry
+	// certFetching holds a channel for each domain whose certificate is being fetched, closed when
+	// the fetch ends.
+	certFetching map[string]chan struct{}
+	// proofs are the signatures of the peer proofs the relay took, each with when, and proofsSwept
+	// when the old ones were last dropped.
+	proofMu     sync.Mutex
+	proofs      map[string]time.Time
+	proofsSwept time.Time
 	// keyPath and certPath are the files of -key and -cert, which the relay reads again every
 	// credsEvery, and credsLogged is when it last logged each kind of line about them.
 	keyPath, certPath string
@@ -179,7 +190,7 @@ type relayServer struct {
 func newRelayServer(cfg relayConfig) *relayServer {
 	return &relayServer{cfg: cfg, perIP: map[string]int{}, buckets: map[string]*relayBucket{},
 		perKey: map[string]int{}, keyDays: map[string]*relayDay{}, machines: map[string]*relayMachine{},
-		waiting: map[string]relayPending{}, certs: map[string]relayCertEntry{},
+		waiting: map[string]relayPending{}, certs: map[string]relayCertEntry{}, certFetching: map[string]chan struct{}{},
 		credsLogged: map[string]time.Time{}, wakeBuckets: map[string]*relayBucket{}}
 }
 

@@ -194,7 +194,7 @@ func cloudPageURL(domain, key, token, room string) string {
 	if room != "" {
 		v.Set("r", room)
 	}
-	return "https://" + domain + cloudPagePath + "#" + v.Encode()
+	return signBase(domain) + cloudPagePath + "#" + v.Encode()
 }
 
 // ownLinkPlaceholder stands in a turn of the room for a link to this session's page (D-384, a cloud

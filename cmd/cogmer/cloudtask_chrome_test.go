@@ -55,7 +55,7 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 
 	var res taskIntentResponse
 	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "create", Session: "the-session", Host: "claude"}}, &res)
-	if res.Error != "" || !strings.HasPrefix(res.URL, "https://"+testDomain+cloudPagePath+"#") {
+	if res.Error != "" || !strings.HasPrefix(res.URL, signBase(testDomain)+cloudPagePath+"#") {
 		t.Fatalf("the command was answered %+v", res)
 	}
 	site := newCloudPageSite(t, base)
@@ -84,7 +84,7 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	}
 	cd, _ := b64Strict.DecodeString(id.Chain.Task.Assertion.ClientDataJSON)
 	var client struct{ Type, Origin string }
-	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != "https://"+testDomain {
+	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != signBase(testDomain) {
 		t.Errorf("Chrome's client data for the task's certificate is %s", cd)
 	}
 	if held, err := webauthnUses(b); err != nil || held != 1 {

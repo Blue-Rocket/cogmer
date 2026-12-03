@@ -5,7 +5,7 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, userFromSPKI, completeTemplate, firstRun } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, userFromSPKI, completeTemplate, firstRun } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -13,7 +13,7 @@ import { checkAcceptance } from "./link-confirm.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
-const SITE = location.hostname;
+const SITE = siteOf(location.hostname);
 // The page's text names the domain it is served at, which it is written with as cogmer's.
 for (const c of document.querySelectorAll("code.domain")) c.textContent = SITE;
 const ask = document.getElementById("ask");
@@ -272,10 +272,9 @@ async function main() {
     return;
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));
-    // A cloud session's joining a room is signed only on that session's own page, which shows the
-    // room it reads (D-382).
-    if (record.scheme === 7 || record.scheme === 8) {
-      ask.textContent = "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
+    const elsewhere = signedElsewhere(record);
+    if (elsewhere) {
+      ask.textContent = elsewhere;
       return;
     }
     if (!signInAllowed(record, ret)) {

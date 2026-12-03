@@ -34,7 +34,7 @@ sha256() {
 if [ "$build" = build-sign.sh ]; then
   echo "# sha256 of each file of the signing page and the cloud session's page, one per line: <sha256>  <file>"
   echo "#"
-  echo "# The files at https://<domain>/sign/ are these files. scripts/check-page.sh --sign rebuilds"
+  echo "# The files at https://sign.<domain>/sign/ are these files. scripts/check-page.sh --sign rebuilds"
   echo "# them from the commit that holds this file and compares them with these hashes, and with the"
   echo "# files an address serves."
 else

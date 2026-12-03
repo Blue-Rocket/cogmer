@@ -197,6 +197,21 @@ export async function describe(r, disowned) {
   return lines;
 }
 
+// signedElsewhere is why the page signs record for no page that sends it here, or "" when it may.
+// A cloud session's joining a room is signed only on that session's own page, which shows the room
+// it reads (D-382), and a first-run record only in the visit that makes the passkey, which builds
+// it from the records it shows, since the record names only hashes and shows nothing of what it
+// signs (D-397).
+export function signedElsewhere(record) {
+  if (record.scheme === 7 || record.scheme === 8) {
+    return "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
+  }
+  if (record.scheme === 9) {
+    return "Nothing to do: the records of a first run are signed only while your passkey is made, on this page, which shows each of them.";
+  }
+  return "";
+}
+
 // signInAllowed reports whether the page may sign a hosted page's sign-in for the page at
 // address: only one that names that page, which is a hosted page, so that a sign-in is
 // signed for the page it returns to and no other.
@@ -280,4 +295,41 @@ export async function firstRun(cert, custody, task, accepts) {
   if (task) r.task = b64u(await recordHash(task));
   if (accepts) r.accepts = b64u(await recordHash(accepts));
   return r;
+}
+
+// parseClientData reads a passkey's client data as the daemon reads it: a JSON object in which no
+// member's name appears twice, names compared exactly, so that no client data reads as one record
+// here and as another to the daemon. It throws for anything else.
+export function parseClientData(text) {
+  const value = JSON.parse(text);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("the client data is not a JSON object");
+  const names = new Set();
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      if (depth === 1) {
+        let k = j + 1;
+        while (/\s/.test(text[k])) k++;
+        if (text[k] === ":") {
+          const name = JSON.parse(text.slice(i, j + 1));
+          if (names.has(name)) throw new Error(`the client data names ${name} twice`);
+          names.add(name);
+        }
+      }
+      i = j;
+    } else if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+  }
+  return value;
+}
+
+// siteOf is the domain whose signing pages are served at host, sign.<domain>, whose users'
+// passkeys the pages make and use: the passkeys belong to the domain, and their assertions count
+// only when made at sign.<domain> (D-411, a passkey's assertion counts only when made at
+// sign.<domain>).
+export function siteOf(host) {
+  return host.startsWith("sign.") ? host.slice("sign.".length) : host;
 }

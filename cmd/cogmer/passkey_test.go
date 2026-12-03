@@ -37,7 +37,7 @@ func newSoftPasskey(t testing.TB) *softPasskey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &softPasskey{key: key, domain: testDomain, rpID: testDomain, origin: "https://" + testDomain, flags: flagUserPresent | flagUserVerified}
+	return &softPasskey{key: key, domain: testDomain, rpID: testDomain, origin: signBase(testDomain), flags: flagUserPresent | flagUserVerified}
 }
 
 // testDomain is the domain of every test user's passkey. It is not cogmer.ai, so that a path
@@ -156,7 +156,7 @@ func TestAnAssertionOverTheRecordsHashFromTheSigningPageVerifies(t *testing.T) {
 	}
 	// Safari leaves out crossOrigin, and a browser may add members a receiver ignores.
 	p.clientData = func(ch string) string {
-		return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://` + testDomain + `","other_keys_can_be_added_here":"do not compare clientDataJSON against a template"}`
+		return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"` + signBase(testDomain) + `","other_keys_can_be_added_here":"do not compare clientDataJSON against a template"}`
 	}
 	p.ext = []byte{0xa0} // an empty CBOR map of extensions
 	if err := p.assert(t, hash[:]).VerifyBy(p.ID(t), hash); err != nil {
@@ -180,7 +180,7 @@ func TestEveryCheckOfAnAssertionRefusesTheAssertionThatFailsIt(t *testing.T) {
 		{"user not verified", func(p *softPasskey) Assertion { p.flags = flagUserPresent; return p.assert(t, hash[:]) }, "did not verify"},
 		{"a creation's client data", func(p *softPasskey) Assertion {
 			p.clientData = func(ch string) string {
-				return `{"type":"webauthn.create","challenge":"` + ch + `","origin":"https://example.test"}`
+				return `{"type":"webauthn.create","challenge":"` + ch + `","origin":"https://sign.example.test"}`
 			}
 			return p.assert(t, hash[:])
 		}, "not webauthn.get"},
@@ -188,17 +188,18 @@ func TestEveryCheckOfAnAssertionRefusesTheAssertionThatFailsIt(t *testing.T) {
 		{"a page on another name under the site", func(p *softPasskey) Assertion {
 			p.origin = "https://u.example.test"
 			return p.assert(t, hash[:])
-		}, "not on https://example.test"},
-		{"the signing page over http", func(p *softPasskey) Assertion { p.origin = "http://example.test"; return p.assert(t, hash[:]) }, "not on https://example.test"},
+		}, "not on https://sign.example.test"},
+		{"the domain itself", func(p *softPasskey) Assertion { p.origin = "https://example.test"; return p.assert(t, hash[:]) }, "not on https://sign.example.test"},
+		{"the signing page over http", func(p *softPasskey) Assertion { p.origin = "http://sign.example.test"; return p.assert(t, hash[:]) }, "not on https://sign.example.test"},
 		{"a frame of another site", func(p *softPasskey) Assertion {
 			p.clientData = func(ch string) string {
-				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://example.test","crossOrigin":true}`
+				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://sign.example.test","crossOrigin":true}`
 			}
 			return p.assert(t, hash[:])
 		}, "frame of another site"},
 		{"a top origin", func(p *softPasskey) Assertion {
 			p.clientData = func(ch string) string {
-				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://example.test","crossOrigin":false,"topOrigin":"https://example.com"}`
+				return `{"type":"webauthn.get","challenge":"` + ch + `","origin":"https://sign.example.test","crossOrigin":false,"topOrigin":"https://example.com"}`
 			}
 			return p.assert(t, hash[:])
 		}, "frame of another site"},

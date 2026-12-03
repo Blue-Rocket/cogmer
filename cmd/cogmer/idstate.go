@@ -691,11 +691,13 @@ func (s *UserState) List() []MachineCert {
 
 // Check verifies a chain that came with something signer signed, and refuses it
 // when this state knows better: its shared-key certificate lost its version, or
-// its machine has been removed. A chain under a version this state does not hold
-// yet, or for a machine it has not heard of, is accepted, because the chain
-// carries its own proof; whether to hold the event until the records arrive is
-// Lacks's question (D-221, an event whose identity version the receiver lacks is
-// withheld until fetched). A removal held for a machine whose certificate is not
+// its machine has been removed. A passkey's chain is accepted only when its
+// shared-key certificate is on the chain this state resolves, so a certificate
+// one past the head held counts at once, and one further ahead waits for the
+// certificates before it, which the caller asks for (D-310, a shared key's version
+// is the length of the chain of certificates that leads to it). A chain for a
+// machine this state has not heard of is accepted, because the chain carries its
+// own proof. A removal held for a machine whose certificate is not
 // in the state still refuses the chain, since adding the chain's certificate to
 // the records would make the machine removed. A machine-level removal cannot be
 // such a removal, as it needs the certificate to be valid at all.
@@ -707,14 +709,20 @@ func (s *UserState) List() []MachineCert {
 //
 // A machine certified only under an older version than this state's current
 // one is suspended and refused, whatever chain it presents, until the user
-// certifies it under the current key. A chain under a version this state does
-// not hold yet is accepted, since it is newer than what this state knows.
+// certifies it under the current key.
 //
 // Check reads no clock: a live act also calls LiveAt on the link.
 func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
 	link, err := s.CheckEvent(c, signer)
 	if err != nil {
 		return ChainLink{}, err
+	}
+	// A passkey's certificate counts only on the chain this state resolves, which holds the
+	// chain's own certificate, so one whose chain does not lead back to the passkey, at whatever
+	// version, waits for the links before it (D-310, a shared key's version is the length of the
+	// chain of certificates that leads to it).
+	if c.Shared != (SharedKeyCert{}) && c.Shared.Scheme == passkeySharedScheme && s.SharedKeys[c.Shared.Version] != c.Shared.SharedKey {
+		return ChainLink{}, &lacksLinksError{version: c.Shared.Version}
 	}
 	// A task's key is the passkey's to certify, and no shared key suspends it; a renewal under a
 	// shared key the user has since replaced extends nothing.
@@ -746,6 +754,14 @@ func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
 		}
 	}
 	return link, nil
+}
+
+// lacksLinksError is a live act whose shared-key certificate this state cannot follow back to
+// the user's passkey, which counts once the certificates before it are held.
+type lacksLinksError struct{ version uint64 }
+
+func (e *lacksLinksError) Error() string {
+	return fmt.Sprintf("this machine lacks the certificates before shared-key version %d, and asks for them", e.version)
 }
 
 // CheckEvent verifies the chain that came with an event signer signed, and

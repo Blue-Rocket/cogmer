@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -84,7 +86,7 @@ func (m *Membership) StoreChain(c Chain) error {
 	case c.Vouch != nil:
 		session = c.Vouch.Session
 	}
-	if c.Stamp != nil && c.Stamp.VerifyFor(user) == nil {
+	if c.Stamp != nil && c.Stamp.VerifyFor(user) == nil && !m.stampKeyWithdrawn(c.Stamp.KeyCert.Key) {
 		if err := m.HoldStamp(user, *c.Stamp); err != nil {
 			return err
 		}
@@ -187,6 +189,16 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 	}
 	link, err := m.UserState(user, &c).Check(c, signer)
 	if err != nil {
+		// A certificate whose chain this machine cannot follow back counts once the links before it
+		// are fetched (D-310, a shared key's version is the length of the chain of certificates
+		// that leads to it).
+		var lacks *lacksLinksError
+		if errors.As(err, &lacks) {
+			_ = m.WantIdentity(user, []string{"shared:" + strconv.FormatUint(lacks.version, 10)}, "", signer, "")
+		}
+		return ChainLink{}, err
+	}
+	if link, err = m.withHostingFor(user, link, now); err != nil {
 		return ChainLink{}, err
 	}
 	if !(renewing && link.Kind == KindTask) {
@@ -202,6 +214,56 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 	}
 	if err := checkCustody(user, link); err != nil {
 		return ChainLink{}, err
+	}
+	return link, nil
+}
+
+// heldByOwnDomain reports whether link's custody record says the machine runs on a computer held
+// by its user's own domain, which is what a hosted machine's always says (D-373, the user's
+// passkey attests where each of their machines runs), so that the user's passkey, and not
+// whatever the chain carries, marks the machine hosted.
+func heldByOwnDomain(user string, link ChainLink) bool {
+	if link.Custody == nil || link.Custody.Where != CustodyHeld {
+		return false
+	}
+	_, domain, err := splitUserID(user)
+	return err == nil && strings.EqualFold(link.Custody.Holder, domain)
+}
+
+// withHostingFor is link judged as hosted wherever this machine knows it is: a chain that leaves
+// out its operator's certificates is given the pair this machine kept for the machine, and a
+// machine whose custody record names its user's own domain as the holder is refused when no pair
+// is carried or kept. Of several kept pairs, one that counts now and is not revoked is taken, and
+// otherwise the one that ends last, which LiveAt or checkOperator then refuses (D-357, a hosted
+// machine is marked by a certificate from its operator's key; D-358, the root signs a numbered
+// list of revoked operator keys).
+func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) (ChainLink, error) {
+	if link.Hosted != nil || link.Kind != KindMachine {
+		return link, nil
+	}
+	var best *HostedLink
+	for _, h := range m.HostingOf(user) {
+		if h.Machine.Machine != link.Machine {
+			continue
+		}
+		hl, err := h.Verify(user, link.Machine)
+		if err != nil {
+			continue
+		}
+		if hl.LiveAt(now) == nil && m.checkOperator(&hl) == nil {
+			best = &hl
+			break
+		}
+		if best == nil || hl.NotAfter.After(best.NotAfter) {
+			best = &hl
+		}
+	}
+	if best != nil {
+		link.Hosted = best
+		return link, nil
+	}
+	if IsP256ID(user) && heldByOwnDomain(user, link) {
+		return ChainLink{}, errors.New("the machine runs on a computer its user's domain holds, and neither its chain nor this machine carries its operator's certificates")
 	}
 	return link, nil
 }
@@ -234,6 +296,9 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	} else if !st.Counts(link.Machine, link.Signer, ev.RoomID, ev.PeerSequence) {
 		return errNotCounting
 	}
+	if err := d.members.checkEventCustody(ev.PeerID, link); err != nil {
+		return err
+	}
 	// A passkey user's cloud session's events count in a room only once its user's passkey has
 	// signed that the session takes part there (D-381).
 	if err := d.members.checkJoined(ev.PeerID, link, ev.Chain, ev.RoomID); err != nil {
@@ -247,6 +312,36 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	}
 	return nil
 }
+
+// checkEventCustody refuses an event of a passkey user's machine when neither its chain nor this
+// machine holds a custody record of that machine that the user's passkey signed, so that a machine
+// the holder of the user's shared key made and the user never saw adds nothing to a room (D-373,
+// the user's passkey attests where each of their machines runs). The event is not stored and stays
+// on offer, as one whose machine does not count is, so it arrives once the record does.
+func (m *Membership) checkEventCustody(user string, link ChainLink) error {
+	if !IsP256ID(user) || link.Kind != KindMachine || link.Custody != nil {
+		return nil
+	}
+	for _, c := range m.custodyRecords(user, link.Machine) {
+		if c.Where != CustodyCloud && c.VerifyFor(user, link.Machine) == nil {
+			return nil
+		}
+	}
+	return errNoCustody
+}
+
+// errNoCustody is an event of a passkey user's machine of which no custody record is held.
+var errNoCustody = noCustodyError{}
+
+type noCustodyError struct{}
+
+func (noCustodyError) Error() string {
+	return "no record signed by its user's passkey says where the machine that signed it runs"
+}
+
+// Is makes an event refused for want of a custody record one that does not count, which sync
+// leaves on offer.
+func (noCustodyError) Is(target error) bool { return target == errNotCounting }
 
 // errNotCounting is an event whose machine is removed past its cutoff in the
 // event's room, or suspended. Such an event is not stored, and not stored is all it

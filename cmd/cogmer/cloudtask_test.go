@@ -218,7 +218,7 @@ func TestOneTapCertifiesATaskAndApprovesTheRoomItCreates(t *testing.T) {
 
 	var res taskIntentResponse
 	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "create", Session: "the-session", Host: "claude"}}, &res)
-	if res.Error != "" || !strings.HasPrefix(res.URL, "https://"+testDomain+cloudPagePath+"#") {
+	if res.Error != "" || !strings.HasPrefix(res.URL, signBase(testDomain)+cloudPagePath+"#") {
 		t.Fatalf("the command was answered %+v", res)
 	}
 	ask := taskAskOf(t, c)

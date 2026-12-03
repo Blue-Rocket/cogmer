@@ -43,7 +43,8 @@ export async function shown(ask, record) {
 }
 
 // passkeyAssertion has the passkey of site sign challenge on this page, which is served at
-// https://<site>, the one origin whose assertions count for the user's records (D-330).
+// https://sign.<site>, the one origin whose assertions count for the user's records (D-411, a
+// passkey's assertion counts only when made at sign.<domain>).
 export async function passkeyAssertion(challenge, site) {
   const got = await navigator.credentials.get({ publicKey: { challenge, rpId: site, userVerification: 'required' } });
   const a = got.response;

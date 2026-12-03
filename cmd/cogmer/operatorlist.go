@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -75,23 +77,93 @@ func parseRevocations(body []byte) (RevocationList, error) {
 	return l, nil
 }
 
-// HoldRevocations keeps body as this machine's list when it verifies and its version
-// is higher than the one held, and reports whether it did. A list at or below the held
-// version is left untaken, whatever it says, so that nothing that serves the list can
-// return a daemon to an older one.
-func (m *Membership) HoldRevocations(body []byte) (bool, error) {
+// maxRevocationsStep bounds how far above the version held a list's version may be, so that a
+// list issued at a version no later list could follow, by a slip or by whoever holds a root key,
+// is refused rather than held for good. The root signs one version after another, so a daemon
+// that missed every list for years is still within it.
+const maxRevocationsStep = 1000
+
+// verifiedLists remembers which list bodies verified under which root keys, so that the list
+// held is verified at each read without its signature being checked each time.
+var verifiedLists sync.Map
+
+// listVerifies is parseRevocations and Verify, remembered by the body and the program's root keys.
+func listVerifies(body []byte) (RevocationList, error) {
 	l, err := parseRevocations(body)
+	if err != nil {
+		return RevocationList{}, err
+	}
+	h := sha256.Sum256(body)
+	key := string(h[:]) + "|" + strings.Join(rootKeys, ",")
+	if _, ok := verifiedLists.Load(key); ok {
+		return l, nil
+	}
+	if err := l.Verify(); err != nil {
+		return RevocationList{}, err
+	}
+	verifiedLists.Store(key, true)
+	return l, nil
+}
+
+// releasedList is the list this release carries, when it verifies.
+func releasedList() (RevocationList, bool) {
+	if len(bytes.TrimSpace(releasedRevocations)) == 0 {
+		return RevocationList{}, false
+	}
+	l, err := listVerifies(releasedRevocations)
+	return l, err == nil
+}
+
+// revocationsBase is the version a new list is measured against: the held list's, the released
+// list's when the held one no longer verifies or there is none, or 0.
+func revocationsBase(held *RevocationList) uint64 {
+	if held != nil {
+		return held.Version
+	}
+	if l, ok := releasedList(); ok {
+		return l.Version
+	}
+	return 0
+}
+
+// checkRevocationsStep refuses a list whose version is not above base or is more than
+// maxRevocationsStep above it.
+func checkRevocationsStep(l RevocationList, base uint64) error {
+	if l.Version > base && l.Version-base > maxRevocationsStep {
+		return fmt.Errorf("revocation list version %d is more than %d above version %d, the one held", l.Version, maxRevocationsStep, base)
+	}
+	return nil
+}
+
+// HoldRevocations keeps body as this machine's list when it verifies, its version is higher than
+// the one held and no more than maxRevocationsStep above it, and reports whether it did. A list at
+// or below the held version is left untaken, whatever it says, so that nothing that serves the list
+// can return a daemon to an older one. A held list that no longer verifies, as after a release
+// replaced the root key that signed it, holds nothing back.
+func (m *Membership) HoldRevocations(body []byte) (bool, error) {
+	l, err := listVerifies(body)
 	if err != nil {
 		return false, err
 	}
-	if err := l.Verify(); err != nil {
+	held, heldOK := m.heldRevocations()
+	var base uint64
+	if heldOK {
+		base = revocationsBase(&held)
+	} else {
+		base = revocationsBase(nil)
+	}
+	if err := checkRevocationsStep(l, base); err != nil {
 		return false, err
+	}
+	cond := "WHERE excluded.version > operator_revocations.version"
+	if !heldOK {
+		cond = ""
 	}
 	res, err := m.db.Exec(`INSERT INTO operator_revocations (id, version, body, received_at)
 		VALUES (1, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET version = excluded.version, body = excluded.body,
 		  received_at = excluded.received_at
-		WHERE excluded.version > operator_revocations.version`,
+		`+cond,
 		int64(l.Version), string(body), time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return false, err
@@ -100,8 +172,8 @@ func (m *Membership) HoldRevocations(body []byte) (bool, error) {
 	return n == 1, err
 }
 
-// Revocations is the list this machine holds, and false when it holds none.
-func (m *Membership) Revocations() (RevocationList, bool) {
+// heldRevocations is the list stored here when it verifies under the program's root keys.
+func (m *Membership) heldRevocations() (RevocationList, bool) {
 	var body string
 	err := m.db.QueryRow(`SELECT body FROM operator_revocations WHERE id = 1`).Scan(&body)
 	if err != nil {
@@ -110,11 +182,20 @@ func (m *Membership) Revocations() (RevocationList, bool) {
 		}
 		return RevocationList{}, false
 	}
-	l, err := parseRevocations([]byte(body))
+	l, err := listVerifies([]byte(body))
 	if err != nil {
 		return RevocationList{}, false
 	}
 	return l, true
+}
+
+// Revocations is the list this machine holds, verified as it is read, or the list this release
+// carries when the held one does not verify, and false when there is neither.
+func (m *Membership) Revocations() (RevocationList, bool) {
+	if l, ok := m.heldRevocations(); ok {
+		return l, true
+	}
+	return releasedList()
 }
 
 // checkOperator refuses a hosted machine whose operator's key the held list revokes.
@@ -184,6 +265,7 @@ func (d *Daemon) RunRevocations(ctx context.Context, url string, every time.Dura
 		if err := d.fetchRevocations(ctx, client, url); err != nil && ctx.Err() == nil {
 			log.Printf("operators: fetching the revocation list: %v", err)
 		}
+		d.renewWithdrawnStamp(ctx)
 		select {
 		case <-ctx.Done():
 			return

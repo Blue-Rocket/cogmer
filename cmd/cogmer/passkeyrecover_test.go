@@ -29,7 +29,7 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 		return errors.New("no chain")
 	}
 	head := chain[len(chain)-1]
-	if head.User != user || head.Assertion == nil || head.Assertion.VerifyBy(user, head.Hash()) != nil {
+	if head.User != user || head.Assertion == nil || head.Verify() != nil {
 		return errors.New("the chain's head carries no assertion of its user")
 	}
 	var hosted []Hosting

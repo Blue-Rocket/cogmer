@@ -53,7 +53,7 @@ func TestAnInvitationLinkAndItsReplyVerifyTwoColleaguesAndAdmitTheColleague(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(invitation, "https://"+testDomain+"/i#") || !isLinkArg(invitation, linkKindInvitation) {
+	if !strings.HasPrefix(invitation, signBase(testDomain)+"/i#") || !isLinkArg(invitation, linkKindInvitation) {
 		t.Fatalf("the invitation is %s", invitation)
 	}
 	if made, _ := a.d.linksWaiting(now); len(made) != 1 || made[0].For != "Ben" || made[0].RoomName != room.RoomName {
@@ -74,7 +74,7 @@ func TestAnInvitationLinkAndItsReplyVerifyTwoColleaguesAndAdmitTheColleague(t *t
 	if _, confirmed := b.d.linksWaiting(now); len(confirmed) != 1 || confirmed[0].Reply != res.Reply {
 		t.Errorf("the colleague's rooms show %+v while the inviting user has not opened the reply", confirmed)
 	}
-	if !strings.HasPrefix(res.Reply, "https://"+testDomain+"/r#") {
+	if !strings.HasPrefix(res.Reply, signBase(testDomain)+"/r#") {
 		t.Fatalf("the reply is %s", res.Reply)
 	}
 
@@ -401,7 +401,7 @@ func TestNoCommandPathConfirmsALink(t *testing.T) {
 	}
 }
 
-// A command given a link opens the link's page on its user's domain, where the passkey of that
+// A command given a link opens the link's page among its user's domain's signing pages, where the passkey of that
 // domain signs, whatever domain the link came from (D-404).
 func TestACommandGivenALinkOpensItsPageOnTheUsersDomain(t *testing.T) {
 	a, _, _, _, room := linkPair(t)
@@ -413,7 +413,7 @@ func TestACommandGivenALinkOpensItsPageOnTheUsersDomain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "https://other.test/i#" + linkFragment(invitation); page != want {
+	if want := "https://sign.other.test/i#" + linkFragment(invitation); page != want {
 		t.Errorf("the command opens %s, want %s", page, want)
 	}
 	if _, err := linkPageFor("other.test", "https://other.test/i#garbage"); err == nil {

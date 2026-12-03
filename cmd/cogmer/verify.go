@@ -94,7 +94,7 @@ func (d *Daemon) checkVerifyMessage(msg verifyMessage, payload, sig []byte) erro
 	if _, err := d.members.checkLiveChain(msg.PeerID, msg.Signer, *msg.Chain, time.Now()); err != nil {
 		return fmt.Errorf("%s does not speak for %s: %w", PeerName(msg.Signer), PeerName(msg.PeerID), err)
 	}
-	return nil
+	return refusePhraseColleague(msg.PeerID)
 }
 
 // startVerify opens a session for a peer, replacing any earlier one. A second

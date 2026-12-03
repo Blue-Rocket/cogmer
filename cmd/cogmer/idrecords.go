@@ -224,8 +224,10 @@ type ChainLink struct {
 	Expires       string // a session certificate's expiry, empty otherwise
 	// Hosted is the operator that hosts the machine, for a chain that carries one.
 	Hosted *HostedLink
-	// Stamped is whether the chain carries a stamp of its user.
-	Stamped bool
+	// Stamped is whether the chain carries a stamp of its user, and StampKey the key that
+	// stamped it.
+	Stamped  bool
+	StampKey string
 	// Custody is the passkey's word on where the machine runs, for a chain that carries it.
 	Custody *MachineCustody
 	// TaskExpires is when a task's passkey certificate runs out, whatever a renewal says.
@@ -421,7 +423,12 @@ func (c SharedKeyCert) verifyPasskey(msg []byte) error {
 	if _, _, err := UserKey(c.User); err != nil {
 		return fmt.Errorf("user: %w", err)
 	}
-	if err := c.Assertion.VerifyBy(c.User, sha256.Sum256(msg)); err != nil {
+	// Only the first certificate is signed in a first run.
+	slot := slotNone
+	if c.Version == 1 && c.Disowns == "" {
+		slot = slotShared
+	}
+	if err := c.Assertion.VerifyIn(c.User, sha256.Sum256(msg), slot); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
 	}
 	return nil
@@ -927,7 +934,7 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		if err := c.Stamp.VerifyFor(user); err != nil {
 			return ChainLink{}, fmt.Errorf("stamp: %w", err)
 		}
-		link.Stamped = true
+		link.Stamped, link.StampKey = true, c.Stamp.KeyCert.Key
 	}
 	if c.Custody != nil {
 		// A cloud key's record is of the cloud kind, and a machine's never is (D-379, a passkey
@@ -1028,6 +1035,13 @@ func (l ChainLink) LiveAt(now time.Time) error {
 	}
 	if !now.Before(exp) {
 		return fmt.Errorf("session certificate expired at %s", l.Expires)
+	}
+	// A task's certificate and each renewal certify it for taskCertTTL from when they are made, so
+	// one that ends further ahead than that is not one a user's passkey or machine gave (D-386, a
+	// cloud task with no cloud value is certified by one passkey assertion; D-387, the user's
+	// machines renew a cloud task's certificate for three days at a time).
+	if l.Kind == KindTask && exp.After(now.Add(taskCertTTL+time.Hour)) {
+		return fmt.Errorf("the task's certificate ends at %s, more than %s ahead", l.Expires, taskCertTTL)
 	}
 	return nil
 }

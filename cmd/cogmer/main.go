@@ -571,6 +571,8 @@ func runDaemon() {
 	d.holdReleasedRevocations()
 	if u := revocationsURL(d.fetchDomain()); u != "" {
 		go d.RunRevocations(context.Background(), u, revocationsEvery)
+	} else {
+		go d.renewWithdrawnStamp(context.Background())
 	}
 	// A cloud session runs the plugin its user's account last synced, so it reads the newest
 	// release's version from its domain, now and every few hours (D-395).

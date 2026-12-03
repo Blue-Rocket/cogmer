@@ -39,7 +39,7 @@ func newCloudPageSite(t *testing.T, base string) *chromeSite {
 	s := &chromeSite{spki: spki}
 	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Host != testDomain:
+		case r.Host != "sign."+testDomain:
 			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
 		case strings.HasPrefix(r.URL.Path, "/.cogmer/relay/"):
 			proxy.ServeHTTP(w, r)
@@ -91,7 +91,7 @@ func TestChromeApprovesACloudSessionsJoiningOnItsPage(t *testing.T) {
 
 	var link viewLink
 	c.local(t, "/view/link", map[string]string{"room": room.RoomName}, &link)
-	if !strings.HasPrefix(link.URL, "https://"+testDomain+cloudPagePath+"#") || !link.WaitsForJoin {
+	if !strings.HasPrefix(link.URL, signBase(testDomain)+cloudPagePath+"#") || !link.WaitsForJoin {
 		t.Fatalf("the session's link is %+v", link)
 	}
 	b.open(link.URL)
@@ -119,7 +119,7 @@ func TestChromeApprovesACloudSessionsJoiningOnItsPage(t *testing.T) {
 	var client struct {
 		Type, Origin string
 	}
-	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != "https://"+testDomain {
+	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != signBase(testDomain) {
 		t.Errorf("Chrome's client data for the record is %s", cd)
 	}
 	t.Logf("Chrome's client data: %s", cd)

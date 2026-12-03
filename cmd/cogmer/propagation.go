@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -621,7 +622,11 @@ func (d *Daemon) requestIdentity(addr, user string, wants []identityWant) ([]ide
 		req.Hashes = append(req.Hashes, w.Want)
 	}
 	var out identityFetchResponse
-	if err := d.postSigned(addr, "/identity/fetch", identityFetchScope, false, &req, func(c requestCreds) {
+	conf, err := d.identityClientConfig()
+	if err != nil {
+		return nil, err
+	}
+	if err := d.postSignedWith(conf, addr, "/identity/fetch", identityFetchScope, false, &req, func(c requestCreds) {
 		req.RoomID, req.PeerID, req.Timestamp, req.Nonce, req.Signature = identityFetchScope, c.PeerID, c.Timestamp, c.Nonce, c.Signature
 		req.Endpoint, req.Signer, req.Chain = c.Endpoint, c.Signer, c.Chain
 	}, &out); err != nil {
@@ -640,6 +645,11 @@ func (d *Daemon) postSigned(addr, path, scope string, wake bool, body any, fill 
 	if err != nil {
 		return err
 	}
+	return d.postSignedWith(conf, addr, path, scope, wake, body, fill, out)
+}
+
+// postSignedWith is postSigned over a connection configured by conf.
+func (d *Daemon) postSignedWith(conf *tls.Config, addr, path, scope string, wake bool, body any, fill func(requestCreds), out any) error {
 	timeout := 20 * time.Second
 	if wake {
 		timeout = d.wakeFor(addr, timeout)

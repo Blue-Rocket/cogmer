@@ -603,6 +603,11 @@ create, join and invite into no room, take no room offered to them, and pair onl
 passkey identity, and each says so and offers the move, and their sessions share nothing and
 are given nothing, so that no colleague comes to depend on an identity that is leaving.
 
+A passkey user's machine pairs with no user made before passkeys, takes no room such a user
+offers and verifies no such user, so that every colleague a passkey user meets belongs to a service
+cogmer certified. It goes on taking a room's history from such a user's machine it verified
+before, so that what that user wrote in a room the two share stays readable.
+
 For a user made before passkeys, whoever holds the recovery phrase is the user. The
 phrase is the only way back to such an identity once every machine is gone, so a user who
 keeps it can always be recognized again, and anyone who obtains it can speak as the user.
@@ -906,8 +911,11 @@ first-time user is not asked again and again on one page for records they accept
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 
-The passkey signs only on a page that the service serves at its own domain, to which the
-user's machine sends the user and which sends the user back. That page shows what the passkey
+The passkey signs only on a page that the service serves at one name of its own, the name
+`sign` under its domain, such as sign.cogmer.ai, to which the user's machine sends the user and
+which sends the user back. A signature made on any other page of the domain counts for nothing,
+so that a fault or a hostile script on another page the service serves cannot have the passkey
+sign something that counts. The signing page shows what the passkey
 is to sign before the user answers the device's prompt, since the prompt itself names
 only the site, so that the user can refuse to sign something they did not ask for. It
 sends the passkey's answer back only to a page on the user's own computer or to the
@@ -921,8 +929,14 @@ off from colleagues elsewhere.
 A machine makes a user of a domain only while cogmer certifies that domain's service, and
 colleagues accept a user only with cogmer's stamp, which shows the user was made while the
 domain was certified and is never checked against a date, so that cogmer decides who may run
-a service with users of its own and a user never loses cogmer because their service's
-certification later lapses.
+a service with users of its own and a user does not lose cogmer because their service's
+certification later lapses, unless cogmer also withdraws the key that stamped them.
+
+cogmer can withdraw the key its stamp service stamps with, when that key leaks, so that a thief
+of the key cannot make users that every colleague accepts. Each of a user's machines then has
+the user stamped again by itself, with no action of the user's, within a day. A user none of
+whose machines runs in that time is not accepted by colleagues until one of them does. A user
+whose service cogmer has stopped certifying cannot be stamped again.
 
 cogmer's stamp service learns how many users each service makes and when, and nothing of what
 they do, and it is reached through the user's own service, so that it never sees a user's
@@ -1819,7 +1833,7 @@ colleagues who cannot be on a call at the same moment can still start working to
 ```
 Alice, in a session in the room:
          /cogmer:room-invite Ben
-         → https://cogmer.ai/i#…   sent to Ben in a chat they share
+         → https://sign.cogmer.ai/i#…   sent to Ben in a chat they share
 
 Ben opens it, sees "Join misty-canyon from Alice?", and taps their passkey
          → a reply link, which Ben sends back in the same chat

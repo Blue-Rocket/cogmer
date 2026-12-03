@@ -8,7 +8,7 @@
 // domain and key for a period). The page checks every signature itself, so it trusts
 // nothing the page that sent the user here says, and nothing the copy says that no key signed.
 
-import { Bytes, b64u, unb64u } from "./record.js";
+import { Bytes, b64u, unb64u, parseClientData } from "./record.js";
 
 // ROOT_KEYS are cogmer's root keys (D-361, cogmer's root is an AWS KMS key and a security key
 // kept offline, either of which signs), as rootKeys in cmd/cogmer/operators.go holds them.
@@ -81,7 +81,7 @@ async function verifyAssertion(site, origin, id, a, hash) {
   if (authData.length < 37) return false;
   const siteHash = await sha256(enc.encode(site));
   if (siteHash.some((v, i) => authData[i] !== v) || (authData[32] & 0x05) !== 0x05) return false;
-  const cd = JSON.parse(new TextDecoder().decode(cdj));
+  const cd = parseClientData(new TextDecoder().decode(cdj));
   if (cd.type !== "webauthn.get" || cd.challenge !== b64u(hash) || cd.origin !== origin) return false;
   if (cd.crossOrigin === true || cd.topOrigin !== undefined) return false;
   const signed = new Uint8Array(authData.length + 32);
@@ -123,7 +123,7 @@ export async function certifiedFor(filed, assertion, hash, host, roots = ROOT_KE
   for (const f of Array.isArray(filed) ? filed : []) {
     try {
       const site = userDomain(f.user);
-      if (!(await verifyAssertion(site, "https://" + site, f.user, assertion, hash))) continue;
+      if (!(await verifyAssertion(site, "https://sign." + site, f.user, assertion, hash))) continue;
       for (const h of f.hosting || []) {
         if (await verifyHosting(h, f.user, host, roots, now)) return true;
       }
@@ -158,7 +158,7 @@ export async function userOfCredential(credential, assertion, hash) {
   for (const f of Array.isArray(filed) ? filed : []) {
     try {
       const site = userDomain(f.user);
-      if (await verifyAssertion(site, "https://" + site, f.user, assertion, hash)) return f.user;
+      if (await verifyAssertion(site, "https://sign." + site, f.user, assertion, hash)) return f.user;
     } catch {
       // A chain that cannot be read names nobody.
     }

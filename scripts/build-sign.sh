@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the signing page (D-309, a user's master key is a passkey for their domain's site) into the
-# directory given, for each domain's host to serve at https://<domain>/sign/, cogmer's at
-# https://cogmer.ai/sign/, with the page of a passkey user's cloud session beside it at
-# https://<domain>/sign/cloud.html (D-382, a passkey user's cloud session's link opens a page on their
+# directory given, for each domain's host to serve at https://sign.<domain>/sign/, cogmer's at
+# https://sign.cogmer.ai/sign/, the one origin whose passkey assertions count (D-411, a passkey's
+# assertion counts only when made at sign.<domain>), with the page of a passkey user's cloud session
+# beside it at https://sign.<domain>/sign/cloud.html (D-382, a passkey user's cloud session's link opens a page on their
 # domain that reads the room and signs the session's joining), and the page an invitation link or its
-# reply opens at https://<domain>/sign/link.html, which the domain also serves at /i and /r (D-404, an
+# reply opens at https://sign.<domain>/sign/link.html, which the domain also serves at /i and /r (D-404, an
 # invitation link and its reply verify two colleagues over a channel they trust).
 #
 # The signing page needs no build step: it is the files of web/sign/ but its tests. The cloud

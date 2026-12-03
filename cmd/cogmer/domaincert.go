@@ -95,7 +95,11 @@ var errNotThisDomain = errors.New("the certificate it served is for another doma
 
 // fetchDomainCert fetches a certificate of the root from url.
 func fetchDomainCert(ctx context.Context, url string) (OperatorCert, error) {
-	client := egressClient(20 * time.Second)
+	return fetchDomainCertWith(ctx, egressClient(20*time.Second), url)
+}
+
+// fetchDomainCertWith is fetchDomainCert over client.
+func fetchDomainCertWith(ctx context.Context, client *http.Client, url string) (OperatorCert, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return OperatorCert{}, err

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -74,4 +75,18 @@ func (d *Daemon) guestChangeRefusal(op, user string) string {
 		return "That colleague's identity was made from a recovery phrase, which takes part in no room until they move to a passkey identity, so nothing was changed.\n"
 	}
 	return ""
+}
+
+// refusePhraseColleague refuses a colleague's user whose identity was made from a recovery
+// phrase, for a verification step, a pairing and an offer: the general release meets only users of
+// a domain whose operator cogmer's root certified (D-370, a passkey user counts only with a stamp
+// from cogmer's stamp service), and a phrase identity takes part in no room (D-372, an identity
+// made from a recovery phrase runs only in the move release). A sync request from a phrase
+// identity's machine verified earlier is not refused, so that its rooms' history goes on reaching
+// the guests its passkey guests invite.
+func refusePhraseColleague(user string) error {
+	if IsP256ID(user) {
+		return nil
+	}
+	return errors.New("that colleague's identity was made from a recovery phrase, which takes part in no room until they move to a passkey identity")
 }

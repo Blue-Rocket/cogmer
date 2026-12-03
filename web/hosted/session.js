@@ -174,7 +174,7 @@ export function claimMachine(account, claim, machine, fetchImpl = globalThis.fet
 
 // passkeyAssertion has the user's passkey sign challenge on this page, for the site rpId, the
 // user's domain. The assertion is made at the page's own origin, so it never counts as a record of
-// the user's, which only one made at https://<domain> does (D-330); it shows the account service only that the
+// the user's, which only one made at https://sign.<domain> does (D-411, a passkey's assertion counts only when made at sign.<domain>); it shows the account service only that the
 // user holds the passkey.
 export async function passkeyAssertion(challenge, rpId, credential) {
   const got = await navigator.credentials.get({

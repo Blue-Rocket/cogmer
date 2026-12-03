@@ -161,20 +161,37 @@ CREATE TABLE IF NOT EXISTS user_stamps (
   body TEXT NOT NULL
 );`
 
-// HoldStamp keeps s for user when it stamps that user.
+// stampKeyWithdrawn reports whether the revocation list this machine holds names key, a stamp
+// key the root withdrew (D-358, the root signs a numbered list of revoked operator keys; D-370, a
+// passkey user counts only with a stamp from cogmer's stamp service).
+func (m *Membership) stampKeyWithdrawn(key string) bool {
+	l, ok := m.Revocations()
+	return ok && l.Revokes(key)
+}
+
+// HoldStamp keeps s for user when it stamps that user with a key the root has not withdrawn. It
+// replaces a stamp held only when that one no longer counts, so that a user restamped after the
+// root withdrew a stamp key counts again.
 func (m *Membership) HoldStamp(user string, s UserStamp) error {
 	if err := s.VerifyFor(user); err != nil {
 		return err
+	}
+	if m.stampKeyWithdrawn(s.KeyCert.Key) {
+		return errors.New("the stamp's key is one cogmer's root withdrew")
 	}
 	body, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	_, err = m.db.Exec(`INSERT INTO user_stamps (user, body) VALUES (?, ?) ON CONFLICT(user) DO NOTHING`, user, string(body))
+	if _, ok := m.Stamp(user); ok {
+		return nil
+	}
+	_, err = m.db.Exec(`INSERT INTO user_stamps (user, body) VALUES (?, ?) ON CONFLICT(user) DO UPDATE SET body = excluded.body`, user, string(body))
 	return err
 }
 
-// Stamp is the stamp this machine holds for user, and false when it holds none that verifies.
+// Stamp is the stamp this machine holds for user, and false when it holds none that verifies under
+// a key the root has not withdrawn.
 func (m *Membership) Stamp(user string) (UserStamp, bool) {
 	var body string
 	err := m.db.QueryRow(`SELECT body FROM user_stamps WHERE user = ?`, user).Scan(&body)
@@ -185,16 +202,16 @@ func (m *Membership) Stamp(user string) (UserStamp, bool) {
 		return UserStamp{}, false
 	}
 	var s UserStamp
-	if decodeExactly([]byte(body), &s) != nil || s.VerifyFor(user) != nil {
+	if decodeExactly([]byte(body), &s) != nil || s.VerifyFor(user) != nil || m.stampKeyWithdrawn(s.KeyCert.Key) {
 		return UserStamp{}, false
 	}
 	return s, true
 }
 
-// checkStamped refuses a passkey user whose chain carries no stamp, when this machine holds
-// none for the user from an earlier chain.
+// checkStamped refuses a passkey user whose chain carries no stamp under a key the root has not
+// withdrawn, when this machine holds none for the user from an earlier chain.
 func (m *Membership) checkStamped(user string, link ChainLink) error {
-	if !IsP256ID(user) || link.Stamped {
+	if !IsP256ID(user) || link.Stamped && !m.stampKeyWithdrawn(link.StampKey) {
 		return nil
 	}
 	if _, ok := m.Stamp(user); ok {
@@ -276,4 +293,51 @@ func (d *Daemon) withStamp(c *Chain) {
 	if s, ok := d.members.Stamp(user); ok {
 		c.Stamp = &s
 	}
+}
+
+// renewWithdrawnStamp asks the stamp service for a new stamp of this machine's user when the stamp
+// its chain carries is under a key the root has withdrawn, and carries the new one in its chain,
+// keeps it, and files the chain with the user's domain, so that colleagues that read the list
+// count the user again at the next live act (D-370, a passkey user counts only with a stamp from
+// cogmer's stamp service). A cloud session or a task takes its stamp from the user's machines.
+func (d *Daemon) renewWithdrawnStamp(ctx context.Context) {
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.IsSession() || id.Chain.IsTask() ||
+		id.Chain.Stamp == nil || !d.members.stampKeyWithdrawn(id.Chain.Stamp.KeyCert.Key) {
+		return
+	}
+	s, err := requestStamp(ctx, id.User)
+	if err == nil && d.members.stampKeyWithdrawn(s.KeyCert.Key) {
+		err = errors.New("the service stamped with a key the root withdrew")
+	}
+	if err != nil {
+		log.Printf("identity: the root withdrew the key of this user's stamp, and no new stamp came: %v", err)
+		return
+	}
+	if err := d.setOwnStamp(s); err != nil {
+		log.Printf("identity: the new stamp was not kept: %v", err)
+		return
+	}
+	log.Printf("identity: the root withdrew the key of this user's stamp, and the stamp service stamped the user again")
+	d.publishChain()
+	d.notify()
+}
+
+// setOwnStamp puts s into this machine's chain and identity.json and keeps it.
+func (d *Daemon) setOwnStamp(s UserStamp) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := s.VerifyFor(d.id.User); err != nil {
+		return err
+	}
+	next := *d.id
+	chain := *next.Chain
+	chain.Stamp = &s
+	next.Chain = &chain
+	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
+		return err
+	}
+	d.id = &next
+	d.tls.reset()
+	return d.members.HoldStamp(next.User, s)
 }

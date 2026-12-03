@@ -41,9 +41,9 @@ test('a page key proves a session with a signature over its handshake hash and n
 test('the page sends the user to the signing page with the record, the credential and its own address', () => {
   const record = signInRecord({ user: 'p256:u', machine: 'm', challenge: 'c' }, 'https://abc.example.test', { publicKey: 'K' });
   assert.deepEqual(record, { scheme: 5, user: 'p256:u', machine: 'm', page: 'https://abc.example.test', pageKey: 'K', challenge: 'c' });
-  const u = new URL(signURL('https://cogmer.ai/sign/', record, 'cred', 'https://abc.example.test/'));
+  const u = new URL(signURL('https://sign.cogmer.ai/sign/', record, 'cred', 'https://abc.example.test/'));
   const p = new URLSearchParams(u.hash.slice(1));
-  assert.equal(u.origin + u.pathname, 'https://cogmer.ai/sign/');
+  assert.equal(u.origin + u.pathname, 'https://sign.cogmer.ai/sign/');
   assert.equal(p.get('mode'), 'sign');
   assert.equal(p.get('id'), 'cred');
   assert.equal(p.get('return'), 'https://abc.example.test/');
@@ -60,10 +60,10 @@ test('a page claims a new machine with the token and its key, and sends the acco
   assert.deepEqual([c.claim, c.page, c.pageKey], ['tok', 'https://abc.example.test', k.publicKey]);
   assert.equal(c.proof.length, 86);
 
-  const u = new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.example.test/'));
+  const u = new URL(createURL('https://sign.cogmer.ai/sign/', 'Ann', 'https://abc.example.test/'));
   const p = new URLSearchParams(u.hash.slice(1));
   assert.deepEqual([p.get('mode'), p.get('name'), p.get('return')], ['create', 'Ann', 'https://abc.example.test/']);
-  const withTemplates = new URLSearchParams(new URL(createURL('https://cogmer.ai/sign/', 'Ann', 'https://abc.example.test/', [{ scheme: 6 }])).hash.slice(1));
+  const withTemplates = new URLSearchParams(new URL(createURL('https://sign.cogmer.ai/sign/', 'Ann', 'https://abc.example.test/', [{ scheme: 6 }])).hash.slice(1));
   assert.deepEqual(JSON.parse(new TextDecoder().decode(unb64u(withTemplates.get('templates')))), [{ scheme: 6 }]);
 
   const sent = [];
@@ -248,7 +248,7 @@ const live = { skip: !env.COGMER_TEST_RELAY && 'no hosted machine named' };
 
 // softPasskey signs as navigator.credentials.get does on the signing page at https://example.test, with a
 // P-256 key the test was given: over the authenticator data and the SHA-256 of the client data.
-async function softAssert(challenge, passkey, origin = 'https://example.test') {
+async function softAssert(challenge, passkey, origin = 'https://sign.example.test') {
   const key = passkey || await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PASSKEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const site = new Uint8Array(await subtle.digest('SHA-256', enc.encode('example.test')));
   const authData = new Uint8Array(37);

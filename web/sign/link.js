@@ -1,18 +1,19 @@
-// The page an invitation link or its reply opens, at https://<domain>/i and /r, which the domain
+// The page an invitation link or its reply opens, at https://sign.<domain>/i and /r, which the domain
 // serves as this file (D-404, an invitation link and its reply verify two colleagues over a channel
 // they trust, with no call). The link is after #, so the domain's server never receives it. The
 // page confirms the link with the opener's passkey on one of their machines this browser
 // remembers, which is the only way a link is confirmed, and offers someone new to cogmer an
 // identity whose first tap also accepts the invitation (D-397, a first run's records are signed by
-// one passkey assertion). A command given a link opens this page on its user's domain.
+// one passkey assertion). A command given a link opens this page among its user's domain's signing pages.
 
 import { dial } from './relay-client.js';
+import { siteOf } from './record.js';
 import { known, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
 import { readLink, question, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 
 const { ViewConn } = window.cogmerPoll;
-const SITE = location.hostname;
+const SITE = siteOf(location.hostname);
 const RELAY = 'wss://' + location.host + '/.cogmer/relay';
 const START = 'https://' + SITE + '/start';
 const ASK_WITHIN = 8000;

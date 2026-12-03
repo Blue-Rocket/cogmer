@@ -73,11 +73,11 @@ type linkPayload struct {
 	Made       int64  `json:"t,omitempty"`
 }
 
-// linkURL is the link to the page that opens payload on domain: /i for an invitation and /r for
-// a reply, with the payload after `#`.
+// linkURL is the link to the page that opens payload among domain's signing pages: /i for an
+// invitation and /r for a reply, with the payload after `#`.
 func linkURL(domain string, p linkPayload) string {
 	raw, _ := json.Marshal(p)
-	return "https://" + domain + "/" + p.Kind + "#" + base64.RawURLEncoding.EncodeToString(raw)
+	return signBase(domain) + "/" + p.Kind + "#" + base64.RawURLEncoding.EncodeToString(raw)
 }
 
 // linkFragment is the part of a link after `#`, from the link or from that part alone.
@@ -468,6 +468,9 @@ func (d *Daemon) checkReply(inv linkInvitation, peer string) error {
 	if peer == d.id.User {
 		return errors.New("this reply is your own")
 	}
+	if err := refusePhraseColleague(peer); err != nil {
+		return err
+	}
 	for _, r := range inv.Replies {
 		if r.Peer != peer {
 			return fmt.Errorf("you already added %s with another reply to this invitation; a second reply is shown and not recorded, so if it is from %s, invite them again", inv.Label, inv.Label)
@@ -771,7 +774,7 @@ func (d *Daemon) takeFirstRunAcceptance(a linkAcceptedLine, now time.Time) (link
 	if !ok || conf.Assertion.FirstRun.Shared != HashString(first) {
 		return linkResult{}, errors.New("the acceptance was signed with a first run other than the one that made your identity")
 	}
-	if err := conf.Assertion.VerifyBy(d.id.User, conf.Hash()); err != nil {
+	if err := conf.Assertion.VerifyIn(d.id.User, conf.Hash(), slotAccepts); err != nil {
 		return linkResult{}, fmt.Errorf("the passkey's acceptance does not verify: %w", err)
 	}
 	h := HashString(conf.Hash())
@@ -897,13 +900,14 @@ func writeLinkInvitation(w io.Writer, r Room, name string) {
 }
 
 // linkPageFor is the address of the page that confirms link for a user of domain: the link's own
-// page, /i or /r, on the user's domain, whose passkey signs there, with the link after `#`.
+// page, /i or /r, among the user's domain's signing pages, where the passkey signs, with the link
+// after `#`.
 func linkPageFor(domain, link string) (string, error) {
 	p, frag, err := parseLink(link)
 	if err != nil {
 		return "", err
 	}
-	return "https://" + domain + "/" + p.Kind + "#" + frag, nil
+	return signBase(domain) + "/" + p.Kind + "#" + frag, nil
 }
 
 // runLinkCommand is /cogmer:room-join and /cogmer:peer-pair given an invitation or reply link. It

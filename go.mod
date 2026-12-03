@@ -10,6 +10,7 @@ require (
 	github.com/coder/websocket v1.8.14
 	github.com/flynn/noise v1.1.0
 	github.com/yuin/goldmark v1.8.6
+	golang.org/x/net v0.63.0
 	modernc.org/sqlite v1.59.0
 )
 

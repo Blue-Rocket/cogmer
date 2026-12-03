@@ -192,7 +192,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   rooms, and your machines' names and addresses, but never the shared key. Anything that runs in
   that session, including the model's shell, can read the value and these lists.
 - A passkey identity's cloud session prints a link to a page that `cogmer.ai` serves beside the
-  signing page, at `cogmer.ai/sign/cloud.html`. On it you approve the session for the room with your
+  signing page, at `sign.cogmer.ai/sign/cloud.html`. On it you approve the session for the room with your
   passkey, and until you do, neither your colleagues' machines nor your own take part with the
   session there. `cogmer.ai` sees your network address and that you opened the page, and serves its
   script, which chooses what your passkey signs. It does not receive your session's key or the token,
@@ -256,10 +256,12 @@ not be unpacked, so that a session asked why a command does not work answers fro
   sending your domain and a hash of your identity's identifier and nothing else. Colleagues
   accept your identity only with that stamp. cogmer learns how many identities each domain makes
   and when; the stamp is never checked against a date, so it counts for as long as your identity
-  does. `COGMER_STAMP_URL` names another place to ask.
-- Your daemon fetches the list of hosting operators that cogmer has revoked from `id.cogmer.ai` when
-  it starts and once a day after, so that a machine hosted by an operator cogmer has shut out stops
-  reaching you within a day. cogmer sees your network address at each fetch and learns nothing
+  does, unless cogmer withdraws the key that stamped it, as after that key leaks. Your daemon then
+  asks for a new stamp in the same way, by itself, when it starts and after each daily fetch of the
+  list below. `COGMER_STAMP_URL` names another place to ask.
+- Your daemon fetches the list of hosting operators and stamp keys that cogmer has revoked from
+  `id.cogmer.ai` when it starts and once a day after, so that a machine hosted by an operator cogmer
+  has shut out stops reaching you within a day. cogmer sees your network address at each fetch and learns nothing
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
   `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
   carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.

@@ -1,7 +1,7 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
 // '<json>', where the JSON holds records, the hash the daemon gives each, and addresses
-// with whether the page may return to each from the signing page of the site the JSON names, and sign-ins with whether the page may sign each. It prints nothing and exits 0 when all agree.
-import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, userFromSPKI, completeTemplate } from "./record.js";
+// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, and client data with whether the page reads each. It prints nothing and exits 0 when all agree.
+import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate } from "./record.js";
 
 const cases = JSON.parse(process.argv[2]);
 let failed = 0;
@@ -19,6 +19,14 @@ for (const [address, handle, want] of cases.returns) {
 }
 for (const [record, address, want] of cases.signIns || []) {
   if (signInAllowed(record, address) !== want) { console.log(`sign-in for ${record.page} returning to ${address}: ${!want}, want ${want}`); failed++; }
+}
+for (const [record, want] of cases.elsewhere || []) {
+  if ((signedElsewhere(record) !== "") !== want) { console.log(`a record under scheme ${record.scheme} is signed elsewhere: ${!want}, want ${want}`); failed++; }
+}
+for (const [text, want] of cases.clientData || []) {
+  let got = true;
+  try { parseClientData(text); } catch { got = false; }
+  if (got !== want) { console.log(`client data ${text} read: ${got}, want ${want}`); failed++; }
 }
 if (b64u(new Uint8Array([251, 255])) !== "-_8") { console.log("b64u is not base64url"); failed++; }
 if (cases.templates) {

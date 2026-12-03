@@ -153,7 +153,7 @@ func startHostedUser(t *testing.T, c *cluster, img, name, display, domain string
 	t.Helper()
 	m := c.startWith(name, img, noWake, "COGMER_DOMAIN="+domain)
 	p := newSoftPasskey(t)
-	p.domain, p.rpID, p.origin = domain, domain, "https://"+domain
+	p.domain, p.rpID, p.origin = domain, domain, signBase(domain)
 	m.createUserAs(p, createRequest{DisplayName: display, MachineName: name, Custody: CustodyHeld, Holder: domain})
 	hostBox(t, m, domain)
 	return m

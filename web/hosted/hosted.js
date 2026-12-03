@@ -30,7 +30,7 @@ const DOMAIN = location.hostname.slice(location.hostname.indexOf('.') + 1);
 // their passkey belongs to).
 function signPage(user) {
   const at = user ? user.indexOf('@') : -1;
-  return 'https://' + (at >= 0 ? user.slice(at + 1) : DOMAIN) + '/sign/';
+  return 'https://sign.' + (at >= 0 ? user.slice(at + 1) : DOMAIN) + '/sign/';
 }
 const REQUEST_WITHIN = 10000;
 // The two-word exchange waits up to 90 seconds for the colleague.
@@ -122,7 +122,7 @@ const waiting = pending.get();
 function returnPage(v) {
   try {
     const u = new URL(v || '');
-    return u.origin === 'https://' + DOMAIN ? u.href : undefined;
+    return u.origin === 'https://sign.' + DOMAIN ? u.href : undefined;
   } catch {
     return undefined;
   }

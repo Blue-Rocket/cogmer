@@ -153,6 +153,10 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
 			return
 		}
+		if err := refusePhraseColleague(req.PeerID); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 	}
 	pub, err := PublicFromPeerID(signer)
 	if err != nil || connectedAs(r, signer) != nil {

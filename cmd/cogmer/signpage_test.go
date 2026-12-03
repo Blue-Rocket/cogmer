@@ -102,6 +102,17 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{signIn, "http://127.0.0.1:4782/identity", false},
 			{c1, "http://127.0.0.1:4782/identity", true},
 		},
+		// Records the page signs for no page that sends it here, in mode=sign: a cloud session's
+		// joining and task, and a first-run record, which names only hashes (D-397).
+		"elsewhere": [][2]any{
+			{map[string]any{"scheme": 9, "shared": hx(c1.Hash()), "custody": hx(c1.Hash())}, true},
+			{map[string]any{"scheme": 7}, true},
+			{map[string]any{"scheme": 8}, true},
+			{c1, false},
+			{signIn, false},
+		},
+		// Client data, and whether the page reads it as the daemon does.
+		"clientData": clientDataCases,
 		// Each address, the passkey's user handle (nil before the passkey answers), and
 		// whether the page returns there: a hosted page only when the handle names it.
 		// The signing page is at the site cogmer.ai here, which is any domain's case.
@@ -180,7 +191,7 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	m := newMachine(t)
 	m.d.directory = dir
 	p := newSoftPasskey(t)
-	p.domain, p.rpID, p.origin = serviceDomain(), serviceDomain(), "https://"+serviceDomain()
+	p.domain, p.rpID, p.origin = serviceDomain(), serviceDomain(), signBase(serviceDomain())
 	user := makePasskeyUser(t, m, p)
 	ann := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, serviceDomain(), user, hosted.pub, "k3x9q."+serviceDomain())}
 	if err := m.d.members.StoreHosting(user, ann); err != nil {
