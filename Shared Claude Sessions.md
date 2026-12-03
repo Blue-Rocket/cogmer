@@ -3266,7 +3266,7 @@ A Cowork task's sandbox reaches only the domains the user's account or organizat
 cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
 for cogmer's own, are among them. That one entry covers everything a task reaches, colleagues on
 other services cogmer's root certifies included, whom it reaches through the relay of the user's service, so that an owner
-allows one thing whatever services the user's colleagues use.
+allows one thing whatever services cogmer's root certifies the user's colleagues use.
 
 When a task's sandbox refuses one of the names under the domain of the user's service, the
 task's status and its page give the user a message, ready to send, that names the entry and where an
