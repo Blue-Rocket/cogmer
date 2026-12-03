@@ -59,7 +59,7 @@ stop.
 | command | what it does |
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
-| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you have not paired with takes a name for them; given an invitation link, confirm it and print the reply to send back |
+| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you have not paired with takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back |
 | `room-leave` | take this session out of its room; it may rejoin the same room later |
 | `room-invite <peer>` | admit a peer you have paired with to this room; given a name you have paired with nobody under, print an invitation link for them |
 | `room-revoke <peer>` | withdraw a peer's admission to this room |
@@ -70,7 +70,7 @@ stop.
 | `peer-list` | the peers this machine knows, and whether each is verified, by the words or by link |
 | `peer-rename <peer> <new name>` | change what you call a colleague, on all your machines; whether they are verified, and their place in rooms, are unchanged |
 | `peer-forget <peer>` | stop recognizing a colleague on all your machines; their place in rooms is unchanged |
-| `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser; given the reply to your invitation link, confirm it |
+| `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser; given the reply to your invitation link, open its page, where your passkey confirms it |
 | `start` | set cogmer up here before creating or joining a room; in a cloud task with no identity, print the link where your passkey approves the task |
 | `self-status` | who you are, what you send colleagues, whether they can reach you, and which versions are running |
 | `self-machines` | open the page where you rename and remove your machines and add cloud environments, or recover with your passkey |
@@ -131,10 +131,10 @@ An invitation link and its reply verify a colleague you have not paired with, wi
 each of you confirms the link the other sent, in a chat or email you share. On the page a link
 opens at `cogmer.ai`, your passkey signs the link and a challenge from one of your machines this
 browser has signed for, which the page reaches through the relay, sealed to that machine's key;
-the machine says what to ask before you tap. On the computer that runs your cogmer, the page can
-send you to that computer's own page at `127.0.0.1:4782/link`, whose button confirms it. Or send
-the command the page fills in: on a computer the daemon records it, and in a cloud session the
-daemon sends it to one of your machines. Each machine keeps the invitations it made for 30 days,
+the machine says what to ask before you tap. Your tap on that page is the only thing that
+confirms a link. `room-join` given an invitation link, and `peer-pair` given a reply link, open
+the link's page at your own domain in your browser, or print its address in a cloud task, and
+record nothing. Each machine keeps the invitations it made for 30 days,
 and a reply is confirmed on the machine that made its invitation. `peer-list` says which
 colleagues links verified, so that if a chat account of yours is ever taken over you can find
 them and compare the two words with each.

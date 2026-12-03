@@ -3,7 +3,7 @@
 **Date:** 2026-09-17 · **Status:** active · **Areas:** pairing
 
 **Decision.** `MarkVerified` is reached only from a user's confirmation that the other
-user read out the same words, and `MarkVerifiedByLink` only from a user's confirmation of an
+user read out the same words, and `MarkVerifiedByLink` only from a user's confirmation, with their passkey on the link's page, of an
 invitation link or its reply that came from the colleague over a channel the two trust (D-404,
 an invitation link and its reply verify two colleagues over a channel they trust, with no
 call), never from the protocol: the colleague's confirmation of the invitation and the inviting

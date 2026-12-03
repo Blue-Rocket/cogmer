@@ -72,7 +72,8 @@ say in a sentence that the user approves the task there with their passkey, that
 passkey up first if they have none, that the command completes by itself once they approve, and that
 anyone who has the link can read this task's rooms while it runs. Do not run the command again.
 
-If the output says it recorded whoever sent an invitation link as a colleague verified by their
-link, give the reply link whole, on a line of its own, and say in a sentence that the user sends
-it back to that person the same way the invitation reached them, in the same chat or email, and
-that the room is offered to them once that person opens it. Do not shorten or rewrite the link.
+If the output says it opened an invitation's page, or gives the page's address, give an address
+whole, on a line of its own, and say in a sentence that the user confirms the invitation there
+with their passkey, which gives them the reply link to send back the same way the invitation
+reached them. Nothing is recorded until they confirm it. Do not open or confirm it yourself, and do
+not shorten or rewrite the address.

@@ -1832,11 +1832,11 @@ Neither link carries a secret or admits anybody, so a link read by somebody else
 them nothing: an invitation answered by somebody else brings a reply the inviting user
 does not confirm, and a reply to an invitation the user did not make is refused.
 
-A link acts only once its opener confirms it: with their passkey on the page the link opens,
-which works from any device the passkey reaches while one of the opener's machines is on;
-with a button on the page of the computer that runs cogmer; or by sending the command the page
-fills in a new Claude session. Each confirmation is the opener's own act, so that no page and no
-link acts for them.
+A link acts only once its opener confirms it with their passkey on the page the link opens,
+which works from any device the passkey reaches while one of the opener's machines is on. A
+command given a link opens that page on the opener's own service, or prints its address in a
+cloud task, and confirms nothing, so that a session whose model a room's content steers cannot
+confirm a link the opener never chose.
 
 Somebody new to cogmer who opens an invitation is offered an identity first, and the one tap that
 signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the

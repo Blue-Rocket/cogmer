@@ -6,11 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -293,25 +297,6 @@ func TestAFirstRunAcceptsAnInvitationOnceOnTheMachineItMade(t *testing.T) {
 	}
 }
 
-// A cloud session's command sends the link to one of its user's machines, which acts on it, since a
-// cloud session writes nothing to the user's lists (D-404; D-245).
-func TestACloudSessionSendsALinkToTheUsersMachine(t *testing.T) {
-	a, b, _, _, room := linkPair(t)
-	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := newCloudMachine(t, addCloudEnv(t, b, "web"))
-	var res linkResult
-	c.local(t, "/link/accept", linkRequest{Link: invitation}, &res)
-	if res.Error != "" || res.Reply == "" {
-		t.Fatalf("the cloud session's command: %+v", res)
-	}
-	if b.d.members.VerifiedBy(a.d.id.User) != verifiedByLink {
-		t.Error("the user's machine did not act on the link the cloud session sent")
-	}
-}
-
 // Every colleague verified by the words reads as verified by the words, and confirming a link
 // from a colleague the words verified leaves that so (D-404).
 func TestTheWordsOutrankALink(t *testing.T) {
@@ -351,10 +336,9 @@ func TestTheLinkConfirmationHashesAsFrozen(t *testing.T) {
 	}
 }
 
-// The link's page reads the invitation and reply a daemon made, fills in the command its buttons
-// open Claude with, and has the passkey sign with a first run only an invitation's acceptance, in
-// Node (D-404). It skips without Node.
-func TestTheLinksPageReadsALinkAndFillsInItsCommand(t *testing.T) {
+// The link's page reads the invitation and reply a daemon made, and has the passkey sign with a
+// first run only an invitation's acceptance, in Node (D-404). It skips without Node.
+func TestTheLinksPageReadsALink(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node on PATH")
@@ -374,7 +358,65 @@ func TestTheLinksPageReadsALinkAndFillsInItsCommand(t *testing.T) {
 	cmd.Env = append(os.Environ(), "COGMER_TEST_INVITATION="+invitation, "COGMER_TEST_REPLY="+res.Reply,
 		"COGMER_TEST_ROOM="+room.RoomName, "COGMER_TEST_FROM="+firstNonEmpty(from, "a colleague"))
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 3") {
+	if err != nil || !strings.Contains(string(out), "# pass 2") {
 		t.Fatalf("node --test: %v\n%s", err, out)
+	}
+}
+
+// No command records a link's confirmation: the only code that acts on a link is the session in
+// which the opener's passkey signs it on the link's page and a first run's acceptance, which the
+// passkey also signs, and no route lets a command, a page of the daemon's or a cloud session's
+// request act on one (D-404, an invitation link and its reply verify two colleagues over a channel
+// they trust, with no call; D-163, only a person's confirmation records a verification).
+func TestNoCommandPathConfirmsALink(t *testing.T) {
+	fset := token.NewFileSet()
+	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{"serveLink": true, "takeFirstRunAcceptance": true, "actOnLink": true}
+	acts := map[string]bool{"actOnLink": true, "acceptInvitation": true, "acceptReply": true}
+	for _, pkg := range pkgs {
+		for name, f := range pkg.Files {
+			for _, decl := range f.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Body == nil {
+					continue
+				}
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					switch x := n.(type) {
+					case *ast.CallExpr:
+						if sel, ok := x.Fun.(*ast.SelectorExpr); ok && acts[sel.Sel.Name] && !allowed[fn.Name.Name] {
+							t.Errorf("%s: %s acts on a link by calling %s, and only the passkey's confirmation may", name, fn.Name.Name, sel.Sel.Name)
+						}
+					case *ast.BasicLit:
+						if v, err := strconv.Unquote(x.Value); err == nil && (v == "/link/accept" || v == "/self/link") {
+							t.Errorf("%s: %s names the route %s, which would act on a link without the passkey", name, fn.Name.Name, v)
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
+}
+
+// A command given a link opens the link's page on its user's domain, where the passkey of that
+// domain signs, whatever domain the link came from (D-404).
+func TestACommandGivenALinkOpensItsPageOnTheUsersDomain(t *testing.T) {
+	a, _, _, _, room := linkPair(t)
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := linkPageFor("other.test", invitation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://other.test/i#" + linkFragment(invitation); page != want {
+		t.Errorf("the command opens %s, want %s", page, want)
+	}
+	if _, err := linkPageFor("other.test", "https://other.test/i#garbage"); err == nil {
+		t.Error("a link that is not one was given a page")
 	}
 }

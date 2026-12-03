@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"crypto/ed25519"
 	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
@@ -31,10 +30,11 @@ import (
 // invitation, the inviting machine and when it was made; the reply names the colleague's pairing
 // string, the invitation's value and the inviting machine.
 //
-// Opening a link acts on it only once its opener confirms it: on the link's page with their
+// Opening a link acts on it only once its opener confirms it on the link's page with their
 // passkey, which signs a record naming the link and a challenge from the opener's machine
-// (LinkConfirm), on the machines page of the computer that runs cogmer with a button, or by
-// sending the command the page fills in. The colleague's confirmation records the inviting user
+// (LinkConfirm), or accepts an invitation with their first run's tap. A command given a link opens
+// that page, or prints its address, and confirms nothing (D-163, only a person's confirmation
+// records a verification, and a mismatch records nothing). The colleague's confirmation records the inviting user
 // as verified by link and the room as awaiting their reply, and gives them the reply; the
 // inviting user's confirmation of the reply, on the machine that made the invitation, records the
 // colleague as verified by link and puts them on the room's guest list, and the offer then reaches
@@ -811,52 +811,6 @@ type linkRequest struct {
 	Link string `json:"link"`
 }
 
-// handleLinkPreview tells the machines page what to ask about the link it was opened with.
-func (d *Daemon) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
-	var req linkRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	p, _, err := parseLink(req.Link)
-	if err != nil {
-		writeJSON(w, linkAsk{Refused: err.Error()})
-		return
-	}
-	if !d.id.HasUser() || !IsP256ID(d.id.User) || d.isCloudSession() {
-		writeJSON(w, linkAsk{Kind: p.Kind, Refused: "this machine has no identity of a passkey user yet; run /cogmer:start here first"})
-		return
-	}
-	writeJSON(w, d.previewLink(p, time.Now()))
-}
-
-// handleLinkAccept acts on a link a person confirmed with the button of the machines page, or
-// that a command they sent gave, with the authority of whoever is signed in to this computer,
-// as every pairing, join and invitation made here does.
-func (d *Daemon) handleLinkAccept(w http.ResponseWriter, r *http.Request) {
-	var req linkRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	p, _, err := parseLink(req.Link)
-	if err == nil && d.isCloudSession() {
-		var res linkResult
-		if res, err = d.forwardLink(req.Link); err == nil {
-			writeJSON(w, res)
-			return
-		}
-	} else if err == nil {
-		var res linkResult
-		res, err = d.actOnLink(p, time.Now())
-		if err == nil {
-			writeJSON(w, res)
-			return
-		}
-	}
-	writeJSON(w, linkResult{Error: err.Error()})
-}
-
 type linkInviteRequest struct {
 	Room string `json:"room"`
 	Name string `json:"name"`
@@ -905,23 +859,6 @@ func (d *Daemon) handleLinksWaiting(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"made": made, "confirmed": confirmed})
 }
 
-// linkPagePolicy is the machines page's link page's policy: its own script, and no framing, so
-// that no other page can press its button.
-const linkPagePolicy = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-
-// handleLinkPage serves the page that a link's page on the domain sends an opener at this computer
-// to, with the link after `#`, where a button confirms it.
-func (d *Daemon) handleLinkPage(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", linkPagePolicy)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(linkPageHTML)
-}
-
-func handleLinkScript(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	_, _ = w.Write(linkPageScript)
-}
-
 // machineLabel is the name the user gave one of their machines, or its key's name.
 func (d *Daemon) machineLabel(key string) string {
 	certs, _ := d.members.displayCerts(d.id.User)
@@ -929,114 +866,6 @@ func (d *Daemon) machineLabel(key string) string {
 		return c.Name
 	}
 	return PeerName(key)
-}
-
-//go:embed link.html
-var linkPageHTML []byte
-
-//go:embed link.js
-var linkPageScript []byte
-
-// --- a cloud session's command, sent to one of the user's machines ---
-
-// selfLinkTag is the purpose tag of a cloud session's request that one of its user's machines act
-// on a link the session's command was given.
-const selfLinkTag = protocolNamespace + "/user-link/v1"
-
-type selfLinkPayload struct {
-	Link string `json:"link"`
-}
-
-// forwardLink has one of the user's machines act on a link a command in this cloud session was
-// given, since a cloud session writes nothing to the user's lists (D-245, a cloud session takes its
-// user's lists only from one of the user's machines). The command the user sent is the
-// confirmation, as it is on a computer.
-func (d *Daemon) forwardLink(link string) (linkResult, error) {
-	id := d.id
-	if !id.HasUser() || id.private == nil || !id.Chain.IsSession() || d.cloud == nil {
-		return linkResult{}, errors.New("this session speaks for nobody yet")
-	}
-	payload, err := json.Marshal(selfLinkPayload{Link: link})
-	if err != nil {
-		return linkResult{}, err
-	}
-	conf, err := d.clientConfig(id.User)
-	if err != nil {
-		return linkResult{}, err
-	}
-	var errs []string
-	for _, m := range d.cloudTargets() {
-		raw := make([]byte, 16)
-		if _, err := rand.Read(raw); err != nil {
-			return linkResult{}, err
-		}
-		chain := *id.Chain
-		req := selfListsRequest{
-			User: id.User, Signer: id.PeerID, Chain: &chain,
-			Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Nonce: base64.RawURLEncoding.EncodeToString(raw),
-			Endpoint: d.advertised(), Payload: payload,
-		}
-		req.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(id.private, selfRequestBytes(selfLinkTag, req.User, req.Signer, req.Timestamp, req.Nonce, req.Endpoint, req.Payload)))
-		client, err := clientFor(m.Endpoint, d.wakeFor(m.Endpoint, 30*time.Second), conf)
-		if err != nil {
-			continue
-		}
-		body, _ := json.Marshal(req)
-		resp, err := client.Post(peerURL("/self/link"), "application/json", strings.NewReader(string(body)))
-		name := firstNonEmpty(m.Name, PeerName(m.Machine))
-		if err != nil {
-			errs = append(errs, name+": "+err.Error())
-			continue
-		}
-		var res linkResult
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&res)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || err != nil {
-			errs = append(errs, name+": "+resp.Status)
-			continue
-		}
-		if res.Error != "" {
-			return res, errors.New(res.Error)
-		}
-		return res, nil
-	}
-	if len(errs) == 0 {
-		return linkResult{}, errors.New("this session knows none of your machines to send the link to yet")
-	}
-	return linkResult{}, fmt.Errorf("none of your machines took the link: %s", strings.Join(errs, "; "))
-}
-
-// handleSelfLink acts on a link a cloud session of this machine's own user sends, whose command
-// the user typed.
-func (d *Daemon) handleSelfLink(w http.ResponseWriter, r *http.Request) {
-	id := d.id
-	if !id.HasUser() || id.Chain.IsSession() {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
-		return
-	}
-	var req selfListsRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if err := d.checkSelfRequest(selfLinkTag, req, r); err != nil || req.Chain == nil || !req.Chain.IsSession() {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
-		return
-	}
-	var p selfLinkPayload
-	if err := json.Unmarshal(req.Payload, &p); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	link, _, err := parseLink(p.Link)
-	var res linkResult
-	if err == nil {
-		res, err = d.actOnLink(link, time.Now())
-	}
-	if err != nil {
-		res.Error = err.Error()
-	}
-	writeJSON(w, res)
 }
 
 // --- the commands ---
@@ -1067,33 +896,39 @@ func writeLinkInvitation(w io.Writer, r Room, name string) {
 	fmt.Fprintln(w, "can be answered for 30 days. Someone new to cogmer starts from the same link.")
 }
 
-// runLinkCommand acts on an invitation or reply link given to /cogmer:room-join or
-// /cogmer:peer-pair, which is the user's confirmation of it: on a computer the daemon records it,
-// and in a cloud session the daemon sends it to one of the user's machines.
+// linkPageFor is the address of the page that confirms link for a user of domain: the link's own
+// page, /i or /r, on the user's domain, whose passkey signs there, with the link after `#`.
+func linkPageFor(domain, link string) (string, error) {
+	p, frag, err := parseLink(link)
+	if err != nil {
+		return "", err
+	}
+	return "https://" + domain + "/" + p.Kind + "#" + frag, nil
+}
+
+// runLinkCommand is /cogmer:room-join and /cogmer:peer-pair given an invitation or reply link. It
+// records nothing: it opens the link's page on the user's domain in a browser on a computer, and
+// prints its address in a cloud task, where the user's passkey confirms it (D-404, an invitation
+// link and its reply verify two colleagues over a channel they trust, with no call; D-163, only a
+// person's confirmation records a verification, and a mismatch records nothing). A session that a
+// room's content manipulates can therefore open the page and never confirm what it shows.
 func runLinkCommand(link string) {
-	withMembership(func(m *Membership, id *Identity) {
-		if !id.HasUser() && !userIdentityGateOff() {
-			// A command typed before the identity exists runs again as `cogmer link` once the
-			// identity is made or the task approved (D-388; D-394).
-			if needsUserIdentityFor(id, taskIntent{Op: "link", Args: []string{link}}) {
-				return
-			}
-		}
-		var res linkResult
-		if err := postLocal("/link/accept", linkRequest{Link: link}, &res); err != nil {
-			log.Fatalf("the daemon did not answer: %v", err)
-		}
-		if res.Error != "" {
-			fmt.Printf("Nothing was recorded: %s.\n", strings.TrimSuffix(res.Error, "."))
-			os.Exit(1)
-		}
-		if res.Kind == linkKindInvitation {
-			fmt.Printf("Recorded %s as a colleague you verified by their link. Send this reply back to them the way\n", res.From)
-			fmt.Printf("their invitation reached you, in the same chat or email:\n\n  %s\n\n", res.Reply)
-			fmt.Printf(commandText("Once they open it, %s is offered to you, and /cogmer:room-join %s joins it.\n"), res.RoomName, res.RoomName)
-			return
-		}
-		fmt.Printf("%s is a colleague you verified by link and is on the guest list of %s. The invitation goes to\n", res.Added, res.RoomName)
-		fmt.Println("their machines now, and they join when they choose.")
-	})
+	var domain string
+	withMembership(func(_ *Membership, id *Identity) { domain = (&Daemon{id: id}).domain() })
+	page, err := linkPageFor(domain, link)
+	if err != nil {
+		fmt.Printf("Nothing was opened: %s.\n", strings.TrimSuffix(err.Error(), "."))
+		os.Exit(1)
+	}
+	what := "invitation"
+	if strings.Contains(page, "/r#") {
+		what = "reply"
+	}
+	if !inCloudContainer() && openInBrowser(page) == nil {
+		fmt.Printf("Opened the %s's page in your browser. Nothing is recorded until you confirm it there with your passkey.\n", what)
+		fmt.Printf("If no page opened, open this address yourself:\n\n  %s\n", page)
+		return
+	}
+	fmt.Printf("Open this address in a browser where you use your passkey, and confirm the %s there.\n", what)
+	fmt.Printf("Nothing is recorded until you do:\n\n  %s\n", page)
 }

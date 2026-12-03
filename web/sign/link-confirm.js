@@ -34,18 +34,6 @@ export function question(link) {
   return 'Add ' + (link.name || 'a colleague') + ' to your room?';
 }
 
-// command is the line that acts on the link in a Claude session.
-export function command(kind, href) {
-  return (kind === 'i' ? '/cogmer:room-join ' : '/cogmer:peer-pair ') + href;
-}
-
-// claudeLinks are the addresses that open Claude with the command filled in and unsent: a new
-// Claude Code session on claude.ai, and a new Cowork task in the Claude desktop app.
-export function claudeLinks(line) {
-  const q = encodeURIComponent(line);
-  return { code: 'https://claude.ai/code/new?q=' + q, cowork: 'claude://cowork/new?q=' + q };
-}
-
 // linkOpening is the first line of the session with one of the user's machines.
 export function linkOpening(credential, fragment) {
   return 'link ' + JSON.stringify({ credential, link: fragment });

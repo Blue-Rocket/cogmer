@@ -54,7 +54,7 @@ If the output has a line that begins "Next step", give it as the last sentence o
 in the words it uses. It is the one thing the user does next on the way to a first shared room,
 and the command's output reaches them only through you.
 
-If they gave a reply link, the output says either that the colleague is verified by link and on
-the room's guest list, which you say in a line, or that nothing was recorded and why, which you
-relay whole: a reply that differs from what they expected is the one place a substituted reply
-shows.
+If they gave a reply link, the output says it opened the reply's page, or gives its address. Give
+an address whole, on a line of its own, and say in a sentence that the user confirms the reply
+there with their passkey, and that nothing is recorded until they do. Do not open or confirm it
+yourself.

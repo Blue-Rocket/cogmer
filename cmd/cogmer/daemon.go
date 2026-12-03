@@ -308,10 +308,6 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/pair/offers", guardLocal(d.handlePairOffers))
 	// Invitation links and their replies (D-404). The page is a GET somebody navigated to, which
 	// does nothing until its button sends the guarded request.
-	mux.HandleFunc("/link", d.handleLinkPage)
-	mux.HandleFunc("/link.js", handleLinkScript)
-	mux.HandleFunc("/link/preview", guardLocal(d.handleLinkPreview))
-	mux.HandleFunc("/link/accept", guardLocal(d.handleLinkAccept))
 	mux.HandleFunc("/link/invite", guardLocal(d.handleLinkInvite))
 	mux.HandleFunc("/link/cancel", guardLocal(d.handleLinkCancel))
 	mux.HandleFunc("/link/waiting", d.handleLinksWaiting)

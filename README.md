@@ -200,9 +200,9 @@ In a session in the room, name the colleague you have not paired with:
 ```
 
 It prints a link to `cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
-share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, or on the
-computer that runs their cogmer, or by sending the command the page fills in a new Claude session,
-and the page gives them a reply link to send back the same way. When you open the reply and
+share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
+page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
+opens the same page, or prints its address in a cloud task, and confirms nothing by itself. When you open the reply and
 confirm it came from Ben, Ben is verified and admitted, and the room is offered to Ben's machines.
 Someone new to cogmer starts from the same link: the page sets up their identity first, and the
 same tap accepts the invitation.

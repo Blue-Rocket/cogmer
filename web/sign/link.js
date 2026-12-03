@@ -2,20 +2,19 @@
 // serves as this file (D-404, an invitation link and its reply verify two colleagues over a channel
 // they trust, with no call). The link is after #, so the domain's server never receives it. The
 // page confirms the link with the opener's passkey on one of their machines this browser
-// remembers, sends an opener at the computer that runs cogmer to that computer's own page, offers
-// the command to send from Claude, and offers someone new to cogmer an identity whose first tap
-// also accepts the invitation (D-397, a first run's records are signed by one passkey assertion).
+// remembers, which is the only way a link is confirmed, and offers someone new to cogmer an
+// identity whose first tap also accepts the invitation (D-397, a first run's records are signed by
+// one passkey assertion). A command given a link opens this page on its user's domain.
 
 import { dial } from './relay-client.js';
 import { known, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, command, claudeLinks, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readLink, question, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 
 const { ViewConn } = window.cogmerPoll;
 const SITE = location.hostname;
 const RELAY = 'wss://' + location.host + '/.cogmer/relay';
 const START = 'https://' + SITE + '/start';
-const LOCAL = 'http://127.0.0.1:4782/link#';
 const ASK_WITHIN = 8000;
 const MACHINES = 4;
 const $ = (id) => document.getElementById(id);
@@ -25,9 +24,6 @@ const $ = (id) => document.getElementById(id);
 let fragment = location.hash.slice(1);
 const resumed = fragment === 'resume';
 if (resumed) fragment = (pendingLink.get() || {}).fragment || '';
-const href = location.origin + '/' + (fragment ? (safeKind(fragment) || 'i') : 'i') + '#' + fragment;
-
-function safeKind(f) { try { return readLink(f).kind; } catch { return ''; } }
 
 function note(text, cls) {
   const p = document.createElement('p');
@@ -46,7 +42,7 @@ function showReply(res) {
     $('ask').textContent = res.added + ' is added to ' + res.roomName;
     note('The invitation goes to their machines now, and they join when they choose.', '');
   }
-  for (const id of ['passkey', 'computer', 'claude', 'new']) $(id).hidden = true;
+  for (const id of ['passkey', 'new']) $(id).hidden = true;
 }
 
 // ask opens a session with each machine this browser remembers, the latest first, until one tells
@@ -83,16 +79,8 @@ async function main() {
   if (link.kind === 'i') note('Confirm only an invitation that reached you from ' + (link.name || 'the colleague it names') + ' in a chat or email you share with them.');
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
-  const line = command(link.kind, href);
-  const opens = claudeLinks(line);
-  $('openCode').href = opens.code;
-  $('openCowork').href = opens.cowork;
-  $('line').textContent = line;
-  $('local').onclick = () => location.assign(LOCAL + href);
   $('start').href = START;
   $('ownComputer').href = START;
-  $('claude').hidden = false;
-  $('computer').hidden = false;
 
   const mem = known();
   const kept = pendingAccepted.get();
@@ -133,7 +121,7 @@ async function main() {
   }
   const session = await ask(mem);
   if (!session) {
-    note('None of the machines this browser has signed for answered. Confirm it on the computer that runs cogmer, or from Claude.');
+    note('None of the machines this browser has signed for answered. Open this link in a browser where you have signed for one of your machines with your passkey, such as the one /cogmer:self-machines opens, while that machine is on.');
     return;
   }
   const { vc, a } = session;
