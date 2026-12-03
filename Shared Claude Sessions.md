@@ -369,10 +369,13 @@ name is under the domain of its own user's service, and otherwise only through t
 
 A machine reaches a colleague whose service is on another domain through the relay of its own
 user's service, which passes the connection on to the relay of the colleague's service and reads
-none of it, so that a sandbox that reaches only the user's own service reaches every colleague.
+none of it, so that a sandbox that reaches only the user's own service reaches every colleague
+whose service cogmer's root certifies.
 A relay passes a connection on only to the relay of a service that cogmer's root certifies now,
 so that nobody can use it to reach anything else. The colleague's relay sees the connection come
-from the user's relay and not from the user's network address.
+from the user's relay and not from the user's network address. A colleague whose service the root
+does not certify now is reached at that service's relay from the user's machine itself, so that
+the service's users keep their colleagues wherever that relay can be reached.
 
 A machine of the move release, which only a user made before passkeys runs (section 6),
 advertises an overlay address instead, and connects to cogmer's relay as well, so that the
@@ -3262,7 +3265,7 @@ from the task itself.
 A Cowork task's sandbox reaches only the domains the user's account or organization allows, so
 cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
 for cogmer's own, are among them. That one entry covers everything a task reaches, colleagues on
-other services included, whom it reaches through the relay of the user's service, so that an owner
+other services cogmer's root certifies included, whom it reaches through the relay of the user's service, so that an owner
 allows one thing whatever services the user's colleagues use.
 
 When a task's sandbox refuses one of the names under the domain of the user's service, the
