@@ -305,6 +305,32 @@ func TestAStampUnderAWithdrawnKeyCountsForNothingUntilTheUserIsStampedAgain(t *t
 	}
 }
 
+// A user of a domain whose operator the root has revoked counts again with a stamp from the next
+// key, since a receiver checks no certificate of the user's domain and a stamp given again is the
+// next key's stamp of the same domain and hash (D-414, the root withdraws a stamp key by naming it
+// in its revocation list; D-370, a passkey user counts only with a stamp from cogmer's stamp
+// service, which stamps again a user it stamped before whatever the domain's certificate says).
+func TestAUserOfARevokedOperatorCountsAgainWithAStampFromTheNextKey(t *testing.T) {
+	m := testMembership(t)
+	u := newPasskeyTestUser(t, "lapsed")
+	pub, _, _ := ed25519.GenerateKey(nil)
+	c := u.chainFor(pub, "m")
+	operator := stateKeyFrom("operator/test")
+	if took, err := m.HoldRevocations(signRevocations(t, testRoot(), 1, testStampKey.id, operator.id)); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err == nil {
+		t.Fatal("a user stamped only under a withdrawn key passed a live act")
+	}
+	next := stateKeyFrom("stamp key 2")
+	_, domain, _ := splitUserID(u.id)
+	s := SignStamp(next.priv, newStampKeyCert(t, next), domain, stampUserHash(u.id))
+	c.Stamp = &s
+	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err != nil {
+		t.Errorf("a user of a revoked operator stamped again under the next key is refused: %v", err)
+	}
+}
+
 // A machine whose own stamp's key the root withdrew asks the stamp service for a new stamp and
 // carries it in its chain.
 func TestAMachineWhoseStampKeyIsWithdrawnIsStampedAgain(t *testing.T) {

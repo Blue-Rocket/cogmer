@@ -255,10 +255,12 @@ not be unpacked, so that a session asked why a command does not work answers fro
   `https://id.cogmer.ai/.cogmer/stamp` or the same path at `id.` and your organization's domain, to stamp it,
   sending your domain and a hash of your identity's identifier and nothing else. Colleagues
   accept your identity only with that stamp. cogmer learns how many identities each domain makes
-  and when; the stamp is never checked against a date, so it counts for as long as your identity
+  and when, and keeps your domain and the hash it stamped so that it can stamp your identity again;
+  the stamp is never checked against a date, so it counts for as long as your identity
   does, unless cogmer withdraws the key that stamped it, as after that key leaks. Your daemon then
   asks for a new stamp in the same way, by itself, when it starts and after each daily fetch of the
-  list below. `COGMER_STAMP_URL` names another place to ask.
+  list below, and is stamped again even if cogmer no longer certifies your domain's operator.
+  `COGMER_STAMP_URL` names another place to ask.
 - Your daemon fetches the list of hosting operators and stamp keys that cogmer has revoked from
   `id.cogmer.ai` when it starts and once a day after, so that a machine hosted by an operator cogmer
   has shut out stops reaching you within a day. cogmer sees your network address at each fetch and learns nothing
