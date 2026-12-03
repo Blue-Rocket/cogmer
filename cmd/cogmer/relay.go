@@ -722,8 +722,8 @@ func (a relayAddr) String() string  { return string(a) }
 func (l *relayListener) Addr() net.Addr { return relayAddr(schemeRelay + "://" + l.key) }
 
 // relaySelfCheck dials this machine's own key through the relay, as a colleague does, once the
-// registration is held, so a pass means a colleague can get this far (D-196, an address is reachable
-// when a connection from outside gets through it). The dial reaches this daemon's own listener,
+// registration is held, so a pass means a colleague can get this far (D-196, a relay address is
+// reachable when a connection from outside gets through it). The dial reaches this daemon's own listener,
 // which ends it at the TLS handshake, since this side presents nothing.
 func relaySelfCheck(l *relayListener) func(context.Context) SelfCheck {
 	return func(ctx context.Context) SelfCheck {

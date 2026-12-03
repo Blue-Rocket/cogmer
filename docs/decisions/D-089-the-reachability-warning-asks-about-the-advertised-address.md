@@ -13,10 +13,11 @@ its domain's relay or at a hosted machine's certified public name), is reachable
 daemon is attached to its relay and a connection from outside gets through it (D-196, a relay
 address is reachable when a connection from outside gets through it), and otherwise the warning
 says whether no daemon answers, the daemon could not start, it runs no relay connection, it is
-attached to no relay, or the test connection failed. A TCP address is checked for the three
-causes that leave it unreachable, that no daemon has published an address, that the daemon could
-not start, or that it ran and negotiated no route out, so that the user is sent to the right
-remedy.
+attached to no relay, or the test connection failed. A machine advertises a TCP address only
+before a daemon has recorded its relay address, or when its environment names one, and the
+warning says which of three causes leaves such an address unreachable, that no daemon has
+recorded an address, that the daemon could not start, or that the address recorded or named is
+loopback, so that the user is sent to the right remedy.
 
 **Support.**
 - The bind address is loopback by default and remains so while the machine advertises its
@@ -26,11 +27,12 @@ remedy.
   `TestPairingReachabilityWarnsOnlyWhenItShould`.
 - Every path that hands a user's identity to somebody else comes through one function, so a
   check kept there travels with the string. `cmd/cogmer/main.go`, `printPairingInvitation`.
-- "No daemon has ever published an address, so this one is a guess" is fixed by starting a
-  session, "a daemon ran and negotiated no route out" is fixed by setting `COGMER_PEER_ADDR`,
+- "No daemon has recorded an address, so this one is a guess" is fixed by starting a session,
   and "the daemon could not start" is fixed by whatever holds its address, which the daemon
-  wrote down. Sending a user to start a session that has started wastes their time.
-  `cmd/cogmer/main.go`, `endpointRecorded` and `daemonBlockedReason`,
+  wrote down. A recorded loopback address is fixed by restarting the daemon, which records its
+  relay address at every start, unless `COGMER_PEER_ENDPOINT` names that address. Sending a
+  user to start a session that has started wastes their time. `cmd/cogmer/main.go`,
+  `checkReachable`, `endpointRecorded`, `daemonBlockedReason` and `runDaemon`,
   `cmd/cogmer/pairview_test.go`, `TestPairingReachabilityDistinguishesItsTwoCauses` and
   `TestPairingReachabilityNamesABlockedDaemon`.
 - A string with an unreachable address is useless to a colleague, and a note printed after it

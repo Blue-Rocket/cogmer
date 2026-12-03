@@ -263,15 +263,7 @@ Two peers on different networks, each behind its own router, reach each other wi
 
 No container test runs two domains: the harness gives every machine one `COGMER_DOMAIN` and one relay served on the host at a port, an address at a relay served at a port is not `relay.<domain>`, and the relay fetches each domain's certificate from `https://id.<domain>`, so a test needs a relay image, a network for each domain and a TLS server of each domain's documents. A run on staging with a second certified domain, a machine on each and a sandbox that allows only one of them would show the route end to end.
 
-**Only one address is ever tried for a peer, and none is demoted, aged or
-rehabilitated.** Section 4 of the specification, "The lifecycle of a peer address",
-has an address used as one of several candidates tried together, demoted by
-silence, invalidated by a wrong key, aged at a rate set by what it names, and
-restored by evidence. `known_peers` holds one endpoint per peer with the time it was
-recorded, replaced when the peer advertises another (read on 2026-09-28). D-103 (an
-address belongs to a machine, and is stored in one place) gave each address the owner
-the lifecycle needs, and nothing past that is built. D-183 (a receiver orders candidate
-addresses by class and never by a configured sort) is the decision that would build it.
+**Several relays answering at one name would leave a machine unreachable to a colleague whose dial reaches another of them, because no relay finds which relay holds a key.** The daemon's side is built: a daemon spreads the opening of each WebSocket to its relay over the addresses `relay.<domain>` resolves to, within 20 seconds, and registers again within a minute when its relay goes (D-416, a daemon bounds the opening of each WebSocket to its relay at 20 seconds, shared among the relay name's addresses; D-415, a daemon pings its relay every 30 seconds and registers again when an answer does not come within 15 seconds). The relay's side is not: a dial is joined only by the relay that holds the machine's registration, so D-335 (a machine's relay address is its machine key, and cogmer's relay serves it unless the address names another) keeps cogmer's relay network at one server until a network of several finds which server holds a key. The hosting proposal `docs/work/several-servers.md`, on the `build-h` branch, plans a table the relays share of which relay holds each key. Until a relay reads such a table, one relay answers at each name, and a relay that restarts loses its machines for under a minute.
 
 ## First contact without a paste
 

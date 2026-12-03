@@ -145,8 +145,9 @@ func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
 	}
 }
 
-// "No daemon has run" and "a daemon ran and has no route out" need different
-// answers: one is fixed by starting a session, the other by setting an address.
+// "No daemon has run" and "a loopback address was recorded" need different
+// answers: one is fixed by starting a session, the other by restarting the daemon,
+// which records its relay address when it starts.
 func TestPairingReachabilityDistinguishesItsTwoCauses(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("COGMER_HOME", home)
@@ -160,8 +161,8 @@ func TestPairingReachabilityDistinguishesItsTwoCauses(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, noRoute := pairingReachable("127.0.0.1:4783")
-	if !strings.Contains(noRoute, "COGMER_PEER_ADDR") {
-		t.Fatalf("with a daemon-recorded loopback address, the advice was %q; it should name the setting that fixes it", noRoute)
+	if !strings.Contains(noRoute, "self-restart") || strings.Contains(noRoute, "COGMER_PEER_ADDR") {
+		t.Fatalf("with a recorded loopback address, the advice was %q; it should send the person to restart the daemon, and not to the bind address, which changes nothing advertised", noRoute)
 	}
 	if guessed == noRoute {
 		t.Fatal("both causes give the same advice, so one of them sends the person somewhere useless")

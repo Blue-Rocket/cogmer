@@ -2511,7 +2511,8 @@ func runPair(args []string) {
 		// checks for an inbound exchange before it dials, so if they reach us the
 		// nonce is already here and the same two words come out. Refusing to start
 		// made a working arrangement look broken -- and it is the arrangement a
-		// colleague behind a NAT that nothing can traverse actually needs.
+		// colleague who sent only their key needs, since this machine's relay address
+		// in the string they hold reaches it.
 		fmt.Println("They sent a key but no address, so you cannot dial them. That still works:")
 		fmt.Println("only one of you needs a reachable address, and they can reach you.")
 		fmt.Printf("If nothing happens within %s, ask them for their whole pairing string.\n\n", verifyTimeout)
@@ -3081,9 +3082,12 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 				"      The daemon records a real one when it starts, which happens when a\n" +
 				"      agent session starts. Start one and run this again.", ""
 		}
-		return false, "that address is loopback, so nobody else can reach it. No route out\n" +
-			"      was negotiated; set COGMER_PEER_ADDR to an address they can reach\n" +
-			"      and restart the daemon.", ""
+		// A daemon records its relay address at every start (runDaemon), so a recorded
+		// loopback address is one no daemon has started since, or one the environment
+		// names in place of the relay address.
+		return false, "that address is loopback, so nobody else can reach it. The daemon\n" +
+			commandText("      records its relay address when it starts, so /cogmer:self-restart puts\n") +
+			"      that in its place, unless COGMER_PEER_ENDPOINT names this one.", ""
 	}
 	return true, "", ""
 }

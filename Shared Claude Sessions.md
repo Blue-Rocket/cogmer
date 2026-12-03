@@ -335,10 +335,8 @@ the next ten minutes, so that the dialer does not wait a second at every connect
 name it cannot reach.
 
 A machine notices within a minute that its relay has gone, whether the relay closed the
-connection or stopped answering, and tries to register again within seconds, at another of the
-relay's addresses when its name has several, so that when a relay restarts, or one of the relays
-behind a name fails, the machine's colleagues lose it for less than a minute rather than for
-several.
+connection or stopped answering, and tries to register again within seconds, so that when its
+relay restarts the machine's colleagues lose it for less than a minute rather than for several.
 
 Which path connected appears in no room's identity, in no event, and in no ordinary output a
 user sees.
@@ -347,12 +345,17 @@ What synchronization means is independent of the transport that carries it.
 
 ## How an address is obtained
 
-A daemon discovers the address it is reachable at, and never derives one from its
-own hostname. A hostname is often not a routable address: it may be a purely local
-name, may resolve only by mDNS, may resolve to a private address no other machine can
-reach, and is often not the name the transport knows the machine by.
+A daemon makes its address from its machine key and the relay of its user's service, and
+never from its own hostname. A hostname is often not a routable address: it may be a purely
+local name, may resolve to a private address no other machine can reach, and is not the name
+the relay knows the machine by.
 
-A daemon that cannot determine a reachable address says so, rather than offering an
+A hosted machine's public name comes from the certificate its operator gives the machine. A
+dialer holds that certificate with the machine's other certificates, and reads the name from it
+before each dial, and no machine advertises it, so that only a name the operator certified is
+ever dialed before the relay.
+
+A daemon that cannot show that its address is reachable says so, rather than offering an
 invitation that cannot be used.
 
 An address is reachable when a connection from outside gets through it, and having the
@@ -444,41 +447,35 @@ far it can be trusted:
   user's machines whenever the two exchange what they know, since a user's machines
   may share no room.
 
+A hosted machine's public name enters by none of these, since it is read from the machine's
+certificate and not recorded as an address.
+
 Only an address that identifies a machine is advertised. A relay address or an overlay
 address may appear in a pairing string, an invitation or a stored record. A private address may
 not appear in any of them, because an advertisement outlives the network it was true
 on.
 
-An address is a candidate, not a fact. Which address works is a property of the pair
-of machines, so only the side attempting the connection can find out.
-
-The address that answered is remembered, with the time it answered, and tried first
-next time. The record is a hint about where a machine was, and is discarded when it
-stops working.
+Which path to a hosted machine connects is a property of the pair of machines, so only
+the dialing side finds out, and the dialer alone orders the paths it tries. Nothing the
+dialed machine says, and no setting, changes the order.
 
 ### How an address is invalidated
 
-Nothing announces that a machine has moved, and the evidence that arrives instead
-comes in kinds that are treated differently.
+A machine has one recorded address, and nothing it does on the network makes that address
+false. A relay address names the machine's key, and the relay finds the machine wherever it
+connects from, so moving the machine, closing it and opening it elsewhere leave the address
+true. A refused connection, a timeout or a missing route therefore leaves the address
+recorded, and the next poll tries it again, since a sleeping machine, a closed laptop and a
+hotel's captive portal produce them as surely as a machine that is gone does. The keys in an
+overlay address do not age either.
 
-Silence is weak evidence. A refused connection, a timeout and a missing route are
-what a wrong address produces, and equally what a sleeping machine, a closed laptop
-and a hotel's captive portal produce. So silence moves an address down the order of
-candidates, and never removes it.
+Every connection is pinned to keys already verified (section 25), so a path that answers
+with a key no known user vouches for gives the dialer nothing, and the address, which names
+the machine's own key, is kept.
 
-A wrong key is strong evidence. Every connection is pinned to a key already verified
-(section 25), so an address that answers with a different key is no longer that
-machine's, and it is invalidated at once.
-
-An address that is not refreshed grows less likely to be true, at a rate that depends
-on what it names. A private address does not outlive the network it was learned on.
-A public address may be tried for longer. The key in a relay address and the keys in an
-overlay address do not age, and the relay network keeps its rendezvous current.
-
-A machine that advertises a different address has moved, and the new address replaces
-the old one. The old one is superseded rather than disproved, since the machine may
-return to it, but keeping both would grow a machine's addresses with every network
-it visits.
+A machine that advertises a different address, as one does whose user starts running a
+relay of their own, is recorded at the new address, which replaces the old one, so that a
+machine has one address to try.
 
 Forgetting a colleague removes every address recorded for any of their machines, so a
 later meeting is a first meeting.
@@ -504,19 +501,6 @@ A connection is abandoned when the key on the other side belongs to no machine a
 known user vouches for, before this machine presents anything of its own, so whoever
 holds a reassigned address learns that something tried to connect and nothing about
 who.
-
-### Whether an address is ever rehabilitated
-
-An address is rehabilitated by evidence, and never by time. Time can cast doubt on
-an address, but cannot restore confidence in one, because nothing has happened.
-
-An address demoted for silence returns to ordinary standing the moment it answers,
-which is why silence demotes rather than removes. An address set aside for age is
-current again when the machine advertises it afresh, or when it answers.
-
-An address invalidated by a wrong key returns only by presenting the right key. A
-reassigned address can be reassigned back, and a connection that succeeds against
-the expected identity is proof of that.
 
 ---
 

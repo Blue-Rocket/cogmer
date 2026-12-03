@@ -4,9 +4,11 @@
 
 **Decision.** A machine's label is for attribution and display, and nothing routes by
 it. An endpoint is where a machine can be reached. It is opaque to the protocol, and the
-daemon discovers it from the transport in use rather than deriving it from the
-hostname. An endpoint in an invitation is a hint needed only until the joining machine
-learns the room's members, and an invitation may carry several.
+daemon takes it from the transport, which makes a relay address of the machine key, rather
+than deriving it from the hostname. An endpoint in an invitation is a hint needed only until the joining machine
+learns the room's members, and an invitation carries one, the inviting machine's relay
+address (D-342, a machine is reached through its domain's relay or at a hosted machine's
+certified public name).
 
 **Support.**
 - A machine answers to several names, and the one that resolves may be an address no
