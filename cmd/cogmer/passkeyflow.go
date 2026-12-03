@@ -268,7 +268,7 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A user is made only under a domain cogmer's root has certified (D-356, the root
-	// certifies an operator's domain, name and key for a period).
+	// certifies an operator's domain and key for a period).
 	if _, err := d.certifiedDomain(r.Context()); err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return

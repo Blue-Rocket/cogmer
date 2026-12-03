@@ -123,7 +123,7 @@ func (m *Membership) checkOperator(h *HostedLink) error {
 		return nil
 	}
 	if l, ok := m.Revocations(); ok && l.Revokes(h.OperatorKey) {
-		return fmt.Errorf("cogmer has revoked its operator %s (revocation list version %d)", h.OperatorName, l.Version)
+		return fmt.Errorf("cogmer has revoked its operator %s (revocation list version %d)", h.Domain, l.Version)
 	}
 	return nil
 }
@@ -355,7 +355,7 @@ func (m *Membership) HostedBy(user string, now time.Time) []uiHosted {
 	seen := map[uiHosted]bool{}
 	var out []uiHosted
 	for _, link := range best {
-		v := uiHosted{Operator: link.OperatorName}
+		v := uiHosted{Operator: link.Domain}
 		if err := link.LiveAt(now); err != nil {
 			v.Refused = "its operator's certificate is not current"
 		}

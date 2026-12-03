@@ -49,25 +49,21 @@ const (
 	revocationsScheme  = 1
 )
 
-// maxOperatorName bounds what a colleague's view shows of an operator, and maxRevoked
-// the keys one list may name.
+// maxRevoked bounds the keys one list may name.
 const (
-	maxOperatorName = 64
-	maxRevoked      = 10000
+	maxRevoked = 10000
 	// maxStatement bounds an operator's statement of where it departs from cogmer's
 	// commitments, which every colleague of its users is shown.
 	maxStatement = 4096
 )
 
-// OperatorCert is the root's certificate of an operator: the name a colleague is shown,
-// the key that certifies the machines it hosts, the domain that identifies the operator,
+// OperatorCert is the root's certificate of an operator: the key that certifies the
+// machines it hosts, the domain that identifies the operator and that a colleague is shown,
 // under which its users' passkeys and its machines' public names fall, and when the
-// certificate counts (D-356, the root certifies an operator's domain, name and key for a
-// period).
+// certificate counts (D-356, the root certifies an operator's domain and key for a period).
 type OperatorCert struct {
 	Scheme    int    `json:"scheme"`
 	Root      string `json:"root"`
-	Name      string `json:"name"`
 	Key       string `json:"key"`
 	Domain    string `json:"domain"`
 	NotBefore string `json:"notBefore"`
@@ -102,8 +98,7 @@ type Hosting struct {
 
 // HostedLink is what a verified chain says of the operator that hosts its machine.
 type HostedLink struct {
-	OperatorName string
-	OperatorKey  string
+	OperatorKey string
 	// Domain is the domain the operator's certificate names, under which its machines'
 	// public names fall and at whose wake host they are woken (D-350, a sender wakes a
 	// hosted machine before a request that must reach it, and never before a poll).
@@ -133,7 +128,6 @@ func (c OperatorCert) signingBytes() ([]byte, error) {
 		b.str(protocolNamespace + "/operator-cert/v1")
 		b.num(uint64(c.Scheme))
 		b.str(c.Root)
-		b.str(c.Name)
 		b.str(c.Key)
 		b.str(c.Domain)
 		b.str(c.NotBefore)
@@ -185,27 +179,12 @@ func parseCertTime(what, s string) (time.Time, error) {
 	return t, nil
 }
 
-func checkOperatorName(name string) error {
-	if strings.TrimSpace(name) == "" || len(name) > maxOperatorName {
-		return fmt.Errorf("operator name is empty or longer than %d bytes", maxOperatorName)
-	}
-	for _, r := range name {
-		if r < 0x20 || r == 0x7f || r == '�' {
-			return errors.New("operator name holds a control character or is not UTF-8")
-		}
-	}
-	return nil
-}
-
 // Verify checks the certificate's fields and the root's signature, and reads no clock,
 // so that an event a hosted machine signed verifies after its operator's certificate
 // ends; a live act also calls LiveAt.
 func (c OperatorCert) Verify() error {
 	msg, err := c.signingBytes()
 	if err != nil {
-		return err
-	}
-	if err := checkOperatorName(c.Name); err != nil {
 		return err
 	}
 	if _, err := PublicFromPeerID(c.Key); err != nil {
@@ -328,7 +307,7 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 	}
 	from, _ := parseCertTime("start", op.NotBefore)
 	until, _ := parseCertTime("end", op.NotAfter)
-	return HostedLink{OperatorName: op.Name, OperatorKey: op.Key,
+	return HostedLink{OperatorKey: op.Key,
 		Domain: op.Domain, PublicName: mc.PublicName, NotBefore: from, NotAfter: until}, nil
 }
 
@@ -336,10 +315,10 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 // ended, for a connection, a sync request or a verification step.
 func (l HostedLink) LiveAt(now time.Time) error {
 	if now.Before(l.NotBefore) {
-		return fmt.Errorf("the certificate of its operator %s starts at %s", l.OperatorName, l.NotBefore.Format(time.RFC3339))
+		return fmt.Errorf("the certificate of its operator %s starts at %s", l.Domain, l.NotBefore.Format(time.RFC3339))
 	}
 	if !now.Before(l.NotAfter) {
-		return fmt.Errorf("the certificate of its operator %s ended at %s", l.OperatorName, l.NotAfter.Format(time.RFC3339))
+		return fmt.Errorf("the certificate of its operator %s ended at %s", l.Domain, l.NotAfter.Format(time.RFC3339))
 	}
 	return nil
 }

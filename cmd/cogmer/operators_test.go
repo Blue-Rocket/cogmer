@@ -54,9 +54,9 @@ func withRoots(t *testing.T, roots ...*softPasskey) {
 
 func certTime(t time.Time) string { return t.UTC().Truncate(time.Second).Format(time.RFC3339) }
 
-func signOperator(t *testing.T, root *softPasskey, domain, name string, key stateKey, from, until time.Time) OperatorCert {
+func signOperator(t *testing.T, root *softPasskey, domain string, key stateKey, from, until time.Time) OperatorCert {
 	t.Helper()
-	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t), Name: name,
+	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t),
 		Key: key.id, Domain: domain, NotBefore: certTime(from), NotAfter: certTime(until)}
 	h := c.Hash()
 	a := root.assert(t, h[:])
@@ -119,7 +119,7 @@ func newHostedFixture(t *testing.T, from, until time.Time) *hostedFixture {
 	f := &hostedFixture{root: newSoftRoot(t), opKey: stateKeyFrom("operator/cogmer"),
 		user: &hostedUser{p: newPasskeyUser(t, "hosted-user"), t: t}, machine: stateKeyFrom("hosted-user/machine")}
 	withRoots(t, f.root)
-	op := signOperator(t, f.root, testDomain, "cogmer", f.opKey, from, until)
+	op := signOperator(t, f.root, testDomain, f.opKey, from, until)
 	f.chain = Chain{
 		Shared:  f.user.share(1),
 		Machine: f.user.certify(1, f.machine, KindMachine, "hosted", 1),
@@ -140,7 +140,7 @@ func TestAnOperatorCertificateVerifiesUnderEitherRootKey(t *testing.T) {
 	withRoots(t, a, b)
 	now := time.Now()
 	for _, root := range []*softPasskey{a, b} {
-		c := signOperator(t, root, "cogmer.ai", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
+		c := signOperator(t, root, "cogmer.ai", stateKeyFrom("op"), now, now.Add(time.Hour))
 		if err := c.Verify(); err != nil {
 			t.Errorf("a certificate the root key %.16s signed is refused: %v", root.ID(t), err)
 		}
@@ -186,7 +186,7 @@ func TestARecordTheKMSKeySignsVerifiesAsTheRoots(t *testing.T) {
 	t.Cleanup(func() { rootKeys = old })
 	now := time.Now()
 
-	c := OperatorCert{Scheme: operatorCertScheme, Root: kmsID, Name: "cogmer",
+	c := OperatorCert{Scheme: operatorCertScheme, Root: kmsID,
 		Key: stateKeyFrom("op").id, Domain: "cogmer.ai", NotBefore: certTime(now), NotAfter: certTime(now.Add(time.Hour))}
 	a := kmsDigestSign(t, kms, c.Hash())
 	c.Assertion = &a
@@ -218,7 +218,7 @@ func TestAnOperatorCertificateNotSignedByTheRootIsRefused(t *testing.T) {
 	withRoots(t, root)
 	now := time.Now()
 
-	forged := signOperator(t, stranger, "cogmer.ai", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
+	forged := signOperator(t, stranger, "cogmer.ai", stateKeyFrom("op"), now, now.Add(time.Hour))
 	if err := forged.Verify(); err == nil || !strings.Contains(err.Error(), "not one of cogmer's root keys") {
 		t.Errorf("a certificate signed by a key outside the program verified, or was refused for another reason: %v", err)
 	}
@@ -229,18 +229,18 @@ func TestAnOperatorCertificateNotSignedByTheRootIsRefused(t *testing.T) {
 		t.Error("a certificate naming the root and signed by another key verified")
 	}
 
-	// A certificate the root signed, with its name changed after, does not verify.
-	good := signOperator(t, root, "cogmer.ai", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
-	good.Name = "Someone Else"
+	// A certificate the root signed, with its domain changed after, does not verify.
+	good := signOperator(t, root, "cogmer.ai", stateKeyFrom("op"), now, now.Add(time.Hour))
+	good.Domain = "someone-else.ai"
 	if err := good.Verify(); err == nil {
-		t.Error("a certificate whose name changed after the root signed it verified")
+		t.Error("a certificate whose domain changed after the root signed it verified")
 	}
 
 	// A user's passkey, even one whose key the program names as a root, signs for the
 	// site cogmer.ai and never for the root's.
 	user := newSoftPasskey(t)
 	withRoots(t, user)
-	c := signOperator(t, user, "cogmer.ai", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
+	c := signOperator(t, user, "cogmer.ai", stateKeyFrom("op"), now, now.Add(time.Hour))
 	if err := c.Verify(); err == nil || !strings.Contains(err.Error(), "site other than root.cogmer.ai") {
 		t.Errorf("an assertion for the user's site passed as the root's, or was refused for another reason: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestAnUnverifiedRootSignatureIsRefused(t *testing.T) {
 	root.flags = flagUserPresent
 	withRoots(t, root)
 	now := time.Now()
-	c := signOperator(t, root, "cogmer.ai", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
+	c := signOperator(t, root, "cogmer.ai", stateKeyFrom("op"), now, now.Add(time.Hour))
 	if err := c.Verify(); err == nil || !strings.Contains(err.Error(), "did not verify the user") {
 		t.Errorf("a root signature that says the user was not verified was accepted, or refused for another reason: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestTheProgramWithNoRootKeyAcceptsNoOperator(t *testing.T) {
 	root := newSoftRoot(t)
 	withRoots(t)
 	now := time.Now()
-	c := signOperator(t, root, "cogmer.ai", "cogmer", stateKeyFrom("op"), now, now.Add(time.Hour))
+	c := signOperator(t, root, "cogmer.ai", stateKeyFrom("op"), now, now.Add(time.Hour))
 	if err := c.Verify(); err == nil {
 		t.Error("an operator certificate verified with no root key in the program")
 	}
@@ -274,7 +274,7 @@ func TestAHostedMachineChainVerifiesAndNamesItsOperator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if link.Hosted == nil || link.Hosted.OperatorName != "cogmer" || link.Hosted.PublicName != "k3x9q."+testDomain {
+	if link.Hosted == nil || link.Hosted.Domain != testDomain || link.Hosted.PublicName != "k3x9q."+testDomain {
 		t.Fatalf("the chain's link does not name its operator and public name: %+v", link.Hosted)
 	}
 	if err := link.LiveAt(now); err != nil {
@@ -473,7 +473,7 @@ func TestTheGuestViewNamesTheOperatorOfAHostedMachine(t *testing.T) {
 	if err := m.StoreChain(f.chain); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.HostedBy(f.user.id(), now); len(got) != 1 || got[0] != (uiHosted{Operator: "cogmer"}) {
+	if got := m.HostedBy(f.user.id(), now); len(got) != 1 || got[0] != (uiHosted{Operator: testDomain}) {
 		t.Fatalf("the view shows %v for a machine cogmer hosts", got)
 	}
 	if _, err := m.HoldRevocations(signRevocations(t, f.root, 1, f.opKey.id)); err != nil {
@@ -528,7 +528,7 @@ func TestThePluginCarriesTheRevocationListTheProgramCarries(t *testing.T) {
 // would change signer and verifier together (D-058, signature schemes are kept, never
 // replaced).
 func TestOperatorRecordsSignTheBytesTheirSchemeFixed(t *testing.T) {
-	op := OperatorCert{Scheme: 1, Root: "p256:root", Name: "cogmer", Key: "ed25519:key",
+	op := OperatorCert{Scheme: 1, Root: "p256:root", Key: "ed25519:key",
 		Domain: "cogmer.ai", NotBefore: "2026-12-01T00:00:00Z", NotAfter: "2027-12-01T00:00:00Z",
 		Statement: "Keeps each room's turns for 90 days."}
 	hc := HostedCert{Scheme: 1, Operator: "cogmer.ai", User: "p256:user", Machine: "ed25519:machine", PublicName: "k3x9q.cogmer.ai"}
@@ -542,7 +542,7 @@ func TestOperatorRecordsSignTheBytesTheirSchemeFixed(t *testing.T) {
 }
 
 var operatorVectors = map[string]string{
-	"operator":    "44ac82ffeb1ad29789ab37108df24aac6b89a6e64f775b6ab08efe5e45b65119",
+	"operator":    "c2eb6e287a55ef1df33149b8c5ff3a78b4667d48e778d2d35efd8c512af1fc1b",
 	"hosted":      "4f8cf3198f048f16dd01094e86962a8bbe49383ef44f2052ed3ba9453f35f653",
 	"revocations": "3a4ff3b9fc4692b5a9825689fd52c313cc7aa9a644c9ad333ab997b5ac4853e4",
 }
@@ -580,7 +580,7 @@ func TestARunningDaemonReadsTheHostingFileAgainWhenItChanges(t *testing.T) {
 
 	// The operator renews its certificate, and the machine carries the new one.
 	renewed := *f.chain.Hosting
-	renewed.Operator = signOperator(t, f.root, testDomain, "cogmer", f.opKey, now.Add(-time.Hour), now.Add(48*time.Hour))
+	renewed.Operator = signOperator(t, f.root, testDomain, f.opKey, now.Add(-time.Hour), now.Add(48*time.Hour))
 	write(renewed)
 	d.reloadHosting(true)
 	if d.id.Chain.Hosting == nil || d.id.Chain.Hosting.Operator.NotAfter != renewed.Operator.NotAfter {
@@ -612,7 +612,7 @@ func TestAnOperatorHostsMachinesOnlyForUsersOfItsOwnDomain(t *testing.T) {
 		domain string
 		ok     bool
 	}{{testDomain, true}, {"acme.test", false}} {
-		op := signOperator(t, root, c.domain, "an operator", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+		op := signOperator(t, root, c.domain, opKey, now.Add(-time.Hour), now.Add(time.Hour))
 		h := Hosting{Operator: op, Machine: CertifyHosted(opKey.priv, c.domain, user, machine.pub, "k3x9q."+c.domain)}
 		_, err := h.Verify(user, machine.id)
 		if (err == nil) != c.ok {
@@ -626,7 +626,7 @@ func TestAnOperatorHostsMachinesOnlyForUsersOfItsOwnDomain(t *testing.T) {
 	// operator hosts a machine for them (D-357, a hosted machine is marked by a certificate
 	// from its operator's key), however good the operator's certificates are.
 	phrase := newStateUser("phrase-user").id()
-	op0 := signOperator(t, root, testDomain, "an operator", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+	op0 := signOperator(t, root, testDomain, opKey, now.Add(-time.Hour), now.Add(time.Hour))
 	h := Hosting{Operator: op0, Machine: CertifyHosted(opKey.priv, testDomain, phrase, machine.pub, "k3x9q."+testDomain)}
 	if _, err := h.Verify(phrase, machine.id); err == nil || !strings.Contains(err.Error(), "recovery phrase") {
 		t.Errorf("a machine hosted for a recovery-phrase user was taken, or refused for another reason: %v", err)
@@ -637,7 +637,7 @@ func TestAnOperatorHostsMachinesOnlyForUsersOfItsOwnDomain(t *testing.T) {
 	p := newSoftPasskey(t)
 	p.domain, p.rpID, p.origin = sub, sub, "https://"+sub
 	subUser := p.ID(t)
-	op := signOperator(t, root, sub, "an operator", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+	op := signOperator(t, root, sub, opKey, now.Add(-time.Hour), now.Add(time.Hour))
 	for _, c := range []struct {
 		user, name string
 		ok         bool

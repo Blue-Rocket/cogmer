@@ -28,7 +28,7 @@ func newTestOperator(t *testing.T) *testOperator {
 	withRoots(t, root)
 	key := stateKeyFrom("operator/test")
 	now := time.Now()
-	return &testOperator{key: key, cert: signOperator(t, root, testDomain, "cogmer", key, now.Add(-time.Hour), now.Add(time.Hour))}
+	return &testOperator{key: key, cert: signOperator(t, root, testDomain, key, now.Add(-time.Hour), now.Add(time.Hour))}
 }
 
 // hostedMachine is machine for one this operator hosts at publicName.

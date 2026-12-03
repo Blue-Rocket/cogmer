@@ -761,7 +761,7 @@ func (m *box) createUserAs(p *softPasskey, req createRequest) string {
 	t.Helper()
 	m.passkey = p
 	// The machine keeps the test root's certificate of its user's domain, as it would after
-	// fetching it from the domain (D-356, the root certifies an operator's domain, name and key
+	// fetching it from the domain (D-356, the root certifies an operator's domain and key
 	// for a period).
 	cert, _ := json.Marshal(testDomainCert(t, p.domain))
 	if _, err := m.drive("write", "/h/.cogmer/"+domainCertFile, cert); err != nil {

@@ -46,9 +46,9 @@ func newForwardFixture(t *testing.T, ownTLS bool) *forwardFixture {
 	withRoots(t, f.root)
 	now := time.Now()
 	f.ownOperator = &testOperator{key: stateKeyFrom("operator/own")}
-	f.ownOperator.cert = signOperator(t, f.root, ownDomain, "own", f.ownOperator.key, now.Add(-time.Hour), now.Add(time.Hour))
+	f.ownOperator.cert = signOperator(t, f.root, ownDomain, f.ownOperator.key, now.Add(-time.Hour), now.Add(time.Hour))
 	f.farOperator = &testOperator{key: stateKeyFrom("operator/far")}
-	f.farOperator.cert = signOperator(t, f.root, testDomain, "far", f.farOperator.key, now.Add(-time.Hour), now.Add(time.Hour))
+	f.farOperator.cert = signOperator(t, f.root, testDomain, f.farOperator.key, now.Add(-time.Hour), now.Add(time.Hour))
 	f.certs[ownDomain], f.certs[testDomain] = f.ownOperator.cert, f.farOperator.cert
 
 	certSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,15 +172,15 @@ func TestTheRelayForwardsOnlyToADomainTheRootCertifiesNow(t *testing.T) {
 	f := newForwardFixture(t, false)
 	now := time.Now()
 	ended := &testOperator{key: stateKeyFrom("operator/ended")}
-	f.certs["ended.test"] = signOperator(t, f.root, "ended.test", "ended", ended.key, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	f.certs["ended.test"] = signOperator(t, f.root, "ended.test", ended.key, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	revoked := &testOperator{key: stateKeyFrom("operator/revoked")}
-	f.certs["revoked.test"] = signOperator(t, f.root, "revoked.test", "revoked", revoked.key, now.Add(-time.Hour), now.Add(time.Hour))
+	f.certs["revoked.test"] = signOperator(t, f.root, "revoked.test", revoked.key, now.Add(-time.Hour), now.Add(time.Hour))
 	if took, err := f.own.holdRevocations(signRevocations(t, f.root, 1, revoked.key.id)); err != nil || !took {
 		t.Fatalf("the relay did not take the revocation list: %v %v", took, err)
 	}
 	otherRoot := newSoftRoot(t)
 	forged := &testOperator{key: stateKeyFrom("operator/forged")}
-	f.certs["forged.test"] = signOperator(t, otherRoot, "forged.test", "forged", forged.key, now.Add(-time.Hour), now.Add(time.Hour))
+	f.certs["forged.test"] = signOperator(t, otherRoot, "forged.test", forged.key, now.Add(-time.Hour), now.Add(time.Hour))
 
 	pub, _, _ := ed25519.GenerateKey(nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -415,7 +415,7 @@ func TestARelayLoadsTheKeyAndCertificateItsOperatorGaveIt(t *testing.T) {
 	withRoots(t, root)
 	op := stateKeyFrom("operator/certify")
 	now := time.Now()
-	cert := signOperator(t, root, ownDomain, "own", op, now.Add(-time.Hour), now.Add(time.Hour))
+	cert := signOperator(t, root, ownDomain, op, now.Add(-time.Hour), now.Add(time.Hour))
 	dir := t.TempDir()
 	keyPath, credPath := filepath.Join(dir, "relay.key"), filepath.Join(dir, "relay-cert.json")
 	seedText := strings.TrimRight(encodeSeed(t, ed25519.NewKeyFromSeed(make([]byte, 32))), "\n")

@@ -167,7 +167,7 @@ func (m *Membership) RemovalsSeen(user string) []string {
 // or a verification step: the chain verifies to user and ends at signer, and the
 // machine is neither removed nor suspended in what this machine holds for the user,
 // a hosted machine's operator certificate is current and its key not revoked (D-356,
-// the root certifies an operator's domain, name and key for a period; D-358, the
+// the root certifies an operator's domain and key for a period; D-358, the
 // root signs a numbered list of revoked operator keys), a passkey user is stamped (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a
 // domain the root certifies), and a session

@@ -7,8 +7,8 @@ package main
 //
 // A daemon whose colleague's relay is relay.<d> dials its own relay's /dial with via=<d>. Its relay
 // checks that the root certified <d> for an operator whose certificate counts now and whose key the
-// revocation list the relay holds does not name (D-356, the root certifies an operator's domain,
-// name and key for a period; D-358, the root signs a numbered list of revoked operator keys), opens
+// revocation list the relay holds does not name (D-356, the root certifies an operator's domain
+// and key for a period; D-358, the root signs a numbered list of revoked operator keys), opens
 // the same dial at relay.<d>, and copies binary messages both ways without reading them. Peer TLS
 // pinned to the machine key (D-101) runs end to end inside. A wake request goes the same way:
 // /wake?via=<d>&name=<public name> at the daemon's relay, then /wake?name=<public name> at

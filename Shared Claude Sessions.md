@@ -1072,7 +1072,8 @@ A hosted machine tells whatever stops it whether any machine lacks something it 
 that a colleague who comes back after a turn was written receives it at their first poll.
 
 Before a colleague joins a room, they are shown which of its guests have a hosted
-machine and which operator runs it, and a guest of the room is shown when another guest
+machine and which operator runs it, named by the operator's domain, which cogmer's root
+certified and no other operator can carry, and a guest of the room is shown when another guest
 gains one, so that a colleague can decline to join, or leave, a room whose turns an
 operator's server keeps.
 

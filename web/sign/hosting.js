@@ -5,7 +5,7 @@
 // domain's site), carries an operator's certificate (D-357, a hosted machine is marked by a
 // certificate from its operator's key) that names that page's exact host name for a machine of
 // this user, under an operator the root certified (D-356, the root certifies an operator's
-// domain, name and key for a period). The page checks every signature itself, so it trusts
+// domain and key for a period). The page checks every signature itself, so it trusts
 // nothing the page that sent the user here says, and nothing the copy says that no key signed.
 
 import { Bytes, b64u, unb64u } from "./record.js";
@@ -104,7 +104,7 @@ async function verifyHosting(h, user, host, roots, now) {
   const b = new Bytes();
   b.str(NS + "/operator-cert/v1");
   b.num(op.scheme);
-  for (const f of [op.root, op.name, op.key, op.domain, op.notBefore, op.notAfter, op.statement || ""]) b.str(f);
+  for (const f of [op.root, op.key, op.domain, op.notBefore, op.notAfter, op.statement || ""]) b.str(f);
   if (!(await verifyAssertion("root.cogmer.ai", "https://root.cogmer.ai", op.root, op.assertion, await sha256(b.done())))) return false;
   if (!op.key.startsWith("ed25519:")) return false;
   const m = new Bytes();

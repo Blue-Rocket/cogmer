@@ -519,7 +519,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		for _, h := range f.Hosting {
 			if hl, err := h.Verify(user, h.Machine.Machine); err == nil {
 				_ = d.members.StoreHosting(user, h)
-				machines = append(machines, d.taskMachine(h.Machine.Machine, hl.OperatorName))
+				machines = append(machines, d.taskMachine(h.Machine.Machine, hl.Domain))
 			}
 		}
 		// Every machine of the user files its own certificate with the copy, so a task approved from

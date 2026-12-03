@@ -167,7 +167,7 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	root := newSoftRoot(t)
 	withRoots(t, root)
 	opKey := stateKeyFrom("operator/cogmer")
-	op := signOperator(t, root, serviceDomain(), "cogmer", opKey, now.Add(-time.Hour), now.Add(time.Hour))
+	op := signOperator(t, root, serviceDomain(), opKey, now.Add(-time.Hour), now.Add(time.Hour))
 	hosted := stateKeyFrom("ann/hosted")
 	// The domain serves the root's certificate of its operator, without which no user is made
 	// (D-368, a user's identifier names the domain their passkey belongs to).

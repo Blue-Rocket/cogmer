@@ -13,7 +13,7 @@ import (
 // signStatement is an operator certificate for domain whose statement is statement.
 func signStatement(t *testing.T, root *softPasskey, domain, statement string, from time.Time) OperatorCert {
 	t.Helper()
-	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t), Name: "an operator",
+	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t),
 		Key: stateKeyFrom("operator/" + domain).id, Domain: domain, NotBefore: certTime(from),
 		NotAfter: certTime(from.Add(365 * 24 * time.Hour)), Statement: statement}
 	h := c.Hash()

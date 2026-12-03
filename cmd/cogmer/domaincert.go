@@ -18,7 +18,7 @@ import (
 // A machine makes a passkey user only under a domain that cogmer's root has certified: it
 // holds an operator certificate the root signed for exactly that domain, which counts now by
 // this machine's clock and whose key the revocation list this machine holds does not name
-// (D-356, the root certifies an operator's domain, name and key for a period). Nothing checks
+// (D-356, the root certifies an operator's domain and key for a period). Nothing checks
 // the certificate after the user is made, so a user never depends on it.
 
 // domainCertFile is where a machine keeps the root's certificate of the domain it made its

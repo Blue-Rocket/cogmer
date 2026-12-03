@@ -19,7 +19,7 @@ import (
 // testRoot is a root key every test's program takes beside cogmer's own, derived from a fixed
 // value so that a binary built with the testroot tag takes the same key. It certifies each
 // test domain, since a machine makes a passkey user only under a domain the root certified
-// (D-356, the root certifies an operator's domain, name and key for a period).
+// (D-356, the root certifies an operator's domain and key for a period).
 func testRoot() *softPasskey {
 	d := sha256.Sum256([]byte("cogmer test root"))
 	c := elliptic.P256()
@@ -45,7 +45,7 @@ func testDomainCert(t testing.TB, domain string) OperatorCert {
 	t.Helper()
 	root := testRoot()
 	now := time.Now()
-	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t), Name: "the operator of " + domain,
+	c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t),
 		Key: stateKeyFrom("operator/" + domain).id, Domain: domain,
 		NotBefore: certTime(now.Add(-time.Hour)), NotAfter: certTime(now.Add(365 * 24 * time.Hour))}
 	h := c.Hash()
@@ -143,12 +143,12 @@ func TestTheTestRootTagNamesTheTestRootsKey(t *testing.T) {
 // A machine makes a passkey user only under a domain the root certified: it refuses when the
 // domain serves no certificate, or one that has ended, is for another domain or names a key
 // the revocation list it holds revokes, and starts the user under a current one, which it
-// keeps (D-356, the root certifies an operator's domain, name and key for a period).
+// keeps (D-356, the root certifies an operator's domain and key for a period).
 func TestAMachineMakesAUserOnlyUnderADomainTheRootCertified(t *testing.T) {
 	root := testRoot()
 	now := time.Now()
 	sign := func(domain, key string, from, until time.Time) OperatorCert {
-		c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t), Name: "an operator", Key: key,
+		c := OperatorCert{Scheme: operatorCertScheme, Root: root.rootID(t), Key: key,
 			Domain: domain, NotBefore: certTime(from), NotAfter: certTime(until)}
 		h := c.Hash()
 		a := root.assert(t, h[:])
