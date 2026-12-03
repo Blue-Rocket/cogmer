@@ -104,8 +104,8 @@ func (f *fakeRelay) acceptedIDs() []string {
 
 // A daemon whose relay stops answering pings registers again within a ping interval and a ping's
 // wait, here 200ms and 200ms standing for 30s and 15s, and the second of wait before it registers
-// again (D-415, a daemon holds its relay registration so that relays can change behind one
-// name without a daemon upgrade).
+// again (D-415, a daemon pings its relay every 30 seconds and registers again when an answer
+// does not come within 15 seconds).
 func TestADaemonRegistersAgainWhenItsRelayStopsAnsweringPings(t *testing.T) {
 	setRelayTimes(t, 200*time.Millisecond, 200*time.Millisecond)
 	f, base := startFakeRelay(t, true)

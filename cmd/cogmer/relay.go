@@ -73,8 +73,8 @@ var (
 		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
 	}}
 	// relayRegisterEvery bounds the wait between attempts to register, which starts at a second and
-	// doubles while the relay cannot be reached (D-415, a daemon holds its relay registration so
-	// that relays can change behind one name without a daemon upgrade).
+	// doubles while the relay cannot be reached (D-417, a daemon waits a random part of a doubling
+	// wait between registrations, which starts again after a registration that held).
 	relayRegisterEvery = 30 * time.Second
 	// relayHeldLong is how long a registration holds before the wait after its loss starts again at
 	// a second.

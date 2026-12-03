@@ -93,9 +93,9 @@ func useRelayResolver(t *testing.T, name string, addrs ...netip.Addr) {
 
 // A relay's name that resolves first to an address that drops packets reaches the next address
 // once the first has had its share of the dial's deadline, here 2.5s of 5s standing for 10s of
-// 20s, rather than after the two minutes Linux gives a connection that gets no answer (D-415, a
-// daemon holds its relay registration so that relays can change behind one name without a daemon
-// upgrade).
+// 20s, rather than after the two minutes Linux gives a connection that gets no answer (D-416, a
+// daemon bounds the opening of each WebSocket to its relay at 20 seconds, shared among the relay
+// name's addresses).
 func TestARelayAddressThatDropsPacketsIsLeftForTheNextAtItsShareOfTheDeadline(t *testing.T) {
 	saved := relayDialWait
 	relayDialWait = 5 * time.Second
