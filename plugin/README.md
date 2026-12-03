@@ -358,7 +358,7 @@ marketplace. Cogmer's page there then shows the version a cloud task will run.
 
 A cloud task's sandbox reaches only the domains your account or organization allows, and cogmer needs
 `*.cogmer.ai` among them, one entry for every name cogmer's daemon reaches there, colleagues on
-other services included, whom it reaches through cogmer's relay. When the sandbox
+other services cogmer certifies included, whom it reaches through cogmer's relay. When the sandbox
 refuses one of those names, `/cogmer:self-status` in the task, and the task's page with a button that
 copies it, give a message to send an owner of your organization, naming the entry and where it goes.
 On a Pro or Max plan you add the entry yourself, to your account's allowed domains in Cowork's network
