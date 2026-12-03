@@ -301,9 +301,10 @@ No network provider is part of a room's identity, its membership or the replicat
 protocol. A room is a set of linked sessions and an event stream, and how bytes
 reach another machine sits beneath that and is interchangeable.
 
-cogmer works with no virtual private network of any kind when machines can already
-reach one another. Two users on the same network are the simplest case, and need no
-account, no external service and no configuration.
+cogmer works with no virtual private network of any kind. Every machine connects to the relay of
+its user's service, or to one its user runs, and colleagues reach the machine through that relay,
+so that two users reach each other wherever their machines are, with no private network and no
+configuration.
 
 A private network such as Tailscale can connect machines that could not otherwise reach
 each other. It is one provider among several, and never a prerequisite.
@@ -361,8 +362,7 @@ A relay address names a machine by its key alone. The machine connects to cogmer
 network wherever it is, and the relay joins anyone who dials the key to it, so moving the
 machine, restarting it and changing the relay's servers all leave the address as it was,
 and the key it names is the one the machine's connections are checked against. A user who
-runs a relay of their own has addresses that name it, and a user who would rather not use
-cogmer's turns it off.
+runs a relay of their own has addresses that name it.
 
 A machine dials a hosted machine first at the public name its operator certified, when that
 name is under the domain of its own user's service, and otherwise only through the relay.

@@ -195,23 +195,20 @@ func TestARequestToAWokenMachineIsSentAgainWhileItStarts(t *testing.T) {
 	}
 }
 
-// COGMER_WAKE=off stops every ping.
-func TestWakeOffSendsNoPing(t *testing.T) {
-	wake := newWakeHost(t)
-	t.Setenv("COGMER_WAKE", "off")
-	op := newTestOperator(t)
-	ana, ben := newTestUser(t), newPasskeyTestUser(t, "ben")
-	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	hostedID := op.hostedMachine(t, ben, "hosted", "0ff."+testDomain)
-	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
-	hosted.d.home = t.TempDir()
-	introduceUsers(t, sender, hosted, trustRoom)
-	keepRecords(t, sender, hostedID, hosted.addr)
-	if _, err := sender.d.sendNudge(hosted.addr, trustRoom); err != nil {
-		t.Fatal(err)
+// A release build pings whatever its environment says, and only a development or test build
+// lets a test of several machines that runs no wake host stop the pings (D-350, a sender wakes a
+// hosted machine before a request that must reach it).
+func TestOnlyATestBuildCanStopThePings(t *testing.T) {
+	t.Setenv("COGMER_TEST_NO_WAKE", "1")
+	if !wakeOnIf(false) {
+		t.Error("a release build sent no ping because its environment said so")
 	}
-	if n := wake.count("0ff." + testDomain); n != 0 {
-		t.Errorf("with COGMER_WAKE=off a nudge sent %d pings", n)
+	if wakeOnIf(true) {
+		t.Error("a test build that runs no wake host still pings")
+	}
+	t.Setenv("COGMER_TEST_NO_WAKE", "")
+	if !wakeOnIf(true) {
+		t.Error("a test build sends no ping with nothing set")
 	}
 }
 

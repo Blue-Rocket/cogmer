@@ -266,14 +266,12 @@ not be unpacked, so that a session asked why a command does not work answers fro
   `id.cogmer.ai` when it starts and once a day after, so that a machine hosted by an operator cogmer
   has shut out stops reaching you within a day. cogmer sees your network address at each fetch and learns nothing
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
-  `COGMER_REVOCATIONS=off` stops the fetch, and your daemon then knows only the list each release
-  carries, and `COGMER_REVOCATIONS_URL` names another place to fetch it from.
+  `COGMER_REVOCATIONS_URL` names another place to fetch it from.
 - In a cloud session, your daemon fetches the newest release's version from `id.` and your domain,
   such as `https://id.cogmer.ai/release.json`, when it starts and every six hours after, so that
   `/cogmer:self-status` and the session's page can tell you when your Claude account's copy of the
   plugin is older. Your domain sees the sandbox's network address at each fetch and learns nothing
-  else. `COGMER_RELEASE_CHECK=off` stops the fetch, and `COGMER_RELEASE_DOC_URL` names another place
-  to fetch it from.
+  else. `COGMER_RELEASE_DOC_URL` names another place to fetch it from.
 - cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
   in cogmer's AWS account, with a security key cogmer keeps offline as its backup. cogmer's
   maintainer is that account's only administrator, the key signs only for a role that needs the
@@ -293,10 +291,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   nothing of what you send it. For a machine an operator of another service hosts, your daemon sends
   the request to cogmer's relay, which passes it to that service's relay and on to its wake host, so
   that operator is told which service's relay passed it on, in place of your address, and cogmer's relay sees which machine you
-  woke. With `COGMER_RELAY=off` your daemon sends that request to the other operator's wake host
-  itself, which then sees your network address. Your daemon's polls never send a wake request.
-  `COGMER_WAKE=off` stops every wake request, and a colleague's hosted machine then receives
-  your turns only while something else keeps it running.
+  woke. Your daemon's polls never send a wake request.
 - If you have a hosted machine, its page at your address under `cogmer.ai` reaches the machine, the
   relay, the wake host and the account service through that address alone, which the server in
   front of hosted machines passes on. It reaches the machine through that server or through cogmer's relay, encrypted to the machine's key, and
@@ -324,9 +319,8 @@ not be unpacked, so that a session asked why a command does not work answers fro
   network address. A service cogmer's root no longer certifies, and any service while cogmer's relay
   holds no current certificate of its own from cogmer, is reached at its own relay, which then sees
   your network address as cogmer's relay does. cogmer's relay keeps no log of connections, which you
-  cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
-  the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
-- With the relay off, colleagues reach you only at the address in `COGMER_PEER_ENDPOINT`.
+  cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY_URL` names a
+  relay you run yourself, which your daemon registers with in place of cogmer's.
 
 ## Updating
 

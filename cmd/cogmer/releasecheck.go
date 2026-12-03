@@ -36,12 +36,9 @@ type releaseDoc struct {
 	Version string `json:"version"`
 }
 
-// releaseDocURL is where this daemon reads the document: id.<domain>, another address named by
-// COGMER_RELEASE_DOC_URL, or nowhere when COGMER_RELEASE_CHECK is off.
+// releaseDocURL is where this daemon reads the document: id.<domain>, or another address named by
+// COGMER_RELEASE_DOC_URL.
 func releaseDocURL(domain string) string {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_RELEASE_CHECK")), "off") {
-		return ""
-	}
 	if v := strings.TrimSpace(os.Getenv("COGMER_RELEASE_DOC_URL")); v != "" {
 		return v
 	}

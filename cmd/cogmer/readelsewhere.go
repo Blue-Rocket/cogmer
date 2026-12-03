@@ -336,10 +336,6 @@ func (d *Daemon) handleRelayDial(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a dial names a machine key in base64url", http.StatusBadRequest)
 		return
 	}
-	if !relayEnabled() {
-		http.Error(w, "this machine reaches no relay", http.StatusServiceUnavailable)
-		return
-	}
 	base := relayBaseURL(d.fetchDomain())
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	q := url.Values{"key": {key}, "proto": {relayProtoNoise}}

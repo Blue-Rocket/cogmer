@@ -75,13 +75,6 @@ var (
 	relayRegisterEvery = 30 * time.Second
 )
 
-// relayEnabled reports whether this daemon registers with a relay and dials through one. On unless
-// the user turned it off, in which case the daemon is reached at its TCP address or
-// COGMER_PEER_ENDPOINT and contacts no relay of cogmer's.
-func relayEnabled() bool {
-	return !strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_RELAY")), "off")
-}
-
 // relayBaseURL is the relay this daemon registers with: COGMER_RELAY_URL, for a user who runs their
 // own, or the relay of domain, its user's (D-368, a user's identifier names the domain their passkey
 // belongs to).

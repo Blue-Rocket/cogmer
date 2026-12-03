@@ -569,17 +569,11 @@ func runDaemon() {
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
-	if u := revocationsURL(d.fetchDomain()); u != "" {
-		go d.RunRevocations(context.Background(), u, revocationsEvery)
-	} else {
-		go d.renewWithdrawnStamp(context.Background())
-	}
+	go d.RunRevocations(context.Background(), revocationsURL(d.fetchDomain()), revocationsEvery)
 	// A cloud session runs the plugin its user's account last synced, so it reads the newest
 	// release's version from its domain, now and every few hours (D-395).
 	if d.isCloudSession() {
-		if u := releaseDocURL(d.fetchDomain()); u != "" {
-			go d.RunReleaseCheck(context.Background(), u, releaseCheckEvery)
-		}
+		go d.RunReleaseCheck(context.Background(), releaseDocURL(d.fetchDomain()), releaseCheckEvery)
 	}
 	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
 	d.importMoved()
@@ -634,40 +628,35 @@ func runDaemon() {
 	clearDaemonState()
 
 	// A second way in, for peers on other networks, through the relay of the user's domain at this
-	// machine's key, which every daemon advertises unless its user turns the relay off (D-342, a
-	// machine is reached through its domain's relay or at a hosted machine's certified public name).
+	// machine's key, which every daemon advertises (D-342, a machine is reached through its
+	// domain's relay or at a hosted machine's certified public name).
 	// An overlay address, which only a machine of the move release advertises, is dialed at the key
 	// of the machine it is recorded for, through cogmer's relay.
-	advertised := peerAddr()
-	var relayL net.Listener
 	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
-	if relayEnabled() {
-		base := relayBaseURL(d.fetchDomain())
-		// Every machine answers a page's dial, since a page of its user's served by another machine
-		// reads a room this one holds (D-375, a user's page reads each ordinary room of theirs from a
-		// machine of theirs that holds it).
-		rl := listenRelay(base, d.id.private, true)
-		relayL = rl
-		// A machine whose relay is on another domain is dialed through this one, which forwards the
-		// dial (D-408, a daemon reaches a machine on another domain through its own domain's relay,
-		// which forwards to that domain's relay).
-		theRelayDialer().setOwn(base, d.fetchDomain())
-		defer rl.Close()
-		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
-		advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
-		d.selfCheck = relaySelfCheck(rl)
-		d.relayNow = rl.Registered
-		switch v := rl.View(); {
-		case d.pageStatic != nil:
-			go d.ServeHostedView(v)
-			log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
-		case d.servesView():
-			d.viewKey = rl.key
-			go d.ServeView(v)
-			log.Printf("  browser view  through the relay, for a page that holds the link's token")
-		default:
-			go d.ServeReads(v)
-		}
+	base := relayBaseURL(d.fetchDomain())
+	// Every machine answers a page's dial, since a page of its user's served by another machine
+	// reads a room this one holds (D-375, a user's page reads each ordinary room of theirs from a
+	// machine of theirs that holds it).
+	rl := listenRelay(base, d.id.private, true)
+	// A machine whose relay is on another domain is dialed through this one, which forwards the
+	// dial (D-408, a daemon reaches a machine on another domain through its own domain's relay,
+	// which forwards to that domain's relay).
+	theRelayDialer().setOwn(base, d.fetchDomain())
+	defer rl.Close()
+	log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
+	advertised := relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
+	d.selfCheck = relaySelfCheck(rl)
+	d.relayNow = rl.Registered
+	switch v := rl.View(); {
+	case d.pageStatic != nil:
+		go d.ServeHostedView(v)
+		log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
+	case d.servesView():
+		d.viewKey = rl.key
+		go d.ServeView(v)
+		log.Printf("  browser view  through the relay, for a page that holds the link's token")
+	default:
+		go d.ServeReads(v)
 	}
 	// Recorded so that `whoami` and `invite` -- separate processes -- publish the
 	// endpoint this daemon is actually listening on rather than the one it binds.
@@ -682,9 +671,7 @@ func runDaemon() {
 		log.Fatalf("peer tls: %v", terr)
 	}
 	peer = peerListener(peer, serverTLS)
-	if relayL != nil {
-		relayL = peerListener(relayL, serverTLS)
-	}
+	relayL := peerListener(rl, serverTLS)
 
 	rooms, _ := members.Rooms()
 	log.Printf("cogmer daemon  peer=%s (%s)  serving %d room(s)",
@@ -707,9 +694,7 @@ func runDaemon() {
 		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
 	}
 	log.Printf("  peer sync     https://%s  (TLS, pinned to known peers)", peerAddr())
-	if relayL != nil {
-		log.Printf("  reachable at  %s", shortEndpoint(advertised))
-	}
+	log.Printf("  reachable at  %s", shortEndpoint(advertised))
 	if !isLoopback(peerAddr()) {
 		log.Printf("  NOTE: the peer API is bound where other machines can reach it. Every")
 		log.Printf("        connection is TLS pinned to a key this machine already knows, so")
@@ -743,13 +728,11 @@ func runDaemon() {
 	// same whichever carried it, which is the point of the listener interface
 	// rather than a happy accident.
 	routes := d.PeerRoutes()
-	if relayL != nil {
-		go func() {
-			if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
-				log.Printf("relay server stopped: %v", err)
-			}
-		}()
-	}
+	go func() {
+		if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Printf("relay server stopped: %v", err)
+		}
+	}()
 	// SIGTERM is how `stop` and a replacing daemon end this one (D-123). Closing the
 	// listeners ends the servers, and returning runs the deferred closes of the
 	// relay registration and the stores.
@@ -764,9 +747,7 @@ func runDaemon() {
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
 		peer.Close()
-		if relayL != nil {
-			relayL.Close()
-		}
+		relayL.Close()
 		// With no poll coming in, and before the local listener's close ends the daemon.
 		d.writeOwedAtStop()
 		local.Close()

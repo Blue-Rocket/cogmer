@@ -44,9 +44,15 @@ const (
 	wakeStartTimeout = 60 * time.Second
 )
 
-// wakeOn is whether this machine pings at all, which COGMER_WAKE=off stops. A hosted
-// machine is then reached only while something else keeps it running.
-func wakeOn() bool { return !strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_WAKE")), "off") }
+// wakeOn is whether this machine pings at all. Only a development or test build whose
+// environment sets COGMER_TEST_NO_WAKE sends no ping, for a test of several machines that runs
+// no wake host; a release build always pings (D-350, a sender wakes a hosted machine before a
+// request that must reach it).
+func wakeOn() bool { return wakeOnIf(isDevelopmentBuild()) }
+
+func wakeOnIf(development bool) bool {
+	return !development || os.Getenv("COGMER_TEST_NO_WAKE") == ""
+}
 
 // wakeRetryEvery is how soon a request to a woken machine that could not be reached is
 // sent again, while the machine starts. A test shortens it.
@@ -143,10 +149,10 @@ func (d *Daemon) wakeFor(addr string, usual time.Duration) time.Duration {
 // request to the relay of the operator's domain, which posts to its wake host, so that the daemon
 // contacts no host outside its own domain (D-408, a daemon reaches a machine on another domain
 // through its own domain's relay, which forwards to that domain's relay). COGMER_WAKE_URL, which a
-// test sets, and a daemon with its relay turned off post to the wake host directly.
+// test sets, posts to the wake host it names directly.
 func (d *Daemon) sendWakeFor(link HostedLink) {
 	own := d.fetchDomain()
-	if link.Domain == own || !relayEnabled() || strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")) != "" {
+	if link.Domain == own || strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")) != "" {
 		sendWake(link.Domain, link.PublicName)
 		return
 	}

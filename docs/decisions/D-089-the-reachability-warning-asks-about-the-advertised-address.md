@@ -8,7 +8,7 @@ same before `/cogmer:room-invite` makes an invitation link, which carries the pa
 (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no
 call). It asks about `AdvertisedEndpoint()`,
 the address the machine advertises, and not the address the daemon binds. A relay address, which
-every machine advertises unless its user turns the relay off (D-342, a machine is reached through
+every machine advertises (D-342, a machine is reached through
 its domain's relay or at a hosted machine's certified public name), is reachable when the running
 daemon is attached to its relay and a connection from outside gets through it (D-196, a relay
 address is reachable when a connection from outside gets through it), and otherwise the warning

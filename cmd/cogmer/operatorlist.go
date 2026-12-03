@@ -45,13 +45,8 @@ const maxRevocationsBody = 1 << 20
 
 // revocationsURL is where this daemon fetches the list: at id.<domain>, its user's domain's
 // (D-368, a user's identifier names the domain their passkey belongs to; D-401, a daemon reaches
-// its user's domain only at names under it), another named by
-// COGMER_REVOCATIONS_URL, or nowhere when COGMER_REVOCATIONS is off, in which case the
-// daemon holds only the lists releases carry.
+// its user's domain only at names under it), or another named by COGMER_REVOCATIONS_URL.
 func revocationsURL(domain string) string {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_REVOCATIONS")), "off") {
-		return ""
-	}
 	if v := strings.TrimSpace(os.Getenv("COGMER_REVOCATIONS_URL")); v != "" {
 		return v
 	}

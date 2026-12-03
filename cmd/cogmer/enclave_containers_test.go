@@ -184,8 +184,9 @@ func (m *box) snapshotOf(room string) string {
 	return raw
 }
 
-// The wake host is a service of the hosting operator, which no test runs.
-const noWake = "COGMER_WAKE=off"
+// The wake host is a service of the hosting operator, which no test runs, so the test build in
+// each container sends no ping.
+const noWake = "COGMER_TEST_NO_WAKE=1"
 
 // startHostedUser starts a machine called name whose user belongs to domain, and makes the user
 // with the machine as their first, which the operator of domain hosts: the user's passkey says
