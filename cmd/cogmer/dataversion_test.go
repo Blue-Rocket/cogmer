@@ -249,3 +249,32 @@ func TestAProgramOnNewerDataTouchesNothing(t *testing.T) {
 
 	sameSnapshot(t, "a program on newer data", before, snapshot(t, home))
 }
+
+// The commands a server runs for cogmer's relay make no state directory, since a server's
+// account keeps none: `cogmer relay` and `cogmer relay-certify` read and write only the files
+// their flags name, whether they go on or stop at a flag.
+func TestTheRelaysCommandsMakeNoStateDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	bin := buildVersion(t, t.TempDir(), "0.0.1-relay-state")
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home", ".cogmer")
+	env := append(os.Environ(), "COGMER_HOME="+home, "HOME="+filepath.Join(dir, "home"))
+	for _, args := range [][]string{
+		{"relay-certify", "-operator-key", filepath.Join(dir, "none.key"), "-operator-cert", filepath.Join(dir, "none.json"),
+			"-key", filepath.Join(dir, "relay.key"), "-out", filepath.Join(dir, "relay-cert.json")},
+		{"relay-certify"},
+		{"relay", "-key", filepath.Join(dir, "relay.key")},
+	} {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Errorf("cogmer %s succeeded with files that do not exist:\n%s", strings.Join(args, " "), out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "home")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("cogmer %s made a state directory: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+}

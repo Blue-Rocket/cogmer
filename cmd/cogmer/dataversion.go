@@ -127,9 +127,10 @@ func writeDataVersion(v int) error {
 
 // noDataEntryPoints are the subcommands that never touch the state directory: they
 // print what is built in, write only to the directory a behavior check gives them, serve
-// cogmer's relay on a server, which keeps no state, or say that the Cowork bridge is gone.
+// cogmer's relay on a server or certify its key, which read and write only the files their flags
+// name, or say that the Cowork bridge is gone.
 var noDataEntryPoints = map[string]bool{
-	"version": true, "behaviors": true, "relay": true,
+	"version": true, "behaviors": true, "relay": true, "relay-certify": true,
 	"probe-hook": true, "codex-probe-hook": true, "probe-bighook": true,
 	"bridge": true, "cowork-setup": true,
 }
