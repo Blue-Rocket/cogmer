@@ -86,7 +86,7 @@ your identity, and asks for the name colleagues will see. Your identity is a pas
 site `cogmer.ai`, the domain this plugin names in `service-domain.txt`, which your device makes and keeps, as it keeps the passkeys of other sites,
 and syncs through your Apple or Google account. The page sends you to `cogmer.ai`, where you tap
 your passkey twice: once to make it, and once to sign your first key and where this machine
-runs, on a computer you control, which your colleagues' machines check, and,
+runs, on a computer you control, which your colleagues' machines require your passkey to have signed, and,
 if you came from a cloud task's page, that task as well; again
 for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. An identity made
 before passkeys came from a recovery phrase of 18 words, and this plugin does not run it: it leaves

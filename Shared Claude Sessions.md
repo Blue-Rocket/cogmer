@@ -990,15 +990,16 @@ and the user's room list, so that it works as the user from its first session.
 
 Every machine of a user whose identity is a passkey says where it runs, on a computer the
 user controls or on one the operator of the user's domain hosts, and the user's passkey signs
-the answer on the signing page, which shows it first. A computer the user controls is any the
-user runs cogmer on themselves, their own, a server they rent or their employer's, and the user
-never says who holds it, so that using cogmer reveals nothing about where a user's computers
-are kept. A new user's passkey signs the answer while making their identity, with their first
+the answer on the signing page, which shows it first. A new user's passkey signs the answer while making their identity, with their first
 key in one visit to the signing page, so that making an identity sends the user away from their
 own page once. A machine added has the answer signed before it takes part, and a machine
 recovered has it signed from its own page. Colleagues' machines take part with a machine only
 once its answer is signed, so that nobody but the user, an operator included, can say where the
 user's machines keep what colleagues share with them.
+
+A computer the user controls is any computer the user runs cogmer on themselves, whether their
+own, a server they rent or their employer's, and the user never says who holds it, so that a
+user reveals nothing about who holds the computers they run cogmer on.
 
 ## A hosted machine
 
@@ -1012,9 +1013,13 @@ operator, and an operator that runs its own domain keeps its users' activity off
 other operator's servers.
 
 A hosted machine's answer to where it runs is always a computer the operator of the user's
-domain hosts, which the user confirms with their passkey, and a colleague's machine takes part
-with a machine whose answer says so only while it carries that operator's certificate, so that a
-colleague always knows which of the user's machines an operator holds.
+domain hosts, which the user confirms with their passkey, so that a colleague always knows which
+of the user's machines an operator holds.
+
+A colleague's machine takes part with a machine whose answer says it is hosted only while that
+operator's certificate for the machine counts, whether the machine carries it or the colleague's
+machine kept it from before, so that an operator whose certificate cogmer revoked, or whose
+certificate has ended, hosts no machine its users' colleagues take part with.
 
 A user who runs cogmer on a computer of their own can add a hosted machine beside it, so
 that their cloud sessions are answered and their rooms' turns are kept while that
@@ -1113,8 +1118,8 @@ sessions already use.
 
 The user who creates an enclave chooses which operators it allows from the domains whose
 operators cogmer certified that their machine knows, their own domain first, none chosen
-unless they choose it, and never by typing a name, so that a hosted machine is admitted only by
-an operator cogmer can check.
+unless they choose it, and never by typing a name, so that a hosted machine is admitted only when its
+operator is one cogmer can check.
 
 Whether a room is an enclave, and which operators it allows, is set when the room is created
 and never changes, and the invitation and the view say both, so that no guest can later open
