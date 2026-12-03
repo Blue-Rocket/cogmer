@@ -288,8 +288,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   nothing of what you send it. For a machine an operator of another service hosts, your daemon sends
   the request to cogmer's relay, which passes it to that service's relay and on to its wake host, so
   that operator is told which service's relay passed it on, in place of your address, and cogmer's relay sees which machine you
-  woke. Your daemon's
-  polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
+  woke. With `COGMER_RELAY=off` your daemon sends that request to the other operator's wake host
+  itself, which then sees your network address. Your daemon's polls never send a wake request.
+  `COGMER_WAKE=off` stops every wake request, and a colleague's hosted machine then receives
   your turns only while something else keeps it running.
 - If you have a hosted machine, its page at your address under `cogmer.ai` reaches the machine, the
   relay, the wake host and the account service through that address alone, which the server in
@@ -315,8 +316,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   reached through cogmer's relay, which passes the connection on to that service's relay only when
   cogmer's root certifies that service now. cogmer's relay then also sees which service it passes the
   connection to, and that service's relay sees the connection come from cogmer's relay, not from your
-  network address. A service cogmer's root no longer certifies is reached at its own relay, which
-  then sees your network address as cogmer's relay does. cogmer's relay keeps no log of connections, which you
+  network address. A service cogmer's root no longer certifies, and any service while cogmer's relay
+  holds no current certificate of its own from cogmer, is reached at its own relay, which then sees
+  your network address as cogmer's relay does. cogmer's relay keeps no log of connections, which you
   cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
   the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
 - With the relay off, colleagues reach you only at the address in `COGMER_PEER_ENDPOINT`.
