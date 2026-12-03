@@ -420,8 +420,8 @@ func dialRelayVia(ctx context.Context, base, key, proto, via string) (net.Conn, 
 	c, err := dialRelayOnce(ctx, base, key, proto, via)
 	// A relay forwards only to a domain the root certifies now, so a colleague whose domain's
 	// certificate ended or was revoked is dialed at that domain's relay itself, which a computer
-	// reaches and a sandbox refuses (D-408; D-368, a domain whose certificate ends keeps its
-	// users).
+	// reaches and a sandbox refuses (D-408, a daemon reaches a machine on another domain through its own domain's relay; D-368, a
+	// user's identifier names the domain their passkey belongs to).
 	var refused relayStatusError
 	if via != "" && errors.As(err, &refused) && refused.status == http.StatusForbidden {
 		return dialRelayOnce(ctx, relayURLFor("relay."+via), key, proto, "")

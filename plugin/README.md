@@ -315,7 +315,8 @@ not be unpacked, so that a session asked why a command does not work answers fro
   reached through cogmer's relay, which passes the connection on to that service's relay only when
   cogmer's root certifies that service now. cogmer's relay then also sees which service it passes the
   connection to, and that service's relay sees the connection come from cogmer's relay, not from your
-  network address. cogmer's relay keeps no log of connections, which you
+  network address. A service cogmer's root no longer certifies is reached at its own relay, which
+  then sees your network address as cogmer's relay does. cogmer's relay keeps no log of connections, which you
   cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
   the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
 - With the relay off, colleagues reach you only at the address in `COGMER_PEER_ENDPOINT`.

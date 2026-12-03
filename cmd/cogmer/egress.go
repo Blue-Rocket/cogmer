@@ -125,8 +125,8 @@ func (d *Daemon) handleEgress(w http.ResponseWriter, r *http.Request) {
 // underDomain splits refused into the hosts under the user's domain and the others. A daemon
 // reaches a colleague on another domain through its own domain's relay (D-408, a daemon reaches a
 // machine on another domain through its own domain's relay, which forwards to that domain's
-// relay), so a host outside the domain is refused only for a relay a colleague runs themselves,
-// which no entry the message could suggest is meant to cover.
+// relay), so a host outside the domain is refused only for a relay a colleague runs themselves or the
+// relay of a domain cogmer's root no longer certifies, which no entry the message suggests covers.
 func underDomain(domain string, refused []string) (own, other []string) {
 	for _, h := range refused {
 		if strings.HasSuffix(h, "."+domain) {
@@ -147,7 +147,7 @@ func egressMessage(domain string, refused []string, entrypoint string) string {
 	own, other := underDomain(domain, refused)
 	var b strings.Builder
 	if len(other) > 0 {
-		fmt.Fprintf(&b, "This sandbox's network settings refuse %s, outside %s. cogmer reaches colleagues on other domains through the relay of %s, so a host outside it is one a colleague runs themselves, which this session cannot reach.\n", strings.Join(other, ", "), domain, domain)
+		fmt.Fprintf(&b, "This sandbox's network settings refuse %s, outside %s. cogmer reaches colleagues on other domains through the relay of %s, so a host outside it is a relay a colleague runs themselves, or that of a service cogmer no longer certifies, which this session cannot reach.\n", strings.Join(other, ", "), domain, domain)
 	}
 	if len(own) == 0 {
 		return b.String()
