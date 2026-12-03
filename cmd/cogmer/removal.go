@@ -390,7 +390,7 @@ type newKeyPreview struct {
 func signerText(r Removal) string {
 	switch r.SignerLevel {
 	case LevelMaster:
-		return "your recovery phrase"
+		return "your passkey"
 	case LevelShared:
 		return fmt.Sprintf("shared key version %d", r.SignerVersion)
 	case LevelMachine:
