@@ -306,29 +306,35 @@ its user's service, or to one its user runs, and colleagues reach the machine th
 so that two users reach each other wherever their machines are, with no private network and no
 configuration.
 
-A private network such as Tailscale can connect machines that could not otherwise reach
-each other. It is one provider among several, and never a prerequisite.
-
 Anything that makes a particular provider necessary, in identity, in discovery, in
 the invitation format or in replication, is a defect.
 
 ## Preference order
 
 ```
-same network, direct
+a hosted machine's certified public name,
+when it is under the dialer's own domain
       │
-      ▼
-private network provider (for example Tailscale)
-      │
-      ▼
-the machine's public name, when it has one
-      │
+      │  no connection within a second
       ▼
 relay
 ```
 
-A connection tries these in order and uses the first that succeeds. Which one
-connected appears in no room's identity, in no event, and in no ordinary output a
+A machine advertises one address, its relay address, unless it runs the move release
+described below, so that every machine can be reached through the relay wherever it is. A
+machine that is not a hosted machine is dialed only through the relay.
+
+A dialer reaches a hosted machine first at the public name the machine's operator certified,
+when that name is under the domain of the dialer's own user's service, and dials the relay as
+well when no connection is made within a second, keeping whichever connects first. A hosted
+machine that is stopped is registered with no relay, and a connection at its public name can
+start it.
+
+A dialer that reached a hosted machine through the relay dials that machine through the relay first for
+the next ten minutes, so that the dialer does not wait a second at every connection on a public
+name it cannot reach.
+
+Which path connected appears in no room's identity, in no event, and in no ordinary output a
 user sees.
 
 What synchronization means is independent of the transport that carries it.
@@ -363,9 +369,6 @@ network wherever it is, and the relay joins anyone who dials the key to it, so m
 machine, restarting it and changing the relay's servers all leave the address as it was,
 and the key it names is the one the machine's connections are checked against. A user who
 runs a relay of their own has addresses that name it.
-
-A machine dials a hosted machine first at the public name its operator certified, when that
-name is under the domain of its own user's service, and otherwise only through the relay.
 
 A machine reaches a colleague whose service is on another domain through the relay of its own
 user's service, which passes the connection on to the relay of the colleague's service and reads
@@ -444,10 +447,7 @@ on. A private address enters only from discovery, where it is a fact about the
 network in use.
 
 An address is a candidate, not a fact. Which address works is a property of the pair
-of machines, so only the side attempting the connection can find out. Candidates are
-ordered by kind, same host, same network, public, then relayed, and the first few
-are attempted together, so that one that no longer answers costs a round trip
-rather than a timeout.
+of machines, so only the side attempting the connection can find out.
 
 The address that answered is remembered, with the time it answered, and tried first
 next time. The record is a hint about where a machine was, and is discarded when it
