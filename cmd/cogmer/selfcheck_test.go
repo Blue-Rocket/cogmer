@@ -231,3 +231,16 @@ func TestACloudSessionNotAttachedToItsRelayNamesTheHostToAllow(t *testing.T) {
 		}
 	}
 }
+
+// An invitation link carries the machine's pairing string, so none is made while the address in
+// it leads nowhere, as no pairing string is printed then (D-089).
+func TestNoInvitationLinkIsMadeForARelayAddressNobodyCanReach(t *testing.T) {
+	t.Setenv("COGMER_HOME", t.TempDir())
+	t.Setenv("COGMER_PEER_ENDPOINT", "cr://"+strings.Repeat("A", 43))
+	overlayAnswers(t, SelfCheck{Overlay: true}, true)
+	var out bytes.Buffer
+	writeLinkInvitation(&out, Room{RoomID: "r", RoomName: "misty-canyon"}, "Bob")
+	if !strings.Contains(out.String(), "No invitation link was made") || !strings.Contains(out.String(), "not attached to a relay") {
+		t.Errorf("a link was made, or no reason given, for a daemon that is not attached to a relay:\n%s", out.String())
+	}
+}

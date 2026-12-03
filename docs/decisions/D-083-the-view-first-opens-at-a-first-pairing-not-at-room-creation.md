@@ -4,7 +4,7 @@
 
 **Decision.** The view first opens when a user first pairs with a colleague, at the pairing
 page, or confirms an invitation link on their computer, at the daemon's link page, which the
-link's page on the domain opens (D-404, an invitation link and its reply verify two colleagues
+link's page on the domain opens when the user chooses that computer (D-404, an invitation link and its reply verify two colleagues
 over a channel they trust, with no call), and not when a room is first created. The page that
 the first `/cogmer:room-create` opens on a machine with no identity is the identity page, which
 makes the user's identity (D-230, a user identity is made in the daemon's page the first time the

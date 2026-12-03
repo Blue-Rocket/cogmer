@@ -1042,8 +1042,14 @@ func (d *Daemon) handleSelfLink(w http.ResponseWriter, r *http.Request) {
 // --- the commands ---
 
 // writeLinkInvitation prints an invitation link to r for a colleague the user calls name, with
-// what to do with it.
+// what to do with it. The link carries this machine's pairing string, so it is made only when the
+// address in it can be reached, as a pairing string is printed only then (D-089, the reachability
+// warning asks about the advertised address, and travels with the pairing string).
 func writeLinkInvitation(w io.Writer, r Room, name string) {
+	if ok, why, _ := checkReachable(AdvertisedEndpoint()); !ok {
+		fmt.Fprintf(w, "No invitation link was made: the link tells %s's machine where to reach yours, and %s\n", name, why)
+		return
+	}
 	var res linkInviteResponse
 	if err := postLocal("/link/invite", linkInviteRequest{Room: r.RoomID, Name: name}, &res); err != nil {
 		fmt.Fprintf(w, "No invitation link was made: the daemon did not answer (%v).\n", err)

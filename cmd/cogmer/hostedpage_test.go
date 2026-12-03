@@ -650,7 +650,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_ACCOUNT="+account.URL,
 		"COGMER_TEST_CLAIM_PAGE="+freshPage)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 16") {
+	if err != nil || !strings.Contains(string(out), "# pass 17") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 	mu.Lock()

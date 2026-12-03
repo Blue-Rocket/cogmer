@@ -3,7 +3,10 @@
 **Date:** 2026-09-20 · **Status:** active · **Areas:** transport, pairing
 
 **Decision.** `printPairingInvitation` asks whether the address in a pairing string can be
-reached, and when it cannot it prints no string and says why. It asks about `AdvertisedEndpoint()`,
+reached, and when it cannot it prints no string and says why. `writeLinkInvitation` asks the
+same before `/cogmer:room-invite` makes an invitation link, which carries the pairing string
+(D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no
+call). It asks about `AdvertisedEndpoint()`,
 the address the machine advertises, and not the address the daemon binds. A relay address, which
 every machine advertises unless its user turns the relay off (D-342, a machine is reached through
 its domain's relay or at a hosted machine's certified public name), is reachable when the running

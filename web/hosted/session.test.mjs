@@ -12,7 +12,7 @@ import {
 } from './session.js';
 import { dialURL } from './relay-client.js';
 import { recordHash, unb64u, userFromSPKI, completeTemplate, firstRun } from './record.js';
-import { mine, begin, compare, confirm } from './pairing.js';
+import { mine, begin, compare, confirm, joinInClaude } from './pairing.js';
 import { writeFileSync } from 'node:fs';
 
 globalThis.window = globalThis;
@@ -460,4 +460,17 @@ test('a page whose claim\'s answer was lost finishes it from a signed-in session
   await assert.rejects(finishClaim(env.COGMER_TEST_ACCOUNT, read, { assert: onPasskey }), /own page/);
   assert.deepEqual(await finishClaim(env.COGMER_TEST_ACCOUNT, read, { fetchImpl: onPage, assert: onPasskey }), { status: 'claimed' });
   await assert.rejects(finishClaim(env.COGMER_TEST_ACCOUNT, read, { fetchImpl: onPage, assert: onPasskey }), (err) => err instanceof CertifiedError);
+});
+
+test('a room a colleague offers is joined from Claude with the line filled in, and the line beside it', (t) => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => { if (before) Object.defineProperty(globalThis, 'document', before); else delete globalThis.document; });
+  globalThis.document = { createElement: (tag) => ({ tag, style: {}, children: [], append(...n) { this.children.push(...n); } }) };
+  const line = '/cogmer:room-join misty canyon';
+  const [buttons, copy] = joinInClaude(line);
+  const [code, cowork] = buttons.children;
+  assert.equal(code.href, 'https://claude.ai/code/new?q=' + encodeURIComponent(line));
+  assert.equal(cowork.href, 'claude://cowork/new?q=' + encodeURIComponent(line));
+  assert.equal(copy.tag, 'pre');
+  assert.equal(copy.textContent, line);
 });

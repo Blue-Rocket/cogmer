@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +54,9 @@ func waitUntil(t *testing.T, what string, within time.Duration, ok func() bool) 
 	t.Fatalf("%s did not happen within %s", what, within)
 }
 
-func machinesAt(r *relayServer) int { return relayCount(r, func(r *relayServer) int { return len(r.machines) }) }
+func machinesAt(r *relayServer) int {
+	return relayCount(r, func(r *relayServer) int { return len(r.machines) })
+}
 
 // registerByHand opens a machine's control connection and answers the challenge with a signature
 // made by sign, and returns the connection and the relay's answer.

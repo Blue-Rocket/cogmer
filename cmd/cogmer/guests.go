@@ -59,15 +59,15 @@ type GuestList struct {
 	Admitted map[string]bool
 	// Cutoffs maps each revoked user to their machines' last counting
 	// sequences. A machine absent, like one at 0, counts nothing.
-	Cutoffs   map[string]map[string]int64
+	Cutoffs map[string]map[string]int64
 	// Enclave says the room's counted founding made it an enclave (D-374, an enclave is a room
 	// type fixed at creation, which admits only machines on computers their users control or held by operators it allows).
-	Enclave   bool
+	Enclave bool
 	// Custodians are the domains the enclave's founding allows to hold its machines.
 	Custodians []string
 	// Founding is the enclave's counted founding, which an offer of the room carries so
 	// that the invited user is told, before joining, that it is an enclave (D-371).
-	Founding *EnclaveFounding
+	Founding  *EnclaveFounding
 	Changes   []GuestEvent // the counted changes, sorted, for the view
 	Discarded []Discarded
 	// Aliases maps a machine key that signed events before its user existed to the

@@ -3179,9 +3179,12 @@ Every place that tells a user how to start, the READMEs, the pages a cloud sessi
 every invitation, points to one start page on the user's domain, `cogmer.ai/start` for cogmer, so
 that a user is told one current way to start wherever they meet cogmer.
 
-Where a cogmer page asks the user to run a command next, it is a button that opens Claude with the
-command filled in and unsent, beside the same line to copy, so that a user in a browser or on a phone
-never retypes a command.
+Where a cogmer page asks the user to run a command next that a Claude session can take, it is a
+button that opens Claude with the command filled in and unsent, beside the same line to copy, so that
+a user in a browser or on a phone never retypes a command.
+
+A command meant for the user's own computer is shown as the line to copy alone, so that no button
+opens Claude somewhere the command does not belong.
 
 ## Claude Code installation
 

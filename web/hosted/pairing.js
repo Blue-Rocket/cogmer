@@ -57,6 +57,22 @@ function el(tag, text, css) {
 const BUTTON = 'font:inherit;padding:6px 14px;margin:6px 8px 0 0;cursor:pointer';
 const FIELD = 'display:block;width:100%;font:13px ui-monospace,Menlo,monospace;padding:6px;margin:4px 0 10px;box-sizing:border-box';
 
+// joinInClaude is a next step a Claude session can take, as buttons that open a new Claude Code
+// session and a new Cowork task with line filled in and unsent, and the line itself to copy (D-406,
+// a next step a cogmer page asks of the user opens Claude with the command filled in).
+export function joinInClaude(line) {
+  const q = encodeURIComponent(line);
+  const code = el('a', 'Open in Claude Code', BUTTON + ';display:inline-block;text-decoration:none;border:1px solid currentColor;border-radius:4px');
+  code.href = 'https://claude.ai/code/new?q=' + q;
+  code.target = '_blank';
+  code.rel = 'noopener';
+  const cowork = el('a', 'Open in Cowork', BUTTON + ';display:inline-block;text-decoration:none;border:1px solid currentColor;border-radius:4px');
+  cowork.href = 'claude://cowork/new?q=' + q;
+  const buttons = el('div', undefined, 'margin:6px 0 0');
+  buttons.append(code, cowork);
+  return [buttons, el('pre', line, 'margin:6px 0 0;white-space:pre-wrap;font:13px ui-monospace,Menlo,monospace')];
+}
+
 // openPairing shows the pairing screens over the page.
 export function openPairing(api) {
   const shade = el('div', undefined, 'position:fixed;inset:0;z-index:20;background:#0006;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 16px');
@@ -139,7 +155,8 @@ export function openPairing(api) {
         shown = key;
         box.replaceChildren(...list.map((o) => {
           const div = el('div', undefined, 'margin:12px 0 0');
-          div.append(el('p', `${p.peer} invited you to the room ${o.roomName}. Join it from a session with /cogmer:room-join ${o.roomName} in Claude Code or $cogmer room-join ${o.roomName} in Codex.`, 'margin:0'));
+          div.append(el('p', `${p.peer} invited you to the room ${o.roomName}. Join it from a Claude session with the line below, or with $cogmer room-join ${o.roomName} in Codex. Each button opens Claude with the line filled in and unsent; Claude may show a caution about running a prompt from a link, and a Claude Code session needs an environment that reaches the network.`, 'margin:0'));
+          div.append(...joinInClaude(`/cogmer:room-join ${o.roomName}`));
           if (o.enclave) div.append(el('p', o.enclave, 'margin:6px 0 0'));
           return div;
         }));
