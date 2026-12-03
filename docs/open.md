@@ -258,6 +258,15 @@ on a computer, and a cloud session's daemon has no desktop to show it on.
 
 Two peers on different networks, each behind its own router, reach each other with nothing configured.
 
+**No relay that runs forwards a dial or a wake request to another domain, so a colleague on another domain is not reached until the hosting side deploys the new relay.** D-408 (a daemon reaches a machine on another domain through its own domain's relay, which forwards to that domain's relay) is built and tested in-process, with two relays on two domains, a root of the test's own and a proxy that refuses every host but the own relay (`TestADaemonReachesAColleagueOnAnotherDomainContactingOnlyItsOwnDomain`, 2026-12-03). A daemon of this release dials a colleague on another domain at its own relay with `via=<domain>`, and a relay of an earlier release ignores `via` and answers 404, so the relays have to run this release before any daemon does. On cogmer-1 and staging, the hosting side has to:
+
+- run `cogmer relay-certify -operator-key /etc/cogmer-issuer/operator.key -operator-cert <the root's certificate of the domain, as id.<domain>/operator.json serves it> -key <relay key file> -out <credentials file>` once, and again before each certificate's 90 days end, since a relay whose certificate has ended is counted by its address. The command reads an Ed25519 key as PEM PKCS #8, or as a 32-byte seed or 64-byte key in raw bytes, base64 or hex, and whether the operator's key file is in one of these forms was not checked;
+- add `-domain ${DOMAIN} -key <relay key file> -cert <credentials file>` to the relay's unit, so that it knows which dials stay, wakes a name under its domain at `https://wake.${DOMAIN}`, fetches the revocation list from `https://id.${DOMAIN}/operator-revocations.json`, and proves its operator to other domains' relays;
+- serve `POST /wake` on the relay's public name and pass it to the relay, as `/dial` is, and let the relay reach `https://wake.${DOMAIN}`, `https://id.<other domain>/operator.json` and `wss://relay.<other domain>` outbound;
+- choose the peer limits, which default to 4,096 connections, 100 new connections a second and bursts of 400 for each other domain's relay, from what staging's relay sees.
+
+No container test runs two domains: the harness gives every machine one `COGMER_DOMAIN` and one relay served on the host at a port, an address at a relay served at a port is not `relay.<domain>`, and the relay fetches each domain's certificate from `https://id.<domain>`, so a test needs a relay image, a network for each domain and a TLS server of each domain's documents. A run on staging with a second certified domain, a machine on each and a sandbox that allows only one of them would show the route end to end.
+
 **Peers on one network meet through the relay.** Section 4 orders a direct connection on the
 same network before the relay. A pairing string carries one endpoint, a `cr://` address whenever
 the relay is on, so two peers on one network reach each other only through the relay (read from

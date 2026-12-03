@@ -122,32 +122,38 @@ func (d *Daemon) handleEgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d.egressState())
 }
 
-// allowEntries are the entries that let the sandbox reach refused: *.<domain> for every host under
-// the user's domain, and each other host itself, such as a colleague's domain's relay.
-func allowEntries(domain string, refused []string) []string {
-	var out []string
-	seen := map[string]bool{}
+// underDomain splits refused into the hosts under the user's domain and the others. A daemon
+// reaches a colleague on another domain through its own domain's relay (D-408, a daemon reaches a
+// machine on another domain through its own domain's relay, which forwards to that domain's
+// relay), so a host outside the domain is refused only for a relay a colleague runs themselves,
+// which no entry the message could suggest is meant to cover.
+func underDomain(domain string, refused []string) (own, other []string) {
 	for _, h := range refused {
-		e := h
 		if strings.HasSuffix(h, "."+domain) {
-			e = "*." + domain
-		}
-		if !seen[e] {
-			seen[e] = true
-			out = append(out, e)
+			own = append(own, h)
+		} else {
+			other = append(other, h)
 		}
 	}
-	return out
+	return own, other
 }
 
-// egressMessage says which hosts the sandbox's network settings refused, and gives a message the
-// user sends whoever sets the allowed domains, naming *.<domain>, the one entry that covers every
-// host of the user's domain, and any other host refused. entrypoint is CLAUDE_CODE_ENTRYPOINT,
-// which is remote_cowork in a Cowork task.
+// egressMessage says which hosts the sandbox's network settings refused. For a host under the
+// user's domain it gives a message the user sends whoever sets the allowed domains, naming
+// *.<domain>, the one entry that covers every host of the domain, and it names any other host
+// refused without asking for it to be allowed. entrypoint is CLAUDE_CODE_ENTRYPOINT, which is
+// remote_cowork in a Cowork task.
 func egressMessage(domain string, refused []string, entrypoint string) string {
-	entry := strings.Join(allowEntries(domain, refused), " and ")
+	own, other := underDomain(domain, refused)
 	var b strings.Builder
-	fmt.Fprintf(&b, "This sandbox's network settings refuse %s, which cogmer needs, so this session cannot share with every colleague until they are allowed.\n", strings.Join(refused, ", "))
+	if len(other) > 0 {
+		fmt.Fprintf(&b, "This sandbox's network settings refuse %s, outside %s. cogmer reaches colleagues on other domains through the relay of %s, so a host outside it is one a colleague runs themselves, which this session cannot reach.\n", strings.Join(other, ", "), domain, domain)
+	}
+	if len(own) == 0 {
+		return b.String()
+	}
+	entry := "*." + domain
+	fmt.Fprintf(&b, "This sandbox's network settings refuse %s, which cogmer needs, so this session cannot share with any colleague until %s is allowed.\n", strings.Join(own, ", "), entry)
 	if entrypoint != "" && entrypoint != "remote_cowork" {
 		fmt.Fprintf(&b, "Add %s to the allowed domains of this cloud environment's network settings, or send this to\n", entry)
 		fmt.Fprintf(&b, "whoever manages them:\n\n")

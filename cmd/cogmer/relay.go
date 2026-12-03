@@ -164,6 +164,52 @@ type relayDialer struct {
 	// for none, from what the daemon holds; it is asked before each dial and its answer
 	// set with setDirectName. Nil leaves the names setDirectName was given.
 	nameOf func(key string) string
+	// ownBase and ownDomain are the relay this daemon registers with and its user's domain. A
+	// machine whose relay is on another domain is dialed through ownBase, which forwards the dial,
+	// and a public name outside ownDomain is never dialed (D-408, a daemon reaches a machine on
+	// another domain through its own domain's relay, which forwards to that domain's relay). With
+	// ownDomain empty, every address is dialed at the relay it names.
+	ownBase, ownDomain string
+}
+
+// setOwn records the relay this daemon registers with and its user's domain.
+func (d *relayDialer) setOwn(base, domain string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ownBase, d.ownDomain = base, domain
+}
+
+// route is the relay a dial to an address naming host goes to, and the domain that relay
+// forwards it to, "" for none: the relay the address names when it is this daemon's own or its
+// domain's, and otherwise this daemon's own relay, forwarding to the domain whose relay the
+// address names. A relay that is not relay.<domain> for some domain, which only a user who runs
+// their own relay has, is dialed where it is.
+func (d *relayDialer) route(host string) (base, via string) {
+	d.mu.Lock()
+	ownBase, ownDomain := d.ownBase, d.ownDomain
+	d.mu.Unlock()
+	if ownDomain == "" || ownBase == "" {
+		return relayURLFor(host), ""
+	}
+	if host == "" {
+		host = relayHostOf(defaultRelayURL)
+	}
+	if host == relayHostOf(ownBase) || host == "relay."+ownDomain {
+		return relayURLFor(host), ""
+	}
+	if other, ok := strings.CutPrefix(host, "relay."); ok && checkPublicName(other) == nil {
+		return ownBase, other
+	}
+	return relayURLFor(host), ""
+}
+
+// outsideOwnDomain says whether a public name is one this daemon does not dial, since it is
+// outside its user's domain and a sandbox reaches only names under that domain (D-408).
+func (d *relayDialer) outsideOwnDomain(hostport string) bool {
+	d.mu.Lock()
+	own := d.ownDomain
+	d.mu.Unlock()
+	return own != "" && !strings.HasSuffix(hostOnly(hostport), "."+own)
 }
 
 // serverNameFor is the public name a relay address's machine is dialed at, without its
@@ -255,7 +301,7 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := relayURLFor(host)
+	base, via := d.route(host)
 	d.mu.Lock()
 	nameOf := d.nameOf
 	d.mu.Unlock()
@@ -264,10 +310,15 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 	}
 	d.mu.Lock()
 	direct := d.direct[key]
+	d.mu.Unlock()
+	if direct != "" && d.outsideOwnDomain(direct) {
+		direct = ""
+	}
+	d.mu.Lock()
 	recent := time.Since(d.viaRelay[key]) < relayRetryDirectAfter
 	d.mu.Unlock()
 	if direct == "" || recent {
-		c, err := dialThroughRelay(ctx, base, key, relayProtoTLS)
+		c, err := dialRelayVia(ctx, base, key, relayProtoTLS, via)
 		if err == nil {
 			d.note(key, "relay")
 			return c, nil
@@ -312,7 +363,7 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 		}
 		started, pending = 2, pending+1
 		go func() {
-			c, err := dialThroughRelay(ctx, base, key, relayProtoTLS)
+			c, err := dialRelayVia(ctx, base, key, relayProtoTLS, via)
 			results <- result{c, "relay", err}
 		}()
 	}
@@ -356,7 +407,16 @@ func (e relayStatusError) Error() string {
 // dialThroughRelay asks the relay at base for a connection to the machine registered at key, for
 // proto, and returns the joined WebSocket as a connection.
 func dialThroughRelay(ctx context.Context, base, key, proto string) (net.Conn, error) {
+	return dialRelayVia(ctx, base, key, proto, "")
+}
+
+// dialRelayVia is dialThroughRelay with the relay at base asked to forward the dial to the relay of
+// domain via, when via is not "".
+func dialRelayVia(ctx context.Context, base, key, proto, via string) (net.Conn, error) {
 	q := url.Values{"key": {key}, "proto": {proto}}
+	if via != "" {
+		q.Set("via", via)
+	}
 	c, resp, err := websocket.Dial(ctx, base+"/dial?"+q.Encode(), &websocket.DialOptions{HTTPClient: relayHTTPClient})
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
@@ -380,6 +440,8 @@ type relayListener struct {
 	cancel context.CancelFunc
 	key    string
 	static *ecdh.PrivateKey // the machine key's X25519 form, which a page's handshake names
+	// client is relayHTTPClient as it was when the registration began.
+	client *http.Client
 
 	mu         sync.Mutex
 	registered bool
@@ -396,7 +458,7 @@ type relayListener struct {
 func listenRelay(base string, priv ed25519.PrivateKey, view bool) *relayListener {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &relayListener{base: base, conns: make(chan net.Conn), closed: make(chan struct{}), cancel: cancel,
-		key: relayKey(priv.Public().(ed25519.PublicKey)), first: make(chan struct{}), since: time.Now()}
+		key: relayKey(priv.Public().(ed25519.PublicKey)), first: make(chan struct{}), since: time.Now(), client: relayHTTPClient}
 	if view {
 		l.static = x25519FromEd25519(priv)
 		l.view = &connListener{conns: make(chan net.Conn), closed: make(chan struct{}), addr: l.Addr()}
@@ -439,7 +501,7 @@ func (l *relayListener) lost(err error) {
 }
 
 func (l *relayListener) register(ctx context.Context, priv ed25519.PrivateKey) error {
-	c, _, err := websocket.Dial(ctx, l.base+"/serve?key="+l.key, &websocket.DialOptions{HTTPClient: relayHTTPClient})
+	c, _, err := websocket.Dial(ctx, l.base+"/serve?key="+l.key, &websocket.DialOptions{HTTPClient: l.client})
 	if err != nil {
 		return err
 	}
@@ -494,7 +556,7 @@ func (l *relayListener) answer(ctx context.Context, id, proto string) {
 	default:
 		return // the dial is closed by the relay when this side never opens
 	}
-	a, _, err := websocket.Dial(ctx, l.base+"/accept?id="+url.QueryEscape(id), &websocket.DialOptions{HTTPClient: relayHTTPClient})
+	a, _, err := websocket.Dial(ctx, l.base+"/accept?id="+url.QueryEscape(id), &websocket.DialOptions{HTTPClient: l.client})
 	if err != nil {
 		return
 	}

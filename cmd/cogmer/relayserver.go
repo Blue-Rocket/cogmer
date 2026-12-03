@@ -74,6 +74,20 @@ type relayConfig struct {
 	forwardedFor bool
 	// answerWait is how long a dial waits for the machine to open its side.
 	answerWait time.Duration
+	// domain is the domain whose relay this is, and wakeBase its wake host. A dial or a wake
+	// request that names another domain is forwarded to that domain's relay (D-408, a daemon
+	// reaches a machine on another domain through its own domain's relay, which forwards to that
+	// domain's relay).
+	domain, wakeBase string
+	// peerMaxConns, peerNewPerSecond and peerNewBurst limit the relay of another domain, which
+	// proves its operator, in place of the limits of one address.
+	peerMaxConns                   int
+	peerNewPerSecond, peerNewBurst float64
+	// peerRelay is the https:// base of a domain's relay, certURL where the root's certificate of
+	// a domain is fetched, and client what forwarding and waking send with; a test replaces them.
+	peerRelay func(domain string) string
+	certURL   func(domain string) string
+	client    *http.Client
 }
 
 func defaultRelayConfig() relayConfig {
@@ -85,6 +99,10 @@ func defaultRelayConfig() relayConfig {
 		bytesPerSecond: 256 << 10, bytesBurst: 8 << 20,
 		keyBytesPerDay: 2 << 30,
 		answerWait:     10 * time.Second,
+		peerMaxConns:   4096, peerNewPerSecond: 100, peerNewBurst: 400,
+		peerRelay: func(domain string) string { return "https://relay." + domain },
+		certURL:   func(domain string) string { return idBase(domain) + "/operator.json" },
+		client:    &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
@@ -130,6 +148,13 @@ type relayServer struct {
 	relayed  int
 	// v is the verbose log, nil unless -verbose turned it on for a staging domain.
 	v *verboseLog
+	// revoked is the newest revocation list the relay holds, ident the key and credentials it
+	// presents to the relays it forwards to, and certs the certificates of the domains it forwards
+	// to.
+	revoked atomic.Pointer[RevocationList]
+	ident   *relayIdentity
+	certMu  sync.Mutex
+	certs   map[string]relayCertEntry
 	// beforeRegister, when a test sets it, runs after a machine has proved its key and before the
 	// key is entered in machines.
 	beforeRegister func()
@@ -138,7 +163,7 @@ type relayServer struct {
 func newRelayServer(cfg relayConfig) *relayServer {
 	return &relayServer{cfg: cfg, perIP: map[string]int{}, buckets: map[string]*relayBucket{},
 		perKey: map[string]int{}, keyDays: map[string]*relayDay{}, machines: map[string]*relayMachine{},
-		waiting: map[string]relayPending{}}
+		waiting: map[string]relayPending{}, certs: map[string]relayCertEntry{}}
 }
 
 func (r *relayServer) handler() http.Handler {
@@ -146,6 +171,7 @@ func (r *relayServer) handler() http.Handler {
 	mux.HandleFunc("/serve", r.serve)
 	mux.HandleFunc("/accept", r.accept)
 	mux.HandleFunc("/dial", r.dial)
+	mux.HandleFunc("/wake", r.wake)
 	mux.HandleFunc("/healthz", r.health)
 	return r.v.requests("relay", mux, r.verboseNames)
 }
@@ -182,9 +208,15 @@ func runRelay(args []string) {
 	fs.Int64Var(&cfg.keyBytesPerDay, "key-bytes-per-day", cfg.keyBytesPerDay, "bytes the relayed connections of one key carry in a UTC day")
 	fs.BoolVar(&cfg.forwardedFor, "forwarded-for", false, "read a dialer's address from the last X-Forwarded-For entry, which the proxy in front sets")
 	verbose := fs.Bool("verbose", false, "log each request, connection, registration and dial, for a staging domain; refused for "+verboseRefused)
-	domain := fs.String("domain", "", "the domain whose relay this is, which -verbose needs")
+	fs.StringVar(&cfg.domain, "domain", "", "the domain whose relay this is, which -verbose and waking need, and to which a dial is not forwarded")
+	keyPath, certPath, revocationsURL := relayForwardFlags(fs, &cfg)
 	_ = fs.Parse(args)
+	domain := &cfg.domain
 	r := newRelayServer(cfg)
+	if err := r.startForwarding(*keyPath, *certPath, *revocationsURL); err != nil {
+		fmt.Fprintf(os.Stderr, "cogmer relay: %v\n", err)
+		os.Exit(2)
+	}
 	v, err := openVerbose(*verbose, "relay", *domain)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer relay: %v\n", err)
@@ -226,16 +258,21 @@ func (r *relayServer) clientIP(req *http.Request) string {
 // admit counts a new connection from the request's address against the limits, and returns the
 // function that releases it, or false with the response already written.
 func (r *relayServer) admit(w http.ResponseWriter, req *http.Request) (func(), bool) {
-	ip := r.clientIP(req)
+	// The relay of another domain that proves its operator is counted as that relay, under limits
+	// of its own, so that every user of its domain is not counted as one address (D-408).
+	ip, maxConns, rate, burst := r.clientIP(req), r.cfg.maxPerIP, r.cfg.newPerSecond, r.cfg.newBurst
+	if peer := r.peerDomain(req); peer != "" {
+		ip, maxConns, rate, burst = "relay of "+peer, r.cfg.peerMaxConns, r.cfg.peerNewPerSecond, r.cfg.peerNewBurst
+	}
 	now := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	b := r.buckets[ip]
 	if b == nil {
-		b = &relayBucket{tokens: r.cfg.newBurst, at: now}
+		b = &relayBucket{tokens: burst, at: now}
 		r.buckets[ip] = b
 	}
-	b.tokens = min(r.cfg.newBurst, b.tokens+now.Sub(b.at).Seconds()*r.cfg.newPerSecond)
+	b.tokens = min(burst, b.tokens+now.Sub(b.at).Seconds()*rate)
 	b.at = now
 	switch {
 	case b.tokens < 1:
@@ -244,7 +281,7 @@ func (r *relayServer) admit(w http.ResponseWriter, req *http.Request) (func(), b
 	case r.conns >= r.cfg.maxConns:
 		http.Error(w, "the relay is full", http.StatusServiceUnavailable)
 		return nil, false
-	case r.perIP[ip] >= r.cfg.maxPerIP:
+	case r.perIP[ip] >= maxConns:
 		http.Error(w, "too many connections from this address", http.StatusTooManyRequests)
 		return nil, false
 	}
@@ -257,7 +294,7 @@ func (r *relayServer) admit(w http.ResponseWriter, req *http.Request) (func(), b
 		if r.perIP[ip]--; r.perIP[ip] == 0 {
 			delete(r.perIP, ip)
 			// A full bucket holds nothing the next connection from the address needs.
-			if bk := r.buckets[ip]; bk != nil && bk.tokens+time.Since(bk.at).Seconds()*r.cfg.newPerSecond >= r.cfg.newBurst {
+			if bk := r.buckets[ip]; bk != nil && bk.tokens+time.Since(bk.at).Seconds()*rate >= burst {
 				delete(r.buckets, ip)
 			}
 		}
@@ -462,6 +499,10 @@ func (r *relayServer) dial(w http.ResponseWriter, req *http.Request) {
 	proto := req.URL.Query().Get("proto")
 	if proto == "" || len(proto) > 32 || strings.ContainsAny(proto, " \n") {
 		http.Error(w, "the dial names no protocol", http.StatusBadRequest)
+		return
+	}
+	if via := r.viaOf(req); via != "" {
+		r.forwardDial(w, req, key, proto, via)
 		return
 	}
 	r.mu.Lock()

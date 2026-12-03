@@ -143,6 +143,8 @@ func main() {
 		}
 	case "relay":
 		runRelay(os.Args[2:])
+	case "relay-certify":
+		runRelayCertify(os.Args[2:])
 	case "rekey":
 		runRekey(os.Args[2:])
 	case "shared":
@@ -169,6 +171,7 @@ func usage() {
   cogmer log             Print the room transcript
   cogmer version         Print the build version
   cogmer relay           Run cogmer's relay on a server, behind a proxy that ends TLS
+  cogmer relay-certify   Certify a relay's key with its operator's key, for forwarding (D-408)
   cogmer rekey           Give a stopped, restored machine a new key, retiring the old (D-367)
   cogmer shared          Print, as JSON, whether this machine shared a room with a colleague (D-400)
   cogmer where           Print the address to watch the room at
@@ -643,6 +646,10 @@ func runDaemon() {
 		// machine of theirs that holds it).
 		rl := listenRelay(base, d.id.private, true)
 		relayL = rl
+		// A machine whose relay is on another domain is dialed through this one, which forwards the
+		// dial (D-408, a daemon reaches a machine on another domain through its own domain's relay,
+		// which forwards to that domain's relay).
+		theRelayDialer().setOwn(base, d.fetchDomain())
 		defer rl.Close()
 		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
 		advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)

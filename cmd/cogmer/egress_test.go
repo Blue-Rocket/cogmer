@@ -28,7 +28,9 @@ func TestTheDaemonFetchesItsDomainsDocumentsAtANameUnderIt(t *testing.T) {
 
 // A proxy that refuses a host with 403, as a sandbox's egress proxy refuses a host outside the
 // allowed domains, is remembered, and the daemon's message names *.<domain> for a host of the
-// user's domain and any other host by itself, and tells a Pro or Max user where to add it.
+// user's domain and tells a Pro or Max user where to add it, and names a host outside the domain
+// without asking for it to be allowed, since a colleague on another domain is reached through the
+// user's own relay (D-408).
 func TestARefusedHostGivesAMessageNamingTheOneEntry(t *testing.T) {
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodConnect {
@@ -62,21 +64,25 @@ func TestARefusedHostGivesAMessageNamingTheOneEntry(t *testing.T) {
 		t.Fatalf("the refused hosts are %v", got)
 	}
 	cowork := egressMessage("service.test", got, "remote_cowork")
-	for _, want := range []string{"*.service.test and relay.other.test", "an owner of your organization", "Pro or Max", "your account's allowed domains in Cowork's network settings"} {
+	for _, want := range []string{"Please add *.service.test to", "an owner of your organization", "Pro or Max", "your account's allowed domains in Cowork's network settings", "refuse relay.other.test, outside service.test"} {
 		if !strings.Contains(cowork, want) {
 			t.Errorf("the Cowork message lacks %q:\n%s", want, cowork)
 		}
 	}
-	if strings.Contains(cowork, "id.service.test and") || strings.Contains(cowork, " service.test ") {
+	if strings.Contains(cowork, "add relay.other.test") || strings.Contains(cowork, "and relay.other.test") || strings.Contains(cowork, " service.test ") {
 		t.Errorf("the Cowork message names more than the one entry for the user's domain:\n%s", cowork)
 	}
 	if web := egressMessage("service.test", got, "remote"); !strings.Contains(web, "cloud environment's network settings") || strings.Contains(web, "Cowork") {
 		t.Errorf("the message in a Claude Code cloud session is:\n%s", web)
 	}
 
-	// A host the proxy lets through again is no longer named.
+	// A host the proxy lets through again is no longer named, and a refused host outside the
+	// domain alone asks for nothing to be allowed.
 	refusedHosts.note("id.service.test:443", http.StatusOK)
 	if got := refusedHosts.list(); len(got) != 1 || got[0] != "relay.other.test" {
 		t.Errorf("after the proxy let id.service.test through, the refused hosts are %v", got)
+	}
+	if m := egressMessage("service.test", refusedHosts.list(), "remote_cowork"); strings.Contains(m, "Please add") || !strings.Contains(m, "relay.other.test") {
+		t.Errorf("with only a host outside the domain refused, the message is:\n%s", m)
 	}
 }

@@ -285,7 +285,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
   operator hosts, it sends an empty request naming that machine to the operator's wake host,
   `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The
   operator sees your network address, when you did so, and which hosted machine you reached, and
-  nothing of what you send it. Your daemon's
+  nothing of what you send it. For a machine an operator of another service hosts, your daemon sends
+  the request to cogmer's relay, which passes it to that service's relay and on to its wake host, so
+  that operator sees its relay's address in place of yours, and cogmer's relay sees which machine you
+  woke. Your daemon's
   polls never do this. `COGMER_WAKE=off` stops it, and a colleague's hosted machine then receives
   your turns only while something else keeps it running.
 - If you have a hosted machine, its page at your address under `cogmer.ai` reaches the machine, the
@@ -308,7 +311,11 @@ not be unpacked, so that a session asked why a command does not work answers fro
   key and network address whenever the daemon is up. For each connection made through it, the
   relay sees the network address it comes from, the key it reaches, whether it is a page or a
   machine, when and for how long, and how many bytes pass each way. It does not see who is
-  connecting, or any room, name or turn. cogmer's relay keeps no log of connections, which you
+  connecting, or any room, name or turn. A colleague whose identity belongs to another service is
+  reached through cogmer's relay, which passes the connection on to that service's relay only when
+  cogmer's root certifies that service now. cogmer's relay then also sees which service it passes the
+  connection to, and that service's relay sees the connection come from cogmer's relay, not from your
+  network address. cogmer's relay keeps no log of connections, which you
   cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY=off` stops
   the daemon using cogmer's relay, and `COGMER_RELAY_URL` names a relay you run yourself.
 - With the relay off, colleagues reach you only at the address in `COGMER_PEER_ENDPOINT`.
@@ -344,7 +351,8 @@ Customize, Plugins, open Manage marketplaces and choose Check for updates on cog
 marketplace. Cogmer's page there then shows the version a cloud task will run.
 
 A cloud task's sandbox reaches only the domains your account or organization allows, and cogmer needs
-`*.cogmer.ai` among them, one entry for every name cogmer's daemon reaches there. When the sandbox
+`*.cogmer.ai` among them, one entry for every name cogmer's daemon reaches there, colleagues on
+other services included, whom it reaches through cogmer's relay. When the sandbox
 refuses one of those names, `/cogmer:self-status` in the task, and the task's page with a button that
 copies it, give a message to send an owner of your organization, naming the entry and where it goes.
 On a Pro or Max plan you add the entry yourself, to your account's allowed domains in Cowork's network

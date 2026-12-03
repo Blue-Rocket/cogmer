@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -130,11 +131,56 @@ func (d *Daemon) wakeFor(addr string, usual time.Duration) time.Duration {
 	if !ok {
 		return usual
 	}
-	sendWake(link.Domain, link.PublicName)
+	d.sendWakeFor(link)
 	if usual < wakeStartTimeout {
 		return wakeStartTimeout
 	}
 	return usual
+}
+
+// sendWakeFor wakes the machine link names: at its operator's wake host when the operator's
+// domain is this machine's user's, and otherwise through this machine's relay, which forwards the
+// request to the relay of the operator's domain, which posts to its wake host, so that the daemon
+// contacts no host outside its own domain (D-408, a daemon reaches a machine on another domain
+// through its own domain's relay, which forwards to that domain's relay). COGMER_WAKE_URL, which a
+// test sets, and a daemon with its relay turned off post to the wake host directly.
+func (d *Daemon) sendWakeFor(link HostedLink) {
+	own := d.fetchDomain()
+	if link.Domain == own || !relayEnabled() || strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")) != "" {
+		sendWake(link.Domain, link.PublicName)
+		return
+	}
+	sendWakeThroughRelay(relayBaseURL(own), link.Domain, link.PublicName)
+}
+
+// sendWakeThroughRelay asks the relay at base to pass a wake request for name on to the relay of
+// domain.
+func sendWakeThroughRelay(base, domain, name string) {
+	if checkPublicName(name) != nil || checkPublicName(domain) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wakePingTimeout)
+	defer cancel()
+	q := url.Values{"via": {domain}, "name": {name}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, httpOf(base)+"/wake?"+q.Encode(), nil)
+	if err != nil {
+		return
+	}
+	noteWake(name, postWake(relayHTTPClient, req))
+}
+
+// postWake sends a wake request and reads its answer.
+func postWake(client *http.Client, req *http.Request) error {
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<10))
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return &wakeStatusError{resp.Status}
+	}
+	return nil
 }
 
 // sendWake posts nothing to the wake host at the path of the public name. A failure is logged and
@@ -150,14 +196,11 @@ func sendWake(domain, name string) {
 	if err != nil {
 		return
 	}
-	resp, err := wakeClient.Do(req)
-	if err == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<10))
-		resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			err = &wakeStatusError{resp.Status}
-		}
-	}
+	noteWake(name, postWake(wakeClient, req))
+}
+
+// noteWake logs a failed wake request once for each public name, until one succeeds.
+func noteWake(name string, err error) {
 	wakeLog.mu.Lock()
 	defer wakeLog.mu.Unlock()
 	if wakeLog.failed == nil {

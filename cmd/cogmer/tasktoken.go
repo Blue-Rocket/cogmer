@@ -544,7 +544,7 @@ func (d *Daemon) takeToken(v *tokenValue, token ed25519.PrivateKey, now time.Tim
 		// again while it starts (D-350).
 		link, hosted := wakes[m]
 		if hosted {
-			sendWake(link.Domain, link.PublicName)
+			d.sendWakeFor(link)
 			client.Timeout = max(client.Timeout, wakeStartTimeout)
 		}
 		var resp *http.Response

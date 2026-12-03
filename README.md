@@ -103,8 +103,8 @@ themselves. On a Team or Enterprise plan an owner of your organization allows it
 settings, Capabilities, as allowed domains, and that setting applies to every member. On a Pro or Max
 plan you add it to your account's allowed domains in Cowork's network settings. When a task cannot
 reach it, `/cogmer:self-status` and the task's page give you a message to send your owner that names
-the entry. A colleague whose identity belongs to another service is reached only where that service's
-domain is allowed the same way. A task you approve with your passkey can create a room, or join one from
+the entry. A colleague whose identity belongs to another service is reached through cogmer's relay,
+which passes the connection on to that service's relay, so the one entry is all a task needs. A task you approve with your passkey can create a room, or join one from
 an invitation, before any of your machines answers. A join by a room's name is approved in the same tap
 when your browser has signed for one of your machines and that machine is on, and otherwise waits for
 one of your machines to send the task your rooms, then asks you to approve the room. A task that holds
@@ -131,7 +131,9 @@ machines; it can withhold that copy, and cannot forge it. Your daemon also fetch
 network address and nothing else. When your daemon sends a turn or a request to a colleague's
 machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
 cogmer, to start the machine, which shows the operator your network address, when you did so,
-and which hosted machine you reached.
+and which hosted machine you reached. For a colleague on another service, your daemon asks through
+cogmer's relay, which passes the request to that service's relay, so that operator sees its relay's
+address and not yours.
 
 Each release publishes the SHA-256 of every file of the page your passkey signs on, of the page
 beside it that a cloud session's link opens, and of the page an invitation link opens, in

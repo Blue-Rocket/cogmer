@@ -364,8 +364,15 @@ and the key it names is the one the machine's connections are checked against. A
 runs a relay of their own has addresses that name it, and a user who would rather not use
 cogmer's turns it off.
 
-A machine dials a hosted machine first at the public name its operator certified, and
-otherwise only through the relay.
+A machine dials a hosted machine first at the public name its operator certified, when that
+name is under the domain of its own user's service, and otherwise only through the relay.
+
+A machine reaches a colleague whose service is on another domain through the relay of its own
+user's service, which passes the connection on to the relay of the colleague's service and reads
+none of it, so that a sandbox that reaches only the user's own service reaches every colleague.
+A relay passes a connection on only to the relay of a service that cogmer's root certifies now,
+so that nobody can use it to reach anything else. The colleague's relay sees the connection come
+from the user's relay and not from the user's network address.
 
 A machine of the move release, which only a user made before passkeys runs (section 6),
 advertises an overlay address instead, and connects to cogmer's relay as well, so that the
@@ -1056,6 +1063,10 @@ newer one but cannot forge one or bring back an older one.
 A machine asks the wake host of a hosted machine's operator to start it before it sends that machine a
 turn or a request the hosted machine has to answer, and never before a poll, so that a
 hosted machine can stop while nobody needs it and its user loses no turn.
+
+A machine whose user's service is not the operator's sends that request through the relay of its
+own user's service and then the operator's relay, so that waking a colleague's machine reaches no
+host outside the user's own service.
 
 A hosted machine tells whatever stops it whether any machine lacks something it holds, so
 that a colleague who comes back after a turn was written receives it at their first poll.
@@ -3249,8 +3260,9 @@ from the task itself.
 
 A Cowork task's sandbox reaches only the domains the user's account or organization allows, so
 cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
-for cogmer's own, are among them. That one entry covers everything a task reaches at the user's
-service, so that an owner allows one thing.
+for cogmer's own, are among them. That one entry covers everything a task reaches, colleagues on
+other services included, whom it reaches through the relay of the user's service, so that an owner
+allows one thing whatever services the user's colleagues use.
 
 When a task's sandbox refuses one of the names under the domain of the user's service, the
 task's status and its page give the user a message, ready to send, that names the entry and where an
