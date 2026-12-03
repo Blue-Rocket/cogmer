@@ -37,7 +37,7 @@ user chose. Never pass a domain the list did not show, and never choose one for 
 
 If the output says the room is an enclave, say what that means in a few words: its turns are
 kept only on machines whose users said with their passkey that they control the computer, on
-machines held by the operators it allows, which the output names, and in cloud sessions; a guest invited later receives it from their
+machines hosted by the operators it allows, which the output names, and in cloud sessions; a guest invited later receives it from their
 admission on; and each guest's turns reach a newcomer only once that guest acknowledges the
 newcomer in the room view. Say that this cannot be changed for this room.
 

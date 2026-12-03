@@ -9,7 +9,7 @@ import (
 // testCustody is the passkey key's word that machine runs on a computer user controls.
 func testCustody(t testing.TB, key *softPasskey, user, machine string) *MachineCustody {
 	t.Helper()
-	c := NewCustody(user, machine, CustodyControlled, "")
+	c := NewCustody(user, machine, CustodyControlled)
 	h := c.Hash()
 	a := key.assert(t, h[:])
 	c.Assertion = &a
@@ -49,19 +49,16 @@ func TestAPasskeyUsersMachineCountsOnlyWithItsCustodyRecord(t *testing.T) {
 			t.Errorf("a custody record %s was accepted", name)
 		}
 	}
-	held := NewCustody(u.id(), machine.id, CustodyHeld, "")
-	if held.checkShape() == nil {
-		t.Error("a computer someone holds was accepted without who holds it")
-	}
-	if NewCustody(u.id(), machine.id, CustodyHeld, "acme\x07").checkShape() == nil {
-		t.Error("a holder with a control character was accepted")
+	for _, where := range []string{"held", "", "Controlled"} {
+		if NewCustody(u.id(), machine.id, where).checkShape() == nil {
+			t.Errorf("a custody record saying %q was accepted", where)
+		}
 	}
 }
 
-// A user made on the identity page signs, after the first certificate, where the machine
-// runs, and a hosted machine's answer is the computer its operator holds, named by the
-// operator's domain, whatever the page sends (D-373).
-func TestMakingAUserSignsWhereTheMachineRunsAndAHostedMachineIsHeldByItsOperator(t *testing.T) {
+// A user made on the identity page signs, after the first certificate, that the machine runs
+// on a computer they control, and a hosted machine's answer is always hosted (D-373).
+func TestMakingAUserSignsWhereTheMachineRunsAndAHostedMachineSaysItIsHosted(t *testing.T) {
 	m := newMachine(t)
 	p := newSoftPasskey(t)
 	makePasskeyUser(t, m, p)
@@ -70,11 +67,11 @@ func TestMakingAUserSignsWhereTheMachineRunsAndAHostedMachineIsHeldByItsOperator
 		t.Fatalf("the new user's machine carries custody %+v", c)
 	}
 	hosted := &Daemon{id: &Identity{}, pageStatic: x25519FromEd25519(m.d.id.private)}
-	if where, holder, _ := hosted.custodyAnswer(CustodyControlled, ""); where != CustodyHeld || holder != hosted.domain() {
-		t.Errorf("a hosted machine's answer is %q by %q, not held by its operator's domain %q", where, holder, hosted.domain())
+	if where := hosted.custodyAnswer(); where != CustodyHosted {
+		t.Errorf("a hosted machine's answer is %q, not %q", where, CustodyHosted)
 	}
-	if where, holder, _ := m.d.custodyAnswer(CustodyHeld, "  Acme Corp "); where != CustodyHeld || holder != "Acme Corp" {
-		t.Errorf("a machine's answer held by Acme Corp is %q by %q", where, holder)
+	if where := m.d.custodyAnswer(); where != CustodyControlled {
+		t.Errorf("a machine that is not hosted answers %q, not %q", where, CustodyControlled)
 	}
 }
 
@@ -94,7 +91,7 @@ func TestAMachineWithNoCustodyRecordSignsOneFromItsPage(t *testing.T) {
 		t.Fatal("the page does not ask a machine with no custody record where it runs")
 	}
 	var page passkeyPage
-	m.local(t, "/identity/custody", createRequest{Custody: CustodyHeld, Holder: "my employer"}, &page)
+	m.local(t, "/identity/custody", struct{}{}, &page)
 	if page.Status != "sign" {
 		t.Fatalf("the page was not sent to sign where the machine runs: %+v", page)
 	}
@@ -103,19 +100,19 @@ func TestAMachineWithNoCustodyRecordSignsOneFromItsPage(t *testing.T) {
 	if done.Status != "attested" || m.d.identityState().NeedsCustody {
 		t.Fatalf("the custody record was not taken: %+v", done)
 	}
-	if c := m.d.id.Chain.Custody; c == nil || c.Text() != "a computer held by my employer" {
+	if c := m.d.id.Chain.Custody; c == nil || c.Text() != "a computer the user controls" {
 		t.Errorf("the machine carries custody %+v", c)
 	}
 }
 
-// A colleague's machine whose custody record says it runs on a computer someone else holds is
-// what the view and the pairing page show, with who holds it, and one on a computer the
+// A colleague's machine whose custody record says it is hosted is what the pairing page and an
+// enclave's newcomer notice show, with the colleague's domain, and one on a computer the
 // colleague controls is not (D-373).
-func TestAColleaguesMachineHeldBySomeoneElseIsShownWithWhoHoldsIt(t *testing.T) {
+func TestAColleaguesHostedMachineIsShownWithTheirDomain(t *testing.T) {
 	u := &hostedUser{p: newPasskeyUser(t, "colleague"), t: t}
 	laptop, box := stateKeyFrom("colleague/laptop"), stateKeyFrom("colleague/build-box")
 	m := testMembership(t)
-	held := NewCustody(u.id(), box.id, CustodyHeld, "AWS")
+	held := NewCustody(u.id(), box.id, CustodyHosted)
 	h := held.Hash()
 	a := u.p.key.assert(t, h[:])
 	held.Assertion = &a
@@ -127,9 +124,10 @@ func TestAColleaguesMachineHeldBySomeoneElseIsShownWithWhoHoldsIt(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	got := m.HeldElsewhere(u.id())
-	if len(got) != 1 || got[0].Machine != "build-box" || got[0].Holder != "AWS" {
-		t.Errorf("the colleague's machines held elsewhere are %+v, not build-box held by AWS", got)
+	_, domain, _ := splitUserID(u.id())
+	got := m.HostedMachines(u.id())
+	if len(got) != 1 || got[0].Machine != "build-box" || got[0].Domain != domain {
+		t.Errorf("the colleague's hosted machines are %+v, not build-box hosted by %s", got, domain)
 	}
 }
 
@@ -152,7 +150,7 @@ func TestAPasskeyUsersCloudKeyCountsOnlyWithTheRecordTheirPasskeySigned(t *testi
 	for _, c := range cases {
 		link := ChainLink{User: user, Machine: cloud, Kind: c.kind}
 		if c.where != "" {
-			cust := NewCustody(user, cloud, c.where, "")
+			cust := NewCustody(user, cloud, c.where)
 			link.Custody = &cust
 		}
 		if err := checkCustody(user, link); (err == nil) != c.ok {

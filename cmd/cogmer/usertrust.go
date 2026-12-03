@@ -8,7 +8,6 @@ import (
 	"log"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -218,29 +217,19 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 	return link, nil
 }
 
-// heldByOwnDomain reports whether link's custody record says the machine runs on a computer held
-// by its user's own domain, which is what a hosted machine's always says (D-373, the user's
-// passkey attests where each of their machines runs), so that the user's passkey, and not
-// whatever the chain carries, marks the machine hosted.
-func heldByOwnDomain(user string, link ChainLink) bool {
-	if link.Custody == nil || link.Custody.Where != CustodyHeld {
-		return false
-	}
-	_, domain, err := splitUserID(user)
-	return err == nil && strings.EqualFold(link.Custody.Holder, domain)
-}
-
-// withHostingFor is link judged as hosted wherever this machine knows it is: a chain that leaves
-// out its operator's certificates is given the pair this machine kept for the machine, and a
-// machine whose custody record names its user's own domain as the holder is refused when no pair
-// is carried or kept. Of several kept pairs, one that counts now and is not revoked is taken, and
-// otherwise the one that ends last, which LiveAt or checkOperator then refuses (D-357, a hosted
-// machine is marked by a certificate from its operator's key; D-358, the root signs a numbered
-// list of revoked operator keys).
+// withHostingFor is link with its operator's certificates required and checked when its custody
+// record says it is hosted (D-412, a machine whose custody record says it is hosted is judged with
+// its operator's certificates): a chain that leaves out its operator's certificates is given the
+// pair this machine kept for the machine, and a hosted machine is refused when no pair is carried
+// or kept. Of several kept pairs, one that counts now and is not revoked is taken, and otherwise
+// the one that ends last, which LiveAt or checkOperator then refuses (D-357, a hosted machine is
+// marked by a certificate from its operator's key; D-358, the root signs a numbered list of revoked
+// operator keys).
 func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) (ChainLink, error) {
 	if link.Hosted != nil || link.Kind != KindMachine {
 		return link, nil
 	}
+	hosted := IsP256ID(user) && link.Custody != nil && link.Custody.Where == CustodyHosted
 	var best *HostedLink
 	for _, h := range m.HostingOf(user) {
 		if h.Machine.Machine != link.Machine {
@@ -262,8 +251,8 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 		link.Hosted = best
 		return link, nil
 	}
-	if IsP256ID(user) && heldByOwnDomain(user, link) {
-		return ChainLink{}, errors.New("the machine runs on a computer its user's domain holds, and neither its chain nor this machine carries its operator's certificates")
+	if hosted {
+		return ChainLink{}, errors.New("the machine's user's passkey says it is hosted, and neither its chain nor this machine carries its operator's certificates")
 	}
 	return link, nil
 }

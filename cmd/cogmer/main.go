@@ -1429,7 +1429,7 @@ func runCreateRoom(args []string) {
 		if enclave {
 			fmt.Printf("created the enclave %s\n  %s\n", r.RoomName, r.RoomID)
 			fmt.Print(enclaveNote)
-			fmt.Printf("Machines on computers your guests control are always allowed. Machines held by others: %s.\n", allowedText(allow))
+			fmt.Printf("Machines on computers your guests control are always allowed. Hosted machines allowed: %s.\n", allowedText(allow))
 		} else {
 			fmt.Printf("created %s\n  %s\n", r.RoomName, r.RoomID)
 		}
@@ -1452,10 +1452,10 @@ func printCustodians() {
 	}
 	fmt.Println("Machines on computers your guests control are always allowed.")
 	if len(res.Custodians) == 0 {
-		fmt.Println("No operator's certificate is held here, so an enclave can allow no machine held by others.")
+		fmt.Println("No operator's certificate is held here, so an enclave can allow no hosted machine.")
 		return
 	}
-	fmt.Println("An enclave can also allow machines held by the operator of any of these domains, none by default:")
+	fmt.Println("An enclave can also allow machines hosted by the operator of any of these domains, none by default:")
 	for _, c := range res.Custodians {
 		fmt.Printf("  %s\n", c)
 	}
@@ -2067,7 +2067,7 @@ func runInvite(args []string) {
 		// An enclave's invitation says what the enclave allows, so that the user can tell the
 		// colleague before they join (D-374).
 		if m.IsEnclave(r.RoomID) {
-			fmt.Printf("%s is an enclave. Machines on computers its guests control are always allowed. Machines held by others: %s.\n",
+			fmt.Printf("%s is an enclave. Machines on computers its guests control are always allowed. Hosted machines allowed: %s.\n",
 				r.RoomName, allowedText(m.EnclaveCustodians(r.RoomID)))
 		}
 

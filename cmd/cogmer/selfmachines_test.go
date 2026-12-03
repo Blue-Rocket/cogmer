@@ -126,7 +126,7 @@ func joinWith(t *testing.T, a, b *machine, name string, p *softPasskey) identity
 	joinEndpoint = func(d *Daemon, m string) string { return reach[m] }
 	t.Cleanup(func() { joinEndpoint = prev })
 	var start passkeyPage
-	b.local(t, "/identity/passkey/create", createRequest{DisplayName: "ignored", MachineName: name, Custody: CustodyControlled}, &start)
+	b.local(t, "/identity/passkey/create", createRequest{DisplayName: "ignored", MachineName: name}, &start)
 	if start.Status != "create" || len(start.Templates) != 2 {
 		t.Fatalf("the page was not sent to the signing page: %+v", start)
 	}
@@ -292,7 +292,7 @@ func TestOnlyTheUsersOwnPasskeyAddsAMachineAndARemovedKeyIsNotAddedAgain(t *test
 func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
-	cust := NewCustody(p.ID(t), b.d.id.PeerID, CustodyControlled, "")
+	cust := NewCustody(p.ID(t), b.d.id.PeerID, CustodyControlled)
 	h := cust.Hash()
 	as := p.assert(t, h[:])
 	cust.Assertion = &as
@@ -315,7 +315,7 @@ func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 		}
 	}
 	// A record the passkey did not sign for this key is refused in the handshake.
-	other := NewCustody(p.ID(t), a.d.id.PeerID, CustodyControlled, "")
+	other := NewCustody(p.ID(t), a.d.id.PeerID, CustodyControlled)
 	oh := other.Hash()
 	oa := p.assert(t, oh[:])
 	other.Assertion = &oa

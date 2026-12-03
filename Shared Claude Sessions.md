@@ -989,13 +989,16 @@ machines and how to reach them, the user's colleagues, their verifications and l
 and the user's room list, so that it works as the user from its first session.
 
 Every machine of a user whose identity is a passkey says where it runs, on a computer the
-user controls or on a computer held by someone the user names, and the user's passkey signs
-the answer on the signing page, which shows it first. A new user answers while making their
-identity, and makes the passkey and signs their first key and the answer in one visit to the
-signing page, so that making an identity sends the user away from their own page once. A machine
-added answers on its own page before its passkey signs, and a machine recovered asks on its own page. Colleagues' machines take
-part with a machine only once its answer is signed, so that nobody but the user, an operator
-included, can say where the user's machines keep what colleagues share with them.
+user controls or on one the operator of the user's domain hosts, and the user's passkey signs
+the answer on the signing page, which shows it first. A computer the user controls is any the
+user runs cogmer on themselves, their own, a server they rent or their employer's, and the user
+never says who holds it, so that using cogmer reveals nothing about where a user's computers
+are kept. A new user's passkey signs the answer while making their identity, with their first
+key in one visit to the signing page, so that making an identity sends the user away from their
+own page once. A machine added has the answer signed before it takes part, and a machine
+recovered has it signed from its own page. Colleagues' machines take part with a machine only
+once its answer is signed, so that nobody but the user, an operator included, can say where the
+user's machines keep what colleagues share with them.
 
 ## A hosted machine
 
@@ -1008,8 +1011,9 @@ the copy of their chain, their relay traffic and their hosted pages stay with on
 operator, and an operator that runs its own domain keeps its users' activity off every
 other operator's servers.
 
-A hosted machine's answer to where it runs is always a computer held by its operator,
-named by the operator's domain, which the user confirms with their passkey, so that a
+A hosted machine's answer to where it runs is always a computer the operator of the user's
+domain hosts, which the user confirms with their passkey, and a colleague's machine takes part
+with a machine whose answer says so only while it carries that operator's certificate, so that a
 colleague always knows which of the user's machines an operator holds.
 
 A user who runs cogmer on a computer of their own can add a hosted machine beside it, so
@@ -1097,25 +1101,24 @@ certified and no other operator can carry, and a guest of the room is shown when
 gains one, so that a colleague can decline to join, or leave, a room whose turns an
 operator's server keeps.
 
-A user is shown each of a colleague's machines that the colleague's passkey says runs on a
-computer someone else holds, with who holds it, when the two pair and beside the colleague
-in a room's guest list, and the guest list says how many of the colleagues' machines run on
-such computers, so that a user knows where what they share is kept.
+A user is shown each of a colleague's machines that the colleague's passkey says is hosted,
+with the domain whose operator hosts it, when the two pair and when the colleague joins an
+enclave the user is in, so that a user knows where what they share is kept.
 
 A user who creates a room can make it an enclave, whose turns are kept only on machines
-whose users' passkeys say they control the computer the machine runs on, on machines held by
+whose users' passkeys say they control the computer the machine runs on, on machines hosted by
 an operator the enclave allows, and in cloud sessions, so that its guests' words are on no
-computer held by anyone they did not agree to, beyond the model providers that every guest's
+operator's server they did not agree to, beyond the model providers that every guest's
 sessions already use.
 
 The user who creates an enclave chooses which operators it allows from the domains whose
 operators cogmer certified that their machine knows, their own domain first, none chosen
-unless they choose it, and never by typing a name, so that a machine is admitted only by a
-holder cogmer can check.
+unless they choose it, and never by typing a name, so that a hosted machine is admitted only by
+an operator cogmer can check.
 
 Whether a room is an enclave, and which operators it allows, is set when the room is created
 and never changes, and the invitation and the view say both, so that no guest can later open
-the room to a computer held by someone else and every guest knows who may hold it before
+the room to another operator's server and every guest knows which operators may hold it before
 joining.
 
 A user with a hosted machine the enclave does not allow takes part from a cloud session, which
@@ -1124,16 +1127,16 @@ when they run on a computer the user controls, and never from that hosted machin
 enclave need not shut a hosted colleague out.
 
 A user invited to an enclave is told, before joining, that the room is an enclave and which
-operators it allows. When they have a machine on a computer someone else holds that the enclave
-does not allow, they are also told that the machine will keep no copy, that their cloud
+operators it allows. When they have a hosted machine whose operator the enclave does not
+allow, they are also told that the machine will keep no copy, that their cloud
 sessions get the enclave's history from the machines the enclave admits, their colleagues' and
 their own, and that a new session therefore sees earlier turns only while one of those is on. A
 cloud session's view in the enclave tells them so again, so that the user knows before joining
 where their history of it comes from and when a new session lacks it.
 
-A machine on a computer someone else holds says, when it joins an enclave that does not allow
-its holder and in its view of the enclave, that it holds none of the enclave and why, so that a
-user is not left wondering why it shows nothing.
+A hosted machine says, when it joins an enclave that does not allow its operator and in its
+view of the enclave, that it holds none of the enclave and why, so that a user is not left
+wondering why it shows nothing.
 
 A guest admitted to an enclave receives its turns only from their admission on, so that
 what guests said before someone arrived stays with those who were there.

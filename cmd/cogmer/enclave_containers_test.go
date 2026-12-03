@@ -3,7 +3,11 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
 	"encoding/json"
+	"io"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -21,10 +25,11 @@ func (m *box) joinAs(t *testing.T, session, room string) {
 }
 
 // TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers runs three users'
-// machines and one more of bob's, on a computer someone else holds. Alice founds an enclave, and
+// machines and one more of bob's, which the operator of his domain hosts. Alice founds an enclave, and
 // bob, admitted later, never receives what alice said before him (D-376). Cal, admitted after
 // bob, receives alice's turns at once, since alice invited him, and bob's only once bob
-// acknowledges him (D-377). Bob's held machine joins the enclave and receives nothing (D-374).
+// acknowledges him (D-377). Bob's hosted machine joins the enclave, which allows no operator, and
+// receives nothing (D-374).
 func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t *testing.T) {
 	c := newCluster(t)
 	withClusterRelay(t, c)
@@ -56,9 +61,9 @@ func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t 
 		t.Error("bob received a turn written before his admission")
 	}
 
-	// Bob's machine on a computer someone else holds joins the enclave and is refused it.
+	// Bob's hosted machine joins the enclave and is refused it.
 	server := c.start("bob-server", img)
-	addBoxMachineHeld(t, bob, server, "bob-server", "acme.test")
+	addBoxMachineHosted(t, bob, server, "bob-server")
 	server.joinAs(t, "server-1", room)
 
 	if out := alice.mustCLI("alice-1", "invite", "cal"); !strings.Contains(out, "Told them") {
@@ -96,16 +101,53 @@ func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t 
 
 	for _, e := range server.view(room) {
 		if strings.HasPrefix(e.Content, "ALICE") || strings.HasPrefix(e.Content, "BOB") {
-			t.Fatalf("bob's machine on a computer someone else holds holds the enclave's turn %q", e.Content)
+			t.Fatalf("bob's hosted machine holds the enclave's turn %q", e.Content)
 		}
 	}
 }
 
-// addBoxMachineHeld is addBoxMachine for a machine whose user's passkey says it runs on a
-// computer holder holds.
-func addBoxMachineHeld(t *testing.T, existing, fresh *box, name, holder string) {
+// signHostedCustody gives m's chain a custody record, signed by p, saying the machine is hosted,
+// as the passkey signs on a hosted machine's page, and starts m again so that it reads it. A
+// machine in a container serves its page on loopback rather than on an operator's socket, so its
+// own page has the passkey sign that its user controls the computer (D-373, the user's passkey
+// attests where each of their machines runs).
+func signHostedCustody(t *testing.T, m *box, p *softPasskey) {
 	t.Helper()
-	addBoxMachineWith(t, existing, fresh, name, createRequest{Custody: CustodyHeld, Holder: holder})
+	raw, err := exec.Command("docker", "cp", m.container+":/h/.cogmer/identity.json", "-").Output()
+	if err != nil {
+		t.Fatalf("%s: reading identity.json: %v", m.name, err)
+	}
+	tr := tar.NewReader(bytes.NewReader(raw))
+	if _, err := tr.Next(); err != nil {
+		t.Fatalf("%s: reading identity.json: %v", m.name, err)
+	}
+	body, err := io.ReadAll(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id Identity
+	if err := json.Unmarshal(body, &id); err != nil || id.Chain == nil {
+		t.Fatalf("%s: identity.json holds no chain: %v", m.name, err)
+	}
+	c := NewCustody(id.User, id.Chain.Machine.Machine, CustodyHosted)
+	h := c.Hash()
+	a := p.assert(t, h[:])
+	c.Assertion = &a
+	id.Chain.Custody = &c
+	out, _ := json.MarshalIndent(&id, "", "  ")
+	if _, err := m.drive("write", "/h/.cogmer/identity.json", out); err != nil {
+		t.Fatalf("%s: writing identity.json: %v", m.name, err)
+	}
+	m.restart(m.image)
+}
+
+// addBoxMachineHosted is addBoxMachine for a machine whose user's passkey says it is hosted, and
+// which the operator of the user's domain hosts.
+func addBoxMachineHosted(t *testing.T, existing, fresh *box, name string) {
+	t.Helper()
+	addBoxMachine(t, existing, fresh, name)
+	signHostedCustody(t, fresh, existing.passkey)
+	hostBox(t, fresh, existing.passkey.domain)
 }
 
 // hostBox puts in m's state directory the certificates of a machine that the operator of
@@ -147,14 +189,15 @@ const noWake = "COGMER_WAKE=off"
 
 // startHostedUser starts a machine called name whose user belongs to domain, and makes the user
 // with the machine as their first, which the operator of domain hosts: the user's passkey says
-// it runs on a computer the operator holds, and the operator's certificates mark it (D-357). An
-// operator hosts machines only for users of its own domain.
+// it is hosted, and the operator's certificates mark it (D-357). An operator hosts machines only
+// for users of its own domain.
 func startHostedUser(t *testing.T, c *cluster, img, name, display, domain string) *box {
 	t.Helper()
 	m := c.startWith(name, img, noWake, "COGMER_DOMAIN="+domain)
 	p := newSoftPasskey(t)
 	p.domain, p.rpID, p.origin = domain, domain, signBase(domain)
-	m.createUserAs(p, createRequest{DisplayName: display, MachineName: name, Custody: CustodyHeld, Holder: domain})
+	m.createUserAs(p, createRequest{DisplayName: display, MachineName: name})
+	signHostedCustody(t, m, p)
 	hostBox(t, m, domain)
 	return m
 }
@@ -165,7 +208,7 @@ func startHostedUser(t *testing.T, c *cluster, img, name, display, domain string
 // alice's domain hosts, is admitted and exchanges turns with alice. Cal's, which the operator of
 // another domain hosts, holds none of the enclave and says why in its view, and its turn reaches
 // nobody (D-374, an enclave is a room type fixed at creation, which admits only machines on
-// computers their users control or held by operators it allows).
+// computers their users control or hosted by operators it allows).
 func TestContainerAnEnclaveAdmitsAMachineItsOperatorAllowsAndRefusesAnother(t *testing.T) {
 	const otherOperator = "other.test"
 	c := newCluster(t)
@@ -206,14 +249,14 @@ func TestContainerAnEnclaveAdmitsAMachineItsOperatorAllowsAndRefusesAnother(t *t
 	eventually(t, 120*time.Second, "bob's turn reaching alice", func() (bool, string) {
 		return alice.viewHas(room, "FROM THE ALLOWED OPERATOR"), "not in alice's view"
 	})
-	if note := bob.snapshotOf(room); strings.Contains(note, "This machine runs on a computer held by") {
+	if note := bob.snapshotOf(room); strings.Contains(note, "This machine runs on a computer hosted by") {
 		t.Errorf("bob's machine says it holds none of the enclave:\n%s", note)
 	}
 
 	cal.turn("cal-1", "FROM THE OTHER OPERATOR", "noted")
 	eventually(t, 60*time.Second, "cal's machine saying why it holds none of the enclave", func() (bool, string) {
 		snap := cal.snapshotOf(room)
-		return strings.Contains(snap, "This machine runs on a computer held by "+otherOperator), snap
+		return strings.Contains(snap, "This machine runs on a computer hosted by "+otherOperator), snap
 	})
 	alice.turn("alice-1", "ALICE AGAIN", "noted")
 	eventually(t, 120*time.Second, "alice's later turn reaching bob", func() (bool, string) {
@@ -264,7 +307,7 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 	}
 	// Her hosted machine joins, says it holds none of the enclave, and stays off her room list,
 	// so the offer there still names bob's machine for her cloud sessions.
-	if out := alice.mustCLI("hosted-1", "join", room); !strings.Contains(out, "This machine runs on a computer held by acme.test") {
+	if out := alice.mustCLI("hosted-1", "join", room); !strings.Contains(out, "This machine runs on a computer hosted by acme.test") {
 		t.Fatalf("alice's hosted machine joined the enclave without saying it holds none of it:\n%s", out)
 	}
 

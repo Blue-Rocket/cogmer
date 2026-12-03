@@ -13,11 +13,12 @@ import (
 	"time"
 )
 
-// A machine whose custody record says its user's own domain holds it is hosted, so its chain
-// leaving out the operator's certificates neither escapes a revocation nor an ended period, and a
-// pair the receiver kept from an earlier chain is judged in its place (D-357, a hosted machine is
-// marked by a certificate from its operator's key; D-358, the root signs a numbered list of revoked
-// operator keys; D-412, a machine its user's own domain holds is judged as hosted).
+// A machine whose custody record says it is hosted is judged with its operator's certificates, so
+// its chain leaving them out neither escapes a revocation nor an ended period, and a pair the
+// receiver kept from an earlier chain is judged in its place, while a machine whose record says its
+// user controls the computer needs none (D-357, a hosted machine is marked by a certificate from
+// its operator's key; D-358, the root signs a numbered list of revoked operator keys; D-412, a
+// machine whose custody record says it is hosted is judged with its operator's certificates).
 func TestAHostedMachineThatLeavesOutItsOperatorsCertificatesIsStillJudgedByThem(t *testing.T) {
 	now := time.Now()
 	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(time.Hour))
@@ -25,7 +26,16 @@ func TestAHostedMachineThatLeavesOutItsOperatorsCertificatesIsStillJudgedByThem(
 	bare := f.chain
 	bare.Hosting = nil
 	if _, err := m.checkLiveChain(f.user.id(), f.machine.id, bare, now); err == nil {
-		t.Error("a machine held by its user's own domain passed a live act with no operator certificates and none kept")
+		t.Error("a hosted machine passed a live act with no operator certificates and none kept")
+	}
+	controlled := bare
+	cust := NewCustody(f.user.id(), f.machine.id, CustodyControlled)
+	h := cust.Hash()
+	a := f.user.p.key.assert(t, h[:])
+	cust.Assertion = &a
+	controlled.Custody = &cust
+	if _, err := m.checkLiveChain(f.user.id(), f.machine.id, controlled, now); err != nil {
+		t.Errorf("a machine whose passkey says its user controls the computer needs an operator's certificates: %v", err)
 	}
 	if _, err := m.checkLiveChain(f.user.id(), f.machine.id, f.chain, now); err != nil {
 		t.Fatalf("the full chain is refused: %v", err)
@@ -124,7 +134,7 @@ func TestAFirstRunAssertionOverAnOrphanCertificateGivesNoLiveMachine(t *testing.
 	}
 	bogus := orphanCert(t, u)
 	evil := stateKeyFrom("opq/evil")
-	cust := NewCustody(id, evil.id, CustodyControlled, "")
+	cust := NewCustody(id, evil.id, CustodyControlled)
 	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(bogus.Hash()), Custody: HashString(cust.Hash())}
 	fh := fr.Hash()
 	a := u.key.assert(t, fh[:])
@@ -170,7 +180,7 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	// A custody record named only in the shared slot, and a first certificate named only in the
 	// custody slot, are covered by neither.
 	machine := stateKeyFrom("fr/first")
-	cust := NewCustody(id, machine.id, CustodyControlled, "")
+	cust := NewCustody(id, machine.id, CustodyControlled)
 	first := NewPasskeySharedCert(id, nil, nil, u.sharedKey("one").pub)
 	cust.Assertion = firstRunOver(cust.Hash(), first.Hash())
 	if err := cust.VerifyFor(id, machine.id); err == nil {

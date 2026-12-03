@@ -46,7 +46,7 @@ func newJoinFixture(t *testing.T) *joinFixture {
 	u := &hostedUser{p: newPasskeyUser(t, "cloud-user"), t: t}
 	cloud, session := stateKeyFrom("cloud-user/cloud"), stateKeyFrom("cloud-user/session")
 	cert := CertifySession(cloud.priv, u.id(), session.pub, time.Now().Add(time.Hour))
-	cust := NewCustody(u.id(), cloud.id, CustodyCloud, "")
+	cust := NewCustody(u.id(), cloud.id, CustodyCloud)
 	h := cust.Hash()
 	a := u.p.key.assert(t, h[:])
 	cust.Assertion = &a

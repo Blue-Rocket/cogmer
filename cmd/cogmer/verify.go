@@ -520,5 +520,5 @@ func (d *Daemon) handleVerifyConfirm(w http.ResponseWriter, r *http.Request) {
 	// The pairing page says which of the colleague's machines run on a computer someone else
 	// holds, as their passkey attested, since those computers keep what is shared with them
 	// (D-373, the user's passkey attests where each of their machines runs).
-	writeJSON(w, map[string]any{"status": "verified", "name": d.members.Label(req.Peer), "heldBy": d.members.HeldElsewhere(req.Peer)})
+	writeJSON(w, map[string]any{"status": "verified", "name": d.members.Label(req.Peer), "hosted": d.members.HostedMachines(req.Peer)})
 }

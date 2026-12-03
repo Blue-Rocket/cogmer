@@ -45,7 +45,7 @@ import (
 // certificate and custody record is filed with the domain's copy of chains) as machines, at most 64:
 // the directory files them only when each is of kind machine, certified by the shared key of the
 // chain version its certificate names, with a custody record saying the machine runs on a computer
-// the user controls or one held by someone named, which the user's passkey signed, and refuses a
+// the user controls or one their domain's operator hosts, which the user's passkey signed, and refuses a
 // filing that holds a cloud key whole. It keeps the newest certificate of each machine key, drops
 // no machine a filing leaves out, and answers in a lookup only machines the current chain
 // certifies. A reader checks the same, so that a cloud task approved from a browser that never
@@ -90,7 +90,7 @@ func (f filedChain) machineKeys() []string {
 		if seen[c.Machine] || c.User != f.User || c.SharedVersion != st.Current || c.Kind != KindMachine || c.VerifyBy(shared) != nil {
 			continue
 		}
-		if m.Custody == nil || m.Custody.VerifyFor(f.User, c.Machine) != nil || (m.Custody.Where != CustodyControlled && m.Custody.Where != CustodyHeld) {
+		if m.Custody == nil || m.Custody.VerifyFor(f.User, c.Machine) != nil || (m.Custody.Where != CustodyControlled && m.Custody.Where != CustodyHosted) {
 			continue
 		}
 		seen[c.Machine] = true
@@ -155,7 +155,7 @@ func (d *Daemon) ownFiling() *FiledMachine {
 	c := d.id.Chain
 	// A cloud key is never filed, and the copy refuses a filing that holds one whole.
 	if c == nil || c.IsSession() || c.IsTask() || c.Custody == nil || c.Machine.Machine != d.id.PeerID || c.Machine.Kind != KindMachine ||
-		(c.Custody.Where != CustodyControlled && c.Custody.Where != CustodyHeld) {
+		(c.Custody.Where != CustodyControlled && c.Custody.Where != CustodyHosted) {
 		return nil
 	}
 	return &FiledMachine{Certificate: c.Machine, Custody: c.Custody}

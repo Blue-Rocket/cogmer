@@ -34,10 +34,11 @@ operator, who installs the same release.
 
 A machine on the user's computer makes the user's identity on its own page the first
 time the user needs one. The user makes a passkey on the signing page of the domain their
-plugin names, which is cogmer.ai for cogmer's own, and answers where the machine runs. The
-default answer is a computer the user controls. A machine the user runs on a computer
-someone else holds, such as a rented server, says so and names who holds it. One tap makes
-the passkey and one more signs the identity's first records together. A user who already has
+plugin names, which is cogmer.ai for cogmer's own, and the passkey signs that the machine
+runs on a computer the user controls. That is the answer for every computer the user runs
+cogmer on themselves, whether it is their own, a server they rent or their employer's, and
+nobody is asked who holds it. One tap makes the passkey and one more signs the identity's
+first records together. A user who already has
 an identity adds this machine instead with their passkey alone: the passkey signs where the
 new machine runs, and the new machine dials one of the user's machines, which adds it.
 
@@ -45,8 +46,10 @@ A hosted machine is made by its operator before its user has any identity. The o
 sends the browser that signed up to the machine's new page with a one-time token, and only
 the page that holds the token can make the machine's identity, once. The user makes their
 passkey there, so they become a user of the operator's domain. The machine's answer to
-where it runs is always a computer held by the operator, named by the operator's domain,
-and the user confirms it with their passkey. The operator then gives the machine a
+where it runs is always "hosted", which means hosted by the operator of the user's own
+domain, and the user confirms it with their passkey. Every colleague's machine then refuses
+the machine whenever it comes without the operator's certificates and none were kept from
+before. The operator then gives the machine a
 certificate saying it hosts that machine, which cogmer's root vouches for, and a room's
 guest list shows "hosted by" and the operator's name beside the user.
 
@@ -198,13 +201,11 @@ for that room, and leaves its turns waiting until then.
 ## In an enclave
 
 An enclave is a room whose creator fixed, when making it, that its turns are kept only on
-computers its guests control, on machines held by operators the enclave names, and in cloud
-sessions.
+computers its guests control, on machines hosted by operators the enclave names, and in
+cloud sessions.
 
 A machine on the user's computer is admitted when the user said, with their passkey,
-that they control the computer. A machine on a computer someone else holds is admitted only
-if that holder is an operator the enclave names and the machine carries that operator's
-certificate. A holder the user typed, such as the name of a cloud provider, never counts.
+that they control the computer.
 
 A hosted machine is admitted only if the enclave names its operator. Otherwise it holds
 none of the enclave, and its page says so and why.

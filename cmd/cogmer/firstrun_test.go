@@ -31,7 +31,7 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 	machine := stateKeyFrom("first/machine")
 	task := stateKeyFrom("first/task")
 	cert := NewPasskeySharedCert(user, nil, nil, stateKeyFrom("first/shared").pub)
-	cust := NewCustody(user, machine.id, CustodyControlled, "")
+	cust := NewCustody(user, machine.id, CustodyControlled)
 	rec := CloudTask{Scheme: cloudTaskScheme, Session: task.id, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
 	_, a := firstRunOf(t, p, cert, cust, &rec)
 
@@ -46,7 +46,7 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 		t.Errorf("the task's certificate did not verify through the first-run record: %v", err)
 	}
 
-	other := NewCustody(user, stateKeyFrom("first/other").id, CustodyControlled, "")
+	other := NewCustody(user, stateKeyFrom("first/other").id, CustodyControlled)
 	other.Assertion = &a
 	if err := other.VerifyFor(user, other.Machine); err == nil || !strings.Contains(err.Error(), "does not name this record") {
 		t.Errorf("a custody record the first-run record does not name was taken: %v", err)
@@ -140,14 +140,14 @@ func TestTheFirstRunsOneTapAlsoApprovesTheTaskItStartedFrom(t *testing.T) {
 
 // The bytes a custody record of a machine that is not hosted signs, frozen for the hosting side's
 // chain copy to file and check (D-373, the user's passkey attests where each of their machines
-// runs): the same record a hosted machine carries, with "controlled" or "held" and a holder.
+// runs): the same record a hosted machine carries, with "controlled" or "hosted".
 func TestTheCustodyRecordHashesAsFrozen(t *testing.T) {
 	for _, c := range []struct {
 		rec  MachineCustody
 		want string
 	}{
-		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyControlled, ""), "3843abef8cd46c344417204cbe40479e6ec25c253c55e043d0e18750e23c3896"},
-		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyHeld, "acme.example"), "4de74b1fcdd853360597115be8dfb09326b2a9f74959eeed3b18814ded775871"},
+		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyControlled), "71b8c215204cd808039588ac45e6b3eabb34605ffebde6bfe2ba43abbe3e70ef"},
+		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyHosted), "cc0b0cb19db17b52b1cce2bbafb8659cece1bf6172150b10c37aaf2bb64dedf4"},
 	} {
 		if got := c.rec.Hash(); hex.EncodeToString(got[:]) != c.want {
 			t.Errorf("%+v hashes to %x, frozen as %s", c.rec, got, c.want)

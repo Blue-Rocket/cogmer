@@ -48,11 +48,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
 			{Name: "cloud removal", Record: r4, Hash: hx(r4.Hash()), Shows: []string{"removing a cloud environment"}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
-			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, CustodyControlled, ""), Hash: hx(NewCustody(u.id(t), m.id, CustodyControlled, "").Hash()),
+			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, CustodyControlled).Hash()),
 				Shows: []string{"where one of your machines runs", m.id, "It runs on: a computer you control"}},
-			{Name: "custody, held", Record: NewCustody(u.id(t), m.id, CustodyHeld, "acme.example"), Hash: hx(NewCustody(u.id(t), m.id, CustodyHeld, "acme.example").Hash()),
-				Shows: []string{"It runs on: a computer held by acme.example"}},
-			{Name: "cloud key", Record: NewCustody(u.id(t), m.id, CustodyCloud, ""), Hash: hx(NewCustody(u.id(t), m.id, CustodyCloud, "").Hash()),
+			{Name: "custody, hosted", Record: NewCustody(u.id(t), m.id, CustodyHosted), Hash: hx(NewCustody(u.id(t), m.id, CustodyHosted).Hash()),
+				Shows: []string{"It runs on: a computer hosted by " + testDomain}},
+			{Name: "cloud key", Record: NewCustody(u.id(t), m.id, CustodyCloud), Hash: hx(NewCustody(u.id(t), m.id, CustodyCloud).Hash()),
 				Shows: []string{"a cloud environment you are adding", "Cloud key: " + m.id}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"a cloud session taking part in one of your rooms", "Room's identifier: room-a", "Session's key: " + m.id}},
@@ -81,7 +81,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				t.Fatal(err)
 			}
 			first := NewPasskeySharedCert("", nil, nil, u.sharedKey("one").pub)
-			custody := NewCustody("", m.id, CustodyControlled, "")
+			custody := NewCustody("", m.id, CustodyControlled)
 			filledFirst, filledCustody := first, custody
 			filledFirst.User, filledCustody.User = p.ID(t), p.ID(t)
 			return map[string]any{

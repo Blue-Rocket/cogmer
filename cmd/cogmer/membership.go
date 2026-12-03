@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS room_guests_cache (
 -- The rooms whose founding made them enclaves, from the room's events or from an offer's
 -- founding that hashes to the room, and kept once known, since the room's identifier fixes
 -- its type (D-374, an enclave is a room type fixed at creation, which admits only machines on
--- computers their users control or held by operators it allows).
+-- computers their users control or hosted by operators it allows).
 CREATE TABLE IF NOT EXISTS enclave_rooms (
   room_id    TEXT PRIMARY KEY,
   custodians TEXT NOT NULL DEFAULT ''

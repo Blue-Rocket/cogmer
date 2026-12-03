@@ -116,14 +116,14 @@ async function confirmWords(matched){
   show(`<p class="lead"><span class="spin"></span>Recording…</p>`);
   try {
     const res = await post('/verify/confirm', {pairId: PAIR_ID, matched});
-    matched ? paired(res.heldBy) : mismatch(res.fingerprint);
+    matched ? paired(res.hosted) : mismatch(res.fingerprint);
   } catch(e){ failed(e.message); }
 }
 
-function paired(heldBy){
-  // A machine of theirs that their passkey says runs on a computer someone else holds keeps
-  // what you share with them there (D-373).
-  const held = (heldBy||[]).map(h => `<li>their machine ‘${esc(h.machine)}’ runs on a computer held by ${esc(h.holder)}</li>`).join('');
+function paired(hosted){
+  // A machine of theirs that their passkey says their domain's operator hosts keeps what you
+  // share with them there (D-373).
+  const held = (hosted||[]).map(h => `<li>their machine ‘${esc(h.machine)}’ is hosted by ${esc(h.domain)}</li>`).join('');
   show(`<div class="card ok"><h2>Paired</h2>
     <p style="margin:0 0 10px">You and ${esc(PEER_NAME)} are verified. This holds for every room you
     ever share, and you will not be asked again.</p>
@@ -135,7 +135,7 @@ function paired(heldBy){
 
 // A colleague's machine holds back the rooms it invited you to until you are paired (D-106), and
 // sends them now. Each is shown as it arrives, an enclave with the operators it allows and what
-// that means for your machines held by others (D-371), while this pairing's link lasts.
+// that means for your hosted machines (D-371), while this pairing's link lasts.
 function watchOffers(){
   const box = document.getElementById('offers');
   let shown = '';

@@ -37,10 +37,9 @@ type passkeyAct struct {
 type pendingPasskeyCreate struct {
 	created          time.Time
 	display, machine string
-	// where and holder are the user's answer to where the machine runs, which the passkey
-	// signs after the first certificate (D-373, the user's passkey attests where each of
-	// their machines runs).
-	where, holder string
+	// where is where the machine runs, which the passkey signs after the first certificate
+	// (D-373, the user's passkey attests where each of their machines runs).
+	where string
 	// shared and machinePriv are the first shared key and the machine's key, made before the
 	// passkey so that the signing page can be sent the records it signs, with only the user
 	// left for it to fill in, and make the passkey and sign them in one visit (D-309).
@@ -64,7 +63,7 @@ func (d *Daemon) startPasskeyCreate(pc *pendingPasskeyCreate) (passkeyPage, erro
 	d.flows.passkeyCreate = pc
 	d.flows.mu.Unlock()
 	return passkeyPage{Status: "create", Create: pc.display, Templates: []any{
-		NewPasskeySharedCert("", nil, nil, sharedPub), NewCustody("", machineKey, pc.where, pc.holder),
+		NewPasskeySharedCert("", nil, nil, sharedPub), NewCustody("", machineKey, pc.where),
 	}}, nil
 }
 
@@ -273,12 +272,7 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	where, holder, problem := d.custodyAnswer(req.Custody, req.Holder)
-	if problem != "" {
-		writeJSON(w, passkeyPage{Error: problem})
-		return
-	}
-	page, err := d.startPasskeyCreate(&pendingPasskeyCreate{display: display, machine: machine, where: where, holder: holder})
+	page, err := d.startPasskeyCreate(&pendingPasskeyCreate{display: display, machine: machine, where: d.custodyAnswer()})
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
@@ -331,7 +325,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	cert := NewPasskeySharedCert(user, nil, nil, shared.Public().(ed25519.PublicKey))
 	credential := req.Credential
 	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
-	cust := NewCustody(user, machineKey, pc.where, pc.holder)
+	cust := NewCustody(user, machineKey, pc.where)
 	// The signing page made the passkey and signed both records with one assertion in the same
 	// visit, so the identity is made here once it verifies, for the user the new passkey's key is.
 	if len(req.Signed) != 1 {

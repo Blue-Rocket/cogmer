@@ -30,7 +30,7 @@ import (
 // and carries no turn: the session is sealed between the page and the machine read from.
 //
 // An enclave is never read this way (D-374, an enclave is a room type fixed at creation, which
-// admits only machines on computers their users control or held by operators it allows): the page's
+// admits only machines on computers their users control or hosted by operators it allows): the page's
 // machine refuses to sign for one, and the machine that holds it refuses a request for it.
 
 const (

@@ -128,7 +128,7 @@ type uiState struct {
 	Enclave   bool         `json:"enclave,omitempty"`
 	Newcomers []uiNewcomer `json:"newcomers,omitempty"`
 	// EnclaveNote says why this machine holds none of the enclave, or, in a cloud session of a
-	// user with a machine on a computer someone else holds, that the enclave keeps no copy there
+	// user with a hosted machine the enclave does not allow, that the enclave keeps no copy there
 	// (D-374; D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave admits).
 	EnclaveNote string `json:"enclaveNote,omitempty"`
 	// Custodians are the domains whose operators may hold the enclave's machines (D-374).
@@ -617,7 +617,7 @@ func (d *Daemon) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	// An enclave is never exported, since a file leaves every rule of the enclave behind
 	// (D-374, an enclave is a room type fixed at creation, which admits only machines on
-	// computers their users control or held by operators it allows).
+	// computers their users control or hosted by operators it allows).
 	if d.members.IsEnclave(room.RoomID) {
 		http.Error(w, "an enclave is not exported", http.StatusForbidden)
 		return

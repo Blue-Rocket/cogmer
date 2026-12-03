@@ -36,17 +36,27 @@ func newEnclaveFounder(t *testing.T, id *Identity, u *testUser) (*offlinePeer, R
 	return &offlinePeer{d: d, store: d.stores[r.RoomID], addr: addr, up: up}, r
 }
 
-// heldMachine is a machine of a passkey user whose passkey says it runs on a computer holder
-// holds.
-func heldMachine(t *testing.T, u *testUser, name, holder string) *Identity {
+// hostedCustodyMachine is a machine of a passkey user whose passkey says it is hosted, and whose
+// chain carries the certificates of the operator of the user's domain, under the test root.
+func hostedCustodyMachine(t *testing.T, u *testUser, name string) *Identity {
 	t.Helper()
 	id := u.machine(t, name)
-	c := NewCustody(u.id, id.PeerID, CustodyHeld, holder)
+	c := NewCustody(u.id, id.PeerID, CustodyHosted)
 	h := c.Hash()
 	a := u.passkey.key.assert(t, h[:])
 	c.Assertion = &a
+	_, domain, err := splitUserID(u.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := PublicFromPeerID(id.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	chain := *id.Chain
 	chain.Custody = &c
+	chain.Hosting = &Hosting{Operator: testDomainCert(t, domain),
+		Machine: CertifyHosted(stateKeyFrom("operator/"+domain).priv, domain, u.id, pub, "k3x9q."+domain)}
 	id.Chain = &chain
 	return id
 }
@@ -55,7 +65,7 @@ func heldMachine(t *testing.T, u *testUser, name, holder string) *Identity {
 // is an enclave counts only when the identifier is hashed under the enclave's tag, one that
 // does not say so counts only under the ordinary tag, and an invitation of anyone else that
 // says so is discarded (D-374, an enclave is a room type fixed at creation, which admits only
-// machines on computers their users control or held by operators it allows).
+// machines on computers their users control or hosted by operators it allows).
 func TestAnEnclavesTypeIsFixedByItsIdentifier(t *testing.T) {
 	const ana, ben = "user-ana", "user-ben"
 	nonce := []byte("a founding value")
@@ -94,11 +104,11 @@ func TestAnEnclavesTypeIsFixedByItsIdentifier(t *testing.T) {
 }
 
 // An enclave admits a machine whose user's passkey says the user controls the computer it runs
-// on, and a cloud session's key, and refuses a machine on a computer someone else holds and one
+// on, and a cloud session's key, and refuses a hosted machine its list does not allow and one
 // that says nothing (D-374).
 func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 	controlled := &MachineCustody{Where: CustodyControlled}
-	held := &MachineCustody{Where: CustodyHeld, Holder: "acme.test"}
+	hosted := &MachineCustody{Where: CustodyHosted}
 	for _, c := range []struct {
 		name string
 		link ChainLink
@@ -106,7 +116,7 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 	}{
 		{"a machine on a computer its user controls", ChainLink{Kind: KindMachine, Custody: controlled}, true},
 		{"a cloud session", ChainLink{Kind: KindCloud}, true},
-		{"a machine on a computer someone else holds", ChainLink{Kind: KindMachine, Custody: held}, false},
+		{"a hosted machine", ChainLink{User: "p256:AAAA@acme.test", Kind: KindMachine, Custody: hosted, Hosted: &HostedLink{Domain: "acme.test"}}, false},
 		{"a machine that says nothing", ChainLink{Kind: KindMachine}, false},
 	} {
 		if err := admitsToEnclave(c.link, nil); (err == nil) != c.ok {
@@ -119,20 +129,20 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 	if !a.d.members.IsEnclave(room.RoomID) {
 		t.Fatal("the founded enclave is not an enclave")
 	}
-	b := newUserPeer(t, room.RoomID, room.RoomName, heldMachine(t, ben, "server", "acme.test"), ben)
+	b := newUserPeer(t, room.RoomID, room.RoomName, hostedCustodyMachine(t, ben, "server"), ben)
 	introduceUsers(t, a, b, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
 		t.Fatal(err)
 	}
 	a.say(t, room.RoomID, "a-session", EventUserPrompt, "SAID IN THE ENCLAVE")
 	if n := pull(t, b, a); n != 0 {
-		t.Errorf("a machine on a computer someone else holds took %d events of the enclave", n)
+		t.Errorf("a hosted machine took %d events of the enclave", n)
 	}
 	if b.d.enclaveRefusal(nil) == "" {
-		t.Error("a machine on a computer someone else holds says it may hold an enclave")
+		t.Error("a hosted machine says it may hold an enclave")
 	}
 	if _, err := b.d.FoundRoom(false, true); err == nil {
-		t.Error("a machine on a computer someone else holds founded an enclave")
+		t.Error("a hosted machine founded an enclave")
 	}
 
 	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
@@ -242,10 +252,9 @@ func TestAnEnclaveIsNotExported(t *testing.T) {
 }
 
 // An enclave's list of custodian domains is fixed with its type by its identifier, and admits a
-// machine held by someone else only when the holder is a domain on the list and the machine
-// carries that domain's operator certificate. A holder no certificate names, such as "AWS", is
-// never matched, and the list names only domains whose root certificate this machine holds
-// (D-374).
+// hosted machine only when its user's domain is on the list and the machine carries that
+// domain's operator certificate, and the list names only domains whose root certificate this
+// machine holds (D-374).
 func TestAnEnclaveAllowsOnlyCustodianDomainsOnItsListAndCertified(t *testing.T) {
 	const ana = "user-ana"
 	nonce := []byte("a founding value")
@@ -263,17 +272,19 @@ func TestAnEnclaveAllowsOnlyCustodianDomainsOnItsListAndCertified(t *testing.T) 
 		t.Error("an unsorted list, or one with a domain not in lower case, was accepted")
 	}
 
-	held := func(holder string) *MachineCustody { return &MachineCustody{Where: CustodyHeld, Holder: holder} }
+	hosted := &MachineCustody{Where: CustodyHosted}
+	controlled := &MachineCustody{Where: CustodyControlled}
+	const acmeUser, otherUser = "p256:AAAA@acme.test", "p256:AAAA@other.test"
 	for _, c := range []struct {
 		name string
 		link ChainLink
 		ok   bool
 	}{
-		{"held by an allowed domain whose certificate it carries", ChainLink{Kind: KindMachine, Custody: held("acme.test"), Hosted: &HostedLink{Domain: "acme.test"}}, true},
-		{"held by an allowed domain with no certificate", ChainLink{Kind: KindMachine, Custody: held("acme.test")}, false},
-		{"held by an allowed domain, with another domain's certificate", ChainLink{Kind: KindMachine, Custody: held("acme.test"), Hosted: &HostedLink{Domain: "other.test"}}, false},
-		{"held by a domain not on the list", ChainLink{Kind: KindMachine, Custody: held("other.test"), Hosted: &HostedLink{Domain: "other.test"}}, false},
-		{"held by a holder the user named in words", ChainLink{Kind: KindMachine, Custody: held("AWS")}, false},
+		{"hosted by an allowed domain whose certificate it carries", ChainLink{User: acmeUser, Kind: KindMachine, Custody: hosted, Hosted: &HostedLink{Domain: "acme.test"}}, true},
+		{"hosted by an allowed domain with no certificate", ChainLink{User: acmeUser, Kind: KindMachine, Custody: hosted}, false},
+		{"hosted by an allowed domain, with another domain's certificate", ChainLink{User: acmeUser, Kind: KindMachine, Custody: hosted, Hosted: &HostedLink{Domain: "other.test"}}, false},
+		{"hosted by a domain not on the list", ChainLink{User: otherUser, Kind: KindMachine, Custody: hosted, Hosted: &HostedLink{Domain: "other.test"}}, false},
+		{"on a computer its user controls", ChainLink{User: otherUser, Kind: KindMachine, Custody: controlled}, true},
 	} {
 		if err := admitsToEnclave(c.link, []string{"acme.test"}); (err == nil) != c.ok {
 			t.Errorf("%s: %v", c.name, err)

@@ -82,10 +82,10 @@ export function signingBytes(r) {
       return b.done();
     case 6:
       // Where one of the user's machines runs, in the user's own word (D-373).
-      if (r.where !== "controlled" && r.where !== "held" && r.where !== "cloud") break;
+      if (r.where !== "controlled" && r.where !== "hosted" && r.where !== "cloud") break;
       b.str(NS + "/machine-custody/v6");
       b.num(6);
-      b.str(r.user); b.str(r.machine); b.str(r.where); b.str(r.holder || "");
+      b.str(r.user); b.str(r.machine); b.str(r.where);
       return b.done();
     case 7:
       // A cloud session's key taking part in one room for the user (D-381).
@@ -163,7 +163,8 @@ export async function describe(r, disowned) {
     lines.push(["What", "where one of your machines runs"]);
     lines.push(["You", r.user]);
     lines.push(["Machine", r.machine]);
-    lines.push(["It runs on", r.where === "held" ? "a computer held by " + (r.holder || "") : "a computer you control"]);
+    // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
+    lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + String(r.user || "").split("@").pop() : "a computer you control"]);
   } else if (r.scheme === 7) {
     lines.push(["What", "a cloud session taking part in one of your rooms, where it speaks as you"]);
     lines.push(["You", r.user]);

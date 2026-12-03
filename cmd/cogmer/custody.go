@@ -7,15 +7,13 @@ import (
 	"net/http"
 	"sort"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 // A passkey user's machine counts only with a custody record the user's passkey signed,
-// which names the machine key and where it runs: on a computer the user controls, or on a
-// computer someone else holds (D-373, the user's passkey attests where each of their
+// which names the machine key and where it runs: on a computer the user controls, or on one
+// their domain's operator hosts (D-373, the user's passkey attests where each of their
 // machines runs). The passkey is the one key no operator holds, so no operator can say a
-// machine it holds is one the user controls.
+// machine it hosts is one the user controls.
 
 // custodyScheme is the custody record's scheme, among the records a passkey signs, which
 // carry their scheme inside what is signed (D-330, a record the passkey signs is a
@@ -25,16 +23,15 @@ const custodyScheme = 6
 const (
 	// CustodyControlled is a machine on a computer the user controls.
 	CustodyControlled = "controlled"
-	// CustodyHeld is a machine on a computer held by someone the record names.
-	CustodyHeld = "held"
+	// CustodyHosted is a machine on a computer the operator of the user's own domain hosts,
+	// which the record need not name, since an operator hosts only its own domain's users
+	// (D-357, a hosted machine is marked by a certificate from its operator's key).
+	CustodyHosted = "hosted"
 	// CustodyCloud is a cloud key, whose sessions run with the model provider of their host:
 	// the passkey's word that the user made that cloud key, so that the operator of a hosted
 	// machine, which holds the user's shared key, cannot make one that speaks for the user.
 	CustodyCloud = "cloud"
 )
-
-// maxHolder bounds the name of whoever holds a machine's computer.
-const maxHolder = 64
 
 // MachineCustody is the user's word, signed by their passkey, on where one of their
 // machines runs.
@@ -43,14 +40,13 @@ type MachineCustody struct {
 	User      string     `json:"user"`
 	Machine   string     `json:"machine"`
 	Where     string     `json:"where"`
-	Holder    string     `json:"holder,omitempty"`
 	Assertion *Assertion `json:"assertion,omitempty"`
 }
 
 // NewCustody is the custody record of machine, which carries no assertion: its Hash is
 // the challenge the passkey signs.
-func NewCustody(user, machine, where, holder string) MachineCustody {
-	return MachineCustody{Scheme: custodyScheme, User: user, Machine: machine, Where: where, Holder: holder}
+func NewCustody(user, machine, where string) MachineCustody {
+	return MachineCustody{Scheme: custodyScheme, User: user, Machine: machine, Where: where}
 }
 
 func (c MachineCustody) signingBytes() ([]byte, error) {
@@ -63,45 +59,17 @@ func (c MachineCustody) signingBytes() ([]byte, error) {
 	b.str(c.User)
 	b.str(c.Machine)
 	b.str(c.Where)
-	b.str(c.Holder)
 	return b, nil
 }
 
 func (c MachineCustody) Hash() [32]byte { return recordHash(c.signingBytes()) }
 
-// checkHolder refuses a holder that is empty, too long or holds a control character.
-func checkHolder(s string) error {
-	if s == "" {
-		return errors.New("a computer someone else holds needs the name of who holds it")
-	}
-	if len(s) > maxHolder || !utf8.ValidString(s) {
-		return fmt.Errorf("the name of who holds the computer is longer than %d bytes or not text", maxHolder)
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) {
-			return errors.New("the name of who holds the computer holds a control character")
-		}
-	}
-	return nil
-}
-
-// checkShape refuses a record whose fields are not one of the two answers.
+// checkShape refuses a record whose answer is not one of the three.
 func (c MachineCustody) checkShape() error {
 	switch c.Where {
-	case CustodyControlled:
-		if c.Holder != "" {
-			return errors.New("a computer the user controls names nobody who holds it")
-		}
-	case CustodyHeld:
-		if err := checkHolder(c.Holder); err != nil {
-			return err
-		}
-	case CustodyCloud:
-		if c.Holder != "" {
-			return errors.New("a cloud key's record names nobody who holds it")
-		}
+	case CustodyControlled, CustodyHosted, CustodyCloud:
 	default:
-		return fmt.Errorf("custody %.16q is none of %q, %q and %q", c.Where, CustodyControlled, CustodyHeld, CustodyCloud)
+		return fmt.Errorf("custody %.16q is none of %q, %q and %q", c.Where, CustodyControlled, CustodyHosted, CustodyCloud)
 	}
 	if _, err := PublicFromPeerID(c.Machine); err != nil {
 		return fmt.Errorf("machine key: %w", err)
@@ -134,8 +102,11 @@ func (c MachineCustody) VerifyFor(user, machine string) error {
 
 // Text is the record's answer as the user gave it and as a colleague is shown it.
 func (c MachineCustody) Text() string {
-	if c.Where == CustodyHeld {
-		return "a computer held by " + c.Holder
+	if c.Where == CustodyHosted {
+		if _, domain, err := splitUserID(c.User); err == nil {
+			return "a computer hosted by " + domain
+		}
+		return "a computer hosted by the user's domain"
 	}
 	if c.Where == CustodyCloud {
 		return "a cloud environment of the user's"
@@ -164,25 +135,14 @@ func checkCustody(user string, link ChainLink) error {
 	return nil
 }
 
-// custodyAnswer is the user's answer to where this machine runs, checked: a hosted machine's
-// is always the computer its operator holds, named by the operator's domain, which the user
-// confirms on the signing page, and any other machine's is the one the page sends, a computer
-// the user controls when it sends none.
-func (d *Daemon) custodyAnswer(where, holder string) (string, string, string) {
+// custodyAnswer is where this machine runs, which its passkey signs: a computer the operator of
+// its user's domain hosts, for a machine that serves its user's page on its operator's socket,
+// and a computer the user controls for any other.
+func (d *Daemon) custodyAnswer() string {
 	if d.pageStatic != nil {
-		return CustodyHeld, d.domain(), ""
+		return CustodyHosted
 	}
-	switch where {
-	case "", CustodyControlled:
-		return CustodyControlled, "", ""
-	case CustodyHeld:
-		holder = sanitizeName(holder)
-		if err := checkHolder(holder); err != nil {
-			return "", "", "Say who holds the computer this machine runs on, such as your employer or the company you rent it from."
-		}
-		return CustodyHeld, holder, ""
-	}
-	return "", "", "Say whether this machine runs on a computer you control or on one someone else holds."
+	return CustodyControlled
 }
 
 // handleCustodySign has the passkey sign where this machine runs, for a passkey user's machine
@@ -191,22 +151,12 @@ func (d *Daemon) custodyAnswer(where, holder string) (string, string, string) {
 // and the signed record joins this machine's chain (D-373, the user's passkey attests where
 // each of their machines runs).
 func (d *Daemon) handleCustodySign(w http.ResponseWriter, r *http.Request) {
-	var req createRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
 	id := d.id
 	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.Machine.Kind != KindMachine {
 		writeJSON(w, passkeyPage{Error: "Only a machine of a user whose identity is a passkey says where it runs."})
 		return
 	}
-	where, holder, problem := d.custodyAnswer(req.Custody, req.Holder)
-	if problem != "" {
-		writeJSON(w, passkeyPage{Error: problem})
-		return
-	}
-	act := &passkeyAct{created: time.Now(), queue: []any{NewCustody(id.User, id.PeerID, where, holder)}, finish: func(signed []any) (any, error) {
+	act := &passkeyAct{created: time.Now(), queue: []any{NewCustody(id.User, id.PeerID, d.custodyAnswer())}, finish: func(signed []any) (any, error) {
 		c := signed[0].(MachineCustody)
 		if err := d.setOwnCustody(c); err != nil {
 			return nil, err
@@ -241,17 +191,21 @@ func (d *Daemon) setOwnCustody(c MachineCustody) error {
 	return nil
 }
 
-// uiHeld is one of a colleague's machines that runs on a computer someone else holds, as the
-// view shows it.
-type uiHeld struct {
+// uiHostedMachine is one of a user's machines that runs on a computer the operator of their
+// domain hosts, as the view shows it.
+type uiHostedMachine struct {
 	Machine string `json:"machine"`
-	Holder  string `json:"holder"`
+	Domain  string `json:"domain"`
 }
 
-// HeldElsewhere is each current machine of user whose custody record, which this machine
-// keeps from the chains it verified, says it runs on a computer someone else holds (D-373,
-// the user's passkey attests where each of their machines runs).
-func (m *Membership) HeldElsewhere(user string) []uiHeld {
+// HostedMachines is each current machine of user whose custody record, which this machine keeps
+// from the chains it verified, says it runs on a computer the operator of the user's domain hosts
+// (D-373, the user's passkey attests where each of their machines runs).
+func (m *Membership) HostedMachines(user string) []uiHostedMachine {
+	_, domain, err := splitUserID(user)
+	if err != nil {
+		return nil
+	}
 	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordCustody)
 	if err != nil {
 		return nil
@@ -269,13 +223,13 @@ func (m *Membership) HeldElsewhere(user string) []uiHeld {
 		return nil
 	}
 	st := m.UserState(user, nil)
-	var out []uiHeld
+	var out []uiHostedMachine
 	for _, c := range all {
 		ms, ok := st.Machines[c.Machine]
-		if !ok || !ms.Current || ms.Removed || ms.Disowned || c.Where != CustodyHeld || c.VerifyFor(user, c.Machine) != nil {
+		if !ok || !ms.Current || ms.Removed || ms.Disowned || c.Where != CustodyHosted || c.VerifyFor(user, c.Machine) != nil {
 			continue
 		}
-		out = append(out, uiHeld{Machine: ms.Cert.Name, Holder: c.Holder})
+		out = append(out, uiHostedMachine{Machine: ms.Cert.Name, Domain: domain})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Machine < out[j].Machine })
 	return out

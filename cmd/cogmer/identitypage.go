@@ -289,11 +289,6 @@ func (m *Membership) highestSerial(user string) uint64 {
 type createRequest struct {
 	DisplayName string `json:"displayName"`
 	MachineName string `json:"machineName"`
-	// Custody and Holder are the user's answer to where this machine runs, which the
-	// passkey signs (D-373, the user's passkey attests where each of their machines runs):
-	// "controlled", the default, or "held" with who holds the computer.
-	Custody string `json:"custody,omitempty"`
-	Holder  string `json:"holder,omitempty"`
 }
 
 type identityResult struct {

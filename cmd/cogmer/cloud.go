@@ -226,7 +226,7 @@ func (d *Daemon) handleCloudAdd(w http.ResponseWriter, r *http.Request) {
 	// the page sends the user to the signing page first (D-379, a passkey user's cloud key
 	// counts only with a record their passkey signs).
 	if IsP256ID(d.id.User) {
-		act := &passkeyAct{created: time.Now(), queue: []any{NewCustody(d.id.User, p.cert.Machine, CustodyCloud, "")},
+		act := &passkeyAct{created: time.Now(), queue: []any{NewCustody(d.id.User, p.cert.Machine, CustodyCloud)},
 			finish: func(signed []any) (any, error) {
 				defer zero(p.key)
 				cust := signed[0].(MachineCustody)

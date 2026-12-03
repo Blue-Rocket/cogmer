@@ -46,6 +46,8 @@ const (
 	tokenVouchScheme = 1
 	// maxGrantRooms bounds the rooms a grant names.
 	maxGrantRooms = 16
+	// maxGrantName bounds the name a grant gives its token, in bytes.
+	maxGrantName = 64
 	// tokenUsesPerDay bounds the tasks a machine certifies with one token in 24 hours.
 	tokenUsesPerDay = 48
 	// tokenPluginPrefix starts the name of the plugin that holds a token, and tokenFile is the
@@ -95,7 +97,7 @@ func (g UnattendedGrant) VerifyFor(user string) error {
 	if _, err := PublicFromPeerID(g.Token); err != nil {
 		return fmt.Errorf("the token's grant names no key: %w", err)
 	}
-	if len(g.Name) > maxHolder || strings.IndexFunc(g.Name, unicode.IsControl) >= 0 {
+	if len(g.Name) > maxGrantName || strings.IndexFunc(g.Name, unicode.IsControl) >= 0 {
 		return errors.New("the token's name is too long or holds a control character")
 	}
 	if len(g.Rooms) == 0 || len(g.Rooms) > maxGrantRooms {

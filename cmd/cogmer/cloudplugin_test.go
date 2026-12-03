@@ -44,7 +44,7 @@ func cloudValueFor(t *testing.T, a *machine, name string) (string, string) {
 			t.Fatal(err)
 		}
 		defer zero(prep.key)
-		c := NewCustody(a.d.id.User, prep.cert.Machine, CustodyCloud, "")
+		c := NewCustody(a.d.id.User, prep.cert.Machine, CustodyCloud)
 		h := c.Hash()
 		as := pk.assert(t, h[:])
 		c.Assertion = &as
