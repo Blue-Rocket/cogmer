@@ -17,7 +17,7 @@ import (
 // leaving out the operator's certificates neither escapes a revocation nor an ended period, and a
 // pair the receiver kept from an earlier chain is judged in its place (D-357, a hosted machine is
 // marked by a certificate from its operator's key; D-358, the root signs a numbered list of revoked
-// operator keys).
+// operator keys; D-412, a machine its user's own domain holds is judged as hosted).
 func TestAHostedMachineThatLeavesOutItsOperatorsCertificatesIsStillJudgedByThem(t *testing.T) {
 	now := time.Now()
 	f := newHostedFixture(t, now.Add(-time.Hour), now.Add(time.Hour))
@@ -68,7 +68,8 @@ func orphanCert(t *testing.T, u *passkeyUser) SharedKeyCert {
 // A live act counts a passkey user's shared key only on the chain the receiver resolves, so a
 // certificate the passkey signed whose chain leads nowhere passes no live act, at any version, and
 // the version is asked for (D-310, a shared key's version is the length of the chain of
-// certificates that leads to it).
+// certificates that leads to it; D-413, a live act counts a passkey's shared-key certificate only
+// on the chain the receiver resolves).
 func TestALiveActRefusesASharedKeyCertificateOffTheResolvedChain(t *testing.T) {
 	m := testMembership(t)
 	u := newPasskeyUser(t, "orph")
@@ -266,7 +267,8 @@ func newStampKeyCert(t testing.TB, key stateKey) StampKeyCert {
 
 // A stamp under a key the root's list names counts for nothing, a stamp from the next key
 // replaces it, and the user counts again (D-370, a passkey user counts only with a stamp from
-// cogmer's stamp service; D-358, the root signs a numbered list of revoked keys).
+// cogmer's stamp service; D-414, the root withdraws a stamp key by naming it in its revocation
+// list).
 func TestAStampUnderAWithdrawnKeyCountsForNothingUntilTheUserIsStampedAgain(t *testing.T) {
 	m := testMembership(t)
 	u := newPasskeyTestUser(t, "st")
