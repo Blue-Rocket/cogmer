@@ -633,9 +633,9 @@ func runDaemon() {
 	// overlay, so that a colleague still on an earlier release reaches it and it reaches them at
 	// the addresses they recorded; a passkey identity advertises its relay address and dials an
 	// overlay address at the key of the machine it is recorded for, through cogmer's relay, as
-	// the general release does (D-372, an identity made from a recovery phrase runs only in the
-	// move release, which moves it to a passkey identity).
-	overlay := tailcatEnabled() && !IsP256ID(d.id.User) && !d.isTask()
+	// the general release does (D-900, a machine of the move release whose identity is not a
+	// passkey's runs the overlay as releases before 0.11 ran it).
+	overlay := d.runsOverlay()
 	if !overlay {
 		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	}
@@ -671,7 +671,6 @@ func runDaemon() {
 			log.Printf("  overlay       unavailable (%v); reachable at %s", err, shortEndpoint(advertised))
 		} else {
 			tcListener, advertised = l, endpoint
-			log.Printf("  overlay       relay connection carried %s", relayMode())
 			d.selfCheck = newSelfCheck(srv, endpoint)
 			d.relayNow = newRelayProbe(srv)
 			defer l.Close()

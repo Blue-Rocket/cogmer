@@ -35,11 +35,27 @@ sed 's/"name": "blue-rocket"/"name": "cogmer-move"/' .claude-plugin/marketplace.
 sed 's/"name": "blue-rocket"/"name": "cogmer-move"/; s/"displayName": "Blue Rocket"/"displayName": "cogmer move release"/' \
   .agents/plugins/marketplace.json > "$dir/.agents/plugins/marketplace.json"
 
-# zip where the machine has it, and Python's zipfile otherwise, which writes the same layout.
-if command -v zip > /dev/null 2>&1; then
-  (cd "$stage" && zip -qr "cogmer-move-$version.zip" "cogmer-move-$version")
-else
-  (cd "$stage" && python3 -m zipfile -c "cogmer-move-$version.zip" "cogmer-move-$version")
-fi
+# Python's zipfile, writing each entry's Unix mode into its external attributes, so that a hook
+# script or a build that is executable in the tree is executable where the user unpacks it.
+(cd "$stage" && python3 -I - "cogmer-move-$version.zip" "cogmer-move-$version" <<'PY'
+import os, stat, sys, zipfile
+out, root = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for d, dirs, files in os.walk(root):
+        dirs.sort()
+        for name in [d] + [os.path.join(d, f) for f in sorted(files)]:
+            st = os.lstat(name)
+            info = zipfile.ZipInfo(name + "/" if name == d else name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = (stat.S_IFMT(st.st_mode) | stat.S_IMODE(st.st_mode)) << 16
+            if name == d:
+                info.external_attr |= 0x10
+                z.writestr(info, b"")
+            else:
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with open(name, "rb") as f:
+                    z.writestr(info, f.read())
+PY
+)
 mv "$stage/cogmer-move-$version.zip" dist/
 ls -l "dist/cogmer-move-$version.zip"

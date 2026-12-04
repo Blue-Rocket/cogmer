@@ -17,8 +17,9 @@ import (
 // §4 calls an endpoint a bootstrap hint that is opaque to the protocol: whatever
 // the transport in use can reach. The address a daemon binds and the address a peer
 // can reach it at are the same only when nothing sits between two machines, which
-// for two people working from home is never (D-068). An endpoint that is the bound
-// address advertises the host's own 127.0.0.1, and the other peer then retries an
+// for colleagues working from home is never (D-342, a machine is reached through its
+// domain's relay or at a hosted machine's certified public name). An endpoint that is the
+// bound address advertises the host's own 127.0.0.1, and the other peer then retries an
 // address it can never reach.
 //
 // So an endpoint carries how to reach it, and binding is a separate question from

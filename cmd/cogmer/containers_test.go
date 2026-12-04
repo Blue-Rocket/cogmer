@@ -42,7 +42,7 @@ const (
 	imageWork = "cogmer-harness-work"
 	imageMain = "cogmer-harness-main"
 	// imageGeneral is the general release, which a user installs once every user of a release
-	// before 0.11 has moved, built from the commit the move release was cut from.
+	// before 0.11 has moved, built from the general release's head when this release was cut.
 	imageGeneral = "cogmer-harness-general"
 	// imagePhrase is a build of the branch identity-domain, which made a user's identity from a
 	// recovery phrase, as the machines that move to a passkey hold one.
@@ -105,7 +105,7 @@ func repoRoot(t *testing.T) string {
 }
 
 // archivedImages are the images built from a commit rather than the working tree, by the commit.
-var archivedImages = map[string]string{imageMain: "main", imageGeneral: "02a986d", imagePhrase: "79e18c9"}
+var archivedImages = map[string]string{imageMain: "main", imageGeneral: "0449820", imagePhrase: "79e18c9"}
 
 // image returns the image of repo, building it the first time this process asks.
 // imageWork is built from the working tree, and each of archivedImages from its commit.

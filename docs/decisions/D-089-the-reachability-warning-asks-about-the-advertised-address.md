@@ -13,11 +13,15 @@ its domain's relay or at a hosted machine's certified public name), is reachable
 daemon is attached to its relay and a connection from outside gets through it (D-196, a relay
 address is reachable when a connection from outside gets through it), and otherwise the warning
 says whether no daemon answers, the daemon could not start, it runs no relay connection, it is
-attached to no relay, or the test connection failed. A machine advertises no address before a
+attached to no relay, or the test connection failed. An overlay address, which a machine of the
+move release whose identity is not a passkey's advertises in place of its relay address (D-900, a
+machine of the move release whose identity is not a passkey's runs the overlay as releases before
+0.11 ran it), is reachable when a connection that the daemon's own check makes from outside
+reaches the daemon through the overlay. A machine advertises no address before a
 daemon has recorded its relay address. The warning says which of three causes leaves the
 machine with no reachable address, so that the user is sent to the right remedy: no daemon has
-recorded an address, the daemon could not start, or the address recorded is not a relay
-address, as an address an older release recorded is not. When `/cogmer:room-invite` cannot reach the colleague,
+recorded an address, the daemon could not start, or the address recorded is neither a relay
+address nor an overlay address, as a TCP address an older release recorded is not. When `/cogmer:room-invite` cannot reach the colleague,
 it prints an invitation to send by hand only when the address it would carry is a relay address,
 and otherwise says why there is none.
 

@@ -21,10 +21,11 @@ import (
 
 // Reaching a peer on another network (§4).
 //
-// Two people working from home are behind two routers and neither can bind an
-// address the other can reach. An SSH tunnel works around it only by a person
-// performing NAT traversal by hand, which for a pair who pair daily is the product
-// failing at its first step (D-068).
+// Colleagues working from home are behind their own routers and none can bind an
+// address another can reach. An SSH tunnel works around it only by a person
+// performing NAT traversal by hand, which for colleagues who work together daily is
+// the product failing at its first step (D-900, a machine whose identity is not a
+// passkey's runs the overlay).
 //
 // Tailcat is Tailscale's data plane -- WireGuard, hole punching, DERP -- with no
 // control plane, no account and no tailnet. A peer publishes an address, the other
@@ -37,9 +38,10 @@ import (
 // direct succeeds through consumer routers, and that is a question about latency
 // rather than correctness. For turns of about a kilobyte it is unlikely to matter.
 //
-// It sits UNDER everything and decides nothing (D-019, D-068). A tailcat
-// connection reaches the door. A signed request (D-044), the guest list (D-045)
-// and a person's verification (D-054) decide whether anyone comes in -- unchanged,
+// It sits UNDER everything and decides nothing (D-900, a machine whose identity is not a
+// passkey's runs the overlay). A tailcat connection reaches the door. A signed request
+// (D-044), the guest list (D-045) and a person's verification (D-054) decide whether
+// anyone comes in -- unchanged,
 // and applied to this connection exactly as to a TCP one, because both arrive at
 // the same handler through the same listener interface.
 //
@@ -57,38 +59,6 @@ const tailcatPort = 4783
 
 const tailcatRegionFile = "tailcat-region.json"
 
-// A cloud session carries its relay connection as a WebSocket (D-217).
-//
-// A Claude Code cloud session sends everything through an HTTPS proxy that passes
-// ordinary requests and breaks the relay's own protocol upgrade. From one, the relay
-// map and the relay hosts answered and a tunnel timed out, and the same tunnel carried
-// as a WebSocket reached a daemon on another machine (e415f1d). Tailscale's relay
-// client offers WebSocket behind the ts_debug_websockets build tag, which
-// scripts/release.sh sets, and behind this variable, which is read at each connection
-// and so is set here, before any is made. Outside a cloud session nothing changes, and
-// a value the user set is left alone.
-const relayWebSocketVar = "TS_DEBUG_DERP_WS_CLIENT"
-
-func init() { relayAsWebSocketInCloud(os.Getenv, os.Setenv) }
-
-// relayAsWebSocketInCloud sets relayWebSocketVar in a cloud session where nothing has
-// set it, and reports whether it did.
-func relayAsWebSocketInCloud(getenv func(string) string, setenv func(string, string) error) bool {
-	if getenv("CLAUDE_CODE_REMOTE") != "true" || getenv(relayWebSocketVar) != "" {
-		return false
-	}
-	return setenv(relayWebSocketVar, "1") == nil
-}
-
-// relayMode says how the relay connection is carried, for the daemon's log, so that a
-// cloud session's log shows whether the switch above took effect.
-func relayMode() string {
-	if v := os.Getenv(relayWebSocketVar); v != "" {
-		return fmt.Sprintf("as a WebSocket (%s=%s; it takes effect only in a build with the ts_debug_websockets tag)", relayWebSocketVar, v)
-	}
-	return "as the relay's own protocol"
-}
-
 const tailcatKeyFile = "tailcat.key"
 
 // tailcatEnabled reports whether to offer a tailcat endpoint. On unless refused:
@@ -96,6 +66,15 @@ const tailcatKeyFile = "tailcat.key"
 // pays for a listener nobody dials.
 func tailcatEnabled() bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv("COGMER_TAILCAT")), "off")
+}
+
+// runsOverlay reports whether this daemon runs the overlay: only for an identity that is not a
+// passkey's, one made from a recovery phrase or none yet, and never in a cloud container, whose
+// daemon is a cloud task's or speaks for a passkey identity, since an identity made from a
+// phrase adds no cloud environment (D-900, a machine of the move release whose identity is not a
+// passkey's runs the overlay as releases before 0.11 ran it).
+func (d *Daemon) runsOverlay() bool {
+	return tailcatEnabled() && !IsP256ID(d.id.User) && !d.isTask() && !inCloudContainer()
 }
 
 func init() { RegisterDialer(schemeTailcat, &tailcatDialer{}) }
@@ -190,9 +169,10 @@ func StartTailcat() (net.Listener, string, *tailcat.Server, error) {
 		Key:    k,
 		Region: region,
 		// No pre-shared key, so the published address contains no secret and is
-		// identical on every start (D-104). With one, the library mints a fresh
-		// key at each Start and the address changes, which silently invalidates
-		// every pairing string and invitation this machine has issued.
+		// identical on every start (D-900, a machine whose identity is not a passkey's
+		// runs the overlay). With one, the library mints a fresh key at each Start and the
+		// address changes, which silently invalidates every pairing string and invitation
+		// this machine has issued.
 		DisablePresharedKey: true,
 		// Any dialer may open a tunnel, because a dialer's key is generated at its
 		// first use and no colleague's pairing string can carry it. The TLS pin
@@ -237,7 +217,8 @@ func StartTailcat() (net.Listener, string, *tailcat.Server, error) {
 // can happen, not where it is. Left unpinned the library re-chooses by latency at
 // every start, with a random fallback when the probe fails, so the published
 // address could differ after a restart on another network — and a changed address
-// strands everybody holding the old one (D-187).
+// strands everybody holding the old one (D-900, a machine whose identity is not a
+// passkey's runs the overlay).
 //
 // Pinned, a machine that travels keeps an address its colleagues can still use, at
 // the cost of a relay that may no longer be the nearest. That is the right trade:
@@ -338,7 +319,7 @@ func newSelfCheck(srv *tailcat.Server, endpoint string) func(context.Context) Se
 }
 
 // newRelayClient is a client of the relay library with its output filtered (the overlay is
-// confined to this file, D-068).
+// confined to this file, D-900, a machine whose identity is not a passkey's runs the overlay).
 func newRelayClient(addr string) *tailcat.Client {
 	c := tailcat.NewClient(tailcat.Addr(addr))
 	c.Logf = relayLibraryLogf(log.Printf)

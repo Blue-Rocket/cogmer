@@ -148,7 +148,7 @@ func TestEveryWayOutOfTheCodeIsAccountedFor(t *testing.T) {
 // Every dependency outside the standard library is code that can open connections
 // of its own, as tailcat does. A new one is a new question about what leaves.
 var knownDependencies = map[string]string{
-	"github.com/tailscale/tailcat":           "the overlay: relay introduction, WireGuard, hole punching (D-068)",
+	"github.com/tailscale/tailcat":           "the overlay: relay introduction, WireGuard, hole punching (D-900, a machine whose identity is not a passkey's runs the overlay)",
 	"tailscale.com/tailcfg":                  "the relay region type tailcat takes",
 	"tailscale.com/types/key":                "tailcat's key type",
 	"tailscale.com/wgengine/filter":          "tailcat's packet filter ports",
@@ -181,8 +181,8 @@ func TestEveryDependencyIsOneWeKnowTheReachOf(t *testing.T) {
 	}
 }
 
-// Only the overlay file may use the overlay. The relay, and the fetch of its list
-// from tailcat.dev, are D-192 and are disclosed because of it.
+// Only the overlay file may use the overlay. The overlay's relays, and the fetch of their list
+// from tailcat.dev, are disclosed in plugin/README.md (D-900, a machine whose identity is not a passkey's runs the overlay).
 func TestOnlyTheOverlayFileUsesTheOverlay(t *testing.T) {
 	for name, f := range parseSources(t) {
 		if name == "tailcat.go" {
@@ -190,7 +190,7 @@ func TestOnlyTheOverlayFileUsesTheOverlay(t *testing.T) {
 		}
 		for _, im := range f.Imports {
 			if path, _ := strconv.Unquote(im.Path.Value); strings.HasPrefix(path, "github.com/tailscale/") || strings.HasPrefix(path, "tailscale.com") {
-				t.Errorf("%s imports %s; the overlay is confined to tailcat.go (D-068)", name, path)
+				t.Errorf("%s imports %s; the overlay is confined to tailcat.go (D-900, a machine whose identity is not a passkey's runs the overlay)", name, path)
 			}
 		}
 	}

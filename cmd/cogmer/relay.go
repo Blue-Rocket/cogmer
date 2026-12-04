@@ -475,7 +475,7 @@ func dialRelayOnce(ctx context.Context, base, key, proto, via string) (net.Conn,
 		return nil, fmt.Errorf("the relay at %s: %w", relayHostOf(base), err)
 	}
 	c.SetReadLimit(1 << 20)
-	return websocket.NetConn(context.Background(), c, websocket.MessageBinary), nil
+	return newRelayStream(websocket.NetConn(context.Background(), c, websocket.MessageBinary)), nil
 }
 
 // relayListener is a machine's registration with a relay, as a net.Listener of the connections
@@ -665,7 +665,7 @@ func (l *relayListener) answer(ctx context.Context, id, proto string) {
 			return
 		}
 	} else {
-		nc = websocket.NetConn(context.Background(), a, websocket.MessageBinary)
+		nc = newRelayStream(websocket.NetConn(context.Background(), a, websocket.MessageBinary))
 	}
 	select {
 	case target <- nc:

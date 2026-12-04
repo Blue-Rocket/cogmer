@@ -86,3 +86,35 @@ func TestARelayRegionChoiceThatPanicsFailsTheOverlayAndNotTheDaemon(t *testing.T
 		t.Fatalf("a region was recorded although none was chosen: %v", serr)
 	}
 }
+
+// The overlay runs only for an identity that is not a passkey's, and never in a cloud container,
+// whose daemon is a task's or speaks for a passkey identity (D-900, a machine of the move release
+// whose identity is not a passkey's runs the overlay as releases before 0.11 ran it).
+func TestTheOverlayRunsOnlyForAnIdentityThatIsNotAPasskeysAndNeverInACloudSession(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	t.Setenv(cloudKeyVar, "")
+	t.Setenv("COGMER_TAILCAT", "")
+	passkey := "p256:" + strings.Repeat("A", 43)
+	for _, c := range []struct {
+		name string
+		user string
+		want bool
+	}{
+		{"a machine with no identity", "", true},
+		{"a phrase identity", strings.Repeat("B", 43), true},
+		{"a passkey identity", passkey, false},
+	} {
+		if got := (&Daemon{id: &Identity{User: c.user}}).runsOverlay(); got != c.want {
+			t.Errorf("%s outside a cloud session: runs the overlay %v, want %v", c.name, got, c.want)
+		}
+	}
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	if (&Daemon{id: &Identity{User: strings.Repeat("B", 43)}}).runsOverlay() {
+		t.Error("a phrase identity runs the overlay in a cloud session")
+	}
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	t.Setenv("COGMER_TAILCAT", "off")
+	if (&Daemon{id: &Identity{}}).runsOverlay() {
+		t.Error("COGMER_TAILCAT=off left the overlay on")
+	}
+}

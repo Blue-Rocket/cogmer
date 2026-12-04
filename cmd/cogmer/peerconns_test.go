@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // countedServer serves a daemon's peer routes over TLS and counts the connections it
@@ -59,6 +60,49 @@ func TestPollsOfAnAddressUseTheConnectionTheFirstPollMade(t *testing.T) {
 	}
 	if n := srv.conns.Load(); n != 1 {
 		t.Errorf("five polls made %d connections; want the first poll's alone", n)
+	}
+}
+
+// Polls of a relay address use the connection the first poll made too, though an HTTP server ends
+// each read it waits on by setting a deadline in the past, which would close a WebSocket read as a
+// net.Conn and end the connection after its first request (D-303, a machine keeps one connection
+// to each address it polls).
+func TestPollsOfARelayAddressUseTheConnectionTheFirstPollMade(t *testing.T) {
+	_, _, base := useTestRelay(t)
+	a := newOfflinePeer(t, "room-keep", "keep")
+	b := newOfflinePeer(t, "room-keep", "keep")
+	introduce(t, a, b, "room-keep")
+	b.say(t, "room-keep", "s", EventUserPrompt, "said once")
+	conf, err := b.d.serverConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := listenRelay(base, b.d.id.private, false)
+	select {
+	case <-l.first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the machine did not register with the relay in 5s")
+	}
+	var conns atomic.Int32
+	srv := &http.Server{Handler: b.d.PeerRoutes(), ConnState: func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}}
+	go func() { _ = srv.Serve(peerListener(l, conf)) }()
+	t.Cleanup(func() { _ = srv.Close(); _ = l.Close() })
+	addr := relayEndpoint(b.d.id.private.Public().(ed25519.PublicKey), relayDomainAt(base))
+
+	for i := 0; i < 5; i++ {
+		if _, err := a.d.pullFrom(addr); err != nil {
+			t.Fatalf("poll %d through the relay: %v", i+1, err)
+		}
+	}
+	if got := contents(heldEvents(t, a, "room-keep")); got != "said once" {
+		t.Fatalf("the polls took %q", got)
+	}
+	if n := conns.Load(); n != 1 {
+		t.Errorf("five polls through the relay made %d connections; want the first poll's alone", n)
 	}
 }
 

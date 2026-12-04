@@ -124,6 +124,12 @@ func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
 	if ok, why := pairingReachable("cr://" + strings.Repeat("A", 43)); !ok {
 		t.Fatalf("a relay endpoint warned: %q", why)
 	}
+	// A machine whose identity is not a passkey's advertises its overlay address, which its
+	// daemon's check of the overlay answers for (D-900, a machine of the move release whose
+	// identity is not a passkey's runs the overlay as releases before 0.11 ran it).
+	if ok, why := pairingReachable("tc://" + strings.Repeat("A", 64)); !ok {
+		t.Fatalf("an overlay endpoint warned: %q", why)
+	}
 
 	// Only a relay address reaches this machine, so any other address, loopback in any
 	// spelling or not, is unusable by somebody else.
