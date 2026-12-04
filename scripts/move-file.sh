@@ -35,6 +35,11 @@ sed 's/"name": "blue-rocket"/"name": "cogmer-move"/' .claude-plugin/marketplace.
 sed 's/"name": "blue-rocket"/"name": "cogmer-move"/; s/"displayName": "Blue Rocket"/"displayName": "cogmer move release"/' \
   .agents/plugins/marketplace.json > "$dir/.agents/plugins/marketplace.json"
 
-(cd "$stage" && zip -qr "cogmer-move-$version.zip" "cogmer-move-$version")
+# zip where the machine has it, and Python's zipfile otherwise, which writes the same layout.
+if command -v zip > /dev/null 2>&1; then
+  (cd "$stage" && zip -qr "cogmer-move-$version.zip" "cogmer-move-$version")
+else
+  (cd "$stage" && python3 -m zipfile -c "cogmer-move-$version.zip" "cogmer-move-$version")
+fi
 mv "$stage/cogmer-move-$version.zip" dist/
 ls -l "dist/cogmer-move-$version.zip"
