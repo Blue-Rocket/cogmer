@@ -221,13 +221,16 @@ bounded_line() {
     out="$(mktemp "${TMPDIR:-/tmp}/cogmer-line.XXXXXX")" || return 0
     "$@" > "$out" < /dev/null &
     pid=$!
-    ( sleep 1; kill "$pid" ) > /dev/null 2>&1 &
+    # The killer marks the second as over before it ends the program, so that a killer still
+    # running when the program ends, as on a loaded machine, is not taken for one that never fired.
+    ( sleep 1; : > "$out.late"; kill "$pid" ) > /dev/null 2>&1 &
     killer=$!
     if wait "$pid"; then
       head -1 "$out"
     fi
-    kill "$killer" || late=1
-    rm -f "$out"
+    kill "$killer"
+    [ -e "$out.late" ] && late=1
+    rm -f "$out" "$out.late"
   } 2> /dev/null
   return "$late"
 }
