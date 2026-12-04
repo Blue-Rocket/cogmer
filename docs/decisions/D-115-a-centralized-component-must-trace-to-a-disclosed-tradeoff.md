@@ -3,9 +3,10 @@
 **Date:** 2026-09-21 · **Status:** active · **Areas:** project, trust, transport
 
 **Decision.** A compromise to privacy or to decentralization is acceptable when all three hold. It
-traces, in that a recorded decision says what was given up and why. It is disclosed, in that the
-person whose data it concerns is told in something they actually read. It benefits that person, in
-that the gain accrues to the user and not to those building the system. Failing a test says that the
+traces, in that a recorded decision says what was given up and why. It is disclosed, in that each
+user it affects, a user's colleagues included, is told in something they actually read. It benefits
+the users it affects, in that the gain accrues to them and not to those building the system, so a
+gain to one user does not justify what the compromise costs that user's colleagues. Failing a test says that the
 thing is not yet defensible and names the part that is missing, and it does not forbid building it.
 Cogmer discloses what it does, such as sending a colleague's turn to the user's model provider by
 injecting it, and what is exposed where cogmer chooses to put a user's data or secrets, as far as

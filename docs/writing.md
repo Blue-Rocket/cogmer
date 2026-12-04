@@ -526,9 +526,10 @@ a room's identifier or the session a turn came from, and the code names the fiel
 W-82. Every requirement is grounded in a benefit to the user or to the product
 owner, and its sentence of reason says what the benefit is and whose it is. A
 requirement that benefits neither does not belong in the specification. Where a
-requirement gives up privacy or decentralization, the benefit must be the user's,
-and a benefit to the product owner alone does not justify it (D-115, a centralized
-component must trace to a disclosed tradeoff that benefits the person).
+requirement gives up privacy or decentralization, the benefit must be to the users it
+affects, a user's colleagues included, and a benefit to the product owner alone does not
+justify it (D-115, a centralized component must trace to a disclosed tradeoff that
+benefits the person).
 
 ### A commit message
 
