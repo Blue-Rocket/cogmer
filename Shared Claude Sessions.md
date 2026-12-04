@@ -683,6 +683,11 @@ A session in a cloud environment learns its user's colleagues and rooms from one
 user's machines, and shares nothing until it reaches one, so that the user's lists are kept
 only on the user's own machines.
 
+A user is told that a colleague's cloud session holds that colleague's list of colleagues, with the
+label the colleague gave the user and the addresses at which the user's machines are reached, and
+that anything running in the session, its model's shell included, can read it, so that a user knows
+where their label and addresses are kept outside a colleague's own machines.
+
 The room's view in a cloud session says which of the user's machines its lists came from
 and how old they are, so that a user can tell when a colleague or a removal made since may
 not have reached it.

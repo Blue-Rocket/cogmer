@@ -203,6 +203,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   once your passkey signs you in on that browser, once in each browser. The browser then keeps a key
   in its storage for `sign.cogmer.ai`, which no script can copy out, and your session keeps the key's
   public half, so later visits from that browser sign in with no tap.
+- A colleague who works in a cloud session holds there their list of colleagues, you among them,
+  with the label they gave you and the addresses their machines reach yours at. Anything that runs
+  in that session, including its model's shell, can read the list.
 - A cloud task with no cloud value prints the same link when a command needs your identity, and you
   approve the task there with your passkey, once for the task and the room its command creates or
   joins. The page sends the task your passkey's credential identifier, and the user and machines
