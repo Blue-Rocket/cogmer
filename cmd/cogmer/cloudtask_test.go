@@ -268,10 +268,10 @@ func TestOneTapCertifiesATaskAndApprovesTheRoomItCreates(t *testing.T) {
 		t.Fatalf("the task's identity is %+v", c.d.id)
 	}
 	// Once the task speaks for its user, a connection that holds only the link's token is told nothing
-	// of whose it is, what its command did or what it holds, and a signed-in one is told all of it
-	// (D-422, a cloud session's page reads nothing until the user's passkey signs in that browser).
+	// of its command or what it holds, and a signed-in one is told all of it (D-422, a cloud session's
+	// page reads nothing until the user's passkey signs in that browser).
 	for _, s := range []*viewSession{{}, {signedIn: true}} {
-		for path, secret := range map[string]string{"/task": user, "/healthz": c.d.id.PeerID} {
+		for path, secret := range map[string]string{"/task": `"op":"create"`, "/healthz": c.d.id.PeerID} {
 			rec := httptest.NewRecorder()
 			c.d.viewMux(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 			if told := strings.Contains(rec.Body.String(), secret); rec.Code != 200 || told != s.signedIn {

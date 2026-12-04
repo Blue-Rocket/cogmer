@@ -383,10 +383,12 @@ func (d *Daemon) handleTaskAsk(w http.ResponseWriter, r *http.Request) {
 	d.answerTaskAsk(w, true)
 }
 
-// answerTaskAsk is handleTaskAsk for a page told everything when full holds. Otherwise a task that
-// speaks for its user and has not run out tells the page nothing of its user or its command, since a
-// connection that holds only the link's token reads nothing of the task's rooms (D-422, a cloud
-// session's page reads nothing until the user's passkey signs in that browser).
+// answerTaskAsk is handleTaskAsk for a page told everything when full holds. Otherwise the page is
+// told no command's outcome, and a task that speaks for its user and has not run out names only its
+// user and the passkey's credential, which the sign-in's challenge names to any connection, so that
+// a user's page can say the task speaks for someone else; a connection that holds only the link's
+// token reads nothing of the task's rooms (D-422, a cloud session's page reads nothing until the
+// user's passkey signs in that browser).
 func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 	if !d.isTask() {
 		http.Error(w, "this session is not a cloud task waiting for its user's passkey", http.StatusNotFound)
@@ -409,8 +411,11 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 		}
 		ask.Record = &rec
 	}
-	if !full && ask.Record == nil {
-		ask = taskAsk{}
+	if !full {
+		ask.Done, ask.Failed = "", ""
+		if ask.Record == nil {
+			ask = taskAsk{User: ask.User, Credential: ask.Credential}
+		}
 	}
 	writeJSON(w, ask)
 }

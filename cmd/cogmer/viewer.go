@@ -53,7 +53,8 @@ func (d *Daemon) viewToken() string {
 // session, the join record it asks the user to sign and the write that takes it (D-382), is served
 // only once the user's passkey has signed the page in (D-422, a cloud session's page reads nothing
 // until the user's passkey signs in that browser, which admits a key the page keeps). The token alone
-// reaches the sign-in, a task's approval, the plugin's age and the sandbox's refused hosts.
+// reaches the sign-in, the daemon's version, a task's approval, the plugin's age and the sandbox's
+// refused hosts.
 func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux := http.NewServeMux()
 	// A connection that is not signed in is told only that the daemon answers and its version, not the
@@ -79,8 +80,8 @@ func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	// A cloud task with no cloud value asks the page for its user's passkey's certificate, and
 	// takes it (D-386, a cloud task is certified by one passkey assertion). The task has no user to
 	// sign in as until it takes it.
-	// Once the task speaks for its user, the page is told whose it is and what its command did only on
-	// the connection that approved it or one signed in.
+	// Once the task speaks for its user, the page is told what its command did only on the connection
+	// that approved it or one signed in.
 	mux.HandleFunc("/task", sessionRead(func(w http.ResponseWriter, r *http.Request) {
 		d.answerTaskAsk(w, s.signedIn || s.approvedTask)
 	}))
