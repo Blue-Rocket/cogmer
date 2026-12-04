@@ -134,8 +134,10 @@ makes wakes it.
 
 A cloud session's page is opened from a link that the session's commands print.
 The link opens a page on the user's domain, beside the signing page, and carries a token
-that lets the page read the room through the session's daemon. Anyone who holds the link
-can read the session's rooms while the session is awake. The page lists only the rooms the
+that lets the page reach the session's daemon. The token alone reads nothing: the daemon
+shows a room only once the user's passkey signs the page in, which admits a key the browser
+keeps, so that browser signs in by itself on later visits and anyone else who holds the
+link sees nothing of the rooms. The page lists only the rooms the
 session holds, never the rest of the user's room list. Every link to the page in the
 session's turns is replaced with "[link to this session's page]" before the turn enters the
 room, so no colleague ever holds it.

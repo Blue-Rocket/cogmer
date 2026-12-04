@@ -163,8 +163,9 @@ type pageKeyRecord struct {
 	Used  time.Time `json:"used"`
 }
 
-// hostedState is what a hosted daemon holds for its page: the secret it makes challenges under,
-// the challenges spent and not yet expired, and the page keys it admitted, read from disk once.
+// hostedState is what a hosted daemon, or a cloud session's daemon, holds for its page: the secret it
+// makes challenges under, the challenges spent and not yet expired, and the page keys it admitted,
+// read from disk once.
 type hostedState struct {
 	mu           sync.Mutex
 	challengeKey []byte
@@ -461,6 +462,23 @@ func (d *Daemon) ownMachineKey() string {
 // is spent, so that a sign-in that fails spends nothing and only one that admits a key uses its
 // challenge up.
 func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
+	// A machine whose operator's certificate names its public name takes a sign-in only for the page
+	// at that name, and one with none yet takes any hosted page's address (D-345).
+	return d.checkSignIn(s, hash, func(page string) error {
+		if c := d.id.Chain; c != nil && c.Hosting != nil {
+			if page != "https://"+c.Hosting.Machine.PublicName {
+				return errors.New("the sign-in names a page other than this machine's public name")
+			}
+		} else if !isHostedPage(page, d.domain()) {
+			return errors.New("the sign-in names no hosted page")
+		}
+		return nil
+	})
+}
+
+// checkSignIn verifies a sign-in for the session whose handshake hash is hash, with pageOK deciding
+// which page address it may name, and admits the page key it names, as checkPageSignIn says.
+func (d *Daemon) checkSignIn(s pageSignInLine, hash [32]byte, pageOK func(string) error) error {
 	r := s.Record
 	if r.Scheme != pageSignInScheme {
 		return fmt.Errorf("a sign-in is under scheme %d, not %d", r.Scheme, pageSignInScheme)
@@ -471,14 +489,8 @@ func (d *Daemon) checkPageSignIn(s pageSignInLine, hash [32]byte) error {
 	if r.Machine != d.ownMachineKey() {
 		return errors.New("the sign-in names another machine")
 	}
-	// A machine whose operator's certificate names its public name takes a sign-in only for the page
-	// at that name, and one with none yet takes any hosted page's address (D-345).
-	if c := d.id.Chain; c != nil && c.Hosting != nil {
-		if r.Page != "https://"+c.Hosting.Machine.PublicName {
-			return errors.New("the sign-in names a page other than this machine's public name")
-		}
-	} else if !isHostedPage(r.Page, d.domain()) {
-		return errors.New("the sign-in names no hosted page")
+	if err := pageOK(r.Page); err != nil {
+		return err
 	}
 	pageKey, err := parsePageKey(r.PageKey)
 	if err != nil {

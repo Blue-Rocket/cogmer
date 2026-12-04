@@ -172,10 +172,28 @@ func TestAMachineRefusesACloudSessionsRequestForARoomUntilItIsJoined(t *testing.
 }
 
 // cloudPage is a passkey user's cloud session serving its page through a test relay, and a session of
-// that page opened with the token, as the page on the user's domain opens one (D-382).
+// that page opened with the token and signed in with the user's passkey, as the page on the user's
+// domain opens one (D-382; D-422, a cloud session's page reads nothing until the user's passkey signs
+// in that browser).
 func cloudPage(t *testing.T) (c *machine, p *softPasskey, room Room, page *pageSession) {
 	t.Helper()
-	_, c, p, room, base := cloudServing(t)
+	c, p, room, base := cloudPageServing(t)
+	page = openCloudPage(t, c, base)
+	signInCloudPage(t, c, p, newPageKey(t), page)
+	return c, p, room, page
+}
+
+// cloudPageServing is cloudServing with the relay's address, for tests that open the page's sessions.
+func cloudPageServing(t *testing.T) (c *machine, p *softPasskey, room Room, base string) {
+	t.Helper()
+	_, c, p, room, base = cloudServing(t)
+	return c, p, room, base
+}
+
+// openCloudPage opens a session of the cloud session's page through the relay at base, with the token
+// alone, as a page or anyone else who holds the link opens one.
+func openCloudPage(t *testing.T, c *machine, base string) *pageSession {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	pub := c.d.id.private.Public().(ed25519.PublicKey)
@@ -183,9 +201,32 @@ func cloudPage(t *testing.T) (c *machine, p *softPasskey, room Room, page *pageS
 	if err != nil {
 		t.Fatal(err)
 	}
-	page = openPageSession(t, ctx, ws, pub)
+	page := openPageSession(t, ctx, ws, pub)
 	page.line(c.d.viewToken())
-	return c, p, room, page
+	return page
+}
+
+// cloudSignInLine is the sign-in the page sends after passkey p signed in key for the challenge the
+// session gave it on page.
+func cloudSignInLine(t *testing.T, c *machine, p *softPasskey, key pageKey, page *pageSession) pageSignInLine {
+	t.Helper()
+	status, body := page.get("/signin/challenge")
+	var ch pageChallengeReply
+	if status != "200" || json.Unmarshal(body, &ch) != nil {
+		t.Fatalf("the page asked for a challenge and was answered %s %s", status, body)
+	}
+	rec := PageSignIn{Scheme: pageSignInScheme, User: ch.User, Machine: ch.Machine, Page: cloudPageAddress(c.d.domain()),
+		PageKey: key.public(), Challenge: ch.Challenge}
+	h := rec.Hash()
+	return pageSignInLine{Record: rec, Assertion: p.assert(t, h[:]), Proof: key.proof(t, page.hash)}
+}
+
+// signInCloudPage signs page in with passkey p, which admits key.
+func signInCloudPage(t *testing.T, c *machine, p *softPasskey, key pageKey, page *pageSession) {
+	t.Helper()
+	if status, body := page.postJSON("/signin", cloudSignInLine(t, c, p, key, page)); status != "200" {
+		t.Fatalf("the page signed in with the user's passkey and was answered %s %s", status, body)
+	}
 }
 
 // cloudServing is a passkey user's cloud session that holds a room of its user's laptop a and serves
@@ -353,7 +394,7 @@ func TestTheSigningPagesBuildToTheSameBytesInAnotherPlace(t *testing.T) {
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 16 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 18 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
 	}
 }
@@ -376,7 +417,7 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 	if m := regexp.MustCompile(`(?i)\son[a-z]+=`).FindString(page); m != "" || strings.Contains(page, "<style") || strings.Contains(page, " style=") {
 		t.Errorf("the page holds an inline handler or style %q", m)
 	}
-	for _, f := range []string{"cloud.html", "cloud.js", "cloud-join.js", "cloud-task.js", "memory.js", "view.css", "view.js", "poll.js", "relay-client.js", "link.html", "link.js", "link-confirm.js"} {
+	for _, f := range []string{"cloud.html", "cloud.js", "cloud-join.js", "cloud-task.js", "cloud-signin.js", "memory.js", "view.css", "view.js", "poll.js", "relay-client.js", "session.js", "link.html", "link.js", "link-confirm.js"} {
 		b := string(mustRead(t, filepath.Join(dir, f)))
 		for _, domain := range []string{"cogmer.ai", "cogmer.dev", "github.io"} {
 			if strings.Contains(b, domain) {
@@ -384,8 +425,8 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 			}
 		}
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 16 {
-		t.Errorf("the build holds %d files, want the 16 above, the signing page's and the link page's", len(entries))
+	if entries, _ := os.ReadDir(dir); len(entries) != 18 {
+		t.Errorf("the build holds %d files, want the 18 above, the signing page's and the link page's", len(entries))
 	}
 }
 

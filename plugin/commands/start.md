@@ -24,5 +24,7 @@ Report what the output says, in one or two lines.
 
 If the output has a link to approve this task, give the link whole, on a line of its own, and say in
 a sentence that the user approves the task there with their passkey, that the page sets a passkey up
-first if they have none, and that anyone who has the link can read this task's rooms while it runs.
+first if they have none, and that the
+page shows this task's rooms only once their passkey signs them in there, so the link alone reads
+nothing.
 Do not open the link and do not run the command again.

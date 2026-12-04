@@ -79,7 +79,24 @@ test('a page reads a room through the relay', { skip: !env.COGMER_TEST_RELAY && 
   const enc = new TextEncoder();
   const conn = await dial(env.COGMER_TEST_RELAY, env.COGMER_TEST_KEY);
   await conn.write(enc.encode(env.COGMER_TEST_TOKEN + '\n'));
-  await conn.write(enc.encode('/snapshot?room=' + encodeURIComponent(env.COGMER_TEST_ROOM) + '\n'));
+  const snapshot = enc.encode('/snapshot?room=' + encodeURIComponent(env.COGMER_TEST_ROOM) + '\n');
+  // The token alone reads nothing, and the page signs the session in with the key the session admitted,
+  // by its signature over this session's handshake hash.
+  await conn.write(snapshot);
+  assert.equal((await readReply(conn)).status, '401');
+  const subtle = globalThis.crypto.subtle;
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const pageKey = await subtle.importKey('pkcs8', unb64u(env.COGMER_TEST_PAGE_KEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const label = enc.encode('peer-room/page-session/v1');
+  const msg = new Uint8Array(label.length + conn.handshakeHash.length);
+  msg.set(label); msg.set(conn.handshakeHash, label.length);
+  const proof = b64u(new Uint8Array(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pageKey, msg)));
+  const signIn = enc.encode(JSON.stringify({ key: env.COGMER_TEST_PAGE_PUBLIC, proof }));
+  await conn.write(enc.encode('POST /signin/key ' + signIn.length + '\n'));
+  await conn.write(signIn);
+  assert.equal((await readReply(conn)).status, '200');
+  await conn.write(snapshot);
   const { status, body } = await readReply(conn);
   assert.equal(status, '200');
   assert.ok(body.includes(env.COGMER_TEST_TEXT), 'the room holds the turn the test wrote');

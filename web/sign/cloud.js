@@ -5,12 +5,17 @@
 // key the session registered with the relay, the token and the room. It dials the session through the
 // domain's relay at its own origin with the Noise handshake of D-341 (a page uses the same relay and
 // dial, with a Noise handshake to the machine key's X25519 form), reads the room as the page of D-302 does with the ViewConn and polling of poll.js, which runs before it, and while the session asks
-// to take part in the room, shows what it asks and has the passkey sign it (cloud-join.js). It defines
-// the cogmerView object the view's own script, which runs after it, looks for.
+// to take part in the room, shows what it asks and has the passkey sign it (cloud-join.js). The link
+// alone reads nothing: the page reads a room only once the user's passkey has signed it in on this
+// browser, which admits a key the page keeps, so later visits sign in with that key and no tap
+// (cloud-signin.js; D-422, a cloud session's page reads nothing until the user's passkey signs in that
+// browser). It defines the cogmerView object the view's own script, which runs after it, looks for.
 
 import { dial, supported } from './relay-client.js';
 import { siteOf } from './record.js';
-import { askJoin, checkAsk, shown, signJoin, sendJoin } from './cloud-join.js';
+import { askJoin, checkAsk, shown, signJoin, sendJoin, passkeyAssertion } from './cloud-join.js';
+import { keyIn, askChallenge, signIn } from './cloud-signin.js';
+import { makePageKey } from './session.js';
 import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, roomLookup, foundRoom } from './cloud-task.js';
 import { pending, known, pendingTaskRecord, pendingApproval } from './memory.js';
 
@@ -117,12 +122,23 @@ outdated.hidden = true;
 const egress = element('div', outdated.style.cssText);
 egress.hidden = true;
 
+// The panel that asks the user to sign in with their passkey before the page reads anything of the
+// session's rooms, shown while this browser holds no key the session admitted.
+const signInPanel = element('section', panel.style.cssText);
+signInPanel.hidden = true;
+const signInAsk = element('p', 'margin:0 0 .5em', 'Sign in with your passkey to read this session\u2019s rooms in this browser. The link alone shows nothing, so a copy of it that someone else holds shows them nothing either. This browser stays signed in for this session.');
+const signInButton = element('button', 'font:inherit;padding:.5em 1em', 'Sign in with my passkey');
+signInButton.type = 'button';
+const signInOut = element('p', 'margin:.5em 0 0;color:#a40000');
+signInPanel.append(signInAsk, signInButton, signInOut);
+
 document.addEventListener('DOMContentLoaded', () => {
   document.body.appendChild(banner);
   const feed = document.getElementById('feed');
   if (feed && feed.parentNode) feed.parentNode.insertBefore(outdated, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(egress, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(taskPanel, feed);
+  if (feed && feed.parentNode) feed.parentNode.insertBefore(signInPanel, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(panel, feed);
   const exp = document.getElementById('export');
   if (exp) exp.hidden = true;
@@ -134,6 +150,83 @@ document.addEventListener('DOMContentLoaded', () => {
 let conn = null;
 let dialing = null;
 
+// The page's key, kept in this browser's IndexedDB for this origin as a key the page cannot export,
+// which the session admits once the passkey signs the page in.
+function keyDB() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('cogmer-cloud', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('keys');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function pageKey() {
+  const db = await keyDB();
+  const get = (k) => new Promise((resolve, reject) => {
+    const r = db.transaction('keys').objectStore('keys').get(k);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  let k = await get('page');
+  if (!k) {
+    k = await makePageKey();
+    await new Promise((resolve, reject) => {
+      const t = db.transaction('keys', 'readwrite');
+      t.objectStore('keys').put(k, 'page');
+      t.oncomplete = resolve;
+      t.onerror = () => reject(t.error);
+    });
+  }
+  return k;
+}
+
+// Each connection signs in with the page's key when the session admitted it. A session of an earlier
+// release knows no sign-in, answers 404, and reads without one.
+async function keySignIn(vc, hash) {
+  try {
+    const status = await withTimeout(keyIn((p, b) => vc.post(p, b), await pageKey(), hash));
+    return status === 200 || status === 404;
+  } catch {
+    return false;
+  }
+}
+
+// Requests for anything of a room wait until the connection is signed in.
+let signedInWaiters = [];
+function whenSignedIn() {
+  return connect().then((c) => c.signedIn ? c : new Promise((resolve) => signedInWaiters.push(resolve)).then(() => connect()));
+}
+function signedInNow(c) {
+  c.signedIn = true;
+  signInPanel.hidden = true;
+  const w = signedInWaiters;
+  signedInWaiters = [];
+  for (const f of w) f();
+}
+
+// offerSignIn shows the sign-in panel once the session has a user whose passkey signs in, which a task
+// has only once its user approves it.
+async function offerSignIn() {
+  let ch;
+  try { ch = await askChallenge(request); } catch { return; }
+  if (!ch) return;
+  signInButton.onclick = async () => {
+    signInButton.disabled = true;
+    signInOut.textContent = '';
+    try {
+      const c = await connect();
+      const fresh = await askChallenge((p) => withTimeout(c.get(p)));
+      await signIn((p, b) => withTimeout(c.post(p, b)), fresh, await pageKey(), c.hash, SITE, passkeyAssertion);
+      signedInNow(c);
+    } catch (err) {
+      signInOut.textContent = 'You are not signed in: ' + (err.name ? err.name + ': ' : '') + err.message;
+    } finally {
+      signInButton.disabled = false;
+    }
+  };
+  signInPanel.hidden = false;
+}
+
 // connect gives the connection, dialing once at a time when there is none, and says the session may be
 // asleep when the dial does not complete within DIAL_WITHIN.
 function connect() {
@@ -141,9 +234,13 @@ function connect() {
   if (!key || !token) return Promise.reject(new Error('this page needs the link from your cloud session'));
   if (!dialing) {
     say('Connecting to your session…');
-    dialing = dial(RELAY, key).then((c) => {
-      conn = new ViewConn(c, token);
+    dialing = dial(RELAY, key).then(async (c) => {
+      const vc = new ViewConn(c, token);
+      vc.hash = c.handshakeHash;
+      vc.signedIn = await keySignIn(vc, c.handshakeHash);
+      conn = vc;
       say('');
+      if (vc.signedIn) signedInNow(vc); else offerSignIn();
       return conn;
     }).finally(() => { dialing = null; });
   }
@@ -163,14 +260,18 @@ function withTimeout(promise) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
-function over(ask) {
-  return connect().then((c) => withTimeout(ask(c))).catch((err) => {
+// What the link alone reaches: the sign-in, a task's approval, the plugin's age and the sandbox's
+// refused hosts. Everything else waits for the sign-in.
+const OPEN = ['/signin', '/task', '/release', '/egress', '/healthz'];
+const open = (path) => OPEN.some((p) => path === p || path.startsWith(p + '/') || path.startsWith(p + '?'));
+function over(ask, path) {
+  return (open(path) ? connect() : whenSignedIn()).then((c) => withTimeout(ask(c))).catch((err) => {
     if (conn) { conn.close(); conn = null; }
     throw err;
   });
 }
-const request = (path) => over((c) => c.get(path));
-const post = (path, body) => over((c) => c.post(path, body));
+const request = (path) => over((c) => c.get(path), path);
+const post = (path, body) => over((c) => c.post(path, body), path);
 
 // ---- the session's joining the room -----------------------------------------------------------------
 
@@ -359,6 +460,7 @@ async function checkTask() {
       taskApprove.hidden = noPasskey.hidden = true;
       firstTime.hidden = true;
       if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
+      if (conn && !conn.signedIn) offerSignIn();
     } catch (err) {
       taskOut.textContent = 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
         (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');

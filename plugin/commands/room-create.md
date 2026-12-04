@@ -51,17 +51,18 @@ and stop. Do not run the command again: creating a room twice makes two rooms, a
 the second is indistinguishable from the first to everyone but them.
 
 If the output has a line that begins "Read this room in your browser", give the link whole, on a line
-of its own, and say in a sentence that anyone who has it can read the room while this session's
-daemon is awake and that the page says when it is asleep. It is how a user of a cloud session reads
+of its own, and say in a sentence that the page shows the room once their passkey signs them in on that browser, so
+the link alone reads nothing, and that the page says when this session is asleep. It is how a user of a cloud session reads
 what their colleagues said, since the page of the room cannot be opened from here.
 
 If the output has a line that begins "Approve this session for the room", give the link whole, on a
 line of its own, and say in a sentence that the user approves this session for the room there with
 their passkey, that until they do neither their colleagues' machines nor their own take part with
-this session in the room, and that anyone who has the link can read the room while this session's
-daemon is awake.
+this session in the room, and that the page shows the room only once their passkey signs them in there, so the link alone
+reads nothing.
 
 If the output has a link to approve this cloud task, give the link whole, on a line of its own, and
 say in a sentence that the user approves the task there with their passkey, that the page sets a
-passkey up first if they have none, that the command completes by itself once they approve, and that
-anyone who has the link can read this task's rooms while it runs. Do not run the command again.
+passkey up first if they have none, that the command completes by itself once they approve, and that the
+page shows this task's rooms only once their passkey signs them in there, so the link alone reads
+nothing. Do not run the command again.

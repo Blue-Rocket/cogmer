@@ -199,7 +199,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
   script, which chooses what your passkey signs. It does not receive your session's key or the token,
   which are the part of the link after the `#`. The page reaches your session through
   `cogmer.ai`'s relay, which sees your browser's network address as it sees a daemon's, and reads the
-  room while the session's daemon is awake. Anyone who has the link can read the room.
+  room while the session's daemon is awake. The link alone shows nothing: the page reads the room only
+  once your passkey signs you in on that browser, once in each browser. The browser then keeps a key
+  in its storage for `sign.cogmer.ai`, which no script can copy out, and your session keeps the key's
+  public half, so later visits from that browser sign in with no tap.
 - A cloud task with no cloud value prints the same link when a command needs your identity, and you
   approve the task there with your passkey, once for the task and the room its command creates or
   joins. The page sends the task your passkey's credential identifier, and the user and machines

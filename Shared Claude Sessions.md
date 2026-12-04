@@ -640,8 +640,9 @@ commands print, so that a user whose only session runs in the cloud or on a phon
 said and not only what their assistant says of it. The page shows the room as the view of a computer
 does, and says when the session is asleep.
 
-Anyone who holds that link can read the room while the session is awake, and the commands that print
-it say so, so that a user who shares the link knows what they give.
+The link alone reads nothing: the page shows a room only once the user's passkey has signed the page
+in on that browser, once in each browser, so that colleagues' turns are not readable by anyone who
+obtains a link the colleagues never see.
 
 A cloud session of a user whose identity is a passkey takes part in a room only once the user approves
 that session for that room with their passkey, on the page its link opens, which the domain their

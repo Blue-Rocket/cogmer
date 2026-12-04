@@ -7,6 +7,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/x509"
 	"math/big"
 	"net/url"
 	"os"
@@ -176,11 +177,29 @@ func TestAPageReadsTheRoomThroughTheRelayWithNoise(t *testing.T) {
 	if status, _ := read(recv); status != "401" {
 		t.Errorf("a page without the token was answered %s", status)
 	}
-	send, recv = pageThroughRelay(t, ctx, base, priv)
-	send(d.viewToken())
-	send("/snapshot?room=" + url.QueryEscape(room.RoomName))
-	if status, body := read(recv); status != "200" || !bytes.Contains(body, []byte("a turn read through the relay")) {
-		t.Errorf("a page with the token asked for the room and got %s %q", status, body)
+	// The token alone reads nothing, and a page whose key the session admitted signs the session in
+	// with the key's proof over its handshake hash (D-422, a cloud session's page reads nothing until
+	// the user's passkey signs in that browser).
+	q := url.Values{"key": {relayKey(priv.Public().(ed25519.PublicKey))}, "proto": {relayProtoNoise}}
+	ws, _, err := websocket.Dial(ctx, base+"/dial?"+q.Encode(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := openPageSession(t, ctx, ws, priv.Public().(ed25519.PublicKey))
+	page.line(d.viewToken())
+	path := "/snapshot?room=" + url.QueryEscape(room.RoomName)
+	if status, body := page.get(path); status != "401" {
+		t.Errorf("a page with the token alone asked for the room and got %s %q", status, body)
+	}
+	key := newPageKey(t)
+	if err := d.admitPageKey(key.public(), cloudPageAddress(d.domain())); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := page.postJSON("/signin/key", viewKeyLine{Key: key.public(), Proof: key.proof(t, page.hash)}); status != "200" {
+		t.Fatalf("a page with an admitted key signed in and got %s %q", status, body)
+	}
+	if status, body := page.get(path); status != "200" || !bytes.Contains(body, []byte("a turn read through the relay")) {
+		t.Errorf("a signed-in page asked for the room and got %s %q", status, body)
 	}
 }
 
@@ -228,6 +247,15 @@ func TestThePagesRelayClientReadsTheRoomInNode(t *testing.T) {
 	go d.ServeView(l.View())
 	<-l.first
 	absent, _, _ := ed25519.GenerateKey(rand.Reader)
+	// The page signs the session in with a key the session admitted (D-422).
+	key := newPageKey(t)
+	if err := d.admitPageKey(key.public(), cloudPageAddress(d.domain())); err != nil {
+		t.Fatal(err)
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key.key)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "relay-client.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "view")
@@ -236,6 +264,8 @@ func TestThePagesRelayClientReadsTheRoomInNode(t *testing.T) {
 		"COGMER_TEST_KEY="+relayKey(priv.Public().(ed25519.PublicKey)),
 		"COGMER_TEST_ABSENT_KEY="+relayKey(absent),
 		"COGMER_TEST_TOKEN="+d.viewToken(),
+		"COGMER_TEST_PAGE_KEY="+b64Strict.EncodeToString(pkcs8),
+		"COGMER_TEST_PAGE_PUBLIC="+key.public(),
 		"COGMER_TEST_ROOM="+room.RoomName,
 		"COGMER_TEST_TEXT=a turn read by the page in node")
 	out, err := cmd.CombinedOutput()

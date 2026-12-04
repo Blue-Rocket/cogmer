@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { dial } from './relay-client.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin } from './cloud-join.js';
 import { b64u, unb64u } from './record.js';
+import { keyIn, askChallenge, signIn } from './cloud-signin.js';
+import { makePageKey } from './session.js';
 
 globalThis.window = globalThis;
 await import('./poll.js');
@@ -64,9 +66,15 @@ function der(raw) {
 
 test('the page reads the room, has the passkey sign the session joining it, and the session takes the record', live, async () => {
   const site = env.COGMER_TEST_SITE;
-  const conn = new ViewConn(await dial(env.COGMER_TEST_RELAY, env.COGMER_TEST_KEY), env.COGMER_TEST_TOKEN);
+  const dialed = await dial(env.COGMER_TEST_RELAY, env.COGMER_TEST_KEY);
+  const conn = new ViewConn(dialed, env.COGMER_TEST_TOKEN);
   const request = (path) => conn.get(path);
   const post = (path, body) => conn.post(path, body);
+  // The token alone reads nothing, until the passkey signs the page in, which admits the page's key.
+  assert.equal((await request('/rooms')).status, 401);
+  const key = await makePageKey();
+  assert.equal(await keyIn(post, key, dialed.handshakeHash), 401);
+  await signIn(post, await askChallenge(request), key, dialed.handshakeHash, site, (c) => softAssert(c, site));
   assert.equal((await request('/rooms')).status, 200);
 
   const ask = await askJoin(request, env.COGMER_TEST_ROOM);

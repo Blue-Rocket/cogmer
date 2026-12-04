@@ -57,7 +57,15 @@ type viewAnswer struct {
 	body   string
 }
 
+// The session is one the user's passkey has signed in, which the tests of the sign-in itself show
+// being made (D-422, a cloud session's page reads nothing until the user's passkey signs in that
+// browser); viewExchangeAs serves a session of the test's own.
 func viewExchange(t *testing.T, d *Daemon, lines ...string) []viewAnswer {
+	t.Helper()
+	return viewExchangeAs(t, d, &viewSession{signedIn: true}, lines...)
+}
+
+func viewExchangeAs(t *testing.T, d *Daemon, s *viewSession, lines ...string) []viewAnswer {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -68,7 +76,7 @@ func viewExchange(t *testing.T, d *Daemon, lines ...string) []viewAnswer {
 	go func() {
 		defer close(done)
 		if c, err := l.Accept(); err == nil {
-			d.serveViewConn(c)
+			d.serveViewConn(c, s)
 		}
 	}()
 	client, err := net.Dial("tcp", l.Addr().String())

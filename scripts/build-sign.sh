@@ -10,11 +10,11 @@
 #
 # The signing page needs no build step: it is the files of web/sign/ but its tests. The cloud
 # session's page is the view as scripts/build-hosted.sh builds it, with the same policy, and with
-# web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client and
-# poll.js that page uses. The build reads only files of this tree and writes only text it copies or
-# fixed lines, so the same commit builds the same bytes on any machine, whose hashes release.sh
-# publishes in plugin/sign-checksums.txt (D-349, each release publishes the hashes of a hosted user's
-# page and of the signing pages).
+# web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client,
+# poll.js and the sign-in of session.js that page uses. The build reads only files of this tree
+# and writes only text it copies or fixed lines, so the same commit builds the same bytes on any
+# machine, whose hashes release.sh publishes in plugin/sign-checksums.txt (D-349, each release
+# publishes the hashes of a hosted user's page and of the signing pages).
 #
 #   scripts/build-sign.sh <directory>
 set -euo pipefail
@@ -22,7 +22,7 @@ export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: scripts/build-sign.sh <directory>}
 mkdir -p "$out"
-for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js link.html link.js link-confirm.js; do
+for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js cloud-signin.js link.html link.js link-confirm.js; do
   cp "$root/web/sign/$f" "$out/$f"
 done
 
@@ -36,7 +36,7 @@ if [ "$(grep -cxF -- "$hook" "$work/hosted/index.html")" != 1 ]; then
 fi
 awk -v hook="$hook" '$0 == hook { print "<script type=\"module\" src=\"cloud.js\"></script>"; next } { print }' \
   "$work/hosted/index.html" > "$out/cloud.html"
-for f in view.css view.js poll.js relay-client.js; do
+for f in view.css view.js poll.js relay-client.js session.js; do
   cp "$work/hosted/$f" "$out/$f"
 done
 echo "built the signing page and the cloud session's page into $out"

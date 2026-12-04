@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -47,20 +48,29 @@ func (d *Daemon) viewToken() string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// viewMux is the routes a page reads the room through: the room as the view draws it, the rooms, an
-// image of a turn and the export, and, for a passkey user's cloud session, the join record it asks
-// the user to sign and the one write, which takes the record the passkey signed (D-382).
-func (d *Daemon) viewMux() http.Handler {
+// viewMux is the routes a page reaches through session s. Everything that shows a room, the room as
+// the view draws it, the rooms, an image of a turn, the export and, for a passkey user's cloud
+// session, the join record it asks the user to sign and the write that takes it (D-382), is served
+// only once the user's passkey has signed the page in (D-422, a cloud session's page reads nothing
+// until the user's passkey signs in that browser, which admits a key the page keeps). The token alone
+// reaches the sign-in, a task's approval, the plugin's age and the sandbox's refused hosts.
+func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", sessionRead(d.health))
-	mux.HandleFunc("/snapshot", sessionRead(d.handleSnapshot))
-	mux.HandleFunc("/rooms", sessionRead(d.handleRooms))
-	mux.HandleFunc("/image/", sessionRead(d.handleImage))
-	mux.HandleFunc("/export", sessionRead(d.handleExport))
-	mux.HandleFunc("/join", sessionRead(d.handleJoinAsk))
-	mux.HandleFunc("/join/signed", sessionAction(d.handleJoinSigned))
+	mux.HandleFunc("/snapshot", s.needsSignIn(sessionRead(d.handleSnapshot)))
+	mux.HandleFunc("/rooms", s.needsSignIn(sessionRead(d.handleRooms)))
+	mux.HandleFunc("/image/", s.needsSignIn(sessionRead(d.handleImage)))
+	mux.HandleFunc("/export", s.needsSignIn(sessionRead(d.handleExport)))
+	mux.HandleFunc("/join", s.needsSignIn(sessionRead(d.handleJoinAsk)))
+	mux.HandleFunc("/join/signed", s.needsSignIn(sessionAction(d.handleJoinSigned)))
+	// The page signs in: with the user's passkey over a challenge this daemon issued, which admits a
+	// key the page keeps, or with that key's signature over this session's handshake hash.
+	mux.HandleFunc("/signin/challenge", sessionRead(d.handleViewChallenge))
+	mux.HandleFunc("/signin", sessionAction(func(w http.ResponseWriter, r *http.Request) { d.handleViewSignIn(s, w, r) }))
+	mux.HandleFunc("/signin/key", sessionAction(func(w http.ResponseWriter, r *http.Request) { d.handleViewKey(s, w, r) }))
 	// A cloud task with no cloud value asks the page for its user's passkey's certificate, and
-	// takes it, the second write the port takes (D-386, a cloud task is certified by one passkey assertion).
+	// takes it (D-386, a cloud task is certified by one passkey assertion). The task has no user to
+	// sign in as until it takes it.
 	mux.HandleFunc("/task", sessionRead(d.handleTaskAsk))
 	mux.HandleFunc("/task/signed", sessionAction(d.handleTaskSigned))
 	// The plugin's version and the newest release's, which the page shows the user when the plugin
@@ -72,9 +82,112 @@ func (d *Daemon) viewMux() http.Handler {
 	return mux
 }
 
+// viewSignInRefusal is the answer to a request for something only a signed-in page reads.
+const viewSignInRefusal = "this page has to sign in with your passkey"
+
+// viewSession is one connection of a cloud session's page. hash is the handshake hash of its Noise
+// session, which a page key signs to prove it holds this session, and bound says the connection
+// arrived through a handshake, so that the hash is one no other session has. A connection with no
+// handshake is never signed in.
+type viewSession struct {
+	hash     [32]byte
+	bound    bool
+	signedIn bool
+}
+
+// needsSignIn serves next only once the session is signed in.
+func (s *viewSession) needsSignIn(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.signedIn {
+			http.Error(w, viewSignInRefusal, http.StatusUnauthorized)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// cloudPageAddress is the address a sign-in record names for a cloud session's page on domain.
+func cloudPageAddress(domain string) string { return "https://sign." + domain + cloudPagePath }
+
+// handleViewChallenge gives the page a challenge to sign in with, and what the sign-in record names
+// besides the page's own address and key. A task has no user to sign in as until its user approves it.
+func (d *Daemon) handleViewChallenge(w http.ResponseWriter, r *http.Request) {
+	if d.id == nil || !d.id.HasUser() || !IsP256ID(d.id.User) {
+		http.Error(w, "this session has no user whose passkey signs in yet", http.StatusConflict)
+		return
+	}
+	ch, err := d.issuePageChallenge()
+	if err != nil {
+		http.Error(w, "this session could not make a challenge", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, pageChallengeReply{Challenge: ch, User: d.id.User, Machine: d.ownMachineKey(), Credential: d.id.Passkey})
+}
+
+// handleViewSignIn takes a sign-in the user's passkey signed for this session's page, admits the page
+// key it names and signs this session in.
+func (d *Daemon) handleViewSignIn(s *viewSession, w http.ResponseWriter, r *http.Request) {
+	if !s.bound {
+		http.Error(w, "this connection has no handshake to sign in on", http.StatusUnauthorized)
+		return
+	}
+	var in pageSignInLine
+	if err := json.NewDecoder(io.LimitReader(r.Body, hostedMaxLine)).Decode(&in); err != nil {
+		http.Error(w, "a sign-in does not read", http.StatusBadRequest)
+		return
+	}
+	err := d.checkSignIn(in, s.hash, func(page string) error {
+		if page != cloudPageAddress(d.domain()) {
+			return errors.New("the sign-in names a page other than this session's page")
+		}
+		return nil
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	s.signedIn = true
+	writeJSON(w, map[string]bool{"signedIn": true})
+}
+
+// viewKeyLine is what a page whose key this daemon admitted sends to sign a later session in.
+type viewKeyLine struct {
+	Key   string `json:"key"`
+	Proof string `json:"proof"`
+}
+
+// handleViewKey signs this session in for a page whose key this daemon admitted, by that key's
+// signature over this session's handshake hash.
+func (d *Daemon) handleViewKey(s *viewSession, w http.ResponseWriter, r *http.Request) {
+	if !s.bound {
+		http.Error(w, "this connection has no handshake to sign in on", http.StatusUnauthorized)
+		return
+	}
+	var in viewKeyLine
+	if err := json.NewDecoder(io.LimitReader(r.Body, hostedMaxLine)).Decode(&in); err != nil {
+		http.Error(w, "a page key's line does not read", http.StatusBadRequest)
+		return
+	}
+	pub, err := parsePageKey(in.Key)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	if err := verifyPageProof(pub, s.hash, in.Proof); err != nil {
+		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	if !d.pageKeyAdmitted(in.Key) {
+		http.Error(w, "this browser is not signed in to this session; sign in with your passkey", http.StatusUnauthorized)
+		return
+	}
+	s.signedIn = true
+	writeJSON(w, map[string]bool{"signedIn": true})
+}
+
 // The port speaks lines, not HTTP, so that the page needs no HTTP client, and what it parses is a
 // length (D-301). The connection opens with the token on a line. Each request after it is a path on
-// a line, which is a read, or "POST <path> <length>" and the body, which only the signed join record
+// a line, which is a read, or "POST <path> <length>" and the body, which a signed record or a sign-in
 // is. Each answer is a line of the status, the media type and the length of the body, then the body.
 const (
 	viewMaxLine  = 4096
@@ -95,7 +208,11 @@ func (d *Daemon) ServeView(l net.Listener) {
 		case slots <- struct{}{}:
 			go func() {
 				defer func() { <-slots }()
-				d.serveViewConn(c)
+				s := &viewSession{}
+				if nc, ok := c.(*noiseConn); ok {
+					s.hash, s.bound = nc.hash, true
+				}
+				d.serveViewConn(c, s)
 			}()
 		default:
 			c.Close()
@@ -141,9 +258,9 @@ func writeViewReply(c net.Conn, status int, mediaType string, body []byte) error
 	return err
 }
 
-// serveViewConn serves one connection: it refuses one that does not open with the token, and answers
-// each path after that from the routes above.
-func (d *Daemon) serveViewConn(c net.Conn) {
+// serveViewConn serves one connection as session s: it refuses one that does not open with the
+// token, and answers each path after that from the routes above.
+func (d *Daemon) serveViewConn(c net.Conn, s *viewSession) {
 	defer c.Close()
 	r := bufio.NewReaderSize(c, viewMaxLine)
 	_ = c.SetReadDeadline(time.Now().Add(viewIdle))
@@ -153,7 +270,7 @@ func (d *Daemon) serveViewConn(c net.Conn) {
 		_ = writeViewReply(c, http.StatusUnauthorized, "text/plain", []byte("this page needs the link's token\n"))
 		return
 	}
-	mux := d.viewMux()
+	mux := d.viewMux(s)
 	for {
 		_ = c.SetReadDeadline(time.Now().Add(viewIdle))
 		req, err := readSessionRequest(r)
@@ -270,9 +387,9 @@ func cloudWatchLine(room string) string {
 	if out.WaitsForJoin {
 		return fmt.Sprintf("Approve this session for the room with your passkey, and read the room, in your browser: %s\n"+
 			"Until you approve it there, neither your colleagues' machines nor your own take part with this session in the room, and its turns are not shared.\n"+
-			"Anyone who has this link can read the room while this session's daemon is awake.", out.URL)
+			"The page shows the room only once your passkey signs you in on that browser, so the link alone reads nothing.", out.URL)
 	}
-	return fmt.Sprintf("Read this room in your browser: %s\nAnyone who has this link can read the room while this session's daemon is awake.", out.URL)
+	return fmt.Sprintf("Read this room in your browser: %s\nThe page shows the room only once your passkey signs you in on that browser, so the link alone reads nothing.", out.URL)
 }
 
 // The static page is sent a page of a room's turns and not all of them (D-308): the newest turns, up

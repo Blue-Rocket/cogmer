@@ -324,7 +324,8 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 	default:
 		fmt.Fprint(w, commandText("Once you approve it, this task speaks for you, and /cogmer:room-create or /cogmer:room-join works here.\n"))
 	}
-	fmt.Fprintln(w, "Anyone who has this link can read this task's rooms while it runs, so keep it to yourself.")
+	fmt.Fprintln(w, "The page shows this task's rooms only once your passkey signs you in there, so the link alone reads")
+	fmt.Fprintln(w, "nothing. Someone who opened it before you approved the task could approve it as theirs, so keep it to yourself.")
 }
 
 // taskAskWait is how long a command waits for a task's daemon to start and reach its domain's

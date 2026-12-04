@@ -110,7 +110,7 @@ func TestATurnSignedWithToolNamesVerifiesAndShowsOnlyItsCount(t *testing.T) {
 	}
 	streamed, _ := json.Marshal(st)
 	rec := httptest.NewRecorder()
-	d.viewMux().ServeHTTP(rec, httptest.NewRequest("GET", "/snapshot?room="+room.RoomName, nil))
+	d.viewMux(&viewSession{signedIn: true}).ServeHTTP(rec, httptest.NewRequest("GET", "/snapshot?room="+room.RoomName, nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"toolCalls":2`) {
 		t.Fatalf("the snapshot gave %d: %s", rec.Code, rec.Body.String())
 	}
