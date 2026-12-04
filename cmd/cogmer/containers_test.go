@@ -760,13 +760,6 @@ func (m *box) createUserAs(p *softPasskey, req createRequest) string {
 	t := m.c.t
 	t.Helper()
 	m.passkey = p
-	// The machine keeps the test root's certificate of its user's domain, as it would after
-	// fetching it from the domain (D-356, the root certifies an operator's domain and key
-	// for a period).
-	cert, _ := json.Marshal(testDomainCert(t, p.domain))
-	if _, err := m.drive("write", "/h/.cogmer/"+domainCertFile, cert); err != nil {
-		t.Fatalf("%s: writing the certificate of %s: %v", m.name, p.domain, err)
-	}
 	var start passkeyPage
 	m.mustPost("/identity/passkey/create", req, &start)
 	if start.Error != "" {
@@ -807,11 +800,6 @@ func addBoxMachineWith(t *testing.T, existing, fresh *box, name string, custody 
 		if m.Self {
 			self = m.Machine
 		}
-	}
-	// The new machine makes no user unless its domain is certified, as for the first machine.
-	cert, _ := json.Marshal(testDomainCert(t, existing.passkey.domain))
-	if _, err := fresh.drive("write", "/h/.cogmer/"+domainCertFile, cert); err != nil {
-		t.Fatalf("%s: writing the certificate of %s: %v", fresh.name, existing.passkey.domain, err)
 	}
 	req := custody
 	req.DisplayName, req.MachineName = "ignored", name

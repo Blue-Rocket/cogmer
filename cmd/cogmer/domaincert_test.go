@@ -112,8 +112,17 @@ func installTestRoot() {
 		}
 		_, _ = w.Write(body)
 	}))
-	_ = os.Setenv("COGMER_DOMAIN_CERT_URL", srv.URL+"/operator.json")
+	domainCertURL = func(string) string { return srv.URL + "/operator.json" }
 	stampURL = func(string) string { return srv.URL + "/stamp" }
+}
+
+// domainCertAt has every daemon of this process fetch its domain's certificate from url until t
+// ends.
+func domainCertAt(t *testing.T, url string) {
+	t.Helper()
+	saved := domainCertURL
+	domainCertURL = func(string) string { return url }
+	t.Cleanup(func() { domainCertURL = saved })
 }
 
 // stampAt has every daemon of this process ask url for a stamp until t ends.
@@ -188,7 +197,7 @@ func TestAMachineMakesAUserOnlyUnderADomainTheRootCertified(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(c.serve)
 			}))
 			t.Cleanup(srv.Close)
-			t.Setenv("COGMER_DOMAIN_CERT_URL", srv.URL+"/operator.json")
+			domainCertAt(t, srv.URL+"/operator.json")
 			rec := httptest.NewRecorder()
 			d.handlePasskeyCreate(rec, httptest.NewRequest(http.MethodPost, "/identity/passkey/create",
 				strings.NewReader(`{"displayName":"Ann","machineName":"laptop"}`)))

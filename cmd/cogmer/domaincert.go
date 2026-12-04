@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -28,14 +27,14 @@ const domainCertFile = "domain-certificate.json"
 // maxDomainCertBody bounds a fetched certificate, which is under 2KB.
 const maxDomainCertBody = 64 << 10
 
-// domainCertURL is where a machine fetches the root's certificate of domain: at id.<domain>
-// (D-401, a daemon reaches its user's domain only at names under it), or at the place COGMER_DOMAIN_CERT_URL names, which a test sets.
-func domainCertURL(domain string) string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_DOMAIN_CERT_URL")); v != "" {
-		return v
-	}
-	return idBase(domain) + "/operator.json"
-}
+// domainCertRoute is where a machine fetches the root's certificate of domain: at id.<domain>
+// (D-401, a daemon reaches its user's domain only at names under it), and no setting names
+// another place.
+func domainCertRoute(domain string) string { return idBase(domain) + "/operator.json" }
+
+// domainCertURL is domainCertRoute, which a test in this process replaces to serve a certificate
+// of its own.
+var domainCertURL = domainCertRoute
 
 // certifiesDomainAt checks that the root signed c for exactly domain, that c counts at now,
 // and that revoked, the list this machine holds, does not name c's key.

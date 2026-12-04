@@ -248,8 +248,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   that names it, and makes no identity under a domain cogmer has not certified. It fetches the certificate
   again once a day, with the list of revoked operators from the same place, and sends it to your
   colleagues so that they see your operator's statement of where it departs from cogmer's
-  commitments, so whoever serves it sees your network address daily. `COGMER_DOMAIN_CERT_URL` names
-  another place to fetch it from.
+  commitments, so whoever serves it sees your network address daily.
 - When your daemon makes your identity, it asks cogmer's stamp service, through
   `https://id.cogmer.ai/.cogmer/stamp` or the same path at `id.` and your organization's domain, to stamp it,
   sending your domain and a hash of your identity's identifier and nothing else. Colleagues

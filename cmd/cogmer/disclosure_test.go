@@ -114,7 +114,7 @@ func TestAMachineRefreshesItsDomainsCertificateAndItsChainCarriesIt(t *testing.T
 	served := signStatement(t, root, domain, "Keeps each room's turns for 90 days.", time.Now().Add(time.Hour))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, served) }))
 	defer srv.Close()
-	t.Setenv("COGMER_DOMAIN_CERT_URL", srv.URL)
+	domainCertAt(t, srv.URL)
 
 	if !a.d.refreshDomainCert(context.Background()) {
 		t.Fatal("a newer certificate of the domain was not kept")

@@ -14,9 +14,8 @@ import (
 // relay.<domain>, so that *.<domain> is the one entry an owner allows (D-401, a daemon reaches its
 // user's domain only at names under it).
 func TestTheDaemonFetchesItsDomainsDocumentsAtANameUnderIt(t *testing.T) {
-	t.Setenv("COGMER_DOMAIN_CERT_URL", "")
 	const domain = "service.test"
-	for _, u := range []string{chainsURL(domain) + "/chains/x", domainCertURL(domain), revocationsURL(domain), stampRoute(domain), releaseDocURL(domain), relayBaseURL(domain)} {
+	for _, u := range []string{chainsURL(domain) + "/chains/x", domainCertRoute(domain), revocationsURL(domain), stampRoute(domain), releaseDocURL(domain), relayBaseURL(domain)} {
 		parsed, err := url.Parse(u)
 		if err != nil || !strings.HasSuffix(parsed.Hostname(), "."+domain) {
 			t.Errorf("the daemon reaches %s, which is not a name under %s", u, domain)

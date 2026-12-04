@@ -231,8 +231,10 @@ func (c *cluster) startRelays() {
 }
 
 // clusterSites serves id.<domain> and wake.<domain> of each of containerDomains, in the test
-// process: the stamp route, which stamps with the test stamp key under the test root (D-370, a
-// passkey user counts only with a stamp from cogmer's stamp service), and the wake host, which
+// process: the test root's certificate of the domain's operator at /operator.json (D-356, the
+// root certifies an operator's domain and key for a period), the stamp route, which stamps with
+// the test stamp key under the test root (D-370, a passkey user counts only with a stamp from
+// cogmer's stamp service), and the wake host, which
 // takes a ping as an operator's does (D-350, a sender wakes a hosted machine before a request that
 // must reach it). Every other document is not found, as at a domain that serves none.
 type clusterSites struct {
@@ -275,6 +277,12 @@ func (c *cluster) startSites(gateway string) {
 			switch {
 			case strings.HasPrefix(r.Host, "id.") && r.URL.Path == "/.cogmer/stamp":
 				stamps.ServeHTTP(w, r)
+			case strings.HasPrefix(r.Host, "id.") && r.URL.Path == "/operator.json":
+				host := r.Host
+				if h, _, err := net.SplitHostPort(host); err == nil {
+					host = h
+				}
+				_ = json.NewEncoder(w).Encode(testDomainCert(t, strings.TrimPrefix(host, "id.")))
 			case strings.HasPrefix(r.Host, "wake.") && r.Method == http.MethodPost:
 				w.WriteHeader(http.StatusAccepted)
 			default:

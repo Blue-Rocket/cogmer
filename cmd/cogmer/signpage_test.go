@@ -185,7 +185,7 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	served, _ := json.Marshal(op)
 	certSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(served) }))
 	t.Cleanup(certSrv.Close)
-	t.Setenv("COGMER_DOMAIN_CERT_URL", certSrv.URL+"/operator.json")
+	domainCertAt(t, certSrv.URL+"/operator.json")
 
 	dir := newFakeDirectory()
 	m := newMachine(t)
