@@ -11,7 +11,7 @@
 
 **Rejected.**
 - *Retrying the request in the prompt hook for a few seconds.* It delays the first prompt after every wake by the time the daemon takes to start, which §3.1 (first, do no harm) rules out for a prompt that is lost only in that interval.
-- *Waiting for the daemon in the session-start hook.* §29 (the experience we want) says starting the daemon never delays the session.
+- *Waiting in the session-start hook for the daemon to listen.* §29 (the experience we want) says starting the daemon never delays the session.
 - *Holding every prompt a hook fails to send.* A prompt would reach the room whenever a daemon next started, perhaps long after its turn or in a room its user has left.
 - *Holding a prompt whose request timed out.* A daemon that has bound its address may handle a request that is waiting there when it starts serving, so a held copy could record the prompt twice. Only a refused connection shows that no daemon saw it.
 

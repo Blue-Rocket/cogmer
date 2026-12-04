@@ -110,7 +110,7 @@ fi
 # else carries none of it in its context. A host that shows no systemMessage is not told here, since only its
 # model would read the line, and /cogmer:self-status and the machine's page say it there. The program
 # says nothing once the passkey has signed, so a mark left behind costs one run. A notice that ran
-# past its second leaves the install's notice below to a later session, so that the session start
+# past its second leaves the install's notice below to a later hook, usually the session's first prompt, so that the session start
 # waits for one second at most.
 notice_late=0
 if [ -z "$ct_notice" ] && [ "$host" = claude ] && [ -f "${COGMER_HOME:-$HOME/.cogmer}/restored" ] && notice_bin="$(cogmer_binary)"; then
