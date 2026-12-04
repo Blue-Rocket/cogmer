@@ -8,7 +8,7 @@ same before `/cogmer:room-invite` makes an invitation link, which carries the pa
 (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no
 call). It asks about `AdvertisedEndpoint()`,
 the address the machine advertises, and not the address the daemon binds. A relay address, which
-every machine advertises (D-342, a machine is reached through
+every machine that runs no overlay advertises (D-342, a machine is reached through
 its domain's relay or at a hosted machine's certified public name), is reachable when the running
 daemon is attached to its relay and a connection from outside gets through it (D-196, a relay
 address is reachable when a connection from outside gets through it), and otherwise the warning
@@ -18,7 +18,7 @@ move release whose identity is not a passkey's advertises in place of its relay 
 machine of the move release whose identity is not a passkey's runs the overlay as releases before
 0.11 ran it), is reachable when a connection that the daemon's own check makes from outside
 reaches the daemon through the overlay. A machine advertises no address before a
-daemon has recorded its relay address. The warning says which of three causes leaves the
+daemon has recorded its relay or overlay address. The warning says which of three causes leaves the
 machine with no reachable address, so that the user is sent to the right remedy: no daemon has
 recorded an address, the daemon could not start, or the address recorded is neither a relay
 address nor an overlay address, as a TCP address an older release recorded is not. When `/cogmer:room-invite` cannot reach the colleague,
@@ -36,7 +36,7 @@ and otherwise says why there is none.
 - "No daemon has recorded an address" is fixed by starting a session, and "the daemon could not
   start" is fixed by whatever holds its address, which the daemon wrote down. An address of
   another kind, recorded by an older release, is fixed by restarting the daemon, which records
-  its relay address at every start. Sending a user to start a session that has started wastes
+  its relay or overlay address at every start. Sending a user to start a session that has started wastes
   their time. `cmd/cogmer/main.go`, `checkReachable`, `daemonBlockedReason` and `runDaemon`,
   `cmd/cogmer/pairview_test.go`, `TestPairingReachabilityDistinguishesItsTwoCauses` and
   `TestPairingReachabilityNamesABlockedDaemon`.
