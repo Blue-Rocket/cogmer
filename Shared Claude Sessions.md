@@ -373,14 +373,17 @@ nobody and its user would not otherwise know.
 Addresses differ in what they name, and that decides how long each stays true and
 who may be told it.
 
-A relay address names a machine by its key alone. The machine connects to cogmer's relay
-network wherever it is, and the relay joins anyone who dials the key to it, so moving the
+A relay address names a machine by its key. The machine connects to the relay of its user's
+service wherever it is, and the relay joins anyone who dials the key to it, so moving the
 machine, restarting it and changing the relay's servers all leave the address as it was,
 and the key it names is the one the machine's connections are checked against.
 
-A machine connects only to the relay of its user's service, and its address names that relay
-whenever the service is not cogmer's, so that a colleague reaches it through their own
-service's relay, even from a sandbox that reaches only that service.
+A machine connects to the relay of its user's service and to no other relay, so that every
+colleague can reach it there through their own service's relay, even from a sandbox that
+reaches only that service.
+
+A machine's address names the relay of its user's service whenever the service is not
+cogmer's, so that a colleague's relay knows which relay to pass the connection on to.
 
 A user who would rather not rely on cogmer's relay uses a service whose domain cogmer's root
 certifies, which may be their own, so that their colleagues' relays pass connections on to its
