@@ -54,7 +54,8 @@ func (d *Daemon) viewToken() string {
 // only once the user's passkey has signed the page in (D-422, a cloud session's page reads nothing
 // until the user's passkey signs in that browser, which admits a key the page keeps). The token alone
 // reaches the sign-in, the daemon's version, a task's approval and its re-approval once that has run
-// out, a task's user and their passkey's credential, the plugin's age and the sandbox's refused hosts.
+// out, a task's user and their passkey's credential, the record a waiting or paused task asks the
+// passkey to sign, with its expiry, command and room, the plugin's age and the sandbox's refused hosts.
 func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux := http.NewServeMux()
 	// A connection that is not signed in is told only that the daemon answers and its version, not the

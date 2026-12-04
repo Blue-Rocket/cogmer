@@ -7,7 +7,7 @@
 **Rejected.**
 - *An assertion that certifies the task's key and a second, a join record, for the room.* The user would tap once more for every task that shares, and a receiver learns nothing from the second that the first does not say, since both are the same passkey's word on the same key.
 - *Certifying a task for every room of the user.* The model's shell can read the task's key, and a copy would speak in every room the user is in, where a record that names one room limits a copy to the rooms the user approved for that task.
-- *A record that names the user, signed after the passkey has answered a sign-in that tells the page the user.* A browser that has not signed before would ask for the passkey twice.
+- *A record that names the user, signed after the passkey has answered a sign-in that tells the page the user.* A browser that has not signed before would need two taps before the task speaks for the user, where a record that names no user needs one, and the sign-in's tap is then needed only to read the room.
 - *Starting no daemon in a Cowork sandbox that holds no cloud value even where a session is in a room, since such a daemon has no user to speak for.* A task the user's passkey approved speaks for the user with no value, so a session in a room that starts in the task's sandbox with no daemon would share none of its turns.
 - *Retiring the uploaded cloud value now, with the passkey in its place.* It removes what users have before the passkey route has been tried with real tasks.
 - *Counting a passkey as the user's one cloud key (D-280, a user has one cloud key at a time).* The risk D-280 limits is a secret copied into every session of the account, and a passkey is in no session and signs only when its user answers a prompt.
