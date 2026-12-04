@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -364,7 +365,7 @@ func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *test
 
 // A restored machine that waits for its user's passkey says that it was restored, that
 // colleagues refuse it until the user signs, and where to sign: in /cogmer:self-status and each
-// session's first hook, on its own page, and on its hosted page's reading of its chain. Once the
+// Claude Code session's first hook, on its own page, and on its hosted page's reading of its chain. Once the
 // passkey signs, the mark goes and nothing says it (D-367, a machine restored from a copy taken
 // while it ran is given a new key; D-373, the user's passkey attests where each of their
 // machines runs).
@@ -378,6 +379,22 @@ func TestARestoredMachineSaysItWasRestoredAndWhereToSign(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the restored machine's line lacks %q:\n%s", want, text)
 		}
+	}
+	// The notice reads no identity file of an older data version, which the daemon and the
+	// commands migrate first, and leaves the mark for the session after they have.
+	if dataVersion > 0 {
+		if err := os.WriteFile(dataVersionPath(), []byte(strconv.Itoa(dataVersion-1)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := restoredNotice(); got != "" {
+			t.Errorf("the notice read data of an older version and said %q", got)
+		}
+		if _, err := os.Stat(restoredMarkPath(b.d.home)); err != nil {
+			t.Errorf("the notice removed the mark on data of an older version: %v", err)
+		}
+	}
+	if err := writeDataVersion(dataVersion); err != nil {
+		t.Fatal(err)
 	}
 	if got := restoredNotice(); got != "cogmer: "+text {
 		t.Errorf("the session's first hook is given %q", got)
@@ -525,6 +542,9 @@ func TestASessionStartRunsNoMigrationForItsNotice(t *testing.T) {
 	}
 	if backups, _ := filepath.Glob(filepath.Join(home, "backup*")); len(backups) != 0 {
 		t.Errorf("the session start copied the databases for a migration: %v", backups)
+	}
+	if _, err := os.Stat(filepath.Join(home, restoredMarkFile)); err != nil {
+		t.Errorf("the notice removed the restore's mark from data it does not read: %v", err)
 	}
 }
 

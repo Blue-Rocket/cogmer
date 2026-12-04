@@ -20,6 +20,6 @@ finds no daemon listening just after one was started is held for it).
 
 **Limits.** The first session after an install or an update waits while its session-start hook
 unpacks the program, under 0.7s in `b95bd2c` (D-392, the plugin carries the program for each
-target, compressed, and its first hook unpacks the one for the machine).
+target, compressed, and its first hook unpacks the one for the machine). A session start that asks the program for a line to show the person waits at most one second for it, and starts without the line past that (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it runs).
 
 **Revisit when** starting the daemon is found to delay a session.

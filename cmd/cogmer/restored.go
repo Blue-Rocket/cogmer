@@ -83,6 +83,11 @@ func restoredNotice() string {
 	if _, err := os.Stat(restoredMarkPath(dir)); err != nil {
 		return ""
 	}
+	// The notice leaves the migration to the daemon and the commands, so it reads no identity file
+	// of an older data version, which it could misread into removing the mark.
+	if v, err := storedDataVersion(); err != nil || v != dataVersion {
+		return ""
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, "identity.json"))
 	if err != nil {
 		return ""
