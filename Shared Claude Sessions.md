@@ -550,8 +550,7 @@ one.
 # 6\. Identity
 
 Every user has a stable identity: a key, whose public half is the user's identifier; a
-name derived from that key; and the name the user goes by. The key is a passkey's, or,
-for a user made before passkeys, one derived from a recovery phrase. Each of the user's machines has a key of its own, which
+name derived from that key; and the name the user goes by. The key is a passkey's. Each of the user's machines has a key of its own, which
 the user's identity vouches for, and a name the user gave it. Every agent session also
 has its own identifier.
 
@@ -580,41 +579,14 @@ The move release is a program for the users of earlier programs alone, sent to e
 a file and published nowhere, so that no other user installs it. Every user of an earlier
 program moves with it, and keeps using it until all of them have moved, before any of them
 installs the general program, so that the general program carries nothing to upgrade, reach
-or read an earlier program's machine. In it, a user made before passkeys
-is told, in the view and in their status, to move to a passkey, which they do once on one
-machine. The move makes a passkey identity beside the
-old one and has the old identity invite it into every room, and finishes once another
-guest of each room holds that invitation, so that no room is left without the user. The
-user then pairs with each colleague again, who verifies the new identity, and the user's
-rooms come back from them, with the old identity's turns kept under a name the user gives
-it. The user's other machines are then told that the user moved, refuse to move again, and
-start afresh to be added to the passkey identity, so that one user is never two passkey
-identities. Once the move has finished, the user installs cogmer's general plugin again,
-which runs the passkey identity.
-
-Until they move, a user made before passkeys takes part in nothing else in the move
-release. Their commands
-create, join and invite into no room, take no room offered to them, and pair only with a
-passkey identity, and each says so and offers the move, and their sessions share nothing and
-are given nothing, so that no colleague comes to depend on an identity that is leaving.
+or read an earlier program's machine. What the move release does is governed by that release's
+own branch of cogmer, and not by this specification.
 
 A passkey user's machine connects to no machine that does not speak for a passkey user, whether
 that machine's user was made before passkeys or that machine has no user identity. It pairs with
 no such machine's user, takes no room such a machine offers, serves such a machine no room and
 verifies no such user, so that every colleague a passkey user meets belongs to a service cogmer
 certified.
-
-For a user made before passkeys, whoever holds the recovery phrase is the user. The
-phrase is the only way back to such an identity once every machine is gone, so a user who
-keeps it can always be recognized again, and anyone who obtains it can speak as the user.
-
-The recovery phrase is typed only into the daemon's page, never into an assistant, a
-command or a terminal, because anything typed into an assistant reaches the model and
-the service that runs it, and a phrase held there is the user's identity held by
-others.
-
-A phrase copied with the numbers of the list before its words is read as the same phrase,
-so that pasting it takes no editing.
 
 A session in a cloud environment speaks as its user as a machine does, and never makes an
 identity, because its container is not a place the user controls.
@@ -962,13 +934,6 @@ their service's word for the script that chooses what their passkey signs.
 A user who has a passkey adds this machine with it, and one of their machines adds it. A user
 who has no machine left recovers with the passkey.
 
-In the move release, a machine that used cogmer before its user had an identity carries its
-colleagues' verifications, its rooms and their history into the user's identity, so that
-taking a user identity costs a user no room, no turn and no pairing.
-
-A room from before user identities ends with one guest list that every guest holds, as
-every other room has, so that its guests never disagree about who is in it.
-
 ## Adding a machine
 
 A machine is added with the user's passkey alone: the new machine's page asks what the machine
@@ -1300,8 +1265,7 @@ machine that the renewal no longer vouches for says so in the same notice, with 
 it again.
 
 A user who has no machine left recovers with their passkey on a new machine, from a copy
-of their signed keys that their service keeps, or, for a user made before passkeys, by typing
-the recovery phrase into the daemon's page. Colleagues recognize the recovered user with
+of their signed keys that their service keeps. Colleagues recognize the recovered user with
 no new comparison, so that losing every machine does not cost a user their colleagues.
 
 The copy the service keeps holds only what the user's passkey and the keys it certified signed,
@@ -3325,7 +3289,7 @@ refuses any request that changes something unless it carries the header a page f
 another origin cannot send (section 25).
 
 Making the user's identity, adding a machine and recovering happen in the daemon's
-page, because each has the user's passkey sign, takes the recovery phrase or ends in a
+page, because each has the user's passkey sign or ends in a
 two-word comparison, and none of these may pass through the model.
 
 Removing and renaming a machine happen in the same page, so that a user manages all
@@ -3351,7 +3315,7 @@ At a terminal, as a separate program, is what operates cogmer rather than what a
 does: diagnostics that must work when the plugin path is broken, the daemon's own
 lifecycle, this machine's own state, and testing. The comparison also runs at a terminal
 on a machine that cannot open a browser, such as one reached over SSH or in a
-container. The recovery phrase is never typed there (section 6).
+container.
 
 Pairing and inviting are separate verbs (section 12) because they live in different
 homes.
