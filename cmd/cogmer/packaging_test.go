@@ -49,7 +49,7 @@ func TestTheSystemdUnitSandboxesTheDaemon(t *testing.T) {
 		"ProtectProc":             "invisible",
 		"ProcSubset":              "pid",
 		"NoNewPrivileges":         "yes",
-		"RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+		"RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
 		"SystemCallFilter":        "@system-service",
 		"LockPersonality":         "yes",
 		"RestrictNamespaces":      "yes",

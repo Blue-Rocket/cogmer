@@ -41,10 +41,8 @@ The sandbox gives each daemon:
   `/etc/systemd/system/cogmer@.service.d/limits.conf`;
 - a private `/tmp`, no devices, and a read-only system with `/home` and `/root` hidden;
 - no view of other processes, through `ProtectProc=invisible` and `ProcSubset=pid`;
-- sockets of four families only: `AF_UNIX`, `AF_INET` and `AF_INET6` for the socket, the
-  peer listener, the overlay and the relay, and `AF_NETLINK`, through which the overlay
-  reads the server's interfaces and routes, and without which the overlay does not start
-  and the daemon is reachable only at its peer address;
+- sockets of three families only: `AF_UNIX` for the socket, and `AF_INET` and `AF_INET6`
+  for the peer listener and the relay;
 - the system calls of `@system-service`, no new privileges or capabilities, no namespaces,
   and no memory that is both writable and executable, none of which the daemon uses.
 

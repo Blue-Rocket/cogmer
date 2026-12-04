@@ -50,10 +50,7 @@ ProtectProc=invisible
 ProcSubset=pid
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-# AF_NETLINK is how Tailscale's code in the daemon reads the machine's interfaces and
-# routes. Without it the overlay does not start, and the daemon is reachable only at its
-# peer address.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 SystemCallArchitectures=native
