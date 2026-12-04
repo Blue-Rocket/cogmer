@@ -104,16 +104,20 @@ func writeRestoredNotice(w io.Writer, id *Identity) {
 
 // custodySigned is what follows the passkey's signature over this machine's custody record: the
 // mark of a restore goes, the record is filed with the domain's copy of chains, and the records the
-// machine owes are sent at once rather than at the next round, since colleagues refused them until
-// now.
+// machine owes are sent at once rather than at the next round.
 func (d *Daemon) custodySigned() {
+	_, err := os.Stat(restoredMarkPath(d.homeDirectory()))
+	restored := err == nil
 	d.restoredAwaiting()
 	d.notify()
-	// Every attempt so far was refused for want of the record, not for want of the receiver, so
-	// each record owed starts its week again (D-268, a record is owed to no removed machine and for
-	// no more than a week of failed attempts) and is due now.
-	if err := d.members.retryPushesNow(); err != nil {
-		log.Printf("identity: the records owed were not made due: %v", err)
+	// On a restored machine every attempt so far was refused for want of the record, not for want
+	// of the receiver, so each record owed starts its week again (D-268, a record is owed to no
+	// removed machine and for no more than a week of failed attempts; D-419, a machine given a new
+	// key after a restore waits for its user's passkey to sign where it runs) and is due now.
+	if restored {
+		if err := d.members.retryPushesNow(); err != nil {
+			log.Printf("identity: the records owed were not made due: %v", err)
+		}
 	}
 	d.inBackground(func() {
 		d.publishChain()
