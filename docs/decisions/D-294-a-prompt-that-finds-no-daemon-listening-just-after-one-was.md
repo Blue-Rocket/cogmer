@@ -6,7 +6,7 @@
 
 **Support.**
 - A Cowork cloud task's daemon is unreachable while the task idles. A prompt sent to the task with the daemon asleep reached no room, and a prompt sent with it awake did, with the room's sequence numbers showing that the first never reached the daemon. The commit that records the run, `685bbe6`, holds the times and the log lines, and the function that starts the daemon is in `685bbe6:plugin/hooks-handlers/common.sh`.
-- The session-start hook starts the daemon and returns at once (D-150, the session-start hook starts the daemon, and never delays the session), and the prompt hook makes one request with a 3-second timeout and no retry. `plugin/hooks-handlers/common.sh`, `cmd/cogmer/main.go`.
+- The session-start hook starts the daemon without waiting for it to listen, and waits on a program or the daemon only for steps of at most one second each (D-150, the session-start hook starts the daemon, and never delays the session), and the prompt hook makes one request with a 3-second timeout and no retry. `plugin/hooks-handlers/common.sh`, `cmd/cogmer/main.go`.
 - A held prompt is the user's words on disk for at most 60 seconds, in a directory that is private to the account (D-260, the state directory is private to the account). `cmd/cogmer/spool.go`.
 
 **Rejected.**
