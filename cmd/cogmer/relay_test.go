@@ -12,17 +12,54 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// useTestRelay runs a relay for one test and points the daemon's relay at it.
+// useTestRelay runs a relay for one test and has it serve as the relay of the test's domain, which
+// the daemon registers with.
 func useTestRelay(t *testing.T) (*relayServer, *httptest.Server, string) {
 	t.Helper()
 	r, s, base := startTestRelay(t, testRelayConfig())
-	t.Setenv("COGMER_RELAY_URL", base)
+	relayAt(t, testDomain, base)
 	return r, s, base
+}
+
+// testRelayDomain is the domain each test relay's base serves, as relayAt set it.
+var testRelayDomain sync.Map
+
+// relayAt has relay.<domain> reached at base for the rest of the test, as a resolver would send
+// the name to the relay that serves it.
+func relayAt(t *testing.T, domain, base string) {
+	t.Helper()
+	saved := relayHostURL
+	relayHostURL = func(host string) string {
+		if host == "relay."+domain {
+			return base
+		}
+		return saved(host)
+	}
+	testRelayDomain.Store(base, domain)
+	t.Cleanup(func() { relayHostURL = saved; testRelayDomain.Delete(base) })
+}
+
+// advertiseAs records addr as the address this process's daemon advertises, as a daemon records
+// its relay address when it starts.
+func advertiseAs(t *testing.T, addr string) {
+	t.Helper()
+	if err := recordEndpoint(addr); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// relayDomainAt is the domain whose relay base is, testDomain when no test named one.
+func relayDomainAt(base string) string {
+	if d, ok := testRelayDomain.Load(base); ok {
+		return d.(string)
+	}
+	return testDomain
 }
 
 // serveThroughRelay registers p's machine key with the relay and serves p's peer routes over TLS on
@@ -42,7 +79,7 @@ func serveThroughRelay(t *testing.T, base string, p *offlinePeer) string {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the machine did not register with the relay in 5s")
 	}
-	return relayEndpoint(p.d.id.private.Public().(ed25519.PublicKey), base)
+	return relayEndpoint(p.d.id.private.Public().(ed25519.PublicKey), relayDomainAt(base))
 }
 
 func keyOfRelayAddress(t *testing.T, addr string) string {
@@ -58,16 +95,16 @@ func keyOfRelayAddress(t *testing.T, addr string) string {
 	return key
 }
 
-// A relay address is the machine key, with the relay's host only when the relay is not cogmer's, and
-// it reads back as the key it was made from.
+// A relay address is the machine key, with the relay's host only when the machine's domain is not
+// cogmer's, and it reads back as the key it was made from.
 func TestARelayAddressIsTheMachineKeyAndNamesOnlyARelayOtherThanCogmers(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	if got, want := relayEndpoint(pub, defaultRelayURL), "cr://"+relayKey(pub); got != want {
+	if got, want := relayEndpoint(pub, defaultDomain), "cr://"+relayKey(pub); got != want {
 		t.Errorf("cogmer's relay: %q, want %q", got, want)
 	}
-	other := relayEndpoint(pub, "wss://relay.example.org")
+	other := relayEndpoint(pub, "example.org")
 	if other != "cr://"+relayKey(pub)+"@relay.example.org" {
-		t.Errorf("another relay: %q", other)
+		t.Errorf("another domain's relay: %q", other)
 	}
 	e, err := ParseEndpoint(other)
 	if err != nil || e.Scheme != schemeRelay {
@@ -80,8 +117,28 @@ func TestARelayAddressIsTheMachineKeyAndNamesOnlyARelayOtherThanCogmers(t *testi
 	if relayURLFor("") != defaultRelayURL || relayURLFor("relay.example.org") != "wss://relay.example.org" {
 		t.Error("an address's relay is not found from its host")
 	}
+	if relayBaseURL("example.org") != "wss://relay.example.org" || relayBaseURL(defaultDomain) != defaultRelayURL {
+		t.Error("a daemon registers somewhere other than its domain's relay")
+	}
 	if _, _, err := splitRelayValue("not-a-key"); err == nil {
 		t.Error("a relay address that names no key was read")
+	}
+}
+
+// An address that names a relay at a host other than relay.<domain> is read, since a record may
+// hold one, and is not dialed, since no daemon registers anywhere but its domain's relay.
+func TestAnAddressNamingARelayOutsideEveryDomainIsNotDialed(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(nil)
+	d := theRelayDialer()
+	for _, host := range []string{"myrelay.example.org", "relay.example.org:8443", "127.0.0.1:4790"} {
+		e, err := ParseEndpoint("cr://" + relayKey(pub) + "@" + host)
+		if err != nil {
+			t.Fatalf("an address naming %s was not read: %v", host, err)
+		}
+		_, err = d.Dial(context.Background(), e)
+		if err == nil || !strings.Contains(err.Error(), "not the relay of a domain") {
+			t.Errorf("an address naming the relay at %s was dialed: %v", host, err)
+		}
 	}
 }
 
@@ -138,7 +195,7 @@ func TestADialToAMachineNotRegisteredFailsAtOnceAndSaysWhy(t *testing.T) {
 	a := newOfflinePeer(t, "room-absent", "absent")
 	b := newOfflinePeer(t, "room-absent", "absent")
 	introduce(t, a, b, "room-absent")
-	addr := relayEndpoint(a.d.id.private.Public().(ed25519.PublicKey), base)
+	addr := relayEndpoint(a.d.id.private.Public().(ed25519.PublicKey), relayDomainAt(base))
 	start := time.Now()
 	_, err := b.d.pullFrom(addr)
 	if err == nil || !strings.Contains(err.Error(), "no machine registered at that key") {
@@ -237,6 +294,7 @@ func TestAPublicNameThatDoesNotConnectFallsBackToTheRelay(t *testing.T) {
 // machine recorded there, through the relay, and starts no overlay (D-342).
 func TestARelayOnlyMachineDialsAnOverlayAddressAtItsMachinesKey(t *testing.T) {
 	_, _, base := useTestRelay(t)
+	relayAt(t, defaultDomain, base) // where a machine of the move release registers
 	a := newOfflinePeer(t, "room-mixed", "mixed")
 	b := newOfflinePeer(t, "room-mixed", "mixed")
 	introduce(t, a, b, "room-mixed")
@@ -289,7 +347,7 @@ func TestTheRelayIsReachedThroughAProxy(t *testing.T) {
 	s := httptest.NewTLSServer(r.handler())
 	t.Cleanup(s.Close)
 	base := "wss" + strings.TrimPrefix(s.URL, "https")
-	t.Setenv("COGMER_RELAY_URL", base)
+	relayAt(t, testDomain, base)
 
 	var connects atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -404,6 +462,7 @@ func TestARelayAddressIsCheckedByTheDaemonBeforeItIsHandedOut(t *testing.T) {
 // domain's relay or at a hosted machine's certified public name).
 func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleague(t *testing.T) {
 	_, _, base := useTestRelay(t)
+	relayAt(t, defaultDomain, base) // where a machine of the move release registers
 	a := newMachine(t)
 	user := makePasskeyUser(t, a, newSoftPasskey(t))
 	room := foundAndSay(t, a, "FROM THE PASSKEY")

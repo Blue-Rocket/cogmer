@@ -26,11 +26,19 @@ type offlinePeer struct {
 	up    *atomic.Bool
 }
 
+// sharedTestAddress is the address every offline peer advertises. Nothing dials it.
+const sharedTestAddress = "cr://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@relay.example.test"
+
 func newOfflinePeer(t *testing.T, roomID, roomName string) *offlinePeer {
 	t.Helper()
 	// Everything below is opened while HOME points at this peer's directory.
 	// Nothing may re-resolve it afterwards, because the next peer moves it.
 	setHome(t, t.TempDir())
+	// The daemons here share one advertised address, which each state directory records as a
+	// daemon records its relay address when it starts.
+	if err := recordEndpoint(sharedTestAddress); err != nil {
+		t.Fatal(err)
+	}
 
 	m, err := OpenMembership()
 	if err != nil {

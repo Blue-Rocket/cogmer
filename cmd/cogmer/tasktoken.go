@@ -510,7 +510,7 @@ var tokenEndpoint = func(d *Daemon, machine string) string {
 	if err != nil {
 		return ""
 	}
-	return relayEndpoint(pub, relayBaseURL(d.domain()))
+	return relayEndpoint(pub, d.domain())
 }
 
 // takeToken has one of the user's machines certify this task with the token, and makes the task

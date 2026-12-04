@@ -118,7 +118,7 @@ func (f *forwardFixture) dialer(t *testing.T) *relayDialer {
 	d := theRelayDialer()
 	d.setOwn(f.ownBase, ownDomain)
 	t.Cleanup(func() { d.setOwn("", "") })
-	t.Setenv("COGMER_RELAY_URL", f.ownBase)
+	relayAt(t, ownDomain, f.ownBase)
 	return d
 }
 
@@ -127,7 +127,7 @@ func (f *forwardFixture) dialer(t *testing.T) *relayDialer {
 func (f *forwardFixture) farAddress(t *testing.T, p *offlinePeer) string {
 	t.Helper()
 	serveThroughRelay(t, f.farBase, p)
-	return relayEndpoint(p.d.id.private.Public().(ed25519.PublicKey), "wss://relay."+testDomain)
+	return relayEndpoint(p.d.id.private.Public().(ed25519.PublicKey), testDomain)
 }
 
 // A machine whose relay is on another domain is dialed through the dialer's own relay, which
@@ -368,6 +368,8 @@ func TestADaemonReachesAColleagueOnAnotherDomainContactingOnlyItsOwnDomain(t *te
 	refusedHosts.mu.Unlock()
 
 	d := f.dialer(t)
+	// The sender's user is on cogmer.ai, whose relay the own relay stands for here.
+	relayAt(t, defaultDomain, f.ownBase)
 	var directMu sync.Mutex
 	var direct []string
 	savedDirect := relayDirectDial

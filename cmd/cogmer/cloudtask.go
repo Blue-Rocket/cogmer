@@ -594,7 +594,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 // of a passkey user registers (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).
 func (d *Daemon) taskMachine(key, name string) cloudMachine {
 	pub, _ := PublicFromPeerID(key)
-	return cloudMachine{Machine: key, Name: name, Endpoint: relayEndpoint(pub, relayBaseURL(d.domain()))}
+	return cloudMachine{Machine: key, Name: name, Endpoint: relayEndpoint(pub, d.domain())}
 }
 
 // runTaskCommand runs a command of this program for the session the intent names, as the user's

@@ -236,7 +236,9 @@ func TestACloudSessionNotAttachedToItsRelayNamesTheHostToAllow(t *testing.T) {
 // it leads nowhere, as no pairing string is printed then (D-089).
 func TestNoInvitationLinkIsMadeForARelayAddressNobodyCanReach(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	t.Setenv("COGMER_PEER_ENDPOINT", "cr://"+strings.Repeat("A", 43))
+	if err := recordEndpoint("cr://" + strings.Repeat("A", 43)); err != nil {
+		t.Fatal(err)
+	}
 	overlayAnswers(t, SelfCheck{Overlay: true}, true)
 	var out bytes.Buffer
 	writeLinkInvitation(&out, Room{RoomID: "r", RoomName: "misty-canyon"}, "Bob")

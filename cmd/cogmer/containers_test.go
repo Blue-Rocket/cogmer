@@ -69,6 +69,7 @@ func TestMain(m *testing.M) {
 	}
 	imagesMu.Unlock()
 	removeSharedBuilds()
+	removeContainerCA()
 	os.Exit(code)
 }
 
@@ -175,8 +176,12 @@ type cluster struct {
 	id       string
 	network  string
 	stampURL string
-	// relay is the relay on the host that cloud sessions register with, once a test starts it.
-	relay string
+	// relays are the relay of each of containerDomains, and edge the container, at edgeIP, that
+	// every machine reaches them and the hosted machines' public names at, by routes.
+	relays map[string]*clusterRelay
+	edge   string
+	edgeIP string
+	routes []string
 	// env is set in the daemon's environment of every machine started after it is set.
 	env      []string
 	mu       sync.Mutex
@@ -195,6 +200,7 @@ func newCluster(t *testing.T) *cluster {
 	}
 	t.Cleanup(c.remove)
 	c.stampURL = containerStampService(t, c.network)
+	c.startRelays()
 	return c
 }
 
@@ -222,6 +228,9 @@ func (c *cluster) remove() {
 	if c.t.Failed() {
 		for _, m := range c.machines {
 			c.t.Logf("--- log of %s ---\n%s", m.name, tail(m.logs(), 80))
+		}
+		if c.edge != "" {
+			c.t.Logf("--- log of the edge ---\n%s", tail(c.edgeLog(), 40))
 		}
 	}
 	ids, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=cogmer-harness="+c.id).Output()
@@ -300,6 +309,7 @@ func (m *box) run(img string) {
 		"--label", "cogmer-harness=" + m.c.id,
 		"--network", m.c.network, "--network-alias", m.name,
 		"-v", m.volume + ":/h"}
+	args = append(args, m.c.hostArgs()...)
 	for _, e := range m.env() {
 		args = append(args, "-e", e)
 	}
@@ -311,14 +321,26 @@ func (m *box) run(img string) {
 	m.waitHealthy()
 }
 
-// env is the machine's environment: its state under /h, no relay, no behavior checks,
-// a peer address other containers can reach, and Claude Code as the host.
+// env is the machine's environment: its state under /h, no behavior checks, the test
+// authority among the roots it trusts, a peer listener other containers can reach, and Claude
+// Code as the host. The edge reaches a hosted machine's peer listener there, as the proxy in
+// front of hosted machines does, and a machine running main's binary reaches a colleague at the
+// address it recorded before the colleague moved to this tree's.
+//
+// main's binary, of release 0.10.5, has no relay and is reached only at the address
+// COGMER_PEER_ENDPOINT names, a setting of that release, so a machine running it is given its
+// container's name there. This tree's binary reads no such setting and reaches every machine
+// through the relays.
 func (m *box) env() []string {
-	return append([]string{
-		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_PREFLIGHT=off",
-		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_PEER_ENDPOINT=" + m.name + ":4783", "COGMER_HOST=claude",
+	env := []string{
+		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_PREFLIGHT=off", "SSL_CERT_FILE=" + caInContainer,
+		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_HOST=claude",
 		"COGMER_DOMAIN=" + testDomain, "COGMER_STAMP_URL=" + m.c.stampURL,
-	}, append(append([]string{}, m.c.env...), m.extraEnv...)...)
+	}
+	if strings.HasPrefix(m.image, imageMain+":") {
+		env = append(env, "COGMER_PEER_ENDPOINT="+m.name+":4783")
+	}
+	return append(env, append(append([]string{}, m.c.env...), m.extraEnv...)...)
 }
 
 func (m *box) waitHealthy() {
@@ -955,7 +977,6 @@ func TestContainerMainTurnCrossesAPartitionAndACrash(t *testing.T) {
 // a user's own turn from another session is injected as a report marked as the user's).
 func TestContainerUsersMachineAddedWithThePasskeySharesTheRoom(t *testing.T) {
 	c := newCluster(t)
-	withClusterRelay(t, c)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
 
 	got := handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")
@@ -1002,7 +1023,6 @@ func TestContainerUsersMachineAddedWithThePasskeySharesTheRoom(t *testing.T) {
 // a user's identifier names the domain their passkey belongs to). A machine checks bob's
 // records against bob's domain, so a check fixed to one domain fails here.
 func TestContainerUsersOfTwoDomainsShareARoom(t *testing.T) {
-	const otherDomain = "other.test"
 	c := newCluster(t)
 	img := harnessImage(t, imageWork)
 	r := &sharedRoom{alice: c.start("alice", img), bob: c.startWith("bob", img, "COGMER_DOMAIN="+otherDomain),

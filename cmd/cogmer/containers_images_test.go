@@ -116,8 +116,7 @@ func TestContainerAnImageAttachedInACloudTaskReachesAColleague(t *testing.T) {
 	c := newCluster(t)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
 	added := addCloudOn(t, r.alice, "alice-web")
-	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+added.Value, "COGMER_UPLOADS_DIR=/mnt/user-data/uploads",
-		"COGMER_RELAY_URL="+containerRelay(t, c))
+	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+added.Value, "COGMER_UPLOADS_DIR=/mnt/user-data/uploads")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
 	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)

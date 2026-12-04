@@ -16,7 +16,7 @@ import (
 )
 
 // TestContainerAPageReadsARoomOnlyAnotherMachineOfItsUserHolds runs this tree's binary on two
-// machines of one user, both registered with a relay on the host. The laptop creates a room and
+// machines of one user, both registered with the relay of the user's domain. The laptop creates a room and
 // says a turn in it, and the desk never joins it. The desk's page lists the room as held on the
 // laptop, and reads the turn from the laptop through the relay, as the page does: it dials the
 // laptop's key with the page's Noise handshake, has the desk sign a read request for that session,
@@ -25,10 +25,9 @@ import (
 func TestContainerAPageReadsARoomOnlyAnotherMachineOfItsUserHolds(t *testing.T) {
 	c := newCluster(t)
 	img := harnessImage(t, imageWork)
-	relay := containerRelay(t, c)
-	desk := c.startWith("ann-desk", img, "COGMER_RELAY_URL="+relay)
+	desk := c.start("ann-desk", img)
 	desk.createUser("Ann", "ann-desk")
-	laptop := c.startWith("ann-laptop", img, "COGMER_RELAY_URL="+relay)
+	laptop := c.start("ann-laptop", img)
 	addBoxMachine(t, desk, laptop, "ann-laptop")
 	room := laptop.createRoom("laptop-1")
 	laptop.turn("laptop-1", "SAID ON THE LAPTOP ALONE", "noted")
@@ -59,7 +58,7 @@ func TestContainerAPageReadsARoomOnlyAnotherMachineOfItsUserHolds(t *testing.T) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, relay+"/dial?"+url.Values{"key": {key}, "proto": {relayProtoNoise}}.Encode(), nil)
+	ws, _, err := websocket.Dial(ctx, c.relayDialURL(testDomain, key, relayProtoNoise), dialOptions())
 	if err != nil {
 		t.Fatalf("dialing the laptop through the relay: %v", err)
 	}

@@ -329,13 +329,13 @@ func TestAGuestsMachineThatNeverJoinedIsNotASyncTargetUntilItAsksForTheRoom(t *t
 		t.Fatal(err)
 	}
 
-	t.Setenv("COGMER_PEER_ENDPOINT", "tc://first")
+	advertiseAs(t, "tc://first")
 	pull(t, b1, a)
 	if got := a.d.members.RoomPeers(room.RoomID, a.d.id.PeerID); !reflect.DeepEqual(got, []string{"tc://first"}) {
 		t.Errorf("the room's targets are %v before the second machine asks", got)
 	}
 
-	t.Setenv("COGMER_PEER_ENDPOINT", "tc://second")
+	advertiseAs(t, "tc://second")
 	pull(t, b2, a)
 	got := a.d.members.RoomPeers(room.RoomID, a.d.id.PeerID)
 	sortStrings(got)
@@ -366,9 +366,9 @@ func TestTwoFoundedRoomsHoldOnlyTheirOwnGuestsAndTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("COGMER_PEER_ENDPOINT", "tc://ben")
+	advertiseAs(t, "tc://ben")
 	pull(t, b, a)
-	t.Setenv("COGMER_PEER_ENDPOINT", "tc://cal")
+	advertiseAs(t, "tc://cal")
 	pull(t, c, a)
 
 	if a.d.members.IsGuest(first.RoomID, cal.id) || a.d.members.IsGuest(second.RoomID, ben.id) {

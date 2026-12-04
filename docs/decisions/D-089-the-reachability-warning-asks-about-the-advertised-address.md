@@ -13,11 +13,13 @@ its domain's relay or at a hosted machine's certified public name), is reachable
 daemon is attached to its relay and a connection from outside gets through it (D-196, a relay
 address is reachable when a connection from outside gets through it), and otherwise the warning
 says whether no daemon answers, the daemon could not start, it runs no relay connection, it is
-attached to no relay, or the test connection failed. A machine advertises a TCP address only
-before a daemon has recorded its relay address, or when its environment names one, and the
-warning says which of three causes leaves such an address unreachable, that no daemon has
-recorded an address, that the daemon could not start, or that the address recorded or named is
-loopback, so that the user is sent to the right remedy.
+attached to no relay, or the test connection failed. A machine advertises no address before a
+daemon has recorded its relay address, and the warning says which of three causes leaves it
+with no reachable address, that no daemon has recorded one, that the daemon could not start, or
+that the address recorded is not a relay address, as one an older release recorded is not, so
+that the user is sent to the right remedy. When `/cogmer:room-invite` cannot reach the colleague,
+it prints an invitation to send by hand only when the address it would carry is a relay address,
+and otherwise says why there is none.
 
 **Support.**
 - The bind address is loopback by default and remains so while the machine advertises its
@@ -27,20 +29,16 @@ loopback, so that the user is sent to the right remedy.
   `TestPairingReachabilityWarnsOnlyWhenItShould`.
 - Every path that hands a user's identity to somebody else comes through one function, so a
   check kept there travels with the string. `cmd/cogmer/main.go`, `printPairingInvitation`.
-- "No daemon has recorded an address, so this one is a guess" is fixed by starting a session,
-  and "the daemon could not start" is fixed by whatever holds its address, which the daemon
-  wrote down. A recorded loopback address is fixed by restarting the daemon, which records its
-  relay address at every start, unless `COGMER_PEER_ENDPOINT` names that address. Sending a
-  user to start a session that has started wastes their time. `cmd/cogmer/main.go`,
-  `checkReachable`, `endpointRecorded`, `daemonBlockedReason` and `runDaemon`,
+- "No daemon has recorded an address" is fixed by starting a session, and "the daemon could not
+  start" is fixed by whatever holds its address, which the daemon wrote down. An address of
+  another kind, recorded by an older release, is fixed by restarting the daemon, which records
+  its relay address at every start. Sending a user to start a session that has started wastes
+  their time. `cmd/cogmer/main.go`, `checkReachable`, `daemonBlockedReason` and `runDaemon`,
   `cmd/cogmer/pairview_test.go`, `TestPairingReachabilityDistinguishesItsTwoCauses` and
   `TestPairingReachabilityNamesABlockedDaemon`.
 - A string with an unreachable address is useless to a colleague, and a note printed after it
   still leaves a string to copy and send, so none is printed.
   `cmd/cogmer/pairview_test.go`, `TestNoPairingStringIsPrintedWhenNobodyCanReachIt`.
-- A bare TCP endpoint must parse as a host and a port, because `ParseEndpoint` accepts
-  anything without a scheme and `isLoopback` answers false for what it cannot parse, which
-  would read a malformed address as fine. `cmd/cogmer/main.go`, `pairingReachable`.
 
 **Rejected.**
 - *A warning on the address the daemon binds.* It fired on every string.

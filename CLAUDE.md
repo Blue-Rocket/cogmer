@@ -129,6 +129,12 @@ every target cross-compiles with `CGO_ENABLED=0`.
   `main`. The images are `FROM scratch` with static binaries, because Docker Hub may
   refuse pulls. In a cloud session `dockerd` is not running at the start, so start it
   by hand with `dockerd > <log> 2>&1 &`. Without a Docker daemon the tests skip.
+- **A machine in a container is reached the way a released daemon reaches one, and no daemon
+  setting changes that.** Each machine registers at `wss://relay.<domain>` on port 443: the test
+  runs a relay for each test domain, and an edge container routes each relay's name and each
+  hosted machine's public name by the TLS server name. Every container resolves those names to
+  the edge with `--add-host` and trusts a certificate authority made for the run through
+  `SSL_CERT_FILE`. A test that needs a machine to move changes the container's network.
 - **Test the hosted page's passkey sign-in in a real browser with
   `COGMER_CHROME=<chrome-headless-shell> go test -tags chrome -run Chrome ./cmd/cogmer`.**
   Chrome's own WebAuthn code and virtual authenticator make and use the passkey on the

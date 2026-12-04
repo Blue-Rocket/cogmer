@@ -384,7 +384,7 @@ func TestARelayRefusalSendsAHostedMachinesDialToItsNameAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unregistered := relayEndpoint(pub, base) // the machine never registers, as a stopped one
+	unregistered := relayEndpoint(pub, relayDomainAt(base)) // the machine never registers, as a stopped one
 	keepRecords(t, f.poller, f.hostedID, unregistered)
 	key := keyOfRelayAddress(t, unregistered)
 	d := theRelayDialer()

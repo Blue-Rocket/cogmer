@@ -115,6 +115,9 @@ func (u *testUser) rotate(t *testing.T) {
 func newUserPeer(t *testing.T, roomID, roomName string, id *Identity, shared *testUser) *offlinePeer {
 	t.Helper()
 	setHome(t, t.TempDir())
+	if err := recordEndpoint(sharedTestAddress); err != nil {
+		t.Fatal(err)
+	}
 	m, err := OpenMembership()
 	if err != nil {
 		t.Fatal(err)

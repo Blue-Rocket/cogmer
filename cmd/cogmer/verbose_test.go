@@ -108,7 +108,7 @@ func TestVerboseLinesFromARealSyncCarryNoSecrets(t *testing.T) {
 	s.Start()
 	t.Cleanup(s.Close)
 	base := "ws" + strings.TrimPrefix(s.URL, "http")
-	t.Setenv("COGMER_RELAY_URL", base)
+	relayAt(t, testDomain, base)
 
 	roomID := "room-" + verboseRandom(t)
 	a := newOfflinePeer(t, roomID, "verbose")

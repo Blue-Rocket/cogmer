@@ -32,7 +32,6 @@ func (m *box) joinAs(t *testing.T, session, room string) {
 // receives nothing (D-374).
 func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t *testing.T) {
 	c := newCluster(t)
-	withClusterRelay(t, c)
 	img := harnessImage(t, imageWork)
 	alice, bob, cal := c.start("alice", img), c.start("bob", img), c.start("cal", img)
 	alice.createUser("Alice", "alice-laptop")
@@ -316,7 +315,7 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
 		t.Fatalf("alice's machine added no cloud environment: %s", res.Error)
 	}
-	cloud := c.startWith("alice-web", img, cloudKeyVar+"="+res.Value, "COGMER_RELAY_URL="+containerRelay(t, c), noWake)
+	cloud := c.startWith("alice-web", img, cloudKeyVar+"="+res.Value, noWake)
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, room, 90*time.Second)
 	approveCloudJoin(t, c, cloud, alice.passkey, room)

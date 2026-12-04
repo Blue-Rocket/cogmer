@@ -24,10 +24,11 @@ import (
 // So an endpoint carries how to reach it, and binding is a separate question from
 // advertising.
 //
-//	tcp://198.51.100.7:4783   a direct address, and the bare form host:port
+//	tcp://198.51.100.7:4783   a direct address a release before the relay recorded, and the
+//	                          bare form host:port
 //	tc://<overlay address>    a machine of the move release, dialed at its key through the relay
 //	cr://<machine key>        the machine registered at that key with cogmer's relay, and
-//	cr://<key>@<host>         with the relay at host (relay.go)
+//	cr://<key>@relay.<domain> with the relay of another domain (relay.go)
 //
 // A transport carries bytes. Every decision about who may speak sits above it and
 // is unchanged: requests are signed (D-044), refused unless the peer is a guest
@@ -169,23 +170,17 @@ func peerURL(path string) string { return "https://peer" + path }
 const endpointFile = "endpoint"
 
 // AdvertisedEndpoint is what goes into an invitation, a pairing string, and the
-// Endpoint field of a sync request.
+// Endpoint field of a sync request: the relay address the daemon recorded when it started, or ""
+// when no daemon has recorded one, since no other address reaches this machine (D-342, a machine
+// is reached through its domain's relay or at a hosted machine's certified public name).
 //
-// It is deliberately NOT peerAddr(). That is the address the daemon binds, and a
-// bound address is only reachable by somebody else when nothing sits in between.
+// It is not peerAddr(). That is the address the daemon binds, which is loopback by default and
+// reaches nobody else.
 func AdvertisedEndpoint() string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_PEER_ENDPOINT")); v != "" {
-		return v
-	}
 	if b, err := os.ReadFile(filepath.Join(homeDir(), endpointFile)); err == nil {
-		if v := strings.TrimSpace(string(b)); v != "" {
-			return v
-		}
+		return strings.TrimSpace(string(b))
 	}
-	// Nothing recorded: the daemon is not running, or is reachable only directly.
-	// Saying the bound address is the best guess available and is frequently
-	// wrong, which is why `whoami` warns when it is loopback.
-	return peerAddr()
+	return ""
 }
 
 // recordEndpoint publishes how this daemon can be reached. Written atomically,

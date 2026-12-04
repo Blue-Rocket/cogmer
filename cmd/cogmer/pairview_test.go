@@ -112,10 +112,9 @@ func TestVerifyStartRefusesAnExpiredPairing(t *testing.T) {
 	}
 }
 
-// The warning this replaces asked whether the BIND address was loopback, which it
-// is by default and stays even when the relay gives the machine a routable endpoint. So
-// it fired on every pairing string ever printed, including every working one. These
-// assert it now fires on exactly the strings a colleague cannot use.
+// The warning asks about the address the machine advertises, its relay address, and not the
+// address the daemon binds, which is loopback by default, so it fires on exactly the strings a
+// colleague cannot use (D-089, the reachability warning asks about the advertised address).
 func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
 
@@ -125,46 +124,43 @@ func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
 	if ok, why := pairingReachable("cr://" + strings.Repeat("A", 43)); !ok {
 		t.Fatalf("a relay endpoint warned: %q", why)
 	}
-	if ok, why := pairingReachable("192.168.86.31:4783"); !ok {
-		t.Fatalf("a routable address warned: %q", why)
-	}
-	if ok, why := pairingReachable("198.51.100.7:4783"); !ok {
-		t.Fatalf("a public address warned: %q", why)
-	}
 
-	// Loopback in any spelling is unusable by somebody else.
-	for _, bad := range []string{"127.0.0.1:4783", "localhost:4783", "[::1]:4783"} {
+	// Only a relay address reaches this machine, so any other address, loopback in any
+	// spelling or not, is unusable by somebody else.
+	for _, bad := range []string{"127.0.0.1:4783", "localhost:4783", "[::1]:4783", "192.168.86.31:4783", "198.51.100.7:4783"} {
 		if ok, _ := pairingReachable(bad); ok {
 			t.Fatalf("%s was reported as reachable by a colleague", bad)
 		}
 	}
 
-	// Unparseable is not reachable, and must not be reported as fine.
-	if ok, _ := pairingReachable("not an endpoint at all"); ok {
-		t.Fatal("an unparseable endpoint was reported as reachable")
+	// Unparseable or absent is not reachable, and must not be reported as fine.
+	for _, bad := range []string{"not an endpoint at all", ""} {
+		if ok, _ := pairingReachable(bad); ok {
+			t.Fatalf("%q was reported as reachable", bad)
+		}
 	}
 }
 
-// "No daemon has run" and "a loopback address was recorded" need different
-// answers: one is fixed by starting a session, the other by restarting the daemon,
+// "No daemon has recorded an address" and "an address an older release recorded" need
+// different answers: one is fixed by starting a session, the other by restarting the daemon,
 // which records its relay address when it starts.
 func TestPairingReachabilityDistinguishesItsTwoCauses(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("COGMER_HOME", home)
 
-	_, guessed := pairingReachable("127.0.0.1:4783")
-	if !strings.Contains(guessed, "no daemon has published") {
-		t.Fatalf("with nothing recorded, the advice was %q; it should say no daemon has published one", guessed)
+	_, guessed := pairingReachable(AdvertisedEndpoint())
+	if !strings.Contains(guessed, "no daemon has recorded") {
+		t.Fatalf("with nothing recorded, the advice was %q; it should say no daemon has recorded one", guessed)
 	}
 
 	if err := recordEndpoint("127.0.0.1:4783"); err != nil {
 		t.Fatal(err)
 	}
-	_, noRoute := pairingReachable("127.0.0.1:4783")
-	if !strings.Contains(noRoute, "self-restart") || strings.Contains(noRoute, "COGMER_PEER_ADDR") {
-		t.Fatalf("with a recorded loopback address, the advice was %q; it should send the person to restart the daemon, and not to the bind address, which changes nothing advertised", noRoute)
+	_, stale := pairingReachable(AdvertisedEndpoint())
+	if !strings.Contains(stale, "self-restart") || strings.Contains(stale, "COGMER_PEER_ADDR") {
+		t.Fatalf("with an older release's address recorded, the advice was %q; it should send the person to restart the daemon, and not to the bind address, which changes nothing advertised", stale)
 	}
-	if guessed == noRoute {
+	if guessed == stale {
 		t.Fatal("both causes give the same advice, so one of them sends the person somewhere useless")
 	}
 }
@@ -174,14 +170,11 @@ func TestPairingReachabilityDistinguishesItsTwoCauses(t *testing.T) {
 func TestPairingReachabilityNamesABlockedDaemon(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("COGMER_HOME", home)
-	if err := recordEndpoint("127.0.0.1:4783"); err != nil {
-		t.Fatal(err)
-	}
 	recordDaemonState("blocked", "the peer address 127.0.0.1:4783 is held by something that is not a cogmer daemon")
 
-	ok, why := pairingReachable("127.0.0.1:4783")
+	ok, why := pairingReachable(AdvertisedEndpoint())
 	if ok {
-		t.Fatal("a loopback address was reported as reachable")
+		t.Fatal("a machine with no recorded address was reported as reachable")
 	}
 	if !strings.Contains(why, "could not start") || !strings.Contains(why, "is held by something that is not a cogmer daemon") {
 		t.Errorf("the advice was %q; it should give the reason the daemon wrote", why)

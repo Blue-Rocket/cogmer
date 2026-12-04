@@ -497,6 +497,22 @@ func TestPairingStringsWithoutANameStillParse(t *testing.T) {
 	}
 }
 
+// A user of a domain other than cogmer.ai has an identifier and a relay address that each hold an
+// "@", and a pairing string and an invitation of theirs read back as the identifier, the address
+// and the name or room they carry.
+func TestAPairingStringAndAnInvitationOfAnotherDomainsUserParse(t *testing.T) {
+	const user = "p256:Av9JSyhKrXjp5jSqQoF-XlfTakn9kYIodQbg9PbX4EQ9@other.test"
+	const addr = "cr://NtK1ReBfyRPDLij5qM4C1B-01nwDCOqO7WUaQ_dlchI@relay.other.test"
+	peer, gotAddr, name := parsePairing(pairingString(user, addr, "Bob"))
+	if peer != user || gotAddr != addr || name != "Bob" {
+		t.Errorf("the pairing string read back as %q, %q, %q", peer, gotAddr, name)
+	}
+	roomName, roomID, endpoint, host, full := parseInvitation(invitation(Room{RoomName: "misty-canyon", RoomID: "r1"}, addr, user))
+	if !full || roomName != "misty-canyon" || roomID != "r1" || endpoint != addr || host != user {
+		t.Errorf("the invitation read back as %q, %q, %q, %q, %v", roomName, roomID, endpoint, host, full)
+	}
+}
+
 // The name arrives from another machine and becomes a unique key and an argument to
 // resolvePeer, so it is reduced to something that cannot break the format, span
 // lines, or be invisible.

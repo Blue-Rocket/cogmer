@@ -14,7 +14,7 @@ import (
 // relay.<domain>, so that *.<domain> is the one entry an owner allows (D-401, a daemon reaches its
 // user's domain only at names under it).
 func TestTheDaemonFetchesItsDomainsDocumentsAtANameUnderIt(t *testing.T) {
-	for _, v := range []string{"COGMER_CHAINS_URL", "COGMER_DOMAIN_CERT_URL", "COGMER_REVOCATIONS_URL", "COGMER_STAMP_URL", "COGMER_RELEASE_DOC_URL", "COGMER_RELAY_URL"} {
+	for _, v := range []string{"COGMER_CHAINS_URL", "COGMER_DOMAIN_CERT_URL", "COGMER_REVOCATIONS_URL", "COGMER_STAMP_URL", "COGMER_RELEASE_DOC_URL"} {
 		t.Setenv(v, "")
 	}
 	const domain = "service.test"

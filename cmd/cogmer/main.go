@@ -644,7 +644,7 @@ func runDaemon() {
 	theRelayDialer().setOwn(base, d.fetchDomain())
 	defer rl.Close()
 	log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
-	advertised := relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
+	advertised := relayEndpoint(d.id.private.Public().(ed25519.PublicKey), d.fetchDomain())
 	d.selfCheck = relaySelfCheck(rl)
 	d.relayNow = rl.Registered
 	switch v := rl.View(); {
@@ -1545,7 +1545,7 @@ func parseInvitation(arg string) (name, id, endpoint, host string, full bool) {
 		host = arg[hash+1:]
 		arg = arg[:hash]
 	}
-	at := strings.LastIndex(arg, "@")
+	at := addressAt(arg)
 	slash := strings.Index(arg, "/")
 	if at < 0 || slash < 0 || slash > at {
 		return arg, "", "", "", false
@@ -2066,17 +2066,26 @@ func runInvite(args []string) {
 		}
 
 		var res sendOfferResponse
-		if err := postLocal("/offer/send", sendOfferRequest{Peer: pid, RoomID: r.RoomID}, &res); err == nil && res.Delivered {
+		sendErr := postLocal("/offer/send", sendOfferRequest{Peer: pid, RoomID: r.RoomID}, &res)
+		if sendErr == nil && res.Delivered {
 			fmt.Printf(commandText("Told them. They accept with:  /cogmer:room-join %s\n"), r.RoomName)
 			return
-		} else if err == nil && res.Error != "" {
-			fmt.Printf("\nCould not reach them (%s), so send this instead:\n", res.Error)
-		} else {
-			fmt.Printf("\nCould not reach them, so send this instead:\n")
 		}
-		// The fallback carries the same four facts by hand. The address in it is
-		// the HOST's, so it is unaffected by whatever made the guest unreachable.
-		fmt.Printf(commandText("  /cogmer:room-join %s\n"), invitation(r, AdvertisedEndpoint(), self.Peer()))
+		reason := ""
+		if sendErr == nil && res.Error != "" {
+			reason = " (" + res.Error + ")"
+		}
+		// The fallback carries the same four facts by hand. The address in it is the
+		// host's relay address, so it is unaffected by whatever made the guest
+		// unreachable, and a machine that has recorded none has nothing to send.
+		endpoint := AdvertisedEndpoint()
+		if e, perr := ParseEndpoint(endpoint); perr != nil || e.Scheme != schemeRelay {
+			_, why, _ := checkReachable(endpoint)
+			fmt.Printf("\nCould not reach them%s, and there is no invitation to send by hand: %s\n", reason, why)
+			return
+		}
+		fmt.Printf("\nCould not reach them%s, so send this instead:\n", reason)
+		fmt.Printf(commandText("  /cogmer:room-join %s\n"), invitation(r, endpoint, self.Peer()))
 	})
 }
 
@@ -2377,10 +2386,22 @@ func parsePairing(s string) (peerID, endpoint, name string) {
 		name = sanitizeName(s[hash+1:])
 		s = s[:hash]
 	}
-	if at := strings.LastIndex(s, "@"); at > 0 {
+	if at := addressAt(s); at > 0 {
 		return s[:at], s[at+1:], name
 	}
 	return s, "", name
+}
+
+// addressAt is the index of the "@" that begins the address in s, a pairing string or an
+// invitation without its name, or -1. A user's identifier and a relay address of a domain other
+// than cogmer.ai each hold an "@" of their own, as in p256:<key>@<domain>@cr://<key>@relay.<domain>,
+// so an address with a scheme begins at the last "@" before its "://", and a bare host:port,
+// which holds none, at the last "@".
+func addressAt(s string) int {
+	if scheme := strings.Index(s, "://"); scheme > 0 {
+		return strings.LastIndex(s[:scheme], "@")
+	}
+	return strings.LastIndex(s, "@")
 }
 
 // runPair is peer onboarding, and it is deliberately not a room operation.
@@ -3037,59 +3058,48 @@ func sandboxRelaySentence(e Endpoint) string {
 }
 
 func checkReachable(endpoint string) (ok bool, why, note string) {
+	if endpoint == "" {
+		// A daemon that could not bind wrote why, and that is the cause, so it is said
+		// before the guess that no session has started.
+		if detail, blocked := daemonBlockedReason(); blocked {
+			return false, "the daemon could not start, so it has recorded no address.\n      " + detail, ""
+		}
+		return false, "no daemon has recorded this machine's relay address yet.\n" +
+			"      The daemon records it when it starts, which happens when an\n" +
+			"      agent session starts. Start one and run this again.", ""
+	}
 	e, err := ParseEndpoint(endpoint)
 	if err != nil {
 		return false, "that address cannot be read, so nobody can reach you at it.", ""
 	}
-	if e.Scheme == schemeRelay {
-		sc, up := queryDaemonSelf()
-		switch {
-		case !up:
-			if detail, blocked := daemonBlockedReason(); blocked {
-				return false, "the daemon could not start, so nobody can reach you.\n      " + detail, ""
-			}
-			return false, "the daemon is not running, so nobody can reach you at that address.\n" +
-				commandText("      A new agent session starts one, and so does /cogmer:self-restart."), ""
-		case !sc.Overlay:
-			return false, "this daemon is not running the relay connection, so the address in your string\n" +
-				commandText("      leads nowhere. /cogmer:self-restart starts the daemon again."), ""
-		case sc.Relay == "":
-			return false, "the daemon is running but is not attached to a relay, so colleagues cannot reach you.\n" +
-				sandboxRelaySentence(e) +
-				commandText("      /cogmer:self-restart restarts it, and ~/.cogmer/daemon.log says why if that does not help."), ""
-		case !sc.Reached:
-			return false, fmt.Sprintf("the daemon is attached to the relay (%s) but a test connection from outside\n"+
-				"      did not get through (%s), so colleagues cannot reach you at that address.\n"+
-				commandText("      /cogmer:self-restart restarts the daemon.%s"), sc.Relay, shortReason(sc.Error), failingSentence(sc)), ""
-		}
-		return true, "", fmt.Sprintf("Checked just now: a connection from outside reached this machine through the relay at %s, in %dms.", sc.Relay, sc.TookMs)
+	if e.Scheme != schemeRelay {
+		// A daemon records its relay address at every start (runDaemon), so another address is
+		// one an older release recorded and no daemon has started since.
+		return false, "the address recorded is not this machine's relay address, so colleagues may not reach\n" +
+			commandText("      you at it. The daemon records its relay address when it starts, so /cogmer:self-restart\n") +
+			"      puts that in its place.", ""
 	}
-	// A bare TCP endpoint has to be a host and a port. ParseEndpoint accepts
-	// anything without a scheme as TCP, and isLoopback answers "false" for what it
-	// cannot parse -- so without this, a malformed address reads as "not loopback"
-	// and therefore as fine.
-	if _, _, err := net.SplitHostPort(e.Value); err != nil {
-		return false, "that address is not a host and port, so nobody can reach you at it.", ""
-	}
-	if isLoopback(e.Value) {
-		// A daemon that could not bind wrote why, and that is the cause, so it is said
-		// before the guess that no session has started.
+	sc, up := queryDaemonSelf()
+	switch {
+	case !up:
 		if detail, blocked := daemonBlockedReason(); blocked {
-			return false, "the daemon could not start, so no address was published.\n      " + detail, ""
+			return false, "the daemon could not start, so nobody can reach you.\n      " + detail, ""
 		}
-		if !endpointRecorded() {
-			return false, "no daemon has published an address yet, so that one is a guess.\n" +
-				"      The daemon records a real one when it starts, which happens when a\n" +
-				"      agent session starts. Start one and run this again.", ""
-		}
-		// A daemon records its relay address at every start (runDaemon), so a recorded
-		// loopback address is one no daemon has started since, or one the environment
-		// names in place of the relay address.
-		return false, "that address is loopback, so nobody else can reach it. The daemon\n" +
-			commandText("      records its relay address when it starts, so /cogmer:self-restart puts\n") +
-			"      that in its place, unless COGMER_PEER_ENDPOINT names this one.", ""
+		return false, "the daemon is not running, so nobody can reach you at that address.\n" +
+			commandText("      A new agent session starts one, and so does /cogmer:self-restart."), ""
+	case !sc.Overlay:
+		return false, "this daemon is not running the relay connection, so the address in your string\n" +
+			commandText("      leads nowhere. /cogmer:self-restart starts the daemon again."), ""
+	case sc.Relay == "":
+		return false, "the daemon is running but is not attached to a relay, so colleagues cannot reach you.\n" +
+			sandboxRelaySentence(e) +
+			commandText("      /cogmer:self-restart restarts it, and ~/.cogmer/daemon.log says why if that does not help."), ""
+	case !sc.Reached:
+		return false, fmt.Sprintf("the daemon is attached to the relay (%s) but a test connection from outside\n"+
+			"      did not get through (%s), so colleagues cannot reach you at that address.\n"+
+			commandText("      /cogmer:self-restart restarts the daemon.%s"), sc.Relay, shortReason(sc.Error), failingSentence(sc)), ""
 	}
-	return true, "", ""
+	return true, "", fmt.Sprintf("Checked just now: a connection from outside reached this machine through the relay at %s, in %dms.", sc.Relay, sc.TookMs)
 }
 
 // daemonBlockedReason is what the daemon wrote when it could not start, whether it
@@ -3104,12 +3114,6 @@ func daemonBlockedReason() (string, bool) {
 		return f[2], true
 	}
 	return "", false
-}
-
-// endpointRecorded distinguishes "a daemon published this" from "we guessed".
-func endpointRecorded() bool {
-	_, err := os.Stat(filepath.Join(homeDir(), endpointFile))
-	return err == nil
 }
 
 // nameLine says what other people see, and — only while nothing has chosen it —

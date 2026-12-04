@@ -14,13 +14,26 @@
 //	containerdriver get <path>    GET from the daemon, print the reply
 //	containerdriver stream <path> GET a stream of the daemon's, print its first event's data
 //	containerdriver write <file>  write stdin to a file, making its directory
+//	containerdriver edge <routes> serve port 443 as the test's edge, routing by the routes file
+//
+// The edge stands where a domain's edge proxy stands, at every name under the domain that the
+// containers resolve to it. It reads each connection's TLS ClientHello without ending TLS and
+// passes the connection, unread, to the address the routes file names for its server name: a
+// relay's name to the relay, which ends TLS itself, and a hosted machine's public name, offered
+// the peer protocol, to the machine's peer listener. It closes any other connection. Each line of
+// the routes file is "<server name> relay|peer <host:port>", and the file is read again for each
+// connection, so a test adds a machine's name while the edge runs. Each decision is logged.
 package main
 
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,6 +56,8 @@ func main() {
 		request(http.MethodGet, os.Args[2], nil)
 	case "stream":
 		firstEvent(os.Args[2])
+	case "edge":
+		edge(os.Args[2])
 	case "write":
 		body, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -114,6 +129,79 @@ func firstEvent(path string) {
 		}
 	}
 	fail("the stream ended with no event: %v", sc.Err())
+}
+
+// peerALPN is the protocol every peer connection offers, by which an edge tells a machine's peer
+// connection from a browser loading its page.
+const peerALPN = "cogmer-peer/1"
+
+func edge(routes string) {
+	l, err := net.Listen("tcp", ":443")
+	if err != nil {
+		fail("%v", err)
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			fail("%v", err)
+		}
+		go route(c, routes)
+	}
+}
+
+var errHelloRead = errors.New("the ClientHello is read")
+
+// helloConn lets a TLS server read a ClientHello and write nothing.
+type helloConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c helloConn) Read(p []byte) (int, error)  { return c.r.Read(p) }
+func (c helloConn) Write(p []byte) (int, error) { return 0, errHelloRead }
+
+func route(c net.Conn, routes string) {
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var read bytes.Buffer
+	var name string
+	var peer bool
+	_ = tls.Server(helloConn{Conn: c, r: io.TeeReader(c, &read)}, &tls.Config{
+		GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+			name = h.ServerName
+			for _, p := range h.SupportedProtos {
+				peer = peer || p == peerALPN
+			}
+			return nil, errHelloRead
+		},
+	}).Handshake()
+	_ = c.SetReadDeadline(time.Time{})
+	to := ""
+	if raw, err := os.ReadFile(routes); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 3 && f[0] == name && (f[1] == "peer") == peer {
+				to = f[2]
+			}
+		}
+	}
+	log.Printf("edge: from %s name %q peer %v routed to %q", c.RemoteAddr(), name, peer, to)
+	if to == "" {
+		return
+	}
+	up, err := net.DialTimeout("tcp", to, 5*time.Second)
+	if err != nil {
+		log.Printf("edge: %s did not answer: %v", to, err)
+		return
+	}
+	defer up.Close()
+	if _, err := up.Write(read.Bytes()); err != nil {
+		return
+	}
+	done := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(up, c); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(c, up); done <- struct{}{} }()
+	<-done
 }
 
 func fail(format string, args ...any) {

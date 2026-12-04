@@ -251,7 +251,7 @@ func TestANudgeIsNotSentAgainOnceItsReceiverHasPolled(t *testing.T) {
 	a.up.Store(false)
 	b.d.nudgeAddr(a.addr, "room-nudge")
 	time.Sleep(30 * time.Millisecond)
-	t.Setenv("COGMER_PEER_ENDPOINT", a.addr) // what a signs as its address when it polls
+	advertiseAs(t, a.addr) // what a signs as its address when it polls
 	if _, err := a.d.pullFrom(b.addr); err != nil {
 		t.Fatal(err)
 	}

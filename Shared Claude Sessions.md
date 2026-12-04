@@ -302,7 +302,7 @@ protocol. A room is a set of linked sessions and an event stream, and how bytes
 reach another machine sits beneath that and is interchangeable.
 
 cogmer works with no virtual private network of any kind. Every machine connects to the relay of
-its user's service, or to one its user runs, and colleagues reach the machine through that relay,
+its user's service, and colleagues reach the machine through that relay,
 so that two users reach each other wherever their machines are, with no private network and no
 configuration.
 
@@ -376,8 +376,15 @@ who may be told it.
 A relay address names a machine by its key alone. The machine connects to cogmer's relay
 network wherever it is, and the relay joins anyone who dials the key to it, so moving the
 machine, restarting it and changing the relay's servers all leave the address as it was,
-and the key it names is the one the machine's connections are checked against. A user who
-runs a relay of their own has addresses that name it.
+and the key it names is the one the machine's connections are checked against.
+
+A machine connects only to the relay of its user's service, and its address names that relay
+whenever the service is not cogmer's, so that a colleague reaches it through their own
+service's relay, even from a sandbox that reaches only that service.
+
+A user who would rather not rely on cogmer's relay uses a service whose domain cogmer's root
+certifies, which may be their own, so that their colleagues' relays pass connections on to its
+relay.
 
 A machine reaches a colleague whose service is on another domain through the relay of its own
 user's service, which passes the connection on to the relay of the colleague's service and reads
@@ -473,9 +480,9 @@ Every connection is pinned to keys already verified (section 25), so a path that
 with a key no known user vouches for gives the dialer nothing, and the address, which names
 the machine's own key, is kept.
 
-A machine that advertises a different address, as one does whose user starts running a
-relay of their own, is recorded at the new address, which replaces the old one, so that a
-machine has one address to try.
+A machine that advertises a different address, as one does once it runs a release that reaches
+it through the relay in place of the address an earlier release advertised, is recorded at the
+new address, which replaces the old one, so that a machine has one address to try.
 
 Forgetting a colleague removes every address recorded for any of their machines, so a
 later meeting is a first meeting.

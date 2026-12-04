@@ -594,7 +594,6 @@ func TestTheSharedKeyNeverAppearsInTheIdentity(t *testing.T) {
 	t.Setenv("COGMER_HOME", home)
 	setHome(t, home)
 	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
-	t.Setenv("COGMER_PEER_ENDPOINT", "")
 	t.Setenv("CLAUDE_PLUGIN_ROOT", "")
 
 	f := newIdentityFixture(t)

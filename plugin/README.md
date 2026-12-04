@@ -321,8 +321,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   network address. A service cogmer's root no longer certifies, and any service while cogmer's relay
   holds no current certificate of its own from cogmer, is reached at its own relay, which then sees
   your network address as cogmer's relay does. cogmer's relay keeps no log of connections, which you
-  cannot check from this plugin, since the relay runs on cogmer's server. `COGMER_RELAY_URL` names a
-  relay you run yourself, which your daemon registers with in place of cogmer's.
+  cannot check from this plugin, since the relay runs on cogmer's server.
 
 ## Updating
 

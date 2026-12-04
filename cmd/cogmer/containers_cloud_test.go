@@ -7,10 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
-	"net"
-	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +21,8 @@ import (
 // name and speaks in it as alice.
 
 // addCloudBox adds a cloud environment named name on m's machines page and starts a
-// container called name with the value the page showed, registered with a relay on the
-// host, through which the test reaches the session as its page does (D-382, a passkey
+// container called name with the value the page showed, which registers with the relay of its
+// user's domain, through which the test reaches the session as its page does (D-382, a passkey
 // user's cloud session's link opens a page on their domain that reads the room and
 // signs the session's joining). It returns the container and the cloud key the value
 // holds.
@@ -35,40 +32,8 @@ func addCloudBox(t *testing.T, c *cluster, m *box, name string) (*box, string) {
 	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
 		t.Fatalf("%s's page added no cloud environment: %s", m.name, res.Error)
 	}
-	cloud := c.startWith(name, harnessImage(t, imageWork), cloudKeyVar+"="+res.Value, "COGMER_RELAY_URL="+containerRelay(t, c))
+	cloud := c.startWith(name, harnessImage(t, imageWork), cloudKeyVar+"="+res.Value)
 	return cloud, res.Machine
-}
-
-// containerRelay is a relay served on the host, at the address the containers on c's
-// network reach the host by, which the test process reaches at the same address.
-func containerRelay(t *testing.T, c *cluster) string {
-	t.Helper()
-	if c.relay != "" {
-		return c.relay
-	}
-	out, err := exec.Command("docker", "network", "inspect", "-f", "{{range .IPAM.Config}}{{.Gateway}}{{end}}", c.network).Output()
-	gateway := strings.TrimSpace(string(out))
-	if err != nil || gateway == "" {
-		t.Fatalf("the gateway of %s: %v %q", c.network, err, out)
-	}
-	l, err := net.Listen("tcp", gateway+":0")
-	if err != nil {
-		t.Fatalf("listening at %s for the relay: %v", gateway, err)
-	}
-	srv := &http.Server{Handler: newRelayServer(testRelayConfig()).handler()}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	c.relay = "ws://" + l.Addr().String()
-	return c.relay
-}
-
-// withClusterRelay has every machine c starts from now on register with containerRelay, as every
-// machine of a passkey user registers with its domain's relay, so that a machine added with the
-// passkey alone dials an existing one there by its key (D-398, a machine is added with the user's
-// passkey alone).
-func withClusterRelay(t *testing.T, c *cluster) {
-	t.Helper()
-	c.env = append(c.env, "COGMER_RELAY_URL="+containerRelay(t, c))
 }
 
 // approveCloudJoin does what the user does on the cloud session's page for room: it
@@ -95,7 +60,7 @@ func approveCloudJoin(t *testing.T, c *cluster, cloud *box, p *softPasskey, room
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, containerRelay(t, c)+"/dial?"+url.Values{"key": {frag.Get("m")}, "proto": {relayProtoNoise}}.Encode(), nil)
+	ws, _, err := websocket.Dial(ctx, c.relayDialURL(p.domain, frag.Get("m"), relayProtoNoise), dialOptions())
 	if err != nil {
 		t.Fatalf("dialing the cloud session through the relay: %v", err)
 	}
@@ -232,7 +197,7 @@ func TestContainerCloudSessionWaitsForItsUsersMachineAndCatchesUp(t *testing.T) 
 
 	res := addCloudOn(t, r.alice, "alice-web")
 	r.alice.disconnect()
-	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+res.Value, "COGMER_RELAY_URL="+containerRelay(t, c))
+	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+res.Value)
 	cloudS := "session-cloud-1"
 
 	// With none of alice's machines reachable, the session knows no room, and its hooks
@@ -317,7 +282,7 @@ func approveTask(t *testing.T, c *cluster, link string, p *softPasskey, machine 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, containerRelay(t, c)+"/dial?"+url.Values{"key": {frag.Get("m")}, "proto": {relayProtoNoise}}.Encode(), nil)
+	ws, _, err := websocket.Dial(ctx, c.relayDialURL(p.domain, frag.Get("m"), relayProtoNoise), dialOptions())
 	if err != nil {
 		t.Fatalf("dialing the task through the relay: %v", err)
 	}
@@ -346,7 +311,6 @@ func approveTask(t *testing.T, c *cluster, link string, p *softPasskey, machine 
 // prints).
 func TestContainerCloudTaskWithNoValueJoinsItsUsersRoomOnceTheUserApprovesIt(t *testing.T) {
 	c := newCluster(t)
-	c.env = []string{"COGMER_RELAY_URL=" + containerRelay(t, c)}
 	img := harnessImage(t, imageWork)
 	r := pairedRoom(t, c, img, true)
 	handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")

@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -159,9 +160,11 @@ func TestADialFrameWithMoreWordsIsAnsweredAndOneWithFewerIsNot(t *testing.T) {
 	f.frames <- "dial extended " + relayProtoTLS + " via relay-2 more"
 	waitUntil(t, "two accepts", 5*time.Second, func() bool { return len(f.acceptedIDs()) == 2 })
 	time.Sleep(100 * time.Millisecond)
+	// Each dial is answered on a goroutine of its own, so the accepts arrive in either order.
 	got := f.acceptedIDs()
-	if len(got) != 2 || got[0] != "plain" || got[1] != "extended" {
-		t.Fatalf("the machine accepted %q, and should accept only plain and extended, in that order", got)
+	slices.Sort(got)
+	if len(got) != 2 || got[0] != "extended" || got[1] != "plain" {
+		t.Fatalf("the machine accepted %q, and should accept only plain and extended", got)
 	}
 }
 

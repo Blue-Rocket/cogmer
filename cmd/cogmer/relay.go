@@ -4,7 +4,8 @@ package main
 //
 // A machine's relay address is cr://<key>, its Ed25519 machine key in base64url, which is the key
 // its TLS certificate carries (D-335, a machine's address is its machine key, and cogmer's relay
-// serves it unless the address names another). cr://<key>@<host> names a relay other than cogmer's.
+// serves it unless the address names another). cr://<key>@relay.<domain> names the relay of a
+// domain other than cogmer.ai.
 // The daemon registers its key with its relay by signing the relay's challenge and keeps that
 // registration for as long as it runs (D-336, a machine registers its key with the relay by signing
 // the relay's challenge), and the relay joins each dialer to a WebSocket the daemon opens for it.
@@ -33,7 +34,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -116,23 +116,12 @@ func (w *relayWait) after(held time.Duration) time.Duration {
 	return d
 }
 
-// relayBaseURL is the relay this daemon registers with: COGMER_RELAY_URL, for a user who runs their
-// own, or the relay of domain, its user's (D-368, a user's identifier names the domain their passkey
-// belongs to).
-func relayBaseURL(domain string) string {
-	if v := ownRelayURL(); v != "" {
-		return v
-	}
-	return "wss://relay." + domain
-}
+// relayBaseURL is the relay this daemon registers with, the relay of domain, its user's (D-368, a
+// user's identifier names the domain their passkey belongs to). A daemon registers nowhere else.
+func relayBaseURL(domain string) string { return relayHostURL("relay." + domain) }
 
-// ownRelayURL is the relay COGMER_RELAY_URL names, or "".
-func ownRelayURL() string {
-	return strings.TrimRight(strings.TrimSpace(os.Getenv("COGMER_RELAY_URL")), "/")
-}
-
-// relayHostOf is the host a relay's URL names, which is what an address that names that relay
-// carries and what a machine signs when it registers there.
+// relayHostOf is the host a relay's URL names, which is what a machine signs when it registers
+// there.
 func relayHostOf(base string) string {
 	u, err := url.Parse(base)
 	if err != nil {
@@ -144,33 +133,42 @@ func relayHostOf(base string) string {
 // relayKey is a machine's key as the relay and a relay address name it.
 func relayKey(pub ed25519.PublicKey) string { return base64.RawURLEncoding.EncodeToString(pub) }
 
-// relayEndpoint is the address at which a machine with key pub is reached through the relay at
-// base: cr://<key> for cogmer's relay, which an address names by naming none, and cr://<key>@<host>
-// for another.
-func relayEndpoint(pub ed25519.PublicKey, base string) string {
+// relayEndpoint is the address at which a machine with key pub is reached through the relay of
+// domain, its user's: cr://<key> for cogmer.ai, whose relay an address names by naming none, and
+// cr://<key>@relay.<domain> for another domain.
+func relayEndpoint(pub ed25519.PublicKey, domain string) string {
 	e := schemeRelay + "://" + relayKey(pub)
-	if base != defaultRelayURL {
-		e += "@" + relayHostOf(base)
+	if domain != defaultDomain {
+		e += "@relay." + domain
 	}
 	return e
 }
 
-// relayURLFor is the URL of the relay an address names: cogmer's when it names none, the one this
-// daemon registers with when it names that one's host, so that the scheme the user gave holds, and
-// otherwise the named host over TLS.
+// relayURLFor is the URL of the relay an address names: cogmer's when it names none, and
+// otherwise the relay at the host it names.
 func relayURLFor(host string) string {
 	if host == "" {
-		return defaultRelayURL
-	}
-	if base := ownRelayURL(); base != "" && relayHostOf(base) == host {
-		return base
+		host = relayHostOf(defaultRelayURL)
 	}
 	return relayHostURL(host)
 }
 
-// relayHostURL is the URL of the relay at host, which a test replaces to reach a relay of its own
-// at a name of the form relay.<domain>.
+// relayHostURL is the URL of the relay at host, a name of the form relay.<domain>, which a test
+// replaces to reach a relay of its own.
 var relayHostURL = func(host string) string { return "wss://" + host }
+
+// relayDomainOf is the domain whose relay host is, or "" when host is not relay.<domain> for a
+// domain name.
+func relayDomainOf(host string) string {
+	if host == "" {
+		return defaultDomain
+	}
+	d, ok := strings.CutPrefix(host, "relay.")
+	if !ok || checkPublicName(d) != nil {
+		return ""
+	}
+	return d
+}
 
 // splitRelayValue reads what follows cr://: the key, and the relay's host when the address names
 // one.
@@ -218,27 +216,25 @@ func (d *relayDialer) setOwn(base, domain string) {
 }
 
 // route is the relay a dial to an address naming host goes to, and the domain that relay
-// forwards it to, "" for none: the relay the address names when it is this daemon's own or its
-// domain's, and otherwise this daemon's own relay, forwarding to the domain whose relay the
-// address names. A relay that is not relay.<domain> for some domain, which only a user who runs
-// their own relay has, is dialed where it is.
-func (d *relayDialer) route(host string) (base, via string) {
+// forwards it to, "" for none: this daemon's own relay when the address names the relay of its
+// user's domain, and otherwise the same relay, forwarding to the domain whose relay the address
+// names. An address whose host is not relay.<domain> names no relay any daemon registers with, so
+// it is not dialed.
+func (d *relayDialer) route(host string) (base, via string, err error) {
+	domain := relayDomainOf(host)
+	if domain == "" {
+		return "", "", fmt.Errorf("the address names the relay at %q, which is not the relay of a domain, so it cannot be dialed", host)
+	}
 	d.mu.Lock()
 	ownBase, ownDomain := d.ownBase, d.ownDomain
 	d.mu.Unlock()
 	if ownDomain == "" || ownBase == "" {
-		return relayURLFor(host), ""
+		return relayURLFor(host), "", nil
 	}
-	if host == "" {
-		host = relayHostOf(defaultRelayURL)
+	if domain == ownDomain {
+		return ownBase, "", nil
 	}
-	if host == relayHostOf(ownBase) || host == "relay."+ownDomain {
-		return relayURLFor(host), ""
-	}
-	if other, ok := strings.CutPrefix(host, "relay."); ok && checkPublicName(other) == nil {
-		return ownBase, other
-	}
-	return relayURLFor(host), ""
+	return ownBase, domain, nil
 }
 
 // outsideOwnDomain says whether a public name is one this daemon does not dial, since it is
@@ -339,7 +335,10 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	base, via := d.route(host)
+	base, via, err := d.route(host)
+	if err != nil {
+		return nil, err
+	}
 	d.mu.Lock()
 	nameOf := d.nameOf
 	d.mu.Unlock()
@@ -818,6 +817,6 @@ func (o overlayByRelay) Dial(ctx context.Context, e Endpoint) (net.Conn, error) 
 		return nil, err
 	}
 	// The machine runs the move release, which registers with cogmer's relay.
-	at, _ := ParseEndpoint(relayEndpoint(pub, relayBaseURL(defaultDomain)))
+	at, _ := ParseEndpoint(relayEndpoint(pub, defaultDomain))
 	return dialers[schemeRelay].Dial(ctx, at)
 }

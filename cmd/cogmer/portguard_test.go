@@ -47,7 +47,7 @@ func closedLoopbackAddr() string {
 func refuseTheAccountsDaemon(addr string) {
 	if reachesTheAccountsDaemon(addr) {
 		panic(fmt.Sprintf("a test reached %s, where this machine's own cogmer daemon listens by default; "+
-			"set COGMER_ADDR, COGMER_PEER_ADDR or COGMER_PEER_ENDPOINT to an address made for the test", addr))
+			"set COGMER_ADDR or COGMER_PEER_ADDR to an address made for the test", addr))
 	}
 }
 

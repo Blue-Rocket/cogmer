@@ -77,7 +77,7 @@ var outboundCalls = map[site]struct {
 	{"relayforward.go", "http.NewRequestWithContext"}:   {1, "the relay on a server passing a wake request to another domain's relay or its own wake host (D-408)"},
 	{"egress.go", "http.Client"}:                        {2, "every fetch from the user's domain at id.<domain>, the stamp route there, and a wake host: the copy of chains, the root's certificate, the revocation list, the release version, a stamp request, a wake ping and the root's certificate of the domain, fetched when a user is made, through the proxy the environment names, which records the hosts the proxy refuses (D-401, a daemon reaches its user's domain only at names under it; D-370; D-350)"},
 	{"egress.go", "http.Transport"}:                     {2, "the same client"},
-	{"relay.go", "http.Client"}:                         {2, "cogmer's relay, or the one COGMER_RELAY_URL or an address names, through the proxy the environment names (D-338, D-340)"},
+	{"relay.go", "http.Client"}:                         {2, "the relay of the user's domain, or the relay of another domain an address names when the user's relay does not forward the dial, through the proxy the environment names (D-338, D-340)"},
 	{"relay.go", "http.Transport"}:                      {1, "the same client"},
 	{"readelsewhere.go", "websocket.Dial"}:              {1, "the relay this machine registers with, for its own page's dial of another machine of the user's, whose sealed messages it carries (D-375)"},
 	{"relay.go", "websocket.Dial"}:                      {3, "the relay, on the same client: the machine's registration, a dial of a machine's key, and this machine's side of a dial the relay announces"},

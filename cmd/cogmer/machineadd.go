@@ -198,7 +198,7 @@ var joinEndpoint = func(d *Daemon, machine string) string {
 	if err != nil {
 		return ""
 	}
-	return relayEndpoint(pub, relayBaseURL(d.domain()))
+	return relayEndpoint(pub, d.domain())
 }
 
 // joinThrough asks one of the user's machines, at endpoint, to add this machine under name,
