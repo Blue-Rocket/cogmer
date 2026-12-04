@@ -190,6 +190,9 @@ index holds. Hooks keep it fresh, but only for edits the current session made.
   a release is built only with the Go toolchain go.mod pins).
   `TestTheReleaseScriptBuildsOnlyWithThePinnedToolchain` and
   `TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles` check both.
+- **Change how a release program is built only in `scripts/build-program.sh`.** It holds every flag
+  and variable besides the toolchain that enters the bytes, and `TestAReleaseProgramBuiltInTwoDirectoriesHasTheSameBytes`
+  fails when a build in another directory makes other bytes.
 - **The manifest `version` is what pins an installed plugin.** A user receives
   a new plugin, and with it the new program, only when that string moves. A test fails
   if it and `plugin/VERSION` disagree.

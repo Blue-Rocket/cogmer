@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -150,5 +151,62 @@ esac`, "")
 	out, built = release("")
 	if strings.Contains(out, "go.mod pins") || !built {
 		t.Errorf("release.sh did not set GOTOOLCHAIN to the pinned %s over the caller's GOTOOLCHAIN=local:\n%s", pinned, out)
+	}
+}
+
+// A user or a reviewer checks a release by rebuilding it from its commit and comparing the hashes
+// in plugin/checksums.txt, so scripts/build-program.sh, which release.sh builds each target with,
+// has to make the same bytes wherever the source is. This builds linux/amd64 from the repository,
+// whose version control a build would otherwise stamp into the program, and from a copy of the
+// packages the program is built from in another directory with no version control, and compares
+// the two programs.
+func TestAReleaseProgramBuiltInTwoDirectoriesHasTheSameBytes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program twice, which takes about 40s with a cold build cache")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}", "./cmd/cogmer")
+	list.Dir = root
+	dirs, err := list.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	elsewhere := t.TempDir()
+	for _, f := range []string{"go.mod", "go.sum", "scripts/build-program.sh"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(elsewhere, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeExecutable(filepath.Join(elsewhere, f), mustRead(t, filepath.Join(root, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range strings.Fields(string(dirs)) {
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			t.Fatalf("package directory %s is outside the repository", dir)
+		}
+		if err := os.CopyFS(filepath.Join(elsewhere, rel), os.DirFS(dir)); err != nil {
+			t.Fatalf("copying %s: %v", rel, err)
+		}
+	}
+	build := func(tree, out string) []byte {
+		t.Helper()
+		cmd := exec.Command("bash", filepath.Join(tree, "scripts", "build-program.sh"), "0.0.0", "linux", "amd64", out)
+		cmd.Dir = tree
+		cmd.Env = append(os.Environ(), "GOFLAGS=")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("scripts/build-program.sh in %s: %v\n%s", tree, err, b)
+		}
+		return mustRead(t, out)
+	}
+	out := t.TempDir()
+	a := build(root, filepath.Join(out, "a"))
+	b := build(elsewhere, filepath.Join(out, "b"))
+	if !bytes.Equal(a, b) {
+		t.Errorf("scripts/build-program.sh made %d bytes in %s and %d different bytes in %s; something in the build depends on the directory or its version control, and no rebuild elsewhere can match plugin/checksums.txt",
+			len(a), root, len(b), elsewhere)
 	}
 }

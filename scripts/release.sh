@@ -43,11 +43,6 @@ if [ "$running" != "$toolchain" ]; then
 fi
 rm -rf dist && mkdir -p dist/programs dist/builds
 
-# Stripped, because -s -w removes a symbol table and DWARF that nothing here reads and that cost
-# nearly a third of the program: for linux/amd64 on 2026-12-02, 26.7 MB becomes 18.3 MB, and
-# gzip -9 makes that 7.4 MB.
-flags="-s -w -X main.version=${version}"
-
 sha256() {
   if command -v shasum > /dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{print $1}'
@@ -61,7 +56,10 @@ for t in $targets; do
   os="${t%%:*}"; arch="${t##*:}"
   name="cogmer_${os}_${arch}"
   [ "$os" = windows ] && name="${name}.exe"
-  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -ldflags "$flags" -o "dist/programs/$name" ./cmd/cogmer
+  # build-program.sh fixes what enters the bytes besides the toolchain, so a rebuild of this commit in
+  # another directory makes the same program. gzip -9 makes the 18.3 MB linux/amd64 program of
+  # 2026-12-02 7.4 MB.
+  scripts/build-program.sh "$version" "$os" "$arch" "dist/programs/$name"
   if go version -m "dist/programs/$name" | grep -q testroot; then
     echo "dist/programs/$name was built with the testroot tag; refusing to release it" >&2
     exit 1
