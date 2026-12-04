@@ -6,7 +6,8 @@
 #   Starting must not delay the session. Nothing here waits for the daemon to be
 #   ready; a session that begins first simply has nothing to inject yet. The waits
 #   are unpacking the program, once per version, which is under a second, and at
-#   most a second each for a request to the daemon and for a line to show.
+#   most a second each for the program to say its version, for one request to the
+#   daemon and for a line to show.
 #
 #   Already running is the ordinary outcome. Several sessions begin at once on one
 #   machine routinely: each tries, at most one wins, and none reports a problem.
@@ -72,9 +73,16 @@ read -r dstate dage ddetail <<< "$(daemon_state)"
 # state directory from a release before passkey identities runs only in the move release).
 # A daemon of an earlier release that was running when this one arrived still answers for that
 # directory, so for this mark only a daemon of this plugin's own version counts as answering.
+# The daemon's answer is the one start_daemon_if_needed was given, so that a session start asks the
+# daemon once, and it is asked here only when that function asked nothing.
 if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = needs-move ]; then
-  dhealth="$(curl -s -m 1 "http://${COGMER_ADDR:-127.0.0.1:4782}/healthz" 2>/dev/null)"
-  danswers=$?
+  if [ -n "${ct_health_answered:-}" ]; then
+    dhealth="$ct_health"
+    danswers=$(( 1 - ct_health_answered ))
+  else
+    dhealth="$(curl -s -m 1 "http://${COGMER_ADDR:-127.0.0.1:4782}/healthz" 2>/dev/null)"
+    danswers=$?
+  fi
   if [ "$dstate" = needs-move ] && [ "$danswers" = 0 ]; then
     dversion="$(printf '%s' "$dhealth" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
     [ "$dversion" = "$(cat "$(dirname "$0")/../VERSION" 2>/dev/null)" ] || danswers=1

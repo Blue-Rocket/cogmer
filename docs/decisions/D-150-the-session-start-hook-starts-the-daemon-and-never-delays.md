@@ -17,9 +17,22 @@ finds no daemon listening just after one was started is held for it).
 
 **Rejected.**
 - *The user starting the daemon by hand.* Installing would not be the whole of setup.
+- *One second for the whole session start.* The bash that macOS ships, 3.2, has no clock finer
+  than a second, so a shared deadline would need a process that ends whatever runs when the second
+  is up. The waits cannot run side by side either: the finished install's notice takes its mark
+  when it runs, so it cannot run beside the request to the daemon and be dropped when a fault's
+  line outranks it.
 
 **Limits.** The first session after an install or an update waits while its session-start hook
 unpacks the program, under 0.7s in `b95bd2c` (D-392, the plugin carries the program for each
-target, compressed, and its first hook unpacks the one for the machine). A session start that asks the program for a line to show the person waits at most one second for it, and starts without the line past that (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it runs).
+target, compressed, and its first hook unpacks the one for the machine). Beyond that, a session
+start waits at most one second for each of three things: the program to say its version, the
+daemon to answer one request to its health check, and the program to write a line to show the
+person when a mark asks for one (D-419, a machine given a new key after a restore waits for its
+user's passkey to sign where it runs). A program still running after its second is ended, and the
+session starts without what it would have said. The three waits add up, so a session start whose
+program, daemon and notice are all slow at once, such as one on a machine with a restore's mark
+and a daemon that answers late, waits close to three seconds. The hook asks the daemon once, and a
+mark that the daemon left for a fault adds no request of its own.
 
 **Revisit when** starting the daemon is found to delay a session.

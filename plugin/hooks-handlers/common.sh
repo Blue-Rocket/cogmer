@@ -144,18 +144,29 @@ start_daemon_if_needed() {
 
   addr="${COGMER_ADDR:-127.0.0.1:4782}"
   if command -v curl > /dev/null 2>&1; then
-    local health running want
-    if health="$(curl -s -m 1 "http://${addr}/healthz" 2>/dev/null)"; then
+    local running want
+    # The answer is kept in ct_health, and ct_health_answered says whether there was one, so that the
+    # session-start hook asks the daemon once.
+    if ct_health="$(curl -s -m 1 "http://${addr}/healthz" 2>/dev/null)"; then
+      ct_health_answered=1
       # Already running is the ordinary outcome, not an error. A daemon of another
       # version is the one exception: after an update it would keep the old code
       # serving until something else ended it. The daemon started below decides
       # whether to replace it, which it does only for an older one, detached like any start (D-158).
-      running="$(printf '%s' "$health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-      want="$("$bin" version 2>/dev/null)"
+      running="$(printf '%s' "$ct_health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+      # A program that does not say its version within the second leaves the daemon that answers
+      # in place, since nothing says it is older.
+      if ! program_version "$bin"; then
+        ct_say daemon.log "hook: $bin did not say its version within a second; leaving the daemon on ${addr} that runs ${running:-a version from before daemons reported one}"
+        return 0
+      fi
+      want="$ct_version"
       if [ "$running" = "$want" ]; then
         return 0
       fi
       ct_say daemon.log "hook: the daemon on ${addr} runs ${running:-a version from before daemons reported one} and $bin is ${want:-unknown}; starting it to replace the running one"
+    else
+      ct_health_answered=0
     fi
   else
     # "curl said no" and "there is no curl" are not the same answer, and reading the
@@ -218,6 +229,21 @@ bounded_line() {
     kill "$killer" || late=1
     rm -f "$out"
   } 2> /dev/null
+  return "$late"
+}
+
+# program_version sets ct_version to the version the program at $1 says it is, and fails when the
+# program is still running after bounded_line's second, so that no session start, prompt or command
+# waits on a program that hangs (D-150, the session-start hook starts the daemon, and never delays the
+# session). The answer is kept for that path, so one hook asks one program once.
+program_version() {
+  if [ "${_ct_version_of:-}" = "$1" ]; then
+    ct_version="$_ct_version"
+    return "$_ct_version_late"
+  fi
+  local late=0
+  ct_version="$(bounded_line "$1" version)" || late=1
+  _ct_version_of="$1" _ct_version="$ct_version" _ct_version_late="$late"
   return "$late"
 }
 
@@ -304,7 +330,15 @@ unpack_program() {
   target="$bin_dir/cogmer"
   want="$(tr -d '[:space:]' < "$root/VERSION" 2>/dev/null)"
   installed=""
-  [ -x "$target" ] && installed="$("$target" version 2>/dev/null)"
+  if [ -x "$target" ]; then
+    # A program that does not say its version within the second is kept, since nothing says this
+    # plugin's is newer, and a later hook asks again.
+    if ! program_version "$target"; then
+      ct_say install.log "keeping $target: it did not say its version within a second"
+      return 0
+    fi
+    installed="$ct_version"
+  fi
   if [ -n "$installed" ] && { [ "$installed" = "$want" ] || version_newer "$installed" "$want"; }; then
     [ "$installed" != "$want" ] && ct_say install.log "keeping $installed: this plugin carries ${want:-no version}, which is older"
     return 0
@@ -365,11 +399,12 @@ unpack_program() {
     rm -f "$tmp"
     # Windows refuses to replace a program that is running, which another session's unpack of the
     # same version may have started already.
-    if [ "$("$target" version 2>/dev/null)" = "$want" ]; then return 0; fi
+    if [ "$(bounded_line "$target" version)" = "$want" ]; then return 0; fi
     _unpack_fail "cannot put the program at $target"
     return 1
   fi
   ct_unpacked=1
+  _ct_version_of="$target" _ct_version="$want" _ct_version_late=0
   ct_say install.log "unpacked $want for $os/$arch${installed:+ over $installed}"
   [ -z "$installed" ] && write_install_notice "$want"
   return 0

@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -142,6 +146,13 @@ func systemMessage(v map[string]any) string {
 // startHookIn runs the session-start hook with the plugin root root, as startHook does.
 func startHookIn(t *testing.T, root, home, bin string) map[string]any {
 	t.Helper()
+	return startHookInWith(t, root, home, bin, nil)
+}
+
+// startHookInWith is startHookIn with more variables in the hook's environment, which win over
+// startHookIn's own.
+func startHookInWith(t *testing.T, root, home, bin string, env []string) map[string]any {
+	t.Helper()
 	src, err := os.ReadFile("../../plugin/hooks-handlers/session-start.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -151,8 +162,8 @@ func startHookIn(t *testing.T, root, home, bin string) map[string]any {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", path)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
-		"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1"}
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
+		"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1"}, env...)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -264,5 +275,65 @@ func TestTheSessionStartHookAnnouncesAFirstInstallOnceAndNeverToCodex(t *testing
 	}
 	if _, err := os.Stat(filepath.Join(home, "install-notice")); err != nil {
 		t.Error("a fault consumed the announcement")
+	}
+}
+
+// A program that hangs when asked its version delays no session start past the second a hook waits
+// for a program, and the session start replaces neither the daemon that answers nor the program,
+// since nothing says either is older (D-150, the session-start hook starts the daemon, and never
+// delays the session). The session start asks the version to compare the program with a daemon
+// that answers, and to decide whether to unpack the plugin's program over it.
+func TestAProgramThatHangsOnItsVersionDelaysNoSessionStartPastTheBound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in that hangs is a shell script")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"version":"1.0.0"}`)
+	}))
+	defer srv.Close()
+	addr := "COGMER_ADDR=" + strings.TrimPrefix(srv.URL, "http://")
+	hang := `case "$1" in version) sleep 30; echo 9.9.9;; esac`
+	timed := func(what string, run func()) {
+		t.Helper()
+		start := time.Now()
+		run()
+		took := time.Since(start)
+		// The bound, and the rest of the hook, which takes a fraction of a second.
+		if took > 2*time.Second {
+			t.Errorf("the session start took %s %s", took, what)
+		}
+		t.Logf("the session start took %s %s", took, what)
+	}
+	logSays := func(home, file, want string) {
+		t.Helper()
+		if b, _ := os.ReadFile(filepath.Join(home, file)); !strings.Contains(string(b), want) {
+			t.Errorf("%s does not say %q:\n%s", file, want, b)
+		}
+	}
+
+	// The program the user named, compared with the daemon that answers.
+	root, home := cliHarness(t)
+	bin := standInProgram(t, t.TempDir(), "cogmer", hang, "")
+	timed("comparing a program that hangs with a daemon", func() { startHookInWith(t, root, home, bin, []string{addr}) })
+	logSays(home, "daemon.log", "did not say its version within a second; leaving the daemon")
+	if b, _ := os.ReadFile(filepath.Join(home, "daemon.log")); strings.Contains(string(b), "hook: starting") {
+		t.Errorf("the session start started a daemon to replace one that answers:\n%s", b)
+	}
+
+	// The unpacked program, which the plugin's would replace if it were older.
+	root, home = cliHarness(t)
+	writeFile(t, filepath.Join(root, "VERSION"), []byte("0.11.4\n"))
+	if err := os.MkdirAll(filepath.Join(home, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := standInProgram(t, filepath.Join(home, "bin"), "cogmer", hang, "")
+	before := mustRead(t, target)
+	timed("with an unpacked program that hangs", func() { startHookInWith(t, root, home, "", []string{addr}) })
+	logSays(home, "install.log", "keeping "+target+": it did not say its version within a second")
+	if after := mustRead(t, target); !bytes.Equal(before, after) {
+		t.Error("the session start replaced a program that did not say its version")
+	}
+	if _, err := os.Stat(filepath.Join(home, "install-notice")); err == nil {
+		t.Error("the session start announced an install over a program that did not say its version")
 	}
 }
