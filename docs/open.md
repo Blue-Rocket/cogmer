@@ -87,8 +87,17 @@ commit of a distribution repository), so branch protection there can only limit 
 Two-factor on every account that can push, and secret scanning with push protection, cost nothing
 on a public repository. Signing `checksums.txt` with a key kept off both repositories and checked
 by the hook that unpacks costs a key to keep, a verifier to ship and a signing step in
-`release.sh`, and anybody can already rebuild a release from its source commit, which the
-distribution repository's README names, and compare the hashes.
+`release.sh`. Anybody can rebuild a release from its source commit, which the distribution
+repository's README names, and compare the hashes, once a rebuild in another directory makes the
+same bytes, which the next item says it cannot yet.
+
+**A release rebuilt from its commit in another directory cannot match its checksums, because each
+program holds the absolute path of the directory it was built in.** On 2026-12-04 a linux/amd64
+build with `release.sh`'s flags, `-s -w` and no `-trimpath`, held the absolute path of each source
+file in the worktree it was built in, such as `<worktree>/cmd/cogmer/command.go`. No two builds in
+different directories have been compared. D-421 (a release is built only with the Go toolchain
+go.mod pins) fixes the compiler, and a reviewer who rebuilds elsewhere still gets other hashes. Adding `-trimpath` to the
+builds in `release.sh`, and checking that two builds in different directories match, would fix it.
 
 **There is no way to report a vulnerability privately.** The repository has no `SECURITY.md` and no
 `.github` directory, checked on 2026-10-27, and whether GitHub's private vulnerability reporting is on

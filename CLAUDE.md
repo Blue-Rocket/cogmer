@@ -186,7 +186,8 @@ index holds. Hooks keep it fresh, but only for edits the current session made.
   something nobody has seen.
 - **`release.sh` builds only with the Go toolchain that `go.mod` pins, and `publish.sh`
   refuses a build that toolchain did not make.** The committed checksums authorize each
-  build, so a build must be reproducible from the commit, which needs the same compiler.
+  build, so a build must be reproducible from the commit, which needs the same compiler (D-421,
+  a release is built only with the Go toolchain go.mod pins).
   `TestTheReleaseScriptBuildsOnlyWithThePinnedToolchain` and
   `TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles` check both.
 - **The manifest `version` is what pins an installed plugin.** A user receives
