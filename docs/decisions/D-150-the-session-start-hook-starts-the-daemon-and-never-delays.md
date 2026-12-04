@@ -26,15 +26,16 @@ finds no daemon listening just after one was started is held for it).
 **Limits.** The first session after an install or an update waits while its session-start hook
 unpacks the program, under 0.7s in `b95bd2c` (D-392, the plugin carries the program for each
 target, compressed, and its first hook unpacks the one for the machine). Beyond that, a session
-start waits at most one second for each of these: the program to say its version, the daemon to
-answer one request to its health check, and the program to write each line to show the person that
-a mark asks for (D-419, a machine given a new key after a restore waits for its user's passkey to
-sign where it runs). A program still running after its second is ended, and the session starts
-without what it would have said. The waits add up, so a session start whose program, daemon and
-notice are all slow at once, such as one on a machine with a restore's mark and a daemon that
-answers late, waits close to three seconds. When a restore's mark and a finished install's mark are
-both there and the restore's notice ends in time with no line, the install's notice runs as well,
-and the session start waits close to four seconds. The hook asks the daemon once, and a
-mark that the daemon left for a fault adds no request of its own.
+start waits at most one second for each of these: each time the hook asks a program its version,
+which it does once for each program it finds and once more on Windows when it cannot replace a
+program that runs; the daemon to answer one request to its health check; and the program to write
+each line to show the person that a mark asks for (D-419, a machine given a new key after a restore
+waits for its user's passkey to sign where it runs). A program still running after its second is
+ended, and the session starts without what it would have said. The waits add up, so a session
+start whose program, daemon and notice are all slow at once, such as one on a machine with a
+restore's mark and a daemon that answers late, waits close to three seconds. When a restore's mark
+and a finished install's mark are both there and the restore's notice ends in time with no line,
+the install's notice runs as well, and the session start waits close to four seconds. The hook asks
+the daemon once, and a mark that the daemon left for a fault adds no request of its own.
 
 **Revisit when** starting the daemon is found to delay a session.

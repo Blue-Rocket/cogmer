@@ -56,7 +56,15 @@ func (d *Daemon) viewToken() string {
 // reaches the sign-in, a task's approval, the plugin's age and the sandbox's refused hosts.
 func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", sessionRead(d.health))
+	// A connection that is not signed in is told only that the daemon answers and its version, not the
+	// session's peer identifier or how many rooms it holds.
+	mux.HandleFunc("/healthz", sessionRead(func(w http.ResponseWriter, r *http.Request) {
+		if s.signedIn {
+			d.health(w, r)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "version": version})
+	}))
 	mux.HandleFunc("/snapshot", s.needsSignIn(sessionRead(d.handleSnapshot)))
 	mux.HandleFunc("/rooms", s.needsSignIn(sessionRead(d.handleRooms)))
 	mux.HandleFunc("/image/", s.needsSignIn(sessionRead(d.handleImage)))
@@ -71,8 +79,17 @@ func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	// A cloud task with no cloud value asks the page for its user's passkey's certificate, and
 	// takes it (D-386, a cloud task is certified by one passkey assertion). The task has no user to
 	// sign in as until it takes it.
-	mux.HandleFunc("/task", sessionRead(d.handleTaskAsk))
-	mux.HandleFunc("/task/signed", sessionAction(d.handleTaskSigned))
+	// Once the task speaks for its user, the page is told whose it is and what its command did only on
+	// the connection that approved it or one signed in.
+	mux.HandleFunc("/task", sessionRead(func(w http.ResponseWriter, r *http.Request) {
+		d.answerTaskAsk(w, s.signedIn || s.approvedTask)
+	}))
+	mux.HandleFunc("/task/signed", sessionAction(func(w http.ResponseWriter, r *http.Request) {
+		d.handleTaskSigned(w, r)
+		if v, ok := w.(*viewReply); ok && v.status == http.StatusOK {
+			s.approvedTask = true
+		}
+	}))
 	// The plugin's version and the newest release's, which the page shows the user when the plugin
 	// is older (D-395, a cloud session says when its plugin is older than the newest release).
 	mux.HandleFunc("/release", sessionRead(d.handleRelease))
@@ -93,6 +110,9 @@ type viewSession struct {
 	hash     [32]byte
 	bound    bool
 	signedIn bool
+	// approvedTask says the task's approval arrived on this connection, which is then told what the
+	// task's command did before the page signs in.
+	approvedTask bool
 }
 
 // needsSignIn serves next only once the session is signed in.

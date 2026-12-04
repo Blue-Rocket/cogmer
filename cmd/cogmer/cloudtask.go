@@ -380,6 +380,14 @@ type taskAsk struct {
 // expiry three days from now, and the room the command named. A task that speaks for its user and
 // has not run out asks for nothing.
 func (d *Daemon) handleTaskAsk(w http.ResponseWriter, r *http.Request) {
+	d.answerTaskAsk(w, true)
+}
+
+// answerTaskAsk is handleTaskAsk for a page told everything when full holds. Otherwise a task that
+// speaks for its user and has not run out tells the page nothing of its user or its command, since a
+// connection that holds only the link's token reads nothing of the task's rooms (D-422, a cloud
+// session's page reads nothing until the user's passkey signs in that browser).
+func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 	if !d.isTask() {
 		http.Error(w, "this session is not a cloud task waiting for its user's passkey", http.StatusNotFound)
 		return
@@ -400,6 +408,9 @@ func (d *Daemon) handleTaskAsk(w http.ResponseWriter, r *http.Request) {
 			rec.Room, rec.Founds = in.Room, in.Founds
 		}
 		ask.Record = &rec
+	}
+	if !full && ask.Record == nil {
+		ask = taskAsk{}
 	}
 	writeJSON(w, ask)
 }
