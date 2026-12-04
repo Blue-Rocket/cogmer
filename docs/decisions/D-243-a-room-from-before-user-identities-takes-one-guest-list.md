@@ -9,4 +9,4 @@
 - *Keeping each machine's own list for such a room, with an entry for a machine key admitting that key's user.* Two guests could hold different lists of the same room, and a revocation would reach only the machine that made it, for as long as the room is used.
 - *Holding such a room suspended until every guest's machine has its user identity.* A machine that cannot read a turn leaves it on offer, so nothing is lost while some machines wait, and a suspension stops the sharing that works meanwhile.
 
-**Revisit when** a room from before user identities is still in use after every user of cogmer has a user identity.
+**Revisit when** no machine holds a room from before user identities, so that the general release can stop reading the founders of one.
