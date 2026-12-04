@@ -96,15 +96,6 @@ CREATE TABLE IF NOT EXISTS key_notices (
 
 -- Each Claude Code session a notice was shown in through a hook, so that it is shown
 -- once in each.
--- Each room the identity made from a recovery phrase invited its passkey identity into,
--- with the sequence of the invitation and whether a guest of another user holds it, for
--- a move to a passkey (D-331).
-CREATE TABLE IF NOT EXISTS move_invitations (
-  room_id   TEXT PRIMARY KEY,
-  sequence  INTEGER NOT NULL,
-  delivered INTEGER NOT NULL DEFAULT 0
-);
-
 CREATE TABLE IF NOT EXISTS key_notice_sessions (
   hash    TEXT NOT NULL,
   session TEXT NOT NULL,
