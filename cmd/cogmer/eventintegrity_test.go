@@ -105,7 +105,8 @@ func TestASyncRequestReplayedByAnotherMachineIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(syncRequest{Protocol: wireVersion, RoomID: room, PeerID: cred.PeerID,
-			Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature, Endpoint: cred.Endpoint})
+			Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature, Endpoint: cred.Endpoint,
+			Signer: cred.Signer, Chain: cred.Chain})
 		resp, err := client.Post(peerURL("/sync"), "application/json", bytes.NewReader(body))
 		if err != nil {
 			t.Fatal(err)

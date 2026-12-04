@@ -187,7 +187,7 @@ func TestOnlyAnAuthenticatedRequestCountsAsHearingFromAColleague(t *testing.T) {
 		t.Fatalf("an unsigned request got %d", code)
 	}
 	d.peerMu.Lock()
-	_, heard := d.heard[guest.PeerID]
+	_, heard := d.heard[guest.Peer()]
 	d.peerMu.Unlock()
 	if heard {
 		t.Error("an unsigned request that named a colleague counted as hearing from them")
@@ -197,7 +197,7 @@ func TestOnlyAnAuthenticatedRequestCountsAsHearingFromAColleague(t *testing.T) {
 		t.Fatalf("a genuine request got %d", code)
 	}
 	d.peerMu.Lock()
-	_, heard = d.heard[guest.PeerID]
+	_, heard = d.heard[guest.Peer()]
 	d.peerMu.Unlock()
 	if !heard {
 		t.Error("an authenticated request was not recorded")

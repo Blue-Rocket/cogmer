@@ -169,7 +169,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	invitation := func(room, host string) string {
 		return room + "/" + uuidV4() + "@127.0.0.1:9#" + host
 	}
-	stranger, iris := testIdentity(t).PeerID, testIdentity(t).PeerID
+	stranger, iris := newTestUser(t).id, newTestUser(t).id
 
 	out, code := run("s1", "join", invitation("misty-canyon", stranger))
 	if code == 0 || !strings.Contains(out, "needs a name") {
@@ -201,7 +201,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 
 	// An inviter recorded with no name takes the name given with the invitation, and a
 	// name another key has is refused before anything is written (D-313).
-	quiet := testIdentity(t).PeerID
+	quiet := newTestUser(t).id
 	if out, code := run("s3", "allow", quiet); code != 0 {
 		t.Fatalf("allow with no name: exit %d\n%s", code, out)
 	}
@@ -210,6 +210,19 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	}
 	if out, code := run("s3", "join", invitation("still-pond", quiet), "Quinn"); code != 0 || !strings.Contains(out, "admitted Quinn") {
 		t.Errorf("a known inviter with no name was not named: exit %d\n%s", code, out)
+	}
+
+	// A machine's own key is no passkey user, so it is neither recorded nor taken a room from
+	// (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
+	bare := testIdentity(t).PeerID
+	if out, code := run("s4", "allow", bare, "Bo"); code == 0 || !strings.Contains(out, "not a passkey user") {
+		t.Errorf("a machine's key was allowed: exit %d\n%s", code, out)
+	}
+	if out, code := run("s4", "join", invitation("misty-canyon", bare), "Bo"); code == 0 || !strings.Contains(out, "not a passkey user") {
+		t.Errorf("a room was taken from a machine's key: exit %d\n%s", code, out)
+	}
+	if out, _ := run("s4", "peers"); strings.Contains(out, "Bo") {
+		t.Errorf("a refused machine's key was recorded:\n%s", out)
 	}
 }
 
@@ -242,7 +255,7 @@ func TestAnUnnamedGuestIsShownByTheirClaimWithTheFingerprint(t *testing.T) {
 func TestAKeyThatFailedItsPairingIsNotAskedAbout(t *testing.T) {
 	d, _ := testDaemon(t)
 	m := d.members
-	peer := testIdentity(t).PeerID
+	peer := newTestUser(t).id
 	startPairing(t, d, peer, "alice")
 	confirm(t, d, startPairing(t, d, peer, ""), false)
 	if m.Label(peer) != "" || !m.mismatched(peer) {
@@ -264,7 +277,7 @@ func TestAKeyThatFailedItsPairingIsNotAskedAbout(t *testing.T) {
 // verifies it (D-184, D-228).
 func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
 	a, b, _ := twoPasskeyMachines(t)
-	peer := testIdentity(t).PeerID
+	peer := newTestUser(t).id
 	a.use(t)
 	startPairing(t, a.d, peer, "alice")
 	for i := 0; i < 2; i++ {
@@ -639,7 +652,7 @@ func TestNamesGivenOnTwoMachinesToTwoKeysShowBothSuffixes(t *testing.T) {
 // user's, even where this machine never knew it and another named it (D-184).
 func TestAMismatchOnAKeyNewHereKeepsItMismatchedEverywhere(t *testing.T) {
 	a, b, _ := twoPasskeyMachines(t)
-	x := testIdentity(t).PeerID
+	x := newTestUser(t).id
 	if err := b.d.members.RecordGiven(b.d.id, x, "Sam", "the allow command"); err != nil {
 		t.Fatal(err)
 	}

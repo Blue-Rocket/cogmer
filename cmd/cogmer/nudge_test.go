@@ -21,7 +21,7 @@ func TestANudgeMakesItsMachinesAddressTheOnePolledForItsUser(t *testing.T) {
 	a := newOfflinePeer(t, "room-nudge", "nudge")
 	b := newOfflinePeer(t, "room-nudge", "nudge")
 	introduce(t, a, b, "room-nudge")
-	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.PeerID, "b-listens-here"); err != nil {
+	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.Peer(), "b-listens-here"); err != nil {
 		t.Fatal(err)
 	}
 	before := time.Now()
@@ -29,7 +29,7 @@ func TestANudgeMakesItsMachinesAddressTheOnePolledForItsUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.d.pace.mu.Lock()
-	last := a.d.pace.lastNudge[b.d.id.PeerID]
+	last := a.d.pace.lastNudge[b.d.id.Peer()]
 	a.d.pace.mu.Unlock()
 	if last != "b-listens-here" {
 		t.Fatalf("after b's nudge, the address polled for b is %q", last)
@@ -48,14 +48,14 @@ func TestANudgeFromAMachineThatIsNotAGuestIsRefused(t *testing.T) {
 	introduce(t, a, b, "room-nudge")
 	// Known and verified both ways, so the handshake passes, and never invited.
 	for _, pair := range []struct{ from, to *offlinePeer }{{a, stranger}, {stranger, a}} {
-		if err := pair.from.d.members.Allow(pair.to.d.id.PeerID, testLabel(pair.to.d.id.PeerID)); err != nil {
+		if err := pair.from.d.members.Allow(pair.to.d.id.Peer(), testLabel(pair.to.d.id.Peer())); err != nil {
 			t.Fatal(err)
 		}
-		if err := pair.from.d.members.MarkVerified(pair.to.d.id.PeerID); err != nil {
+		if err := pair.from.d.members.MarkVerified(pair.to.d.id.Peer()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := a.d.members.RecordMachineAddress(stranger.d.id.PeerID, stranger.d.id.PeerID, "stranger"); err != nil {
+	if err := a.d.members.RecordMachineAddress(stranger.d.id.PeerID, stranger.d.id.Peer(), "stranger"); err != nil {
 		t.Fatal(err)
 	}
 	if final, err := stranger.d.sendNudge(a.addr, "room-nudge"); err == nil || !final {
@@ -78,7 +78,8 @@ func TestANudgeAndASyncRequestCannotStandForEachOther(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := json.Marshal(syncRequest{Protocol: wireVersion, RoomID: scope,
-			PeerID: cred.PeerID, Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature})
+			PeerID: cred.PeerID, Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature,
+			Signer: cred.Signer, Chain: cred.Chain})
 		req, _ := http.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 		w := httptest.NewRecorder()
 		a.d.PeerRoutes().ServeHTTP(w, req)
@@ -100,16 +101,16 @@ func TestWritingAnEventNudgesTheRoomsOtherMachines(t *testing.T) {
 	a := newOfflinePeer(t, "room-nudge", "nudge")
 	b := newOfflinePeer(t, "room-nudge", "nudge")
 	introduce(t, a, b, "room-nudge")
-	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.PeerID, a.addr); err != nil {
+	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), a.addr); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.PeerID, "b-listens-here"); err != nil {
+	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.Peer(), "b-listens-here"); err != nil {
 		t.Fatal(err)
 	}
 	b.say(t, "room-nudge", "s", EventUserPrompt, "said on b")
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		a.d.pace.mu.Lock()
-		last := a.d.pace.lastNudge[b.d.id.PeerID]
+		last := a.d.pace.lastNudge[b.d.id.Peer()]
 		a.d.pace.mu.Unlock()
 		if last == "b-listens-here" {
 			return
@@ -213,10 +214,10 @@ func TestANudgeThatDoesNotArriveIsSentAgainUntilTheReceiverAnswers(t *testing.T)
 	a := newOfflinePeer(t, "room-nudge", "nudge")
 	b := newOfflinePeer(t, "room-nudge", "nudge")
 	introduce(t, a, b, "room-nudge")
-	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.PeerID, "b-listens-here"); err != nil {
+	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.Peer(), "b-listens-here"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.PeerID, a.addr); err != nil {
+	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), a.addr); err != nil {
 		t.Fatal(err)
 	}
 	b.d.nudges.retryMin, b.d.nudges.retryMax = 10*time.Millisecond, 20*time.Millisecond
@@ -226,7 +227,7 @@ func TestANudgeThatDoesNotArriveIsSentAgainUntilTheReceiverAnswers(t *testing.T)
 	a.up.Store(true)
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		a.d.pace.mu.Lock()
-		last := a.d.pace.lastNudge[b.d.id.PeerID]
+		last := a.d.pace.lastNudge[b.d.id.Peer()]
 		a.d.pace.mu.Unlock()
 		if last == "b-listens-here" {
 			return
@@ -241,10 +242,10 @@ func TestANudgeIsNotSentAgainOnceItsReceiverHasPolled(t *testing.T) {
 	a := newOfflinePeer(t, "room-nudge", "nudge")
 	b := newOfflinePeer(t, "room-nudge", "nudge")
 	introduce(t, a, b, "room-nudge")
-	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.PeerID, "b-listens-here"); err != nil {
+	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.Peer(), "b-listens-here"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.PeerID, a.addr); err != nil {
+	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), a.addr); err != nil {
 		t.Fatal(err)
 	}
 	b.d.nudges.retryMin, b.d.nudges.retryMax = 20*time.Millisecond, 20*time.Millisecond
@@ -259,7 +260,7 @@ func TestANudgeIsNotSentAgainOnceItsReceiverHasPolled(t *testing.T) {
 	a.up.Store(true)
 	time.Sleep(100 * time.Millisecond)
 	a.d.pace.mu.Lock()
-	last := a.d.pace.lastNudge[b.d.id.PeerID]
+	last := a.d.pace.lastNudge[b.d.id.Peer()]
 	a.d.pace.mu.Unlock()
 	if last != "" {
 		t.Error("a nudge was sent again after its receiver had polled the machine that owed it")
@@ -289,24 +290,24 @@ func TestANudgeIsNotSentAgainToAnAddressNoLongerPolledForTheRoom(t *testing.T) {
 	a := newOfflinePeer(t, "room-nudge", "nudge")
 	b := newOfflinePeer(t, "room-nudge", "nudge")
 	introduce(t, a, b, "room-nudge")
-	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.PeerID, "b-listens-here"); err != nil {
+	if err := a.d.members.RecordMachineAddress(b.d.id.PeerID, b.d.id.Peer(), "b-listens-here"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.PeerID, a.addr); err != nil {
+	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), a.addr); err != nil {
 		t.Fatal(err)
 	}
 	b.d.nudges.retryMin, b.d.nudges.retryMax = 20*time.Millisecond, 20*time.Millisecond
 	a.up.Store(false)
 	b.d.nudgeAddr(a.addr, "room-nudge")
 	time.Sleep(30 * time.Millisecond)
-	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.PeerID, "a-moved-here"); err != nil {
+	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), "a-moved-here"); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
 	a.up.Store(true)
 	time.Sleep(100 * time.Millisecond)
 	a.d.pace.mu.Lock()
-	last := a.d.pace.lastNudge[b.d.id.PeerID]
+	last := a.d.pace.lastNudge[b.d.id.Peer()]
 	a.d.pace.mu.Unlock()
 	if last != "" {
 		t.Error("a nudge was sent again to an address no longer polled for the room")

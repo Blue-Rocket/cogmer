@@ -38,30 +38,30 @@ func (a *askedLog) got() []string {
 func TestAPullNamesToEachListeningAddressOnlyTheRoomsItsOwnerIsAGuestOf(t *testing.T) {
 	t.Setenv("COGMER_PEERS", "")
 	m := testMembership(t)
-	self := testIdentity(t)
-	if err := m.Allow(self.PeerID, "self"); err != nil {
+	self := newTestUser(t).machine(t, "self")
+	if err := m.Allow(self.Peer(), "self"); err != nil {
 		t.Fatal(err)
 	}
 	d := &Daemon{id: self, members: m, stores: map[string]*Store{}}
 	t.Cleanup(d.closeStores)
-	roomA, _ := m.CreateRoom(self.PeerID, false)
-	roomB, _ := m.CreateRoom(self.PeerID, false)
+	roomA, _ := m.CreateRoom(self.Peer(), false)
+	roomB, _ := m.CreateRoom(self.Peer(), false)
 
 	asked := map[string]*askedLog{}
 	guestOf := map[string][]string{"alice": {roomA.RoomID}, "bob": {roomB.RoomID}}
 	for _, name := range []string{"alice", "bob", "owl"} {
-		srv := testIdentity(t)
+		srv := newTestUser(t).machine(t, "srv")
 		log := &askedLog{}
 		asked[name] = log
 		addr := servePeerTLSHandler(t, &Daemon{id: srv, members: m}, log.handler())
-		if err := m.Allow(srv.PeerID, name); err != nil {
+		if err := m.Allow(srv.Peer(), name); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.SetPeerEndpoint(srv.PeerID, addr); err != nil {
+		if err := m.SetPeerEndpoint(srv.Peer(), addr); err != nil {
 			t.Fatal(err)
 		}
 		for _, r := range guestOf[name] {
-			if err := m.Invite(r, srv.PeerID); err != nil {
+			if err := m.Invite(r, srv.Peer()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -86,22 +86,22 @@ func TestAPullNamesToEachListeningAddressOnlyTheRoomsItsOwnerIsAGuestOf(t *testi
 func TestEveryGuestIsAskedWhileTheOthersWaitOnTheirTimeouts(t *testing.T) {
 	t.Setenv("COGMER_PEERS", "")
 	m := testMembership(t)
-	self := testIdentity(t)
-	if err := m.Allow(self.PeerID, "self"); err != nil {
+	self := newTestUser(t).machine(t, "self")
+	if err := m.Allow(self.Peer(), "self"); err != nil {
 		t.Fatal(err)
 	}
-	room, _ := m.CreateRoom(self.PeerID, false)
+	room, _ := m.CreateRoom(self.Peer(), false)
 	release := make(chan struct{})
 	defer close(release)
 	d := &Daemon{id: self, members: m, stores: map[string]*Store{}}
 	t.Cleanup(d.closeStores)
 	asked := &askedLog{}
 	for _, name := range []string{"one", "two", "three", "four"} {
-		srv := testIdentity(t)
-		if err := m.Allow(srv.PeerID, name); err != nil {
+		srv := newTestUser(t).machine(t, "srv")
+		if err := m.Allow(srv.Peer(), name); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.Invite(room.RoomID, srv.PeerID); err != nil {
+		if err := m.Invite(room.RoomID, srv.Peer()); err != nil {
 			t.Fatal(err)
 		}
 		addr := servePeerTLSHandler(t, &Daemon{id: srv, members: m}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +110,7 @@ func TestEveryGuestIsAskedWhileTheOthersWaitOnTheirTimeouts(t *testing.T) {
 			asked.mu.Unlock()
 			<-release
 		}))
-		if err := m.SetPeerEndpoint(srv.PeerID, addr); err != nil {
+		if err := m.SetPeerEndpoint(srv.Peer(), addr); err != nil {
 			t.Fatal(err)
 		}
 	}

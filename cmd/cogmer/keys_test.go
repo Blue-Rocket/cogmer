@@ -208,7 +208,7 @@ func TestSigningNamespacesCarryNoProductName(t *testing.T) {
 	// The tags that are hashed rather than signed in the clear are asserted as
 	// constants, because a digest cannot be inspected for the string that made it.
 	for name, tag := range map[string]string{
-		"sync-request": authTag,
+		"sync-request": authTagV5,
 		"sas":          sasTag,
 		"sas-commit":   sasCommit,
 	} {

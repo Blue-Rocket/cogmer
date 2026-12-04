@@ -24,9 +24,6 @@ type frozenVectors struct {
 	SeedHex     string      `json:"seedHex"`
 	PeerID      string      `json:"peerId"`
 	Events      []wireEvent `json:"events"`
-	SyncRequest struct {
-		RoomID, Timestamp, Nonce, Endpoint, Signature string
-	} `json:"syncRequest"`
 	Offer struct {
 		RoomID, RoomName, Endpoint, Timestamp, Nonce, Signature string
 	} `json:"offer"`
@@ -103,10 +100,8 @@ func verifyFrozen(t *testing.T, what, peerID, sig string, msg []byte) {
 	}
 }
 
-func TestFrozenRequestOfferAndVerificationSignaturesStillVerify(t *testing.T) {
+func TestFrozenOfferAndVerificationSignaturesStillVerify(t *testing.T) {
 	v := loadVectors(t)
-	r := v.SyncRequest
-	verifyFrozen(t, "sync request", v.PeerID, r.Signature, requestBytes(v.PeerID, r.RoomID, r.Timestamp, r.Nonce, r.Endpoint))
 	o := v.Offer
 	verifyFrozen(t, "offer", v.PeerID, o.Signature, offerBytes(v.PeerID, o.RoomID, o.RoomName, o.Endpoint, o.Timestamp, o.Nonce))
 	s := v.VerifyStep

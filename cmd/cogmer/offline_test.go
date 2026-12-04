@@ -52,8 +52,15 @@ func newOfflinePeer(t *testing.T, roomID, roomName string) *offlinePeer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := testIdentity(t)
-	if err := m.Invite(roomID, id.PeerID); err != nil {
+	// Each peer is a machine of a passkey user of its own, since a machine of the general
+	// release takes part only as one (D-370, a passkey user counts only with a stamp from
+	// cogmer's stamp service).
+	u := newTestUser(t)
+	id := u.machine(t, "machine")
+	if err := saveSharedKey(u.shared, u.version); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Invite(roomID, id.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,14 +94,14 @@ func newOfflinePeer(t *testing.T, roomID, roomName string) *offlinePeer {
 func introduce(t *testing.T, a, b *offlinePeer, roomID string) {
 	t.Helper()
 	for _, pair := range []struct{ from, to *offlinePeer }{{a, b}, {b, a}} {
-		peer := pair.to.d.id.PeerID
+		peer := pair.to.d.id.Peer()
 		if err := pair.from.d.members.Allow(peer, testLabel(pair.from.d.members.colleagueOf(peer))); err != nil {
 			t.Fatal(err)
 		}
-		if err := pair.from.d.members.MarkVerified(pair.to.d.id.PeerID); err != nil {
+		if err := pair.from.d.members.MarkVerified(peer); err != nil {
 			t.Fatal(err)
 		}
-		if err := pair.from.d.members.Invite(roomID, pair.to.d.id.PeerID); err != nil {
+		if err := pair.from.d.members.Invite(roomID, peer); err != nil {
 			t.Fatal(err)
 		}
 	}

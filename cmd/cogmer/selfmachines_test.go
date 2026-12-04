@@ -74,38 +74,6 @@ func (m *machine) local(t *testing.T, path string, body, out any) string {
 	return w.Body.String()
 }
 
-// fixedPhrase is a phrase whose words are long enough that none of them turns up by
-// chance inside base64 text.
-func fixedPhrase() Phrase {
-	var p Phrase
-	for i := range p {
-		p[i] = byte(0xA0 + i)
-	}
-	return p
-}
-
-// createUser makes m a user whose master key is derived from the phrase p, as a user made
-// before passkeys was, with shared key 1 and m as serial 1. No page makes such a user, and
-// the general release runs no such user (D-372, a state directory from a release before passkey identities runs only in the move release, which moves it to a passkey identity), so a test of
-// anything else makes a passkey user with twoPasskeyMachines or makePasskeyUser.
-func createUser(t *testing.T, m *machine, p Phrase, display, name string) {
-	t.Helper()
-	master := p.MasterKey()
-	defer zero(master)
-	user := PeerIDFromPublic(master.Public().(ed25519.PublicKey))
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	chain := Chain{
-		Shared:  CertifySharedKey(master, 1, sharedPub),
-		Machine: CertifyMachine(shared, user, 1, m.d.id.private.Public().(ed25519.PublicKey), KindMachine, name, 1),
-	}
-	if err := m.d.becomeUser(user, display, chain, shared, 1); err != nil {
-		t.Fatalf("the user was not made: %v", err)
-	}
-}
-
 // addMachine adds b to a's user with the user's passkey alone (D-398, a machine is added with the
 // user's passkey alone): b's page sends the user to the signing page, where the passkey signs b's
 // custody record, and b asks a, which the browser remembers, to add it.

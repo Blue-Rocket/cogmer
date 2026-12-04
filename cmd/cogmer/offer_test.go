@@ -1,7 +1,12 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 )
 
 // introduceDaemons makes two daemons know, verify and be able to reach each other,
@@ -12,13 +17,13 @@ func introduceDaemons(t *testing.T, a, b *Daemon, aAddr, bAddr string) {
 		from, to *Daemon
 		addr     string
 	}{{a, b, bAddr}, {b, a, aAddr}} {
-		if err := p.from.members.Allow(p.to.id.PeerID, "colleague"); err != nil {
+		if err := p.from.members.Allow(p.to.id.Peer(), "colleague"); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.from.members.SetPeerEndpoint(p.to.id.PeerID, p.addr); err != nil {
+		if err := p.from.members.SetPeerEndpoint(p.to.id.Peer(), p.addr); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.from.members.MarkVerified(p.to.id.PeerID); err != nil {
+		if err := p.from.members.MarkVerified(p.to.id.Peer()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -27,20 +32,20 @@ func introduceDaemons(t *testing.T, a, b *Daemon, aAddr, bAddr string) {
 // An invitation reaches the guest over the channel pairing established, so forming
 // a room costs one command rather than a command plus a pasted string (D-105).
 func TestAnInvitationArrivesOverTheChannel(t *testing.T) {
-	host, _ := testDaemon(t)
-	guest, _ := testDaemon(t)
+	host, _ := testUserDaemon(t)
+	guest, _ := testUserDaemon(t)
 	hostAddr := servePeerTLS(t, host)
 	guestAddr := servePeerTLS(t, guest)
 	introduceDaemons(t, host, guest, hostAddr, guestAddr)
 
-	room, err := host.members.CreateRoom(host.id.PeerID, false)
+	room, err := host.members.CreateRoom(host.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := host.members.Invite(room.RoomID, guest.id.PeerID); err != nil {
+	if err := host.members.Invite(room.RoomID, guest.id.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.deliverOffer(guest.id.PeerID, room); err != nil {
+	if err := host.deliverOffer(guest.id.Peer(), room); err != nil {
 		t.Fatalf("delivery failed: %v", err)
 	}
 
@@ -48,7 +53,7 @@ func TestAnInvitationArrivesOverTheChannel(t *testing.T) {
 	if len(offers) != 1 {
 		t.Fatalf("guest has %d offers, want 1", len(offers))
 	}
-	if offers[0].RoomName != room.RoomName || offers[0].Host != host.id.PeerID {
+	if offers[0].RoomName != room.RoomName || offers[0].Host != host.id.Peer() {
 		t.Errorf("offer is %+v; want %s from the host", offers[0], room.RoomName)
 	}
 
@@ -68,33 +73,33 @@ func TestAnInvitationArrivesOverTheChannel(t *testing.T) {
 // rather than stored: accepting it would produce the silent room the withholding
 // exists to prevent (D-106).
 func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
-	host, _ := testDaemon(t)
-	guest, _ := testDaemon(t)
+	host, _ := testUserDaemon(t)
+	guest, _ := testUserDaemon(t)
 	hostAddr := servePeerTLS(t, host)
 	guestAddr := servePeerTLS(t, guest)
 
 	// Each records the other — enough to connect, since the pin is on recorded
 	// rather than verified (D-101) — but the guest never verifies the host, which
 	// is the state an abandoned pairing leaves behind (D-184).
-	if err := host.members.Allow(guest.id.PeerID, "g"); err != nil {
+	if err := host.members.Allow(guest.id.Peer(), "g"); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.members.SetPeerEndpoint(guest.id.PeerID, guestAddr); err != nil {
+	if err := host.members.SetPeerEndpoint(guest.id.Peer(), guestAddr); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.members.MarkVerified(guest.id.PeerID); err != nil {
+	if err := host.members.MarkVerified(guest.id.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if err := guest.members.Allow(host.id.PeerID, "h"); err != nil {
+	if err := guest.members.Allow(host.id.Peer(), "h"); err != nil {
 		t.Fatal(err)
 	}
-	if err := guest.members.SetPeerEndpoint(host.id.PeerID, hostAddr); err != nil {
+	if err := guest.members.SetPeerEndpoint(host.id.Peer(), hostAddr); err != nil {
 		t.Fatal(err)
 	}
 
-	room, _ := host.members.CreateRoom(host.id.PeerID, false)
-	_ = host.members.Invite(room.RoomID, guest.id.PeerID)
-	if err := host.deliverOffer(guest.id.PeerID, room); err == nil {
+	room, _ := host.members.CreateRoom(host.id.Peer(), false)
+	_ = host.members.Invite(room.RoomID, guest.id.Peer())
+	if err := host.deliverOffer(guest.id.Peer(), room); err == nil {
 		t.Fatal("an offer from an unverified peer was accepted")
 	}
 	if len(guest.members.Offers()) != 0 {
@@ -105,8 +110,8 @@ func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
 // Completing a verification delivers whatever was waiting, so invite-then-verify
 // ends with a working room rather than a silent one (D-106).
 func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
-	host, _ := testDaemon(t)
-	guest, _ := testDaemon(t)
+	host, _ := testUserDaemon(t)
+	guest, _ := testUserDaemon(t)
 	hostAddr := servePeerTLS(t, host)
 	guestAddr := servePeerTLS(t, guest)
 	introduceDaemons(t, host, guest, hostAddr, guestAddr)
@@ -114,17 +119,17 @@ func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
 	// Two rooms admitted before the guest could be told about either.
 	var names []string
 	for i := 0; i < 2; i++ {
-		r, err := host.members.CreateRoom(host.id.PeerID, false)
+		r, err := host.members.CreateRoom(host.id.Peer(), false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := host.members.Invite(r.RoomID, guest.id.PeerID); err != nil {
+		if err := host.members.Invite(r.RoomID, guest.id.Peer()); err != nil {
 			t.Fatal(err)
 		}
 		names = append(names, r.RoomName)
 	}
 
-	host.deliverPending(guest.id.PeerID)
+	host.deliverPending(guest.id.Peer())
 
 	if got := len(guest.members.Offers()); got != 2 {
 		t.Fatalf("%d offers delivered, want %d", got, len(names))
@@ -169,5 +174,34 @@ func TestWithheldInvitationsAreCounted(t *testing.T) {
 	}
 	if n := m.WithheldFor(peer); n != 0 {
 		t.Errorf("withheld = %d after verifying, want 0", n)
+	}
+}
+
+// An offer from a machine that presents no chain is refused, even from a key recorded and
+// verified, since such a machine speaks for no passkey user, and a machine with no user
+// identity makes no offer (D-370, a passkey user counts only with a stamp from cogmer's stamp
+// service).
+func TestAnOfferWithNoChainIsRefused(t *testing.T) {
+	guest, _ := testUserDaemon(t)
+	bare, room := testDaemon(t)
+	if err := guest.members.Allow(bare.id.PeerID, "bare"); err != nil {
+		t.Fatal(err)
+	}
+	if err := guest.members.MarkVerified(bare.id.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bare.signOffer(room, ""); err == nil {
+		t.Error("a machine with no user identity signed an offer")
+	}
+	ts, nonce := time.Now().UTC().Format(time.RFC3339Nano), "bm9uY2U"
+	o := offerRequest{Protocol: wireVersion, PeerID: bare.id.PeerID, RoomID: room.RoomID, RoomName: room.RoomName,
+		Timestamp: ts, Nonce: nonce, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(bare.id.private,
+			offerBytes(bare.id.PeerID, room.RoomID, room.RoomName, "", ts, nonce)))}
+	w := post(t, guest.handleOffer, o)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "no chain") {
+		t.Errorf("an offer with no chain was answered %d %q, want %d for having none", w.Code, w.Body.String(), http.StatusForbidden)
+	}
+	if len(guest.members.Offers()) != 0 {
+		t.Error("an offer with no chain was kept")
 	}
 }

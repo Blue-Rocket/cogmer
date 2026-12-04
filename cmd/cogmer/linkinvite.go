@@ -468,7 +468,7 @@ func (d *Daemon) checkReply(inv linkInvitation, peer string) error {
 	if peer == d.id.User {
 		return errors.New("this reply is your own")
 	}
-	if err := refusePhraseColleague(peer); err != nil {
+	if err := refuseColleagueWithoutPasskey(peer); err != nil {
 		return err
 	}
 	for _, r := range inv.Replies {

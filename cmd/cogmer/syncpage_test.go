@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// pagedRoom is two machines in a room, the first holding n turns of about 500 bytes, with
-// pages of 4 events and an answer limit that one answer of the whole room passes.
+// pagedRoom is two machines in a room, the first holding n turns of about 500 bytes, each
+// carrying its machine's chain, about 3.3KB as an event on the wire, with pages of 4 events
+// and an answer limit that a page stays under and one answer of the whole room passes.
 func syncPagedRoom(t *testing.T, n int) (a, b *offlinePeer, room Room) {
 	t.Helper()
 	room = Room{RoomID: "paged-room", RoomName: "paged"}
@@ -20,7 +21,7 @@ func syncPagedRoom(t *testing.T, n int) (a, b *offlinePeer, room Room) {
 	for i := 0; i < n; i++ {
 		a.say(t, room.RoomID, "s", EventUserPrompt, strings.Repeat("x", 500))
 	}
-	setPaging(t, 4, 6<<10)
+	setPaging(t, 4, 16<<10)
 	return a, b, room
 }
 

@@ -1171,6 +1171,11 @@ func runAllow(args []string) {
 		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
+		// Only a passkey user is recorded as a colleague to pair with (D-370, a passkey user
+		// counts only with a stamp from cogmer's stamp service).
+		if err := refuseColleagueWithoutPasskey(args[0]); err != nil {
+			log.Fatalf("allow: %v", err)
+		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
 		// are recorded unnamed and shown by their claim with the end of their key
 		// (D-316).
@@ -1595,6 +1600,14 @@ func runJoin(args []string) {
 		// when this machine has seen one, since a colleague has a name only when the user
 		// gives one (D-313).
 		hostName := sanitizeName(strings.Join(args[1:], " "))
+		// A room is taken only from a passkey user, since no other carries a stamp (D-370, a
+		// passkey user counts only with a stamp from cogmer's stamp service).
+		if full && host != "" {
+			if err := refuseColleagueWithoutPasskey(host); err != nil {
+				fmt.Printf("This invitation was not taken: %v.\n", err)
+				os.Exit(1)
+			}
+		}
 		hostKnown := host == "" || m.Knows(m.colleagueOf(host))
 		// A name given for an inviter recorded with none is used as any name the user
 		// gives, and refused here, before anything is written, when it cannot be.

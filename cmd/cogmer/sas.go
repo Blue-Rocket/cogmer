@@ -256,11 +256,3 @@ func verifyBytes(step, peerID string, payload []byte) []byte {
 func signVerify(priv ed25519.PrivateKey, step, peerID string, payload []byte) []byte {
 	return ed25519.Sign(priv, verifyBytes(step, peerID, payload))
 }
-
-func checkVerify(peerID, step string, payload, sig []byte) bool {
-	pub, err := PublicFromPeerID(peerID)
-	if err != nil {
-		return false
-	}
-	return ed25519.Verify(pub, verifyBytes(step, peerID, payload), sig)
-}

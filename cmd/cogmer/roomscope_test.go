@@ -116,7 +116,7 @@ func TestAnImageIsServedOnlyInItsOwnRoomAndOnlyToThatRoomsGuests(t *testing.T) {
 	ref := a.shareImage(t, img, nil)
 
 	// A guest of both rooms asks for it by the room that does not hold it.
-	if err := a.d.members.Invite(otherRoom, b.d.id.PeerID); err != nil {
+	if err := a.d.members.Invite(otherRoom, b.d.id.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	if w := blobAs(t, a.d, b.d.id, imageRoom, ref.SHA256, 0); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), img) {
@@ -127,14 +127,14 @@ func TestAnImageIsServedOnlyInItsOwnRoomAndOnlyToThatRoomsGuests(t *testing.T) {
 	}
 
 	// A guest of the other room only asks for it by the room that holds it.
-	c := testIdentity(t)
-	if err := a.d.members.Allow(c.PeerID, testLabel(c.PeerID)); err != nil {
+	c := newTestUser(t).machine(t, "c")
+	if err := a.d.members.Allow(c.Peer(), testLabel(c.Peer())); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.MarkVerified(c.PeerID); err != nil {
+	if err := a.d.members.MarkVerified(c.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.Invite(otherRoom, c.PeerID); err != nil {
+	if err := a.d.members.Invite(otherRoom, c.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	if w := blobAs(t, a.d, c, imageRoom, ref.SHA256, 0); w.Code != http.StatusUnauthorized || w.Body.Len() > 40 {

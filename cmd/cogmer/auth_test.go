@@ -12,21 +12,21 @@ import (
 	"time"
 )
 
-// A daemon, a room, and an identity admitted to it: authentication and admission
-// are separate checks and both must pass.
+// A daemon, a room, and a passkey user's machine admitted to it: authentication and
+// admission are separate checks and both must pass.
 func authDaemon(t *testing.T) (*Daemon, *Identity, Room) {
 	t.Helper()
 	d, room := testDaemon(t)
-	guest := testIdentity(t)
+	guest := newTestUser(t).machine(t, "guest")
 	// Admitted AND verified. Both gates: admission says this key may enter, and
 	// verification says the key is the person's. Neither implies the other.
-	if err := d.members.Allow(guest.PeerID, "guest"); err != nil {
+	if err := d.members.Allow(guest.Peer(), "guest"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.members.Invite(room.RoomID, guest.PeerID); err != nil {
+	if err := d.members.Invite(room.RoomID, guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.members.MarkVerified(guest.PeerID); err != nil {
+	if err := d.members.MarkVerified(guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	return d, guest, room
@@ -34,12 +34,44 @@ func authDaemon(t *testing.T) (*Daemon, *Identity, Room) {
 
 func credentials(t *testing.T, id *Identity, roomID string) syncRequest {
 	t.Helper()
-	ts, nonce, sig, err := signRequest(id, roomID, "127.0.0.1:4783")
+	c, err := signRequestAs(id, roomID, "127.0.0.1:4783")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return syncRequest{Protocol: wireVersion, RoomID: roomID, PeerID: id.PeerID,
-		Timestamp: ts, Nonce: nonce, Signature: sig, Endpoint: "127.0.0.1:4783"}
+	return syncRequest{Protocol: wireVersion, RoomID: roomID, PeerID: c.PeerID, Signer: c.Signer, Chain: c.Chain,
+		Timestamp: c.Timestamp, Nonce: c.Nonce, Signature: c.Signature, Endpoint: c.Endpoint}
+}
+
+// resign signs req again with id's key, so that the only defect in it is the one a test made.
+func resign(id *Identity, req *syncRequest) {
+	req.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(id.private,
+		requestBytesV5(req.PeerID, req.Signer, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint)))
+}
+
+// A request from a machine that presents no chain is refused, even from a key recorded,
+// verified and admitted, since such a machine speaks for no passkey user (D-370, a passkey
+// user counts only with a stamp from cogmer's stamp service).
+func TestARequestWithNoChainIsRefused(t *testing.T) {
+	d, room := testDaemon(t)
+	bare := testIdentity(t)
+	for _, f := range []func(string) error{
+		func(p string) error { return d.members.Allow(p, "bare") },
+		func(p string) error { return d.members.Invite(room.RoomID, p) },
+		d.members.MarkVerified,
+	} {
+		if err := f(bare.PeerID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := signRequestAs(bare, room.RoomID, ""); err == nil {
+		t.Error("a machine with no user identity signed a request")
+	}
+	req := syncRequest{Protocol: wireVersion, RoomID: room.RoomID, PeerID: bare.PeerID,
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Nonce: "n"}
+	req.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(bare.private, []byte("anything")))
+	if err := d.verifyRequest(req, room.RoomID); err == nil || !strings.Contains(err.Error(), "no chain") {
+		t.Errorf("a request with no chain was not refused for it: %v", err)
+	}
 }
 
 // A room's conversation is not public. Before this, any host that could reach the
@@ -62,12 +94,12 @@ func TestGenuineRequestIsAccepted(t *testing.T) {
 // by design (D-042), so presenting one must prove nothing on its own.
 func TestKnowingAnIdentifierIsNotEnough(t *testing.T) {
 	d, victim, room := authDaemon(t)
-	attacker := testIdentity(t)
+	attacker := newTestUser(t).machine(t, "attacker")
 
 	// The attacker knows the victim's identifier -- everyone does -- and signs
 	// with the only key it has.
 	req := credentials(t, attacker, room.RoomID)
-	req.PeerID = victim.PeerID
+	req.PeerID = victim.Peer()
 	if err := d.verifyRequest(req, room.RoomID); err == nil {
 		t.Error("a peer authenticated as another by presenting its identifier")
 	}
@@ -91,8 +123,7 @@ func TestStaleRequestIsRefused(t *testing.T) {
 	req := credentials(t, id, room.RoomID)
 	req.Timestamp = time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339Nano)
 	// Re-sign so the only defect is age, not the signature.
-	req.Signature = base64.RawURLEncoding.EncodeToString(
-		ed25519.Sign(id.private, requestBytes(req.PeerID, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint)))
+	resign(id, &req)
 	if err := d.verifyRequest(req, room.RoomID); err == nil {
 		t.Error("a ten-minute-old request was accepted")
 	}
@@ -115,8 +146,7 @@ func TestToleranceSurvivesRealClockSkew(t *testing.T) {
 	for _, skew := range []time.Duration{-30 * time.Second, -2 * time.Second, 2 * time.Second, 30 * time.Second} {
 		req := credentials(t, id, room.RoomID)
 		req.Timestamp = time.Now().UTC().Add(skew).Format(time.RFC3339Nano)
-		req.Signature = base64.RawURLEncoding.EncodeToString(
-			ed25519.Sign(id.private, requestBytes(req.PeerID, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint)))
+		resign(id, &req)
 		if err := d.verifyRequest(req, room.RoomID); err != nil {
 			t.Errorf("a peer %s out of step was refused: %v", skew, err)
 		}
@@ -193,11 +223,11 @@ func TestTheWireAcceptsARoomID(t *testing.T) {
 // signature, a real guest of a real room.
 func TestAnUnverifiedGuestIsRefused(t *testing.T) {
 	d, _, room := authDaemon(t)
-	guest := testIdentity(t)
-	if err := d.members.Allow(guest.PeerID, "unverified"); err != nil {
+	guest := newTestUser(t).machine(t, "unverified")
+	if err := d.members.Allow(guest.Peer(), "unverified"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.members.Invite(room.RoomID, guest.PeerID); err != nil {
+	if err := d.members.Invite(room.RoomID, guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,7 +242,7 @@ func TestAnUnverifiedGuestIsRefused(t *testing.T) {
 	}
 
 	// And verifying is what opens it -- nothing else changes.
-	if err := d.members.MarkVerified(guest.PeerID); err != nil {
+	if err := d.members.MarkVerified(guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.verifyRequest(credentials(t, guest, room.RoomID), room.RoomID); err != nil {

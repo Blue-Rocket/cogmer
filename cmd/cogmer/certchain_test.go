@@ -214,7 +214,7 @@ func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *te
 	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err != nil {
 		t.Fatalf("a phrase identity's machine fails the check every live act makes, so the test shows nothing: %v", err)
 	}
-	if err := refusePhraseColleague(u.id); err == nil {
+	if err := refuseColleagueWithoutPasskey(u.id); err == nil {
 		t.Error("a phrase identity may take a verification step or make an offer")
 	}
 	if err := pinChain(trust, "", PeerIDFromPublic(pub), c); err == nil {
@@ -222,7 +222,7 @@ func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *te
 	}
 	p := newTestUser(t)
 	ppub, _, _ := ed25519.GenerateKey(nil)
-	if err := refusePhraseColleague(p.id); err != nil {
+	if err := refuseColleagueWithoutPasskey(p.id); err != nil {
 		t.Errorf("a passkey user is refused: %v", err)
 	}
 	if err := pinChain(trust, "", PeerIDFromPublic(ppub), p.chainFor(ppub, "m")); err != nil {

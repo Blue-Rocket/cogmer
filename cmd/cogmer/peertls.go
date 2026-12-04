@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -145,15 +146,16 @@ type pinTrust struct {
 // pinnedVerifier checks that whoever is on the other end holds a key this machine
 // knows, and — when the caller knows who it dialled — that it is the expected one.
 //
-// A key is known in one of two ways. Its own identifier is a recorded peer, which is
-// a machine with no user identity, or one recorded before it had one. Or the
-// certificate carries a chain from the key to a user, and that user is a recorded
-// peer or this machine's own user, so that a colleague verified once is reached on
-// every machine of theirs and the user's own machines reach each other (D-101,
-// D-219, a user is a master key that certifies machines through a shared key). A
+// A key is known when the certificate carries a chain from the key to a user, and that
+// user is a recorded peer or this machine's own user, so that a colleague verified once
+// is reached on every machine of theirs and the user's own machines reach each other
+// (D-101, D-219, a user is a master key that certifies machines through a shared key). A
 // chain that does not verify, or whose machine is removed or suspended, refuses the
-// connection, whichever way the key would otherwise be known (D-234, a suspended
-// machine's connections are refused).
+// connection (D-234, a suspended machine's connections are refused). A certificate that
+// carries no chain is refused, whatever this machine has recorded of its key, except on a
+// server for a machine joining this machine's user or a task presenting its user's token,
+// each of which reaches one route only (D-370, a passkey user counts only with a stamp
+// from cogmer's stamp service; D-398; D-399).
 //
 // `expect` is empty for a server, which cannot know who is calling until they
 // present something, and for a client dialling a room address, because a room
@@ -161,7 +163,6 @@ type pinTrust struct {
 // is still bound: the signed request inside the connection says who sent it (D-044, sync requests are signed).
 // What this adds is that the binding now happens before a body is read.
 func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Certificate) error {
-	knows := trust.knows
 	return func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 		if len(rawCerts) == 0 {
 			return errors.New("no certificate presented, so there is nothing to pin to")
@@ -204,21 +205,10 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 				return nil
 			}
 		}
-		if expect != "" && got != expect {
-			return fmt.Errorf("expected %s and reached %s: the address answers for a different key",
-				PeerName(expect), PeerName(got))
-		}
-		// RECORDED, not verified, and the difference is the whole ceremony.
-		// Verification is how a recorded peer becomes a verified one, and it
-		// happens over this connection — so requiring verification here would
-		// make it permanently unreachable and nobody could ever be verified at
-		// all. Tightening this to IsVerified looks like hardening and is a
-		// deadlock. What keeps an unverified peer harmless is D-054: its events
-		// are refused at the layer above, and no transcript crosses.
-		if knows != nil && !knows(got) {
-			return fmt.Errorf("%s is not a peer this machine knows", PeerName(got))
-		}
-		return nil
+		// A machine that presents no chain speaks for no passkey user, and carries no stamp, so it
+		// is refused whatever this machine has recorded of its key (D-370, a passkey user counts
+		// only with a stamp from cogmer's stamp service).
+		return fmt.Errorf("%s presents no chain to a user, so it speaks for no passkey user", PeerName(got))
 	}
 }
 
@@ -233,13 +223,19 @@ func pinChain(trust pinTrust, expect, got string, c Chain) error {
 	if _, err := c.Verify(user, got); err != nil {
 		return fmt.Errorf("%s presents a chain that does not verify: %w", PeerName(got), err)
 	}
-	if err := refusePhraseColleague(user); err != nil {
+	if err := refuseColleagueWithoutPasskey(user); err != nil {
 		return fmt.Errorf("%s may not connect: %w", PeerName(got), err)
 	}
 	if expect != "" && user != expect && got != expect {
 		return fmt.Errorf("expected %s and reached a machine of %s: the address answers for a different user",
 			PeerName(expect), PeerName(user))
 	}
+	// RECORDED, not verified, and the difference is the whole ceremony. Verification is how
+	// a recorded peer becomes a verified one, and it happens over this connection, so
+	// requiring verification here would make it permanently unreachable and nobody could
+	// ever be verified at all. Tightening this to IsVerified looks like hardening and is a
+	// deadlock. What keeps an unverified peer harmless is D-054: its events are refused at
+	// the layer above, and no transcript crosses.
 	known := (trust.self != "" && user == trust.self) || (trust.knows != nil && (trust.knows(user) || trust.knows(got)))
 	if !known {
 		return fmt.Errorf("%s speaks for %s, who is not a peer this machine knows", PeerName(got), PeerName(user))
@@ -341,7 +337,10 @@ type peerTLSConn struct{ *tls.Conn }
 // serverConfig is what the peer listeners present.
 //
 // The server lists only peerALPN, so Go refuses a handshake that offers other protocols and
-// not this one, and accepts one that offers none, which is an older daemon's (D-338).
+// not this one, and the server refuses one that offers none, since every daemon of this release
+// offers it on every peer connection and no daemon of an earlier release reaches this one (D-338,
+// a dialer reaches a machine through the relay by its key, and first at a public name when it
+// knows one).
 //
 // A client certificate is REQUIRED, not requested: an anonymous peer has nothing to
 // pin and no business here, and refusing at the handshake is cheaper and clearer
@@ -361,6 +360,12 @@ func (d *Daemon) serverConfig() (*tls.Config, error) {
 		},
 		MinVersion: tls.VersionTLS13,
 		NextProtos: []string{peerALPN},
+		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+			if !slices.Contains(hello.SupportedProtos, peerALPN) {
+				return nil, errors.New("the handshake offers no " + peerALPN + ", which every peer connection offers")
+			}
+			return nil, nil
+		},
 		ClientAuth: tls.RequireAnyClientCert,
 		VerifyPeerCertificate: func(raw [][]byte, chains [][]*x509.Certificate) error {
 			return pinnedVerifier(d.pinTrust(), "")(raw, chains)

@@ -119,12 +119,12 @@ func TestWordlistsAreWholeBytes(t *testing.T) {
 // the security rests on: accept a reveal from a peer that never committed and it
 // may choose its nonce after seeing ours, which is the entire attack.
 func TestRevealBeforeCommitIsRefused(t *testing.T) {
-	d, _ := testDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "peer"); err != nil {
+	d, _ := testUserDaemon(t)
+	peer := newTestUser(t).machine(t, "peer")
+	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.startVerify(peer.PeerID); err != nil {
+	if _, err := d.startVerify(peer.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,17 +136,17 @@ func TestRevealBeforeCommitIsRefused(t *testing.T) {
 
 // And a reveal that does not open the commitment already held.
 func TestARevealMustOpenItsCommitment(t *testing.T) {
-	d, _ := testDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "peer"); err != nil {
+	d, _ := testUserDaemon(t)
+	peer := newTestUser(t).machine(t, "peer")
+	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.startVerify(peer.PeerID); err != nil {
+	if _, err := d.startVerify(peer.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
 	committed := nonce(t)
-	if w := postVerify(t, d, peer, "commit", sasCommitment(peer.PeerID, committed)); w.Code != http.StatusOK {
+	if w := postVerify(t, d, peer, "commit", sasCommitment(peer.Peer(), committed)); w.Code != http.StatusOK {
 		t.Fatalf("commit was refused: %d %s", w.Code, w.Body)
 	}
 	// Reveal a different nonce than the one committed to.
@@ -163,13 +163,13 @@ func TestARevealMustOpenItsCommitment(t *testing.T) {
 // displays nothing, so verification never makes something appear on a machine
 // unasked.
 func TestVerificationCannotBeStartedByAPeer(t *testing.T) {
-	d, _ := testDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "peer"); err != nil {
+	d, _ := testUserDaemon(t)
+	peer := newTestUser(t).machine(t, "peer")
+	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
 	}
 	// Known, correctly signed, and still refused: no session was asked for here.
-	w := postVerify(t, d, peer, "commit", sasCommitment(peer.PeerID, nonce(t)))
+	w := postVerify(t, d, peer, "commit", sasCommitment(peer.Peer(), nonce(t)))
 	if w.Code != http.StatusConflict {
 		t.Errorf("an unsolicited verification was answered %d, want %d", w.Code, http.StatusConflict)
 	}
@@ -177,15 +177,15 @@ func TestVerificationCannotBeStartedByAPeer(t *testing.T) {
 
 // A stranger has no key on file, so there is nothing to confirm.
 func TestAnUnknownPeerCannotVerify(t *testing.T) {
-	d, _ := testDaemon(t)
-	stranger := testIdentity(t)
-	if _, err := d.startVerify(stranger.PeerID); err != nil {
+	d, _ := testUserDaemon(t)
+	stranger := newTestUser(t).machine(t, "stranger")
+	if _, err := d.startVerify(stranger.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	// 409, not 401: the two people pair within seconds of each other, so whoever
 	// types first arrives before the other has recorded them. A hard failure there
 	// means the first to type always loses.
-	w := postVerify(t, d, stranger, "commit", sasCommitment(stranger.PeerID, nonce(t)))
+	w := postVerify(t, d, stranger, "commit", sasCommitment(stranger.Peer(), nonce(t)))
 	if w.Code != http.StatusConflict {
 		t.Errorf("a peer not yet known was answered %d, want %d (retriable)",
 			w.Code, http.StatusConflict)
@@ -194,20 +194,20 @@ func TestAnUnknownPeerCannotVerify(t *testing.T) {
 
 // A message signed by some other key, claiming an identity it does not hold.
 func TestVerificationMessagesMustBeSigned(t *testing.T) {
-	d, _ := testDaemon(t)
-	peer, impostor := testIdentity(t), testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "peer"); err != nil {
+	d, _ := testUserDaemon(t)
+	peer, impostor := newTestUser(t).machine(t, "peer"), newTestUser(t).machine(t, "impostor")
+	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.startVerify(peer.PeerID); err != nil {
+	if _, err := d.startVerify(peer.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
-	payload := sasCommitment(peer.PeerID, nonce(t))
+	payload := sasCommitment(peer.Peer(), nonce(t))
 	msg := verifyMessage{
-		Step: "commit", PeerID: peer.PeerID,
+		Step: "commit", PeerID: peer.Peer(), Signer: peer.PeerID, Chain: peer.Chain,
 		Payload:   b64(payload),
-		Signature: b64(signVerify(impostor.private, "commit", peer.PeerID, payload)),
+		Signature: b64(signVerify(impostor.private, "commit", peer.Peer(), payload)),
 	}
 	if w := post(t, d.handleVerify, msg); w.Code != http.StatusUnauthorized {
 		t.Errorf("a message signed by another key was answered %d, want %d",
@@ -215,13 +215,33 @@ func TestVerificationMessagesMustBeSigned(t *testing.T) {
 	}
 }
 
+// A step from a machine that presents no chain is refused, even from a key recorded with a
+// verification waiting for it, since such a machine speaks for no passkey user (D-370, a
+// passkey user counts only with a stamp from cogmer's stamp service).
+func TestAVerificationStepWithNoChainIsRefused(t *testing.T) {
+	d, _ := testUserDaemon(t)
+	bare := testIdentity(t)
+	if err := d.members.Allow(bare.PeerID, "bare"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.startVerify(bare.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	payload := sasCommitment(bare.PeerID, nonce(t))
+	w := post(t, d.handleVerify, verifyMessage{
+		Step: "commit", PeerID: bare.PeerID,
+		Payload:   b64(payload),
+		Signature: b64(signVerify(bare.private, "commit", bare.PeerID, payload)),
+	})
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "no chain") {
+		t.Errorf("a step with no chain was answered %d %q, want %d for having none", w.Code, w.Body.String(), http.StatusUnauthorized)
+	}
+}
+
+// postVerify sends d a step of the exchange as the machine from signs it for its user.
 func postVerify(t *testing.T, d *Daemon, from *Identity, step string, payload []byte) *httptest.ResponseRecorder {
 	t.Helper()
-	return post(t, d.handleVerify, verifyMessage{
-		Step: step, PeerID: from.PeerID,
-		Payload:   b64(payload),
-		Signature: b64(signVerify(from.private, step, from.PeerID, payload)),
-	})
+	return post(t, d.handleVerify, (&Daemon{id: from}).signedVerifyMessage(step, payload))
 }
 
 func post(t *testing.T, h http.HandlerFunc, body any) *httptest.ResponseRecorder {
@@ -244,10 +264,10 @@ func TestTwoDaemonsReachTheSameWords(t *testing.T) {
 	b, bAddr := verifiableDaemon(t)
 
 	// Each knows the other -- verification confirms a key already on file.
-	if err := a.members.Allow(b.id.PeerID, "b"); err != nil {
+	if err := a.members.Allow(b.id.Peer(), "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.members.Allow(a.id.PeerID, "a"); err != nil {
+	if err := b.members.Allow(a.id.Peer(), "a"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -258,11 +278,11 @@ func TestTwoDaemonsReachTheSameWords(t *testing.T) {
 	done := make(chan result, 2)
 	// Both sides run at once, which is what the two people do on the call.
 	go func() {
-		w, err := a.RunVerification(b.id.PeerID, []string{bAddr})
+		w, err := a.RunVerification(b.id.Peer(), []string{bAddr})
 		done <- result{w, err}
 	}()
 	go func() {
-		w, err := b.RunVerification(a.id.PeerID, []string{aAddr})
+		w, err := b.RunVerification(a.id.Peer(), []string{aAddr})
 		done <- result{w, err}
 	}()
 
@@ -278,13 +298,13 @@ func TestTwoDaemonsReachTheSameWords(t *testing.T) {
 	}
 
 	// Verification is not admission and is recorded separately.
-	if a.members.IsVerified(b.id.PeerID) {
+	if a.members.IsVerified(b.id.Peer()) {
 		t.Error("the exchange recorded a verification on its own; only a person may")
 	}
-	if err := a.members.MarkVerified(b.id.PeerID); err != nil {
+	if err := a.members.MarkVerified(b.id.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if !a.members.IsVerified(b.id.PeerID) {
+	if !a.members.IsVerified(b.id.Peer()) {
 		t.Error("a confirmed verification was not recorded")
 	}
 }
@@ -297,10 +317,10 @@ func TestTwoDaemonsReachTheSameWords(t *testing.T) {
 func TestOnlyOneSideNeedsAnAddress(t *testing.T) {
 	a, _ := verifiableDaemon(t)
 	b, bAddr := verifiableDaemon(t)
-	if err := a.members.Allow(b.id.PeerID, "b"); err != nil {
+	if err := a.members.Allow(b.id.Peer(), "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.members.Allow(a.id.PeerID, "a"); err != nil {
+	if err := b.members.Allow(a.id.Peer(), "a"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -311,11 +331,11 @@ func TestOnlyOneSideNeedsAnAddress(t *testing.T) {
 	done := make(chan result, 2)
 	// A can reach B. B has no address for A at all.
 	go func() {
-		w, err := a.RunVerification(b.id.PeerID, []string{bAddr})
+		w, err := a.RunVerification(b.id.Peer(), []string{bAddr})
 		done <- result{w, err}
 	}()
 	go func() {
-		w, err := b.RunVerification(a.id.PeerID, nil)
+		w, err := b.RunVerification(a.id.Peer(), nil)
 		done <- result{w, err}
 	}()
 
@@ -386,7 +406,7 @@ func verifiedFlag(t *testing.T, out string) bool {
 
 func verifiableDaemon(t *testing.T) (*Daemon, string) {
 	t.Helper()
-	d, _ := testDaemon(t)
+	d, _ := testUserDaemon(t)
 	// TLS, because that is what a peer listener presents now (D-101). A plain
 	// server here does not fail fast — the client cannot handshake, so the
 	// exchange polls to its deadline and the test hangs for ninety seconds.
@@ -413,7 +433,7 @@ func TestTheFirstToTypeWaitsForTheOther(t *testing.T) {
 
 	// A knows B and starts immediately. B does not know A yet -- its user has not
 	// typed anything.
-	if err := a.members.Allow(b.id.PeerID, "b"); err != nil {
+	if err := a.members.Allow(b.id.Peer(), "b"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -423,17 +443,17 @@ func TestTheFirstToTypeWaitsForTheOther(t *testing.T) {
 	}
 	done := make(chan result, 2)
 	go func() {
-		w, err := a.RunVerification(b.id.PeerID, []string{bAddr})
+		w, err := a.RunVerification(b.id.Peer(), []string{bAddr})
 		done <- result{w, err}
 	}()
 
 	// B's user types a moment later, which is the ordinary case.
 	time.Sleep(1500 * time.Millisecond)
-	if err := b.members.Allow(a.id.PeerID, "a"); err != nil {
+	if err := b.members.Allow(a.id.Peer(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	go func() {
-		w, err := b.RunVerification(a.id.PeerID, []string{aAddr})
+		w, err := b.RunVerification(a.id.Peer(), []string{aAddr})
 		done <- result{w, err}
 	}()
 

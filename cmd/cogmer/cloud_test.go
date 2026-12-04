@@ -479,11 +479,7 @@ func TestTheFetchRouteRefusesAnotherUsersChainAndARemovedCloudKey(t *testing.T) 
 
 	// Another user's machine, whose chain verifies, is refused.
 	e := newMachine(t)
-	var p Phrase
-	for i := range p {
-		p[i] = byte(0x10 + i)
-	}
-	createUser(t, e, p, "Erin", "erin-laptop")
+	makePasskeyUser(t, e, newSoftPasskey(t))
 	if err := e.d.fetchListsFrom(cloudMachine{Machine: a.d.id.PeerID, Endpoint: a.addr}); err == nil {
 		t.Error("a machine answered another user's machine with its user's lists")
 	}

@@ -243,12 +243,12 @@ func TestAFailedFetchIsTriedAgainLaterAndNotAtOnce(t *testing.T) {
 // blobAs posts a request for an image as the given identity would.
 func blobAs(t *testing.T, d *Daemon, id *Identity, roomID, sha string, offset int64) *httptest.ResponseRecorder {
 	t.Helper()
-	ts, nonce, sig, err := signRequest(id, roomID, "")
+	c, err := signRequestAs(id, roomID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(blobRequest{Protocol: wireVersion, RoomID: roomID, SHA256: sha, Offset: offset,
-		PeerID: id.PeerID, Timestamp: ts, Nonce: nonce, Signature: sig})
+		PeerID: c.PeerID, Timestamp: c.Timestamp, Nonce: c.Nonce, Signature: c.Signature, Signer: c.Signer, Chain: c.Chain})
 	r := httptest.NewRequest(http.MethodPost, "/blob", bytes.NewReader(body))
 	w := httptest.NewRecorder()
 	d.PeerRoutes().ServeHTTP(w, r)
@@ -274,16 +274,16 @@ func TestOnlyAVerifiedGuestIsServedAnImage(t *testing.T) {
 	if w := blobAs(t, a.d, b.d.id, imageRoom, ref.SHA256, -1); w.Code != 400 {
 		t.Errorf("a negative offset gives %d", w.Code)
 	}
-	stranger := testIdentity(t)
+	stranger := newTestUser(t).machine(t, "stranger")
 	if w := blobAs(t, a.d, stranger, imageRoom, ref.SHA256, 0); w.Code != 401 || w.Body.Len() > 40 {
 		t.Errorf("a stranger gets %d with %d bytes", w.Code, w.Body.Len())
 	}
 	// A guest nobody has verified is refused as it is for turns (D-054).
-	unverified := testIdentity(t)
-	if err := a.d.members.Allow(unverified.PeerID, testLabel(unverified.PeerID)); err != nil {
+	unverified := newTestUser(t).machine(t, "unverified")
+	if err := a.d.members.Allow(unverified.Peer(), testLabel(unverified.Peer())); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.Invite(imageRoom, unverified.PeerID); err != nil {
+	if err := a.d.members.Invite(imageRoom, unverified.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	if w := blobAs(t, a.d, unverified, imageRoom, ref.SHA256, 0); w.Code != 401 {

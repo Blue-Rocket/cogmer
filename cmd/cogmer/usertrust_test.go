@@ -357,64 +357,6 @@ func TestAChangeToAFrozenV4EventFailsVerification(t *testing.T) {
 
 // --- a machine with no user identity is unchanged ---
 
-// A machine with no user identity signs under v3, its events verify and are stored
-// with their peer as signer and nothing of v4, its requests carry no chain and its
-// certificate no extension, and two such machines pair and sync as before.
-func TestAMachineOnlyPairingAndSyncBehaveAsBefore(t *testing.T) {
-	a := newOfflinePeer(t, trustRoom, trustRoomName)
-	b := newOfflinePeer(t, trustRoom, trustRoomName)
-	introduce(t, a, b, trustRoom)
-	if a.d.id.HasUser() || a.d.id.Peer() != a.d.id.PeerID {
-		t.Fatal("a test identity has a user")
-	}
-	a.say(t, trustRoom, "s", EventUserPrompt, "from a")
-	b.say(t, trustRoom, "s", EventUserPrompt, "from b")
-	settle(t, a, b, Room{RoomID: trustRoom})
-
-	for _, p := range []*offlinePeer{a, b} {
-		evs := heldEvents(t, p, trustRoom)
-		if contents(evs) != "from a,from b" {
-			t.Fatalf("the room holds %q", contents(evs))
-		}
-		for _, e := range evs {
-			if e.SigVersion != 3 || e.Signer != e.PeerID || e.Chain != nil || e.IdentityVersion != 0 || len(e.RemovalsSeen) != 0 {
-				t.Errorf("a machine-only event reads back as %+v", e)
-			}
-			if err := e.Verify(); err != nil {
-				t.Errorf("a machine-only event does not verify: %v", err)
-			}
-		}
-		var chains int
-		if err := p.store.db.QueryRow(`SELECT COUNT(*) FROM events WHERE chain IS NOT NULL OR identity_version IS NOT NULL OR removals_seen IS NOT NULL`).Scan(&chains); err != nil || chains != 0 {
-			t.Errorf("a machine-only room stores v4 fields: %d, %v", chains, err)
-		}
-	}
-	for _, w := range loadVectors(t).Events {
-		if e := fromWire(w); e.Verify() != nil {
-			t.Error("a frozen v3 event no longer verifies")
-		}
-	}
-
-	cred, err := signRequestAs(a.d.id, trustRoom, "")
-	if err != nil || cred.Chain != nil || cred.Signer != "" || cred.PeerID != a.d.id.PeerID {
-		t.Errorf("a machine-only request is %+v, %v", cred, err)
-	}
-	cert, err := peerCert(a.d.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, _ := x509.ParseCertificate(cert.Certificate[0])
-	if c, _ := certChain(parsed); c != nil {
-		t.Error("a machine-only certificate carries a chain")
-	}
-	// The address a request signs is recorded against the peer, which is one
-	// machine: its key is both the machine and the user.
-	ms, err := a.d.members.UserMachines(b.d.id.PeerID)
-	if err != nil || len(ms) != 1 || ms[0].MachineKey != b.d.id.PeerID {
-		t.Errorf("the peer's address is recorded as %+v, %v", ms, err)
-	}
-}
-
 // --- events signed for a user ---
 
 // A colleague verified the user once, on the user's first machine. A machine the user

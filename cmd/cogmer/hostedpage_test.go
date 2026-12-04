@@ -279,7 +279,7 @@ func TestAHostedPageSignsInWithItsPasskeyAndReadsAndActsInItsSession(t *testing.
 	if status != "200" || !bytes.Contains(body, []byte("a turn a hosted page reads")) {
 		t.Fatalf("a signed-in page asked for the room and got %s %.200s", status, body)
 	}
-	if status, body := s.postJSON("/pair/new", pairNewRequest{Peer: testIdentity(t).PeerID, Name: "Bob"}); status != "200" || !bytes.Contains(body, []byte(`"/pair/`)) {
+	if status, body := s.postJSON("/pair/new", pairNewRequest{Peer: newTestUser(t).id, Name: "Bob"}); status != "200" || !bytes.Contains(body, []byte(`"/pair/`)) {
 		t.Errorf("a signed-in page that began a pairing was answered %s %s", status, body)
 	}
 	if status, _ := s.get("/pair/new"); status != "405" {
@@ -639,10 +639,10 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_PASSKEY="+b64Strict.EncodeToString(pkcs8),
 		"COGMER_TEST_WAKE="+wakeStub.URL,
 		"COGMER_TEST_ROOM="+h.room.RoomName,
-		"COGMER_TEST_PEER="+testIdentity(t).PeerID,
+		"COGMER_TEST_PEER="+newTestUser(t).id,
 		"COGMER_TEST_TEXT=a turn the hosted page reads in node",
 		"COGMER_TEST_SELF="+h.d.id.Peer(),
-		"COGMER_TEST_PAIR_STRING="+pairingString(b.id.PeerID, bAddr, "Bob"),
+		"COGMER_TEST_PAIR_STRING="+pairingString(b.id.Peer(), bAddr, "Bob"),
 		"COGMER_TEST_WORDS="+wordsFile,
 		"COGMER_TEST_CLAIM_DIRECT=ws"+strings.TrimPrefix(freshDirect.URL, "http")+"/session",
 		"COGMER_TEST_CLAIM_KEY="+fresh.d.ownMachineKey(),
@@ -664,7 +664,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	if got, want := string(mustRead(t, wordsFile)), <-theirWords; got != want {
 		t.Errorf("the page compared %q and the colleague %q", got, want)
 	}
-	if !h.d.members.IsVerified(b.id.PeerID) {
+	if !h.d.members.IsVerified(b.id.Peer()) {
 		t.Error("the colleague the page paired with is not verified")
 	}
 	if len(claims) != 1 || claims[0] != "the token from the sign-up" || !fresh.d.id.HasUser() {
@@ -961,7 +961,7 @@ func TestAHostedUserPairsInTheSession(t *testing.T) {
 	if json.Unmarshal(body, &mine); !strings.HasPrefix(mine.String, h.d.id.Peer()) {
 		t.Errorf("the user's own pairing string is %q", body)
 	}
-	theirs := pairingString(b.id.PeerID, bAddr, "Bob")
+	theirs := pairingString(b.id.Peer(), bAddr, "Bob")
 	var r pairStringResponse
 	_, body = s.postJSON("/pair/string", pairStringRequest{String: theirs})
 	if json.Unmarshal(body, &r); !r.NeedName || r.Claim != "Bob" {
@@ -982,7 +982,7 @@ func TestAHostedUserPairsInTheSession(t *testing.T) {
 	if json.Unmarshal(body, &started); started.Words == "" || started.Words != <-theirWords {
 		t.Fatalf("the exchange was answered %s", body)
 	}
-	if _, body = s.postJSON("/verify/confirm", map[string]any{"pairId": r.PairID, "matched": true}); !h.d.members.IsVerified(b.id.PeerID) {
+	if _, body = s.postJSON("/verify/confirm", map[string]any{"pairId": r.PairID, "matched": true}); !h.d.members.IsVerified(b.id.Peer()) {
 		t.Errorf("a match was answered %s and recorded nothing", body)
 	}
 }

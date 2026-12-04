@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"testing"
 	"time"
 )
@@ -13,17 +12,33 @@ import (
 
 const oldRoom, oldRoomName = "11111111-2222-4333-8444-555555555555", "old-harbor"
 
-// becomeTestUser makes p's machine one of a new user's with the key it has, as the
-// identity page does, and returns the user.
-func becomeTestUser(t *testing.T, p *offlinePeer, name string) *testUser {
+// legacyTurn writes into the room of on's store, and of each store in at, a turn that key
+// signed under the scheme from before user identities, as a release before them left it, with
+// the sequence on reserves for key.
+func legacyTurn(t *testing.T, key *Identity, on *offlinePeer, text string, at ...*offlinePeer) {
 	t.Helper()
-	u := newTestUser(t)
-	chain := u.chainFor(p.d.id.private.Public().(ed25519.PublicKey), name)
-	p.d.home = t.TempDir()
-	if err := p.d.becomeUser(u.id, name, chain, u.shared, u.version); err != nil {
+	if key.HasUser() {
+		t.Fatal("a turn from before user identities is signed by a key that speaks for no user")
+	}
+	seq, err := on.d.members.ReserveSequence(oldRoom, key.PeerID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return u
+	ev, err := on.store.Append(seq, key, oldRoom, "s", EventUserPrompt, text, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range at {
+		if _, err := p.store.Insert(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// legacyKeyOf is p's machine key as a release before user identities held it, speaking for
+// no user.
+func legacyKeyOf(p *offlinePeer) *Identity {
+	return &Identity{PeerID: p.d.id.PeerID, PeerName: p.d.id.PeerName, private: p.d.id.private}
 }
 
 // linkAsTheMoveReleaseDid records that key is a machine of user, as the move release records it
@@ -45,20 +60,10 @@ func linkAsTheMoveReleaseDid(t *testing.T, m *Membership, key, user string) {
 // computed only from what the store and the links hold.
 func TestARoomFromBeforeUserIdentitiesIsFoundedByTheUsersItsLinksName(t *testing.T) {
 	a := newOfflinePeer(t, oldRoom, oldRoomName)
-	b := newOfflinePeer(t, oldRoom, oldRoomName)
-	introduce(t, a, b, oldRoom)
-	a.say(t, oldRoom, "s", EventUserPrompt, "from a before its user")
-	b.say(t, oldRoom, "s", EventUserPrompt, "from b before its user")
-	settle(t, a, b, Room{RoomID: oldRoom})
-	aKey, bKey := a.d.id.PeerID, b.d.id.PeerID
-
-	ua := becomeTestUser(t, a, "alice-laptop")
-	if a.d.members.EventListed(oldRoom) {
-		t.Fatal("becoming a user carried the room into a list kept as events")
-	}
-	if n := len(heldEvents(t, a, oldRoom)); n != 2 {
-		t.Fatalf("becoming a user wrote events into the room: it holds %d", n)
-	}
+	colleague := testIdentity(t)
+	legacyTurn(t, legacyKeyOf(a), a, "from a before its user")
+	legacyTurn(t, colleague, a, "from b before its user")
+	aKey, bKey := a.d.id.PeerID, colleague.PeerID
 
 	ub := newTestUser(t)
 	linkAsTheMoveReleaseDid(t, a.d.members, bKey, ub.id)
@@ -68,7 +73,7 @@ func TestARoomFromBeforeUserIdentitiesIsFoundedByTheUsersItsLinksName(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !g.Admitted[ua.id] || !g.Admitted[ub.id] || len(g.Admitted) != 2 {
+	if !g.Admitted[a.d.id.User] || !g.Admitted[ub.id] || len(g.Admitted) != 2 {
 		t.Fatalf("the room's founders are %+v, want the two users whose keys wrote its turns", g.Admitted)
 	}
 	if !g.Counts(aKey, aKey, 1) || !g.Counts(bKey, bKey, 1) {

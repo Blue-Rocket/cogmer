@@ -347,15 +347,12 @@ func TestAPrunedMachineFoundsARoomFromBeforeUsersAsAnUnprunedOneDoes(t *testing.
 	a := newOfflinePeer(t, oldRoom, oldRoomName)
 	b := newOfflinePeer(t, oldRoom, oldRoomName)
 	introduce(t, a, b, oldRoom)
-	a.say(t, oldRoom, "s", EventUserPrompt, "before a")
-	b.say(t, oldRoom, "s", EventUserPrompt, "before b")
-	settle(t, a, b, Room{RoomID: oldRoom})
-	aKey, bKey := a.d.id.PeerID, b.d.id.PeerID
-	ub := becomeTestUser(t, b, "bob-desktop")
-	ua := becomeTestUser(t, a, "alice-laptop")
+	// Each machine's key wrote a turn before its user existed, and both machines hold both.
+	legacyTurn(t, legacyKeyOf(a), a, "before a", b)
+	legacyTurn(t, legacyKeyOf(b), b, "before b", a)
 	// Each machine holds the link of the other's key to its user, as the move release records it.
-	linkAsTheMoveReleaseDid(t, a.d.members, bKey, ub.id)
-	linkAsTheMoveReleaseDid(t, b.d.members, aKey, ua.id)
+	linkAsTheMoveReleaseDid(t, a.d.members, b.d.id.PeerID, b.d.id.User)
+	linkAsTheMoveReleaseDid(t, b.d.members, a.d.id.PeerID, a.d.id.User)
 	sayBig(t, a, oldRoom, 0, 30)
 	settle(t, a, b, Room{RoomID: oldRoom})
 	noConfig(t, a)

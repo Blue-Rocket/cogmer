@@ -89,11 +89,7 @@ func TestAMachineErasesNothingForARequestItShouldNotObey(t *testing.T) {
 	a, b := twoCloudMachines(t)
 	// a stranger: a machine of another user, with a chain of its own
 	c := newMachine(t)
-	var other Phrase
-	for i := range other {
-		other[i] = byte(0x50 + i)
-	}
-	createUser(t, c, other, "Eve", "elsewhere")
+	makePasskeyUser(t, c, newSoftPasskey(t))
 	exited := 0
 	b.d.afterRetire = func() { exited++ }
 	holdKeys(t, b)

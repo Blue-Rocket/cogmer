@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,12 +138,12 @@ func get(t *testing.T, d *Daemon, addr, expect string) (int, error) {
 // it would be a deadlock (D-101). What keeps an unverified peer harmless is a layer
 // up: D-054 refuses its events either way.
 func TestARecordedButUnverifiedPeerCanConnect(t *testing.T) {
-	server, _ := testDaemon(t)
-	client, _ := testDaemon(t)
-	if err := server.members.Allow(client.id.PeerID, "c"); err != nil {
+	server, _ := testUserDaemon(t)
+	client, _ := testUserDaemon(t)
+	if err := server.members.Allow(client.id.Peer(), "c"); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.members.Allow(server.id.PeerID, "s"); err != nil {
+	if err := client.members.Allow(server.id.Peer(), "s"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -151,7 +152,7 @@ func TestARecordedButUnverifiedPeerCanConnect(t *testing.T) {
 	// required it would make the only route to it unreachable and nobody could
 	// ever pair. If this test is ever seen failing, the fix is not to verify the
 	// peers here (D-101).
-	if server.members.IsVerified(client.id.PeerID) || client.members.IsVerified(server.id.PeerID) {
+	if server.members.IsVerified(client.id.Peer()) || client.members.IsVerified(server.id.Peer()) {
 		t.Fatal("this test is meaningless unless both peers are unverified")
 	}
 
@@ -169,11 +170,11 @@ func TestARecordedButUnverifiedPeerCanConnect(t *testing.T) {
 // cheaper than refusing after a body has been read, and it means an unknown peer
 // never reaches a route at all.
 func TestAStrangerCompletesNoHandshake(t *testing.T) {
-	server, _ := testDaemon(t)
-	stranger, _ := testDaemon(t)
+	server, _ := testUserDaemon(t)
+	stranger, _ := testUserDaemon(t)
 	// The stranger knows the server, so the refusal can only come from the
 	// server's side of the pin.
-	if err := stranger.members.Allow(server.id.PeerID, "s"); err != nil {
+	if err := stranger.members.Allow(server.id.Peer(), "s"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -186,15 +187,15 @@ func TestAStrangerCompletesNoHandshake(t *testing.T) {
 // When a dial is for one named peer, reaching a different key at that address is
 // refused — which is what an address quietly changing hands looks like.
 func TestAnAddressAnsweringForAnotherKeyIsRefused(t *testing.T) {
-	server, _ := testDaemon(t)
-	client, _ := testDaemon(t)
-	other, _ := testDaemon(t)
-	for _, p := range []string{client.id.PeerID, other.id.PeerID} {
+	server, _ := testUserDaemon(t)
+	client, _ := testUserDaemon(t)
+	other, _ := testUserDaemon(t)
+	for _, p := range []string{client.id.Peer(), other.id.Peer()} {
 		if err := server.members.Allow(p, testLabel(p)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, p := range []string{server.id.PeerID, other.id.PeerID} {
+	for _, p := range []string{server.id.Peer(), other.id.Peer()} {
 		if err := client.members.Allow(p, testLabel(p)); err != nil {
 			t.Fatal(err)
 		}
@@ -206,42 +207,78 @@ func TestAnAddressAnsweringForAnotherKeyIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("an address answering for a different key was accepted")
 	}
-	if !strings.Contains(err.Error(), "different key") {
+	if !strings.Contains(err.Error(), "answers for a different") {
 		t.Errorf("refused for the wrong reason: %v", err)
 	}
 }
 
-// A peer server negotiates the peer ALPN protocol with a daemon that offers it, and
-// accepts a daemon that offers none, as an older one does (D-338, a dialer reaches a
-// machine through the relay by its key, and first at a public name when it knows one).
-func TestAPeerServerNegotiatesThePeerProtocolAndAcceptsNone(t *testing.T) {
-	server, _ := testDaemon(t)
-	client, _ := testDaemon(t)
-	if err := server.members.Allow(client.id.PeerID, "c"); err != nil {
+// A machine that presents no chain completes no handshake, even when the server has recorded,
+// verified and admitted its key, since it speaks for no passkey user (D-370, a passkey user
+// counts only with a stamp from cogmer's stamp service).
+func TestAMachineThatPresentsNoChainCompletesNoHandshake(t *testing.T) {
+	server, room := testUserDaemon(t)
+	bare, _ := testDaemon(t)
+	if err := server.members.Allow(bare.id.PeerID, "bare"); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.members.Allow(server.id.PeerID, "s"); err != nil {
+	if err := server.members.MarkVerified(bare.id.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.members.Invite(room.RoomID, bare.id.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := bare.members.Allow(server.id.Peer(), "s"); err != nil {
+		t.Fatal(err)
+	}
+	addr := servePeerTLS(t, server)
+	if _, err := get(t, bare, addr, server.id.PeerID); err == nil {
+		t.Fatal("a machine that presents no chain completed a connection")
+	}
+	// Nor does a server that presents none: a passkey user's machine dialing a bare one
+	// refuses it.
+	client, _ := testUserDaemon(t)
+	if err := client.members.Allow(bare.id.PeerID, "bare"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := get(t, client, servePeerTLS(t, bare), bare.id.PeerID); err == nil || !strings.Contains(err.Error(), "no chain") {
+		t.Errorf("a server that presents no chain was not refused for it: %v", err)
+	}
+}
+
+// A peer server negotiates the peer ALPN protocol with a daemon that offers it, and refuses a
+// handshake that offers none or offers only another protocol (D-338, a dialer reaches a machine
+// through the relay by its key, and first at a public name when it knows one).
+func TestAPeerServerNegotiatesThePeerProtocolAndRefusesAHandshakeWithoutIt(t *testing.T) {
+	server, _ := testUserDaemon(t)
+	client, _ := testUserDaemon(t)
+	if err := server.members.Allow(client.id.Peer(), "c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.members.Allow(server.id.Peer(), "s"); err != nil {
 		t.Fatal(err)
 	}
 	addr := servePeerListener(t, server)
-	for _, offer := range [][]string{{peerALPN}, nil} {
+	for _, offer := range [][]string{{peerALPN}, {"h2", peerALPN}, nil, {"http/1.1"}} {
 		conf, err := client.clientConfig(server.id.PeerID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		conf.NextProtos = offer
 		conn, err := tls.Dial("tcp", addr, conf)
+		if !slices.Contains(offer, peerALPN) {
+			if err == nil {
+				_ = conn.Close()
+				t.Errorf("a handshake offering %v was accepted", offer)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatalf("a handshake offering %v was refused: %v", offer, err)
 		}
 		got := conn.ConnectionState().NegotiatedProtocol
 		_ = conn.Close()
-		want := ""
-		if offer != nil {
-			want = peerALPN
-		}
-		if got != want {
-			t.Errorf("offering %v negotiated %q, want %q", offer, got, want)
+		if got != peerALPN {
+			t.Errorf("offering %v negotiated %q, want %q", offer, got, peerALPN)
 		}
 	}
 }

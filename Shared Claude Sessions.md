@@ -598,9 +598,11 @@ create, join and invite into no room, take no room offered to them, and pair onl
 passkey identity, and each says so and offers the move, and their sessions share nothing and
 are given nothing, so that no colleague comes to depend on an identity that is leaving.
 
-A passkey user's machine connects to no machine of a user made before passkeys, pairs with no
-such user, takes no room such a user offers and verifies no such user, so that every colleague a
-passkey user meets belongs to a service cogmer certified.
+A passkey user's machine connects to no machine that does not speak for a passkey user, whether
+that machine's user was made before passkeys or that machine has no user identity. It pairs with
+no such machine's user, takes no room such a machine offers, serves such a machine no room and
+verifies no such user, so that every colleague a passkey user meets belongs to a service cogmer
+certified.
 
 For a user made before passkeys, whoever holds the recovery phrase is the user. The
 phrase is the only way back to such an identity once every machine is gone, so a user who

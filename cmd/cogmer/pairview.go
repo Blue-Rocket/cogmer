@@ -136,6 +136,11 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 // pairNew records the colleague a pairing is with and holds the pairing open, and gives
 // its id, or what stopped it.
 func (d *Daemon) pairNew(req pairNewRequest) (id, problem string) {
+	// Only a passkey user is paired with, since no other carries a stamp (D-370, a passkey
+	// user counts only with a stamp from cogmer's stamp service).
+	if err := refuseColleagueWithoutPasskey(req.Peer); err != nil {
+		return "", err.Error()
+	}
 	// The colleague is recorded with the name the user gives them now, before the
 	// ceremony, and is unverified until the words match (D-313, a colleague has a name
 	// only when the user gives one). An unverified

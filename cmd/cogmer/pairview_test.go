@@ -274,7 +274,7 @@ func peerLabel(t *testing.T, d *Daemon, peerID string) (string, bool) {
 func TestTheThreeEndingsOfAPairing(t *testing.T) {
 	t.Run("abandoned leaves the named, unverified row", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		startPairing(t, d, peer, "alice")
 
 		label, present := peerLabel(t, d, peer)
@@ -293,7 +293,7 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 
 	t.Run("differed takes back a name it gave a colleague recorded with none", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		if _, err := d.members.db.Exec(`INSERT INTO known_peers (peer_id, name, added_at) VALUES (?, '', '2026-01-01T00:00:00Z')`, peer); err != nil {
 			t.Fatal(err)
 		}
@@ -310,7 +310,7 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 
 	t.Run("differed after an abandoned pairing takes back the name", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		startPairing(t, d, peer, "alice")
 		// Abandoned, and resumed: the resumed pairing created nothing and named nobody.
 		id := startPairing(t, d, peer, "")
@@ -319,14 +319,14 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 		if label != "" {
 			t.Errorf("an intercepted key never verified kept the colleague's name %q after a mismatch (present=%v)", label, present)
 		}
-		if err := d.members.Allow(testIdentity(t).PeerID, "alice"); err != nil {
+		if err := d.members.Allow(newTestUser(t).id, "alice"); err != nil {
 			t.Errorf("the name is not free for the real colleague: %v", err)
 		}
 	})
 
 	t.Run("differed on a verified colleague takes nothing back", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		confirm(t, d, startPairing(t, d, peer, "alice"), true)
 		confirm(t, d, startPairing(t, d, peer, ""), false)
 		if label, present := peerLabel(t, d, peer); !present || label != "alice" || !d.members.IsVerified(peer) {
@@ -336,7 +336,7 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 
 	t.Run("matched writes the name and the verification", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		id := startPairing(t, d, peer, "alice")
 		confirm(t, d, id, true)
 
@@ -350,7 +350,7 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 
 	t.Run("differed keeps the key with no name, marked as mismatched", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		id := startPairing(t, d, peer, "alice")
 		confirm(t, d, id, false)
 
@@ -366,7 +366,7 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 
 	t.Run("differed does NOT discard a peer it did not create", func(t *testing.T) {
 		d, _ := testDaemon(t)
-		peer := testIdentity(t).PeerID
+		peer := newTestUser(t).id
 		// A colleague of long standing, known, named and verified. A key never verified
 		// has its name taken back, as the subtest above shows.
 		if err := d.members.Allow(peer, "bob"); err != nil {
@@ -420,7 +420,7 @@ func TestATakenNameIsRefusedBeforeTheCeremony(t *testing.T) {
 // address the command reached the daemon at.
 func TestAPairingPageIsAnsweredAsAPathAndJoinedToTheDaemonsAddress(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t).PeerID
+	peer := newTestUser(t).id
 	body, _ := json.Marshal(pairNewRequest{Peer: peer, Name: "bob"})
 	req := httptest.NewRequest(http.MethodPost, "http://u1.example.net/pair/new", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -444,5 +444,24 @@ func TestAPairingPageIsAnsweredAsAPathAndJoinedToTheDaemonsAddress(t *testing.T)
 	whole := "http://127.0.0.1:4782/pair/abc"
 	if got := localPageURL(whole); got != whole {
 		t.Errorf("a whole address became %q", got)
+	}
+}
+
+// A pairing with an identifier that is not a passkey user's, a machine's own key or an
+// identity made from a recovery phrase, is refused before anything is recorded, since neither
+// carries a stamp (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
+func TestAPairingWithSomebodyWhoIsNoPasskeyUserIsRefused(t *testing.T) {
+	d, _ := testUserDaemon(t)
+	for name, peer := range map[string]string{
+		"a machine's key":                testIdentity(t).PeerID,
+		"an identity made from a phrase": newPhraseTestUser(t).id,
+	} {
+		id, problem := d.pairNew(pairNewRequest{Peer: peer, Name: "bob"})
+		if id != "" || problem == "" {
+			t.Errorf("%s: a pairing was held open", name)
+		}
+		if d.members.Knows(peer) {
+			t.Errorf("%s: the refused colleague was recorded", name)
+		}
 	}
 }

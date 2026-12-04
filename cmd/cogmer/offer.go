@@ -88,6 +88,9 @@ func offerBytes(peerID, roomID, roomName, endpoint, ts, nonce string) []byte {
 }
 
 func (d *Daemon) signOffer(r Room, endpoint string) (offerRequest, error) {
+	if !d.id.HasUser() {
+		return offerRequest{}, errors.New("this machine has no user identity, so no machine would take its offer")
+	}
 	if d.id.private == nil {
 		return offerRequest{}, errors.New("no private key: this peer cannot prove who it is")
 	}
@@ -104,10 +107,8 @@ func (d *Daemon) signOffer(r Room, endpoint string) (offerRequest, error) {
 		Signature: base64.RawURLEncoding.EncodeToString(
 			ed25519.Sign(d.id.private, offerBytes(d.id.Peer(), r.RoomID, r.RoomName, endpoint, ts, nonce))),
 	}
-	if d.id.HasUser() {
-		c := *d.id.Chain
-		o.Signer, o.Chain = d.id.PeerID, &c
-	}
+	c := *d.id.Chain
+	o.Signer, o.Chain = d.id.PeerID, &c
 	if g := d.guestList(r.RoomID); g != nil && g.Enclave {
 		o.Enclave = d.enclaveFounding(r.RoomID)
 	}
@@ -143,20 +144,23 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported protocol", http.StatusBadRequest)
 		return
 	}
-	// The key that signed is the host's own, or under a chain the host machine's,
-	// which must speak for the user the offer names and be neither removed nor
-	// suspended (D-220, a removal names the last event of a machine that counts).
-	signer := req.PeerID
-	if req.Chain != nil {
-		signer = req.Signer
-		if _, err := d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now()); err != nil {
-			http.Error(w, "unauthenticated", http.StatusUnauthorized)
-			return
-		}
-		if err := refusePhraseColleague(req.PeerID); err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
+	// The key that signed is the host machine's, which must speak for the user the offer
+	// names under its chain and be neither removed nor suspended (D-220, a removal names the
+	// last event of a machine that counts). An offer with no chain is from a machine that
+	// speaks for no passkey user, and is refused (D-370, a passkey user counts only with a
+	// stamp from cogmer's stamp service).
+	if req.Chain == nil {
+		http.Error(w, "the offer carries no chain to a user, so it speaks for no passkey user", http.StatusForbidden)
+		return
+	}
+	signer := req.Signer
+	if _, err := d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now()); err != nil {
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return
+	}
+	if err := refuseColleagueWithoutPasskey(req.PeerID); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
 	}
 	pub, err := PublicFromPeerID(signer)
 	if err != nil || connectedAs(r, signer) != nil {

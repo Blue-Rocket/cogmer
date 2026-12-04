@@ -28,6 +28,27 @@ func testDaemon(t *testing.T) (*Daemon, Room) {
 	return d, room
 }
 
+// testUserDaemon is testDaemon for a machine of a passkey user of its own, with the user's
+// shared key, as every machine that takes part with another does (D-370, a passkey user counts
+// only with a stamp from cogmer's stamp service). Its room is founded by the user.
+func testUserDaemon(t *testing.T) (*Daemon, Room) {
+	t.Helper()
+	m := testMembership(t)
+	u := newTestUser(t)
+	id := u.machine(t, "machine")
+	if err := saveSharedKey(u.shared, u.version); err != nil {
+		t.Fatal(err)
+	}
+	room, err := m.CreateRoom(id.Peer(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{id: id, members: m}
+	t.Cleanup(d.closeStores)
+	t.Cleanup(d.background.Wait)
+	return d, room
+}
+
 func testMembership(t *testing.T) *Membership {
 	t.Helper()
 	setHome(t, t.TempDir())

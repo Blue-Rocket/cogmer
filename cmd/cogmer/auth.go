@@ -31,28 +31,27 @@ import (
 
 const (
 	authTolerance = 2 * time.Minute
-	authTag       = protocolNamespace + "/sync-request/v4"
 	// authTagV5 is the scheme a machine signs under for its user (D-044, sync
 	// requests are signed): the request names the user as its peer and the machine
-	// key that signed it, and carries the chain that ties the one to the other beside
-	// the signed fields. v4 stays as it was for a machine with no user identity.
+	// key that signed for it, and carries the chain that ties the one to the other beside
+	// the signed fields.
 	authTagV5 = protocolNamespace + "/sync-request/v5"
 )
 
-// requestCreds is what a request carries to say who is asking: the peer, and under
-// v5 the machine key that signed for it and the chain from that key to the peer.
+// requestCreds is what a request carries to say who is asking: the user, the machine key
+// that signed for it and the chain from that key to the user.
 type requestCreds struct {
 	PeerID, Timestamp, Nonce, Signature, Endpoint, Signer string
 	Chain                                                 *Chain
 }
 
-// signRequestAs signs a request's credentials under v5 when this machine speaks for
-// a user, and under v4 otherwise, so a machine with no user identity asks exactly as
-// it always has.
+// signRequestAs signs a request's credentials as the user this machine speaks for, by its own
+// key with its chain beside. A machine with no user identity asks nothing of another machine,
+// which would refuse it (D-370, a passkey user counts only with a stamp from cogmer's stamp
+// service).
 func signRequestAs(id *Identity, roomID, endpoint string) (requestCreds, error) {
 	if !id.HasUser() {
-		ts, nonce, sig, err := signRequest(id, roomID, endpoint)
-		return requestCreds{PeerID: id.PeerID, Timestamp: ts, Nonce: nonce, Signature: sig, Endpoint: endpoint}, err
+		return requestCreds{}, errors.New("this machine has no user identity, so no machine would take its request")
 	}
 	if id.private == nil {
 		return requestCreds{}, errors.New("no private key: this peer cannot prove who it is")
@@ -94,55 +93,8 @@ func requestBytesV5(peerID, signer, roomID, ts, nonce, endpoint string) []byte {
 	return []byte(b.String())
 }
 
-// requestMachine is the machine that made a request: the key that signed a v5
-// request, and the peer itself for v4, where a peer is one machine.
-func (r syncRequest) requestMachine() string {
-	if r.Chain != nil {
-		return r.Signer
-	}
-	return r.PeerID
-}
-
-// signRequest produces the credentials a peer presents when asking to sync.
-func signRequest(id *Identity, roomID, endpoint string) (ts, nonce, sig string, err error) {
-	if id.private == nil {
-		return "", "", "", errors.New("no private key: this peer cannot prove who it is")
-	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return "", "", "", err
-	}
-	nonce = base64.RawURLEncoding.EncodeToString(raw)
-	ts = time.Now().UTC().Format(time.RFC3339Nano)
-	sig = base64.RawURLEncoding.EncodeToString(
-		ed25519.Sign(id.private, requestBytes(id.PeerID, roomID, ts, nonce, endpoint)))
-	return ts, nonce, sig, nil
-}
-
-// requestBytes is what a request signature covers.
-//
-// The `have` map is deliberately not covered. Altering it gains an authenticated
-// peer nothing -- it can ask for everything anyway -- and canonicalising a map for
-// signing invites the kind of ambiguity length-prefixing exists to avoid.
-func requestBytes(peerID, roomID, ts, nonce, endpoint string) []byte {
-	var b strings.Builder
-	put := func(s string) {
-		var n [4]byte
-		binary.BigEndian.PutUint32(n[:], uint32(len(s)))
-		b.Write(n[:])
-		b.WriteString(s)
-	}
-	put(authTag)
-	put(peerID)
-	put(roomID)
-	put(ts)
-	put(nonce)
-	// The caller's endpoint is signed because a peer acts on it -- it polls there.
-	// An unsigned one could redirect a peer's polling, which forges nothing but
-	// denies plenty.
-	put(endpoint)
-	return []byte(b.String())
-}
+// requestMachine is the machine that made a request: the key that signed it.
+func (r syncRequest) requestMachine() string { return r.Signer }
 
 // replayGuard remembers nonces for as long as a timestamp could still be accepted.
 type replayGuard struct {
@@ -196,30 +148,28 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	if err != nil {
 		return fmt.Errorf("signature is not valid base64url: %w", err)
 	}
-	var link ChainLink
+	// A request with no chain is from a machine that speaks for no passkey user, which is
+	// refused (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
 	if req.Chain == nil {
-		pub, err := PublicFromPeerID(req.PeerID)
-		if err != nil {
-			return err
-		}
-		if !ed25519.Verify(pub, requestBytes(req.PeerID, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint), sig) {
-			return errors.New("signature does not match the peer id presenting it")
-		}
-	} else {
-		// v5: the machine that signed speaks for the user the request names, and
-		// only while it is neither removed nor suspended (D-044, sync requests are signed; D-220, a removal
-		// names the last event of a machine that counts; D-234, a suspended
-		// machine's sync requests are refused).
-		pub, err := PublicFromPeerID(req.Signer)
-		if err != nil {
-			return fmt.Errorf("signer: %w", err)
-		}
-		if !ed25519.Verify(pub, requestBytesV5(req.PeerID, req.Signer, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint), sig) {
-			return errors.New("signature does not match the machine presenting it")
-		}
-		if link, err = d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now()); err != nil {
-			return fmt.Errorf("%s does not speak for %s: %w", PeerName(req.Signer), PeerName(req.PeerID), err)
-		}
+		return errors.New("the request carries no chain to a user, so it speaks for no passkey user")
+	}
+	// The machine that signed speaks for the user the request names, and only while it is
+	// neither removed nor suspended (D-044, sync requests are signed; D-220, a removal names
+	// the last event of a machine that counts; D-234, a suspended machine's sync requests are
+	// refused).
+	pub, err := PublicFromPeerID(req.Signer)
+	if err != nil {
+		return fmt.Errorf("signer: %w", err)
+	}
+	if !ed25519.Verify(pub, requestBytesV5(req.PeerID, req.Signer, req.RoomID, req.Timestamp, req.Nonce, req.Endpoint), sig) {
+		return errors.New("signature does not match the machine presenting it")
+	}
+	link, err := d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now())
+	if err != nil {
+		return fmt.Errorf("%s does not speak for %s: %w", PeerName(req.Signer), PeerName(req.PeerID), err)
+	}
+	if err := refuseColleagueWithoutPasskey(req.PeerID); err != nil {
+		return err
 	}
 
 	t, err := time.Parse(time.RFC3339Nano, req.Timestamp)
@@ -233,12 +183,10 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	if !d.replay.admit(req.Nonce, now) {
 		return errors.New("nonce already used; this is a replayed request")
 	}
-	if req.Chain != nil {
-		// Kept once the request has passed every check of who is asking, so that
-		// this machine knows the machine before any event of it arrives.
-		if err := d.members.StoreChain(*req.Chain); err != nil {
-			log.Printf("sync: could not keep the chain of %s: %v", PeerName(req.Signer), err)
-		}
+	// Kept once the request has passed every check of who is asking, so that this machine
+	// knows the machine before any event of it arrives.
+	if err := d.members.StoreChain(*req.Chain); err != nil {
+		log.Printf("sync: could not keep the chain of %s: %v", PeerName(req.Signer), err)
 	}
 
 	// Who is established. Whether they may is a separate question, and answering
@@ -250,18 +198,13 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	// A passkey user's cloud session asks for a room only once its user's passkey has signed that
 	// the session takes part there (D-381, a passkey user's cloud session takes part in a room
 	// only with a record their passkey signs for that session and room).
-	if req.Chain != nil {
-		if err := d.members.checkJoined(req.PeerID, link, req.Chain, roomID); err != nil {
-			return fmt.Errorf("%s may not ask for the room: %w", PeerName(req.Signer), err)
-		}
+	if err := d.members.checkJoined(req.PeerID, link, req.Chain, roomID); err != nil {
+		return fmt.Errorf("%s may not ask for the room: %w", PeerName(req.Signer), err)
 	}
 	// An enclave is held only by machines on computers their users control, and by cloud
 	// sessions (D-374, an enclave is a room type fixed at creation, which admits only machines
 	// on computers their users control or hosted by operators it allows).
 	if roomID != "" && d.members.IsEnclave(roomID) {
-		if req.Chain == nil {
-			return errors.New("an enclave admits only a machine that speaks for a user")
-		}
 		if err := admitsToEnclave(link, d.members.EnclaveCustodians(roomID)); err != nil {
 			return fmt.Errorf("%s may not hold the enclave: %w", PeerName(req.Signer), err)
 		}

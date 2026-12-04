@@ -109,15 +109,16 @@ func (d *Daemon) guestChangeRefusal(op, user string) string {
 	return ""
 }
 
-// refusePhraseColleague refuses a colleague's user whose identity was made from a recovery
-// phrase, for a connection between machines, a verification step, a pairing and an offer: the
-// general release meets only users of a domain whose operator cogmer's root certified (D-370, a
-// passkey user counts only with a stamp from cogmer's stamp service), and a phrase identity takes
-// part in nothing it runs (D-372, a state directory from a release before passkey identities runs
-// only in the move release).
-func refusePhraseColleague(user string) error {
+// refuseColleagueWithoutPasskey refuses a colleague's identifier that is not a passkey user's,
+// for a connection between machines, a sync request, a verification step, a pairing and an
+// offer: an identity made from a recovery phrase takes part in nothing the general release
+// runs (D-372, a state directory from a release before passkey identities runs only in the
+// move release), and a machine key that speaks for no user carries no stamp, so the general
+// release meets only users of a domain whose operator cogmer's root certified (D-370, a passkey
+// user counts only with a stamp from cogmer's stamp service).
+func refuseColleagueWithoutPasskey(user string) error {
 	if IsP256ID(user) {
 		return nil
 	}
-	return errors.New("that colleague's identity was made from a recovery phrase, which takes part in nothing until they move to a passkey identity")
+	return errors.New("that colleague is not a passkey user, and only a passkey user takes part; an identity made from a recovery phrase takes part once its user moves to a passkey identity")
 }

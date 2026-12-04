@@ -71,18 +71,16 @@ func (d *Daemon) signedVerifyMessage(step string, payload []byte) verifyMessage 
 	return msg
 }
 
-// checkVerifyMessage checks a step's signature. Without a chain it is the peer's own
-// key that signs, as it always was. With one, the machine key signs over the user's
-// identifier, and the chain must tie that key to the user and the machine must be
-// neither removed nor suspended (D-220, a removal names the last event of a machine
-// that counts; D-234, a suspended machine is refused). The verification is the
-// user's, so whichever machine of theirs answers, it is the user who is verified.
+// checkVerifyMessage checks a step's signature. The machine key signs over the user's
+// identifier, and the chain must tie that key to the user and the machine must be neither
+// removed nor suspended (D-220, a removal names the last event of a machine that counts;
+// D-234, a suspended machine is refused). The verification is the user's, so whichever
+// machine of theirs answers, it is the user who is verified. A step with no chain is from a
+// machine that speaks for no passkey user, and is refused (D-370, a passkey user counts only
+// with a stamp from cogmer's stamp service).
 func (d *Daemon) checkVerifyMessage(msg verifyMessage, payload, sig []byte) error {
 	if msg.Chain == nil {
-		if !checkVerify(msg.PeerID, msg.Step, payload, sig) {
-			return errors.New("signature does not match the peer id presenting it")
-		}
-		return nil
+		return errors.New("the step carries no chain to a user, so it speaks for no passkey user")
 	}
 	pub, err := PublicFromPeerID(msg.Signer)
 	if err != nil {
@@ -94,7 +92,7 @@ func (d *Daemon) checkVerifyMessage(msg verifyMessage, payload, sig []byte) erro
 	if _, err := d.members.checkLiveChain(msg.PeerID, msg.Signer, *msg.Chain, time.Now()); err != nil {
 		return fmt.Errorf("%s does not speak for %s: %w", PeerName(msg.Signer), PeerName(msg.PeerID), err)
 	}
-	return refusePhraseColleague(msg.PeerID)
+	return refuseColleagueWithoutPasskey(msg.PeerID)
 }
 
 // startVerify opens a session for a peer, replacing any earlier one. A second
@@ -165,7 +163,7 @@ func (d *Daemon) handleVerify(w http.ResponseWriter, r *http.Request) {
 	// The machine that signed is the machine on the other end of this pinned
 	// connection, so a step cannot be relayed from another connection (D-048, each
 	// machine proves its presence over a connection pinned to its key).
-	if msg.Chain != nil && r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 		if pub, ok := r.TLS.PeerCertificates[0].PublicKey.(ed25519.PublicKey); !ok || PeerIDFromPublic(pub) != msg.Signer {
 			http.Error(w, "the step is signed by a machine other than the one connected", http.StatusUnauthorized)
 			return
