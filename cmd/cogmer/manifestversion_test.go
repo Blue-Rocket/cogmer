@@ -110,3 +110,45 @@ func TestTheReleaseScriptRefusesTheTestRootTag(t *testing.T) {
 		t.Error("release.sh began a build before refusing the testroot tag")
 	}
 }
+
+// scripts/release.sh builds only with the toolchain go.mod pins, read from go.mod itself so the two
+// cannot name different versions, and sets GOTOOLCHAIN to it so that the caller's environment
+// cannot choose another. It refuses before building anything when go reports another version.
+func TestTheReleaseScriptBuildsOnlyWithThePinnedToolchain(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/release.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := pinnedToolchain(t)
+	release := func(goVersion string) (string, bool) {
+		t.Helper()
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "go.mod"), mustRead(t, "../../go.mod"))
+		if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeExecutable(filepath.Join(dir, "scripts", "release.sh"), script, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// A stand-in go that reports goVersion, or the GOTOOLCHAIN the script set, and builds nothing.
+		bin := t.TempDir()
+		standInProgram(t, bin, "go", `case "$1" in
+env) echo ;;
+version) echo "go version ${GO_REPORTS:-$GOTOOLCHAIN} linux/amd64" ;;
+*) echo "stand-in go: $*" >&2; exit 1 ;;
+esac`, "")
+		cmd := exec.Command("bash", filepath.Join(dir, "scripts", "release.sh"), "0.0.0")
+		cmd.Env = append(os.Environ(), "PATH="+pathWith(bin), "GO_REPORTS="+goVersion, "GOTOOLCHAIN=local")
+		out, _ := cmd.CombinedOutput()
+		_, statErr := os.Stat(filepath.Join(dir, "dist"))
+		return string(out), statErr == nil
+	}
+	out, built := release("go1.0.0")
+	if !strings.Contains(out, "not the "+pinned+" that go.mod pins") || built {
+		t.Errorf("release.sh with go reporting go1.0.0 began a build or did not say why it refused:\n%s", out)
+	}
+	out, built = release("")
+	if strings.Contains(out, "go.mod pins") || !built {
+		t.Errorf("release.sh did not set GOTOOLCHAIN to the pinned %s over the caller's GOTOOLCHAIN=local:\n%s", pinned, out)
+	}
+}

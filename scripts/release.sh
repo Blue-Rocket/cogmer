@@ -25,6 +25,22 @@ if go env GOFLAGS | grep -q testroot; then
   echo "GOFLAGS names the testroot tag, which builds the test root's key into the program; refusing to build a release" >&2
   exit 1
 fi
+
+# Every build is made by the toolchain go.mod pins, whatever the caller's environment asks for, since
+# the hashes this script commits authorize each build, and anyone who rebuilds from the commit to
+# check them needs the same compiler. GOTOOLCHAIN set to the pinned version makes go use that version,
+# fetching it once if it is not on the machine, and the build stops if go reports any other.
+toolchain="$(awk '$1 == "toolchain" {print $2}' go.mod 2>/dev/null)"
+if [ -z "$toolchain" ]; then
+  echo "go.mod pins no toolchain, so a build could not be reproduced from the commit; refusing to build a release" >&2
+  exit 1
+fi
+export GOTOOLCHAIN="$toolchain"
+running="$(go version | awk '{print $3}')"
+if [ "$running" != "$toolchain" ]; then
+  echo "go is ${running:-unknown}, not the ${toolchain} that go.mod pins; refusing to build a release" >&2
+  exit 1
+fi
 rm -rf dist && mkdir -p dist/programs dist/builds
 
 # Stripped, because -s -w removes a symbol table and DWARF that nothing here reads and that cost
@@ -48,6 +64,10 @@ for t in $targets; do
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -ldflags "$flags" -o "dist/programs/$name" ./cmd/cogmer
   if go version -m "dist/programs/$name" | grep -q testroot; then
     echo "dist/programs/$name was built with the testroot tag; refusing to release it" >&2
+    exit 1
+  fi
+  if [ "$(go version "dist/programs/$name" | awk '{print $2}')" != "$toolchain" ]; then
+    echo "dist/programs/$name was not built by ${toolchain}; refusing to release it" >&2
     exit 1
   fi
   # -n leaves the name and time out of the header, so the same program compresses to the same

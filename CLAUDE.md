@@ -184,6 +184,11 @@ index holds. Hooks keep it fresh, but only for edits the current session made.
   plugin's first hook checks a build against `checksums.txt` before and after it
   unpacks it, so never edit the file by hand: a hash typed rather than computed names
   something nobody has seen.
+- **`release.sh` builds only with the Go toolchain that `go.mod` pins, and `publish.sh`
+  refuses a build that toolchain did not make.** The committed checksums authorize each
+  build, so a build must be reproducible from the commit, which needs the same compiler.
+  `TestTheReleaseScriptBuildsOnlyWithThePinnedToolchain` and
+  `TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles` check both.
 - **The manifest `version` is what pins an installed plugin.** A user receives
   a new plugin, and with it the new program, only when that string moves. A test fails
   if it and `plugin/VERSION` disagree.
