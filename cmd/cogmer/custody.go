@@ -161,7 +161,7 @@ func (d *Daemon) handleCustodySign(w http.ResponseWriter, r *http.Request) {
 		if err := d.setOwnCustody(c); err != nil {
 			return nil, err
 		}
-		d.notify()
+		d.custodySigned()
 		return identityResult{Status: "attested", User: id.User}, nil
 	}}
 	next, err := d.awaitPasskey(act, id.Passkey)

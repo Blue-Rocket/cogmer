@@ -1,0 +1,187 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// --- a restored machine waiting for its user's passkey ---
+//
+// `cogmer rekey` gives a machine restored from a copy taken while it ran a new key (D-367, a
+// machine restored from a copy taken while it ran is given a new key), and no record the user's
+// passkey signed says where that key runs, so every colleague's machine and every other machine of
+// the user's refuses it for a live act (D-373, the user's passkey attests where each of their
+// machines runs). The re-key leaves a mark in the state directory, and while the mark is there and
+// the chain carries no custody record for the machine's key, the machine's status, its page and
+// each session's first hook say that it was restored, that colleagues cannot reach it until the user
+// signs, and where to sign. The machine keeps everything it holds meanwhile, and once the passkey
+// signs, the record joins its chain, is filed with the domain's copy of chains, and the machine
+// sends what it owes.
+
+// restoredMarkFile is the mark `cogmer rekey` leaves for a passkey user's machine. It holds the time
+// of the re-key, which nothing reads; the file's presence is what counts, so that the session-start
+// hook can test for it without running the program.
+const restoredMarkFile = "restored"
+
+func restoredMarkPath(dir string) string { return filepath.Join(dir, restoredMarkFile) }
+
+// markRestored leaves the mark in dir.
+func markRestored(dir string) error {
+	return writeSynced(restoredMarkPath(dir), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"))
+}
+
+// awaitsCustody reports whether id is a passkey user's machine whose chain carries no custody
+// record for its own key.
+func awaitsCustody(id *Identity) bool {
+	if id == nil || !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil {
+		return false
+	}
+	c := id.Chain
+	if c.IsSession() || c.IsTask() || c.Machine.Kind != KindMachine {
+		return false
+	}
+	return c.Custody == nil || c.Custody.Machine != id.PeerID
+}
+
+// restoredAwaiting reports whether the machine whose state directory is dir was given a new key
+// after a restore and its user's passkey has not yet signed where it runs. A mark left beside a
+// chain that carries the record is removed.
+func restoredAwaiting(dir string, id *Identity) bool {
+	path := restoredMarkPath(dir)
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	if awaitsCustody(id) {
+		return true
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("identity: the mark of a restore was not removed: %v", err)
+	}
+	return false
+}
+
+// restoredText is what /cogmer:self-status and each session's first hook say on a restored machine
+// that waits for its user's passkey. A hosted machine runs no session and its user runs no command
+// on it, so its page says this in its own words (hosted.js).
+func restoredText() string {
+	return commandText("This machine was restored with a new key, so your colleagues' machines refuse it until " +
+		"your passkey signs where it runs. It keeps everything it holds meanwhile, and shares it once you sign. " +
+		"To sign, run /cogmer:self-machines and tap Sign with my passkey on the page it opens.")
+}
+
+// restoredNotice is the line for a restored machine that waits for its user's passkey, read from
+// the state directory without the daemon, or "".
+func restoredNotice() string {
+	dir := homeDir()
+	if _, err := os.Stat(restoredMarkPath(dir)); err != nil {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "identity.json"))
+	if err != nil {
+		return ""
+	}
+	var id Identity
+	if json.Unmarshal(raw, &id) != nil || !restoredAwaiting(dir, &id) {
+		return ""
+	}
+	return "cogmer: " + restoredText()
+}
+
+// writeRestoredNotice gives /cogmer:self-status the line for a restored machine that waits for its
+// user's passkey.
+func writeRestoredNotice(w io.Writer, id *Identity) {
+	if restoredAwaiting(homeDir(), id) {
+		fmt.Fprintf(w, "\n%s\n", restoredText())
+	}
+}
+
+// custodySigned is what follows the passkey's signature over this machine's custody record: the
+// mark of a restore goes, the record is filed with the domain's copy of chains, and the records the
+// machine owes are sent at once rather than at the next round, since colleagues refused them until
+// now.
+func (d *Daemon) custodySigned() {
+	d.restoredAwaiting()
+	d.notify()
+	// Every attempt so far was refused for want of the record, not for want of the receiver, so
+	// each record owed starts its week again (D-268, a record is owed to no removed machine and for
+	// no more than a week of failed attempts) and is due now.
+	if err := d.members.retryPushesNow(); err != nil {
+		log.Printf("identity: the records owed were not made due: %v", err)
+	}
+	d.inBackground(func() {
+		d.publishChain()
+		d.pushIdentityRecords(time.Now())
+	})
+}
+
+// restoredAwaiting is restoredAwaiting for this daemon's own state directory and identity.
+func (d *Daemon) restoredAwaiting() bool {
+	return restoredAwaiting(d.homeDirectory(), d.id)
+}
+
+// custodyAsk is what a hosted page's "custody" line is answered: whether this machine needs its
+// user's passkey to sign where it runs, whether a re-key is why, and the record to sign, with the
+// credential the signing page asks the passkey for.
+type custodyAsk struct {
+	Needed     bool            `json:"needed"`
+	Restored   bool            `json:"restored,omitempty"`
+	Record     *MachineCustody `json:"record,omitempty"`
+	Credential string          `json:"credential,omitempty"`
+}
+
+// custodyLine is a hosted page's "custody <json>" line: what the passkey gave for the record the
+// "custody" line named.
+type custodyLine struct {
+	Assertion Assertion `json:"assertion"`
+}
+
+// serveCustody answers a hosted page's "custody" line, which needs no sign-in, so that the user
+// signs once on the signing page whether or not this browser is signed in to the machine (D-373,
+// the user's passkey attests where each of their machines runs). With nothing after the verb it
+// gives the record to sign. With what the passkey gave, it takes the record into this machine's
+// chain. It needs no proof that the page is the user's: the record is fixed by this machine's user,
+// key and answer, it counts only with the user's passkey's assertion made at `sign.` under the
+// user's domain (D-411, a passkey's assertion counts only when made at `sign.` under the user's
+// domain), and taking it does only what the user signed. The session serves nothing else.
+func (d *Daemon) serveCustody(c net.Conn, rest string) {
+	reply := func(status int, v any) {
+		body, _ := json.Marshal(v)
+		_ = writeViewReply(c, status, "application/json", body)
+	}
+	id := d.id
+	if !awaitsCustody(id) {
+		reply(200, custodyAsk{})
+		return
+	}
+	record := NewCustody(id.User, id.PeerID, d.custodyAnswer())
+	if rest == "" {
+		reply(200, custodyAsk{Needed: true, Restored: d.restoredAwaiting(), Record: &record, Credential: id.Passkey})
+		return
+	}
+	var l custodyLine
+	if err := json.Unmarshal([]byte(rest), &l); err != nil {
+		reply(400, passkeyPage{Error: "what the passkey gave does not read"})
+		return
+	}
+	record.Assertion = &Assertion{AuthenticatorData: l.Assertion.AuthenticatorData, ClientDataJSON: l.Assertion.ClientDataJSON, Signature: l.Assertion.Signature}
+	if err := d.setOwnCustody(record); err != nil {
+		reply(400, passkeyPage{Error: err.Error()})
+		return
+	}
+	d.custodySigned()
+	reply(200, identityResult{Status: "attested", User: id.User})
+}
+
+// retryPushesNow makes every record owed and not acknowledged due now, with no failed attempt
+// counted, those given up on among them.
+func (m *Membership) retryPushesNow() error {
+	_, err := m.db.Exec(`UPDATE identity_push SET attempts = 0, next_try = '' WHERE acked_at IS NULL`)
+	return err
+}

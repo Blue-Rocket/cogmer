@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,17 +92,26 @@ func startFrom(t *testing.T, home string) *machine {
 	return &machine{d: d, home: home, addr: addr}
 }
 
-// A machine restored from a copy taken while it ran, which then signed past the copy, is
-// given a new key by `cogmer rekey`. Its new turns reach a colleague who holds the old
-// key's turns past the copy, with no sequence conflict and no turn lost; the old key's
-// turns, before and past the copy, go on counting on both machines; and the old key may
-// no longer connect (D-367, a machine restored from a copy taken while it ran is given a
-// new key, and its old key is retired with every event it signed still counting).
-func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
-	t.Skip("a re-keyed passkey user's machine carries no custody record for its new key, so a colleague refuses it; see docs/open.md")
+// restoredMachine is a machine restored from a copy taken while it ran, which then signed past the
+// copy, and given a new key by `cogmer rekey`: a is the machine before it was lost, b the restored
+// machine under its new key, which has said one turn, and bp a colleague who holds the old key's
+// turns past the copy and whom b knows.
+type restoredMachine struct {
+	a, b *machine
+	bp   *offlinePeer
+	pk   *softPasskey
+	room Room
+	user string
+	old  string
+	r    rekeyResult
+}
+
+func restoreAfterLoss(t *testing.T) restoredMachine {
+	t.Helper()
 	closedAddrs(t)
 	a := newMachine(t)
-	makePasskeyUser(t, a, newSoftPasskey(t))
+	pk := newSoftPasskey(t)
+	makePasskeyUser(t, a, pk)
 	room := foundAndSay(t, a, "BEFORE THE COPY")
 	ben := newTestUser(t)
 	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
@@ -154,12 +165,46 @@ func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
 		t.Fatalf("the new key has issued %d in the room before its first turn", n)
 	}
 	say1(t, b, room, "UNDER THE NEW KEY")
-
 	if err := b.d.members.SetMachineEndpoint(bp.d.id.PeerID, ben.id, bp.addr); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.d.members.StoreChain(*bp.d.id.Chain); err != nil {
 		t.Fatal(err)
+	}
+	return restoredMachine{a: a, b: b, bp: bp, pk: pk, room: room, user: user, old: old, r: r}
+}
+
+// holds reports whether the restored machine holds text in the room.
+func (rm restoredMachine) holds(t *testing.T, text string) bool {
+	rm.b.use(t)
+	s, _ := rm.b.d.storeFor(rm.room.RoomID)
+	evs, _ := s.ListRoom(rm.room.RoomID)
+	for _, e := range evs {
+		if e.Content == text {
+			return true
+		}
+	}
+	return false
+}
+
+// A machine restored from a copy taken while it ran, which then signed past the copy, is
+// given a new key by `cogmer rekey`, and its user's passkey signs where the new key runs on
+// its page. Its new turns reach a colleague who holds the old key's turns past the copy,
+// with no sequence conflict and no turn lost; the old key's turns, before and past the copy,
+// go on counting on both machines; and the old key may no longer connect (D-367, a machine
+// restored from a copy taken while it ran is given a new key, and its old key is retired
+// with every event it signed still counting; D-373, the user's passkey attests where each of
+// their machines runs).
+func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
+	rm := restoreAfterLoss(t)
+	a, b, bp, room, user, old := rm.a, rm.b, rm.bp, rm.room, rm.user, rm.old
+
+	var page passkeyPage
+	b.local(t, "/identity/custody", struct{}{}, &page)
+	var done identityResult
+	b.localSign(t, rm.pk, page.Credential, page, &done)
+	if done.Status != "attested" {
+		t.Fatalf("the passkey's signature over where the new key runs was not taken: %+v", done)
 	}
 	if n := b.d.pushIdentityRecords(time.Now()); n == 0 {
 		t.Fatal("no colleague acknowledged the restored machine's records")
@@ -188,17 +233,8 @@ func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
 		store func() *Store
 	}{
 		{"colleague", func(text string) bool { return has(t, bp, room.RoomID, text) }, func() *Store { return bp.store }},
-		{"restored machine", func(text string) bool {
-			b.use(t)
-			s, _ := b.d.storeFor(room.RoomID)
-			evs, _ := s.ListRoom(room.RoomID)
-			for _, e := range evs {
-				if e.Content == text {
-					return true
-				}
-			}
-			return false
-		}, func() *Store { b.use(t); s, _ := b.d.storeFor(room.RoomID); return s }},
+		{"restored machine", func(text string) bool { return rm.holds(t, text) },
+			func() *Store { b.use(t); s, _ := b.d.storeFor(room.RoomID); return s }},
 	} {
 		for _, text := range []string{"BEFORE THE COPY", "PAST THE COPY", "UNDER THE NEW KEY"} {
 			if !p.held(text) {
@@ -214,6 +250,194 @@ func TestARestoredMachineTakesANewKeyAndNoTurnOfItsOldKeyIsLost(t *testing.T) {
 	}
 	if !b.d.members.UserState(user, nil).Counts(old, old, room.RoomID, 2) {
 		t.Error("the restored machine does not count the old key's turn past the copy, which it fetched back")
+	}
+}
+
+// custodyOnPage sends a hosted page's "custody" line, with rest after it when rest is not empty,
+// to m's daemon, and gives the status and body of its answer.
+func custodyOnPage(t *testing.T, m *machine, rest string) (string, []byte) {
+	t.Helper()
+	page, machineEnd := net.Pipe()
+	go func() {
+		defer machineEnd.Close()
+		m.d.serveCustody(machineEnd, rest)
+	}()
+	defer page.Close()
+	raw, err := io.ReadAll(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, body, _ := strings.Cut(string(raw), "\n")
+	f := strings.Fields(head)
+	if len(f) != 3 {
+		t.Fatalf("the custody line was answered %q", raw)
+	}
+	return f[0], []byte(body)
+}
+
+// A restored machine whose user's passkey has not signed where its new key runs keeps every
+// turn it holds and says one more, while the colleague and the colleague's machine refuse it:
+// the records it owes are acknowledged by nobody, the colleague's pull from it fails and so
+// does its pull from the colleague. Once the passkey signs on its hosted page, which asks for
+// no sign-in, the colleague takes its records and its turns (D-373, the user's passkey attests
+// where each of their machines runs).
+func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *testing.T) {
+	rm := restoreAfterLoss(t)
+	b, bp, room := rm.b, rm.bp, rm.room
+
+	if n := b.d.pushIdentityRecords(time.Now()); n != 0 {
+		t.Errorf("%d colleagues acknowledged the records of a machine whose new key no passkey has placed", n)
+	}
+	if _, err := bp.d.pullFrom(b.addr); err == nil && has(t, bp, room.RoomID, "UNDER THE NEW KEY") {
+		t.Error("the colleague took a turn from a machine whose new key no passkey has placed")
+	}
+	b.use(t)
+	if _, err := b.d.pullFrom(bp.addr); err == nil {
+		t.Error("the colleague's machine served a machine whose new key no passkey has placed")
+	}
+	for _, text := range []string{"BEFORE THE COPY", "UNDER THE NEW KEY"} {
+		if !rm.holds(t, text) {
+			t.Errorf("the restored machine, while refused, does not hold %q", text)
+		}
+	}
+
+	// The operator certifies the new key as one it hosts, before the daemon's first start
+	// as it does for a restored hosted machine, since a colleague takes a machine whose record says it is hosted only with its operator's
+	// certificates (D-357, a hosted machine is marked by a certificate from its operator's key).
+	root, opKey := newSoftRoot(t), stateKeyFrom("operator/restore")
+	withRoots(t, root)
+	now := time.Now()
+	hosting := Hosting{Operator: signOperator(t, root, testDomain, opKey, now.Add(-time.Hour), now.Add(time.Hour)),
+		Machine: CertifyHosted(opKey.priv, testDomain, rm.user, b.d.id.private.Public().(ed25519.PublicKey), "k3x9q."+testDomain)}
+	raw, _ := json.Marshal(hosting)
+	writeFile(t, filepath.Join(b.d.home, hostingFile), raw)
+	b.d.reloadHosting(true)
+	if b.d.id.Chain.Hosting == nil {
+		t.Fatal("the operator's certificates of the new key were not taken")
+	}
+	// The hosted page asks the machine what to sign, and the record names the new key and says
+	// it is hosted.
+	b.d.pageStatic = x25519FromEd25519(b.d.id.private)
+	status, body := custodyOnPage(t, b, "")
+	var ask custodyAsk
+	if err := json.Unmarshal(body, &ask); status != "200" || err != nil {
+		t.Fatalf("the page's custody line was answered %s %s", status, body)
+	}
+	if !ask.Needed || !ask.Restored || ask.Record == nil || ask.Record.Machine != rm.r.New || ask.Record.Where != CustodyHosted || ask.Credential != b.d.id.Passkey {
+		t.Fatalf("the page was asked to sign %+v", ask)
+	}
+	// A signature over another answer, as a page that put "controlled" before the user would get, is
+	// not taken.
+	wrong := NewCustody(rm.user, rm.r.New, CustodyControlled)
+	wh := wrong.Hash()
+	line, _ := json.Marshal(custodyLine{Assertion: rm.pk.assert(t, wh[:])})
+	if status, body := custodyOnPage(t, b, string(line)); status == "200" || !awaitsCustody(b.d.id) {
+		t.Fatalf("a signature over a record the machine did not offer was taken: %s %s", status, body)
+	}
+	h := ask.Record.Hash()
+	line, _ = json.Marshal(custodyLine{Assertion: rm.pk.assert(t, h[:])})
+	status, body = custodyOnPage(t, b, string(line))
+	var done identityResult
+	if err := json.Unmarshal(body, &done); status != "200" || err != nil || done.Status != "attested" {
+		t.Fatalf("the passkey's signature was answered %s %s", status, body)
+	}
+	if c := b.d.id.Chain.Custody; c == nil || c.Machine != rm.r.New || c.Where != CustodyHosted {
+		t.Fatalf("the machine's chain carries custody %+v", c)
+	}
+	if status, body := custodyOnPage(t, b, ""); status != "200" || !strings.Contains(string(body), `"needed":false`) {
+		t.Errorf("once signed, the custody line is answered %s %s", status, body)
+	}
+	b.d.background.Wait()
+	if n := b.d.pushIdentityRecords(time.Now()); n == 0 && !bp.d.members.UserState(rm.user, nil).Machines[rm.old].Retired {
+		t.Fatal("no colleague acknowledged the restored machine's records once its passkey signed")
+	}
+	if ms := bp.d.members.UserState(rm.user, nil).Machines[rm.old]; !ms.Retired {
+		t.Fatalf("the colleague did not take the old key's retirement once the passkey signed: %+v", ms)
+	}
+	if _, err := bp.d.pullFrom(b.addr); err != nil {
+		t.Fatal(err)
+	}
+	if !has(t, bp, room.RoomID, "UNDER THE NEW KEY") {
+		t.Error("the colleague does not hold the restored machine's turn once its passkey signed")
+	}
+}
+
+// A restored machine that waits for its user's passkey says that it was restored, that
+// colleagues refuse it until the user signs, and where to sign: in /cogmer:self-status and each
+// session's first hook, on its own page, and on its hosted page's reading of its chain. Once the
+// passkey signs, the mark goes and nothing says it (D-367, a machine restored from a copy taken
+// while it ran is given a new key; D-373, the user's passkey attests where each of their
+// machines runs).
+func TestARestoredMachineSaysItWasRestoredAndWhereToSign(t *testing.T) {
+	rm := restoreAfterLoss(t)
+	b := rm.b
+	b.use(t)
+	text := restoredText()
+	for _, want := range []string{"was restored with a new key", "colleagues' machines refuse it until your passkey signs where it runs",
+		"keeps everything it holds", "run /cogmer:self-machines and tap Sign with my passkey"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the restored machine's line lacks %q:\n%s", want, text)
+		}
+	}
+	if got := restoredNotice(); got != "cogmer: "+text {
+		t.Errorf("the session's first hook is given %q", got)
+	}
+	var out strings.Builder
+	writeRestoredNotice(&out, b.d.id)
+	if !strings.Contains(out.String(), text) {
+		t.Errorf("/cogmer:self-status says %q", out.String())
+	}
+	if st := b.d.identityState(); !st.NeedsCustody || !st.Restored {
+		t.Errorf("the machine's page is told %+v", st)
+	}
+	rec := httptest.NewRecorder()
+	b.d.handleHostedChain(rec, httptest.NewRequest(http.MethodGet, "/hosted/chain", nil))
+	var hc hostedChain
+	if err := json.Unmarshal(rec.Body.Bytes(), &hc); err != nil || !hc.NeedsCustody || !hc.Restored {
+		t.Errorf("the hosted page reads %s", rec.Body.String())
+	}
+	page := mustRead(t, "../../web/hosted/hosted.js")
+	for _, want := range []string{"Your machine was restored with a new key", "refuse it until your passkey signs that it is your machine hosted by",
+		"keeps everything it holds meanwhile", "params.has('custody')"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("the hosted page lacks %q", want)
+		}
+	}
+
+	var signPage passkeyPage
+	b.local(t, "/identity/custody", struct{}{}, &signPage)
+	var done identityResult
+	b.localSign(t, rm.pk, signPage.Credential, signPage, &done)
+	if got := restoredNotice(); got != "" {
+		t.Errorf("once the passkey signed, the session's first hook is given %q", got)
+	}
+	if _, err := os.Stat(restoredMarkPath(b.d.home)); !os.IsNotExist(err) {
+		t.Errorf("the mark of the restore is still there: %v", err)
+	}
+	out.Reset()
+	writeRestoredNotice(&out, b.d.id)
+	if st := b.d.identityState(); out.Len() != 0 || st.NeedsCustody || st.Restored {
+		t.Errorf("once the passkey signed, self-status says %q and the page is told %+v", out.String(), st)
+	}
+}
+
+// Each session's first hook shows the line for a restored machine, and gives it to the model,
+// while the re-key's mark is there, and runs nothing for it once the mark is gone.
+func TestTheSessionStartHookShowsARestoredMachinesLine(t *testing.T) {
+	home := t.TempDir()
+	bin := standInProgram(t, t.TempDir(), "cogmer",
+		`case "$1" in version) echo 9.9.9;; notice) [ "$2" = --restored ] && echo "RESTORED LINE";; esac`,
+		"echo 9.9.9")
+	if got := systemMessage(startHook(t, home, bin)); got != "" {
+		t.Errorf("with no mark the hook shows %q", got)
+	}
+	writeFile(t, filepath.Join(home, restoredMarkFile), []byte("x\n"))
+	v := startHook(t, home, bin)
+	if got := systemMessage(v); got != "RESTORED LINE" {
+		t.Errorf("with the mark the hook shows %q", got)
+	}
+	if h, _ := v["hookSpecificOutput"].(map[string]any); !strings.Contains(h["additionalContext"].(string), "RESTORED LINE") {
+		t.Errorf("the model is given %v", h)
 	}
 }
 

@@ -1,0 +1,11 @@
+# D-420 — A hosted page has the passkey sign its machine's custody record on a session that needs no sign-in
+
+**Date:** 2026-12-04 · **Status:** active · **Areas:** view, trust, identity
+
+**Decision.** A hosted machine whose chain carries no custody record for its key (D-373, the user's passkey attests where each of their machines runs), as after a restore under a new key (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it runs), answers a page session whose first line is `custody` with the record to sign, which the machine's user, its key and its answer `hosted` fix, and the passkey's credential, and, from a session whose first line is `custody` followed by the passkey's assertion over that record, takes the signed record into its chain, and either session serves nothing else, which is an exception to D-345 (a hosted page gets its authority from its session with the machine and a passkey sign-in that admits a key the page keeps). The page sends the user to the signing page at `sign.<domain>` with the record and back with the assertion, which counts only when made there (D-411, a passkey's assertion counts only when made at `sign.` under the user's domain), so the user taps the passkey once in any browser, including one that never signed in to the machine, such as a phone's opened from the operator's email. The session needs no sign-in because it grants nothing: the machine builds the record itself and takes nothing from the page but an assertion over it, so a page that is not the user's can only give the machine the record the user signed.
+
+**Rejected.**
+- *Signing in to the page first, and signing the record from the signed-in session.* A browser that holds no page key the machine admitted, as a phone opened from the email does, would need a second tap for a sign-in that protects nothing the record does not.
+- *Taking the record from the page.* A page could put another answer, such as `controlled`, before the user, and the machine takes only the answer it gives itself.
+
+**Limits.** The `custody` line tells anyone who reaches the machine whether it waits for its record, with its user and its key, which the `challenge` line and the machine's chain tell in any case.

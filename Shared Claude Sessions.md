@@ -1245,6 +1245,16 @@ under a new key, and its old key is refused when it connects or syncs, with none
 turns marked, so that the turns it wrote after the copy, which colleagues still hold, count
 as they did.
 
+A machine brought back under a new key takes part with no machine of the user's or of a
+colleague's until the user's passkey signs where it runs, and keeps everything it holds until
+then, so that nobody who restores a machine, an operator included, can make a key speak for the
+user without the user.
+
+A machine brought back under a new key says so in its status, on its page and at the start of
+each session on it, with where to sign, and the operator of a hosted machine also emails the user
+a link to the machine's page, where one tap of the passkey signs, so that a user whose colleagues
+cannot reach the machine learns why and what to do.
+
 A user whose machine was stolen renews, with their passkey on the signing page,
 the vouching that lets their machines speak as them. Every machine the user still has is
 vouched for again, and any machine the user does not recognize, such as one a thief

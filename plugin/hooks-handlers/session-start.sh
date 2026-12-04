@@ -93,6 +93,18 @@ if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = ne
   fi
 fi
 
+# A machine `cogmer rekey` gave a new key after a restore is refused by every colleague until its
+# user's passkey signs where it runs (D-373, the user's passkey attests where each of their machines
+# runs), and the re-key leaves a mark that says so. While the mark is there, every session is told,
+# and the program says nothing once the passkey has signed, so a mark left behind costs one run.
+if [ -z "$ct_notice" ] && [ -f "${COGMER_HOME:-$HOME/.cogmer}/restored" ] && notice_bin="$(cogmer_binary)"; then
+  restored_line="$("$notice_bin" notice --restored 2>/dev/null | head -1)"
+  if [ -n "$restored_line" ]; then
+    ct_notice="$restored_line"
+    ct_context="$ct_context $(json_safe "$restored_line")"
+  fi
+fi
+
 # With nothing wrong, a first install that has finished and has not been announced is announced
 # once, by the program that holds the mark (D-282).
 if [ -z "$ct_notice" ] && [ "$host" = claude ] && [ -f "$(install_notice_file)" ] && notice_bin="$(cogmer_binary)"; then

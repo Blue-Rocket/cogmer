@@ -103,7 +103,22 @@ async function pageKey() {
 const params = new URLSearchParams(location.hash.slice(1));
 let signed = null;
 let created = null;
-if (params.get('mode') === 'signed') {
+// The address the hosting service's email sends the user to after their machine was restored with a
+// new key is this page with #custody, which offers the passkey's signature over where the machine
+// runs (D-373, the user's passkey attests where each of their machines runs). The user's signature
+// for it comes back with mode=signed while custodyKept says it was asked for.
+const custodyKept = {
+  get() { try { return sessionStorage.getItem('cogmer.custody') === '1'; } catch { return false; } },
+  set() { try { sessionStorage.setItem('cogmer.custody', '1'); } catch { /* the signature is then taken for a sign-in's */ } },
+  clear() { try { sessionStorage.removeItem('cogmer.custody'); } catch { /* nothing kept */ } },
+};
+let custodyAsked = params.has('custody');
+let custodySigned = null;
+if (params.get('mode') === 'signed' && custodyKept.get()) {
+  custodySigned = Object.fromEntries(params);
+  custodyKept.clear();
+  history.replaceState(null, '', location.pathname);
+} else if (params.get('mode') === 'signed') {
   signed = Object.fromEntries(params);
   history.replaceState(null, '', location.pathname);
 } else if (params.get('mode') === 'created') {
@@ -158,12 +173,24 @@ finishButton.type = 'button';
 finishButton.textContent = 'Finish setting up this machine';
 finishButton.style.cssText = signInButton.style.cssText;
 finishButton.hidden = true;
-banner.append(bannerText, signInButton, finishButton);
-// say shows text in the banner, with the button offer names, 'signin' or 'finish', after it.
+const custodyButton = document.createElement('button');
+custodyButton.type = 'button';
+custodyButton.textContent = 'Sign with my passkey';
+custodyButton.style.cssText = signInButton.style.cssText;
+custodyButton.hidden = true;
+banner.append(bannerText, signInButton, finishButton, custodyButton);
+// custodyOffer is what the banner says while the machine waits for the passkey to sign where it
+// runs, which stays in place of an empty banner or an offer to sign in, since signing it needs no
+// sign-in.
+let custodyOffer = null;
+// say shows text in the banner, with the button offer names, 'signin', 'finish' or 'custody', after
+// it.
 function say(text, offer) {
+  if (custodyOffer && (!text || offer === 'signin')) { text = custodyOffer; offer = 'custody'; }
   bannerText.textContent = text || '';
   signInButton.hidden = offer !== 'signin';
   finishButton.hidden = offer !== 'finish';
+  custodyButton.hidden = offer !== 'custody';
   banner.hidden = !text;
 }
 document.addEventListener('DOMContentLoaded', () => {
@@ -354,7 +381,9 @@ async function checkSetUp() {
   if (finishingNow) return;
   let m;
   try { m = await request('/hosted/chain').then(parse); } catch { return; }
-  if (m.error || m.hosted || certifiedAt.recent()) return;
+  if (m.error) return;
+  if (m.needsCustody) { sayCustody(m.restored); return; }
+  if (m.hosted || certifiedAt.recent()) return;
   say('Setting up this machine did not finish: the operator of ' + DOMAIN + ' has not certified it as a machine it hosts for you.', 'finish');
 }
 
@@ -384,6 +413,69 @@ async function finishSetUp() {
   }
 }
 finishButton.addEventListener('click', finishSetUp);
+
+// ---- where the machine runs --------------------------------------------------------------------
+
+// A machine whose chain carries no record, signed by the user's passkey, of where it runs is refused
+// by every colleague's machine, as after it was restored with a new key (D-367, a machine restored
+// from a copy taken while it ran is given a new key). The page has the passkey sign it on a session
+// that needs no sign-in, so that one tap on the signing page is all it takes in any browser.
+
+function sayCustody(restored) {
+  custodyOffer = (restored ? 'Your machine was restored with a new key after the server it ran on was lost. ' : 'Your passkey has not signed where your machine runs. ')
+    + 'Your colleagues\' machines refuse it until your passkey signs that it is your machine hosted by ' + DOMAIN
+    + '. It keeps everything it holds meanwhile, and shares it once you sign.';
+  say(custodyOffer, 'custody');
+}
+
+// custodyStep opens a session for the custody line alone, sends it, and gives the machine's answer.
+async function custodyStep(line) {
+  await wakeUp();
+  let vc = null;
+  try {
+    const conn = await whileWaking(dialMachine);
+    vc = new ViewConn(conn, null);
+    return parse(await withTimeout(vc.ask(new TextEncoder().encode(line + '\n'))));
+  } catch (err) {
+    return { error: err instanceof RefusedError ? 'your machine is still starting; try again in a moment' : err.message };
+  } finally {
+    if (vc) vc.close();
+  }
+}
+
+// signCustody asks the machine for the record of where it runs and sends the user to the signing page
+// with it, to come back here with what the passkey gave.
+async function signCustody() {
+  custodyButton.disabled = true;
+  try {
+    const a = await custodyStep('custody');
+    if (a.error) { say('Could not ask your machine what to sign: ' + a.error, 'custody'); return; }
+    if (!a.needed) { custodyOffer = null; say('Your passkey has already signed where your machine runs.'); setTimeout(() => say(''), 5000); return; }
+    custodyKept.set();
+    location.assign(signURL(signPage(a.record.user), a.record, a.credential, location.origin + '/'));
+  } finally {
+    custodyButton.disabled = false;
+  }
+}
+custodyButton.addEventListener('click', signCustody);
+
+// finishCustody hands the machine what the passkey gave for the record.
+async function finishCustody() {
+  custodyOffer = null;
+  say('Giving your machine your passkey\'s signature…');
+  const s = custodySigned;
+  custodySigned = null;
+  const r = await custodyStep('custody ' + JSON.stringify({
+    assertion: { authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON, signature: s.signature },
+  }));
+  if (r.error || r.status !== 'attested') {
+    custodyOffer = 'Your machine did not take the signature: ' + (r.error || 'it gave an answer this page does not know') + '. Try again.';
+    say(custodyOffer, 'custody');
+    return;
+  }
+  say('Your passkey signed where your machine runs. Your colleagues\' machines take part with it again, and it shares what it holds.');
+  setTimeout(() => say(''), 8000);
+}
 
 // ---- claiming a new machine ----------------------------------------------------------------------
 
@@ -593,5 +685,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     say('This browser cannot open a session with your machine. A current Chrome, Safari, Firefox or Edge can.');
   } else if (claiming) {
     claimMachineNow();
+  } else if (custodySigned) {
+    finishCustody();
+  } else if (custodyAsked) {
+    custodyAsked = false;
+    history.replaceState(null, '', location.pathname + location.search);
+    sayCustody(true);
   }
 });

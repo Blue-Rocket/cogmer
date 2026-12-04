@@ -179,6 +179,10 @@ function custodyHint(){
 }
 function custodyCard(){
   if(!state.needsCustody) return '';
+  if(state.restored) return `<div class="card stop"><h2>This machine was restored with a new key</h2><p style="margin:0 0 6px">Your
+    colleagues' machines refuse it until your passkey signs where it runs. It keeps everything it holds meanwhile, and
+    shares it once you sign.</p>${custodyHint()}
+    <div class="row"><button class="yes" id="attest">Sign with my passkey</button></div></div>`;
   return `<div class="card stop"><h2>Say where this machine runs</h2><p style="margin:0 0 6px">Your colleagues' machines
     take part with this one only once your passkey has signed where it runs.</p>${custodyHint()}
     <div class="row"><button class="yes" id="attest">Sign with my passkey</button></div></div>`;

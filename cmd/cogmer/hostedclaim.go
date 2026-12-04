@@ -130,6 +130,10 @@ type claimedResult struct {
 // service, which a page that lost the claim's answer has no other way to do (D-360).
 type hostedChain struct {
 	Hosted bool `json:"hosted"`
+	// NeedsCustody says the chain carries no custody record for this machine's key, and Restored
+	// that a re-key is why, so that the page offers the passkey's signature (serveCustody).
+	NeedsCustody bool `json:"needsCustody,omitempty"`
+	Restored     bool `json:"restored,omitempty"`
 	machineChain
 }
 
@@ -139,7 +143,8 @@ func (d *Daemon) handleHostedChain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this machine has no user identity yet", http.StatusNotFound)
 		return
 	}
-	writeJSON(w, hostedChain{Hosted: id.Chain.Hosting != nil, machineChain: d.machineChain()})
+	needs := awaitsCustody(id)
+	writeJSON(w, hostedChain{Hosted: id.Chain.Hosting != nil, NeedsCustody: needs, Restored: needs && d.restoredAwaiting(), machineChain: d.machineChain()})
 }
 
 // finishClaim deletes the claim and admits the page key of the session that made the identity,

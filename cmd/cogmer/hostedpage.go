@@ -49,7 +49,10 @@ import (
 //   - "key <page key> <proof>": the page key's signature over this session's handshake hash, from
 //     a page key the machine admitted.
 //
-// "challenge" asks for a challenge to sign in with, and gets nothing else. "room <json>" asks for the
+// "challenge" asks for a challenge to sign in with, and gets nothing else. "custody" asks for the
+// record of where the machine runs for the passkey to sign, and "custody <json>" hands back what
+// the passkey gave, for a machine whose chain carries none, as after `cogmer rekey` (in restored.go),
+// and gets nothing else. "room <json>" asks for the
 // identifier of the user's room of a name, for a cloud task's page (D-403, in roomnamed.go), and
 // gets nothing else. "read <request>" is a page
 // of the user's served by another machine, which reads one room here with a request that machine
@@ -550,6 +553,12 @@ func (d *Daemon) hostedSignIn(c net.Conn, r *bufio.Reader, hash [32]byte) (*page
 		return nil, false
 	case "accepted":
 		d.serveLinkAccepted(c, rest)
+		return nil, false
+	case "custody":
+		// A machine whose chain carries no custody record for its key, as after `cogmer rekey`,
+		// has the user's passkey sign where it runs (serveCustody, in restored.go), and the session
+		// serves nothing else.
+		d.serveCustody(c, rest)
 		return nil, false
 	case "read":
 		// A page of the user's served by another machine reads one room here (D-375), and the

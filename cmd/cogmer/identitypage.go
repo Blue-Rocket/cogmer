@@ -153,6 +153,10 @@ type identityState struct {
 	// added from another or recovered (D-373, the user's passkey attests where each of their
 	// machines runs).
 	NeedsCustody bool `json:"needsCustody,omitempty"`
+	// Restored is true for a machine `cogmer rekey` gave a new key after a restore, while it needs
+	// the custody record, so that the page says why it asks (D-367, a machine restored from a copy
+	// taken while it ran is given a new key).
+	Restored bool `json:"restored,omitempty"`
 	// Statement is where the operator of the user's own domain departs from cogmer's
 	// commitments, which the user's colleagues are shown too (D-380). It is empty for an
 	// operator that departs from none.
@@ -207,7 +211,8 @@ func (d *Daemon) identityState() identityState {
 		}
 	}
 	st.Machines = d.machineViews()
-	st.NeedsCustody = st.Passkey && !st.Cloud && id.Chain != nil && id.Chain.Machine.Kind == KindMachine && id.Chain.Custody == nil
+	st.NeedsCustody = st.Passkey && !st.Cloud && awaitsCustody(id)
+	st.Restored = st.NeedsCustody && d.restoredAwaiting()
 	if id.Chain != nil && id.Chain.Domain != nil {
 		st.Statement = id.Chain.Domain.Statement
 	}

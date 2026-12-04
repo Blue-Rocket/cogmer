@@ -22,7 +22,8 @@ import (
 // first start, gives the machine a new key that the copied shared key certifies under the
 // machine's own name and kind, and retires the old key with every event it signed still
 // counting (D-367, a machine restored from a copy taken while it ran is given a new key,
-// and its old key is retired with every event it signed still counting). Both records go
+// and its old key is retired with every event it signed still counting). A passkey user's
+// machine then waits for the passkey to sign where its new key runs (restored.go). Both records go
 // into the user's records here, and the daemon sends them to the user's other machines
 // and to colleagues at its first start, as it sends any record it holds. The new key
 // numbers its own events from 1, since a count kept for another key starts again for a
@@ -147,6 +148,15 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if err := writeSynced(idPath+rekeyNew, buf); err != nil {
 		return rekeyResult{}, err
 	}
+	// A passkey user's machine is refused until the passkey signs where the new key runs, and the
+	// mark has its status, its page and each session's first hook say so (restored.go). A mark
+	// left by a re-key that stops before the identity file is in place says nothing, since the
+	// old chain carries its custody record.
+	if IsP256ID(id.User) {
+		if err := markRestored(dir); err != nil {
+			return rekeyResult{}, err
+		}
+	}
 	// The key goes in place first: a re-key that stops between the two renames leaves
 	// the pending identity file and no pending key, and the next re-key puts the file in
 	// place (finishRekey).
@@ -179,6 +189,11 @@ func finishRekey(idPath, keyFile string, pending []byte) (rekeyResult, error) {
 	}
 	if cur, err := os.ReadFile(idPath); err == nil {
 		_ = json.Unmarshal(cur, &prev)
+	}
+	if IsP256ID(next.User) {
+		if err := markRestored(filepath.Dir(idPath)); err != nil {
+			return rekeyResult{}, err
+		}
 	}
 	if err := os.Rename(idPath+rekeyNew, idPath); err != nil {
 		return rekeyResult{}, err

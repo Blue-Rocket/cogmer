@@ -76,7 +76,7 @@ func main() {
 	case "version":
 		fmt.Println(version)
 	case "notice":
-		runNotice()
+		runNotice(os.Args[2:])
 	case "stop":
 		runStop(os.Args[2:])
 	case "where":
@@ -2210,6 +2210,7 @@ func runWhoami() {
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
+	writeRestoredNotice(os.Stdout, id)
 	writeOutdatedPlugin(os.Stdout)
 	writeEgressNotice(os.Stdout)
 
