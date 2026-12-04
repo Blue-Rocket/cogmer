@@ -4,8 +4,9 @@
 # Three rules from §29, each easy to get wrong:
 #
 #   Starting must not delay the session. Nothing here waits for the daemon to be
-#   ready; a session that begins first simply has nothing to inject yet. The one
-#   wait is unpacking the program, once per version, which is under a second.
+#   ready; a session that begins first simply has nothing to inject yet. The waits
+#   are unpacking the program, once per version, which is under a second, and at
+#   most a second each for a request to the daemon and for a line to show.
 #
 #   Already running is the ordinary outcome. Several sessions begin at once on one
 #   machine routinely: each tries, at most one wins, and none reports a problem.
