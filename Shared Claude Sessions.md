@@ -602,7 +602,7 @@ A session that joins a room by its name is approved for that room in the same ta
 has signed for one of the user's machines and that machine is on, since the page then finds the room
 there before the user taps, so that joining by name costs no more than joining from an invitation.
 On a browser that has not signed for one of the user's machines, or while those machines are off,
-the page asks for the room in a second tap once the session has the user's rooms.
+the page asks for the room in one more tap once the session has the user's rooms.
 
 The command that printed the link completes once the user approves the session, so that the user
 types nothing more and returns to a session that is in its room.
