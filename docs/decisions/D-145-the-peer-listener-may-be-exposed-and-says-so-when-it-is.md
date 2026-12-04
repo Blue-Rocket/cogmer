@@ -12,8 +12,7 @@ can reach it, and the daemon then notes at start that it is reachable.
   connections to the listener of that machine's container at `0.0.0.0:4783`. The other is a
   machine that holds a TCP address for the exposed machine: a colleague's machine that runs a
   release before the relay, as a machine running `main`'s binary does in those tests, or a
-  machine of any release that recorded the address from a release before the relay or
-  from the move release. The proxy in front of hosted machines reaches each daemon on
+  machine of any release that recorded the address from a release before the relay. The proxy in front of hosted machines reaches each daemon on
   loopback on the daemon's own server. D-342 (a machine is reached through its domain's relay or
   at a hosted machine's certified public name), `cmd/cogmer/containers_test.go`,
   `packaging/systemd/README.md`.

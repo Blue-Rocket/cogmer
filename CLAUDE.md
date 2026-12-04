@@ -180,10 +180,11 @@ index holds. Hooks keep it fresh, but only for edits the current session made.
 **This branch is the move release, built as a file and never published.** It is 0.10.9,
 below the general release 0.11.0, for every user of a release before 0.11, and `README.md` is
 the note sent with it (D-391, the move release is sent to its users as a plugin file that
-carries its builds, and is published nowhere). Build the file with `scripts/move-file.sh`, which
-runs `scripts/release.sh 0.10.9`; commit what it rewrote and run it again on that commit, which
-lays the plugin out with `scripts/publish.sh --tree`, names both marketplaces `cogmer-move`, and
-zips it as `dist/cogmer-move-0.10.9.zip`. Send the file to each of those users. Do not run
+carries its builds, and is published nowhere). Run `scripts/release.sh 0.10.9` and commit what it
+rewrote, then run `scripts/move-file.sh` on that commit, which lays the plugin out with the
+builds in `dist/builds` by `scripts/publish.sh --tree`, names both marketplaces `cogmer-move`, and
+zips it as `dist/cogmer-move-0.10.9.zip`. A build embeds the commit it was made from, so running
+`release.sh` again after committing gives other hashes. Send the file to each of those users. Do not run
 `stage.sh` or `publish.sh` to publish on this branch, and never merge it into `main`.
 
 **Releasing is four steps in one order.** Bump `plugin/VERSION` and run

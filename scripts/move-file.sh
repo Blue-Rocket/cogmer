@@ -3,22 +3,22 @@
 # published nowhere: no marketplace, no release page (D-391, the move release is sent to its users
 # as a plugin file that carries its builds, and is published nowhere).
 #
-# Usage: scripts/move-file.sh
+# Usage: scripts/release.sh 0.10.9, commit what it rewrote, then scripts/move-file.sh
 #
-# Runs scripts/release.sh for the move release's version, which builds the five targets into
-# dist/builds and writes plugin/checksums.txt and every file that names the version. Commit what it
-# rewrote, and run this again on that commit, since the file is built from the commit: the plugin
-# and its builds are laid out by scripts/publish.sh --tree, as a released plugin is, with both
-# marketplace files renamed cogmer-move, and zipped as dist/cogmer-move-<version>.zip with the
-# README beside them. The plugin unpacks the build it carries, checked against checksums.txt, so
-# nothing is downloaded.
+# The builds in dist/builds are the ones scripts/release.sh made, whose hashes the commit's
+# plugin/checksums.txt holds; scripts/publish.sh --tree checks them against it and lays out the
+# plugin as a released plugin is laid out. Both marketplace files are renamed cogmer-move, and the
+# whole is zipped as dist/cogmer-move-<version>.zip with the README beside it. The plugin unpacks
+# the build it carries, checked against checksums.txt, so nothing is downloaded. A build embeds the
+# commit it was made from, so release.sh run again after the commit gives other hashes, and this
+# script builds nothing itself.
 set -euo pipefail
 
 version=0.10.9
 cd "$(dirname "$0")/.."
-scripts/release.sh "$version"
-if ! git diff --quiet -- plugin; then
-  echo "scripts/release.sh rewrote files under plugin/; commit them and run this again, so that the file is built from a commit" >&2
+[ "$(tr -d '[:space:]' < plugin/VERSION)" = "$version" ] || { echo "plugin/VERSION is not $version; run scripts/release.sh $version and commit what it rewrote" >&2; exit 1; }
+if ! git diff --quiet HEAD -- plugin; then
+  echo "plugin/ differs from the commit; commit what scripts/release.sh rewrote first, so that the file is built from a commit" >&2
   exit 1
 fi
 
