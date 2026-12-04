@@ -399,14 +399,16 @@ from the user's relay and not from the user's network address. A colleague whose
 does not certify now is reached at that service's relay from the user's machine itself, so that
 the service's users keep their colleagues wherever that relay can be reached.
 
-A machine of the move release, which only a user made before passkeys runs (section 6),
-advertises an overlay address instead, and connects to cogmer's relay as well, so that the
-passkey identity the user moves to reaches it there by its key. An overlay address names a
+A machine of the move release, which only users of a release before 0.11 run (section 6),
+advertises an overlay address instead while its identity was made from a recovery phrase or it
+has none yet, and connects to its relay as well, so that a colleague still on an earlier
+release reaches it at the overlay address that colleague recorded, and the passkey identity the
+user moves to reaches it by its key. An overlay address names a
 node and where to find it. It carries the node's public keys and a relay through which an
 introduction can be made, after which the path upgrades to a direct one if the two machines
 can reach each other. The relay is a rendezvous, where a node can be found and not where it
-is, so moving a machine does not change its overlay address. Every other machine reaches a
-machine of the move release at its key through cogmer's relay, so that the user's rooms
+is, so moving a machine does not change its overlay address. A machine that runs no overlay reaches
+a machine of the move release at its key through cogmer's relay, so that the user's rooms
 reach the identity the user moves to.
 
 Everything an address is built from, the machine key, and for an overlay address the node
@@ -582,18 +584,22 @@ status and at each session's start that the identity needs the move release and 
 install it from the file the user was sent, so that the user loses collaboration until
 they move and nothing else.
 
-The move release is a program for those users alone, sent to each of them as a file and
-published nowhere, so that no other user installs it. In it, a user made before passkeys
-is told, in the view and in their status, to move to a passkey, which they do once on one
-machine. The move makes a passkey identity beside the
+The move release is a program for the users of releases before 0.11 alone, sent to each of
+them as a file and published nowhere, so that no other user installs it. In it, a machine of
+release 0.10.5, which has no user identity, makes its user's passkey identity on its own key, so
+that colleagues who verified the machine need not pair again and its rooms carry on, and a user
+made before passkeys is told, in the view and in their status, to move to a passkey, which they
+do once on one machine. The move makes a passkey identity beside the
 old one and has the old identity invite it into every room, and finishes once another
 guest of each room holds that invitation, so that no room is left without the user. The
 user then pairs with each colleague again, who verifies the new identity, and the user's
 rooms come back from them, with the old identity's turns kept under a name the user gives
 it. The user's other machines are then told that the user moved, refuse to move again, and
 start afresh to be added to the passkey identity, so that one user is never two passkey
-identities. Once the move has finished, the user installs cogmer's general plugin again,
-which runs the passkey identity.
+identities. Every user keeps the move release installed until every user of a release before
+0.11 has moved, and is told so when the move finishes, and only then installs cogmer's general
+plugin, which runs the passkey identity, so that the general program never meets an identity or
+a state directory from before 0.11.
 
 Until they move, a user made before passkeys takes part in nothing else in the move
 release. Their commands
@@ -601,9 +607,11 @@ create, join and invite into no room, take no room offered to them, and pair onl
 passkey identity, and each says so and offers the move, and their sessions share nothing and
 are given nothing, so that no colleague comes to depend on an identity that is leaving.
 
-A passkey user's machine pairs with no user made before passkeys, takes no room such a user
-offers and verifies no such user, so that every colleague a passkey user meets belongs to a service
-cogmer certified. It goes on taking a room's history from such a user's machine it verified
+A passkey user's machine pairs with no user made before passkeys by a link, takes no room such a
+user offers, and on the general program verifies no such user, so that every colleague a passkey
+user meets there belongs to a service cogmer certified. On the move release it verifies such a
+user by the two words, so that a user who has moved receives their rooms' history from a colleague
+who has not moved yet. It goes on taking a room's history from such a user's machine it verified
 before, so that what that user wrote in a room the two share stays readable.
 
 For a user made before passkeys, whoever holds the recovery phrase is the user. The

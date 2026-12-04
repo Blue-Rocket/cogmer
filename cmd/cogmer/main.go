@@ -52,8 +52,6 @@ func main() {
 		os.Exit(2)
 	}
 	guardRealHome(os.Args[1])
-	// Before anything that could write to the state directory (D-372).
-	guardPhraseIdentity(os.Args[1])
 	guardStateDirectory(os.Args[1])
 	switch os.Args[1] {
 	case "daemon":
@@ -628,11 +626,19 @@ func runDaemon() {
 	clearDaemonState()
 
 	// A second way in, for peers on other networks, through the relay of the user's domain at this
-	// machine's key, which every daemon advertises (D-342, a machine is reached through its
-	// domain's relay or at a hosted machine's certified public name).
-	// An overlay address, which only a machine of the move release advertises, is dialed at the key
-	// of the machine it is recorded for, through cogmer's relay.
-	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
+	// machine's key, which every daemon registers with (D-342, a machine is reached through its
+	// domain's relay or at a hosted machine's certified public name). A machine whose identity
+	// is not a passkey's, one made from a recovery phrase or none yet, runs the overlay as the
+	// releases before this one did, advertises its overlay address and dials one through the
+	// overlay, so that a colleague still on an earlier release reaches it and it reaches them at
+	// the addresses they recorded; a passkey identity advertises its relay address and dials an
+	// overlay address at the key of the machine it is recorded for, through cogmer's relay, as
+	// the general release does (D-372, an identity made from a recovery phrase runs only in the
+	// move release, which moves it to a passkey identity).
+	overlay := tailcatEnabled() && !IsP256ID(d.id.User) && !d.isTask()
+	if !overlay {
+		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
+	}
 	base := relayBaseURL(d.fetchDomain())
 	// Every machine answers a page's dial, since a page of its user's served by another machine
 	// reads a room this one holds (D-375, a user's page reads each ordinary room of theirs from a
@@ -658,6 +664,20 @@ func runDaemon() {
 	default:
 		go d.ServeReads(v)
 	}
+	var tcListener net.Listener
+	if overlay {
+		l, endpoint, srv, err := StartTailcat()
+		if err != nil {
+			log.Printf("  overlay       unavailable (%v); reachable at %s", err, shortEndpoint(advertised))
+		} else {
+			tcListener, advertised = l, endpoint
+			log.Printf("  overlay       relay connection carried %s", relayMode())
+			d.selfCheck = newSelfCheck(srv, endpoint)
+			d.relayNow = newRelayProbe(srv)
+			defer l.Close()
+			defer srv.Close()
+		}
+	}
 	// Recorded so that `whoami` and `invite` -- separate processes -- publish the
 	// endpoint this daemon is actually listening on rather than the one it binds.
 	if err := recordEndpoint(advertised); err != nil {
@@ -672,6 +692,9 @@ func runDaemon() {
 	}
 	peer = peerListener(peer, serverTLS)
 	relayL := peerListener(rl, serverTLS)
+	if tcListener != nil {
+		tcListener = peerListener(tcListener, serverTLS)
+	}
 
 	rooms, _ := members.Rooms()
 	log.Printf("cogmer daemon  peer=%s (%s)  serving %d room(s)",
@@ -728,6 +751,13 @@ func runDaemon() {
 	// same whichever carried it, which is the point of the listener interface
 	// rather than a happy accident.
 	routes := d.PeerRoutes()
+	if tcListener != nil {
+		go func() {
+			if err := peerServer(routes).Serve(tcListener); err != nil && !errors.Is(err, net.ErrClosed) {
+				log.Printf("overlay server stopped: %v", err)
+			}
+		}()
+	}
 	go func() {
 		if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
 			log.Printf("relay server stopped: %v", err)
@@ -748,6 +778,9 @@ func runDaemon() {
 		log.Printf("stopping on %v", s)
 		peer.Close()
 		relayL.Close()
+		if tcListener != nil {
+			tcListener.Close()
+		}
 		// With no poll coming in, and before the local listener's close ends the daemon.
 		d.writeOwedAtStop()
 		local.Close()
@@ -1186,6 +1219,10 @@ func runAllow(args []string) {
 		if err := CheckUserID(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
+		if refusal := phrasePairingRefusal(id, args[0]); refusal != "" {
+			fmt.Print(refusal)
+			return
+		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
 		// are recorded unnamed and shown by their claim with the end of their key
 		// (D-316).
@@ -1394,7 +1431,7 @@ func runCreateRoom(args []string) {
 		if enclave {
 			in = taskIntent{Op: "start"}
 		}
-		if needsUserIdentityFor(id, in) {
+		if needsUserIdentityFor(id, in) || phraseOnlyMoves(id) {
 			return
 		}
 		if !another {
@@ -1586,7 +1623,7 @@ func runJoin(args []string) {
 				return
 			}
 		}
-		if needsUserIdentity(id) {
+		if needsUserIdentity(id) || phraseOnlyMoves(id) {
 			return
 		}
 		name, roomID, endpoint, host, full := parseInvitation(args[0])
@@ -2210,6 +2247,13 @@ func runWhoami() {
 		writeIdentityNeeded(os.Stdout)
 	}
 	writeOwnMachines(os.Stdout, m, id)
+	if isPhraseUser(id) {
+		text := moveMarkText
+		if movedToIn(m, id.User) != "" {
+			text = movedMarkText
+		}
+		fmt.Printf("\n%s\n", commandText(text))
+	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
@@ -2443,6 +2487,10 @@ func runPair(args []string) {
 	var gated bool
 	withMembership(func(_ *Membership, id *Identity) {
 		gated = needsUserIdentity(id)
+		if refusal := phrasePairingRefusal(id, peerID); !gated && CheckUserID(peerID) == nil && refusal != "" {
+			fmt.Print(refusal)
+			gated = true
+		}
 	})
 	if gated {
 		return
@@ -3072,9 +3120,9 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 	if err != nil {
 		return false, "that address cannot be read, so nobody can reach you at it.", ""
 	}
-	if e.Scheme != schemeRelay {
-		// A daemon records its relay address at every start (runDaemon), so another address is
-		// one an older release recorded and no daemon has started since.
+	if e.Scheme != schemeRelay && e.Scheme != schemeTailcat {
+		// A daemon records its relay or overlay address at every start (runDaemon), so another
+		// address is one an older release recorded and no daemon has started since.
 		return false, "the address recorded is not this machine's relay address, so colleagues may not reach\n" +
 			commandText("      you at it. The daemon records its relay address when it starts, so /cogmer:self-restart\n") +
 			"      puts that in its place.", ""

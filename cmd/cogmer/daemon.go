@@ -502,6 +502,14 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
 		return
 	}
+	// An identity made from a recovery phrase takes part in no room, so its sessions are
+	// captured from and given nothing, as a session in no room is (D-372, an identity made
+	// from a recovery phrase runs only in the move release, which moves it to a passkey
+	// identity).
+	if phraseOnlyMove(d.id) {
+		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
+		return
+	}
 	// Read before the lock is taken, since a file is read and hashed.
 	pasted := d.pastedImages(host, req)
 	d.mu.Lock()
@@ -624,7 +632,7 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// What the model said about a command is for the person who typed it (D-209).
-	if d.commandPrompts.has(req.SessionID, req.PromptID) {
+	if d.commandPrompts.has(req.SessionID, req.PromptID) || phraseOnlyMove(d.id) {
 		writeJSON(w, map[string]any{"stored": false})
 		return
 	}

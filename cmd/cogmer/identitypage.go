@@ -87,6 +87,9 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
 	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
 	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
+	mux.HandleFunc("/identity/move/start", guardLocal(d.handleMoveStart))
+	mux.HandleFunc("/identity/move/finish", guardLocal(d.handleMoveFinish))
+	mux.HandleFunc("/identity/move/afresh", guardLocal(d.handleMoveFinish))
 	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 
@@ -138,6 +141,9 @@ type identityState struct {
 	// passkey belongs to).
 	Domain     string `json:"domain"`
 	CanCertify bool   `json:"canCertify"`
+	// Move is how a move to a passkey stands, for a user whose identity came from a
+	// recovery phrase (D-331).
+	Move *moveState `json:"move,omitempty"`
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
@@ -206,6 +212,7 @@ func (d *Daemon) identityState() identityState {
 			st.Suspended = true
 		}
 	}
+	st.Move = d.moveView()
 	st.Machines = d.machineViews()
 	st.NeedsCustody = st.Passkey && !st.Cloud && id.Chain != nil && id.Chain.Machine.Kind == KindMachine && id.Chain.Custody == nil
 	if id.Chain != nil && id.Chain.Domain != nil {

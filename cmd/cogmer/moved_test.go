@@ -35,8 +35,9 @@ func TestAStagedStateDirectoryIsPutInPlaceWhenTheStateDirectoryIsMissing(t *test
 	}
 }
 
-// The passkey identity a move made takes in the rooms the move invited it into, and the identity
-// it moved from as a verified colleague under the name the user gave, once, at its daemon's start.
+// The passkey identity a move made takes in the rooms the move invited it into, the identity it
+// moved from as a verified colleague under the name the user gave, and the users of the machine
+// keys the old identity knew, once, at its daemon's start.
 func TestAMovedIdentityTakesInItsRoomsAndTheIdentityItMovedFrom(t *testing.T) {
 	const movedRoomID = "a-room-the-move-invited-it-into"
 	d, _ := testDaemon(t)
@@ -44,14 +45,20 @@ func TestAMovedIdentityTakesInItsRoomsAndTheIdentityItMovedFrom(t *testing.T) {
 	former := newTestUser(t)
 	writeFile(t, filepath.Join(home, "rooms.json"), []byte(`[{"roomId":"`+movedRoomID+`","roomName":"quiet-otter"}]`))
 	writeFile(t, filepath.Join(home, "moved-from.json"), []byte(`{"user":"`+former.id+`","name":"Ada (before the passkey)"}`))
+	// The old identity's machine key, which signed turns before its user existed.
+	oldKey := testIdentity(t).PeerID
+	writeFile(t, filepath.Join(home, "moved-links.json"), []byte(`{"`+oldKey+`":"`+former.id+`"}`))
 	d.importMoved()
+	if u, ok := d.members.LinkedUser(oldKey); !ok || u != former.id || !d.members.IsVerified(oldKey) {
+		t.Errorf("a turn the old identity's machine key signed before its user existed does not count as the verified old identity's: %q %v", u, ok)
+	}
 	if _, ok := d.members.RoomByID(movedRoomID); !ok {
 		t.Error("the room the move invited the identity into was not recorded")
 	}
 	if !d.members.IsVerified(former.id) {
 		t.Error("the identity moved from is not a verified colleague")
 	}
-	for _, f := range []string{"rooms.json", "moved-from.json"} {
+	for _, f := range []string{"rooms.json", "moved-from.json", "moved-links.json"} {
 		if _, err := os.Stat(filepath.Join(home, f)); !os.IsNotExist(err) {
 			t.Errorf("%s was left to be taken in again", f)
 		}

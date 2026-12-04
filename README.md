@@ -1,29 +1,102 @@
-# cogmer
+# cogmer move release
 
-cogmer is public so that it can be tested. It is not ready for general use.
+This release of cogmer is for a user who used cogmer before 0.11: a machine of release 0.10.5,
+which has no cogmer identity, or a machine whose identity was made from a recovery phrase. It brings
+that machine to the identity cogmer 0.11 runs, a passkey identity, and keeps your rooms and your
+colleagues. Every such user installs it, keeps it installed until everyone has moved, and only then
+installs the general plugin.
 
-cogmer puts people working separately, on their own machines and their own Claude Code or Codex subscriptions, in one conversation. Your turns and theirs replicate directly between
-your machines. No server holds the conversation, and no account exists anywhere.
+The release reaches you as a file, `cogmer-move-0.10.9.zip`, from the person who maintains cogmer.
+It is published in no marketplace. The file holds the plugin and its program for each platform, so
+installing it downloads nothing.
 
-Your session keeps working when your colleague's is offline. Their turns reach your
-session at your next prompt, never before it, so nothing they do makes your session
-take a turn.
+## Install it in place of the plugin you have
 
-On Windows, Claude Code and Codex run cogmer's hooks and commands through `bash`, which Git for
-Windows provides, so install Git for Windows first. Without it the hooks do not run and cogmer
-does nothing, and Claude Code shows, at the start of each session and at each prompt, a hook error
-that says `bash` is not recognized (seen in Claude Code 2.1.312). Codex runs hooks through the Windows command prompt, so for Codex the `bin` folder
-of Git for Windows, which holds `bash.exe`, has to be on your PATH, and Git's installer puts only
-its `cmd` folder there in the choice it recommends. Recent versions of Claude Code find Git Bash
-themselves. A Claude Cowork task runs on Linux in its sandbox, so none of this applies to it.
+The move release and the general plugin are both named cogmer, so remove the plugin you have from
+every host on the computer first, then install the file in the host you use.
 
-## Install in Claude Code
+Unzip the file somewhere it can stay until everyone has moved, such as your home folder. That gives
+a folder named `cogmer-move-0.10.9`.
 
-The start page, https://cogmer.ai/start, says how to install cogmer in each place it runs, and
-the steps below are the same for Claude Code.
+In Claude Code, run these commands inside a session, one at a time, with the folder's full path in
+the second:
 
-Run these two commands inside a Claude Code session, one at a time. Pasted together,
-they arrive as a single command, and the first one fails.
+```
+/plugin uninstall cogmer@blue-rocket
+```
+
+```
+/plugin marketplace add /full/path/to/cogmer-move-0.10.9
+```
+
+```
+/plugin install cogmer@cogmer-move
+```
+
+In Codex, run these in a terminal:
+
+```sh
+codex plugin remove cogmer@blue-rocket
+codex plugin marketplace add /full/path/to/cogmer-move-0.10.9
+codex plugin add cogmer@cogmer-move
+```
+
+Then start a new session. Its start unpacks the program the file carries, checked against the
+hashes in the plugin, and starts it in place of the one that was running, whatever version that
+was. Run `/cogmer:self-status` in Claude Code, or `$cogmer self-status` in Codex, which says which
+of the two steps below is yours.
+
+## If your machine ran cogmer 0.10.5: make your passkey identity
+
+Run `/cogmer:self-machines`, or `$cogmer self-machines` in Codex, which opens this machine's page
+in your browser, and continue with your passkey. The page sends you to `sign.cogmer.ai`, where your
+device makes a passkey for `cogmer.ai` and signs your first key and where this machine runs. The
+identity is made on this machine's own key, so a colleague who verified this machine before knows
+you without pairing again, and your rooms carry on.
+
+## If your identity was made from a recovery phrase: move to a passkey
+
+Run `/cogmer:self-machines`, or `$cogmer self-machines` in Codex, and choose "Move to a passkey".
+The page makes your passkey identity, through `sign.cogmer.ai` as above, and invites it into each
+of your rooms. Your earlier identity stays in each room as a colleague under the name the page asks
+you for, so its turns stay readable. Until you move, this release shares nothing for the identity
+made from your phrase in any room.
+
+The move finishes once a machine of another guest of each room holds the new identity's invitation,
+and the page says so. Each colleague then pairs with you again and compares the two words, as when
+you first paired, and your new identity receives each room's history from them. A colleague who
+already calls your earlier identity by your name gives it another name first, since cogmer keeps one
+name for one identity. If you have more than one machine, move on one of them: the page on each
+other machine then offers to start afresh, and that machine is then added to your passkey identity
+with your passkey.
+
+## Keep this release until everyone has moved
+
+Keep the move release installed after your own step, until the person who maintains cogmer tells
+you that every user of a release before 0.11 has moved. The general plugin takes no part with a
+colleague who has not moved yet, so a colleague who moves after you reaches you only while you run
+this release.
+
+## Then install the general plugin
+
+When you are told that everyone has moved, put the general plugin in place of this one. The general
+plugin is released from the repository `Blue-Rocket/cogmer-plugin`, not from `Blue-Rocket/cogmer`, so
+remove the marketplace you added from `Blue-Rocket/cogmer` and add the new one. Both are named
+`blue-rocket`, so the old one has to go before the new one is added.
+
+In Claude Code:
+
+```
+/plugin uninstall cogmer@cogmer-move
+```
+
+```
+/plugin marketplace remove cogmer-move
+```
+
+```
+/plugin marketplace remove blue-rocket
+```
 
 ```
 /plugin marketplace add Blue-Rocket/cogmer-plugin
@@ -33,282 +106,18 @@ they arrive as a single command, and the first one fails.
 /plugin install cogmer@blue-rocket
 ```
 
-The plugin carries cogmer's program for each platform it runs on, compressed, which is about
-36MB in all. The first session that starts, or the first `/cogmer:` command you run, unpacks the
-one for your machine, about 18MB, into `~/.cogmer/bin` in under a second and starts a daemon on
-your machine, so the session you installed from needs no restart and no command is typed twice.
-Installing changes nothing about how Claude Code starts, edits no shell profile, downloads
-nothing, and registers no service with the operating system.
-
-Run `/cogmer:self-status` as that first command. It prints the string to send a colleague and,
-when your machine can be reached, a line saying that a connection from outside reached your
-machine through the relay, which is how you know the install works. If it prints a reason
-instead, the reason says what is wrong.
-
-The plugin also carries the SHA-256 of each compressed program and of each program unpacked
-from it, and the program is checked against both before it is put in place. A copy that does not
-match is deleted without being run.
-
-## Install in Codex
-
-Codex CLI and the desktop app use the same plugin. Add the repository marketplace:
+In Codex:
 
 ```sh
+codex plugin remove cogmer@cogmer-move
+codex plugin marketplace remove cogmer-move
+codex plugin marketplace remove blue-rocket
 codex plugin marketplace add Blue-Rocket/cogmer-plugin
 codex plugin add cogmer@blue-rocket
 ```
 
-In the desktop app, the Blue Rocket marketplace also appears in the plugin browser.
-Review and trust the plugin's hooks before starting a new session. The CLI's `/hooks`
-command shows hooks waiting for review. Installing a plugin does not trust its hooks.
+If you use Cowork, do the same on claude.ai under Settings, Customize, Plugins: remove the
+marketplace `Blue-Rocket/cogmer`, add `Blue-Rocket/cogmer-plugin`, and add Cogmer from it.
 
-Use the cogmer skill in your session, such as `$cogmer self-status` or
-`$cogmer room-create`. In the desktop app, select the cogmer skill from the skill
-picker and give it the same command. Room names and pairing strings work across
-Claude Code and Codex, and both hosts can share the same daemon on one machine.
-
-When testing an unpublished build, run `go build -o bin/cogmer ./cmd/cogmer`, set
-`COGMER_BIN` to that binary's absolute path before launching Codex, and add this
-checkout with `codex plugin marketplace add .`. A checkout's plugin carries no programs, which
-`scripts/release.sh` builds, so without `COGMER_BIN` it has nothing to run.
-
-## Use it from Claude Cowork
-
-Every Cowork task runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the
-cloud, and cogmer works the same way in each. In a task, `/cogmer:room-create`,
-`/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the task with your passkey,
-once for the task and its room. If you have no cogmer passkey yet, the page leads with
-a machine cogmer hosts for you, and offers a computer of your own beneath it, where your identity
-lives and which renews your tasks' approval while they run; with a computer of your own, no
-operator holds your rooms, and your tasks share only while that computer is on. The start page,
-https://cogmer.ai/start, gives the marketplace to add on claude.ai and names in words the path to
-your account's plugin settings. A task that nobody is there to approve, such as a scheduled one, needs a
-token: on the machines page of one of your machines, `/cogmer:self-machines`, add one for the rooms such
-tasks take part in, sign it with your passkey, and upload the plugin the page offers once. Only your
-own machines honor the token, and withdrawing it there stops them; a task it approved shares for up to
-three days after that.
-
-cogmer runs inside the task's sandbox and speaks as you. A Cowork task loads plugins from your Claude
-account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
-`Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Then run
-`/cogmer:self-machines` on your computer, add a cloud environment, and download the plugin the page
-offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
-nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,
-including the model's shell, can read it. The sandbox reaches only the domains your account or organization
-allows, so cogmer works in a Cowork task only once `*.cogmer.ai` is among them. That one entry covers
-everything a task reaches at cogmer: the relay, `id.cogmer.ai`, which serves the list of operators
-cogmer has revoked and the records from which a task you approve learns who you are and which machines
-are yours, the wake host that starts a hosted machine before a request to it, and the hosted machines
-themselves. On a Team or Enterprise plan an owner of your organization allows it under Organization
-settings, Capabilities, as allowed domains, and that setting applies to every member. On a Pro or Max
-plan you add it to your account's allowed domains in Cowork's network settings. When a task cannot
-reach it, `/cogmer:self-status` and the task's page give you a message to send your owner that names
-the entry. A colleague whose identity belongs to another service cogmer certifies is reached through
-cogmer's relay, which passes the connection on to that service's relay, so the one entry is all a
-task needs. A task you approve with your passkey can create a room, or join one from
-an invitation, before any of your machines answers. A join by a room's name is approved in the same tap
-when your browser has signed for one of your machines and that machine is on, and otherwise waits for
-one of your machines to send the task your rooms, then asks you to approve the room. A task that holds
-an uploaded cloud value shares nothing until one of your machines is awake to send it your colleagues
-and rooms.
-
-A conversation in Chat mode captures and shares nothing, since Chat mode does not run plugin hooks.
-Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a
-cogmer command or asks for a shell, and nothing before that turn is shared.
-
-## Your identity is a passkey
-
-The first time you pair or create a room, cogmer makes your identity with a passkey for the
-site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
-passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
-you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
-passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys,
-your passkey's credential, the certificates that name your hosted machines, and each of your
-machines' keys and names and where you said each runs, so that you can recover with the passkey
-after losing every machine, so that the passkey page can send you back to a hosted machine's page
-your passkey was not made on, and so that a cloud task you approve from any browser reaches your
-machines; it can withhold that copy, and cannot forge it. Your daemon also fetches from
-`id.cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
-network address and nothing else. When your daemon sends a turn or a request to a colleague's
-machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
-cogmer, to start the machine, which shows the operator your network address, when you did so,
-and which hosted machine you reached. For a colleague on another service, your daemon asks through
-cogmer's relay, which passes the request to that service's relay, so that operator is told which service's
-relay passed it on, and not your address.
-
-Each release publishes the SHA-256 of every file of the page your passkey signs on, of the page
-beside it that a cloud session's link opens, and of the page an invitation link opens, in
-`plugin/sign-checksums.txt`. From a clone of this repository, `scripts/check-page.sh --sign
-v<version> https://sign.cogmer.ai/sign/` rebuilds the pages from that release and compares them, what
-`sign.cogmer.ai` serves at `/sign/`, and what it serves at `/i` and `/r`, with those hashes. Your
-passkey's signature counts only when it is made at `sign.cogmer.ai`, so no other page of `cogmer.ai`
-can have your passkey sign anything that counts.
-
-## A hosted machine's page
-
-If cogmer hosts a machine for you, you read and act on your rooms on a page at an address of your
-own under `cogmer.ai`, which names nothing about you. cogmer serves the page's files, so it sees
-your network address when you open the page and supplies the script that reads your rooms in your
-browser. When you sign up for a hosted machine, cogmer sends you to your new page, which makes
-your passkey and your identity there; the machine takes its identity only from the browser that
-signed up. The page then sends `account.cogmer.ai` the code from your sign-up, your machine's
-public keys and your passkey's identifier, so that cogmer certifies the machine as one it hosts for
-you. If the page closes before cogmer has them, it offers to finish setting up your machine the next
-time you open it, and sends the same keys to `account.cogmer.ai` with your passkey's signature.
-The page signs in to
-your machine with your passkey, inside a session encrypted to the
-machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read
-your rooms or act as you; they see when your page connects and how much passes. Before a request
-you make on the page, it asks `wake.cogmer.ai` to start your machine, naming your page's address.
-
-Each release publishes the SHA-256 of every file of that page in `plugin/page-checksums.txt`. From
-a clone of this repository, `scripts/check-page.sh v<version> https://<your address>` rebuilds the
-page from that release and compares it, and what your address serves, with those hashes. The page
-has no loader and cannot be installed, so what your address serves is the code that runs.
-
-## Pair, once, on a call
-
-Send your colleague your pairing string, which this command prints:
-
-```
-/cogmer:self-status
-```
-
-The string is a public key and an address. Holding it admits nobody, so you can send
-it any way you like. If the command says nobody can reach your address, a colleague
-given the string cannot finish pairing with you.
-
-Then, both at the same time, each run this with the other's string:
-
-```
-/cogmer:peer-pair ed25519:GoR7…IWPU@203.0.113.9:4783 David
-```
-
-A page opens in each of your browsers showing two words, and you read them to each
-other on the call. That comparison is what shows the key each of you received is the
-other's, and not one substituted on the way, so the words never pass through the
-model: two words the model told you would prove nothing. §25 (security) explains why two words are enough, and why a mismatch
-must never be retried. On a machine with no browser, such as over SSH or in a
-container, the comparison happens in the terminal instead.
-
-Nothing is exchanged with a colleague until both of you confirm the words matched. A
-room whose other member is unverified looks quiet rather than broken.
-
-## Or invite by link, with no call
-
-In a session in the room, name the colleague you have not paired with:
-
-```
-/cogmer:room-invite Ben
-```
-
-It prints a link to `sign.cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
-share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
-page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
-opens the same page, or prints its address in a cloud task, and confirms nothing by itself. When you open the reply and
-confirm it came from Ben, Ben is verified and admitted, and the room is offered to Ben's machines.
-Someone new to cogmer starts from the same link: the page sets up their identity first, and the
-same tap accepts the invitation.
-
-Neither link is a secret or admits anybody. They trust the chat or email to show who sent each,
-as the words trust a call, so a channel that could swap both links would not be noticed;
-compare the two words instead with anyone you would rather not trust a channel for. A link
-never takes a new key for a colleague you already have. An invitation can be answered for 30
-days. Everything after the `#` in a link stays in your browser, and the page `cogmer.ai` serves
-for it sees your network address when you open it.
-
-## Work in one room
-
-One of you makes a room and admits the other:
-
-```
-/cogmer:room-create            → misty-canyon
-/cogmer:room-invite David
-```
-
-The other accepts it by name:
-
-```
-/cogmer:room-join misty-canyon
-```
-
-In Codex, use `$cogmer room-create`, `$cogmer room-invite David`, and
-`$cogmer room-join misty-canyon` for the same steps.
-
-Then work as you normally would. Only what your session does once it is in the room
-is shared, and nothing it did before. A session that has been in one room can never
-join a second, so start a new session to join a different room.
-
-Your rooms are also a page in your browser, at `http://127.0.0.1:4782`. A pane beside the
-room lists every room you are in, the most recently active first, with how many of your
-colleagues' turns are new since you last looked, and the page updates as turns arrive. It
-shows who said what, and when. Each colleague is labeled with a name
-derived from their key as well as the name they chose, so two people who choose the
-same name still read as two. The page is served by the binary and makes no requests
-to anywhere else.
-
-[`plugin/README.md`](plugin/README.md) is the reference for every command.
-
-## What it does not do
-
-It does not find anybody on your local network. Pairing needs a string exchanged by
-some other means, because nothing a stranger could obtain admits them to a room.
-
-It does not let somebody you have not invited ask to join a room.
-
-It does not summarize. A colleague's turns are stored and injected as the text that
-was actually written, attributed to them, never presented as your own and never
-compressed.
-
-## Working on it
-
-```sh
-go build -o bin/cogmer ./cmd/cogmer
-bin/cogmer daemon                  # hooks and UI on :4782, peer sync on :4783
-go test ./...
-```
-
-A plugin install puts the binary in `~/.cogmer/bin`, which is not on `PATH`, so
-`cogmer` at a shell finds only a binary you built and installed yourself. Every
-command the binary prints for you to type carries its full path.
-
-`COGMER_ADDR` sets the local address, `COGMER_PEER_ADDR` the peer address, and
-`COGMER_PEERS` extra peer addresses. `COGMER_PREFLIGHT=off` skips the behavior checks
-when a room is formed. `COGMER_MAX_EVENTS`, `COGMER_MAX_EVENT_CHARS` and
-`COGMER_MAX_BLOCK_CHARS` bound the context injected into a session (§21, context
-window management).
-
-The code is Go, with a SQLite library written in Go, so every target builds from one
-machine with `CGO_ENABLED=0` and needs nothing else at run time. A colleague may have no Node installed, so cogmer requires no JavaScript runtime.
-
-### Where to read
-
-| | |
-|---|---|
-| [Specification](Shared%20Claude%20Sessions.md) | the specification: the system as a user experiences it |
-| [`docs/decisions/`](docs/decisions/) | the detail beneath the specification, and why; read it before proposing a simplification, because some awkward-looking choices are there for a reason |
-| [`docs/writing.md`](docs/writing.md) | how every document here is written |
-| [`docs/open.md`](docs/open.md) | actions not yet taken, and decisions not yet made |
-| [`docs/relied-on-behaviors.md`](docs/relied-on-behaviors.md) | what the supported hosts do that cogmer depends on, generated from the registry |
-
-### Behavior checks
-
-cogmer checks the host behaviors it depends on: how hooks identify a turn, what the
-transcript contains, and whether injected context reaches the model. Claude Code
-checks also cover compaction and whether a background daemon can open a window.
-Host behavior can change, and several failures are silent: the room keeps accepting events while it
-records the wrong thing.
-
-```sh
-bin/cogmer doctor          # each installed host: two Claude turns (about 18s), one Codex turn
-bin/cogmer doctor --host claude   # one host only; --host codex likewise
-bin/cogmer doctor --deep   # also drives a real Claude compaction, about 40s
-```
-
-The session checks run by themselves the first time a room is formed under a host
-version this machine has not checked, and the result is kept for that version,
-so forming another room costs nothing. A failed check never blocks the room. It names
-the behavior that changed, and each behavior's `Reliance` says what breaks as a
-result.
-
-Apache-2.0. Copyright 2026 Blue Rocket, Inc.
+Start a new session, and you can delete the unzipped folder. The general plugin unpacks its newer
+program, which runs your passkey identity.

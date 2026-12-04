@@ -257,9 +257,12 @@ sha256_of() {
 # holds the SHA-256 of each compressed file and of each program. The compressed file is checked
 # before gzip reads it and the program after, and only a program that matches is moved into
 # ~/.cogmer/bin, outside the plugin directory, where every host's copy of the plugin finds it.
-# A program already there of the plugin's version or newer is left alone, so two copies of the
-# plugin of different versions leave the newest in place (D-215, a program is replaced only by a
-# newer version).
+# This plugin is the move release, which reaches its users only as a file (D-391, the move release
+# is sent to its users as a plugin file that carries its builds, and is published nowhere), and it
+# puts its own program in place of any other version, a newer one included, since the general
+# release does not run an identity made from a recovery phrase and the user installs this plugin
+# in place of the general one. A newer daemon does not give way to an older program by itself
+# (D-158), so one that runs is stopped, and the next start is this program's.
 #
 # Two sessions that start at once each write a file of their own in the same directory and rename
 # it over the program, so neither reads the other's half-written file and either result is the
@@ -280,8 +283,7 @@ unpack_program() {
   want="$(tr -d '[:space:]' < "$root/VERSION" 2>/dev/null)"
   installed=""
   [ -x "$target" ] && installed="$("$target" version 2>/dev/null)"
-  if [ -n "$installed" ] && { [ "$installed" = "$want" ] || version_newer "$installed" "$want"; }; then
-    [ "$installed" != "$want" ] && ct_say install.log "keeping $installed: this plugin carries ${want:-no version}, which is older"
+  if [ -n "$installed" ] && [ "$installed" = "$want" ]; then
     return 0
   fi
   [ -n "$want" ] || { _unpack_fail "the plugin names no version"; return 1; }
@@ -346,6 +348,9 @@ unpack_program() {
   fi
   ct_unpacked=1
   ct_say install.log "unpacked $want for $os/$arch${installed:+ over $installed}"
+  if [ -n "$installed" ] && version_newer "$installed" "$want"; then
+    "$target" stop --for-restart > /dev/null 2>&1
+  fi
   [ -z "$installed" ] && write_install_notice "$want"
   return 0
 }

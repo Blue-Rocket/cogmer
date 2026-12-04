@@ -1,9 +1,7 @@
 # cogmer
 
-This is the reference for the cogmer plugin once it is installed. What cogmer is,
-and how to install it, are in the repository's `README.md`. To install it on another
-machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer-plugin`, or follow the
-start page, https://cogmer.ai/start, which covers Claude Code, Codex and Cowork.
+This is the reference for the cogmer move release once it is installed. How to install it, on this
+machine or another, is in the `README.md` beside the plugin in the file you were sent.
 
 ## What it adds to a session
 
@@ -12,7 +10,7 @@ Claude Code or Codex starts, and it replaces or wraps nothing.
 
 | hook | what it does |
 |---|---|
-| `SessionStart` | unpacks the program the plugin carries when this machine has none of the plugin's version or newer, starts the daemon if it is not running, and replaces a running daemon of an older version; in Claude Code it also shows one line when the program could not be unpacked, or the daemon or an upgrade needs repair |
+| `SessionStart` | unpacks the program the plugin carries when this machine has none of the plugin's version, in place of a program of any other version, starts the daemon if it is not running, and replaces a running daemon of an older version; in Claude Code it also shows one line when the program could not be unpacked, or the daemon or an upgrade needs repair |
 | `UserPromptSubmit` | captures your prompt, and injects the colleagues' turns this session has not seen; in Claude Code, when a first install has just finished, it also shows one line that says so |
 | `Stop` | captures the completed response |
 
@@ -88,12 +86,12 @@ and syncs through your Apple or Google account. The page sends you to `cogmer.ai
 your passkey twice: once to make it, and once to sign your first key and where this machine
 runs, on a computer you control, which your colleagues' machines require your passkey to have signed, and,
 if you came from a cloud task's page, that task as well; again
-for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. An identity made
-before passkeys came from a recovery phrase of 18 words, and this plugin does not run it: it leaves
-the identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the start of
-each session say so. Such an identity moves to a passkey with the cogmer move release, which is sent
-to you as a file, `cogmer-move-0.10.9.zip`, whose README says how to install it in place of this
-plugin, move, and then install this plugin again. A second machine is added with your passkey: on the new machine, the
+for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. This plugin is the cogmer move release, which you were sent as the file
+`cogmer-move-0.10.9.zip`. An identity made before passkeys came from a recovery phrase of 18 words,
+and this plugin runs it only to move it to a passkey: `/cogmer:self-status` says so, and
+`/cogmer:self-machines` opens the page that moves it, while it shares nothing in any room until it
+has moved. Keep this plugin installed until cogmer's maintainer tells you that every user of a
+release before 0.11 has moved, and then install the general plugin as the README in the file says. A second machine is added with your passkey: on the new machine, the
 page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. Colleagues who
 verified you once see your turns from every one of your machines, each with the machine's name.
 
@@ -318,8 +316,20 @@ not be unpacked, so that a session asked why a command does not work answers fro
   holds no current certificate of its own from cogmer, is reached at its own relay, which then sees
   your network address as cogmer's relay does. cogmer's relay keeps no log of connections, which you
   cannot check from this plugin, since the relay runs on cogmer's server.
+- While this machine's identity was made from a recovery phrase, or it has no identity yet, it is
+  also reached through the free relays that Tailscale runs for its tailcat library, which
+  introduce two machines on different networks, so that a colleague still on a release before this
+  one reaches it. Those relays see this machine's network address and key whenever the daemon is
+  up, and which machines connect to it, when, and how much passes between them. Once this machine
+  speaks for a passkey identity, it no longer uses them. `COGMER_TAILCAT=off` stops the daemon
+  using them.
 
 ## Updating
+
+The move release receives no update through any marketplace. Once cogmer's maintainer tells you
+that every user of a release before 0.11 has moved, remove it, add the marketplace
+`Blue-Rocket/cogmer-plugin` and install the general plugin from it, as the README in the file you
+were sent says. What follows applies to the general plugin from then on.
 
 Manage plugin updates through the host where you installed cogmer. The marketplace
 commands and desktop controls below apply to Claude Code. Codex users manage cogmer

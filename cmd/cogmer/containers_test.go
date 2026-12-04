@@ -41,6 +41,12 @@ import (
 const (
 	imageWork = "cogmer-harness-work"
 	imageMain = "cogmer-harness-main"
+	// imageGeneral is the general release, which a user installs once every user of a release
+	// before 0.11 has moved, built from the commit the move release was cut from.
+	imageGeneral = "cogmer-harness-general"
+	// imagePhrase is a build of the branch identity-domain, which made a user's identity from a
+	// recovery phrase, as the machines that move to a passkey hold one.
+	imagePhrase = "cogmer-harness-phrase"
 	// imageOlderData is the working tree built to know data version 0, to stand for a
 	// program older than the data it finds (D-244, a program that finds a newer data
 	// version touches nothing).
@@ -98,8 +104,11 @@ func repoRoot(t *testing.T) string {
 	return strings.TrimSpace(string(out))
 }
 
+// archivedImages are the images built from a commit rather than the working tree, by the commit.
+var archivedImages = map[string]string{imageMain: "main", imageGeneral: "02a986d", imagePhrase: "79e18c9"}
+
 // image returns the image of repo, building it the first time this process asks.
-// imageWork is built from the working tree, and imageMain from the commit main names.
+// imageWork is built from the working tree, and each of archivedImages from its commit.
 // imageOlderData is the working tree with the tag that lowers its data version.
 func harnessImage(t *testing.T, repo string) string {
 	t.Helper()
@@ -110,13 +119,13 @@ func harnessImage(t *testing.T, repo string) string {
 	}
 	root := repoRoot(t)
 	src := root
-	if repo == imageMain {
-		dir, err := os.MkdirTemp("", "cogmer-main-src-")
+	if commit, ok := archivedImages[repo]; ok {
+		dir, err := os.MkdirTemp("", "cogmer-archived-src-")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer os.RemoveAll(dir)
-		archive := exec.Command("git", "-C", root, "archive", "--format=tar", "main")
+		archive := exec.Command("git", "-C", root, "archive", "--format=tar", commit)
 		untar := exec.Command("tar", "-x", "-C", dir)
 		pipe, err := archive.StdoutPipe()
 		if err != nil {
@@ -127,10 +136,10 @@ func harnessImage(t *testing.T, repo string) string {
 			t.Fatal(err)
 		}
 		if err := archive.Run(); err != nil {
-			t.Fatalf("git archive main: %v", err)
+			t.Fatalf("git archive %s: %v", commit, err)
 		}
 		if err := untar.Wait(); err != nil {
-			t.Fatalf("extracting main: %v", err)
+			t.Fatalf("extracting %s: %v", commit, err)
 		}
 		src = dir
 	}
@@ -306,16 +315,20 @@ func (m *box) run(img string) {
 // address it recorded before the colleague moved to this tree's.
 //
 // main's binary, of release 0.10.5, has no relay and is reached only at the address
-// COGMER_PEER_ENDPOINT names, a setting of that release, so a machine running it is given its
-// container's name there. This tree's binary reads no such setting and reaches every machine
-// through the relays.
+// COGMER_PEER_ENDPOINT names, a setting of that release and of the identity-domain build, so a
+// machine running either is given its container's name there. This tree's binary reads no such
+// setting and reaches every machine through the relays, or at a TCP address an earlier release
+// recorded. Every binary that runs the overlay is told not to, since its relays are on the
+// internet.
 func (m *box) env() []string {
 	env := []string{
 		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_PREFLIGHT=off", "SSL_CERT_FILE=" + caInContainer,
 		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_HOST=claude",
 		"COGMER_DOMAIN=" + testDomain,
+		// The overlay's relays are on the internet, which no container reaches.
+		"COGMER_TAILCAT=off",
 	}
-	if strings.HasPrefix(m.image, imageMain+":") {
+	if strings.HasPrefix(m.image, imageMain+":") || strings.HasPrefix(m.image, imagePhrase+":") {
 		env = append(env, "COGMER_PEER_ENDPOINT="+m.name+":4783")
 	}
 	return append(env, append(append([]string{}, m.c.env...), m.extraEnv...)...)

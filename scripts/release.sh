@@ -31,6 +31,11 @@ rm -rf dist && mkdir -p dist/programs dist/builds
 # nearly a third of the program: for linux/amd64 on 2026-12-02, 26.7 MB becomes 18.3 MB, and
 # gzip -9 makes that 7.4 MB.
 flags="-s -w -X main.version=${version}"
+# The tag compiles in Tailscale's WebSocket relay client, which the overlay of a daemon in a Claude
+# Code cloud session uses because that session's proxy breaks the relay's own upgrade (D-217, a
+# cloud session's daemon carries its relay connection as a WebSocket). Outside a cloud session it
+# is compiled in and unused, and the Windows build has no such client.
+tags="ts_debug_websockets"
 
 sha256() {
   if command -v shasum > /dev/null 2>&1; then
@@ -45,7 +50,7 @@ for t in $targets; do
   os="${t%%:*}"; arch="${t##*:}"
   name="cogmer_${os}_${arch}"
   [ "$os" = windows ] && name="${name}.exe"
-  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -ldflags "$flags" -o "dist/programs/$name" ./cmd/cogmer
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags "$tags" -ldflags "$flags" -o "dist/programs/$name" ./cmd/cogmer
   if go version -m "dist/programs/$name" | grep -q testroot; then
     echo "dist/programs/$name was built with the testroot tag; refusing to release it" >&2
     exit 1

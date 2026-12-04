@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -94,7 +95,7 @@ func (d *Daemon) checkVerifyMessage(msg verifyMessage, payload, sig []byte) erro
 	if _, err := d.members.checkLiveChain(msg.PeerID, msg.Signer, *msg.Chain, time.Now()); err != nil {
 		return fmt.Errorf("%s does not speak for %s: %w", PeerName(msg.Signer), PeerName(msg.PeerID), err)
 	}
-	return refusePhraseColleague(msg.PeerID)
+	return nil
 }
 
 // startVerify opens a session for a peer, replacing any earlier one. A second
@@ -160,6 +161,11 @@ func (d *Daemon) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := d.checkVerifyMessage(msg, payload, sig); err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	// An identity made from a recovery phrase verifies only a passkey identity (D-372).
+	if phrasePairingRefusal(d.id, msg.PeerID) != "" {
+		http.Error(w, "this machine's identity only moves to a passkey identity", http.StatusForbidden)
 		return
 	}
 	// The machine that signed is the machine on the other end of this pinned
@@ -445,6 +451,10 @@ func (d *Daemon) handleVerifyStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Peer = peer
+	if refusal := phrasePairingRefusal(d.id, req.Peer); refusal != "" {
+		writeJSON(w, verifyStartResponse{Error: strings.TrimSuffix(refusal, "\n")})
+		return
+	}
 	if !d.members.Knows(req.Peer) {
 		writeJSON(w, verifyStartResponse{Error: fmt.Sprintf(
 			"%s is not a peer this machine knows; /cogmer:peer-pair with their pairing string records one",

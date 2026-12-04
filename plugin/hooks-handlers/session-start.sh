@@ -66,22 +66,9 @@ fi
 # a daemon next serves successfully, but a machine that never ran one again would
 # otherwise keep repeating a fault that has since been fixed by hand.
 read -r dstate dage ddetail <<< "$(daemon_state)"
-# An identity made from a recovery phrase runs only in the move release, and the daemon records
-# that it did not start for it, with the one line that says what to install (D-372).
-# A daemon of an earlier release that was running when this one arrived still answers for that
-# identity, so for this mark only a daemon of this plugin's own version counts as answering.
-if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = needs-move ]; then
-  dhealth="$(curl -s -m 1 "http://${COGMER_ADDR:-127.0.0.1:4782}/healthz" 2>/dev/null)"
-  danswers=$?
-  if [ "$dstate" = needs-move ] && [ "$danswers" = 0 ]; then
-    dversion="$(printf '%s' "$dhealth" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-    [ "$dversion" = "$(cat "$(dirname "$0")/../VERSION" 2>/dev/null)" ] || danswers=1
-  fi
-  if [ "$danswers" != 0 ]; then
+if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ]; then
+  if ! curl -s -m 1 "http://${COGMER_ADDR:-127.0.0.1:4782}/healthz" > /dev/null 2>&1; then
     case "$dstate" in
-      needs-move)
-        ct_context="$ct_context $(json_safe "$ddetail") Nothing is captured or shared in any room."
-        ct_notice="$ddetail" ;;
       blocked)
         ct_context="$ct_context cogmer is installed but its daemon could not start ${dage}s ago: $(json_safe "$ddetail"). Nothing is being captured or shared in any room until that address is free."
         ct_notice="cogmer's daemon could not start: ${ddetail}. Nothing is captured or shared until that is fixed." ;;

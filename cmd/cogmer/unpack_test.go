@@ -19,8 +19,8 @@ import (
 
 // The plugin's first hook unpacks the program it carries, checked against the plugin's hashes
 // before and after gzip (D-392, the plugin carries the program for each target, compressed, and its
-// first hook unpacks the one for the machine), and replaces a program only with a newer one
-// (D-215). These run the plugin's own shell function against a plugin made for the test, whose
+// first hook unpacks the one for the machine), and, as the move release, replaces any program of
+// another version (D-391). These run the plugin's own shell function against a plugin made for the test, whose
 // program is a stand-in that reports a version.
 
 // versionScript is a program that reports a version, which is all the unpacking asks of one.
@@ -128,22 +128,22 @@ func runInstaller(t *testing.T, installed, want string) unpackRun {
 	return unpackInto(t, root, home)
 }
 
-// A plugin that expects an older version than the program on the machine leaves the program alone.
-// That is what makes two copies of the plugin harmless: whichever starts a session, the newest
-// program stays.
-func TestAnOlderPluginLeavesANewerProgramAlone(t *testing.T) {
+// The move release puts its own program in place of a newer one, since the general release does
+// not run an identity made from a recovery phrase and the user installs the move release in place of
+// the general plugin (D-391, the move release is sent to its users as a plugin file that carries its
+// builds, and is published nowhere).
+func TestTheMoveReleaseReplacesANewerProgram(t *testing.T) {
 	for _, c := range []struct{ installed, want string }{
-		{"0.10.2", "0.7.4"},
-		{"0.10.0", "0.9.1"}, // numbers, not letters: the program is newer though "0.1" sorts before "0.9"
-		{"0.7.4.1", "0.7.4"},
-		{"1.0.0", "0.99.99"},
+		{"0.11.0", "0.10.9"},
+		{"0.11.3", "0.10.9"},
+		{"1.0.0", "0.10.9"},
 	} {
 		run := runInstaller(t, c.installed, c.want)
-		if run.version != c.installed {
-			t.Errorf("a plugin expecting %s replaced %s with %q", c.want, c.installed, run.version)
+		if run.version != c.want {
+			t.Errorf("the move release, %s, left %q where %s was", c.want, run.version, c.installed)
 		}
-		if !strings.Contains(run.log, "keeping "+c.installed) {
-			t.Errorf("nothing says why %s was kept:\n%s", c.installed, run.log)
+		if !strings.Contains(run.log, "unpacked "+c.want+" for") || !strings.Contains(run.log, "over "+c.installed) {
+			t.Errorf("nothing says %s was unpacked over %s:\n%s", c.want, c.installed, run.log)
 		}
 	}
 }

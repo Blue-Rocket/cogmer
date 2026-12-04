@@ -121,12 +121,18 @@ every target cross-compiles with `CGO_ENABLED=0`.
   the session's proxy.** Every daemon reaches its relay over an ordinary WebSocket (D-338, a
   dialer reaches a machine through the relay by its key), which needs no build tag, and no
   test here runs through a cloud session's proxy, so a change to how the daemon reaches the
-  relay is tried in a cloud session before a release.
+  relay is tried in a cloud session before a release. The overlay this branch runs carries its
+  own relay connection as a WebSocket in a cloud session only in a build with the
+  `ts_debug_websockets` tag (D-419, a machine of the move release whose identity is not a
+  passkey's runs the overlay as releases before 0.11 ran it), which `scripts/release.sh` sets,
+  and `TestTheTailscaleVersionInUseStillSwitchesTheRelayToAWebSocket` checks that the Tailscale
+  version in `go.mod` still reads the tag.
 - **Test several machines in containers with `go test -tags docker -run Container
   ./cmd/cogmer`.** Each machine is a container
   with its own state, driven through the commands, the hooks and the requests the
-  daemon's pages make, and the tests build images from the working tree and from
-  `main`. The images are `FROM scratch` with static binaries, because Docker Hub may
+  daemon's pages make, and the tests build images from the working tree, from `main`
+  (release 0.10.5), from `02a986d` (the general release this branch was cut from) and from
+  `79e18c9` (an identity-domain build, which makes an identity from a recovery phrase). The images are `FROM scratch` with static binaries, because Docker Hub may
   refuse pulls. In a cloud session `dockerd` is not running at the start, so start it
   by hand with `dockerd > <log> 2>&1 &`. Without a Docker daemon the tests skip.
 - **A machine in a container is reached, and reaches its domain's services, the way a released
@@ -170,6 +176,15 @@ ago returns "No results found", which reads as "that does not exist" rather than
 index is old", a failure grep cannot have. `.codegraph/` is gitignored and belongs to
 one machine. `codegraph sync` takes about 0.2s, and `codegraph status` says what the
 index holds. Hooks keep it fresh, but only for edits the current session made.
+
+**This branch is the move release, built as a file and never published.** It is 0.10.9,
+below the general release 0.11.0, for every user of a release before 0.11, and `README.md` is
+the note sent with it (D-391, the move release is sent to its users as a plugin file that
+carries its builds, and is published nowhere). Build the file with `scripts/move-file.sh`, which
+runs `scripts/release.sh 0.10.9`; commit what it rewrote and run it again on that commit, which
+lays the plugin out with `scripts/publish.sh --tree`, names both marketplaces `cogmer-move`, and
+zips it as `dist/cogmer-move-0.10.9.zip`. Send the file to each of those users. Do not run
+`stage.sh` or `publish.sh` to publish on this branch, and never merge it into `main`.
 
 **Releasing is four steps in one order.** Bump `plugin/VERSION` and run
 `scripts/release.sh <that same version>`, and commit what it rewrites. Run

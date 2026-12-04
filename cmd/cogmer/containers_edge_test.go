@@ -43,8 +43,10 @@ import (
 // another operator than the first user's.
 const otherDomain = "other.test"
 
-// containerDomains are the domains whose relays every cluster runs.
-var containerDomains = []string{testDomain, otherDomain, "acme.test"}
+// containerDomains are the domains whose relays every cluster runs, cogmer's among them, where a
+// machine whose identity was made from a recovery phrase registers (D-372, an identity made from a
+// recovery phrase runs only in the move release, which moves it to a passkey identity).
+var containerDomains = []string{testDomain, otherDomain, "acme.test", defaultDomain}
 
 // hostedLabel is the label of the public name hostBox certifies for a hosted machine, under its
 // operator's domain.

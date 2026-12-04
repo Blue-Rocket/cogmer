@@ -201,11 +201,11 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	}
 }
 
-// A user whose identity was made from a recovery phrase is refused for a verification step and an
-// offer in the general release, though a machine of theirs passes the check every live act makes,
-// so that a verified one goes on serving its rooms' history (D-372, an identity made from a recovery
-// phrase runs only in the move release).
-func TestAPhraseIdentityIsRefusedForAVerificationStepAndAnOffer(t *testing.T) {
+// A user whose identity was made from a recovery phrase is refused for a link's reply and an offer,
+// though a machine of theirs passes the check every live act makes, so that a verified one goes on
+// serving its rooms' history (D-372, an identity made from a recovery phrase runs only in the move
+// release, which moves it to a passkey identity).
+func TestAPhraseIdentityIsRefusedForALinksReplyAndAnOffer(t *testing.T) {
 	m := testMembership(t)
 	u := newTestUser(t)
 	pub, _, _ := ed25519.GenerateKey(nil)
@@ -214,7 +214,7 @@ func TestAPhraseIdentityIsRefusedForAVerificationStepAndAnOffer(t *testing.T) {
 		t.Fatalf("a phrase identity's machine fails the check every live act makes: %v", err)
 	}
 	if err := refusePhraseColleague(u.id); err == nil {
-		t.Error("a phrase identity may take a verification step or make an offer")
+		t.Error("a phrase identity may reply to a link or make an offer")
 	}
 	p := newPasskeyUser(t, "pk")
 	if err := refusePhraseColleague(p.id(t)); err != nil {

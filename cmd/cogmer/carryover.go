@@ -197,6 +197,20 @@ func (m *Membership) LinkMachineKey(key, user string) (bool, error) {
 	return true, tx.Commit()
 }
 
+// adoptLink records that key is a machine of user, without a colleague's record to move, as a
+// move's new identity takes the links its old identity held on the same machine, so that the turns
+// those keys signed before their users existed count for their users there (D-331, an identity
+// made from a recovery phrase moves to a new passkey identity, which its rooms invite). A key
+// linked here already keeps its link.
+func (m *Membership) adoptLink(key, user string) error {
+	if key == "" || user == "" || key == user {
+		return nil
+	}
+	_, err := m.db.Exec(`INSERT OR IGNORE INTO machine_links (machine_key, user, linked_at) VALUES (?,?,?)`,
+		key, user, time.Now().UTC().Format(time.RFC3339))
+	return err
+}
+
 // --- the daemon's side ---
 
 // userOf is the user a key speaks for in a room from before user identities: this
