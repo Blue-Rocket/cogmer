@@ -196,6 +196,31 @@ start_daemon_if_needed() {
   return 0
 }
 
+# bounded_line runs a program and prints the first line it wrote when it ends within a second
+# with success, and otherwise prints nothing. A program still running after the second is ended,
+# and bounded_line then fails, so that a caller runs nothing more that could wait. A hook's requests
+# to the daemon wait at most a second (curl -m 1), and a program a hook runs for a line waits no
+# longer, so a program that hangs or is slow costs a session start at most a second and shows
+# nothing (D-150, the session-start hook starts the daemon, and never delays the session). The
+# program reads no input, and nothing it writes reaches the hook's own output.
+bounded_line() {
+  local late=0
+  {
+    local out pid killer
+    out="$(mktemp "${TMPDIR:-/tmp}/cogmer-line.XXXXXX")" || return 0
+    "$@" > "$out" < /dev/null &
+    pid=$!
+    ( sleep 1; kill "$pid" ) > /dev/null 2>&1 &
+    killer=$!
+    if wait "$pid"; then
+      head -1 "$out"
+    fi
+    kill "$killer" || late=1
+    rm -f "$out"
+  } 2> /dev/null
+  return "$late"
+}
+
 # daemon_state prints "<state> <age-seconds> <detail>".
 #
 # Written by the daemon itself when it cannot bind. A busy port used to kill it

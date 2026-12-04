@@ -137,10 +137,10 @@ var noDataEntryPoints = map[string]bool{
 
 // guardStateDirectory is what every entry point does before anything else, and it
 // returns only when the entry point may go on. On data newer than this program, a
-// hook ends at once with no output, the daemon logs
+// hook and the notice a hook runs end at once with no output, the daemon logs
 // why and does not start, and a command says what to do. Otherwise the daemon and the
-// commands bring the directory up to this program's version first, and a hook
-// leaves that to them, so that a hook never waits on a migration.
+// commands bring the directory up to this program's version first, and a hook and
+// `cogmer notice` leave that to them, so that a hook never waits on a migration.
 func guardStateDirectory(sub string) {
 	if noDataEntryPoints[sub] {
 		return
@@ -152,7 +152,7 @@ func guardStateDirectory(sub string) {
 		return
 	}
 	switch sub {
-	case "hook":
+	case "hook", "notice":
 		return
 	}
 	if err := upgradeStateDirectory(stored); err != nil {
@@ -215,6 +215,9 @@ func refuseNewerData(sub string, e *NewerDataError) {
 		// Drained, as the hook does when it runs, so the host never finds its write
 		// refused. Nothing is written and the exit is 0 (§3.1, first do no harm).
 		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	case "notice":
+		// A hook shows the person whatever the notice prints, so it prints nothing here.
 		os.Exit(0)
 	case "daemon":
 		log.Printf("not starting: %v. This daemon reads and writes nothing there; a newer cogmer wrote it, and updating the cogmer plugin brings one.", e)

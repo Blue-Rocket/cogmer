@@ -17,7 +17,7 @@
 payload="$(cat)"
 if hook_for_session_in_no_room "$payload" "$@"; then
   if [ "$*" = "hook prompt" ] && [ -f "$(install_notice_file)" ] && bin="$(cogmer_binary)"; then
-    line="$("$bin" notice 2>/dev/null < /dev/null | head -1)"
+    line="$(bounded_line "$bin" notice)"
     if [ -n "$line" ]; then
       printf '{"systemMessage":"%s"}\n' "$(json_safe "$line")"
     fi

@@ -149,7 +149,7 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 		return rekeyResult{}, err
 	}
 	// A passkey user's machine is refused until the passkey signs where the new key runs, and the
-	// mark has its status, its page and each session's first hook say so (restored.go). A mark
+	// mark has its status, its page and the start of each Claude Code session say so (restored.go). A mark
 	// left by a re-key that stops before the identity file is in place says nothing, since the
 	// old chain carries its custody record.
 	if IsP256ID(id.User) {

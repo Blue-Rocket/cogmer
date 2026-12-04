@@ -94,21 +94,24 @@ if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = ne
 fi
 
 # A machine `cogmer rekey` gave a new key after a restore is refused by every colleague until its
-# user's passkey signs where it runs (D-373, the user's passkey attests where each of their machines
-# runs), and the re-key leaves a mark that says so. While the mark is there, every session is told,
-# and the program says nothing once the passkey has signed, so a mark left behind costs one run.
-if [ -z "$ct_notice" ] && [ -f "${COGMER_HOME:-$HOME/.cogmer}/restored" ] && notice_bin="$(cogmer_binary)"; then
-  restored_line="$("$notice_bin" notice --restored 2>/dev/null | head -1)"
-  if [ -n "$restored_line" ]; then
-    ct_notice="$restored_line"
-    ct_context="$ct_context $(json_safe "$restored_line")"
-  fi
+# user's passkey signs where it runs (D-419, a machine given a new key after a restore waits for its
+# user's passkey to sign where it runs), and the re-key leaves a mark that says so. While the mark is
+# there, each Claude Code session starts with a line that says so, in the systemMessage alone, which
+# Claude Code shows the person and never gives the model, so that a session started for something
+# else carries none of it in its context. A host that shows no systemMessage is not told here, since only its
+# model would read the line, and /cogmer:self-status and the machine's page say it there. The program
+# says nothing once the passkey has signed, so a mark left behind costs one run. A notice that ran
+# past its second leaves the install's notice below to a later session, so that the session start
+# waits for one second at most.
+notice_late=0
+if [ -z "$ct_notice" ] && [ "$host" = claude ] && [ -f "${COGMER_HOME:-$HOME/.cogmer}/restored" ] && notice_bin="$(cogmer_binary)"; then
+  ct_notice="$(bounded_line "$notice_bin" notice --restored)" || notice_late=1
 fi
 
 # With nothing wrong, a first install that has finished and has not been announced is announced
 # once, by the program that holds the mark (D-282).
-if [ -z "$ct_notice" ] && [ "$host" = claude ] && [ -f "$(install_notice_file)" ] && notice_bin="$(cogmer_binary)"; then
-  ct_notice="$("$notice_bin" notice 2>/dev/null | head -1)"
+if [ -z "$ct_notice" ] && [ "$notice_late" = 0 ] && [ "$host" = claude ] && [ -f "$(install_notice_file)" ] && notice_bin="$(cogmer_binary)"; then
+  ct_notice="$(bounded_line "$notice_bin" notice)"
 fi
 
 if [ -n "$ct_notice" ] && [ "$host" = claude ]; then

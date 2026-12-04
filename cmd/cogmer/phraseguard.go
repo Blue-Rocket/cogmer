@@ -78,8 +78,8 @@ func earlierStateHere() bool {
 
 // guardEarlierState runs before every entry point that reads the state directory, and returns
 // only when the state directory is not from before this release. Otherwise it ends the process:
-// the daemon writes its state mark and logs why, a hook ends with no output, and every other
-// command prints needsMoveText. Each exits 0, so that nothing fails in the session (§3.1).
+// the daemon writes its state mark and logs why, a hook and the notice a hook runs end with no
+// output, and every other command prints needsMoveText. Each exits 0, so that nothing fails in the session (§3.1).
 func guardEarlierState(sub string) {
 	if noDataEntryPoints[sub] || !earlierStateHere() {
 		return
@@ -91,7 +91,7 @@ func guardEarlierState(sub string) {
 		line := fmt.Sprintf("%s\t%d\t%s\n", needsMoveState, time.Now().Unix(), needsMoveText)
 		_ = os.WriteFile(daemonStateFile(), []byte(line), 0o600)
 		log.Print("not starting: " + needsMoveText)
-	case "hook":
+	case "hook", "notice":
 	default:
 		fmt.Println(needsMoveText)
 	}

@@ -421,12 +421,16 @@ func TestARestoredMachineSaysItWasRestoredAndWhereToSign(t *testing.T) {
 	}
 }
 
-// Each session's first hook shows the line for a restored machine, and gives it to the model,
-// while the re-key's mark is there, and runs nothing for it once the mark is gone.
-func TestTheSessionStartHookShowsARestoredMachinesLine(t *testing.T) {
+// Each Claude Code session's first hook shows the person the line for a restored machine while the
+// re-key's mark is there, and never gives it to the model, since a session started for something
+// else would carry it in its context (D-419, a machine given a new key after a restore waits for its
+// user's passkey to sign where it runs). It runs nothing for it once the mark is gone, nor for a host
+// that shows no systemMessage, where only the model would read the line.
+func TestTheSessionStartHookShowsARestoredMachinesLineToThePersonAlone(t *testing.T) {
 	home := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
 	bin := standInProgram(t, t.TempDir(), "cogmer",
-		`case "$1" in version) echo 9.9.9;; notice) [ "$2" = --restored ] && echo "RESTORED LINE";; esac`,
+		`case "$1" in version) echo 9.9.9;; notice) [ "$2" = --restored ] && echo "RESTORED LINE"; echo x >> "`+ran+`";; esac`,
 		"echo 9.9.9")
 	if got := systemMessage(startHook(t, home, bin)); got != "" {
 		t.Errorf("with no mark the hook shows %q", got)
@@ -436,8 +440,91 @@ func TestTheSessionStartHookShowsARestoredMachinesLine(t *testing.T) {
 	if got := systemMessage(v); got != "RESTORED LINE" {
 		t.Errorf("with the mark the hook shows %q", got)
 	}
-	if h, _ := v["hookSpecificOutput"].(map[string]any); !strings.Contains(h["additionalContext"].(string), "RESTORED LINE") {
-		t.Errorf("the model is given %v", h)
+	if h, _ := v["hookSpecificOutput"].(map[string]any); strings.Contains(h["additionalContext"].(string), "RESTORED LINE") {
+		t.Errorf("the model is given the line: %v", h)
+	}
+	_ = os.Remove(ran)
+	v = startHook(t, home, bin, "codex")
+	if raw, _ := json.Marshal(v); strings.Contains(string(raw), "RESTORED LINE") {
+		t.Errorf("Codex's session start carries the line: %s", raw)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("Codex's session start ran the notice, whose line only the model would read")
+	}
+}
+
+// A notice that hangs or is slow costs a session start at most the hook's one-second bound, and the
+// session starts with no line. With a restored machine's mark and a finished install's both there,
+// the install's notice waits for a later session rather than adding a second wait.
+func TestASlowNoticeDelaysNoSessionStartPastItsBound(t *testing.T) {
+	home := t.TempDir()
+	bin := standInProgram(t, t.TempDir(), "cogmer",
+		`case "$1" in version) echo 9.9.9;; notice) sleep 30; echo "LATE LINE";; esac`,
+		"echo 9.9.9")
+	writeFile(t, filepath.Join(home, restoredMarkFile), []byte("x\n"))
+	writeFile(t, filepath.Join(home, "install-notice"), []byte("9.9.9\n"))
+	start := time.Now()
+	v := startHook(t, home, bin)
+	took := time.Since(start)
+	if raw, _ := json.Marshal(v); strings.Contains(string(raw), "LATE LINE") {
+		t.Errorf("the session start carries a line the notice wrote late: %s", raw)
+	}
+	// The bound, and the rest of the hook, which takes a fraction of a second.
+	if took > 2*time.Second {
+		t.Errorf("the session start took %s with a notice that hangs", took)
+	}
+	t.Logf("the session start took %s with a notice that hangs", took)
+	if _, err := os.Stat(filepath.Join(home, "install-notice")); err != nil {
+		t.Errorf("the finished install's mark is gone, so no later session announces it: %v", err)
+	}
+
+	// The install's notice alone is bounded the same way.
+	if err := os.Remove(filepath.Join(home, restoredMarkFile)); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	if got := systemMessage(startHook(t, home, bin)); got != "" {
+		t.Errorf("the session start shows %q from an install notice that hangs", got)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the session start took %s with an install notice that hangs", took)
+	}
+}
+
+// A session start whose notice runs on a state directory of an earlier data version leaves the
+// migration to the daemon and the commands, as a hook does, so that no session start waits on one
+// (D-256, the databases are copied before the state directory is migrated).
+func TestASessionStartRunsNoMigrationForItsNotice(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	if dataVersion == 0 {
+		t.Skip("a build that knows no data version has nothing to upgrade to")
+	}
+	real := buildVersion(t, t.TempDir(), "0.0.1-notice")
+	home := useHome(t)
+	oldSignerRoom(t, "room-a", "kept")
+	writeFile(t, filepath.Join(home, restoredMarkFile), []byte("x\n"))
+	writeFile(t, filepath.Join(home, "install-notice"), []byte("0.0.1\n"))
+	// The daemon a session start launches migrates by design, so the stand-in starts none and
+	// hands every other subcommand to the real program.
+	ran := filepath.Join(t.TempDir(), "ran")
+	bin := standInProgram(t, t.TempDir(), "cogmer",
+		`case "$1" in daemon) ;; notice) echo "$2" >> "`+ran+`"; exec "`+real+`" "$@";; *) exec "`+real+`" "$@";; esac`,
+		"")
+	v := startHook(t, home, bin)
+	calls, _ := os.ReadFile(ran)
+	if !strings.Contains(string(calls), "--restored") {
+		t.Fatalf("the session start never ran the notice for the restored machine (%q), so this test checks nothing", calls)
+	}
+	if got := systemMessage(v); !strings.Contains(got, "is installed") {
+		t.Errorf("the session start shows %q, not the finished install's line", got)
+	}
+	if _, err := os.Stat(filepath.Join(home, dataVersionFile)); err == nil {
+		t.Error("the session start recorded a data version, so its notice migrated the state directory")
+	}
+	if backups, _ := filepath.Glob(filepath.Join(home, "backup*")); len(backups) != 0 {
+		t.Errorf("the session start copied the databases for a migration: %v", backups)
 	}
 }
 

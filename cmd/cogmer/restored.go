@@ -20,7 +20,7 @@ import (
 // the user's refuses it for a live act (D-373, the user's passkey attests where each of their
 // machines runs). The re-key leaves a mark in the state directory, and while the mark is there and
 // the chain carries no custody record for the machine's key, the machine's status, its page and
-// each session's first hook say that it was restored, that colleagues cannot reach it until the user
+// the start of each Claude Code session say that it was restored, that colleagues cannot reach it until the user
 // signs, and where to sign. The machine keeps everything it holds meanwhile, and once the passkey
 // signs, the record joins its chain, is filed with the domain's copy of chains, and the machine
 // sends what it owes.
@@ -67,7 +67,7 @@ func restoredAwaiting(dir string, id *Identity) bool {
 	return false
 }
 
-// restoredText is what /cogmer:self-status and each session's first hook say on a restored machine
+// restoredText is what /cogmer:self-status and the start of each Claude Code session say on a restored machine
 // that waits for its user's passkey. A hosted machine runs no session and its user runs no command
 // on it, so its page says this in its own words (hosted.js).
 func restoredText() string {

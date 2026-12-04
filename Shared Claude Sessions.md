@@ -1250,10 +1250,13 @@ colleague's until the user's passkey signs where it runs, and keeps everything i
 then, so that nobody who restores a machine, an operator included, can make a key speak for the
 user without the user.
 
-A machine brought back under a new key says so in its status, on its page and at the start of
-each session on it, with where to sign, and the operator of a hosted machine also emails the user
-a link to the machine's page, where one tap of the passkey signs, so that a user whose colleagues
-cannot reach the machine learns why and what to do.
+A machine brought back under a new key says so, with where to sign, in its status, on its page
+and in a line at the start of each Claude Code session on it, and the operator of a hosted
+machine also emails the user a link to the machine's page, where one tap of the passkey signs,
+so that a user whose colleagues cannot reach the machine learns why and what to do.
+
+The line at the start of a session is shown to the user and never given the model, so that a
+session the user started for something else carries nothing of the restore in its context.
 
 A user whose machine was stolen renews, with their passkey on the signing page,
 the vouching that lets their machines speak as them. Every machine the user still has is
