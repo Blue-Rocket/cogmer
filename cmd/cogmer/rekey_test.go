@@ -486,8 +486,8 @@ func TestASlowNoticeDelaysNoSessionStartPastItsBound(t *testing.T) {
 	if raw, _ := json.Marshal(v); strings.Contains(string(raw), "LATE LINE") {
 		t.Errorf("the session start carries a line the notice wrote late: %s", raw)
 	}
-	// The bound, and the rest of the hook, which takes a fraction of a second.
-	if took > 2*time.Second {
+	// One bound: the mark checked below shows the install's notice added no second wait.
+	if took > oneBoundStart {
 		t.Errorf("the session start took %s with a notice that hangs", took)
 	}
 	t.Logf("the session start took %s with a notice that hangs", took)
@@ -503,7 +503,7 @@ func TestASlowNoticeDelaysNoSessionStartPastItsBound(t *testing.T) {
 	if got := systemMessage(startHook(t, home, bin)); got != "" {
 		t.Errorf("the session start shows %q from an install notice that hangs", got)
 	}
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > oneBoundStart {
 		t.Errorf("the session start took %s with an install notice that hangs", took)
 	}
 }

@@ -143,6 +143,11 @@ func systemMessage(v map[string]any) string {
 	return s
 }
 
+// oneBoundStart is the longest a session start may take when one of its waits runs to the hook's
+// one-second bound: the bound, and the rest of the hook, which took 0.07s on its own and over a second
+// more while the suite ran in four processes on a machine of four cores, on 2026-12-04.
+const oneBoundStart = 3 * time.Second
+
 // startHookIn runs the session-start hook with the plugin root root, as startHook does.
 func startHookIn(t *testing.T, root, home, bin string) map[string]any {
 	t.Helper()
@@ -298,8 +303,7 @@ func TestAProgramThatHangsOnItsVersionDelaysNoSessionStartPastTheBound(t *testin
 		start := time.Now()
 		run()
 		took := time.Since(start)
-		// The bound, and the rest of the hook, which takes a fraction of a second.
-		if took > 2*time.Second {
+		if took > oneBoundStart {
 			t.Errorf("the session start took %s %s", took, what)
 		}
 		t.Logf("the session start took %s %s", took, what)
