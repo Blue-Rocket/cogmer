@@ -9,9 +9,10 @@
 # plugin/checksums.txt holds; scripts/publish.sh --tree checks them against it and lays out the
 # plugin as a released plugin is laid out. Both marketplace files are renamed cogmer-move, and the
 # whole is zipped as dist/cogmer-move-<version>.zip with the README beside it. The plugin unpacks
-# the build it carries, checked against checksums.txt, so nothing is downloaded. A build embeds the
-# commit it was made from, so release.sh run again after the commit gives other hashes, and this
-# script builds nothing itself.
+# the build it carries, checked against checksums.txt, so nothing is downloaded. This script builds
+# nothing itself, so the file carries the very builds whose hashes the commit holds, and
+# scripts/publish.sh --tree refuses a build the toolchain go.mod pins did not make (D-901, a release
+# is built only with the Go toolchain go.mod pins).
 set -euo pipefail
 
 version=0.10.9

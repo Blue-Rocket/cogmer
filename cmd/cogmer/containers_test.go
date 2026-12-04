@@ -105,7 +105,7 @@ func repoRoot(t *testing.T) string {
 }
 
 // archivedImages are the images built from a commit rather than the working tree, by the commit.
-var archivedImages = map[string]string{imageMain: "main", imageGeneral: "0449820", imagePhrase: "79e18c9"}
+var archivedImages = map[string]string{imageMain: "main", imageGeneral: "ed44d7c", imagePhrase: "79e18c9"}
 
 // image returns the image of repo, building it the first time this process asks.
 // imageWork is built from the working tree, and each of archivedImages from its commit.

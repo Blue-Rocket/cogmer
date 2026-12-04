@@ -128,7 +128,7 @@ every target cross-compiles with `CGO_ENABLED=0`.
   ./cmd/cogmer`.** Each machine is a container
   with its own state, driven through the commands, the hooks and the requests the
   daemon's pages make, and the tests build images from the working tree, from `main`
-  (release 0.10.5), from `0449820` (the general release this move release must reach) and from
+  (release 0.10.5), from `ed44d7c` (the general release this move release must reach) and from
   `79e18c9` (an identity-domain build, which makes an identity from a recovery phrase). The images are `FROM scratch` with static binaries, because Docker Hub may
   refuse pulls. In a cloud session `dockerd` is not running at the start, so start it
   by hand with `dockerd > <log> 2>&1 &`. Without a Docker daemon the tests skip.
@@ -180,8 +180,7 @@ the note sent with it (D-391, the move release is sent to its users as a plugin 
 carries its builds, and is published nowhere). Run `scripts/release.sh 0.10.9` and commit what it
 rewrote, then run `scripts/move-file.sh` on that commit, which lays the plugin out with the
 builds in `dist/builds` by `scripts/publish.sh --tree`, names both marketplaces `cogmer-move`, and
-zips it as `dist/cogmer-move-0.10.9.zip`. A build embeds the commit it was made from, so running
-`release.sh` again after committing gives other hashes. Send the file to each of those users. Do not run
+zips it as `dist/cogmer-move-0.10.9.zip`. Send the file to each of those users. Do not run
 `stage.sh` or `publish.sh` to publish on this branch, and never merge it into `main`.
 
 **Releasing is four steps in one order.** Bump `plugin/VERSION` and run
@@ -196,6 +195,15 @@ zips it as `dist/cogmer-move-0.10.9.zip`. A build embeds the commit it was made 
   plugin's first hook checks a build against `checksums.txt` before and after it
   unpacks it, so never edit the file by hand: a hash typed rather than computed names
   something nobody has seen.
+- **`release.sh` builds only with the Go toolchain that `go.mod` pins, and `publish.sh`
+  refuses a build that toolchain did not make, as does `move-file.sh` through `publish.sh`.** The
+  committed checksums authorize each build, so a build must be reproducible from the commit,
+  which needs the same compiler (D-901, a release is built only with the Go toolchain go.mod
+  pins). `TestTheReleaseScriptBuildsOnlyWithThePinnedToolchain` and
+  `TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles` check both.
+- **Change how a release program is built only in `scripts/build-program.sh`.** It holds every flag
+  and variable besides the toolchain that enters the bytes, and `TestAReleaseProgramBuiltInTwoDirectoriesHasTheSameBytes`
+  fails when a build in another directory makes other bytes.
 - **The manifest `version` is what pins an installed plugin.** A user receives
   a new plugin, and with it the new program, only when that string moves. A test fails
   if it and `plugin/VERSION` disagree.

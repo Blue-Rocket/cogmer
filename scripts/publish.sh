@@ -49,14 +49,24 @@ sha256() {
   fi
 }
 
+# The toolchain the commit's go.mod pins, which made every build scripts/release.sh writes, so that
+# anyone who rebuilds from the commit gets the bytes the checksums authorize.
+toolchain="$(git show "$commit:go.mod" | awk '$1 == "toolchain" {print $2}')"
+[ -n "$toolchain" ] || { echo "go.mod at $commit pins no toolchain" >&2; exit 1; }
+
 # check_builds <dir> checks every .gz line of the commit's checksums.txt against <dir>, which must
-# hold each of them and nothing else.
+# hold each of them and nothing else, and checks that the pinned toolchain built each program.
 check_builds() {
-  local d="$1" sum name n=0
+  local d="$1" sum name n=0 program built
   while read -r sum name; do
     case "$sum" in \#*|"") continue ;; esac
     case "$name" in *.gz) ;; *) continue ;; esac
     [ "$(sha256 "$d/$name" 2>/dev/null || true)" = "$sum" ] || { echo "  $name does not match its hash; rerun scripts/release.sh $version" >&2; return 1; }
+    program="$(mktemp)"
+    gzip -dc < "$d/$name" > "$program" 2>/dev/null || true
+    built="$(go version "$program" 2>/dev/null | awk '{print $2}')"
+    rm -f "$program"
+    [ "$built" = "$toolchain" ] || { echo "  $name was built by ${built:-no Go toolchain go can name}, not the $toolchain go.mod pins; rerun scripts/release.sh $version" >&2; return 1; }
     n=$((n + 1))
   done < <(git show "$commit:plugin/checksums.txt")
   [ "$n" -eq 5 ] || { echo "  plugin/checksums.txt names $n builds, not five" >&2; return 1; }

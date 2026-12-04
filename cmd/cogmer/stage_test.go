@@ -44,24 +44,31 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 	}
 
 	// The working tree's plugin and manifests, with five builds and the checksums.txt that names
-	// them, in a commit on top of HEAD that nothing points at.
-	builds := t.TempDir()
-	var sums strings.Builder
-	for _, name := range []string{"cogmer_darwin_amd64", "cogmer_darwin_arm64", "cogmer_linux_amd64", "cogmer_linux_arm64", "cogmer_windows_amd64.exe"} {
-		gz := []byte("compressed " + name)
-		writeFile(t, filepath.Join(builds, name+".gz"), gz)
-		a, b := sha256.Sum256(gz), sha256.Sum256([]byte("program "+name))
-		sums.WriteString(hex.EncodeToString(a[:]) + "  " + name + ".gz\n" + hex.EncodeToString(b[:]) + "  " + name + "\n")
+	// them, in a commit on top of HEAD that nothing points at. Each build is a small Go program made
+	// by the toolchain go.mod pins, since publish.sh refuses a build any other compiler made.
+	names := []string{"cogmer_darwin_amd64", "cogmer_darwin_arm64", "cogmer_linux_amd64", "cogmer_linux_arm64", "cogmer_windows_amd64.exe"}
+	program := pinnedProgram(t)
+	release := func(program []byte) (builds, commit string) {
+		t.Helper()
+		builds = t.TempDir()
+		var sums strings.Builder
+		for _, name := range names {
+			gz := gzipped(t, program)
+			writeFile(t, filepath.Join(builds, name+".gz"), gz)
+			a, b := sha256.Sum256(gz), sha256.Sum256(program)
+			sums.WriteString(hex.EncodeToString(a[:]) + "  " + name + ".gz\n" + hex.EncodeToString(b[:]) + "  " + name + "\n")
+		}
+		blob := run(sums.String(), "git", "hash-object", "-w", "--stdin")
+		index := filepath.Join(t.TempDir(), "index")
+		env = append(env, "GIT_INDEX_FILE="+index)
+		run("", "git", "read-tree", "HEAD")
+		run("", "git", "add", "-A", "--", "plugin", ".claude-plugin", ".agents")
+		run("", "git", "update-index", "--cacheinfo", "100644,"+blob+",plugin/checksums.txt")
+		tree := run("", "git", "write-tree")
+		env = env[:len(env)-1]
+		return builds, run("", "git", "commit-tree", tree, "-p", "HEAD", "-m", "a release for the test")
 	}
-	blob := run(sums.String(), "git", "hash-object", "-w", "--stdin")
-	index := filepath.Join(t.TempDir(), "index")
-	env = append(env, "GIT_INDEX_FILE="+index)
-	run("", "git", "read-tree", "HEAD")
-	run("", "git", "add", "-A", "--", "plugin", ".claude-plugin", ".agents")
-	run("", "git", "update-index", "--cacheinfo", "100644,"+blob+",plugin/checksums.txt")
-	tree := run("", "git", "write-tree")
-	env = env[:len(env)-1]
-	commit := run("", "git", "commit-tree", tree, "-p", "HEAD", "-m", "a release for the test")
+	builds, commit := release(program)
 
 	released, staged := filepath.Join(t.TempDir(), "released"), filepath.Join(t.TempDir(), "staged")
 	run("", "scripts/publish.sh", "--builds", builds, "--tree", released, commit)
@@ -87,7 +94,8 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 		}
 	}
 	for _, name := range []string{"cogmer_linux_amd64.gz", "cogmer_windows_amd64.exe.gz"} {
-		if rel["plugin/builds/"+name] != "compressed "+strings.TrimSuffix(name, ".gz") {
+		want, _ := os.ReadFile(filepath.Join(builds, name))
+		if rel["plugin/builds/"+name] != string(want) {
 			t.Errorf("the published plugin lacks the build %s", name)
 		}
 	}
@@ -147,4 +155,41 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "does not match its hash") {
 		t.Errorf("a build that does not match its hash was published: %v\n%s", err, out)
 	}
+
+	// A build that matches its hash and that the pinned toolchain did not make publishes nothing.
+	other, otherCommit := release([]byte("not a program a Go toolchain made"))
+	cmd = exec.Command("scripts/publish.sh", "--builds", other, "--tree", filepath.Join(t.TempDir(), "other"), otherCommit)
+	cmd.Dir, cmd.Env = "../..", env
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "not the "+pinnedToolchain(t)+" go.mod pins") {
+		t.Errorf("a build the pinned toolchain did not make was published: %v\n%s", err, out)
+	}
+}
+
+// pinnedToolchain is the Go toolchain go.mod pins, such as go1.27.4.
+func pinnedToolchain(t *testing.T) string {
+	t.Helper()
+	for _, line := range strings.Split(string(mustRead(t, "../../go.mod")), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "toolchain" {
+			return f[1]
+		}
+	}
+	t.Fatal("go.mod pins no toolchain")
+	return ""
+}
+
+// pinnedProgram builds a small Go program with the toolchain go.mod pins, which go fetches once
+// when the machine lacks it, and returns the program's bytes.
+func pinnedProgram(t *testing.T) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), []byte("module example.invalid/pinned\n\ngo 1.21\n"))
+	writeFile(t, filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"))
+	out := filepath.Join(dir, "program")
+	cmd := exec.Command("go", "build", "-o", out, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+pinnedToolchain(t), "CGO_ENABLED=0", "GOFLAGS=")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building with %s: %v\n%s", pinnedToolchain(t), err, b)
+	}
+	return mustRead(t, out)
 }
