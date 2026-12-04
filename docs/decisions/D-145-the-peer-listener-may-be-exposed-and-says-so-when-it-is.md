@@ -7,11 +7,11 @@ can reach it, and the daemon then notes at start that it is reachable.
 
 **Support.**
 - A machine is reached through its relay, which needs no exposed listener, so exposing the
-  peer listener serves only what reaches the listener from another host: a proxy in front of
-  the machine, as the edge of the container tests passes a hosted machine's peer connections to
-  the listener of its container at `0.0.0.0:4783`, or the machine of a colleague on a release
-  before the relay, which holds a TCP address for this machine, as a machine running `main`'s
-  binary does in those tests. The proxy in front of hosted machines reaches each daemon on
+  peer listener serves only what reaches the listener from another host. One is a proxy in
+  front of the machine, as the edge of the container tests passes a hosted machine's peer
+  connections to the listener of that machine's container at `0.0.0.0:4783`. The other is a
+  colleague's machine that runs a release before the relay and holds a TCP address for the
+  exposed machine, as a machine running `main`'s binary does in those tests. The proxy in front of hosted machines reaches each daemon on
   loopback on the daemon's own server. D-342 (a machine is reached through its domain's relay or
   at a hosted machine's certified public name), `cmd/cogmer/containers_test.go`,
   `packaging/systemd/README.md`.

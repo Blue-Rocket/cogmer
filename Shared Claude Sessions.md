@@ -480,9 +480,10 @@ Every connection is pinned to keys already verified (section 25), so a path that
 with a key no known user vouches for gives the dialer nothing, and the address, which names
 the machine's own key, is kept.
 
-A machine that advertises a different address, as one does once it runs a release that reaches
-it through the relay in place of the address an earlier release advertised, is recorded at the
-new address, which replaces the old one, so that a machine has one address to try.
+A machine that advertises a different address, as a machine does once it runs a release that
+advertises its relay address in place of the TCP address an earlier release advertised, is
+recorded at the new address, which replaces the old one, so that a machine has one address to
+try.
 
 Forgetting a colleague removes every address recorded for any of their machines, so a
 later meeting is a first meeting.

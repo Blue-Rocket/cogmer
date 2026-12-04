@@ -14,10 +14,10 @@ daemon is attached to its relay and a connection from outside gets through it (D
 address is reachable when a connection from outside gets through it), and otherwise the warning
 says whether no daemon answers, the daemon could not start, it runs no relay connection, it is
 attached to no relay, or the test connection failed. A machine advertises no address before a
-daemon has recorded its relay address, and the warning says which of three causes leaves it
-with no reachable address, that no daemon has recorded one, that the daemon could not start, or
-that the address recorded is not a relay address, as one an older release recorded is not, so
-that the user is sent to the right remedy. When `/cogmer:room-invite` cannot reach the colleague,
+daemon has recorded its relay address. The warning says which of three causes leaves the
+machine with no reachable address, so that the user is sent to the right remedy: no daemon has
+recorded an address, the daemon could not start, or the address recorded is not a relay
+address, as an address an older release recorded is not. When `/cogmer:room-invite` cannot reach the colleague,
 it prints an invitation to send by hand only when the address it would carry is a relay address,
 and otherwise says why there is none.
 
