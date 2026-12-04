@@ -529,7 +529,7 @@ requirement that benefits neither does not belong in the specification. Where a
 requirement gives up privacy or decentralization, the benefit must be to the users it
 affects, a user's colleagues included, and a benefit to the product owner alone does not
 justify it (D-115, a centralized component must trace to a disclosed tradeoff that
-benefits the person).
+benefits the users it affects).
 
 ### A commit message
 

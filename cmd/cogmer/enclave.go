@@ -18,7 +18,8 @@ import (
 // hashed under (D-374, an enclave is a room type fixed at creation, which admits only machines
 // on computers their users control or hosted by operators it allows). Its turns are held only by machines whose custody record,
 // signed by their user's passkey, says the user controls the computer they run on, and by cloud
-// sessions, whose custodian is the model provider that receives the turns anyway (D-115). A
+// sessions, whose custodian is the model provider that receives the turns anyway (D-115, a centralized
+// component must trace to a disclosed tradeoff that benefits the users it affects). A
 // newcomer receives its turns only from their admission on (D-376), and a guest's turns after
 // a newcomer's admission are held from the newcomer until the guest acknowledges them (D-377).
 

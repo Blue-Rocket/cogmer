@@ -1,4 +1,4 @@
-# D-115 — A centralized component must trace to a disclosed tradeoff that benefits the person
+# D-115 — A centralized component must trace to a disclosed tradeoff that benefits the users it affects
 
 **Date:** 2026-09-21 · **Status:** active · **Areas:** project, trust, transport
 
@@ -19,7 +19,7 @@ user to upload once). Cogmer is not obliged to describe how hosts and model prov
   such components should be as small as the problem allows and whatever remains should be
   explicable. §32 (explicit non-goals).
 - A compromise that buys the builders convenience, operational simplicity or data is not one that
-  benefits the person, however small. W-82 in `docs/writing.md`.
+  benefits the users it affects, however small. W-82 in `docs/writing.md`.
 - The relay is forced and not chosen, since two people behind strict NAT cannot reach each other
   otherwise, so the alternative is not a purer system and is no collaboration. D-338 (a dialer reaches
   a machine through the relay by its key).
@@ -41,8 +41,8 @@ user to upload once). Cogmer is not obliged to describe how hosts and model prov
   is the one nobody would notice and the one most worth being told.
 
 **Limits.** The rule does not forbid a version check. Running a stale build with a known defect is
-a harm, so a check plausibly benefits the person, and the rule conditions it: decide it in the open,
-disclose it, and be able to say what the person gets.
+a harm, so a check plausibly benefits the users it affects, and the rule conditions it: decide it in
+the open, disclose it, and be able to say what those users get.
 
 **Revisit when** a fourth centralized component is proposed, or when one of the existing ones
 passes all three tests, and the question is whether the rule was applied or only satisfied on
