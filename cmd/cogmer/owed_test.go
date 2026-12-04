@@ -11,7 +11,7 @@ import (
 // owedPeers is a hosted machine and a colleague's machine that polls it, in one room.
 func owedPeers(t *testing.T) (hosted, colleague *offlinePeer) {
 	t.Helper()
-	t.Setenv("COGMER_WAKE_URL", "http://127.0.0.1:1") // nothing here is woken
+	t.Setenv("COGMER_TEST_NO_WAKE", "1") // nothing here is woken
 	op := newTestOperator(t)
 	ana, ben := newPasskeyTestUser(t, "ana"), newTestUser(t)
 	hosted = newUserPeer(t, trustRoom, trustRoomName, op.hostedMachine(t, ana, "hosted", "0wed."+testDomain), ana)

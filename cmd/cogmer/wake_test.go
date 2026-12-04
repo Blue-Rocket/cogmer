@@ -43,7 +43,10 @@ func (o *testOperator) hostedMachine(t *testing.T, u *testUser, name, publicName
 	return id
 }
 
-// wakeHost stands for the wake host, and counts the pings for each public name.
+// wakeHost stands for the wake host of testDomain, and for the relay of cogmer's domain that a
+// ping for a machine of testDomain goes to from a user of cogmer's (D-408, a daemon reaches a
+// machine on another domain through its own domain's relay), and counts the pings for each public
+// name.
 type wakeHost struct {
 	mu    sync.Mutex
 	pings map[string]int
@@ -57,14 +60,44 @@ func newWakeHost(t *testing.T) *wakeHost {
 			http.Error(w, "an empty POST", http.StatusBadRequest)
 			return
 		}
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if r.URL.Path == "/wake" {
+			if r.URL.Query().Get("via") != testDomain {
+				http.Error(w, "a wake for another domain", http.StatusBadRequest)
+				return
+			}
+			name = r.URL.Query().Get("name")
+		}
 		h.mu.Lock()
-		h.pings[strings.TrimPrefix(r.URL.Path, "/")]++
+		h.pings[name]++
 		h.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("COGMER_WAKE_URL", srv.URL)
+	at, _ := url.Parse(srv.URL)
+	savedClient, savedRelay := wakeClient, relayHostURL
+	wakeClient = &http.Client{Timeout: wakePingTimeout, Transport: wakeHostAt{at}}
+	relayHostURL = func(host string) string {
+		if host == "relay."+defaultDomain {
+			return "ws://" + at.Host
+		}
+		return savedRelay(host)
+	}
+	t.Cleanup(func() { wakeClient, relayHostURL = savedClient, savedRelay })
 	return h
+}
+
+// wakeHostAt sends a ping addressed to the wake host of testDomain to the test's server at, and
+// refuses one addressed to any other host.
+type wakeHostAt struct{ at *url.URL }
+
+func (w wakeHostAt) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "https" || req.URL.Host != "wake."+testDomain {
+		return nil, errors.New("a ping to " + req.URL.Scheme + "://" + req.URL.Host + ", not to the wake host of " + testDomain)
+	}
+	req = req.Clone(req.Context())
+	req.URL.Scheme, req.URL.Host, req.Host = w.at.Scheme, w.at.Host, ""
+	return http.DefaultTransport.RoundTrip(req)
 }
 
 func (h *wakeHost) count(name string) int {
@@ -216,7 +249,6 @@ func TestOnlyATestBuildCanStopThePings(t *testing.T) {
 // cogmer's own machines are woken at wake.cogmer.ai (D-350, a sender wakes a hosted
 // machine before a request that must reach it, and never before a poll).
 func TestTheWakeHostIsUnderTheOperatorsDomain(t *testing.T) {
-	t.Setenv("COGMER_WAKE_URL", "")
 	if got := wakeURL("cogmer.ai", "k3x9q.cogmer.ai"); got != "https://wake.cogmer.ai/k3x9q.cogmer.ai" {
 		t.Errorf("a machine cogmer hosts is woken at %s", got)
 	}

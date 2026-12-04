@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -33,14 +32,8 @@ const maxChainsBody = 4 << 20
 
 // chainsURL is the copy this daemon files with and looks up in: the one at id.<domain>, its
 // user's domain's (D-368, a user's identifier names the domain their passkey belongs to; D-401, a
-// daemon reaches its user's domain only at names under it), or another that COGMER_CHAINS_URL
-// names, which a test sets.
-func chainsURL(domain string) string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_CHAINS_URL")); v != "" {
-		return strings.TrimRight(v, "/")
-	}
-	return idBase(domain)
-}
+// daemon reaches its user's domain only at names under it).
+func chainsURL(domain string) string { return idBase(domain) }
 
 // httpDirectory is the chainDirectory at base.
 type httpDirectory struct {

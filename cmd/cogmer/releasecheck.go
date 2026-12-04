@@ -8,8 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"strings"
 	"sync"
 	"time"
 )
@@ -36,14 +34,9 @@ type releaseDoc struct {
 	Version string `json:"version"`
 }
 
-// releaseDocURL is where this daemon reads the document: id.<domain>, or another address named by
-// COGMER_RELEASE_DOC_URL.
-func releaseDocURL(domain string) string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_RELEASE_DOC_URL")); v != "" {
-		return v
-	}
-	return idBase(domain) + releaseDocPath
-}
+// releaseDocURL is where this daemon reads the document: id.<domain>, its user's domain's (D-401,
+// a daemon reaches its user's domain only at names under it).
+func releaseDocURL(domain string) string { return idBase(domain) + releaseDocPath }
 
 // parseReleaseDoc reads the document and refuses a version that is not dotted numbers.
 func parseReleaseDoc(body []byte) (string, error) {

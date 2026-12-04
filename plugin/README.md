@@ -242,8 +242,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   cogmer learns them, which includes each of your machines' keys and names and where you said each
   runs, and when you certify a key, as its relay sees each machine's key when the machine connects.
   It can withhold them or serve an old copy, which would stop a recovery or leave a task without your
-  machines, but cannot forge them. `COGMER_CHAINS_URL` names another place to keep
-  that copy.
+  machines, but cannot forge them.
 - When your daemon makes your identity, it fetches cogmer's certificate of your domain from
   `https://id.cogmer.ai/operator.json`, or from `id.` and your organization's domain under a plugin
   that names it, and makes no identity under a domain cogmer has not certified. It fetches the certificate
@@ -261,17 +260,15 @@ not be unpacked, so that a session asked why a command does not work answers fro
   asks for a new stamp in the same way, by itself, when it starts and after each daily fetch of the
   list below, and is stamped again even if cogmer no longer certifies your domain's operator, as long as your
   domain still passes the request on.
-  `COGMER_STAMP_URL` names another place to ask.
 - Your daemon fetches the list of hosting operators and stamp keys that cogmer has revoked from
   `id.cogmer.ai` when it starts and once a day after, so that a machine hosted by an operator cogmer
   has shut out stops reaching you within a day. cogmer sees your network address at each fetch and learns nothing
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
-  `COGMER_REVOCATIONS_URL` names another place to fetch it from.
 - In a cloud session, your daemon fetches the newest release's version from `id.` and your domain,
   such as `https://id.cogmer.ai/release.json`, when it starts and every six hours after, so that
   `/cogmer:self-status` and the session's page can tell you when your Claude account's copy of the
   plugin is older. Your domain sees the sandbox's network address at each fetch and learns nothing
-  else. `COGMER_RELEASE_DOC_URL` names another place to fetch it from.
+  else.
 - cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
   in cogmer's AWS account, with a security key cogmer keeps offline as its backup. cogmer's
   maintainer is that account's only administrator, the key signs only for a role that needs the

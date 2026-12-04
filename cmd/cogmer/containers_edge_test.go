@@ -6,11 +6,13 @@ package main
 //
 // A daemon in a container reaches its relay as a released daemon does: at
 // wss://relay.<its user's domain>, on port 443, over TLS it verifies against the system's
-// roots. Each cluster runs a relay for each domain its users are on, in the test process, and
-// one container that stands where every domain's edge proxy stands, at port 443. Every machine
-// resolves each relay's name, and each hosted machine's public name, to that container with
-// --add-host, and trusts a certificate authority made for this run through Go's SSL_CERT_FILE,
-// so the daemon reads nothing it would not read in a release.
+// roots. It reaches its domain's documents and stamp route at https://id.<domain> and a hosted
+// machine's wake host at https://wake.<domain> the same way. Each cluster runs a relay and those
+// two names for each domain its users are on, in the test process, and one container that stands
+// where every domain's edge proxy stands, at port 443. Every machine resolves each of those names,
+// and each hosted machine's public name, to that container with --add-host, and trusts a
+// certificate authority made for this run through Go's SSL_CERT_FILE, so the daemon reads nothing
+// it would not read in a release.
 
 import (
 	"crypto/ecdsa"
@@ -224,7 +226,66 @@ func (c *cluster) startRelays() {
 		go func(l net.Listener) { _ = hs.ServeTLS(l, "", "") }(listeners[d])
 		t.Cleanup(func() { _ = hs.Close() })
 	}
+	c.startSites(gateway)
 	c.startEdge()
+}
+
+// clusterSites serves id.<domain> and wake.<domain> of each of containerDomains, in the test
+// process: the stamp route, which stamps with the test stamp key under the test root (D-370, a
+// passkey user counts only with a stamp from cogmer's stamp service), and the wake host, which
+// takes a ping as an operator's does (D-350, a sender wakes a hosted machine before a request that
+// must reach it). Every other document is not found, as at a domain that serves none.
+type clusterSites struct {
+	// addr is where the edge reaches them, <gateway>:<port>.
+	addr string
+	mu   sync.Mutex
+	// asked is the host, method and path of each request, in order.
+	asked []string
+}
+
+func (s *clusterSites) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.asked...)
+}
+
+// siteNames are the names clusterSites serves, which one certificate covers.
+func siteNames() []string {
+	var names []string
+	for _, d := range containerDomains {
+		names = append(names, "id."+d, "wake."+d)
+	}
+	return names
+}
+
+func (c *cluster) startSites(gateway string) {
+	t := c.t
+	t.Helper()
+	l, err := net.Listen("tcp", gateway+":0")
+	if err != nil {
+		t.Fatalf("listening at %s for the domains' sites: %v", gateway, err)
+	}
+	s := &clusterSites{addr: l.Addr().String()}
+	stamps := testStampHandler(t)
+	hs := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.mu.Lock()
+			s.asked = append(s.asked, r.Host+" "+r.Method+" "+r.URL.Path)
+			s.mu.Unlock()
+			switch {
+			case strings.HasPrefix(r.Host, "id.") && r.URL.Path == "/.cogmer/stamp":
+				stamps.ServeHTTP(w, r)
+			case strings.HasPrefix(r.Host, "wake.") && r.Method == http.MethodPost:
+				w.WriteHeader(http.StatusAccepted)
+			default:
+				http.NotFound(w, r)
+			}
+		}),
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{serverCert(t, siteNames(), nil)}},
+	}
+	go func() { _ = hs.ServeTLS(l, "", "") }()
+	t.Cleanup(func() { _ = hs.Close() })
+	c.sites = s
 }
 
 // relayNames are the relays' names, which one certificate covers.
@@ -253,6 +314,9 @@ func (c *cluster) startEdge() {
 	}
 	for _, d := range containerDomains {
 		c.routes = append(c.routes, "relay."+d+" relay "+strings.TrimPrefix(c.relays[d].base, "wss://"))
+	}
+	for _, name := range siteNames() {
+		c.routes = append(c.routes, name+" site "+c.sites.addr)
 	}
 	c.writeRoutes()
 }
@@ -283,12 +347,16 @@ func (c *cluster) edgeLog() string {
 	return string(out)
 }
 
-// hostArgs are the docker run arguments that resolve every relay's name and every hosted
-// machine's public name to the edge, and mount the test authority where SSL_CERT_FILE names it.
+// hostArgs are the docker run arguments that resolve every relay's name, every site's name and
+// every hosted machine's public name to the edge, and mount the test authority where
+// SSL_CERT_FILE names it.
 func (c *cluster) hostArgs() []string {
 	var args []string
 	for _, d := range containerDomains {
 		args = append(args, "--add-host", "relay."+d+":"+c.edgeIP, "--add-host", hostedLabel+"."+d+":"+c.edgeIP)
+	}
+	for _, name := range siteNames() {
+		args = append(args, "--add-host", name+":"+c.edgeIP)
 	}
 	return append(args, "-v", testCA.file+":"+caInContainer+":ro")
 }

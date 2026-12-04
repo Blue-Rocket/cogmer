@@ -113,7 +113,15 @@ func installTestRoot() {
 		_, _ = w.Write(body)
 	}))
 	_ = os.Setenv("COGMER_DOMAIN_CERT_URL", srv.URL+"/operator.json")
-	_ = os.Setenv("COGMER_STAMP_URL", srv.URL+"/stamp")
+	stampURL = func(string) string { return srv.URL + "/stamp" }
+}
+
+// stampAt has every daemon of this process ask url for a stamp until t ends.
+func stampAt(t *testing.T, url string) {
+	t.Helper()
+	saved := stampURL
+	stampURL = func(string) string { return url }
+	t.Cleanup(func() { stampURL = saved })
 }
 
 // certifyDomainIn keeps the test root's certificate of domain in a state directory, as a

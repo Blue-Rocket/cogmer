@@ -19,9 +19,10 @@
 // The edge stands where a domain's edge proxy stands, at every name under the domain that the
 // containers resolve to it. It reads each connection's TLS ClientHello without ending TLS and
 // passes the connection, unread, to the address the routes file names for its server name: a
-// relay's name to the relay, which ends TLS itself, and a hosted machine's public name, offered
-// the peer protocol, to the machine's peer listener. It closes any other connection. Each line of
-// the routes file is "<server name> relay|peer <host:port>", and the file is read again for each
+// relay's name to the relay and a site's name, id.<domain> or wake.<domain>, to the server of the
+// domain's sites, each of which ends TLS itself, and a hosted machine's public name, offered the
+// peer protocol, to the machine's peer listener. It closes any other connection. Each line of
+// the routes file is "<server name> relay|site|peer <host:port>", and the file is read again for each
 // connection, so a test adds a machine's name while the edge runs. Each decision is logged.
 package main
 

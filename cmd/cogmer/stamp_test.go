@@ -116,7 +116,7 @@ func TestAUserIsMadeOnlyWithAStampAndItsChainCarriesIt(t *testing.T) {
 		http.Error(w, "the domain has no current certificate of the root", http.StatusForbidden)
 	}))
 	t.Cleanup(refusing.Close)
-	t.Setenv("COGMER_STAMP_URL", refusing.URL)
+	stampAt(t, refusing.URL)
 	m := newMachine(t)
 	p := newSoftPasskey(t)
 	var start passkeyPage
@@ -134,7 +134,7 @@ func TestAUserIsMadeOnlyWithAStampAndItsChainCarriesIt(t *testing.T) {
 
 	stamps := httptest.NewServer(testStampHandler(t))
 	t.Cleanup(stamps.Close)
-	t.Setenv("COGMER_STAMP_URL", stamps.URL)
+	stampAt(t, stamps.URL)
 	user := makePasskeyUser(t, m, p)
 	if s := m.d.id.Chain.Stamp; s == nil || s.VerifyFor(user) != nil {
 		t.Fatalf("the new user's chain carries no stamp of the user: %+v", s)

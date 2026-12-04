@@ -315,7 +315,6 @@ func TestAWakeForAnotherDomainGoesThroughBothRelays(t *testing.T) {
 // domain: not the other domain's relay, not its wake host and not the machine's public name
 // (D-408; D-401, a daemon reaches its user's domain only at names under it).
 func TestADaemonReachesAColleagueOnAnotherDomainContactingOnlyItsOwnDomain(t *testing.T) {
-	t.Setenv("COGMER_WAKE_URL", "")
 	f := newForwardFixture(t, true)
 	ana, ben := newTestUser(t), newPasskeyTestUser(t, "ben")
 	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)

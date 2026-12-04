@@ -924,6 +924,13 @@ services share rooms as users of one service do, so that an organization can run
 of its own, whose users' records and addresses cogmer never sees, without cutting its users
 off from colleagues elsewhere.
 
+A machine reaches the copy of its user's chain, the list of revoked operators, the newest release's
+version and cogmer's stamp service only through its user's service, and has a hosted colleague's
+machine woken only by the wake host of that machine's operator, and no setting on the machine names
+another place for any of them, so that nobody who can change a machine's settings can hold it at an
+old list of revoked operators, or keep it from learning of a newer release, without its user being
+told.
+
 A machine makes a user of a domain only while cogmer certifies that domain's service, and
 colleagues accept a user only with cogmer's stamp, which shows the user was made while the
 domain was certified and is never checked against a date, so that cogmer decides who may run

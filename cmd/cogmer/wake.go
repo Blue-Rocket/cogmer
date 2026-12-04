@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
 )
@@ -23,15 +22,11 @@ import (
 // from its operator's key, carried in its chain with the operator's certificate).
 
 // wakeURL is where the machine at publicName is woken: the wake host under its operator's
-// domain, `wake.` and the domain, with the public name as the path, or the address
-// COGMER_WAKE_URL names in place of the host, which a test sets. The domain is one
+// domain, `wake.` and the domain, with the public name as the path. The domain is one
 // cogmer's root certified for the operator (D-356, the root certifies an operator's
 // domain and key for a period), so a ping goes to no host the root has not
 // named.
 func wakeURL(domain, publicName string) string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")); v != "" {
-		return strings.TrimRight(v, "/") + "/" + publicName
-	}
 	return "https://wake." + domain + "/" + publicName
 }
 
@@ -148,11 +143,10 @@ func (d *Daemon) wakeFor(addr string, usual time.Duration) time.Duration {
 // domain is this machine's user's, and otherwise through this machine's relay, which forwards the
 // request to the relay of the operator's domain, which posts to its wake host, so that the daemon
 // contacts no host outside its own domain (D-408, a daemon reaches a machine on another domain
-// through its own domain's relay, which forwards to that domain's relay). COGMER_WAKE_URL, which a
-// test sets, posts to the wake host it names directly.
+// through its own domain's relay, which forwards to that domain's relay).
 func (d *Daemon) sendWakeFor(link HostedLink) {
 	own := d.fetchDomain()
-	if link.Domain == own || strings.TrimSpace(os.Getenv("COGMER_WAKE_URL")) != "" {
+	if link.Domain == own {
 		sendWake(link.Domain, link.PublicName)
 		return
 	}

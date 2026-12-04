@@ -45,13 +45,8 @@ const maxRevocationsBody = 1 << 20
 
 // revocationsURL is where this daemon fetches the list: at id.<domain>, its user's domain's
 // (D-368, a user's identifier names the domain their passkey belongs to; D-401, a daemon reaches
-// its user's domain only at names under it), or another named by COGMER_REVOCATIONS_URL.
-func revocationsURL(domain string) string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_REVOCATIONS_URL")); v != "" {
-		return v
-	}
-	return idBase(domain) + "/operator-revocations.json"
-}
+// its user's domain only at names under it).
+func revocationsURL(domain string) string { return idBase(domain) + "/operator-revocations.json" }
 
 // operatorsSchema is membership.db's one row holding the newest revocation list this
 // machine has verified.

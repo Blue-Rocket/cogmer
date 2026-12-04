@@ -13,7 +13,6 @@ import (
 // document its domain publishes).
 
 func TestTheReleaseDocumentIsReadAtIdOfTheDomain(t *testing.T) {
-	t.Setenv("COGMER_RELEASE_DOC_URL", "")
 	if got := releaseDocURL("cogmer.ai"); got != "https://id.cogmer.ai/release.json" {
 		t.Errorf("the document is read at %s", got)
 	}

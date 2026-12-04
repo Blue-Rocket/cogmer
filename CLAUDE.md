@@ -129,8 +129,8 @@ every target cross-compiles with `CGO_ENABLED=0`.
   `main`. The images are `FROM scratch` with static binaries, because Docker Hub may
   refuse pulls. In a cloud session `dockerd` is not running at the start, so start it
   by hand with `dockerd > <log> 2>&1 &`. Without a Docker daemon the tests skip.
-- **A machine in a container is reached the way a released daemon reaches one, and no daemon
-  setting changes that.** The comment at the top of `cmd/cogmer/containers_edge_test.go` says
+- **A machine in a container is reached, and reaches its domain's services, the way a released
+  daemon does, and no daemon setting changes that.** The comment at the top of `cmd/cogmer/containers_edge_test.go` says
   how. A test that needs a machine to move changes the container's network.
 - **Test the hosted page's passkey sign-in in a real browser with
   `COGMER_CHROME=<chrome-headless-shell> go test -tags chrome -run Chrome ./cmd/cogmer`.**

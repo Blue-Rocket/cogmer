@@ -26,8 +26,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,13 +170,14 @@ func goBuild(t *testing.T, dir, out, pkg, tags string) {
 
 // cluster is one test's network and every machine on it.
 type cluster struct {
-	t        *testing.T
-	id       string
-	network  string
-	stampURL string
-	// relays are the relay of each of containerDomains, and edge the container, at edgeIP, that
-	// every machine reaches them and the hosted machines' public names at, by routes.
+	t       *testing.T
+	id      string
+	network string
+	// relays are the relay of each of containerDomains, sites the names id.<domain> and
+	// wake.<domain> of each, and edge the container, at edgeIP, that every machine reaches them and
+	// the hosted machines' public names at, by routes.
 	relays map[string]*clusterRelay
+	sites  *clusterSites
 	edge   string
 	edgeIP string
 	routes []string
@@ -199,29 +198,8 @@ func newCluster(t *testing.T) *cluster {
 		t.Fatalf("docker network create: %v\n%s", err, out)
 	}
 	t.Cleanup(c.remove)
-	c.stampURL = containerStampService(t, c.network)
 	c.startRelays()
 	return c
-}
-
-// containerStampService serves the test stamp key's stamps on the host, at the address the
-// containers on network reach the host by, so that a machine there makes a stamped user (D-370,
-// a passkey user counts only with a stamp from cogmer's stamp service).
-func containerStampService(t *testing.T, network string) string {
-	t.Helper()
-	out, err := exec.Command("docker", "network", "inspect", "-f", "{{range .IPAM.Config}}{{.Gateway}}{{end}}", network).Output()
-	gateway := strings.TrimSpace(string(out))
-	if err != nil || gateway == "" {
-		t.Fatalf("the gateway of %s: %v %q", network, err, out)
-	}
-	l, err := net.Listen("tcp", gateway+":0")
-	if err != nil {
-		t.Fatalf("listening at %s for the stamp service: %v", gateway, err)
-	}
-	srv := &http.Server{Handler: testStampHandler(t)}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	return "http://" + l.Addr().String() + "/stamp"
 }
 
 func (c *cluster) remove() {
@@ -335,7 +313,7 @@ func (m *box) env() []string {
 	env := []string{
 		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_PREFLIGHT=off", "SSL_CERT_FILE=" + caInContainer,
 		"COGMER_PEER_ADDR=0.0.0.0:4783", "COGMER_HOST=claude",
-		"COGMER_DOMAIN=" + testDomain, "COGMER_STAMP_URL=" + m.c.stampURL,
+		"COGMER_DOMAIN=" + testDomain,
 	}
 	if strings.HasPrefix(m.image, imageMain+":") {
 		env = append(env, "COGMER_PEER_ENDPOINT="+m.name+":4783")

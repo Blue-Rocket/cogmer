@@ -360,7 +360,7 @@ func TestAMachineWhoseStampKeyIsWithdrawnIsStampedAgain(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(SignStamp(next.priv, cert, req.Domain, req.UserHash))
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("COGMER_STAMP_URL", srv.URL)
+	stampAt(t, srv.URL)
 	m.d.renewWithdrawnStamp(context.Background())
 	if m.d.id.Chain.Stamp.KeyCert.Key != testStampKey.id {
 		t.Fatal("a machine whose stamp counts asked for another")

@@ -224,7 +224,7 @@ func TestARecoveredMachineTakesTheUsersStampFromTheCopy(t *testing.T) {
 		http.Error(w, "the domain has no current certificate of the root", http.StatusForbidden)
 	}))
 	t.Cleanup(refusing.Close)
-	t.Setenv("COGMER_STAMP_URL", refusing.URL)
+	stampAt(t, refusing.URL)
 
 	fresh := newMachine(t)
 	fresh.d.directory = dir

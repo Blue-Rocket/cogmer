@@ -13,7 +13,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -223,16 +222,14 @@ func (m *Membership) checkStamped(user string, link ChainLink) error {
 	return fmt.Errorf("the user carries no stamp from cogmer's stamp service, which stamps only users of a domain cogmer certifies, such as %s would need", domain)
 }
 
-// stampURL is where a machine asks for a stamp: the stamp route at id.<domain>, its user's
+// stampRoute is where a machine asks for a stamp: the stamp route at id.<domain>, its user's
 // domain's (D-401, a daemon reaches its user's domain only at names under it), which
-// passes the request to cogmer's stamp service, or the place COGMER_STAMP_URL names, which a
-// test sets.
-func stampURL(domain string) string {
-	if v := strings.TrimSpace(os.Getenv("COGMER_STAMP_URL")); v != "" {
-		return v
-	}
-	return idBase(domain) + "/.cogmer/stamp"
-}
+// passes the request to cogmer's stamp service.
+func stampRoute(domain string) string { return idBase(domain) + "/.cogmer/stamp" }
+
+// stampURL is stampRoute, which a test in this process replaces to reach a stamp service of its
+// own.
+var stampURL = stampRoute
 
 // stampRequest is what a machine sends for a stamp: the domain and the hash of the identifier,
 // and nothing else of the user.
