@@ -21,5 +21,7 @@ that no Go toolchain made refused by `publish.sh`.
 - *A version written in `release.sh` beside the one in `go.mod`.* The two could name different
   versions, and reading `go.mod` leaves one place to change.
 
+**Limits.** The pin fixes the compiler, and a rebuild makes the same bytes only when nothing else that enters the build differs from the one the checksums came from.
+
 **Revisit when** a release is built somewhere other than a maintainer's machine, such as a CI
 runner whose image fixes the toolchain.
