@@ -10,7 +10,7 @@ belong to more than one. These are the areas a decision may name, and what each 
 | identity | a peer's key, its name, and what its signatures cover |
 | pairing | pairing two machines and verifying a peer with the two words |
 | sync | replicating events between peers: sequences, the wire format and recovery from loss |
-| transport | addresses, reachability, the overlay and the connections between peers |
+| transport | addresses, reachability, the relay and the connections between peers |
 | capture | reading a session's transcript, delivery state, and injecting colleagues' turns |
 | daemon | the local daemon and its hooks: starting, finding, stopping and failing open |
 | view | the local HTTP API and the browser view |

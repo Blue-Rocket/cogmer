@@ -66,10 +66,11 @@ fi
 # a daemon next serves successfully, but a machine that never ran one again would
 # otherwise keep repeating a fault that has since been fixed by hand.
 read -r dstate dage ddetail <<< "$(daemon_state)"
-# An identity made from a recovery phrase runs only in the move release, and the daemon records
-# that it did not start for it, with the one line that says what to install (D-372).
+# A state directory from a release before this one runs only in the move release, and the daemon
+# records that it did not start for it, with the one line that says what to install (D-372, a
+# state directory from a release before passkey identities runs only in the move release).
 # A daemon of an earlier release that was running when this one arrived still answers for that
-# identity, so for this mark only a daemon of this plugin's own version counts as answering.
+# directory, so for this mark only a daemon of this plugin's own version counts as answering.
 if [ "$dstate" = blocked ] || [ "$dstate" = upgrade-failed ] || [ "$dstate" = needs-move ]; then
   dhealth="$(curl -s -m 1 "http://${COGMER_ADDR:-127.0.0.1:4782}/healthz" 2>/dev/null)"
   danswers=$?

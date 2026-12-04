@@ -21,33 +21,55 @@ import (
 // colleague who verified the user once trusts every machine of theirs (D-219, a user
 // is a master key that certifies machines through a shared key).
 
-// testUser is a user made as the identity page will make one: a recovery phrase, the
-// master key derived from it, a shared key under version 1, and a certificate for
-// each machine the user adds.
+// testUser is a user made as the identity page makes one: a passkey of the test domain as the
+// master key, a shared key under version 1, and a certificate for each machine the user adds. A
+// user made with newPhraseTestUser has a master key derived from a recovery phrase instead, as an
+// identity of a release before this one has, which this release refuses as a colleague (D-372, a state directory from a release
+// before passkey identities runs only in the move release).
 type testUser struct {
 	master  ed25519.PrivateKey
 	id      string
 	shared  ed25519.PrivateKey
 	version uint64
 	serial  uint64
-	// passkey, when set, is the user's master key in place of master, as for a user an
-	// operator hosts (D-357, a hosted machine is marked by a certificate from its operator's
-	// key), and certs holds each shared-key certificate it signed, in order.
+	// passkey is the user's master key, unless master is set, and certs holds each shared-key
+	// certificate it signed, in order.
 	passkey *passkeyUser
 	certs   []SharedKeyCert
 	t       testing.TB
 }
 
-// newPasskeyTestUser is a testUser whose master key is a passkey of the test domain.
+// newPasskeyTestUser is a testUser whose passkey is derived from name, so that its identifier is
+// the same on every run.
 func newPasskeyTestUser(t *testing.T, name string) *testUser {
 	t.Helper()
-	u := newTestUser(t)
-	u.passkey, u.t, u.master = newPasskeyUser(t, name), t, nil
+	_, shared, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &testUser{passkey: newPasskeyUser(t, name), shared: shared, version: 1, t: t}
 	u.id = u.passkey.id(t)
 	return u
 }
 
+// newPasskeyTestUserOn is newPasskeyTestUser for a passkey of domain.
+func newPasskeyTestUserOn(t *testing.T, name, domain string) *testUser {
+	t.Helper()
+	u := newPasskeyTestUser(t, name)
+	u.passkey.key.domain, u.passkey.key.rpID, u.passkey.key.origin = domain, domain, signBase(domain)
+	u.id = u.passkey.id(t)
+	return u
+}
+
+// newTestUser is a testUser with a passkey of its own.
 func newTestUser(t *testing.T) *testUser {
+	t.Helper()
+	return newPasskeyTestUser(t, "user-"+randomID())
+}
+
+// newPhraseTestUser is a testUser whose master key is derived from a recovery phrase, as an
+// identity made by a release before this one is.
+func newPhraseTestUser(t *testing.T) *testUser {
 	t.Helper()
 	p, err := NewPhrase()
 	if err != nil {
@@ -61,7 +83,7 @@ func newTestUser(t *testing.T) *testUser {
 }
 
 func (u *testUser) sharedCert() SharedKeyCert {
-	if u.passkey == nil {
+	if u.master != nil {
 		return CertifySharedKey(u.master, u.version, u.shared.Public().(ed25519.PublicKey))
 	}
 	for uint64(len(u.certs)) < u.version {
@@ -79,11 +101,27 @@ func (u *testUser) sharedCert() SharedKeyCert {
 func (u *testUser) chainFor(pub ed25519.PublicKey, name string) Chain {
 	u.serial++
 	c := Chain{Shared: u.sharedCert(), Machine: CertifyMachine(u.shared, u.id, u.version, pub, KindMachine, name, u.serial)}
-	if u.passkey != nil {
+	if u.master == nil {
 		c.Stamp = testStamp(u.t, u.id)
 		c.Custody = testCustody(u.t, u.passkey.key, u.id, PeerIDFromPublic(pub))
 	}
 	return c
+}
+
+// fileCerts stores on p every shared-key certificate the user's passkey has signed, as a
+// colleague's machine takes them from the copy of the user's chain at the user's domain, so that
+// a certificate after the first leads back to the passkey there.
+func (u *testUser) fileCerts(t *testing.T, p *offlinePeer, through uint64) {
+	t.Helper()
+	for _, c := range u.certs[:through] {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := p.d.members.PutIdentityRecord(RecordShared, u.id, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // machine makes one machine of the user: a key of its own and an identity holding the
@@ -563,6 +601,8 @@ func TestASuspendedMachinesEventIsNotStoredAndItsSyncRequestIsRefused(t *testing
 	old := newUserPeer(t, trustRoom, trustRoomName, oldID, nil)
 	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
 	introduceUsers(t, kept, colleague, trustRoom)
+	ana.fileCerts(t, kept, 2)
+	ana.fileCerts(t, colleague, 2)
 
 	old.say(t, trustRoom, "s", EventUserPrompt, "from the suspended machine")
 	kept.say(t, trustRoom, "s", EventUserPrompt, "from the kept machine")

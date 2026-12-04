@@ -215,7 +215,7 @@ func TestAMachineWithAPublicNameIsDialedThere(t *testing.T) {
 	atRelay := serveThroughRelay(t, base, a)
 	key := keyOfRelayAddress(t, atRelay)
 	d := theRelayDialer()
-	d.setDirectName(key, a.addr)
+	d.setDirectName(key, servePeerListener(t, a.d))
 	t.Cleanup(func() { d.setDirectName(key, "") })
 	a.say(t, "room-direct", "sess-a", EventUserPrompt, "direct")
 	if _, err := b.d.pullFrom(atRelay); err != nil {
@@ -290,11 +290,11 @@ func TestAPublicNameThatDoesNotConnectFallsBackToTheRelay(t *testing.T) {
 	}
 }
 
-// A machine whose user is reached only through the relay dials an overlay address at the key of the
-// machine recorded there, through the relay, and starts no overlay (D-342).
-func TestARelayOnlyMachineDialsAnOverlayAddressAtItsMachinesKey(t *testing.T) {
+// A machine dials no overlay address, which only a machine of the move release advertises, even
+// where it records a machine there, and starts no overlay (D-342).
+func TestAMachineDialsNoOverlayAddress(t *testing.T) {
 	_, _, base := useTestRelay(t)
-	relayAt(t, defaultDomain, base) // where a machine of the move release registers
+	relayAt(t, defaultDomain, base)
 	a := newOfflinePeer(t, "room-mixed", "mixed")
 	b := newOfflinePeer(t, "room-mixed", "mixed")
 	introduce(t, a, b, "room-mixed")
@@ -303,17 +303,9 @@ func TestARelayOnlyMachineDialsAnOverlayAddressAtItsMachinesKey(t *testing.T) {
 	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), overlay); err != nil {
 		t.Fatal(err)
 	}
-	saved := dialers[schemeTailcat]
-	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: b.d.members.MachineAt})
-	t.Cleanup(func() { RegisterDialer(schemeTailcat, saved) })
-
-	a.say(t, "room-mixed", "sess-a", EventUserPrompt, "through the relay")
-	n, err := b.d.pullFrom(overlay)
-	if err != nil || n != 1 {
-		t.Fatalf("a pull at the overlay address through the relay took %d, %v", n, err)
-	}
-	if _, err := b.d.pullFrom("tc://an-address-nobody-holds"); err == nil || !strings.Contains(err.Error(), "only through cogmer's relay") {
-		t.Errorf("an overlay address with no machine recorded: %v", err)
+	a.say(t, "room-mixed", "sess-a", EventUserPrompt, "never through an overlay address")
+	if n, err := b.d.pullFrom(overlay); err == nil || n != 0 || !strings.Contains(err.Error(), `no transport called "tc"`) {
+		t.Fatalf("a pull at an overlay address took %d, %v", n, err)
 	}
 }
 
@@ -375,13 +367,12 @@ func TestTheRelayIsReachedThroughAProxy(t *testing.T) {
 	proxyURL, _ := url.Parse(proxy.URL)
 	roots := x509.NewCertPool()
 	roots.AddCert(s.Certificate())
-	saved := relayHTTPClient
-	relayHTTPClient = &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: roots}}}
-	t.Cleanup(func() { relayHTTPClient = saved })
-
 	a := newOfflinePeer(t, "room-proxy", "proxy")
 	b := newOfflinePeer(t, "room-proxy", "proxy")
 	introduce(t, a, b, "room-proxy")
+	saved := relayHTTPClient
+	relayHTTPClient = &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: roots}}}
+	t.Cleanup(func() { relayHTTPClient = saved })
 	atRelay := serveThroughRelay(t, base, a)
 	a.say(t, "room-proxy", "sess-a", EventUserPrompt, "through a proxy")
 	if n, err := b.d.pullFrom(atRelay); err != nil || n != 1 {
@@ -501,22 +492,5 @@ func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleagu
 	}
 	if got := theRelayDialer().lastPath(keyOfRelayAddress(t, atRelay)); got != "relay" {
 		t.Errorf("the colleague reached the passkey user's machine by %q, want the relay", got)
-	}
-
-	const overlay = "tc://an-overlay-address-of-ben"
-	if err := a.d.members.RecordMachineAddress(bp.d.id.PeerID, bp.d.id.Peer(), overlay); err != nil {
-		t.Fatal(err)
-	}
-	saved := dialers[schemeTailcat]
-	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: a.d.members.MachineAt})
-	t.Cleanup(func() { RegisterDialer(schemeTailcat, saved) })
-	bp.say(t, room.RoomID, "sess-b", EventUserPrompt, "FROM THE OVERLAY")
-	for i := 0; i < 3 && !has(t, ap, room.RoomID, "FROM THE OVERLAY"); i++ {
-		if _, err := a.d.pullFrom(overlay); err != nil {
-			t.Fatalf("the passkey user's pull at the colleague's overlay address: %v", err)
-		}
-	}
-	if !has(t, ap, room.RoomID, "FROM THE OVERLAY") {
-		t.Fatal("the passkey user did not receive the colleague's turn through the relay")
 	}
 }

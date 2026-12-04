@@ -9,8 +9,8 @@ import (
 
 // A user made from a recovery phrase has an Ed25519 master key, which the general release never
 // makes and still verifies, since colleagues' rooms hold records it signed and a moved identity
-// takes the old one as a colleague (D-372, an identity made from a recovery phrase runs only in
-// the move release, which moves it to a passkey identity). Tests make such users from 16 bytes,
+// takes the old one as a colleague (D-372, a state directory from a release before passkey identities
+// runs only in the move release, which moves it to a passkey identity). Tests make such users from 16 bytes,
 // derived as the move release derives them.
 
 const masterKeyInfo = protocolNamespace + "/master-key/v1"

@@ -22,19 +22,38 @@ import (
 // file in it.
 func phraseStateDir(t *testing.T) (string, map[string]string) {
 	t.Helper()
+	return earlierStateDir(t, newPhraseTestUser(t).machine(t, "desktop"), map[string]string{
+		dataVersionFile: "1\n",
+		"shared.key":    "the shared key\n",
+	})
+}
+
+// beforeUsersStateDir makes a state directory as a release before user identities, such as
+// 0.10.5, left it: an identity with no user, its key, no data version, a membership database and a
+// room database.
+func beforeUsersStateDir(t *testing.T) (string, map[string]string) {
+	t.Helper()
+	return earlierStateDir(t, &Identity{PeerID: testIdentity(t).PeerID, UserID: "ann", UserDisplayName: "Ann", MachineID: "desk"}, nil)
+}
+
+// earlierStateDir writes id and the files every earlier release left, with the extra files, and
+// returns the directory and the bytes and mode of every file in it.
+func earlierStateDir(t *testing.T, id *Identity, extra map[string]string) (string, map[string]string) {
+	t.Helper()
 	home := filepath.Join(t.TempDir(), ".cogmer")
-	id := newTestUser(t).machine(t, "desktop")
 	if err := saveIdentityIn(home, id); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{
+	files := map[string]string{
 		"identity.key":      "a key a release before this one wrote\n",
-		dataVersionFile:     "1\n",
 		"membership.db":     "the membership database a release before this one wrote",
 		"rooms/abc.db":      "a room's database",
-		"shared.key":        "the shared key\n",
 		"bound-sessions/s1": "",
-	} {
+	}
+	for name, body := range extra {
+		files[name] = body
+	}
+	for name, body := range files {
 		p := filepath.Join(home, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
@@ -76,13 +95,25 @@ func snapshotDir(t *testing.T, dir string) map[string]string {
 	return out
 }
 
-// A daemon that finds an identity made from a recovery phrase leaves every file of the state
-// directory as it was and runs nothing as that identity, and the only file it adds is its state
-// mark, which says what to install. A command says the same, and a hook says nothing (D-372, an
-// identity made from a recovery phrase runs only in the move release).
-func TestAPhraseIdentityIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing.T) {
+// A daemon that finds a state directory from before this release, one whose identity was made from
+// a recovery phrase or one a release before user identities wrote, leaves every file of it as it
+// was and runs nothing as its user, and the only file it adds is its state mark, which says what
+// to install. A command says the same, and a hook says nothing (D-372, a state directory from
+// a release before passkey identities runs only in the move release).
+func TestAStateDirectoryFromBeforeIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing.T) {
 	bin := buildVersion(t, t.TempDir(), "0.11.0")
-	home, before := phraseStateDir(t)
+	for name, make := range map[string]func(*testing.T) (string, map[string]string){
+		"a recovery phrase's":         phraseStateDir,
+		"from before user identities": beforeUsersStateDir,
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, before := make(t)
+			earlierStateIsLeftUntouched(t, bin, home, before)
+		})
+	}
+}
+
+func earlierStateIsLeftUntouched(t *testing.T, bin, home string, before map[string]string) {
 	addr := freeAddr(t)
 	run := func(stdin string, args ...string) (string, int) {
 		t.Helper()
@@ -106,7 +137,7 @@ func TestAPhraseIdentityIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing
 			return out.String(), code
 		case <-time.After(15 * time.Second):
 			_ = cmd.Process.Kill()
-			t.Fatalf("cogmer %v ran on with an identity made from a recovery phrase:\n%s", args, out.String())
+			t.Fatalf("cogmer %v ran on with a state directory from before this release:\n%s", args, out.String())
 			return "", 0
 		}
 	}
@@ -116,7 +147,7 @@ func TestAPhraseIdentityIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing
 		t.Errorf("the daemon exited %d and logged:\n%s", code, out)
 	}
 	if daemonAlreadyServing(addr) {
-		t.Error("a daemon serves for an identity made from a recovery phrase")
+		t.Error("a daemon serves for a state directory from before this release")
 	}
 	for _, args := range [][]string{{"whoami"}, {"rooms"}, {"stop"}} {
 		out, code := run("", args...)
@@ -187,24 +218,53 @@ func TestAPhraseIdentityIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing
 	}
 }
 
-// A passkey identity, and a machine with no identity yet, are not taken for one made from a
-// recovery phrase.
-func TestOnlyAnIdentityMadeFromAPhraseIsGuarded(t *testing.T) {
-	home := t.TempDir()
+// A passkey identity, and a machine with no identity yet or with no user identity yet, whose data
+// carries this release's version, are not taken for a state directory from before. An identity
+// made from a phrase, one with no user and no data version, and a move the move release has not
+// finished are.
+func TestOnlyAStateDirectoryFromBeforeIsGuarded(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".cogmer")
 	t.Setenv("COGMER_HOME", home)
-	if phraseIdentityHere() {
-		t.Error("a state directory with no identity is taken for one made from a phrase")
-	}
-	if err := saveIdentityIn(home, &Identity{PeerID: "peer", User: "p256:abc"}); err != nil {
-		t.Fatal(err)
-	}
-	if phraseIdentityHere() {
-		t.Error("a passkey identity is taken for one made from a phrase")
+	if earlierStateHere() {
+		t.Error("a state directory that does not exist is taken for one from before")
 	}
 	if err := saveIdentityIn(home, newTestUser(t).machine(t, "desktop")); err != nil {
 		t.Fatal(err)
 	}
-	if !phraseIdentityHere() {
+	if earlierStateHere() {
+		t.Error("a passkey identity is taken for one from before")
+	}
+	for _, f := range movedFiles {
+		writeFile(t, filepath.Join(home, f), []byte("[]"))
+		if !earlierStateHere() {
+			t.Errorf("a state directory holding %s, which a move left for the move release to take in, is not guarded", f)
+		}
+		if err := os.Remove(filepath.Join(home, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := saveIdentityIn(home, newPhraseTestUser(t).machine(t, "desktop")); err != nil {
+		t.Fatal(err)
+	}
+	if !earlierStateHere() {
 		t.Error("an identity made from a phrase is not guarded")
+	}
+	if err := saveIdentityIn(home, &Identity{PeerID: "peer", UserID: "ann"}); err != nil {
+		t.Fatal(err)
+	}
+	if !earlierStateHere() {
+		t.Error("an identity with no user in a state directory with no data version is not guarded")
+	}
+	if err := writeDataVersion(dataVersion); err != nil {
+		t.Fatal(err)
+	}
+	if earlierStateHere() {
+		t.Error("a machine of this release with no user identity yet is taken for one from before")
+	}
+	if err := os.Rename(home, home+movingSuffix); err != nil {
+		t.Fatal(err)
+	}
+	if !earlierStateHere() {
+		t.Error("a new state directory the move release staged and did not put in place is not guarded")
 	}
 }

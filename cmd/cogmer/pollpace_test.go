@@ -139,7 +139,7 @@ func TestAnEventWrittenHereWakesARoomsAddressesAndOneReceivedDoesNot(t *testing.
 	a := newOfflinePeer(t, "room-pace", "pace")
 	b := newOfflinePeer(t, "room-pace", "pace")
 	introduce(t, a, b, "room-pace")
-	srv := serveCounted(t, b.d, "127.0.0.1:0")
+	srv := serveCounted(t, b.d, nil)
 	minuteAgo := time.Now().Add(-time.Minute)
 	b.say(t, "room-pace", "s", EventUserPrompt, "written on b")
 	if !b.d.addrWokenSince(a.addr, minuteAgo) {

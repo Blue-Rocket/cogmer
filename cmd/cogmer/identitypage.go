@@ -345,10 +345,6 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	d.hostingStamp = hostingStamp(home)
 	d.id = &next
 	d.tls.reset()
-	// The rooms this machine joined before it had a user identity are carried into it,
-	// so that upgrading costs no room (D-243, a room from before user identities takes
-	// one guest list, founded by the users whose machines wrote its turns).
-	d.carryRooms()
 	// A command typed before the identity existed runs now, once the lock this holds is let go
 	// (D-394, a command typed on a computer before the identity exists runs once the identity is
 	// made).

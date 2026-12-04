@@ -126,7 +126,8 @@ every target cross-compiles with `CGO_ENABLED=0`.
   ./cmd/cogmer`.** Each machine is a container
   with its own state, driven through the commands, the hooks and the requests the
   daemon's pages make, and the tests build images from the working tree and from
-  `main`. The images are `FROM scratch` with static binaries, because Docker Hub may
+  `main`, whose release 0.10.5 writes a state directory for the test that shows the working
+  tree leaves it untouched. The images are `FROM scratch` with static binaries, because Docker Hub may
   refuse pulls. In a cloud session `dockerd` is not running at the start, so start it
   by hand with `dockerd > <log> 2>&1 &`. Without a Docker daemon the tests skip.
 - **A machine in a container is reached, and reaches its domain's services, the way a released

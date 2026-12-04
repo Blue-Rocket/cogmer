@@ -12,6 +12,7 @@ func TestMain(m *testing.M) {
 	forgetInheritedHome()
 	_ = os.Setenv(domainVar, testDomain)
 	installTestRoot()
+	installPeersRelay()
 	code := m.Run()
 	removeSharedBuilds()
 	os.Exit(code)

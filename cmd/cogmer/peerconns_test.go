@@ -7,35 +7,43 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
-// countedServer serves a daemon's peer routes over TLS and counts the connections it
-// accepts, each of which is a handshake. Closing it frees the address, so a test can
-// serve again at the same address.
+// countedServer serves a daemon's peer routes over TLS through the peers relay and counts the
+// connections it accepts, each of which is a handshake. It registers at a relay key of its own,
+// so that the daemon's own registration is left as it is, and closing it ends the registration,
+// so a test can serve again at the same address with the same key.
 type countedServer struct {
 	addr   string
+	key    ed25519.PrivateKey
 	conns  atomic.Int32
 	server *http.Server
 }
 
-func serveCounted(t *testing.T, d *Daemon, addr string) *countedServer {
+func serveCounted(t *testing.T, d *Daemon, key ed25519.PrivateKey) *countedServer {
 	t.Helper()
 	conf, err := d.serverConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
+	if key == nil {
+		_, key, _ = ed25519.GenerateKey(nil)
 	}
-	cs := &countedServer{addr: raw.Addr().String()}
+	l := listenRelay(peersRelayBase(), key, false)
+	select {
+	case <-l.first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not register with the peers relay in 5s")
+	}
+	cs := &countedServer{addr: relayEndpoint(key.Public().(ed25519.PublicKey), peersTestDomain), key: key}
 	cs.server = &http.Server{Handler: d.PeerRoutes(), ConnState: func(_ net.Conn, s http.ConnState) {
 		if s == http.StateNew {
 			cs.conns.Add(1)
 		}
 	}}
-	go func() { _ = cs.server.Serve(peerListener(raw, conf)) }()
-	t.Cleanup(func() { _ = cs.server.Close() })
+	go func() { _ = cs.server.Serve(peerListener(l, conf)) }()
+	t.Cleanup(func() { _ = cs.server.Close(); _ = l.Close() })
 	return cs
 }
 
@@ -47,7 +55,7 @@ func TestPollsOfAnAddressUseTheConnectionTheFirstPollMade(t *testing.T) {
 	b := newOfflinePeer(t, "room-keep", "keep")
 	introduce(t, a, b, "room-keep")
 	b.say(t, "room-keep", "s", EventUserPrompt, "said once")
-	srv := serveCounted(t, b.d, "127.0.0.1:0")
+	srv := serveCounted(t, b.d, nil)
 
 	for i := 0; i < 5; i++ {
 		if _, err := a.d.pullFrom(srv.addr); err != nil {
@@ -76,7 +84,9 @@ func TestAKeptConnectionToAMachineSuspendedSinceIsNotUsedAgain(t *testing.T) {
 	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
 	introduceUsers(t, kept, colleague, trustRoom)
 	introduceUsers(t, old, colleague, trustRoom)
-	srv := serveCounted(t, old.d, "127.0.0.1:0")
+	ana.fileCerts(t, kept, 2)
+	ana.fileCerts(t, colleague, 1)
+	srv := serveCounted(t, old.d, nil)
 
 	if _, err := colleague.d.pullFrom(srv.addr); err != nil {
 		t.Fatalf("before the colleague learns of the new shared key, the old machine is accepted: %v", err)
@@ -103,7 +113,7 @@ func TestAKeptClientIsMadeAgainWhenThisMachinesCertificateChanges(t *testing.T) 
 	laptop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
 	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
 	introduceUsers(t, laptop, colleague, trustRoom)
-	srv := serveCounted(t, colleague.d, "127.0.0.1:0")
+	srv := serveCounted(t, colleague.d, nil)
 
 	if _, err := laptop.d.pullFrom(srv.addr); err != nil {
 		t.Fatal(err)
@@ -129,7 +139,7 @@ func TestAPollAfterAConnectionBrokeMakesANewOne(t *testing.T) {
 	a := newOfflinePeer(t, "room-keep", "keep")
 	b := newOfflinePeer(t, "room-keep", "keep")
 	introduce(t, a, b, "room-keep")
-	srv := serveCounted(t, b.d, "127.0.0.1:0")
+	srv := serveCounted(t, b.d, nil)
 
 	if _, err := a.d.pullFrom(srv.addr); err != nil {
 		t.Fatal(err)
@@ -138,7 +148,7 @@ func TestAPollAfterAConnectionBrokeMakesANewOne(t *testing.T) {
 	if _, err := a.d.pullFrom(srv.addr); err == nil {
 		t.Fatal("a poll of a closed address succeeded")
 	}
-	again := serveCounted(t, b.d, srv.addr)
+	again := serveCounted(t, b.d, srv.key)
 	b.say(t, "room-keep", "s", EventUserPrompt, "back again")
 	if _, err := a.d.pullFrom(again.addr); err != nil {
 		t.Fatalf("the address came back and the poll still failed: %v", err)
@@ -157,7 +167,7 @@ func TestDiscardingAStuckConnectionMakesTheNextPollConnectAgain(t *testing.T) {
 	a := newOfflinePeer(t, "room-keep", "keep")
 	b := newOfflinePeer(t, "room-keep", "keep")
 	introduce(t, a, b, "room-keep")
-	srv := serveCounted(t, b.d, "127.0.0.1:0")
+	srv := serveCounted(t, b.d, nil)
 
 	if _, err := a.d.pullFrom(srv.addr); err != nil {
 		t.Fatal(err)

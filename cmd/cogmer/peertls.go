@@ -223,13 +223,18 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 }
 
 // pinChain is the pin for a certificate that carries a chain. The chain must end at
-// the key in the certificate, the user it names must be known here or be this
-// machine's own, the machine must be neither removed nor suspended, and a named peer
-// must be the user or the key itself.
+// the key in the certificate, the user it names must be a passkey's and be known here or
+// be this machine's own, the machine must be neither removed nor suspended, and a named
+// peer must be the user or the key itself. A machine of an identity made from a recovery
+// phrase is refused whichever way it would otherwise be known (D-372, a state directory from a release
+// before passkey identities runs only in the move release).
 func pinChain(trust pinTrust, expect, got string, c Chain) error {
 	user := c.UserID()
 	if _, err := c.Verify(user, got); err != nil {
 		return fmt.Errorf("%s presents a chain that does not verify: %w", PeerName(got), err)
+	}
+	if err := refusePhraseColleague(user); err != nil {
+		return fmt.Errorf("%s may not connect: %w", PeerName(got), err)
 	}
 	if expect != "" && user != expect && got != expect {
 		return fmt.Errorf("expected %s and reached a machine of %s: the address answers for a different user",
@@ -261,12 +266,8 @@ func (d *Daemon) pinTrust() pinTrust {
 		live: func(user, signer string, c Chain) error {
 			// A task of this machine's own user connects after its certificate has run out, so
 			// that this machine can renew it; every route but the lists' checks it again (D-387, the user's machines renew a cloud task's certificate).
-			if _, err := d.members.checkLiveChainFor(user, signer, c, time.Now(), self != "" && user == self); err != nil {
-				return err
-			}
-			// The handshake proves the key signs for the user, so a key known here as
-			// a colleague's carries what it had to the user (D-242).
-			return d.carryMachineKey(signer, user, false)
+			_, err := d.members.checkLiveChainFor(user, signer, c, time.Now(), self != "" && user == self)
+			return err
 		},
 	}
 	return t

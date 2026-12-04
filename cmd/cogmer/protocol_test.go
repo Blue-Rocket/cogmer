@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -100,79 +101,55 @@ func TestAnOlderProtocolIsStillRead(t *testing.T) {
 	}
 }
 
-// An endpoint carries how to reach it. A bare host:port still means TCP, because
-// that is what every endpoint recorded before the seam existed was, and rewriting
-// stored rows to add a prefix would be a migration that buys nothing.
+// An endpoint carries how to reach it, and the only kind a machine is reached at is a relay
+// address (D-342, a machine is reached through its domain's relay or at a hosted machine's
+// certified public name). A TCP address or an overlay address, which a machine of an earlier
+// release recorded, is refused by name, so that it is never dialed.
 func TestEndpointsCarryTheirTransport(t *testing.T) {
-	for _, c := range []struct{ in, scheme, value string }{
-		{"198.51.100.7:4783", schemeTCP, "198.51.100.7:4783"},
-		{"tcp://198.51.100.7:4783", schemeTCP, "198.51.100.7:4783"},
-		{"[2001:db8::1]:4783", schemeTCP, "[2001:db8::1]:4783"},
-		{"tc://tcpGFwWCCcd6msMC", schemeTailcat, "tcpGFwWCCcd6msMC"},
+	for _, c := range []struct{ in, value string }{
+		{"cr://AAAA", "AAAA"},
+		{"cr://AAAA@relay.example.org", "AAAA@relay.example.org"},
 	} {
 		got, err := ParseEndpoint(c.in)
 		if err != nil {
 			t.Errorf("%q: %v", c.in, err)
 			continue
 		}
-		if got.Scheme != c.scheme || got.Value != c.value {
-			t.Errorf("%q parsed as %s/%s, want %s/%s", c.in, got.Scheme, got.Value, c.scheme, c.value)
+		if got.Scheme != schemeRelay || got.Value != c.value || got.String() != c.in {
+			t.Errorf("%q parsed as %s/%s, want %s/%s", c.in, got.Scheme, got.Value, schemeRelay, c.value)
 		}
 	}
-
-	// A TCP endpoint round-trips to the bare form, so what is stored stays
-	// readable and a person reading the database sees what they always saw.
-	e, _ := ParseEndpoint("tcp://198.51.100.7:4783")
-	if e.String() != "198.51.100.7:4783" {
-		t.Errorf("tcp endpoint rendered as %q, want the bare form", e.String())
-	}
-	e, _ = ParseEndpoint("tc://abc")
-	if e.String() != "tc://abc" {
-		t.Errorf("tailcat endpoint rendered as %q", e.String())
-	}
-
-	for _, bad := range []string{"", "   ", "carrier-pigeon://somewhere", "tc://"} {
+	for _, bad := range []string{"", "   ", "carrier-pigeon://somewhere", "cr://", "198.51.100.7:4783", "tcp://198.51.100.7:4783", "tc://tcpGFwWCCcd6msMC"} {
 		if _, err := ParseEndpoint(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
 	}
 }
 
-// A transport this build cannot reach must be refused by name, not dialled as
-// though it were an address. The failure otherwise is a TCP connection to a
-// two-hundred-character hostname, which reports something unrecognizable.
+// A transport this build does not dial is refused by name, not dialed as though it were an
+// address.
 func TestAnUnreachableTransportIsRefusedByName(t *testing.T) {
-	saved := dialers
-	dialers = map[string]Dialer{schemeTCP: tcpDialer{}}
-	defer func() { dialers = saved }()
-
-	_, err := clientFor("tc://whatever", time.Second, nil)
-	if err == nil {
-		t.Fatal("a client was built for a transport this build lacks")
-	}
-	if !strings.Contains(err.Error(), schemeTailcat) {
-		t.Errorf("the refusal does not name the transport: %v", err)
-	}
-
-	if _, err := clientFor("198.51.100.7:4783", time.Second, nil); err != nil {
-		t.Errorf("a plain address was refused: %v", err)
+	for _, addr := range []string{"tc://whatever", "tcp://198.51.100.7:4783", "198.51.100.7:4783"} {
+		_, err := clientFor(addr, time.Second, nil)
+		if err == nil {
+			t.Fatalf("a client was built for %s", addr)
+		}
+		if !strings.Contains(err.Error(), "relay address") {
+			t.Errorf("the refusal of %s does not say a machine is reached only at its relay address: %v", addr, err)
+		}
 	}
 }
 
-// A tailcat address is 237 characters and appears in every reachability message.
-// Printed whole it pushes what a person is reading off the screen.
+// A relay address on another domain is longer than a log line can show beside what a person is
+// reading, and appears in every reachability message.
 func TestEndpointsAreReadableInLogs(t *testing.T) {
-	long := "tc://" + strings.Repeat("x", 232)
+	long := "cr://" + strings.Repeat("x", 43) + "@relay.a-long-domain-name.example.org"
 	short := shortEndpoint(long)
 	if len(short) > 48 {
 		t.Errorf("a logged endpoint is %d characters: %s", len(short), short)
 	}
-	if !strings.Contains(short, "237") {
+	if !strings.Contains(short, fmt.Sprint(len(long))) {
 		t.Errorf("the short form hides how much was elided: %s", short)
-	}
-	// A plain address is short already and must not be mangled.
-	if got := shortEndpoint("198.51.100.7:4783"); got != "198.51.100.7:4783" {
-		t.Errorf("a plain address was shortened to %q", got)
 	}
 	// Something unparseable is passed through rather than swallowed: a log line
 	// is where a malformed endpoint should be visible, not hidden.

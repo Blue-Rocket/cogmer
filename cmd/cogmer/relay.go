@@ -475,7 +475,7 @@ func dialRelayOnce(ctx context.Context, base, key, proto, via string) (net.Conn,
 		return nil, fmt.Errorf("the relay at %s: %w", relayHostOf(base), err)
 	}
 	c.SetReadLimit(1 << 20)
-	return websocket.NetConn(context.Background(), c, websocket.MessageBinary), nil
+	return newRelayStream(websocket.NetConn(context.Background(), c, websocket.MessageBinary)), nil
 }
 
 // relayListener is a machine's registration with a relay, as a net.Listener of the connections
@@ -665,7 +665,7 @@ func (l *relayListener) answer(ctx context.Context, id, proto string) {
 			return
 		}
 	} else {
-		nc = websocket.NetConn(context.Background(), a, websocket.MessageBinary)
+		nc = newRelayStream(websocket.NetConn(context.Background(), a, websocket.MessageBinary))
 	}
 	select {
 	case target <- nc:
@@ -799,24 +799,3 @@ func (l *connListener) Close() error {
 }
 
 func (l *connListener) Addr() net.Addr { return l.addr }
-
-// overlayByRelay is the dialer for an overlay address, which a machine of the move release
-// advertises (D-342): it dials the machine the address is recorded for at that machine's key
-// through cogmer's relay, where a machine of the move release registers.
-type overlayByRelay struct {
-	machineAt func(endpoint string) string
-}
-
-func (o overlayByRelay) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
-	machine := o.machineAt(e.String())
-	if machine == "" {
-		return nil, errors.New("this machine reaches a colleague only through cogmer's relay, and no machine is recorded at that overlay address yet; it is reached once that machine has connected to this one")
-	}
-	pub, err := PublicFromPeerID(machine)
-	if err != nil {
-		return nil, err
-	}
-	// The machine runs the move release, which registers with cogmer's relay.
-	at, _ := ParseEndpoint(relayEndpoint(pub, defaultDomain))
-	return dialers[schemeRelay].Dial(ctx, at)
-}

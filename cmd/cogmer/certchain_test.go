@@ -201,24 +201,32 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	}
 }
 
-// A user whose identity was made from a recovery phrase is refused for a verification step and an
-// offer in the general release, though a machine of theirs passes the check every live act makes,
-// so that a verified one goes on serving its rooms' history (D-372, an identity made from a recovery
-// phrase runs only in the move release).
-func TestAPhraseIdentityIsRefusedForAVerificationStepAndAnOffer(t *testing.T) {
+// A user whose identity was made from a recovery phrase is refused in the general release for a
+// verification step and an offer, and a machine of theirs is refused a connection though this
+// machine knows the user and the machine passes the check every live act makes (D-372, a state
+// directory from a release before passkey identities runs only in the move release).
+func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *testing.T) {
 	m := testMembership(t)
-	u := newTestUser(t)
+	trust := pinTrust{knows: func(string) bool { return true }, live: func(string, string, Chain) error { return nil }}
+	u := newPhraseTestUser(t)
 	pub, _, _ := ed25519.GenerateKey(nil)
 	c := u.chainFor(pub, "m")
 	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err != nil {
-		t.Fatalf("a phrase identity's machine fails the check every live act makes: %v", err)
+		t.Fatalf("a phrase identity's machine fails the check every live act makes, so the test shows nothing: %v", err)
 	}
 	if err := refusePhraseColleague(u.id); err == nil {
 		t.Error("a phrase identity may take a verification step or make an offer")
 	}
-	p := newPasskeyUser(t, "pk")
-	if err := refusePhraseColleague(p.id(t)); err != nil {
+	if err := pinChain(trust, "", PeerIDFromPublic(pub), c); err == nil {
+		t.Error("a phrase identity's machine may connect")
+	}
+	p := newTestUser(t)
+	ppub, _, _ := ed25519.GenerateKey(nil)
+	if err := refusePhraseColleague(p.id); err != nil {
 		t.Errorf("a passkey user is refused: %v", err)
+	}
+	if err := pinChain(trust, "", PeerIDFromPublic(ppub), p.chainFor(ppub, "m")); err != nil {
+		t.Errorf("a passkey user's machine is refused a connection: %v", err)
 	}
 }
 

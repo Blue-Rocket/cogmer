@@ -24,9 +24,9 @@ import (
 //
 // A room with no valid founding self-invitation among its events, which is every
 // room a machine with no user identity made, keeps room_guests as its list on a
-// machine that speaks for no user. A machine that speaks for a user carries such a
-// room into one list kept as events, founded by the users whose machines wrote its
-// turns (carryRoom; D-243, a room from before user identities takes one guest list).
+// machine that speaks for no user. A machine that speaks for a user computes such a
+// room's list from its events, founded by the users whose machines wrote its turns
+// (D-243, a room from before user identities takes one guest list).
 
 // guestFormat is the version of the content a guest event carries. Every guest
 // event names it, and a format this build does not know is not a guest event to it,

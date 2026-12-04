@@ -50,6 +50,15 @@ func (t recordingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return resp, err
 }
 
+// CloseIdleConnections closes the connections the client keeps, which http.Client does only
+// through a transport that has the method, so that a client dropped for a stuck or changed
+// connection takes its connection with it.
+func (t recordingTransport) CloseIdleConnections() {
+	if c, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // syncClient is the client to poll addr with: the kept one when it still holds, and a
 // new one otherwise.
 func (d *Daemon) syncClient(addr string) (*http.Client, error) {

@@ -88,12 +88,13 @@ and syncs through your Apple or Google account. The page sends you to `cogmer.ai
 your passkey twice: once to make it, and once to sign your first key and where this machine
 runs, on a computer you control, which your colleagues' machines require your passkey to have signed, and,
 if you came from a cloud task's page, that task as well; again
-for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. An identity made
-before passkeys came from a recovery phrase of 18 words, and this plugin does not run it: it leaves
-the identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the start of
-each session say so. Such an identity moves to a passkey with the cogmer move release, which is sent
-to you as a file, `cogmer-move-0.10.9.zip`, whose README says how to install it in place of this
-plugin, move, and then install this plugin again. A second machine is added with your passkey: on the new machine, the
+for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. This plugin
+does not run what an earlier cogmer left on a machine, either an identity made before passkeys from
+a recovery phrase of 18 words or the data of a cogmer from before identities, such as 0.10.5: it
+leaves your identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the
+start of each session say so. That data moves to a passkey with the cogmer move release, which is
+sent to you as a file whose README says how to install it in place of this plugin and move, and you
+install this plugin again once every user of an earlier cogmer has moved. A second machine is added with your passkey: on the new machine, the
 page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. Colleagues who
 verified you once see your turns from every one of your machines, each with the machine's name.
 

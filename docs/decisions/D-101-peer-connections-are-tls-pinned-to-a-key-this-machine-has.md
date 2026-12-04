@@ -3,7 +3,7 @@
 **Date:** 2026-09-20 · **Status:** active · **Areas:** trust, transport, identity
 
 **Decision.** Every connection between machines is TLS with a required client certificate,
-over every transport including the overlay. Each side accepts only a machine key whose
+through a relay and at a hosted machine's public name alike. Each side accepts only a machine key whose
 certificates end at a master key this machine has recorded, the user's own included (D-219,
 a user is a master key that certifies machines through a shared key): the named peer's master
 key when verifying, and any recorded peer's or the user's own when syncing. Each side refuses
@@ -36,8 +36,9 @@ counts, room by room). No setting turns the encryption off.
   `peerURL` builds are `https://peer/...`, with a placeholder host that is never resolved, since a change to
   `http://` would send every connection in plaintext and break nothing. `cmd/cogmer/transport.go`,
   `peerURL`, `cmd/cogmer/peertls_test.go`, `TestPeerURLsAreHTTPS`.
-- Over the overlay, which is encrypted itself, TLS runs as well, so nobody has to reason about
-  which dial took the safe path. `cmd/cogmer/transport.go`.
+- Through a relay, which reads none of what it carries, and at a public name alike, TLS runs
+  end to end, so nobody has to reason about which dial took the safe path. `cmd/cogmer/transport.go`,
+  `cmd/cogmer/relay.go`.
 - A stranger completes no handshake. `cmd/cogmer/peertls_test.go`, `TestAStrangerCompletesNoHandshake`.
 
 **Rejected.**

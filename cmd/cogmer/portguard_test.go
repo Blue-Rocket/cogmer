@@ -95,8 +95,8 @@ func TestATestCannotReachTheAccountsDaemon(t *testing.T) {
 		}()
 		reach()
 	}
-	panics("a peer dial", func() {
-		_, _ = tcpDialer{}.Dial(context.Background(), Endpoint{Scheme: schemeTCP, Value: defaultPeerAddr})
+	panics("a dial of a machine's public name", func() {
+		_, _ = relayDirectDial(context.Background(), defaultPeerAddr)
 	})
 	panics("a local request", func() {
 		_, _ = http.DefaultTransport.(*http.Transport).DialContext(context.Background(), "tcp", defaultAddr)
@@ -114,7 +114,7 @@ func TestATestCannotReachTheAccountsDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	c, err := tcpDialer{}.Dial(context.Background(), Endpoint{Scheme: schemeTCP, Value: ln.Addr().String()})
+	c, err := relayDirectDial(context.Background(), ln.Addr().String())
 	if err != nil {
 		t.Fatalf("an address made for the test was not dialled: %v", err)
 	}

@@ -343,17 +343,19 @@ func (c *syncCounter) wrap(t *testing.T, p *offlinePeer) string {
 // same guest list as one that holds every turn, since each signer's first event from before
 // them, which makes its user a founder, is never deleted (D-243, a room from before user
 // identities takes one guest list, founded by the users whose machines wrote its turns).
-func TestAPrunedMachineFoundsACarriedRoomAsAnUnprunedOneDoes(t *testing.T) {
+func TestAPrunedMachineFoundsARoomFromBeforeUsersAsAnUnprunedOneDoes(t *testing.T) {
 	a := newOfflinePeer(t, oldRoom, oldRoomName)
 	b := newOfflinePeer(t, oldRoom, oldRoomName)
 	introduce(t, a, b, oldRoom)
-	named(t, a, b, "bob")
-	named(t, b, a, "alice")
 	a.say(t, oldRoom, "s", EventUserPrompt, "before a")
 	b.say(t, oldRoom, "s", EventUserPrompt, "before b")
 	settle(t, a, b, Room{RoomID: oldRoom})
-	becomeTestUser(t, b, "bob-desktop")
-	becomeTestUser(t, a, "alice-laptop")
+	aKey, bKey := a.d.id.PeerID, b.d.id.PeerID
+	ub := becomeTestUser(t, b, "bob-desktop")
+	ua := becomeTestUser(t, a, "alice-laptop")
+	// Each machine holds the link of the other's key to its user, as the move release records it.
+	linkAsTheMoveReleaseDid(t, a.d.members, bKey, ub.id)
+	linkAsTheMoveReleaseDid(t, b.d.members, aKey, ua.id)
 	sayBig(t, a, oldRoom, 0, 30)
 	settle(t, a, b, Room{RoomID: oldRoom})
 	noConfig(t, a)

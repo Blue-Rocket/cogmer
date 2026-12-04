@@ -320,9 +320,10 @@ when it is under the dialer's own domain
 relay
 ```
 
-A machine advertises one address, its relay address, unless it runs the move release
-described below, so that every machine can be reached through the relay wherever it is. A
-machine that is not a hosted machine is dialed only through the relay.
+A machine advertises one address, its relay address, so that every machine can be reached
+through the relay wherever it is. A machine that is not a hosted machine is dialed only
+through the relay, and a hosted machine only there and at its certified public name, so that
+no machine needs an address its user keeps reachable.
 
 A dialer reaches a hosted machine first at the public name the machine's operator certified,
 when that name is under the domain of the dialer's own user's service, and dials the relay as
@@ -399,19 +400,14 @@ from the user's relay and not from the user's network address. A colleague whose
 does not certify now is reached at that service's relay from the user's machine itself, so that
 the service's users keep their colleagues wherever that relay can be reached.
 
-A machine of the move release, which only a user made before passkeys runs (section 6),
-advertises an overlay address instead, and connects to cogmer's relay as well, so that the
-passkey identity the user moves to reaches it there by its key. An overlay address names a
-node and where to find it. It carries the node's public keys and a relay through which an
-introduction can be made, after which the path upgrades to a direct one if the two machines
-can reach each other. The relay is a rendezvous, where a node can be found and not where it
-is, so moving a machine does not change its overlay address. Every other machine reaches a
-machine of the move release at its key through cogmer's relay, so that the user's rooms
-reach the identity the user moves to.
+cogmer's general program dials no address but a relay address and a hosted machine's
+certified public name, and reaches no machine of a program from before passkey identities,
+since every user of such a program moves with the move release (section 6) before any of them
+installs the general program, so that the general program carries no way to reach an earlier
+program's machine.
 
-Everything an address is built from, the machine key, and for an overlay address the node
-key and the relay once chosen, is persisted with the identity, so the address survives both
-moving and restarting. An address assembled afresh at each start would silently invalidate
+Everything an address is built from, the machine key, is persisted with the identity, so the
+address survives both moving and restarting. An address assembled afresh at each start would silently invalidate
 every pairing string and invitation the machine had issued.
 
 A change to the servers that carry cogmer's traffic asks nothing of a user. No pairing
@@ -460,8 +456,8 @@ far it can be trusted:
 A hosted machine's public name enters by none of these, since it is read from the machine's
 certificate and not recorded as an address.
 
-Only an address that identifies a machine is advertised. A relay address or an overlay
-address may appear in a pairing string, an invitation or a stored record. A private address may
+Only an address that identifies a machine is advertised. A relay address may appear in a
+pairing string, an invitation or a stored record. A private address may
 not appear in any of them, because an advertisement outlives the network it was true
 on.
 
@@ -476,17 +472,14 @@ false. A relay address names the machine's key, and the relay finds the machine 
 connects from, so moving the machine, closing it and opening it elsewhere leave the address
 true. A refused connection, a timeout or a missing route therefore leaves the address
 recorded, and the next poll tries it again, since a sleeping machine, a closed laptop and a
-hotel's captive portal produce them as surely as a machine that is gone does. The keys in an
-overlay address do not age either.
+hotel's captive portal produce them as surely as a machine that is gone does.
 
 Every connection is pinned to keys already verified (section 25), so a path that answers
 with a key no known user vouches for gives the dialer nothing, and the address, which names
 the machine's own key, is kept.
 
-A machine that advertises a different address, as a machine does once it runs a release that
-advertises its relay address in place of the TCP address an earlier release advertised, is
-recorded at the new address, which replaces the old one, so that a machine has one address to
-try.
+A machine that advertises a different address is recorded at the new address, which replaces
+the old one, so that a machine has one address to try.
 
 Forgetting a colleague removes every address recorded for any of their machines, so a
 later meeting is a first meeting.
@@ -576,14 +569,18 @@ Each machine signs with a key of its own, never a copy of another machine's, so 
 losing one machine loses no other machine's key, and removing one leaves the rest
 speaking as the user.
 
-cogmer's general program does not run the identity of a user made before passkeys. It leaves that
-identity's files as they are, captures and shares nothing for it, and says in the user's
-status and at each session's start that the identity needs the move release and how to
-install it from the file the user was sent, so that the user loses collaboration until
-they move and nothing else.
+cogmer's general program does not run what an earlier program left on a machine: the identity
+of a user made before passkeys, the data of a program from before user identities, or a move
+to a passkey that the move release has not finished. It leaves those files as they are,
+captures and shares nothing for that user, and says in the user's status and at each session's
+start that the data needs the move release and that the user installs it from the file they were sent,
+so that the user loses collaboration until they move and nothing else.
 
-The move release is a program for those users alone, sent to each of them as a file and
-published nowhere, so that no other user installs it. In it, a user made before passkeys
+The move release is a program for the users of earlier programs alone, sent to each of them as
+a file and published nowhere, so that no other user installs it. Every user of an earlier
+program moves with it, and keeps using it until all of them have moved, before any of them
+installs the general program, so that the general program carries nothing to upgrade, reach
+or read an earlier program's machine. In it, a user made before passkeys
 is told, in the view and in their status, to move to a passkey, which they do once on one
 machine. The move makes a passkey identity beside the
 old one and has the old identity invite it into every room, and finishes once another
@@ -601,10 +598,9 @@ create, join and invite into no room, take no room offered to them, and pair onl
 passkey identity, and each says so and offers the move, and their sessions share nothing and
 are given nothing, so that no colleague comes to depend on an identity that is leaving.
 
-A passkey user's machine pairs with no user made before passkeys, takes no room such a user
-offers and verifies no such user, so that every colleague a passkey user meets belongs to a service
-cogmer certified. It goes on taking a room's history from such a user's machine it verified
-before, so that what that user wrote in a room the two share stays readable.
+A passkey user's machine connects to no machine of a user made before passkeys, pairs with no
+such user, takes no room such a user offers and verifies no such user, so that every colleague a
+passkey user meets belongs to a service cogmer certified.
 
 For a user made before passkeys, whoever holds the recovery phrase is the user. The
 phrase is the only way back to such an identity once every machine is gone, so a user who
@@ -964,9 +960,9 @@ their service's word for the script that chooses what their passkey signs.
 A user who has a passkey adds this machine with it, and one of their machines adds it. A user
 who has no machine left recovers with the passkey.
 
-A machine that used cogmer before its user had an identity carries its colleagues'
-verifications, its rooms and their history into the user's identity, so that upgrading
-costs a user no room, no turn and no pairing.
+In the move release, a machine that used cogmer before its user had an identity carries its
+colleagues' verifications, its rooms and their history into the user's identity, so that
+taking a user identity costs a user no room, no turn and no pairing.
 
 A room from before user identities ends with one guest list that every guest holds, as
 every other room has, so that its guests never disagree about who is in it.
@@ -1922,8 +1918,8 @@ is the moment a user should be deciding.
 ## The endpoint is a bootstrap hint
 
 An endpoint is opaque to the collaboration protocol. It is whatever the transport in
-use can reach, which is the inviting machine's relay address, or an overlay address for a
-machine of the move release (section 4), and synchronization never depends on its form.
+use can reach, which is the inviting machine's relay address (section 4), and
+synchronization never depends on its form.
 
 An endpoint needs to be correct only once. Having joined, a machine learns the
 machines of the room's members and how to reach them, so the inviting machine's

@@ -52,8 +52,9 @@ func main() {
 		os.Exit(2)
 	}
 	guardRealHome(os.Args[1])
-	// Before anything that could write to the state directory (D-372).
-	guardPhraseIdentity(os.Args[1])
+	// Before anything that could write to the state directory (D-372, a state directory from a
+	// release before passkey identities runs only in the move release).
+	guardEarlierState(os.Args[1])
 	guardStateDirectory(os.Args[1])
 	switch os.Args[1] {
 	case "daemon":
@@ -575,14 +576,6 @@ func runDaemon() {
 	if d.isCloudSession() {
 		go d.RunReleaseCheck(context.Background(), releaseDocURL(d.fetchDomain()), releaseCheckEvery)
 	}
-	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
-	d.importMoved()
-	// A room left uncarried by a machine that stopped while becoming its user's is
-	// carried now (D-243, a room from before user identities takes one guest list).
-	d.mu.Lock()
-	d.carryRooms()
-	d.mu.Unlock()
-
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
 	// nothing on loopback, which every account on its server reaches (D-325).
 	var local, commands net.Listener
@@ -630,9 +623,6 @@ func runDaemon() {
 	// A second way in, for peers on other networks, through the relay of the user's domain at this
 	// machine's key, which every daemon advertises (D-342, a machine is reached through its
 	// domain's relay or at a hosted machine's certified public name).
-	// An overlay address, which only a machine of the move release advertises, is dialed at the key
-	// of the machine it is recorded for, through cogmer's relay.
-	RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
 	base := relayBaseURL(d.fetchDomain())
 	// Every machine answers a page's dial, since a page of its user's served by another machine
 	// reads a room this one holds (D-375, a user's page reads each ordinary room of theirs from a
@@ -1157,11 +1147,6 @@ func runPeers() {
 		// the list says so beside them (D-315).
 		for _, c := range m.NameClashes() {
 			fmt.Printf("\n%s\n", clashNotice(m, c))
-		}
-		// A key that proved it belongs to a second user carried nothing to them, and
-		// only a pairing says who that user is (D-242).
-		for _, c := range m.LinkConflicts() {
-			fmt.Printf("\n%s\n", c.Error())
 		}
 		// Named, not counted. The usual room has two people in it, so a tally is
 		// always one and says nothing; what a person can act on is which
@@ -1850,12 +1835,11 @@ func renderRemoval(w io.Writer, s removalSummary, removed, refusing bool) {
 		}
 	case refusing && s.FromBeforeUsers:
 		// A room made before user identities is refused by a guest's machine that does
-		// not count this user yet, which is the ordinary state while its guests upgrade,
-		// and not a removal (D-242; D-243).
+		// not count this user yet, whose list is founded by the keys that wrote its turns,
+		// and not a removal (D-243, a room from before user identities takes one guest list).
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "The room's guests are refusing this machine. The room was made before user identities, and a")
-		fmt.Fprintln(w, "guest's machine refuses yours until it counts you as a guest: once it has heard from this machine")
-		fmt.Fprintln(w, "since you made your identity, and a guest whose earlier list admitted you has upgraded and made theirs.")
+		fmt.Fprintln(w, "guest's machine refuses yours until it holds the invitation that admits you.")
 	case refusing:
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "The room's guests are refusing this machine, which usually means you were removed from the room.")
@@ -3070,11 +3054,8 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 	}
 	e, err := ParseEndpoint(endpoint)
 	if err != nil {
-		return false, "that address cannot be read, so nobody can reach you at it.", ""
-	}
-	if e.Scheme != schemeRelay {
-		// A daemon records its relay address at every start (runDaemon), so another address is
-		// one an older release recorded and no daemon has started since.
+		// A daemon records its relay address at every start (runDaemon), so anything else in the
+		// file is something no daemon wrote, and a start writes the relay address over it.
 		return false, "the address recorded is not this machine's relay address, so colleagues may not reach\n" +
 			commandText("      you at it. The daemon records its relay address when it starts, so /cogmer:self-restart\n") +
 			"      puts that in its place.", ""

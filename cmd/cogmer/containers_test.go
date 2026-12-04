@@ -10,8 +10,8 @@ package main
 // host runs around each turn, and the requests the daemon's browser pages make. No
 // real Claude Code runs; a turn is a made-up transcript fed through the hooks.
 //
-// The images are built FROM scratch, from the working tree and from main, with the
-// cogmer binary and testdata/containerdriver, which makes the page's requests from
+// The images are built FROM scratch, from the working tree and, to write a state directory of
+// release 0.10.5, from main, with the cogmer binary and testdata/containerdriver, which makes the page's requests from
 // inside the container, since the local routes listen on loopback only. Run with:
 //
 //	go test -tags docker -run Container ./cmd/cogmer
@@ -60,6 +60,7 @@ func TestMain(m *testing.M) {
 	forgetInheritedHome()
 	_ = os.Setenv(domainVar, testDomain)
 	installTestRoot()
+	installPeersRelay()
 	code := m.Run()
 	imagesMu.Lock()
 	for repo, tag := range imagesBuilt {
@@ -302,13 +303,12 @@ func (m *box) run(img string) {
 // env is the machine's environment: its state under /h, no behavior checks, the test
 // authority among the roots it trusts, a peer listener other containers can reach, and Claude
 // Code as the host. The edge reaches a hosted machine's peer listener there, as the proxy in
-// front of hosted machines does, and a machine running main's binary reaches a colleague at the
-// address it recorded before the colleague moved to this tree's.
+// front of hosted machines does.
 //
-// main's binary, of release 0.10.5, has no relay and is reached only at the address
-// COGMER_PEER_ENDPOINT names, a setting of that release, so a machine running it is given its
-// container's name there. This tree's binary reads no such setting and reaches every machine
-// through the relays.
+// main's binary, of release 0.10.5, runs here only to write a state directory of that release,
+// and has no relay: it is given its container's name in COGMER_PEER_ENDPOINT, a setting of that
+// release, so that its daemon starts as a user of that release had it. This tree's binary reads no
+// such setting and reaches every machine through the relays.
 func (m *box) env() []string {
 	env := []string{
 		"HOME=/h", "COGMER_HOME=/h/.cogmer", "COGMER_PREFLIGHT=off", "SSL_CERT_FILE=" + caInContainer,
@@ -891,30 +891,13 @@ func mustSee(t *testing.T, who, block, text string) injectedTurnSeen {
 	return tr
 }
 
-// TestContainerMainPairsAndSharesATurnEachWay runs main's binary on two machines: two
-// users pair, one creates a room and invites the other, and each one's turn is given
-// to the other's session at its next prompt.
-func TestContainerMainPairsAndSharesATurnEachWay(t *testing.T) {
+// TestContainerWorkTurnCrossesAPartitionAndACrash runs this tree's binary: two users pair and
+// share a room, bob's machine is taken off the network while alice speaks, then killed and started
+// again on the same state, and alice's turns reach bob's session once each is over.
+func TestContainerWorkTurnCrossesAPartitionAndACrash(t *testing.T) {
 	c := newCluster(t)
-	r := pairedRoom(t, c, harnessImage(t, imageMain), false)
-
-	got := handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "alice says the parser is done")
-	if tr := mustSee(t, "bob", got, "alice says the parser is done"); !tr.Verified {
-		t.Fatalf("bob was given alice's turn as unverified")
-	}
-	got = handOver(t, r.name, r.bob, r.bobS, r.alice, r.aliceS, "bob says the tests pass")
-	if tr := mustSee(t, "alice", got, "bob says the tests pass"); tr.Label != "bob" || !tr.Verified {
-		t.Fatalf("alice was given bob's turn labeled %q, verified %v", tr.Label, tr.Verified)
-	}
-}
-
-// TestContainerMainTurnCrossesAPartitionAndACrash takes bob's machine off the network
-// while alice speaks, then kills it and starts it again on the same state, and alice's
-// turns reach bob's session once each is over.
-func TestContainerMainTurnCrossesAPartitionAndACrash(t *testing.T) {
-	c := newCluster(t)
-	img := harnessImage(t, imageMain)
-	r := pairedRoom(t, c, img, false)
+	img := harnessImage(t, imageWork)
+	r := pairedRoom(t, c, img, true)
 
 	r.bob.disconnect()
 	r.alice.turn(r.aliceS, "alice says this while bob is cut off", "noted")
@@ -1014,60 +997,6 @@ func TestContainerUsersOfTwoDomainsShareARoom(t *testing.T) {
 	}
 	got = handOver(t, r.name, r.bob, r.bobS, r.alice, r.aliceS, "bob says the tests pass")
 	if tr := mustSee(t, "alice", got, "bob says the tests pass"); tr.Label != "bob" || !tr.Verified {
-		t.Fatalf("alice was given bob's turn labeled %q, verified %v", tr.Label, tr.Verified)
-	}
-}
-
-// TestContainerUpgradeKeepsAPairedRoom pairs two users and shares a room on main's
-// binary, then moves each machine to this tree's binary on the same state, one at a
-// time, and makes its user identity. An old machine key carries its verification,
-// label and turns to its user (D-242), and the old room takes one guest list (D-243),
-// so the room keeps working without pairing again, and nothing is lost while only one
-// side is upgraded.
-func TestContainerUpgradeKeepsAPairedRoom(t *testing.T) {
-	c := newCluster(t)
-	r := pairedRoom(t, c, harnessImage(t, imageMain), false)
-	handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "before: alice")
-	handOver(t, r.name, r.bob, r.bobS, r.alice, r.aliceS, "before: bob")
-
-	// Bob upgrades first and makes his identity. Each says something while only bob is
-	// upgraded, and alice's machine, which cannot read what bob's now writes, says to
-	// upgrade: main says "upgrade the older side" for a protocol it does not speak, and
-	// "upgrade rather than discard it" for an event under a scheme it does not know.
-	r.bob.restart(harnessImage(t, imageWork))
-	r.bob.createUser("Bob", "bob-desktop")
-	r.bob.turn(r.bobS, "during: bob, upgraded", "noted")
-	r.alice.turn(r.aliceS, "during: alice, not upgraded", "noted")
-	// main logs a peer's failure when it starts and every ten minutes after, so the
-	// reason is read where the room status reads it, the daemon's answer about its
-	// peers, as well as in the log.
-	eventually(t, 60*time.Second, "alice's machine saying to upgrade", func() (bool, string) {
-		peers, _ := r.alice.drive("get", "/peers", nil)
-		l := r.alice.logs() + peers
-		return strings.Contains(l, "upgrade the older side") || strings.Contains(l, "upgrade rather than discard it"), "not in alice's log or peer status"
-	})
-
-	// Alice upgrades and makes hers; nobody pairs again, and neither turn from while
-	// only bob was upgraded is lost.
-	r.alice.restart(harnessImage(t, imageWork))
-	r.alice.createUser("Alice", "alice-laptop")
-	eventually(t, 60*time.Second, "bob's turn from while only he was upgraded reaching alice", func() (bool, string) {
-		return r.alice.viewHas(r.name, "during: bob, upgraded"), "not in alice's view"
-	})
-	eventually(t, 60*time.Second, "alice's turn from while only bob was upgraded reaching bob", func() (bool, string) {
-		return r.bob.viewHas(r.name, "during: alice, not upgraded"), "not in bob's view"
-	})
-	mustSee(t, "bob", r.bob.turn(r.bobS, "what did alice say meanwhile?", "noted"), "during: alice, not upgraded")
-	got := r.alice.turn(r.aliceS, "what did bob say meanwhile?", "noted")
-	if tr := mustSee(t, "alice", got, "during: bob, upgraded"); tr.Label != "bob" || !tr.Verified {
-		t.Fatalf("alice was given bob's turn labeled %q, verified %v", tr.Label, tr.Verified)
-	}
-	got = handOver(t, r.name, r.alice, r.aliceS, r.bob, r.bobS, "after: alice")
-	if tr := mustSee(t, "bob", got, "after: alice"); !tr.Verified {
-		t.Fatalf("bob was given alice's turn as unverified")
-	}
-	got = handOver(t, r.name, r.bob, r.bobS, r.alice, r.aliceS, "after: bob")
-	if tr := mustSee(t, "alice", got, "after: bob"); tr.Label != "bob" || !tr.Verified {
 		t.Fatalf("alice was given bob's turn labeled %q, verified %v", tr.Label, tr.Verified)
 	}
 }

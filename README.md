@@ -174,14 +174,14 @@ Send your colleague your pairing string, which this command prints:
 /cogmer:self-status
 ```
 
-The string is a public key and an address. Holding it admits nobody, so you can send
-it any way you like. If the command says nobody can reach your address, a colleague
+The string is your identifier, which names your passkey's key, and your machine's relay
+address. Holding it admits nobody, so you can send it any way you like. If the command says nobody can reach your address, a colleague
 given the string cannot finish pairing with you.
 
 Then, both at the same time, each run this with the other's string:
 
 ```
-/cogmer:peer-pair ed25519:GoR7…IWPU@203.0.113.9:4783 David
+/cogmer:peer-pair p256:AuYF…3vM9@cogmer.ai@cr://GoR7…IWPU David
 ```
 
 A page opens in each of your browsers showing two words, and you read them to each

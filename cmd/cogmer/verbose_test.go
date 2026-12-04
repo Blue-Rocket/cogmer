@@ -127,6 +127,15 @@ func TestVerboseLinesFromARealSyncCarryNoSecrets(t *testing.T) {
 	})
 	close(stop)
 	<-done
+	// The relay logs a dial's request when the dial's connection ends, and b keeps its
+	// connection to a (D-303, a machine keeps one connection to each address it polls), so it is
+	// closed here.
+	b.d.dropSyncClient(atRelay)
+	waitUntil(t, "the relay to log the dial's request", 5*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(strings.Join(lines, "\n"), "verbose relay: request /dial")
+	})
 
 	mu.Lock()
 	all := strings.Join(lines, "\n")

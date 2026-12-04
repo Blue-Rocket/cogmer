@@ -316,7 +316,7 @@ func TestAWakeForAnotherDomainGoesThroughBothRelays(t *testing.T) {
 // (D-408; D-401, a daemon reaches its user's domain only at names under it).
 func TestADaemonReachesAColleagueOnAnotherDomainContactingOnlyItsOwnDomain(t *testing.T) {
 	f := newForwardFixture(t, true)
-	ana, ben := newTestUser(t), newPasskeyTestUser(t, "ben")
+	ana, ben := newPasskeyTestUserOn(t, "ana", defaultDomain), newPasskeyTestUser(t, "ben")
 	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
 	hostedID := f.farOperator.hostedMachine(t, ben, "hosted", "b3n."+testDomain)
 	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)

@@ -141,7 +141,7 @@ func TestPairingReachabilityWarnsOnlyWhenItShould(t *testing.T) {
 	}
 }
 
-// "No daemon has recorded an address" and "an address an older release recorded" need
+// "No daemon has recorded an address" and "the address recorded is not a relay address" need
 // different answers: one is fixed by starting a session, the other by restarting the daemon,
 // which records its relay address when it starts.
 func TestPairingReachabilityDistinguishesItsTwoCauses(t *testing.T) {
@@ -158,7 +158,7 @@ func TestPairingReachabilityDistinguishesItsTwoCauses(t *testing.T) {
 	}
 	_, stale := pairingReachable(AdvertisedEndpoint())
 	if !strings.Contains(stale, "self-restart") || strings.Contains(stale, "COGMER_PEER_ADDR") {
-		t.Fatalf("with an older release's address recorded, the advice was %q; it should send the person to restart the daemon, and not to the bind address, which changes nothing advertised", stale)
+		t.Fatalf("with an address recorded that is not a relay address, the advice was %q; it should send the person to restart the daemon, and not to the bind address, which changes nothing advertised", stale)
 	}
 	if guessed == stale {
 		t.Fatal("both causes give the same advice, so one of them sends the person somewhere useless")
