@@ -5,7 +5,7 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, userFromSPKI, completeTemplate, firstRun } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, userFromSPKI, completeTemplate, firstRun, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -19,6 +19,7 @@ for (const c of document.querySelectorAll("code.domain")) c.textContent = SITE;
 const ask = document.getElementById("ask");
 const what = document.getElementById("what");
 const go = document.getElementById("go");
+const stop = document.getElementById("stop");
 const out = document.getElementById("out");
 
 const params = new URLSearchParams(location.hash.slice(1));
@@ -66,7 +67,46 @@ async function create(name) {
   const r = cred.response;
   const spki = r.getPublicKey ? r.getPublicKey() : null;
   if (!spki || r.getPublicKeyAlgorithm() !== -7) throw new Error("this browser did not return a P-256 public key");
-  return { mode: "created", id: b64u(new Uint8Array(cred.rawId)), publicKey: b64u(new Uint8Array(spki)) };
+  const authData = r.getAuthenticatorData ? new Uint8Array(r.getAuthenticatorData()) : null;
+  const transports = r.getTransports ? r.getTransports() : [];
+  return { made: { mode: "created", id: b64u(new Uint8Array(cred.rawId)), publicKey: b64u(new Uint8Array(spki)) },
+    bound: boundToThisComputer(authData, transports) };
+}
+
+// keepBound warns the user, between the prompt that made the passkey and anything it signs, that a
+// passkey that cannot leave this computer leaves them unable to add another machine, which only the
+// passkey adds (D-424, the signing page warns before a first run signs with a passkey that cannot
+// leave the computer; D-398, a machine is added with the user's passkey alone). It resolves true
+// when the user goes on. When the user stops, it signs nothing, asks the browser to forget the
+// passkey where the browser can, and offers retry, to make the passkey again.
+function keepBound(id, retry) {
+  show([]);
+  ask.innerHTML = "";
+  const warn = document.createElement("span");
+  warn.className = "warn";
+  warn.textContent = "This passkey stays on this computer. It does not sync to your phone or your other devices, and only your passkey can add a machine to your cogmer identity, so you could never add another machine, and if you lose this computer you lose your identity. Nothing is signed yet. You can stop here and make your passkey on your phone, or in a password manager that syncs, instead.";
+  ask.append(warn);
+  go.textContent = "Go on with this passkey";
+  stop.textContent = "Stop and sign nothing";
+  go.hidden = false;
+  stop.hidden = false;
+  return new Promise((resolve) => {
+    go.onclick = () => { stop.hidden = true; resolve(true); };
+    stop.onclick = async () => {
+      stop.hidden = true;
+      let forgotten = false;
+      if (typeof PublicKeyCredential !== "undefined" && PublicKeyCredential.signalUnknownCredential) {
+        try { await PublicKeyCredential.signalUnknownCredential({ rpId: SITE, credentialId: id }); forgotten = true; } catch { forgotten = false; }
+      }
+      ask.textContent = (forgotten
+        ? "Nothing was signed. Your browser was asked to remove this passkey. If your password settings still list it, delete it there."
+        : `Nothing was signed. Delete this passkey for ${SITE} in your password settings, so that your browser does not offer it again.`)
+        + " Then make your passkey again, and when your browser asks where to save it, choose your phone or a password manager that syncs.";
+      go.textContent = "Make my passkey again";
+      go.onclick = retry;
+      resolve(false);
+    };
+  });
 }
 
 async function sign(challenge, id) {
@@ -118,7 +158,8 @@ async function identify() {
 // each use of a passkey. The page hands back the passkey, the signature and the task's hash, and keeps
 // the task's signed certificate for the task's page.
 async function createAndSign(name, templates) {
-  const made = await create(name);
+  const { made, bound } = await create(name);
+  if (bound && !await keepBound(made.id, () => createAndSign(name, templates).catch((e) => { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }))) return;
   const user = userFromSPKI(unb64u(made.publicKey), SITE);
   const [cert, custody] = templates.map((t) => completeTemplate(t, user));
   if (!cert || cert.scheme !== 2 || !custody || custody.scheme !== 6) throw new Error("the page that sent you here sent no first key and no record of where the machine runs");
@@ -204,7 +245,7 @@ function continueWith(name, templates) {
   const again = document.createElement("button");
   again.textContent = "Use my passkey after all";
   again.hidden = true;
-  again.onclick = () => { again.hidden = true; out.textContent = ""; start(); };
+  again.onclick = () => { again.hidden = true; stop.hidden = true; out.textContent = ""; start(); };
   go.after(again);
   const start = () => {
     ask.textContent = `${host} asks for your cogmer passkey, to add this machine to your identity or, if you have none, to make it.`;
@@ -301,9 +342,14 @@ async function main() {
     ask.textContent = "Nothing to do: the page that sent you here asked for nothing this page does.";
     return;
   }
-  go.onclick = async () => {
-    try { back(await create(params.get("name") || "cogmer")); } catch (e) { out.textContent = `No passkey was made: ${e.name}: ${e.message}`; }
+  const makeOnly = async () => {
+    try {
+      const { made, bound } = await create(params.get("name") || "cogmer");
+      if (bound && !await keepBound(made.id, makeOnly)) return;
+      back(made);
+    } catch (e) { out.textContent = `No passkey was made: ${e.name}: ${e.message}`; }
   };
+  go.onclick = makeOnly;
   go.hidden = false;
 }
 

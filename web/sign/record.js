@@ -334,3 +334,18 @@ export function parseClientData(text) {
 export function siteOf(host) {
   return host.startsWith("sign.") ? host.slice("sign.".length) : host;
 }
+
+// boundToThisComputer is whether a passkey the browser just made can be used on this computer
+// alone, read from the authenticator data and the transports the browser gave when it made it
+// (D-424, the signing page warns before a first run signs with a passkey that cannot leave the
+// computer). A passkey whose authenticator data clears the backup-eligible flag, bit 3 of the
+// flags byte after the site's 32-byte hash, never syncs. One the browser reaches over USB, NFC,
+// Bluetooth, a smart card or the hybrid transport is a security key or a phone, which the user
+// can also use at another computer. A browser that names no transport counts as naming none of
+// those, and authenticator data too short to hold the flags counts as a passkey that syncs.
+export function boundToThisComputer(authData, transports) {
+  if (!authData || authData.length < 33) return false;
+  if (authData[32] & 0x08) return false;
+  const portable = ["usb", "nfc", "ble", "smart-card", "hybrid"];
+  return !(transports || []).some((t) => portable.includes(t));
+}

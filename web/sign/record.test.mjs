@@ -1,7 +1,7 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
 // '<json>', where the JSON holds records, the hash the daemon gives each, and addresses
-// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, and client data with whether the page reads each. It prints nothing and exits 0 when all agree.
-import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate } from "./record.js";
+// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
+import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, boundToThisComputer } from "./record.js";
 
 const cases = JSON.parse(process.argv[2]);
 let failed = 0;
@@ -40,5 +40,25 @@ if (cases.templates) {
   for (const r of tc.refuses) {
     try { completeTemplate(r, user); console.log(`a record under scheme ${r.scheme}, version ${r.version}, was filled in`); failed++; } catch { /* refused */ }
   }
+}
+// A new passkey's authenticator data is the site's 32-byte hash, then the flags, in which bit 3
+// (0x08) says the passkey can be backed up and bit 4 (0x10) that it is.
+const made = (flags) => { const a = new Uint8Array(37); a[32] = flags; return a; };
+for (const [why, authData, transports, want] of [
+  ["a passkey that syncs, backed up", made(0x5d), ["internal", "hybrid"], false],
+  ["a passkey that syncs, not yet backed up", made(0x4d), ["internal"], false],
+  ["a passkey that syncs, with no transports", made(0x5d), [], false],
+  ["a passkey of this computer alone", made(0x45), ["internal"], true],
+  ["a passkey of this computer alone, with no transports", made(0x45), [], true],
+  ["a passkey of this computer alone, with transports unread", made(0x45), null, true],
+  ["a security key over USB", made(0x45), ["usb"], false],
+  ["a security key over NFC", made(0x45), ["nfc", "usb"], false],
+  ["a security key over Bluetooth", made(0x45), ["ble"], false],
+  ["a smart card", made(0x45), ["smart-card"], false],
+  ["a phone's passkey made through the hybrid transport", made(0x45), ["hybrid", "internal"], false],
+  ["authenticator data too short to hold the flags", new Uint8Array(32), ["internal"], false],
+  ["no authenticator data", null, ["internal"], false],
+]) {
+  if (boundToThisComputer(authData, transports) !== want) { console.log(`${why}: warned ${!want}, want ${want}`); failed++; }
 }
 process.exit(failed ? 1 : 0);

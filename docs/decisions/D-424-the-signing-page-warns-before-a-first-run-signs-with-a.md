@@ -1,0 +1,13 @@
+# D-424 — The signing page warns before a first run signs with a passkey that cannot leave the computer
+
+**Date:** 2026-12-05 · **Status:** active · **Areas:** identity
+
+**Decision.** When the signing page makes a user's passkey and that passkey can be used on this computer alone, the page warns the user before the passkey signs anything, and offers to go on with that passkey or to stop, which signs nothing. Only the passkey adds a machine (D-398, a machine is added with the user's passkey alone), and a computer outside the account that syncs the passkey uses it only through the browser's offer to use a phone (D-309, a user's master key is a passkey for their domain's site), so a passkey held by one computer that is neither a phone nor a security key leaves the user no way to add a second machine. The gain is that the user learns that the passkey strands them while no record names the passkey yet, so that making the passkey again elsewhere costs nothing. The cost is one more screen in a first run that makes such a passkey, and in no other, and a false warning for any authenticator whose flags and transports the page misreads.
+
+The page reads the backup-eligible flag, bit 3 of the flags byte in the authenticator data the browser returns with the new passkey, which the authenticator sets when making the passkey and which WebAuthn forbids changing. A passkey with the flag set can sync, and the page does not warn of it. The page warns of a passkey with the flag clear unless the browser reports for that passkey the transport of a security key or a phone, USB, NFC, Bluetooth, smart card or hybrid, since a security key or a phone can be used at another computer. The page also warns when the flag is clear and the browser reports no transport, as WebAuthn asks of a browser that does not know one, since a missing warning strands the user and a false one costs a screen. A user who stops is offered to make the passkey again, and the page asks the browser to forget the stopped passkey through `PublicKeyCredential.signalUnknownCredential` where the browser has it, and otherwise tells the user to delete it in their password settings.
+
+**Rejected.**
+- *Refusing a passkey that cannot leave the computer.* It also refuses a user who knows the passkey ties them to one computer and accepts that.
+- *A second passkey, made on another device, for a user whose first cannot leave the computer.* A second key able to sign for the user is a second master key, which D-309 (a user's master key is a passkey for their domain's site) rejects.
+
+**Revisit when** WebAuthn lets a page ask, when it makes a passkey, for one that syncs, or a user reports a warning for a passkey that syncs or is held by a phone or a security key.

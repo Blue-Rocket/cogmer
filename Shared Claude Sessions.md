@@ -878,12 +878,22 @@ since the passkey answers that, so that a user who has is never made into a seco
 accident.
 
 A user who has not is given a new identity made with a passkey for the site of the
-service the user's plugin names, cogmer.ai for cogmer's own, which the user's device makes and keeps and syncs to the user's other devices, and which
+service the user's plugin names, cogmer.ai for cogmer's own, which the user's device makes and keeps and, where the device can, syncs to the user's other devices, and which
 signs the vouching for the user's first machine. Making the identity asks the user to answer the device's
 prompt twice, once to make the passkey and once to sign everything the first run needs, so that a
 first-time user is not asked again and again on one page for records they accept together. No page, machine or operator can copy
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
+
+When the passkey the device makes can be used on that computer alone, because the passkey neither
+syncs to the user's other devices nor is held by a phone or a security key, the page says so before
+the passkey signs anything, and lets the user go on with that passkey or stop, which signs nothing,
+so that the user learns that the passkey could never add another machine while they can still make
+a passkey that syncs instead.
+
+A user who stops is offered to make the passkey again, and the page has the browser forget the
+stopped passkey where the browser can, or tells the user to delete it in their password settings,
+so that the browser does not offer the user that passkey again in place of one that syncs.
 
 The passkey signs anything that a machine keeps as the user's only on a page that the service
 serves at one name of its own, the name `sign` under its domain, such as sign.cogmer.ai, to which

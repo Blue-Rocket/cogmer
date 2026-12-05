@@ -18,7 +18,9 @@ import (
 // passkey signs is a WebAuthn assertion over the hash of its fields), so its encoding has
 // to be the daemon's, or every assertion it gives fails to verify. This runs the page's
 // encoding under node, when node is installed, against the hashes the daemon gives, and
-// checks what the page shows of each record and which addresses it returns to.
+// checks what the page shows of each record, which addresses it returns to and which new
+// passkeys it warns cannot leave the computer (D-424, the signing page warns before a first run
+// signs with a passkey that cannot leave the computer).
 func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
