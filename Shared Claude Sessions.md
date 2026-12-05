@@ -885,15 +885,20 @@ first-time user is not asked again and again on one page for records they accept
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 
-The passkey signs only on a page that the service serves at one name of its own, the name
-`sign` under its domain, such as sign.cogmer.ai, to which the user's machine sends the user and
-which sends the user back. A signature made on any other page of the domain counts for nothing,
-so that a fault or a hostile script on another page the service serves cannot have the passkey
-sign something that counts. The signing page shows what the passkey
+The passkey signs anything that a machine keeps as the user's only on a page that the service
+serves at one name of its own, the name `sign` under its domain, such as sign.cogmer.ai, to which
+the user's machine sends the user and which sends the user back. A signature made on any other
+page of the domain counts for nothing as such a record, so that a fault or a hostile script on
+another page the service serves cannot have the passkey sign something that a machine keeps. The signing page shows what the passkey
 is to sign before the user answers the device's prompt, since the prompt itself names
 only the site, so that the user can refuse to sign something they did not ask for. It
 sends the passkey's answer back only to a page on the user's own computer or to the
 user's own hosted page, so that no other site can obtain a signature through it.
+
+A page of the service that asks the user to show that they hold the passkey, as the service's
+sign-in does, has the passkey answer the service's challenge on that page, and the service takes
+the answer for that one challenge, once, and keeps nothing of it, so that the user taps where they
+are and is not sent to the signing page for a proof that no machine keeps.
 
 A user's identity names the domain of the service it belongs to, and users of different
 services share rooms as users of one service do, so that an organization can run a service
