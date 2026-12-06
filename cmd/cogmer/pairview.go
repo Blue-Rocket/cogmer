@@ -182,6 +182,7 @@ func (d *Daemon) handlePairPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	refuseFraming(w)
 	peerID, ok := d.peerForPairing(id)
 	if !ok {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

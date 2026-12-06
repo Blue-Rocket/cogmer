@@ -465,3 +465,22 @@ func TestAPairingWithSomebodyWhoIsNoPasskeyUserIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A page of the daemon's with a button that acts must refuse to be framed. Otherwise any site
+// the user visits can show it in a frame under content of its own, and have the user press
+// "Withdraw" on the identity page, or "They said the same two words" on a pairing, believing they
+// pressed something else.
+func TestEveryPageOfTheDaemonWithAButtonRefusesToBeFramed(t *testing.T) {
+	d, _ := testDaemon(t)
+	id := d.newPairing(testIdentity(t).PeerID)
+	for _, path := range []string{"/", "/identity", "/pair/" + id, "/pair/not-a-real-id"} {
+		rec := httptest.NewRecorder()
+		d.LocalRoutes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK && rec.Code != http.StatusNotFound {
+			t.Errorf("%s returned %d", path, rec.Code)
+		}
+		if p := rec.Header().Get("Content-Security-Policy"); !strings.Contains(p, "frame-ancestors 'none'") {
+			t.Errorf("%s may be framed by any site; its policy is %q", path, p)
+		}
+	}
+}

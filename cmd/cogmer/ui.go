@@ -485,13 +485,23 @@ func (d *Daemon) roomFromPath(path string) (Room, bool) {
 // stream, and nothing else. Its images are none, so an address a colleague put in a turn
 // cannot be fetched even if the renderer let one through (D-212).
 const roomPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-	"connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	"connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; " + framedByNone
 
 // roomElsewherePolicy is roomPagePolicy for the page of a room another machine of the user's
 // holds (D-375): it also runs the view's scripts the daemon serves, which reach that machine through
 // the daemon, and shows a pasted image from the bytes the page fetched from that machine.
 const roomElsewherePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
-	"connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	"connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; " + framedByNone
+
+// framedByNone tells the browser that no page may show this one in a frame, so a site the user
+// visits cannot lay its own content over one of the daemon's buttons and have the user press it.
+const framedByNone = "frame-ancestors 'none'"
+
+// refuseFraming sends framedByNone alone as the policy of a daemon page that needs no other, so
+// what the page itself loads is unchanged.
+func refuseFraming(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", framedByNone)
+}
 
 // elsewherePage is the room page with the scripts that read the room from another machine of the
 // user's at the place the view marks for them.
