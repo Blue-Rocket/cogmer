@@ -41,6 +41,11 @@ type Probe struct {
 	// call. It is how a command run from within a session learns which session it
 	// is in, and must equal SessionID.
 	ToolEnvSessionID string
+	// ToolRan is whether the Codex probe's shell tool wrote its file at all. A file
+	// that is missing means the tool never ran, as when Codex's sandbox cannot start,
+	// which says nothing about what Codex exports; an empty file means it ran and the
+	// variable was empty.
+	ToolRan bool
 
 	// DetachedSessionManager is the GUI session manager a detached process
 	// reports -- "Aqua" on a logged-in macOS desktop. Empty means the question

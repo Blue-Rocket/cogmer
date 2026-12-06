@@ -71,6 +71,9 @@ var CodexBehaviors = []Behavior{
 	{ID: "B28", Title: "CODEX_THREAD_ID in a shell tool equals the hook session identifier",
 		Reliance: "If this changes, a room command cannot identify the session that invoked it. The command refuses rather than choosing another session's room.", Tier: TierSession,
 		Check: func(p *Probe) error {
+			if !p.ToolRan {
+				return fmt.Errorf("the probe's shell tool did not run, so whether a tool call sees CODEX_THREAD_ID is unknown; a Codex user's commands run in the same tool and fail the same way. On Linux the usual cause is that Codex's sandbox cannot start, as under Ubuntu's kernel.apparmor_restrict_unprivileged_userns=1, where the tool reports \"bwrap: loopback: Failed RTM_NEWADDR\"")
+			}
 			if p.SessionID == "" || p.ToolEnvSessionID != p.SessionID {
 				return fmt.Errorf("CODEX_THREAD_ID %q differs from hook session %q", p.ToolEnvSessionID, p.SessionID)
 			}
@@ -188,6 +191,7 @@ func RunCodexChecks() ([]Result, error) {
 		p.Final = string(b)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "tool-session.txt")); err == nil {
+		p.ToolRan = true
 		p.ToolEnvSessionID = strings.TrimSpace(string(b))
 	}
 	p.CodexPluginSkills = runCodexSkillProbe(dir)

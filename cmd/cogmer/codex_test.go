@@ -214,13 +214,30 @@ func TestB27DetectsCodexContextLossOrMissingDeliveryEvidence(t *testing.T) {
 }
 
 func TestB28DetectsAnAbsentOrDifferentCodexToolSession(t *testing.T) {
-	p := &Probe{SessionID: "s", ToolEnvSessionID: "s"}
+	p := &Probe{SessionID: "s", ToolEnvSessionID: "s", ToolRan: true}
 	mustPass(t, "B28", p)
 	p.ToolEnvSessionID = "other"
 	mustDetect(t, "B28", p, "a different tool session")
-	p.SessionID = ""
 	p.ToolEnvSessionID = ""
+	mustDetect(t, "B28", p, "a tool that ran with no CODEX_THREAD_ID")
+	p.SessionID = ""
 	mustDetect(t, "B28", p, "two missing identifiers")
+}
+
+// A shell tool that never ran, as when Codex's sandbox cannot start, fails B28 with a
+// message that says so, rather than one that reads as Codex no longer exporting the
+// variable.
+func TestB28SaysWhenTheCodexShellToolDidNotRun(t *testing.T) {
+	err := behavior(t, "B28").Check(&Probe{SessionID: "s"})
+	if err == nil {
+		t.Fatal("B28 passed a probe whose shell tool never ran")
+	}
+	if !strings.Contains(err.Error(), "did not run") {
+		t.Fatalf("B28 did not say the tool did not run: %v", err)
+	}
+	if err := behavior(t, "B28").Check(&Probe{SessionID: "s", ToolRan: true}); err == nil || strings.Contains(err.Error(), "did not run") {
+		t.Fatalf("B28 blamed the tool for a variable that was empty: %v", err)
+	}
 }
 
 func TestCodexCannotUseAClaudeDeliveryFallback(t *testing.T) {
