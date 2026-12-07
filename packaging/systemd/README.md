@@ -14,8 +14,9 @@ The daemon listens on `/run/cogmer/<account>/daemon.sock`, which `COGMER_SOCKET`
 on no loopback port for its page and its local API. Every account on a server can connect
 to every loopback port on it, and a socket is reached only by those the directory admits.
 The unit makes the directory before each start, owned by the account, with the group
-`cogmer-proxy` and mode 0750, so that the account and the proxy can open the socket and no
-other account can. The daemon refuses to start when the directory belongs to another
+`cogmer-proxy` and mode 2750, so that the account and the proxy can open the socket and no
+other account can. The setgid bit gives the socket the directory's group, since the daemon
+makes it with the account's own group otherwise, and the proxy then cannot connect. The daemon refuses to start when the directory belongs to another
 account, when any account outside the group can enter it, or when the group can write it.
 
 The proxy relays bytes to the socket and is never the user. A connection gets no authority

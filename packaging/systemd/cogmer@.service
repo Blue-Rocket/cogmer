@@ -29,8 +29,10 @@ EnvironmentFile=-/etc/cogmer/%i.env
 
 # The socket's directory: owned by the account, with the proxy's group, entered by no one
 # else. Made as root (the + prefix), since the account cannot give a directory a group it
-# is not in. Replace cogmer-proxy with the group the proxy runs in.
-ExecStartPre=+/usr/bin/install -d -o %i -g cogmer-proxy -m 0750 /run/cogmer/%i
+# is not in. The setgid bit (the 2 in 2750) gives the socket the directory's group: the
+# daemon makes it with the account's own group otherwise, and the proxy cannot connect.
+# Replace cogmer-proxy with the group the proxy runs in.
+ExecStartPre=+/usr/bin/install -d -o %i -g cogmer-proxy -m 2750 /run/cogmer/%i
 ExecStart=/usr/local/bin/cogmer daemon
 Restart=on-failure
 RestartSec=5s
@@ -44,7 +46,9 @@ CPUQuota=25%
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/cogmer/%i /run/cogmer/%i
+# The - makes the socket's directory optional to the sandbox, which systemd sets up before
+# ExecStartPre makes it, and which fails to start the unit for a path that does not exist.
+ReadWritePaths=/var/lib/cogmer/%i -/run/cogmer/%i
 ProtectHome=yes
 ProtectProc=invisible
 ProcSubset=pid

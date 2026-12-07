@@ -32,7 +32,7 @@ import (
 // directory at connect(), on Linux and on macOS alike, before the daemon sees
 // anything, and the daemon needs to know nothing about the proxy's account. The
 // operator's packaging makes the directory, owned by the user's account, with the
-// proxy's group, mode 0750. The daemon refuses to serve in a directory any other
+// proxy's group, mode 0750 and setgid, so that the socket takes the proxy's group. The daemon refuses to serve in a directory any other
 // account could enter, or one the group could write, since a group that can write the
 // directory can put a socket of its own in this one's place.
 //
@@ -69,7 +69,7 @@ func socketDirModeError(dir string, perm os.FileMode, uid, self int) error {
 func checkSocketDir(dir string) error {
 	fi, err := os.Stat(dir)
 	if err != nil {
-		return fmt.Errorf("the directory for the socket: %w; it is made by the hosting's packaging, owned by this account with the proxy's group and mode 0750", err)
+		return fmt.Errorf("the directory for the socket: %w; it is made by the hosting's packaging, owned by this account with the proxy's group, setgid and mode 0750", err)
 	}
 	if !fi.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)

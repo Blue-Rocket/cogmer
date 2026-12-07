@@ -38,7 +38,9 @@ func unitSettings(t *testing.T, path string) map[string][]string {
 
 // The unit runs each user's daemon in the sandbox that the isolation of hosted users rests on
 // (D-325, a hosted daemon serves its page on a Unix socket), and the directories it lets the
-// daemon write are the ones it names to the daemon.
+// daemon write are the ones it names to the daemon. The socket's directory is optional to the
+// sandbox, which systemd sets up before ExecStartPre makes the directory, and is setgid, so
+// that the socket the daemon makes there takes the proxy's group.
 func TestTheSystemdUnitSandboxesTheDaemon(t *testing.T) {
 	s := unitSettings(t, systemdUnit)
 	for key, want := range map[string]string{
@@ -55,7 +57,7 @@ func TestTheSystemdUnitSandboxesTheDaemon(t *testing.T) {
 		"RestrictNamespaces":      "yes",
 		"MemoryDenyWriteExecute":  "yes",
 		"StateDirectoryMode":      "0700",
-		"ReadWritePaths":          "/var/lib/cogmer/%i /run/cogmer/%i",
+		"ReadWritePaths":          "/var/lib/cogmer/%i -/run/cogmer/%i",
 	} {
 		if got := s[key]; len(got) != 1 || got[0] != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -72,8 +74,8 @@ func TestTheSystemdUnitSandboxesTheDaemon(t *testing.T) {
 			t.Errorf("the unit does not set %s", want)
 		}
 	}
-	if pre := strings.Join(s["ExecStartPre"], "\n"); !strings.Contains(pre, "-m 0750 /run/cogmer/%i") {
-		t.Errorf("the unit does not make the socket's directory with mode 0750: %q", pre)
+	if pre := strings.Join(s["ExecStartPre"], "\n"); !strings.Contains(pre, "-g cogmer-proxy -m 2750 /run/cogmer/%i") {
+		t.Errorf("the unit does not make the socket's directory setgid with mode 2750, so the socket would not take the proxy's group: %q", pre)
 	}
 }
 
