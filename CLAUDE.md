@@ -57,7 +57,9 @@ and how to run it.
   standing in for.
 
 The project's values and the patterns it has selected are imported below this file's
-sections, so every session reads them whole.
+sections, so every session reads them whole. The standard practices it also follows
+are in `docs/patterns-standard.md`, which is not imported: read it when designing a
+change.
 
 **Where a thing gets written down.** Putting an answer in the wrong document is how
 documents rot.
@@ -66,7 +68,8 @@ documents rot.
 |---|---|
 | `Shared Claude Sessions.md` | the system as the user experiences it, the constraints on the system's boundaries, and the negative outcomes it avoids (W-84) |
 | `docs/values.md` | what this project holds itself to |
-| `docs/patterns.md` | general patterns selected because they suit this project |
+| `docs/patterns.md` | general patterns selected because they suit this project, each changing what a maintainer would do by default |
+| `docs/patterns-standard.md` | standard practices selected because they suit this project, read when designing a change |
 | `docs/decisions/` | smaller-grained detail too mundane or technical for the spec, necessary exceptions to it, and why (W-84) |
 | `docs/writing.md` | how a document is written, where a thing goes, and how the documents are checked |
 | a commit, cited as `<commit>:<path>` or `<commit>` (W-42 in `docs/writing.md`) | what we observed when we tried it, where no test can hold the evidence |

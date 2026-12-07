@@ -58,9 +58,10 @@ are grouped by section, with gaps, so that a new rule never renumbers an old one
 | W-51 | a long `open.md` item holds detail of another kind | judgment |
 | W-52 | delete a finished `open.md` item, and say in the deleting commit what it found | judgment |
 | W-53 | `open.md` groups items by milestone, and a finished one leaves no record | judgment |
-| W-55 | a pattern applies beyond this project, and this project follows it | judgment |
+| W-54 | each pattern is followed by a paragraph opening "For example" | checked |
+| W-55 | a pattern applies beyond this project, this project follows it, and only a surprising one is loaded every session | judgment |
 | W-56 | a pattern names nothing in this repository | checked |
-| W-57 | a pattern states one rule, then its reason | judgment |
+| W-57 | a pattern states one rule, then its reason, then one or two examples | judgment |
 | W-58 | a value states a commitment, not a technique | judgment |
 | W-59 | nothing cites a value or a pattern | checked |
 | W-65 | an explanation cites nothing | checked |
@@ -417,28 +418,56 @@ its last item, and nothing records or refers to a milestone once it is gone. An 
 order of the sections, and changes as the work does. A plan is ephemeral: the more
 of it is done, and the more the work teaches, the less of it still holds.
 
-### A pattern (`docs/patterns.md`)
+### A pattern (`docs/patterns.md` or `docs/patterns-standard.md`)
 
 ```markdown
 <The rule, as an instruction any project could follow.> <Why it holds, in general
-terms.>
+terms.> <Its common name, when it has one: "This is often called ...".>
+
+For example, <how the rule plays out in a project of another kind, such as a web
+shop or a notes app.> <A second example, when one alone would leave the rule
+unclear.>
 ```
 
 W-55. The patterns are a selection: general techniques, each of which could apply to
 hundreds of other projects, chosen because they suit this project and followed by it.
-A pattern is stated in neutral, general terms. A pattern is a technique: a way of building, with a mechanism a reader can apply to code
-or data. A commitment about whom the project serves is a
-value, in `docs/values.md`. A choice that makes sense only here is a decision, in
-`docs/decisions/`. A pattern this project does not follow belongs in no list of
-its.
+A pattern is stated in neutral, general terms, so that its rule, its reason and its
+examples would read the same in any project that chose it. A pattern is a technique:
+a way of building, with a mechanism a reader can apply to code or data. A commitment
+about whom the project serves is a value, in `docs/values.md`. A choice that makes
+sense only here is a decision, in `docs/decisions/`. A pattern this project does not
+follow belongs in no list of its. Other documents may apply a pattern to this
+project; a pattern never refers to anything specific to this project.
+
+A pattern goes in `docs/patterns.md` when it changes what a maintainer would do by
+default, because this project's choice differs from common practice or from a first
+instinct. `CLAUDE.md` imports that file, so every session reads it, and a pattern
+there corrects a default the session would otherwise follow. Every other selected
+pattern is a standard practice and goes in `docs/patterns-standard.md`, which a
+session reads when designing a change. No pattern is in both. A session follows the
+standard practices without being told, so loading them into every session would spend
+its context for nothing.
 
 W-56. A pattern names nothing in this repository: no decision, no section of the
 specification, no behavior, and not the project's name. A pattern stated in this
 project's terms goes stale when those terms change, and cannot be read in another
 project.
 
-W-57. A pattern states one rule, as an instruction, and then the reason it holds,
-never an example from this project. A pattern has no ID.
+W-57. A pattern states one rule, as an instruction, and then the reason it holds. It
+then gives one or two short examples of how the rule plays out in a hypothetical
+project of another kind, such as a web shop or a mobile app that syncs notes. An
+example never refers to this project: not its code, its components, its terms or its
+name, and not a situation a reader would recognize as this project's. An example
+shows a reader how to apply the rule, and one drawn from this project would tie the
+pattern to terms that change and to a design the reader may not share. A pattern
+whose rule has a common name in published catalogs may give it, in the form "This is
+often called fail-safe defaults.", after the reason. A pattern holds one rule, so two
+techniques that are often used together are two patterns. A pattern has no ID.
+
+W-54. Each pattern is followed by its examples, in a paragraph of its own that opens
+"For example,". The first paragraph of each patterns document introduces it and is
+not a pattern. A reader finds where a rule ends by that opening, and a pattern with no
+example leaves the reader to work out how the rule applies.
 
 ### A value (`docs/values.md`)
 
@@ -451,8 +480,9 @@ them. It is not a technique, so no mechanism follows from it alone, and it may n
 this project. A value has no ID.
 
 W-59. Nothing cites a value or a pattern. No decision, specification
-section, open item or line of code refers to one: `CLAUDE.md` imports both files, so
-every session reads them whole.
+section, open item or line of code refers to one: `CLAUDE.md` imports
+`docs/values.md` and `docs/patterns.md`, so every session reads them whole, and
+names `docs/patterns-standard.md` for a session designing a change.
 
 ### An explanation (`docs/explanations/`)
 
@@ -592,9 +622,11 @@ in `open.md`, and as the opening of a paragraph or list item in `CLAUDE.md`. No 
 lines or fewer; a document's title, the headers a template defines, and the
 specification's numbered headings, which § citations name, are exempt.
 The specification carries no dates and cites no decision. No document other than `open.md` and working
-material cites `docs/work/`. The patterns document names no decision, section,
-behavior or the project itself, and no document other than `CLAUDE.md` names the
-values or patterns document. These checks share the exemption list with the
+material cites `docs/work/`. Neither patterns document names a decision, a section,
+a behavior or the project itself. Each pattern in them, which is every paragraph
+after the first that does not open "For example", is followed by one that does. No
+document other than `CLAUDE.md` names the values document or either patterns
+document. These checks share the exemption list with the
 word check. No length limit is checked, because a limit is met most cheaply by
 compressing, which is the failure W-17 describes. The header rule is not such a
 limit: what it asks for is removing the header.

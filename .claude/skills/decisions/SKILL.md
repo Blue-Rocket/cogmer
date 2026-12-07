@@ -37,3 +37,6 @@ for what is unfinished or undecided.
 Say which decisions govern the area and whether the change reverses one. A reversal is recorded:
 the earlier entry becomes a tombstone, and the reason goes in the replacing decision's
 **Rejected.**, as `docs/writing.md` W-37 says.
+
+Read `docs/patterns-standard.md` before designing the change. It holds the standard practices
+this project follows, which no session loads by default, and a design should follow them.

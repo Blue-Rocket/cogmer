@@ -71,11 +71,21 @@ var specSectionTitle = regexp.MustCompile(`^\d+[a-z]?(\.\d+)*\\?\.? `)
 // specification is the one document that must carry no dates.
 const specification = "Shared Claude Sessions.md"
 
-// patternsDocument holds the patterns that apply beyond this project.
-const patternsDocument = "docs/patterns.md"
+// patternsDocument holds the patterns that change what a capable engineer would
+// do by default, and standardPatternsDocument the standard practices this project
+// follows. Each holds patterns that apply beyond this project.
+const (
+	patternsDocument         = "docs/patterns.md"
+	standardPatternsDocument = "docs/patterns-standard.md"
+)
 
-// valuesOrPatterns is how a citation of either document would name it (W-59).
-var valuesOrPatterns = regexp.MustCompile(`\b(values|patterns)\.md\b`)
+func isPatternsDocument(doc string) bool {
+	return doc == patternsDocument || doc == standardPatternsDocument
+}
+
+// valuesOrPatterns is how a citation of any of the three documents would name it
+// (W-59).
+var valuesOrPatterns = regexp.MustCompile(`\b(values|patterns|patterns-standard)\.md\b`)
 
 // structureProblems returns each structural rule src breaks, as "line: problem".
 func structureProblems(doc string, src []byte) []string {
@@ -148,9 +158,9 @@ func structureProblems(doc string, src []byte) []string {
 		})
 	}
 
-	// Nothing cites a value or a pattern (W-59); CLAUDE.md imports both, and the
-	// two documents may describe themselves.
-	if doc != "CLAUDE.md" && doc != patternsDocument && doc != "docs/values.md" {
+	// Nothing cites a value or a pattern (W-59); CLAUDE.md names the three
+	// documents, and they may describe themselves.
+	if doc != "CLAUDE.md" && !isPatternsDocument(doc) && doc != "docs/values.md" {
 		ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
 				return ast.WalkContinue, nil
@@ -161,7 +171,7 @@ func structureProblems(doc string, src []byte) []string {
 			case *ast.Paragraph, *ast.TextBlock, *ast.Heading:
 				if valuesOrPatterns.MatchString(nodeSource(n, src)) {
 					lo, _ := sourceRange(n)
-					report(lo, "cites the values or patterns document, which nothing cites; CLAUDE.md imports both (W-59)")
+					report(lo, "cites the values document or a patterns document, which only CLAUDE.md names (W-59)")
 				}
 				return ast.WalkSkipChildren, nil
 			}
@@ -171,7 +181,7 @@ func structureProblems(doc string, src []byte) []string {
 
 	// A pattern names nothing in this repository (W-56), read from each block's
 	// Markdown as written so a name in backticks counts.
-	if doc == patternsDocument {
+	if isPatternsDocument(doc) {
 		ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
 				return ast.WalkContinue, nil
@@ -186,6 +196,29 @@ func structureProblems(doc string, src []byte) []string {
 			}
 			return ast.WalkContinue, nil
 		})
+	}
+
+	// Each pattern is followed by its examples (W-54). The first paragraph
+	// introduces the document, and every later paragraph is a pattern or an example.
+	if isPatternsDocument(doc) {
+		isExample := func(n ast.Node) bool {
+			p, ok := n.(*ast.Paragraph)
+			return ok && strings.HasPrefix(nodeSource(p, src), "For example")
+		}
+		first := true
+		for n := root.FirstChild(); n != nil; n = n.NextSibling() {
+			if _, ok := n.(*ast.Paragraph); !ok || isExample(n) {
+				continue
+			}
+			if first {
+				first = false
+				continue
+			}
+			if next := n.NextSibling(); next == nil || !isExample(next) {
+				lo, _ := sourceRange(n)
+				report(lo, "a pattern with no example after it; follow it with a paragraph opening \"For example\" (W-54)")
+			}
+		}
 	}
 
 	// A header over three lines or fewer is one the section does not need.
@@ -328,6 +361,12 @@ func TestStructureProblemsCatchesEachRule(t *testing.T) {
 		{"a pattern citing a decision", patternsDocument, "P-01. Key on stable identifiers (D-017).\n", 1},
 		{"a pattern naming the project", patternsDocument, "P-01. Cogmer keys on stable identifiers.\n", 1},
 		{"a pattern citing a section in backticks", patternsDocument, "P-01. Fail open, as `§3.1` says.\n", 1},
+		{"a pattern and its example", patternsDocument, "# Patterns\n\nThe patterns.\n\nKey on stable identifiers. Names change.\n\nFor example, a shop keys accounts on a number.\n", 0},
+		{"a pattern with no example", patternsDocument, "# Patterns\n\nThe patterns.\n\nKey on stable identifiers. Names change.\n\nPersist before publishing.\n\nFor example, a shop saves an order first.\n", 1},
+		{"a standard pattern with no example", standardPatternsDocument, "# Standard patterns\n\nThe patterns.\n\nKey on stable identifiers. Names change.\n", 1},
+		{"a standard pattern naming the project", standardPatternsDocument, "Cogmer keys on stable identifiers.\n", 1},
+		{"a document citing the standard patterns", "x.md", "As `docs/patterns-standard.md` says.\n", 1},
+		{"a last pattern with no example", patternsDocument, "# Patterns\n\nThe patterns.\n\n## Records\n\nKey on stable identifiers.\nNames change.\nA key that changes\npoints at nothing.\n", 1},
 		{"a decision elsewhere is fine", "x.md", "As D-017 decides.\n", 0},
 		{"a document citing a pattern", "x.md", "As `docs/patterns.md` says.\n", 1},
 		{"an open item citing a value", "docs/open.md", "**Fix it.** As `docs/values.md` says.\n", 1},
