@@ -66,7 +66,21 @@ func approveCloudJoin(t *testing.T, c *cluster, cloud *box, p *softPasskey, room
 	}
 	page := openPageSession(t, ctx, ws, ed25519.PublicKey(raw))
 	page.line(frag.Get("k"))
-	status, body := page.get("/join?room=" + url.QueryEscape(frag.Get("r")))
+	// The page reads the join record only once the user's passkey signs it in (D-422, a cloud
+	// session's page reads nothing until the user's passkey signs in that browser).
+	status, body := page.get("/signin/challenge")
+	var ch pageChallengeReply
+	if status != "200" || json.Unmarshal(body, &ch) != nil {
+		t.Fatalf("the cloud session's page asked for a challenge and was answered %s %s", status, body)
+	}
+	key := newPageKey(t)
+	rec := PageSignIn{Scheme: pageSignInScheme, User: ch.User, Machine: ch.Machine, Page: cloudPageAddress(p.domain),
+		PageKey: key.public(), Challenge: ch.Challenge}
+	h := rec.Hash()
+	if status, body := page.postJSON("/signin", pageSignInLine{Record: rec, Assertion: p.assert(t, h[:]), Proof: key.proof(t, page.hash)}); status != "200" {
+		t.Fatalf("the cloud session's page signed in with the user's passkey and was answered %s %s", status, body)
+	}
+	status, body = page.get("/join?room=" + url.QueryEscape(frag.Get("r")))
 	var ask joinAsk
 	if status != "200" || json.Unmarshal(body, &ask) != nil || ask.Joined || ask.Record == nil {
 		t.Fatalf("the cloud session's page was answered %s %s", status, body)
