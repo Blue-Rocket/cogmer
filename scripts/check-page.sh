@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Checks a hosted user's page against the hashes a release published (D-349, each release publishes
+# the hashes of a hosted user's page, which anyone can rebuild to the same bytes). It rebuilds the
+# page from the commit named, with that commit's own build script, and compares every file with the
+# commit's plugin/page-checksums.txt. Given a page's address, such as https://<id>.cogmer.ai, it also
+# fetches each file the address serves and compares it with the same hashes.
+#
+#   scripts/check-page.sh [commit] [page address]     (default HEAD, and no address)
+set -euo pipefail
+export LC_ALL=C
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+commit=$(git -C "$root" rev-parse --verify "${1:-HEAD}^{commit}")
+address=${2:-}
+pins=$(git -C "$root" show "$commit:plugin/page-checksums.txt" 2> /dev/null) || {
+  echo "$(git -C "$root" rev-parse --short "$commit") holds no plugin/page-checksums.txt, so no release published its page" >&2
+  exit 1
+}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/src"
+git -C "$root" archive "$commit" | tar -x -C "$work/src"
+"$work/src/scripts/build-hosted.sh" "$work/page" > /dev/null
+
+sha256() {
+  if command -v shasum > /dev/null 2>&1; then shasum -a 256; else sha256sum; fi | awk '{print $1}'
+}
+
+fail=0
+pinned=""
+while read -r sum name; do
+  case "$sum" in \#*|"") continue ;; esac
+  pinned="$pinned $name"
+  got=$(sha256 < "$work/page/$name" 2> /dev/null || true)
+  if [ "$got" = "$sum" ]; then
+    printf '  built    ok  %s\n' "$name"
+  else
+    printf '  built    MISMATCH  %s\n' "$name"
+    fail=1
+  fi
+  if [ -n "$address" ]; then
+    path=$name
+    [ "$name" = index.html ] && path=""
+    served=$(curl -fsSL --max-time 60 "${address%/}/$path" | sha256 || true)
+    if [ "$served" = "$sum" ]; then
+      printf '  served   ok  %s\n' "$name"
+    else
+      printf '  served   MISMATCH  %s\n' "$name"
+      fail=1
+    fi
+  fi
+done <<< "$pins"
+for f in $(cd "$work/page" && find . -type f | sed 's|^\./||' | sort); do
+  case " $pinned " in *" $f "*) ;; *) printf '  built    UNPINNED  %s\n' "$f"; fail=1 ;; esac
+done
+if [ "$fail" -ne 0 ]; then
+  echo "the page does not match the hashes $(git -C "$root" rev-parse --short "$commit") published" >&2
+  exit 1
+fi
+echo "the page matches the hashes $(git -C "$root" rev-parse --short "$commit") published"

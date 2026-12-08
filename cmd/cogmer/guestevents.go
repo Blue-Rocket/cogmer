@@ -70,7 +70,7 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 	if err := dec.Decode(&c); err != nil || dec.More() || c.Format != guestFormat {
 		return GuestEvent{}, false
 	}
-	if _, err := PublicFromPeerID(c.User); err != nil {
+	if err := CheckUserID(c.User); err != nil {
 		return GuestEvent{}, false
 	}
 	g := GuestEvent{
@@ -286,25 +286,31 @@ func (d *Daemon) eventListedRoom(roomID string) (Room, *Store, error) {
 // invitation would count for nothing past their cutoff, and a user cannot invite
 // themselves, since a self-invitation counts only at founding (D-240).
 func (d *Daemon) InviteUser(roomID, user string) error {
-	if _, err := PublicFromPeerID(user); err != nil {
-		return fmt.Errorf("refusing to invite an identifier that names no key: %w", err)
+	_, err := d.inviteUserEvent(roomID, user)
+	return err
+}
+
+// inviteUserEvent is InviteUser, giving the invitation's event.
+func (d *Daemon) inviteUserEvent(roomID, user string) (*Event, error) {
+	if err := CheckUserID(user); err != nil {
+		return nil, fmt.Errorf("refusing to invite an identifier that names no key: %w", err)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	room, store, err := d.eventListedRoom(roomID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	user = d.userOf(user)
 	if user == d.id.User {
-		return errors.New("you cannot invite yourself; another guest can invite you back")
+		return nil, errors.New("you cannot invite yourself; another guest can invite you back")
 	}
 	g, _, err := d.resolveRoomGuests(store, roomID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !g.Admitted[d.id.User] {
-		return fmt.Errorf("you are not on the guest list of %s, so an invitation of yours would not count", room.RoomName)
+		return nil, fmt.Errorf("you are not on the guest list of %s, so an invitation of yours would not count", room.RoomName)
 	}
 	var lifts []string
 	for _, c := range g.Changes {
@@ -313,8 +319,8 @@ func (d *Daemon) InviteUser(roomID, user string) error {
 		}
 	}
 	sort.Strings(lifts)
-	_, _, err = d.appendGuestEvent(store, room, GuestInvite, guestContent{User: user, Lifts: lifts})
-	return err
+	ev, _, err := d.appendGuestEvent(store, room, GuestInvite, guestContent{User: user, Lifts: lifts})
+	return ev, err
 }
 
 // RevokeUser expels user from a room with a revocation whose cutoff for each machine
@@ -323,7 +329,7 @@ func (d *Daemon) InviteUser(roomID, user string) error {
 // (D-236, a revocation names the last turn of each of the revoked user's machines
 // that counts).
 func (d *Daemon) RevokeUser(roomID, user string) error {
-	if _, err := PublicFromPeerID(user); err != nil {
+	if err := CheckUserID(user); err != nil {
 		return fmt.Errorf("refusing to revoke an identifier that names no key: %w", err)
 	}
 	d.mu.Lock()
@@ -343,12 +349,12 @@ func (d *Daemon) RevokeUser(roomID, user string) error {
 
 // guestChangeText is what the room view shows for a change to the guest list, which
 // is a membership change and not a turn.
-func guestChangeText(e Event, labels map[string]string) string {
+func guestChangeText(e Event, shownAs func(string) string) string {
 	g, ok := guestEventFrom(e)
 	if !ok {
 		return "a change to the guest list this build cannot read"
 	}
-	who := firstNonEmpty(labels[g.Subject], PeerName(g.Subject))
+	who := shownAs(g.Subject)
 	switch {
 	case g.Kind == GuestInvite && g.Subject == g.Author && len(g.Nonce) > 0:
 		return "founded the room"

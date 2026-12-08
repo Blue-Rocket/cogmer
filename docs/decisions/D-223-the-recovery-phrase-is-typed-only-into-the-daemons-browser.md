@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-18 · **Status:** active · **Areas:** identity, view, trust
 
-**Decision.** The daemon's page in the browser is the only place that takes the recovery phrase, and no command, argument, prompt or terminal question does. Anything typed into an assistant goes into the model's context and to the service that runs it, so a phrase typed there is a copy held by others, and a command's arguments pass through the assistant too. A cloud session never asks for the phrase, since its container is not a place the user controls.
+**Decision.** For an identity made from a recovery phrase, which holds one until its user moves to a passkey identity (D-331, an identity made from a recovery phrase moves to a new passkey identity, which its rooms invite), the daemon's page in the browser is the only place that takes the phrase, and no command, argument, prompt or terminal question does. Anything typed into an assistant goes into the model's context and to the service that runs it, so a phrase typed there is a copy held by others, and a command's arguments pass through the assistant too. A cloud session never asks for the phrase, since its container is not a place the user controls.
 
 **Rejected.**
 - *A command that takes the phrase as an argument.* The argument is part of what the user types to the assistant.

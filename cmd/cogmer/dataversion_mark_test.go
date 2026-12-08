@@ -129,7 +129,7 @@ func runSessionStart(t *testing.T, home, addr string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "hooks-handlers", "session-start.sh")
-	if err := os.WriteFile(path, src, 0o755); err != nil {
+	if err := writeExecutable(path, src, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", path)

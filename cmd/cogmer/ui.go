@@ -31,8 +31,10 @@ type uiEvent struct {
 	PeerID   string `json:"peerId"`
 	PeerName string `json:"peerName"`
 	Display  string `json:"userDisplayName"`
-	// Label is what THIS person calls the peer, chosen when they paired. Empty
-	// for your own turns and for a peer recorded by a script (D-094).
+	// Label is what THIS person calls the peer, with the end of their key when the user
+	// gave that name to another key too (D-315), or, for a colleague the user has not
+	// named, their claim with the end of their key (D-316). Empty for your own turns and
+	// for a colleague known only by the name derived from their key (D-094).
 	Label string `json:"label"`
 	// Verified is a fact, not a constant. The view marked every remote turn
 	// unverified because it had no way to ask -- a comment written before D-054,
@@ -47,10 +49,11 @@ type uiEvent struct {
 	// where a test reads it (D-211). It is made for the view's stream only: it is not
 	// stored, not sent to a peer, and not in what is injected into a session.
 	HTML      string   `json:"html"`
-	Clock     string   `json:"clock"`
-	ToolCalls int      `json:"toolCalls"`
-	Tools     []string `json:"tools"`
-	Mine      bool     `json:"mine"`
+	Clock string `json:"clock"`
+	// ToolCalls is how many tool calls the turn made. The names an older turn carries are
+	// never read, so they reach neither the page nor the export (D-326).
+	ToolCalls int  `json:"toolCalls"`
+	Mine      bool `json:"mine"`
 	// At is the local date and time the turn was written, which Clock leaves out.
 	At string `json:"at"`
 	// NotInSession is true for a colleague's turn that no session on this machine
@@ -125,6 +128,16 @@ type uiState struct {
 	// Lists is, in a cloud session, which of the user's machines its lists came from
 	// and how old they are (D-245, a cloud session shows the header's age in the view).
 	Lists *listsView `json:"lists,omitempty"`
+	// Names is what the view asks or tells the user about the names of colleagues:
+	// a name the user gave more than one key (D-315), and a colleague the user has not
+	// named, to be named (D-316).
+	Names *namesView `json:"names,omitempty"`
+	// KeyNotices tells the user of each new shared key certified for them that they have
+	// not dismissed on this machine (D-311).
+	KeyNotices []keyNotice `json:"keyNotices,omitempty"`
+	// Move tells a user whose identity came from a recovery phrase to move to a passkey,
+	// and how the move stands (D-331).
+	Move *moveState `json:"move,omitempty"`
 	// Etag is a hash of the rest of the state without Lists, which only a poll of the static page asks for
 	// (D-307), so that a page can say what it already holds.
 	Etag string `json:"etag,omitempty"`
@@ -143,6 +156,10 @@ type uiState struct {
 	Hidden []string          `json:"hidden,omitempty"`
 	Marks  map[string]string `json:"marks,omitempty"`
 	hidden []string
+	// Kept is what the page says above the oldest turn this machine holds, when earlier turns
+	// are not here: that this machine deleted them under its retention and which colleagues'
+	// machines hold them, or that they have not reached it (D-364).
+	Kept *keptView `json:"kept,omitempty"`
 }
 
 // subscribe registers a channel woken whenever the room changes.
@@ -187,7 +204,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	if cur.RoomID == "" {
 		// No room. Showing an empty feed would imply a quiet room rather than no
 		// room, which are different things to a person looking at it.
-		return uiState{SelfPeerID: d.id.Peer()}, nil
+		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView(), KeyNotices: d.members.KeyNotices(d.id), Move: d.moveView()}, nil
 	}
 	store, err := d.storeFor(cur.RoomID)
 	if err != nil {
@@ -209,11 +226,15 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st := uiState{Room: cur.RoomID, RoomName: cur.RoomName, SelfPeerID: self, Peers: d.roomPeerStatus(cur.RoomID),
 		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID))}
 	st.Guests = d.guestView(store, cur.RoomID)
+	st.Kept = d.keptFor(store, cur.RoomID)
 	st.Lists = d.cloudListsView()
+	st.Names = d.namesView()
+	st.KeyNotices = d.members.KeyNotices(d.id)
+	st.Move = d.moveView()
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
 	}
-	labels := d.members.Labels()
+	labels, shown := d.members.Labels(), d.members.ShownNames()
 	judge := d.standingsFor(cur.RoomID)
 	var imageEvents []Event
 	for _, e := range evs {
@@ -237,17 +258,26 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			lastTurn[e.PeerID] = turnTime(t, now)
 		}
 		ue := uiEvent{
-			EventID: e.EventID, PeerID: e.PeerID, PeerName: PeerName(e.PeerID),
-			Display: shownName(e.UserDisplayName), Label: labels[e.PeerID],
+			EventID: e.EventID, PeerID: e.PeerID,
+			Display: shownName(e.UserDisplayName), Label: shownLabel(shown, e.PeerID),
 			Verified:  e.PeerID == self || d.members.IsVerified(e.PeerID),
 			EventType: e.EventType, Content: e.Content, Clock: ts,
 			// §6 and D-139 require the identifier be shown for any peer whose identity
 			// is unverified. That is every remote peer today. It is not required
 			// for your own turns, where it identifies nothing you did not know. A turn
 			// is this user's by the user's identifier, whichever of their machines wrote
-			// it (D-198, the view shows the derived name only on other people's turns).
+			// it (D-198, the view shows the derived name only on turns of a colleague not verified or not named).
 			Mine: e.PeerID == self, At: at,
 			Machine: turnMachine(e), Marked: standing.markText(),
+		}
+		// The fingerprint computed from the key is shown beside a colleague who is not
+		// verified or has no label, and nowhere else in the view: beside a verified
+		// colleague's label it is a second name for somebody the user already knows, and
+		// without it a colleague with no label is shown only by the name they claim
+		// (D-198, D-094). A colleague shown by their claim with the end of their key has
+		// no label, and the end of a key proves nothing (D-316).
+		if !ue.Mine && (!ue.Verified || labels[e.PeerID] == "") {
+			ue.PeerName = PeerName(e.PeerID)
 		}
 		// A turn written on this machine is held by the session that wrote it. Any other,
 		// a colleague's or this user's own from another machine, is marked until a session
@@ -258,19 +288,17 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// A change to the guest list is shown as the membership change it is, and is
 		// never given to an assistant, so it is never waiting for one (D-235).
 		if isGuestEventType(e.EventType) {
-			ue.Content = guestChangeText(e, labels)
+			ue.Content = guestChangeText(e, d.members.ShownAs)
 			ue.NotInSession = false
 		}
 		ue.key = orderKey(e)
 		ue.Images = imageRefs(e.Metadata)
 		if len(e.Metadata) > 0 {
 			var m struct {
-				ToolCalls int      `json:"toolCalls"`
-				Tools     []string `json:"tools"`
+				ToolCalls int `json:"toolCalls"`
 			}
 			if json.Unmarshal(e.Metadata, &m) == nil {
 				ue.ToolCalls = m.ToolCalls
-				ue.Tools = m.Tools
 			}
 		}
 		st.Events = append(st.Events, ue)
@@ -579,8 +607,8 @@ func exportFileStem(name string) string {
 
 // exportMarkdown writes a room as a document. Each turn is a heading naming who wrote
 // it and when, so the file reads without the page. A turn from a peer that is not
-// verified says so, as the page does, and a tool operation is counted and named,
-// since a turn that only ran tools would otherwise be an empty heading.
+// verified says so, as the page does, and a turn's tool operations are counted, since a
+// turn that only ran tools would otherwise be an empty heading.
 func exportMarkdown(st uiState, at time.Time) string {
 	var b strings.Builder
 	title := st.RoomName
@@ -596,6 +624,11 @@ func exportMarkdown(st uiState, at time.Time) string {
 		}
 	}
 	fmt.Fprintf(&b, "# %s\n\nExported %s from cogmer. %d turns.\n", title, at.Local().Format("2006-01-02 15:04"), counted)
+	// A machine that does not hold the room's earliest turns says so, as the page does, so
+	// that a part of a room is never taken for the whole (D-218, D-364).
+	if t := keptText(st); t != "" {
+		fmt.Fprintf(&b, "\n%s\n", t)
+	}
 	for _, e := range st.Events {
 		who := firstNonEmpty(e.Label, e.Display)
 		if e.EventType == "ASSISTANT_MESSAGE" {
@@ -626,30 +659,11 @@ func exportMarkdown(st uiState, at time.Time) string {
 			}
 		}
 		if e.ToolCalls > 0 {
-			counted := map[string]int{}
-			var order []string
-			for _, n := range e.Tools {
-				if counted[n] == 0 {
-					order = append(order, n)
-				}
-				counted[n]++
-			}
-			var parts []string
-			for _, n := range order {
-				if counted[n] > 1 {
-					n = fmt.Sprintf("%s ×%d", n, counted[n])
-				}
-				parts = append(parts, n)
-			}
 			ops := "operation"
 			if e.ToolCalls > 1 {
 				ops = "operations"
 			}
-			fmt.Fprintf(&b, "\n*%d tool %s", e.ToolCalls, ops)
-			if len(parts) > 0 {
-				fmt.Fprintf(&b, ": %s", strings.Join(parts, ", "))
-			}
-			b.WriteString("*\n")
+			fmt.Fprintf(&b, "\n*%d tool %s*\n", e.ToolCalls, ops)
 		}
 	}
 	return b.String()
@@ -719,15 +733,25 @@ func (d *Daemon) roomPeerStatus(roomID string) []uiPeer {
 }
 
 func (d *Daemon) statusOf(targets []string) []uiPeer {
+	// A colleague is named as the view names them elsewhere, and the names are read
+	// before the lock, since a claim is read from the rooms on this machine (D-194, a
+	// colleague this machine cannot reach is named, with how long).
+	owners := d.members.EndpointOwners()
+	var ids []string
+	for _, addr := range targets {
+		if id, ok := owners[addr]; ok {
+			ids = append(ids, id)
+		}
+	}
+	names := d.members.shownAs(ids)
 	d.peerMu.Lock()
 	defer d.peerMu.Unlock()
-	owners := d.members.EndpointOwners()
 	var out []uiPeer
 	for _, addr := range targets {
 		p := uiPeer{Name: shortEndpoint(addr), Since: reachUnknown, addr: addr}
 		if id, ok := owners[addr]; ok {
 			p.PeerID = id
-			p.Name = firstNonEmpty(d.members.Label(id), PeerName(id))
+			p.Name = names[id]
 			if at, ok := d.heard[id]; ok {
 				p.heardAgo = time.Since(at)
 				p.HeardFrom = roughDuration(p.heardAgo)
@@ -1129,4 +1153,15 @@ func (d *Daemon) selfStatus() *uiSelf {
 		s.Failing, s.Detached = true, roughDuration(time.Since(w.detached))
 	}
 	return s
+}
+
+// shownLabel is the name the view leads a turn with: the name the user gave, that name
+// or the colleague's claim with the end of their key (D-315; D-316), and nothing for a
+// colleague shown only by the name derived from their key, which the turn's own claim
+// then leads in place of.
+func shownLabel(shown map[string]string, peer string) string {
+	if name := shown[peer]; name != PeerName(peer) {
+		return name
+	}
+	return ""
 }

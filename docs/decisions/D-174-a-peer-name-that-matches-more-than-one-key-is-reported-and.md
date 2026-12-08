@@ -2,13 +2,17 @@
 
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity
 
-**Decision.** `resolvePeer` refuses a name that matches more than one key, lists each key,
-and says what that probably means, and it never picks one.
+**Decision.** `resolvePeer` refuses a name that matches more than one key, lists each key
+with whether it is verified, and says what that probably means, and it never picks one. A
+name matches only the colleague the user gave it to, or, followed by the end of a key, a
+colleague shown by it that way, which is one the user gave a name to more than one key (D-315, a name the user gave more than one key is shown with the end of each key)
+or one the user has not named, by their claim (D-316, a colleague the user has not named is shown by their claim with the end of their key), since a derived name finds nobody (D-317, a derived
+name is a fingerprint that nobody types). A name with the end of a key that fits more than one key is refused with each key, and says that the keys end alike, so that the user gives more of the key. A name the user gave more than one key is refused listing each key with its name and the end of its key, which reaches it.
 
 **Support.**
 - A store written before names were limited to one key may hold two under one name, and
   choosing between them would admit a peer nobody named. `cmd/cogmer/main.go`, `resolvePeer`.
-- Two keys under one name is what a substituted key looks like once recorded, so the
+- Two keys under one name the user chose is what a substituted key looks like once recorded, so the
   message tells the user to ask the person which key is theirs over a channel they can
   recognize them on. `cmd/cogmer/main.go`, `resolvePeer`.
 

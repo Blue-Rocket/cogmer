@@ -272,12 +272,12 @@ func TestDeliveryWithoutEvidenceIsTrustedOnlyWhereThatHostsCheckFailed(t *testin
 	t.Run("claude, check failed on the running version", func(t *testing.T) {
 		d := daemonSeeing(t, "1.0")
 		s, req := pending(t, "claude-session")
-		d.confirmDelivery(s, req, claudeHost{})
+		confirmAtStop(d, s, req, claudeHost{})
 		if undelivered(s, "claude-session") != 1 {
 			t.Error("a version not looked up yet was trusted, which loses an injection that never arrived")
 		}
 		d.background.Wait()
-		d.confirmDelivery(s, req, claudeHost{})
+		confirmAtStop(d, s, req, claudeHost{})
 		if undelivered(s, "claude-session") != 0 {
 			t.Error("a version whose check is recorded as failing was not trusted")
 		}
@@ -286,9 +286,9 @@ func TestDeliveryWithoutEvidenceIsTrustedOnlyWhereThatHostsCheckFailed(t *testin
 	t.Run("claude, check has not failed on the running version", func(t *testing.T) {
 		d := daemonSeeing(t, "3.0")
 		s, req := pending(t, "claude-session")
-		d.confirmDelivery(s, req, claudeHost{})
+		confirmAtStop(d, s, req, claudeHost{})
 		d.background.Wait()
-		d.confirmDelivery(s, req, claudeHost{})
+		confirmAtStop(d, s, req, claudeHost{})
 		if undelivered(s, "claude-session") != 1 {
 			t.Error("a turn was trusted on a version whose check has not failed")
 		}
@@ -298,9 +298,9 @@ func TestDeliveryWithoutEvidenceIsTrustedOnlyWhereThatHostsCheckFailed(t *testin
 		d := daemonSeeing(t, "1.0")
 		s, req := pending(t, "codex:session")
 		req.Host = "codex"
-		d.confirmDelivery(s, req, codexHost{})
+		confirmAtStop(d, s, req, codexHost{})
 		d.background.Wait()
-		d.confirmDelivery(s, req, codexHost{})
+		confirmAtStop(d, s, req, codexHost{})
 		if undelivered(s, "codex:session") != 1 {
 			t.Error("a Codex turn was trusted without evidence")
 		}
@@ -315,7 +315,7 @@ func TestCliDeclaresTheHostUnlessAWrapperAlreadyDid(t *testing.T) {
 		t.Fatal(err)
 	}
 	stand := "#!/usr/bin/env bash\necho \"host=$COGMER_HOST\"\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "cogmer"), []byte(stand), 0o755); err != nil {
+	if err := writeExecutable(filepath.Join(home, "bin", "cogmer"), []byte(stand), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	run := func(extra ...string) string {

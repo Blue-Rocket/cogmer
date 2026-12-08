@@ -374,7 +374,15 @@ func (d *Daemon) exchangeWith(machine, addr string) error {
 	if err != nil {
 		return err
 	}
-	client, err := clientFor(addr, 15*time.Second, conf)
+	// A hosted machine is woken only for an exchange that carries what it has not
+	// acknowledged, since an exchange that carries nothing new is a poll of the user's
+	// lists (D-350, a sender wakes a hosted machine before a request that must reach it,
+	// and never before a poll).
+	timeout := 15 * time.Second
+	if len(sent) > 0 {
+		timeout = d.wakeFor(addr, timeout)
+	}
+	client, err := clientFor(addr, timeout, conf)
 	if err != nil {
 		return err
 	}

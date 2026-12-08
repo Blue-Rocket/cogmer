@@ -4,7 +4,10 @@
 
 **Decision.** The name `cogmer` reaches the module path, the binary, the command directory, the
 plugin manifest, the state directory, the local API header, the environment variable prefix and the
-release path, and nowhere else. Nothing cryptographic carries it.
+release path, and nowhere else. No signing tag carries it apart from the relay's registration tag,
+an exception D-336 (a machine registers its key with the relay by signing the relay's challenge)
+states. A signed record can carry the domain `cogmer.ai` as data, as D-069 (every signing tag uses
+one namespace that never changes) says.
 
 **Support.**
 - Signing uses `protocolNamespace`, which is `peer-room` and arbitrary on purpose, so a rename moved

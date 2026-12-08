@@ -29,7 +29,7 @@ func servePeerTLSHandler(t *testing.T, d *Daemon, h http.Handler) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := tls.NewListener(raw, conf)
+	l := peerListener(raw, conf)
 	srv := &http.Server{Handler: h}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
@@ -113,12 +113,12 @@ func TestAnAddressAnsweringForAnotherKeyIsRefused(t *testing.T) {
 	client, _ := testDaemon(t)
 	other, _ := testDaemon(t)
 	for _, p := range []string{client.id.PeerID, other.id.PeerID} {
-		if err := server.members.Allow(p, PeerName(p)); err != nil {
+		if err := server.members.Allow(p, testLabel(p)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, p := range []string{server.id.PeerID, other.id.PeerID} {
-		if err := client.members.Allow(p, PeerName(p)); err != nil {
+		if err := client.members.Allow(p, testLabel(p)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -131,6 +131,41 @@ func TestAnAddressAnsweringForAnotherKeyIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "different key") {
 		t.Errorf("refused for the wrong reason: %v", err)
+	}
+}
+
+// A peer server negotiates the peer ALPN protocol with a daemon that offers it, and
+// accepts a daemon that offers none, as an older one does (D-338, a dialer reaches a
+// machine through the relay by its key, and first at a public name when it knows one).
+func TestAPeerServerNegotiatesThePeerProtocolAndAcceptsNone(t *testing.T) {
+	server, _ := testDaemon(t)
+	client, _ := testDaemon(t)
+	if err := server.members.Allow(client.id.PeerID, "c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.members.Allow(server.id.PeerID, "s"); err != nil {
+		t.Fatal(err)
+	}
+	addr := servePeerTLS(t, server)
+	for _, offer := range [][]string{{peerALPN}, nil} {
+		conf, err := client.clientConfig(server.id.PeerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf.NextProtos = offer
+		conn, err := tls.Dial("tcp", addr, conf)
+		if err != nil {
+			t.Fatalf("a handshake offering %v was refused: %v", offer, err)
+		}
+		got := conn.ConnectionState().NegotiatedProtocol
+		_ = conn.Close()
+		want := ""
+		if offer != nil {
+			want = peerALPN
+		}
+		if got != want {
+			t.Errorf("offering %v negotiated %q, want %q", offer, got, want)
+		}
 	}
 }
 

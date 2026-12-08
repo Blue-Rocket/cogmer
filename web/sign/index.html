@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>cogmer passkey</title>
+<style>
+  :root { --fg: #1b1b1b; --bg: #ffffff; --muted: #555; --warn: #a40000; --line: #ddd; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #eee; --bg: #161616; --muted: #aaa; --warn: #ff8a80; --line: #333; } }
+  body { font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); max-width: 40em; margin: 1em auto; padding: 0 16px; }
+  p, dt { color: var(--muted); }
+  dd { margin: 0 0 .5em 0; word-break: break-all; }
+  .warn { color: var(--warn); }
+  button { font: inherit; padding: .5em 1em; margin: .25em .25em .25em 0; }
+</style>
+</head>
+<body>
+<h1>Your cogmer passkey</h1>
+<p>Your passkey for <code>cogmer.ai</code> is your identity in cogmer. Your device makes and keeps its key, and
+no page, machine or operator can copy it. This page asks for the passkey only for what is shown below, then
+sends you back to the page that sent you here. What it hands back travels in the part of the address after
+<code>#</code>. Before it sends you back to a hosted machine's page that your passkey was not made on, it
+fetches the copy of your signed keys that <code>cogmer.ai</code> keeps, naming your passkey, to check that the
+page is your machine's.</p>
+<p>This page is served from <code>cogmer.ai</code>, a name cogmer registers. Whoever serves it sees your
+network address and supplies the script that chooses what your passkey signs. Your machines also fetch from
+<code>cogmer.ai</code> once a day the list of hosting operators cogmer has revoked, and before your machine sends
+a turn or a request to a machine that an operator hosts, it asks that operator's wake host,
+<code>wake.cogmer.ai</code> for cogmer, to start it; each sees your network address.</p>
+<p id="ask"></p>
+<dl id="what"></dl>
+<button id="go" type="button" hidden></button>
+<p id="out" class="warn"></p>
+<script type="module" src="sign.js"></script>
+</body>
+</html>

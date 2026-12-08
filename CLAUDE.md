@@ -134,6 +134,13 @@ every target cross-compiles with `CGO_ENABLED=0`.
   `main`. The images are `FROM scratch` with static binaries, because Docker Hub may
   refuse pulls. In a cloud session `dockerd` is not running at the start, so start it
   by hand with `dockerd > <log> 2>&1 &`. Without a Docker daemon the tests skip.
+- **Test the hosted page's passkey sign-in in a real browser with
+  `COGMER_CHROME=<chrome-headless-shell> go test -tags chrome -run Chrome ./cmd/cogmer`.**
+  Chrome's own WebAuthn code and virtual authenticator make and use the passkey on the
+  real pages at their real addresses, which `softPasskey` cannot check, since it shares
+  any misreading with the daemon. Chrome for Testing's `chrome-headless-shell` is in
+  `~/sdk/chrome-headless-shell/<version>/` on machines that have it, and without the tag
+  or `COGMER_CHROME` the tests do not run.
 - **Outside a host, the binary is for tests, not for users.** A user runs commands
   through the plugin, whose entry point declares the host. A test supplies one with
   `COGMER_HOST=claude` or `COGMER_HOST=codex`, or with only one of
@@ -181,6 +188,10 @@ install from `Blue-Rocket/cogmer-staging` as `README.md` says. Then push the com
   that string moves. A test fails if it and `plugin/VERSION` disagree.
 - **Publishing without rerunning `release.sh` leaves the installer refusing the new
   asset.** That is the correct failure, not a bug to work around.
+- **Move the `toolchain` line in `go.mod` to each Go security release before the next
+  release.** `TestNoKnownVulnerabilityIsInCodeThisModuleCalls` runs govulncheck in the
+  whole suite and fails on a known vulnerability in code cogmer calls, but it skips when
+  the vulnerability database cannot be reached, and nothing checks a release built then.
 - **`publish.sh` reads the version, the hashes and the address from the commit it
   is given, requires `dist/`**, and publishes to the repository that
   `plugin/release-url.txt` names in that commit.

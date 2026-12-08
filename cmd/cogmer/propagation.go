@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -61,7 +62,26 @@ CREATE TABLE IF NOT EXISTS identity_push (
   attempts    INTEGER NOT NULL DEFAULT 0,
   next_try    TEXT NOT NULL DEFAULT '',
   acked_at    TEXT,
+  -- When the row was first owed, after which a hosted machine counts it as owed for a
+  -- week at most (D-351, a hosted machine keeps a file that says whether any machine
+  -- lacks what it holds). Set by stampQueued, and added to a table made before it.
+  queued_at   TEXT,
   PRIMARY KEY (hash, target)
+);
+-- How far the scan for lacking records has read each room's events: the row of the
+-- last event it read, that event's identifier, and the identifier of the room database
+-- it read, which each room database makes when it is made (D-320). It is kept here,
+-- beside the wants, so that a want lost with membership.db is lost with the record of
+-- the scan that made it, and the room's events are read again. A room database made
+-- again has another identifier, and is read from its first event. A record an earlier
+-- program wrote has no database identifier, and the event's identifier says whether the
+-- room database holds the event the scan stopped at. store_id is added to a table made
+-- before it.
+CREATE TABLE IF NOT EXISTS identity_scanned (
+  room_id  TEXT PRIMARY KEY,
+  through  INTEGER NOT NULL,
+  event_id TEXT NOT NULL,
+  store_id TEXT NOT NULL DEFAULT ''
 );`
 
 const (
@@ -220,10 +240,23 @@ func (m *Membership) identityWantFailed(w identityWant, now time.Time) error {
 
 // noteLacking records what a just-stored event names that this machine lacks.
 func (d *Daemon) noteLacking(ev Event, source string) {
+	d.noteLackingIn(nil, ev, source)
+}
+
+// noteLackingIn is noteLacking with the users' states kept in states, so that a scan
+// of many events resolves each user's records once. A nil states resolves them for
+// this event alone.
+func (d *Daemon) noteLackingIn(states map[string]*UserState, ev Event, source string) {
 	if ev.SigVersion != 4 {
 		return
 	}
-	st := d.members.UserState(ev.PeerID, nil)
+	st := states[ev.PeerID]
+	if st == nil {
+		st = d.members.UserState(ev.PeerID, nil)
+		if states != nil {
+			states[ev.PeerID] = st
+		}
+	}
 	if !identityLacks(st, ev) {
 		return
 	}
@@ -233,34 +266,86 @@ func (d *Daemon) noteLacking(ev Event, source string) {
 }
 
 // scanWithheld records a want for every stored event whose records this machine
-// lacks, so that an event stored before this build, or a want lost with membership.db,
-// is fetched all the same. It runs once when the loop starts.
+// lacks and that no earlier pass has read, so that an event stored before this
+// build, one stored by a process that stopped before it recorded the want, or one
+// whose want was lost with membership.db, is fetched all the same. Each pass reads a
+// room's events from the one after where the last pass stopped, as identity_scanned
+// records it, so a start of the daemon reads only what arrived since the last pass
+// of the one before. It runs at each turn of the identity loop.
 func (d *Daemon) scanWithheld() {
 	rooms, err := d.members.Rooms()
 	if err != nil {
 		return
 	}
+	states := map[string]*UserState{}
 	for _, room := range rooms {
 		store, err := d.storeFor(room.RoomID)
 		if err != nil {
 			continue
 		}
-		evs, err := store.ListRoom(room.RoomID)
+		after, err := d.members.identityScannedThrough(room.RoomID, store)
 		if err != nil {
 			continue
 		}
-		for _, e := range evs {
-			d.noteLacking(e, "")
+		last, lastID, err := store.eachIdentityClaimAfter(room.RoomID, after, func(e Event) {
+			d.noteLackingIn(states, e, "")
+		})
+		if err != nil || last <= after {
+			continue
+		}
+		if err := d.members.setIdentityScanned(room.RoomID, last, lastID, store.id); err != nil {
+			log.Printf("identity: could not record how far %s's events were read: %v", room.RoomName, err)
 		}
 	}
+}
+
+// identityScannedThrough is the row after which the scan reads room's events: where
+// the last pass stopped in this room database, or 0 when no pass has read the room or
+// the pass read another database, one this database was made again in place of. A
+// database never numbers a row again, and a retention deletes rows without renumbering
+// any, so the row a pass stopped at needs no event there (D-320, D-364).
+func (m *Membership) identityScannedThrough(room string, s *Store) (int64, error) {
+	var through int64
+	var id, storeID string
+	err := m.db.QueryRow(`SELECT through, event_id, store_id FROM identity_scanned WHERE room_id = ?`, room).Scan(&through, &id, &storeID)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if storeID != "" {
+		if storeID != s.id {
+			return 0, nil
+		}
+		return through, nil
+	}
+	held, err := s.eventAtRow(through)
+	if err != nil {
+		return 0, err
+	}
+	if held != id {
+		return 0, nil
+	}
+	return through, nil
+}
+
+func (m *Membership) setIdentityScanned(room string, through int64, eventID, storeID string) error {
+	_, err := m.db.Exec(`INSERT INTO identity_scanned (room_id, through, event_id, store_id) VALUES (?,?,?,?)
+		ON CONFLICT(room_id) DO UPDATE SET through = excluded.through, event_id = excluded.event_id, store_id = excluded.store_id`,
+		room, through, eventID, storeID)
+	return err
 }
 
 // RunIdentity fetches the records events name and pushes the records owed to
 // colleagues and to this user's other machines, on a loop of its own.
 func (d *Daemon) RunIdentity(every time.Duration) {
-	d.scanWithheld()
 	for {
 		now := time.Now()
+		// A hosting file an operator changed is read within one interval (D-357, a hosted
+		// machine is marked by a certificate from its operator's key).
+		d.reloadHosting(false)
+		d.scanWithheld()
 		d.fetchIdentityWants(now)
 		d.pushIdentityRecords(now)
 		time.Sleep(every)
@@ -536,7 +621,7 @@ func (d *Daemon) requestIdentity(addr, user string, wants []identityWant) ([]ide
 		req.Hashes = append(req.Hashes, w.Want)
 	}
 	var out identityFetchResponse
-	if err := d.postSigned(addr, "/identity/fetch", identityFetchScope, &req, func(c requestCreds) {
+	if err := d.postSigned(addr, "/identity/fetch", identityFetchScope, false, &req, func(c requestCreds) {
 		req.RoomID, req.PeerID, req.Timestamp, req.Nonce, req.Signature = identityFetchScope, c.PeerID, c.Timestamp, c.Nonce, c.Signature
 		req.Endpoint, req.Signer, req.Chain = c.Endpoint, c.Signer, c.Chain
 	}, &out); err != nil {
@@ -546,13 +631,20 @@ func (d *Daemon) requestIdentity(addr, user string, wants []identityWant) ([]ide
 }
 
 // postSigned signs a request for scope, posts it to path at addr and decodes the
-// answer. fill writes the credentials into the request before it is encoded.
-func (d *Daemon) postSigned(addr, path, scope string, body any, fill func(requestCreds), out any) error {
+// answer. fill writes the credentials into the request before it is encoded. wake says
+// to wake a hosted machine first, which a record pushed to it needs and a fetch from it,
+// a poll for records, does not (D-350, a sender wakes a hosted machine before a request
+// that must reach it, and never before a poll).
+func (d *Daemon) postSigned(addr, path, scope string, wake bool, body any, fill func(requestCreds), out any) error {
 	conf, err := d.clientConfig("")
 	if err != nil {
 		return err
 	}
-	client, err := clientFor(addr, 20*time.Second, conf)
+	timeout := 20 * time.Second
+	if wake {
+		timeout = d.wakeFor(addr, timeout)
+	}
+	client, err := clientFor(addr, timeout, conf)
 	if err != nil {
 		return err
 	}
@@ -612,8 +704,8 @@ func pushedKind(kind string) bool { return kind == RecordRemoval || kind == Reco
 const maxPushedRecords = 1024
 
 // pushedRecordSigned refuses a pushed record whose signature does not verify against
-// the key it names: the master key for a shared-key certificate, and the signer for a
-// removal. Whether that key speaks for the user is Resolve's question, and needs the
+// the key it names: the master key, or the user's passkey, for a shared-key
+// certificate, and the signer for a removal. Whether that key speaks for the user is Resolve's question, and needs the
 // user's other records; a record no key signed is refused before it is kept.
 func pushedRecordSigned(kind string, body []byte) error {
 	switch kind {
@@ -628,11 +720,7 @@ func pushedRecordSigned(kind string, body []byte) error {
 		if err := json.Unmarshal(body, &r); err != nil {
 			return err
 		}
-		pub, err := PublicFromPeerID(r.Signer)
-		if err != nil {
-			return err
-		}
-		return r.VerifyBy(pub)
+		return r.Verify()
 	}
 	return fmt.Errorf("%q is not a record that is pushed", kind)
 }
@@ -738,9 +826,18 @@ func (m *Membership) oweToOwnMachines(hash, kind string, id *Identity, from stri
 		return nil
 	}
 	cond, extra := m.notRemoved(id.User, "machine_key")
-	_, err := m.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
+	if _, err := m.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
 		SELECT ?, ?, machine_key, ? FROM machines WHERE user = ? AND machine_key <> ? AND machine_key <> ?`+cond,
-		append([]any{hash, kind, pushToMachine, id.User, id.PeerID, from}, extra...)...)
+		append([]any{hash, kind, pushToMachine, id.User, id.PeerID, from}, extra...)...); err != nil {
+		return err
+	}
+	return m.stampQueued(time.Now())
+}
+
+// stampQueued records now as when each owed row that has no such time was first owed:
+// the rows just added, and those an earlier program added.
+func (m *Membership) stampQueued(now time.Time) error {
+	_, err := m.db.Exec(`UPDATE identity_push SET queued_at = ? WHERE queued_at IS NULL`, now.UTC().Format(time.RFC3339))
 	return err
 }
 
@@ -765,6 +862,9 @@ func (m *Membership) owePushes(id *Identity) error {
 		SELECT r.hash, r.kind, mc.machine_key, ? FROM identity_records r, machines mc
 		WHERE r.user = ? AND r.kind IN (?, ?) AND mc.user = ? AND mc.machine_key <> ?`+cond,
 		append([]any{pushToMachine, id.User, RecordRemoval, RecordShared, id.User, id.PeerID}, extra...)...); err != nil {
+		return err
+	}
+	if err := m.stampQueued(time.Now()); err != nil {
 		return err
 	}
 	// What was owed to a machine before a removal removed it is owed no more.
@@ -855,6 +955,12 @@ func (d *Daemon) pushIdentityRecords(now time.Time) int {
 		}
 		_ = d.members.pushFailed(p, now)
 	}
+	// A record owed, acknowledged or given up on changes whether this machine owes
+	// anything (D-351, a hosted machine keeps a file that says whether any machine lacks
+	// what it holds).
+	if len(due) > 0 {
+		d.owedChanged()
+	}
 	return acked
 }
 
@@ -873,7 +979,7 @@ func (d *Daemon) pushOne(p owedPush) bool {
 	for _, addr := range d.pushTargets(p) {
 		req := identityPushRequest{Protocol: wireVersion, Kind: kind, Record: body}
 		var out identityPushResponse
-		err := d.postSigned(addr, "/identity/push", identityPushScope, &req, func(c requestCreds) {
+		err := d.postSigned(addr, "/identity/push", identityPushScope, true, &req, func(c requestCreds) {
 			req.RoomID, req.PeerID, req.Timestamp, req.Nonce, req.Signature = identityPushScope, c.PeerID, c.Timestamp, c.Nonce, c.Signature
 			req.Endpoint, req.Signer, req.Chain = c.Endpoint, c.Signer, c.Chain
 		}, &out)

@@ -23,7 +23,11 @@ while read -r _ local_sha _ _; do
   work=$(mktemp -d) || { status=1; continue; }
   echo "pre-push: the suite has not passed on $local_sha here; running it on that commit" >&2
   if git worktree add --quiet --detach "$work/tree" "$local_sha" &&
-     (cd "$work/tree" && if [ -d cmd/suiterun ]; then go run ./cmd/suiterun "$work/times"; else go test -count=1 ./...; fi > "$work/test.log" 2>&1); then
+     (cd "$work/tree" &&
+      # Git sets GIT_DIR and its kin for a hook, and a test's own git command would then act
+      # on this repository instead of the one the test made, so the suite runs without them.
+      for v in $(env | sed -n 's/^\(GIT_[A-Za-z_]*\)=.*/\1/p'); do unset "$v"; done &&
+      if [ -d cmd/suiterun ]; then go run ./cmd/suiterun "$work/times"; else go test -count=1 ./...; fi > "$work/test.log" 2>&1); then
     mkdir -p "$dir" && touch "$dir/$tree"
     echo "pre-push: the suite passed on $local_sha" >&2
   else

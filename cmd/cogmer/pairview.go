@@ -41,24 +41,8 @@ var pairTemplate = template.Must(template.New("pair").Parse(pairPageSrc))
 const pairTTL = 15 * time.Minute
 
 type pendingPair struct {
-	peerID string
-	// name is what this person decided to call the peer, taken BEFORE the
-	// ceremony and written only if it succeeds. Collecting is not asserting: the
-	// label claims "this key is Alice", which is true only once the words match.
-	//
-	// Held here rather than asked for afterwards because a flow with two
-	// completion points has to answer what an unfinished second one means, and
-	// both answers were bad — default the label to the derived name, which is the
-	// forgettable thing we are trying to escape, or withhold the verification
-	// until named, which holds the security-meaningful act hostage to a
-	// convenience field (D-093).
-	name string
-	// createdPeer records whether this pairing is what put the peer on the list.
-	// A mismatch removes only a row this pairing created: re-verifying a
-	// colleague of two years and seeing different words is an alarm about an
-	// existing relationship, not a reason to discard it and its admissions.
-	createdPeer bool
-	created     time.Time
+	peerID  string
+	created time.Time
 }
 
 type pairRegistry struct {
@@ -67,7 +51,7 @@ type pairRegistry struct {
 }
 
 // newPairing records an intent to pair and returns the id its page lives at.
-func (d *Daemon) newPairing(peerID, name string, createdPeer bool) string {
+func (d *Daemon) newPairing(peerID string) string {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		// Never guess an id. A predictable one would let another page start a
@@ -86,7 +70,7 @@ func (d *Daemon) newPairing(peerID, name string, createdPeer bool) string {
 			delete(d.pairs.byID, k)
 		}
 	}
-	d.pairs.byID[id] = &pendingPair{peerID: peerID, name: name, createdPeer: createdPeer, created: time.Now()}
+	d.pairs.byID[id] = &pendingPair{peerID: peerID, created: time.Now()}
 	return id
 }
 
@@ -126,6 +110,9 @@ type pairNewRequest struct {
 }
 
 type pairNewResponse struct {
+	// URL is the pairing page's path, which the caller joins to the address it reached the
+	// daemon at. A path names the page wherever the page is served, on loopback or behind a
+	// proxy, and an address the daemon wrote would name only the listener it guessed.
 	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
 }
@@ -138,37 +125,47 @@ func (d *Daemon) handlePairNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	// The label is checked for availability here, before ninety seconds are spent,
-	// so a clash is something to resolve now rather than after the words matched.
-	if err := d.members.NameFree(req.Name, req.Peer); err != nil {
-		writeJSON(w, pairNewResponse{Error: err.Error()})
+	id, problem := d.pairNew(req)
+	if problem != "" {
+		writeJSON(w, pairNewResponse{Error: problem})
 		return
 	}
-	// Record the key so the exchange has something to run against, with no label
-	// attached: the derived name is a placeholder computed from the key, not a
-	// claim about who anybody is. Abandoning the ceremony therefore leaves a
-	// nameless, unverified, inert row rather than the attacker's key wearing a
-	// colleague's name.
+	writeJSON(w, pairNewResponse{URL: "/pair/" + id})
+}
+
+// pairNew records the colleague a pairing is with and holds the pairing open, and gives
+// its id, or what stopped it.
+func (d *Daemon) pairNew(req pairNewRequest) (id, problem string) {
+	// The colleague is recorded with the name the user gives them now, before the
+	// ceremony, and is unverified until the words match (D-313, a colleague has a name
+	// only when the user gives one). An unverified
+	// colleague exchanges nothing (D-054), so the name names an inert row, and a name
+	// another key holds is refused now, for the person here to choose another (D-074).
+	// A colleague already recorded keeps their name, unless they have none.
 	createdPeer := !d.members.Knows(req.Peer)
-	if createdPeer {
-		if err := d.members.Allow(req.Peer, ""); err != nil {
-			writeJSON(w, pairNewResponse{Error: err.Error()})
-			return
+	if createdPeer || d.members.Label(req.Peer) == "" {
+		name := sanitizeName(req.Name)
+		if name == "" && createdPeer {
+			return "", "pairing records a colleague under a name, and none was given"
+		}
+		if name != "" {
+			// A name the user gives goes to the user's other machines when it is given
+			// (D-228; D-313).
+			if err := d.members.RecordGiven(d.id, req.Peer, name, "your pairing with them"); err != nil {
+				return "", err.Error()
+			}
 		}
 	}
 	// Recorded here, with the row, because SetPeerEndpoint is an UPDATE: run
 	// before the peer exists it matches nothing, returns nil, and loses the only
 	// address anybody had for them.
 	if err := d.members.SetPeerEndpoint(req.Peer, req.Endpoint); err != nil {
-		writeJSON(w, pairNewResponse{Error: err.Error()})
-		return
+		return "", err.Error()
 	}
-	id := d.newPairing(req.Peer, req.Name, createdPeer)
-	if id == "" {
-		writeJSON(w, pairNewResponse{Error: "could not generate a pairing link"})
-		return
+	if id = d.newPairing(req.Peer); id == "" {
+		return "", "could not generate a pairing link"
 	}
-	writeJSON(w, pairNewResponse{URL: "http://" + addr() + "/pair/" + id})
+	return id, ""
 }
 
 // handlePairPage serves the ceremony. A GET a person navigated to, so it is not
@@ -189,9 +186,10 @@ func (d *Daemon) handlePairPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = pairTemplate.Execute(w, struct {
-		PairID   string
-		PeerName string
-	}{PairID: id, PeerName: PeerName(peerID)})
+		PairID      string
+		PeerName    string
+		Fingerprint string
+	}{PairID: id, PeerName: d.members.calledOrKey(peerID), Fingerprint: PeerName(peerID)})
 }
 
 // pairExpiredPage says the one useful thing. A bare 404 would leave somebody

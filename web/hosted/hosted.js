@@ -1,0 +1,540 @@
+// A hosted user's page at https://<id>.cogmer.ai (D-345, D-347). It runs before the view's own script,
+// defines the cogmerView object that script looks for, and fills it with a session to the user's
+// hosted machine, whose key it asks its own server for (D-362, a hosted page asks its own server for
+// its machine's key): it opens the session, signs in, polls the room as the static page of a cloud
+// session does (poll.js), and carries the user's actions. A page that only watches never wakes the
+// machine, and is told the machine is asleep and tries again while it sleeps; a request the user makes
+// sends the wake ping first (D-347). A new machine, which has no user yet, is claimed here: the page
+// that holds the claim token from the sign-up makes the user's identity with a passkey and has the
+// account service certify the machine, and a signed-in page whose machine the account service never
+// certified offers to finish that (D-360).
+
+import { supported } from './relay-client.js';
+import {
+  RefusedError, makePageKey, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay,
+  claimLine, createURL, claimMachine, finishClaim, CertifiedError, pageMachine,
+} from './session.js';
+import { openPairing } from './pairing.js';
+
+const RELAY = 'wss://relay.cogmer.ai';
+const WAKE = 'https://wake.cogmer.ai';
+const SIGN = 'https://cogmer.ai/sign/';
+const ACCOUNT = 'https://account.cogmer.ai';
+const REQUEST_WITHIN = 10000;
+// The two-word exchange waits up to 90 seconds for the colleague.
+const EXCHANGE_WITHIN = 150000;
+const POLL_EVERY = 3000;
+// After a wake ping the page tries every few seconds for this long, since the machine is starting.
+const WAKING_FOR = 60000;
+const WAKING_EVERY = 3000;
+
+const { ViewConn } = window.cogmerPoll;
+const dec = new TextDecoder();
+
+// The page keeps no machine key in this browser: it asks its own server each time it loads (D-362, a
+// hosted page asks its own server for its machine's key). A key an earlier page kept is removed, so
+// that nothing reads it.
+try { localStorage.removeItem('cogmer.machine'); } catch { /* nothing kept */ }
+// The claim of a new machine, kept in this browser until the account service has certified the
+// machine: the token from the sign-up's address, and what the machine answered once the identity was
+// made, which the account service needs.
+const claimKept = {
+  get() { try { return JSON.parse(localStorage.getItem('cogmer.claim') || 'null'); } catch { return null; } },
+  set(v) { try { localStorage.setItem('cogmer.claim', JSON.stringify(v)); } catch { /* the claim then ends with this page */ } },
+  clear() { try { localStorage.removeItem('cogmer.claim'); } catch { /* nothing kept */ } },
+};
+// When the account service last took this machine's chain. The operator's certificates reach the
+// machine a little after that, and until then the page does not offer to finish again.
+const CERTIFYING_FOR = 600000;
+const certifiedAt = {
+  recent() { try { return Date.now() - Number(localStorage.getItem('cogmer.certified') || 0) < CERTIFYING_FOR; } catch { return false; } },
+  set() { try { localStorage.setItem('cogmer.certified', String(Date.now())); } catch { /* the page may offer again */ } },
+};
+const pending = {
+  get() { try { return JSON.parse(sessionStorage.getItem('cogmer.signin') || 'null'); } catch { return null; } },
+  set(v) { try { sessionStorage.setItem('cogmer.signin', JSON.stringify(v)); } catch { /* signing in then fails */ } },
+  clear() { try { sessionStorage.removeItem('cogmer.signin'); } catch { /* nothing kept */ } },
+};
+
+// The page's key is kept in this browser's IndexedDB as a key the page cannot export.
+function keyDB() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('cogmer', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('keys');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function pageKey() {
+  const db = await keyDB();
+  const get = (k) => new Promise((resolve, reject) => {
+    const r = db.transaction('keys').objectStore('keys').get(k);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  let k = await get('page');
+  if (!k) {
+    k = await makePageKey();
+    await new Promise((resolve, reject) => {
+      const t = db.transaction('keys', 'readwrite');
+      t.objectStore('keys').put(k, 'page');
+      t.oncomplete = resolve;
+      t.onerror = () => reject(t.error);
+    });
+  }
+  return k;
+}
+
+// The address the page was opened at: a room's link carries the room, and the address the sign-up
+// sends the user to carries the claim token. The signing page sends the user back with what the
+// passkey gave. A machine key in the address is never read.
+const params = new URLSearchParams(location.hash.slice(1));
+let signed = null;
+let created = null;
+if (params.get('mode') === 'signed') {
+  signed = Object.fromEntries(params);
+  history.replaceState(null, '', location.pathname);
+} else if (params.get('mode') === 'created') {
+  created = Object.fromEntries(params);
+  history.replaceState(null, '', location.pathname);
+}
+const waiting = pending.get();
+// The claim token is kept in this browser and taken out of the address, so that it is not left in
+// the history or copied with a room's link.
+if (params.get('claim')) {
+  claimKept.set({ token: params.get('claim') });
+  params.delete('claim');
+  history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
+}
+let claiming = claimKept.get();
+// The machine is the one the page's own server names for the page's host name, and every session the
+// page opens, the claim's among them, is to that key and no other.
+let machineError = null;
+const machineKnown = pageMachine(location.origin, location.host).catch((err) => { machineError = err; throw err; });
+machineKnown.catch(() => { /* open() and the page's message say why */ });
+const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
+
+// ---- what the page says ----------------------------------------------------------------------
+
+const banner = document.createElement('div');
+banner.id = 'cogmerHostedBanner';
+banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9;padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center';
+banner.hidden = true;
+const bannerText = document.createElement('span');
+const signInButton = document.createElement('button');
+signInButton.type = 'button';
+signInButton.textContent = 'Sign in with your passkey';
+signInButton.style.cssText = 'margin-left:.75em;font:inherit';
+signInButton.hidden = true;
+const finishButton = document.createElement('button');
+finishButton.type = 'button';
+finishButton.textContent = 'Finish setting up this machine';
+finishButton.style.cssText = signInButton.style.cssText;
+finishButton.hidden = true;
+banner.append(bannerText, signInButton, finishButton);
+// say shows text in the banner, with the button offer names, 'signin' or 'finish', after it.
+function say(text, offer) {
+  bannerText.textContent = text || '';
+  signInButton.hidden = offer !== 'signin';
+  finishButton.hidden = offer !== 'finish';
+  banner.hidden = !text;
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.body.appendChild(banner);
+  const exp = document.getElementById('export');
+  if (exp) exp.hidden = true;
+});
+
+// ---- the session -----------------------------------------------------------------------------
+
+let http = null;
+let opening = null;
+let asleepUntil = 0;
+// A wake ping outlives the page that sent it, since opening a room loads the page again.
+let wakingUntil = Number((() => { try { return sessionStorage.getItem('cogmer.waking'); } catch { return 0; } })()) || 0;
+let needsSignIn = false;
+
+class AsleepError extends Error {}
+class SignInError extends Error {}
+
+async function dialMachine() {
+  return openMachine({ direct: 'wss://' + location.host + '/session', relay: RELAY, key: await machineKnown });
+}
+
+// open gives a signed-in session, opening one when there is none. While the machine is asleep it
+// refuses at once until the next try is due and the page is shown, so that the view keeps what it
+// holds and says it is reconnecting, and nothing is sent.
+function open() {
+  if (http) return Promise.resolve(http);
+  if (machineError) return Promise.reject(machineError);
+  if (claiming) return Promise.reject(new SignInError('the machine is being claimed'));
+  if (needsSignIn) return Promise.reject(new SignInError('sign in'));
+  if (opening) return opening;
+  if (Date.now() < asleepUntil || document.hidden) return Promise.reject(new AsleepError('asleep'));
+  opening = (async () => {
+    let conn;
+    try {
+      conn = await dialMachine();
+    } catch (err) {
+      if (err instanceof RefusedError) {
+        asleepUntil = Date.now() + (Date.now() < wakingUntil ? WAKING_EVERY : retryDelay());
+        say(Date.now() < wakingUntil ? 'Waking your machine…' : 'Your machine is asleep. This page shows what it last had and tries again every minute or so.');
+        throw new AsleepError('asleep');
+      }
+      say('Could not reach your machine (' + err.message + '). This page tries again.');
+      asleepUntil = Date.now() + retryDelay();
+      throw err;
+    }
+    const key = await pageKey();
+    const vc = new ViewConn(conn, null);
+    let line;
+    const w = pending.get();
+    if (signed && w) {
+      line = await signInLine(w.record, signed, key, conn.handshakeHash);
+      signed = null;
+      pending.clear();
+    } else {
+      line = await keyLine(key, conn.handshakeHash);
+    }
+    const r = await vc.ask(new TextEncoder().encode(line + '\n'));
+    if (r.status !== 200) {
+      vc.close();
+      needsSignIn = true;
+      say('Sign in on this browser to read your rooms. ' + dec.decode(r.body).trim(), 'signin');
+      throw new SignInError('sign in');
+    }
+    say('');
+    http = vc;
+    setTimeout(checkSetUp, 0);
+    return vc;
+  })().finally(() => { opening = null; });
+  return opening;
+}
+
+function withTimeout(promise, within = REQUEST_WITHIN) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('the machine did not answer')), within);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+function request(path) {
+  return open().then((h) => withTimeout(h.get(path))).catch((err) => {
+    if (http) { http.close(); http = null; }
+    throw err;
+  });
+}
+
+// wakeUp sends the wake ping before a request the user makes, and has the page try every few seconds
+// while the machine starts. The ping names the page's own host, which is its machine's public name.
+async function wakeUp() {
+  if (!(await machineKnown.catch(() => ''))) return;
+  wakingUntil = Date.now() + WAKING_FOR;
+  try { sessionStorage.setItem('cogmer.waking', String(wakingUntil)); } catch { /* the next page waits longer */ }
+  asleepUntil = 0;
+  await wake(WAKE, location.host);
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// whileWaking runs attempt again every few seconds while it finds the machine asleep and the machine
+// is still starting after a wake ping.
+async function whileWaking(attempt) {
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (err) {
+      const asleep = err instanceof AsleepError || err instanceof RefusedError;
+      if (!asleep || Date.now() + WAKING_EVERY > wakingUntil) throw err;
+      await pause(WAKING_EVERY);
+      asleepUntil = 0;
+    }
+  }
+}
+
+// post carries an action the user takes, as the view's own post() does on the user's own computer.
+async function post(path, body) {
+  await wakeUp();
+  try {
+    const h = await whileWaking(open);
+    return parse(await withTimeout(h.post(path, JSON.stringify(body))));
+  } catch (err) {
+    if (http) { http.close(); http = null; }
+    return { error: err instanceof AsleepError ? 'your machine is asleep; try again in a moment' : err.message };
+  }
+}
+
+const parse = (r) => { try { return JSON.parse(dec.decode(r.body)); } catch { return { error: dec.decode(r.body).trim() || 'status ' + r.status }; } };
+
+// postLong carries an action that waits for someone, the two-word exchange, on a session of its own,
+// so that the room's polling on the page's session is not held behind it.
+async function postLong(path, body) {
+  await wakeUp();
+  let vc = null;
+  try {
+    const conn = await whileWaking(dialMachine);
+    vc = new ViewConn(conn, null);
+    const r = await vc.ask(new TextEncoder().encode(await keyLine(await pageKey(), conn.handshakeHash) + '\n'));
+    if (r.status !== 200) return { error: dec.decode(r.body).trim() };
+    return parse(await withTimeout(vc.post(path, JSON.stringify(body)), EXCHANGE_WITHIN));
+  } catch (err) {
+    return { error: err instanceof RefusedError ? 'your machine is asleep; try again in a moment' : err.message };
+  } finally {
+    if (vc) vc.close();
+  }
+}
+
+// The calls the pairing screens make.
+const pairingAPI = {
+  get: (path) => request(path).then(parse),
+  post,
+  postLong,
+};
+
+// signIn asks the machine for a challenge and sends the user to the signing page with the record
+// that admits this browser's key, to come back here with what the passkey gave.
+async function signIn() {
+  signInButton.disabled = true;
+  try {
+    await wakeUp();
+    needsSignIn = false;
+    const conn = await whileWaking(dialMachine);
+    const vc = new ViewConn(conn, null);
+    const r = await vc.ask(new TextEncoder().encode('challenge\n'));
+    vc.close();
+    if (r.status !== 200) throw new Error(dec.decode(r.body).trim());
+    const ch = JSON.parse(dec.decode(r.body));
+    const record = signInRecord(ch, location.origin, await pageKey());
+    pending.set({ record, room });
+    location.assign(signURL(SIGN, record, ch.credential, location.origin + '/'));
+  } catch (err) {
+    needsSignIn = true;
+    say('Could not start signing in: ' + (err instanceof RefusedError ? 'your machine is still asleep; try again in a moment' : err.message), 'signin');
+  } finally {
+    signInButton.disabled = false;
+  }
+}
+signInButton.addEventListener('click', signIn);
+
+// ---- finishing a claim whose answer was lost -----------------------------------------------------
+
+// checkSetUp reads the machine's chain in a signed-in session and offers to finish setting the
+// machine up when the operator's certificates are not in it, which is a claim whose answer never
+// reached the account service.
+let finishingNow = false;
+async function checkSetUp() {
+  if (finishingNow) return;
+  let m;
+  try { m = await request('/hosted/chain').then(parse); } catch { return; }
+  if (m.error || m.hosted || certifiedAt.recent()) return;
+  say('Setting up this machine did not finish: cogmer has not certified it as a machine it hosts for you.', 'finish');
+}
+
+// finishSetUp sends the account service the machine's chain with an assertion of the user's passkey
+// over the account service's challenge, which the passkey makes on this page.
+async function finishSetUp() {
+  if (finishingNow) return;
+  finishingNow = true;
+  finishButton.disabled = true;
+  say('Finishing setting up this machine…');
+  try {
+    await wakeUp();
+    await whileWaking(open);
+    const m = await request('/hosted/chain').then(parse);
+    if (m.error) throw new Error(m.error);
+    let done = m.hosted;
+    if (!done) {
+      try { await finishClaim(ACCOUNT, m); } catch (err) { if (!(err instanceof CertifiedError)) throw err; done = true; }
+    }
+    certifiedAt.set();
+    say(done ? '' : 'cogmer is certifying this machine as one it hosts for you.');
+  } catch (err) {
+    say('Setting up this machine did not finish: ' + (err instanceof AsleepError ? 'your machine is asleep; try again in a moment' : err.message), 'finish');
+  } finally {
+    finishingNow = false;
+    finishButton.disabled = false;
+  }
+}
+finishButton.addEventListener('click', finishSetUp);
+
+// ---- claiming a new machine ----------------------------------------------------------------------
+
+// claimStep opens a session with the claim, sends one step of making the identity, and gives the
+// machine's answer.
+async function claimStep(path, body) {
+  await wakeUp();
+  let vc = null;
+  try {
+    const conn = await whileWaking(dialMachine);
+    vc = new ViewConn(conn, null);
+    const r = await vc.ask(new TextEncoder().encode(await claimLine(claiming.token, location.origin, await pageKey(), conn.handshakeHash) + '\n'));
+    if (r.status !== 200) return { refused: dec.decode(r.body).trim() };
+    return parse(await withTimeout(vc.post(path, JSON.stringify(body))));
+  } catch (err) {
+    return { error: err instanceof RefusedError ? 'your machine is still starting; try again in a moment' : err.message };
+  } finally {
+    if (vc) vc.close();
+  }
+}
+
+function claimCard() {
+  const el = (tag, text, css) => {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (css) e.style.cssText = css;
+    return e;
+  };
+  const shade = el('div', undefined, 'position:fixed;inset:0;z-index:20;background:#0006;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 16px');
+  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:34rem;width:100%;border-radius:8px;padding:18px 20px;font:15px/1.5 system-ui,sans-serif');
+  shade.appendChild(card);
+  document.body.appendChild(shade);
+  const show = (...nodes) => card.replaceChildren(el('h2', 'Make your identity', 'margin:0 0 12px;font-size:16px'), ...nodes);
+  const button = (text, onclick) => {
+    const b = el('button', text, 'font:inherit;padding:6px 14px;margin:6px 8px 0 0;cursor:pointer');
+    b.type = 'button';
+    b.onclick = onclick;
+    return b;
+  };
+  return { el, show, button };
+}
+
+// claimMachineNow runs the claim from where the page stands: the form before the passkey is made,
+// each return from the signing page, and the account service's certificate once the identity is made.
+async function claimMachineNow() {
+  const { el, show, button } = claimCard();
+  const failed = (msg, retry) => show(el('p', msg), button('Try again', retry));
+  // A machine that refuses the claim has its user already, or was never this claim's, so the page
+  // drops the claim and opens the machine as its user's page, which a browser whose key the machine
+  // admitted when it made the identity reads at once, and which offers to finish setting up.
+  const dropClaim = () => { claimKept.clear(); location.reload(); };
+  const next = (res) => {
+    if (res.refused) { show(el('p', 'Your machine did not take this page\'s claim: ' + res.refused), button('Continue', dropClaim)); return; }
+    if (res.error) { failed(res.error, form); return; }
+    if (res.status === 'create') { location.assign(createURL(SIGN, res.create, location.origin + '/')); return; }
+    if (res.status === 'sign') { location.assign(signURL(SIGN, res.record, res.credential, location.origin + '/')); return; }
+    failed('Your machine gave an answer this page does not know.', form);
+  };
+  async function certify() {
+    show(el('p', 'Your identity is made. Asking cogmer to certify this machine as one it hosts for you…'));
+    try {
+      await claimMachine(ACCOUNT, claiming.token, claiming.machine);
+    } catch (err) {
+      failed('cogmer did not certify this machine yet: ' + err.message, certify);
+      return;
+    }
+    claimKept.clear();
+    certifiedAt.set();
+    claiming = null;
+    location.reload();
+  }
+  function form() {
+    const name = el('input', undefined, 'display:block;width:100%;font:inherit;padding:6px;margin:4px 0 10px;box-sizing:border-box');
+    name.type = 'text';
+    name.maxLength = 32;
+    const go = button('Make my passkey', async () => {
+      go.disabled = true;
+      show(el('p', 'Asking your machine…'));
+      next(await claimStep('/identity/passkey/create', { displayName: name.value, machineName: 'hosted' }));
+    });
+    show(
+      el('p', 'Your identity is a passkey for cogmer.ai, which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at cogmer.ai twice: once to make the passkey and once to sign your first key with it. That page is served by cogmer, which sees your network address, and if cogmer.ai is ever lost no passkey made under it can sign again.'),
+      el('p', 'Your machine sends cogmer.ai a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends account.cogmer.ai the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that cogmer certifies this machine as one it hosts for you.'),
+      el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
+  }
+  if (claiming.machine) { certify(); return; }
+  if (created) {
+    show(el('p', 'Asking your machine…'));
+    next(await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey }));
+    return;
+  }
+  if (signed) {
+    show(el('p', 'Making your identity…'));
+    const res = await claimStep('/identity/passkey/signed', {
+      id: signed.id, authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature,
+    });
+    signed = null;
+    if (res.status === 'created' && res.chain) {
+      claiming = { token: claiming.token, machine: { chain: res.chain, sharedChain: res.sharedChain, credential: res.credential } };
+      claimKept.set(claiming);
+      certify();
+      return;
+    }
+    next(res);
+    return;
+  }
+  form();
+}
+
+// ---- the view ----------------------------------------------------------------------------------
+
+let roomStream = null;
+const earlier = window.cogmerPoll.earlierButton(async () => {
+  await wakeUp();
+  if (roomStream && roomStream.loadEarlier) roomStream.loadEarlier();
+});
+
+function stream(path) {
+  return window.cogmerPoll.stream(path, request, {
+    pollEvery: POLL_EVERY,
+    showEarlier: earlier.show,
+    earlierBusy: earlier.busy,
+    earlierFailed: earlier.failed,
+    room(es) { roomStream = es; },
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const feed = document.getElementById('feed');
+  if (feed) new MutationObserver(() => window.cogmerPoll.showImages(feed, request)).observe(feed, { childList: true, subtree: true });
+  // Pairing happens on the page, since a hosted user may have no computer to run a command on.
+  const status = document.querySelector('header .status');
+  if (status) machineKnown.then(() => {
+    const pair = document.createElement('button');
+    pair.type = 'button';
+    pair.id = 'cogmerPair';
+    pair.textContent = 'Pair with a colleague';
+    pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer';
+    pair.addEventListener('click', () => openPairing(pairingAPI));
+    status.prepend(pair);
+  }, () => { /* no machine, so nothing to pair */ });
+  // Opening a room is a request the user makes, so it wakes the machine on its way.
+  const list = document.getElementById('roomList');
+  if (list) list.addEventListener('click', (ev) => { if (ev.target.closest('a')) wakeUp(); });
+});
+
+window.addEventListener('hashchange', () => location.reload());
+
+// A page shown again after a while hidden starts again, since its connection is dead by then, and a
+// page that is not shown does not try to reach a sleeping machine.
+const RELOAD_AFTER_HIDDEN = 15000;
+let hiddenAt = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (hiddenAt !== null && Date.now() - hiddenAt > RELOAD_AFTER_HIDDEN) location.reload();
+  hiddenAt = null;
+});
+window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });
+
+window.cogmerView = {
+  room,
+  stream,
+  post,
+  roomHref(name) {
+    return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
+  },
+};
+
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    await machineKnown;
+  } catch (err) {
+    say('This page could not learn which machine is yours: ' + err.message + '. Reload it to try again.');
+    return;
+  }
+  if (!(await supported())) {
+    say('This browser cannot open a session with your machine. A current Chrome, Safari, Firefox or Edge can.');
+  } else if (claiming) {
+    claimMachineNow();
+  }
+});

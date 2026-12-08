@@ -33,6 +33,10 @@ const (
 	standingRemovedGuest
 	// standingHidden is a turn of a suspended machine, which appears nowhere (D-234).
 	standingHidden
+	// standingDisowned is a turn of a machine certified only under a shared key its
+	// user disowned, shown marked as written under a key the user says was not theirs
+	// and never given to an assistant (D-314).
+	standingDisowned
 )
 
 // markText is what the view and the export say of a marked turn.
@@ -42,6 +46,8 @@ func (s standing) markText() string {
 		return "from a removed machine"
 	case standingRemovedGuest:
 		return "from a removed guest"
+	case standingDisowned:
+		return "under a key its user disowned"
 	}
 	return ""
 }
@@ -70,6 +76,9 @@ func (s *standings) of(e Event) standing {
 			s.states[key] = st
 		}
 		ms, ok := st.Machines[e.machineKey()]
+		if ok && ms.Disowned {
+			return standingDisowned
+		}
 		if !ok || !ms.Current {
 			return standingHidden
 		}
@@ -162,8 +171,9 @@ func shownName(s string) string {
 }
 
 // receivingFacts is what this machine knows of a turn's author that the author does
-// not assert: whether they are verified, the label this user gave them, and whether
-// the turn is this user's own (D-099, the block carries the label; D-232, a user's own
+// not assert: whether they are verified, the label this user gave them, the name with
+// the end of their key that tells them apart when they have no label or share one
+// (D-316; D-315), and whether the turn is this user's own (D-099, the block carries the label; D-232, a user's own
 // turn from another session is injected as a report marked as the user's). The user
 // is the identifier the turn's chain proved, so no text in a turn can claim it.
 type receivingFacts struct {
@@ -177,6 +187,20 @@ func (f receivingFacts) Label(peer string) string {
 		return "you"
 	}
 	return f.m.Label(peer)
+}
+
+// TellApart is the name with the end of their key a colleague is shown by, for one the
+// user has not named who claims a name, or whose name the user gave another key too
+// (D-316; D-315). It is empty for anyone else.
+func (f receivingFacts) TellApart(peer string) string {
+	if peer == f.self {
+		return ""
+	}
+	shown := f.m.Called(peer)
+	if shown == f.m.Label(peer) || shown == PeerName(f.m.colleagueOf(peer)) {
+		return ""
+	}
+	return shown
 }
 func (f receivingFacts) IsOwn(peer string) bool { return peer == f.self }
 
@@ -196,8 +220,9 @@ type uiGuest struct {
 	PeerID   string `json:"peerId"`
 	Self     bool   `json:"self,omitempty"`
 	// Verified is false for a guest this user does not know or has not verified, such
-	// as one this user forgot, who is shown by the derived name (D-073, forgetting
-	// leaves rooms alone).
+	// as one this user forgot, who is shown by the name they claim with the fingerprint
+	// computed from their key beside it (D-073, forgetting a peer changes no room's guest
+	// list).
 	Verified bool `json:"verified"`
 	// State is "guest", "removed", or "unsettled" for a user an invitation counted
 	// for whom the list does not admit, because the room's record of changes never
@@ -206,6 +231,10 @@ type uiGuest struct {
 	InvitedBy []string `json:"invitedBy,omitempty"`
 	RevokedBy []string `json:"revokedBy,omitempty"`
 	Founder   bool     `json:"founder,omitempty"`
+	// HostedBy is each operator that hosts a machine of the guest, which the view shows
+	// beside the guest (D-285, a user with no computer of their own has a machine hosted
+	// for them; D-357, a hosted machine is marked by a certificate from its operator's key).
+	HostedBy []uiHosted `json:"hostedBy,omitempty"`
 }
 
 // guestView is the room's list as its events compute it, for a room that keeps its
@@ -219,16 +248,30 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		return nil
 	}
 	self := d.id.Peer()
+	var users []string
+	for u := range g.Admitted {
+		users = append(users, u)
+	}
+	shown := d.members.shownAs(users)
 	name := func(u string) string {
 		if u == self {
 			return "you"
 		}
-		return firstNonEmpty(d.members.Label(u), PeerName(u))
+		// A guest is shown as the view shows a colleague: the name the user gave, or
+		// their claim with the end of their key, or the name derived from their key
+		// (D-316; D-073).
+		return shown[u]
 	}
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
-		v := uiGuest{Name: name(u), PeerName: PeerName(u), PeerID: u, Self: u == self,
-			Verified: u == self || d.members.IsVerified(u)}
+		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
+			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now())}
+		// The fingerprint is shown beside a guest who is not verified or has no label,
+		// and nowhere else (D-198).
+		// A guest known by nothing but the fingerprint is shown by it once (D-073).
+		if !v.Self && (!v.Verified || d.members.Label(u) == "") && v.Name != PeerName(u) {
+			v.PeerName = PeerName(u)
+		}
 		for _, c := range g.Changes {
 			if c.Subject != u {
 				continue
@@ -322,7 +365,7 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 		if r.Author == d.id.Peer() {
 			out.By = appendOnce(out.By, "you")
 		} else {
-			out.By = appendOnce(out.By, firstNonEmpty(d.members.Label(r.Author), PeerName(r.Author)))
+			out.By = appendOnce(out.By, d.members.ShownAs(r.Author))
 		}
 	}
 	if len(ids) == 0 {

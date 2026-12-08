@@ -184,10 +184,10 @@ func TestAMalformedCloudValueIsRefusedWithoutQuotingIt(t *testing.T) {
 	if strings.Contains(logs.String(), value[len(cloudValuePrefix):len(cloudValuePrefix)+30]) {
 		t.Error("the log quotes the malformed value")
 	}
-	var ph phraseResponse
-	c.local(t, "/identity/phrase", struct{}{}, &ph)
-	if ph.Error == "" || len(ph.Words) > 0 {
-		t.Error("a cloud session's page drew a recovery phrase")
+	var pk passkeyPage
+	c.local(t, "/identity/passkey/create", createRequest{DisplayName: "Dana", MachineName: "web"}, &pk)
+	if pk.Error == "" || pk.Status != "" {
+		t.Error("a cloud session's page started making an identity")
 	}
 }
 

@@ -320,7 +320,7 @@ same network, direct
 private network provider (for example Tailscale)
       │
       ▼
-internet peer-to-peer
+the machine's public name, when it has one
       │
       ▼
 relay
@@ -343,9 +343,9 @@ A daemon that cannot determine a reachable address says so, rather than offering
 invitation that cannot be used.
 
 An address is reachable when a connection from outside gets through it, and having the
-right form does not show that. Before a daemon offers an overlay address it checks, by
-making a connection to it through its relay as a colleague would, and when none gets
-through it says so, and whether the daemon is attached to its relay at all.
+right form does not show that. Before a daemon offers an address that goes through a
+relay it checks, by making a connection to it through the relay as a colleague would, and
+when none gets through it says so, and whether the daemon is connected to its relay at all.
 
 A daemon keeps checking while it runs, and says when it has stopped being reachable and
 when it is reachable again. A user is told when they ask about a room or about
@@ -357,16 +357,26 @@ nobody and its user would not otherwise know.
 Addresses differ in what they name, and that decides how long each stays true and
 who may be told it.
 
-An overlay address names a node and where to find it. It carries the node's public
-keys and a relay through which an introduction can be made, after which the path
-upgrades to a direct one if the two machines can reach each other. The relay is a
-rendezvous, where a node can be found and not where it is, so moving a machine does
-not change its overlay address.
+A relay address names a machine by its key alone. The machine connects to cogmer's relay
+network wherever it is, and the relay joins anyone who dials the key to it, so moving the
+machine, restarting it and changing the relay's servers all leave the address as it was,
+and the key it names is the one the machine's connections are checked against. A user who
+runs a relay of their own has addresses that name it, and a user who would rather not use
+cogmer's turns it off.
 
-Everything an overlay address is built from, the node key and the relay once chosen,
-is persisted with the identity, so the address survives both moving and restarting.
-An address assembled afresh at each start would silently invalidate every pairing
-string and invitation the machine had issued.
+A machine whose user's identity comes from a recovery phrase advertises an overlay address
+instead, and connects to cogmer's relay as well, so that a colleague whose identity is a
+passkey reaches it there by its key. A passkey machine dials a hosted machine first at the
+public name its operator certified, and otherwise only through the relay. An overlay
+address names a node and where to find it. It carries the node's public keys and a relay
+through which an introduction can be made, after which the path upgrades to a direct one if
+the two machines can reach each other. The relay is a rendezvous, where a node can be found
+and not where it is, so moving a machine does not change its overlay address.
+
+Everything an address is built from, the machine key, and for an overlay address the node
+key and the relay once chosen, is persisted with the identity, so the address survives both
+moving and restarting. An address assembled afresh at each start would silently invalidate
+every pairing string and invitation the machine had issued.
 
 A change to the servers that carry cogmer's traffic asks nothing of a user. No pairing
 string, invitation or colleague's record of a machine stops working because a relay
@@ -413,8 +423,8 @@ far it can be trusted:
 - from discovery on the network in use, the only source that reports where a machine
   is rather than where it was.
 
-Only an address that identifies a machine is advertised. An overlay address may
-appear in a pairing string, an invitation or a stored record. A private address may
+Only an address that identifies a machine is advertised. A relay address or an overlay
+address may appear in a pairing string, an invitation or a stored record. A private address may
 not appear in any of them, because an advertisement outlives the network it was true
 on. A private address enters only from discovery, where it is a fact about the
 network in use.
@@ -445,8 +455,8 @@ machine's, and it is invalidated at once.
 
 An address that is not refreshed grows less likely to be true, at a rate that depends
 on what it names. A private address does not outlive the network it was learned on.
-A public address may be tried for longer. The keys in an overlay address do not age,
-and the relay network keeps its rendezvous current.
+A public address may be tried for longer. The key in a relay address and the keys in an
+overlay address do not age, and the relay network keeps its rendezvous current.
 
 A machine that advertises a different address has moved, and the new address replaces
 the old one. The old one is superseded rather than disproved, since the machine may
@@ -535,8 +545,8 @@ one.
 # 6\. Identity
 
 Every user has a stable identity: a key, whose public half is the user's identifier; a
-name derived from that key; the name the user goes by; and a recovery phrase from which
-the identity can be made again. Each of the user's machines has a key of its own, which
+name derived from that key; and the name the user goes by. The key is a passkey's, or,
+for a user made before passkeys, one derived from a recovery phrase. Each of the user's machines has a key of its own, which
 the user's identity vouches for, and a name the user gave it. Every agent session also
 has its own identifier.
 
@@ -554,17 +564,27 @@ Each machine signs with a key of its own, never a copy of another machine's, so 
 losing one machine loses no other machine's key, and removing one leaves the rest
 speaking as the user.
 
-Whoever holds the recovery phrase is the user. The phrase is the only way back to an
-identity once every machine is gone, so a user who keeps it can always be recognized
-again, and anyone who obtains it can speak as the user.
+A user made before passkeys is told, in the view and in their status, to move to a
+passkey, which they do once on one machine. The move makes a passkey identity beside the
+old one and has the old identity invite it into every room, and finishes once another
+guest of each room holds that invitation, so that no room is left without the user. The
+user then pairs with each colleague again, who verifies the new identity, and the user's
+rooms come back from them, with the old identity's turns kept under a name the user gives
+it. The user's other machines are then told that the user moved, refuse to move again, and
+start afresh to be added to the passkey identity, so that one user is never two passkey
+identities.
+
+For a user made before passkeys, whoever holds the recovery phrase is the user. The
+phrase is the only way back to such an identity once every machine is gone, so a user who
+keeps it can always be recognized again, and anyone who obtains it can speak as the user.
 
 The recovery phrase is typed only into the daemon's page, never into an assistant, a
 command or a terminal, because anything typed into an assistant reaches the model and
 the service that runs it, and a phrase held there is the user's identity held by
 others.
 
-A phrase copied from the page that shows it, with the numbers of the list before its
-words, is read as the same phrase, so that copying it takes no editing.
+A phrase copied with the numbers of the list before its words is read as the same phrase,
+so that pasting it takes no editing.
 
 A session in a cloud environment speaks as its user as a machine does, and never asks
 for the recovery phrase, because its container is not a place the user controls.
@@ -627,6 +647,11 @@ mnemonic for an identity already known, never an introduction to a stranger. A n
 never admits, routes, deduplicates or establishes trust. Two peers may derive the
 same name, and an interface shows that rather than hiding it.
 
+A derived name is a fingerprint, and a user never types it. Commands find a colleague by
+the name the user gives them, by their key, or by a name followed by the end of their key
+as they are shown, so a key made to derive a colleague's name can never receive what the
+user meant for that colleague.
+
 A name is shown as itself only for a peer whose identity has been verified. Any other
 peer is shown as unverified, with its identifier. Verification gates what is
 exchanged (section 25), so an unverified peer's turns do not arrive at all, and the
@@ -641,8 +666,8 @@ trusting the wrong one:
   nobody;
 - the display name, such as David, which is what the peer calls itself, and is a
   claim;
-- the label, such as alice, which is what you call the peer, recorded when you
-  paired.
+- the label, such as alice, which is what you call the peer, recorded when the peer
+  is.
 
 The derived name cannot be chosen, so attribution rests on it. Its work is momentary:
 it separates two peers asserting the same display name, and gives a changed key
@@ -652,16 +677,72 @@ user weeks later, so it is never relied on as a way to recognize a colleague.
 The display name is asserted by the peer, so two peers asserting the same display
 name is ordinary, not an attack.
 
-The label is the name a user gave the peer when they paired, and it is bound to one
-key, and only one, from then on. It is the only one of the three that is both
-memorable and unforgeable, because a user chose it about somebody they had just
-verified. Interfaces lead with the label where there is one, with the derived name
-beside it.
+The label is the name a user gives the peer, and it is bound to one key, and only one,
+from then on. It is the only one of the three that is both memorable and unforgeable,
+because a user chose it about a key that is then verified. Interfaces lead with the
+label, and show the derived name beside it for a peer who is not verified, beside a
+peer who has no label, so that no peer is shown by its own claim alone, and in the list
+of colleagues.
+
+A colleague has a name only when the user gives one, at a pairing, when recording them,
+when joining a room they offered, when the view asks, or by renaming them. Nothing names a
+colleague from what they claim, so that every name the user reads is one they chose. Every
+colleague is unverified until the user and the colleague compare words. An unverified
+colleague exchanges nothing, so a name on one names nothing the user relies on.
+
+A colleague the user has not named is shown by the name they claim followed by the last
+four characters of their key, such as Sam·3f9A, and by their derived name when no claim of
+theirs is known, so that the user can tell two colleagues who claim one name apart. The view
+asks the user once to name each, offering the name they claim, so that naming them is one
+action.
+
+Where the user is present and the colleague claims a name, as a pairing string or an
+invitation carries, it is offered as the name to give, and nothing is written until the
+user gives it.
+
+A key whose pairing ended in words that did not match stays on the list with no name and is
+never offered a name, until a later pairing verifies it, so that a key that stood in for a
+colleague is not offered the colleague's name. This holds on every machine of the user's, so that a substitution caught
+on one machine is not left wearing the colleague's name on another; a name the user gives
+the key later, on any of them, is used as any name is.
 
 A label means one key. Recording a second key under a label already in use is
 refused, and the refusal says so in full, because it is the one moment at which a
-changed key and a substituted key look the same. A machine the peer adds is not a
-second key, and is covered by the label already given.
+changed key and a substituted key look the same. When the key holding the label was
+never verified, the refusal says so and offers to forget it, since nothing has passed
+between the user and it. A machine the peer adds is not a second key, and is covered by
+the label already given.
+
+Two of the user's machines that name different keys alike before they hear of each other
+both keep the name. Every key with it is then shown with the end of its key, on every
+machine of the user's, and nothing picks one of them to hold it, so that no machine decides
+for the user which colleague a name means.
+
+The end of a key is computed each time it is shown, and nothing about it is stored, so
+that a colleague carries the same end of key on every machine of the user's. Where two names this
+machine shows for its colleagues would still be identical, it shows more of each key, so
+that no two colleagues look alike.
+
+A command accepts a name followed by the end of a key as a way to address that colleague,
+named or not, so that the user can type what they see. It refuses that form when it fits
+more than one key, and refuses a name the user gave more than one key, listing each with
+the end of its key.
+
+The mark between a name and the end of a key is kept for that use: a name the user types
+holding it is refused, so that no name copies how another colleague is shown. Where the
+mark is typed as a full stop and the result also reads as a name the user gave, the command
+names nobody until the user types the mark as shown or gives the key.
+
+The end of a key proves nothing, since a key can be made until it ends in any characters.
+Verification by comparing words is unchanged, and the derived name is shown beside every
+colleague not verified, so that the user never takes the characters for a check.
+
+Each of the user's machines says once in the view, and in the list of colleagues whenever
+it is asked for, that the user gave one name to more than one key,
+which of them the user verified, and that one not verified is not to be verified until the
+user has checked with them, and shows beside each whether it is verified and where it came
+from until all but one are renamed. A substituted key then waits, unverified and in plain
+view, for the user to notice it.
 
 ## How a colleague finds a user
 
@@ -726,13 +807,24 @@ taking part.
 The page first asks whether the user has used cogmer on another machine, so that a
 user who has is never made into a second peer by accident.
 
-A user who has not is given a new identity. The page shows the recovery phrase, has
-the user confirm words from it, and takes the name colleagues will see, so that the
-phrase is known to be kept before anything depends on it.
+A user who has not is given a new identity made with a passkey for the site cogmer.ai,
+which the user's device makes and keeps and syncs to the user's other devices, and which
+signs the vouching for the user's first machine. No page, machine or operator can copy
+the passkey's key from the device, so nobody but the user can speak as the user, and the
+user keeps it without writing anything down.
 
-The page that shows the recovery phrase copies the phrase on request and says to keep it
-in a password manager, so that the user keeps the phrase where it survives the loss of
-every machine and no assistant reads it.
+The passkey signs only on a page that cogmer serves at cogmer.ai, to which the user's
+machine sends the user and which sends the user back. That page shows what the passkey
+is to sign before the user answers the device's prompt, since the prompt itself names
+only the site, so that the user can refuse to sign something they did not ask for. It
+sends the passkey's answer back only to a page on the user's own computer or to the
+user's own hosted page, so that no other site can obtain a signature through it.
+
+Every passkey identity depends on the name cogmer.ai. Whoever serves the signing page
+sees the user's network address each time the user signs and supplies the script that
+chooses what is signed, and if the name is lost no passkey made under it signs again.
+The page that makes the passkey tells the user so before it is made, so that a user
+accepts the dependence knowing it.
 
 A user who has another machine at hand adds this machine from it. A user who has no
 machine left recovers from the phrase.
@@ -783,12 +875,63 @@ finds the user's identity.
 
 A hosted machine joins every room its user's sessions join and keeps the room's turns,
 so that a turn sent from a cloud session that ends before a colleague's machine has the
-turn is not lost, and a new cloud session has the room's history while every colleague's
-machine is off.
+turn is not lost, and a new cloud session has the room's recent history while every
+colleague's machine is off.
+
+When its operator's configuration sets how much of each room to keep, a hosted machine
+keeps of each room only its newest turns, up to that amount counting the images they
+name, which the operator sets for every machine it runs, and the machine deletes the older turns itself, so that the
+operator can bound what a room costs without learning whose rooms are busy.
+
+A page that shows the oldest turn its machine holds says, when earlier turns are not kept
+on that machine, how much of each room the machine keeps and which colleagues' machines
+said they hold the earlier turns, so that a user never takes the room to begin where their
+machine's turns do.
 
 Before a machine is hosted for a user, the user is told that its operator holds what
-lets it speak as them and keeps every turn of their rooms, so that the user chooses
-hosting knowing what they give the operator.
+lets it speak as them and keeps the newest turns of their rooms, up to an amount the
+operator sets, and that older turns are deleted, so that the user chooses hosting knowing
+what they give the operator and what they give up.
+
+cogmer certifies an operator with a root key that no server cogmer runs can sign with, a
+key at AWS that signs only for cogmer's maintainer with a second factor, with a security
+key kept offline as its backup, and every machine checks a hosted machine's operator
+against the root's public keys, which the released program carries, so that nobody who
+breaks into a server cogmer runs can make an operator that machines trust.
+
+cogmer's root can sign a list of revoked operators within minutes, from any computer, with a
+second factor, so that an operator that breaks cogmer's commitments is shut out of users' machines
+sooner than a key kept offline would allow.
+
+cogmer's root keeps the power to revoke and to certify operators through the loss of either of
+its keys, since an AWS account fails by lockout or suspension and a security key by loss, so that
+a user stays protected from an operator that breaks cogmer's commitments after cogmer loses one
+of the keys.
+
+A user is told that AWS, anyone who becomes an administrator of the AWS account that holds
+cogmer's root key, or anyone who holds its backup security key and PIN could make an
+operator that machines trust, and what holding a key at AWS gains them, so that the user
+knows whom the mark of a hosted machine rests on and why.
+
+A machine refuses to connect or sync with a hosted machine whose operator cogmer has
+revoked, or whose operator's certificate has ended, so that an operator that breaks
+cogmer's commitments loses its place in every room without each colleague having to
+notice.
+
+Every machine fetches the list of operators cogmer has revoked from cogmer.ai once a day,
+and each release carries the newest list, so that a revocation reaches a machine within a
+day whether or not its user updates.
+
+A machine takes a list of revoked operators only when cogmer's root key signed it and it
+is newer than the list the machine holds, so that whoever serves the list can hold back a
+newer one but cannot forge one or bring back an older one.
+
+A machine asks the wake host of a hosted machine's operator to start it before it sends that machine a
+turn or a request the hosted machine has to answer, and never before a poll, so that a
+hosted machine can stop while nobody needs it and its user loses no turn.
+
+A hosted machine tells whatever stops it whether any machine lacks something it holds, so
+that a colleague who comes back after a turn was written receives it at their first poll.
 
 Before a colleague joins a room, they are shown which of its guests have a hosted
 machine and which operator runs it, and a guest of the room is shown when another guest
@@ -804,6 +947,47 @@ room need not shut a hosted colleague out.
 
 Whether a room is for self-hosted machines only is set when the room is created and
 never changes, so that no guest can later open the room to an operator.
+
+A hosted user reads and acts on their rooms in a page at an address of their own under
+cogmer.ai, which names nothing about them, so that a user with no computer that runs cogmer
+sees and takes part in their rooms from any browser, a phone's among them.
+
+The page learns which machine is the user's from the server at its own address, and never from a
+link, so that a link someone sends the user cannot connect the user's own page to another machine,
+which could show the user false rooms and receive what the user does there.
+
+A user who signs up for a hosted machine is sent to their new page, where their passkey and
+their identity are made, so that a user with no computer that runs cogmer makes their identity
+where they will use it.
+
+A new hosted machine makes its identity only for a page that holds the code its operator sent to
+the browser that signed up for it, so that reaching a new machine before its user does not let
+anyone make it theirs. If the server in front of the page is taken over, the server can point the
+page at a machine of its own, receive that code when the page claims the machine there, and make
+the new machine's identity with a passkey of its own before the user does.
+
+A hosted user whose machine cogmer has not certified as one it hosts for them, because their
+page closed before cogmer took the machine's keys, is offered on their page to finish setting it
+up with their passkey, so that a page closed at the wrong moment does not leave the user with a
+machine cogmer does not count as theirs.
+
+The page signs in with the user's passkey once in each browser, and the browser keeps a key of
+its own that signs the page in after that, so that neither the operator's server nor anything else
+that carries the page's traffic can read the rooms on a machine whose identity the user has made,
+or act there as the user.
+
+Anyone can rebuild the code of the hosted user's page from a release of cogmer and compare it
+with what the page's address serves, so that a hosted user need not take cogmer's word for the
+script that reads their rooms in their browser.
+
+A hosted user pairs with a colleague on that page: it shows the user's own pairing string, takes
+the colleague's, and runs the comparison of two words, so that a user with no computer that runs
+cogmer can pair at all.
+
+A page left open does not keep its machine running. While the machine sleeps, the page shows
+what it last had, says that the machine is asleep and keeps trying, and a request the user makes
+on it wakes the machine, so that a user who never closes the page does not keep a machine running
+all day and night.
 
 A user's cloud session shows the machines certified in the user's name and points out
 one the user did not add, and a colleague's view shows each guest's machines, so that a
@@ -869,6 +1053,11 @@ retiring an environment the user has stopped using withdraws nothing its session
 The page that removes a cloud environment lists its sessions by when each started, not
 only by key, so that a user can tell one session's turns from another's.
 
+A hosted machine that its operator brings back from a copy taken while it ran returns
+under a new key, and its old key is refused when it connects or syncs, with none of its
+turns marked, so that the turns it wrote after the copy, which colleagues still hold, count
+as they did.
+
 A user whose machine was stolen renews, with the recovery phrase in the daemon's page,
 the vouching that lets their machines speak as them. Every machine the user still has is
 vouched for again, and any machine the user does not recognize, such as one a thief
@@ -882,9 +1071,19 @@ view, not in an export, and never to an assistant, so that a machine the user do
 recognize cannot pollute the conversation. If the machine was the user's after all,
 adding it again restores its turns.
 
-A user who has no machine left recovers by typing the recovery phrase into the daemon's
-page on a new machine. Colleagues recognize the recovered user with no new comparison,
-so that losing every machine does not cost a user their colleagues.
+Each of the user's machines tells the user when the vouching is renewed, in the room view
+and once in each Claude Code session, until the user says on that machine that they made
+the renewal, so that a renewal the user did not make is seen wherever the user works. A
+machine that the renewal no longer vouches for says so in the same notice, with how to add
+it again.
+
+A user who has no machine left recovers with their passkey on a new machine, from a copy
+of their signed keys that cogmer.ai keeps, or, for a user made before passkeys, by typing
+the recovery phrase into the daemon's page. Colleagues recognize the recovered user with
+no new comparison, so that losing every machine does not cost a user their colleagues.
+
+The copy cogmer.ai keeps holds only what the user's passkey signed, so that whoever keeps
+it can refuse a recovery and can never make a key speak for the user.
 
 ## An identifier must be safe to know
 
@@ -1135,7 +1334,10 @@ joining is the guest's own act, and reading the room waits on verification
 (section 25).
 
 When the host cannot reach the guest, inviting says so at once and produces a line
-the guest can be sent by any means, which they present in place of a room name.
+the guest can be sent by any means, which they present in place of a room name. A guest
+who presents a line from somebody they have not paired with gives a name for them with
+it, offered the name that person claims, since a colleague has a name only when the user
+gives one.
 
 When the guest is not yet verified, the admission is recorded and nothing is sent,
 because a guest who joined before verification would find the room silent
@@ -1177,8 +1379,9 @@ user's identifier, so that verification can happen before any room exists. The
 address need only be correct once (section 4).
 
 A pairing string also carries the name its sender chose, so that the user who receives
-it has a sensible default for the name they must supply. The name is a claim by
-whoever sent the string, so it is recorded only after the two words match.
+it is offered the name they must supply. The name is a claim by
+whoever sent the string, so the colleague it names is unverified, and exchanges nothing,
+until the two words match.
 
 No part of a pairing string is a secret. An identifier is a public key, an address is
 where a daemon listens, and a name is what somebody calls themselves, so an
@@ -1220,15 +1423,16 @@ only the user at a machine may start a comparison on it.
 
 A pairing string may be pasted into a chat, mailed, printed or read aloud.
 
-Pairing takes the name for the peer before the comparison. It is the name this user
-will call that colleague from then on, and it is held until the words match, and
-written only then.
+Pairing takes the name for the peer before the comparison, and records the peer under
+it, unverified. It is the name this user will call that colleague from then on, and a
+name another key holds is refused then, while the user is there to choose another.
 
 A pairing ends in one of three ways. Abandoned leaves the key recorded, unverified and
-unnamed, so that the attempt can be resumed. Matched records the verification and
-writes the name. Differed removes what the attempt created, so that a key nobody
-established anything about does not stay on the list under the name meant for somebody
-else.
+under the name given, so that the attempt can be resumed. Matched records the
+verification. Differed keeps a key that was never verified on the list with no name,
+marked as mismatched on every machine of the user's, so that a key nobody established
+anything about does not stay under the name meant for somebody else, and is never offered
+that name again.
 
 Verifying an existing peer again is different. Different words there are an alarm
 about a relationship, not grounds for discarding it and the admissions it holds.
@@ -1305,7 +1509,9 @@ Both lists can be inspected and changed:
 A room's status shows each colleague as one line. A colleague is reachable when this
 machine can reach any of their machines that have joined the room, and is named as
 unreachable, with for how long this machine has been trying, only when it can reach
-none of them. A colleague who cannot be reached looks the same as a quiet room, and
+none of them. A colleague is named there as everywhere the user reads about them: by the
+name the user gave, or by the name they claim with the end of their key, or by the derived
+name. A colleague who cannot be reached looks the same as a quiet room, and
 without being told, nobody knows to look.
 
 A room's status lists the user's own machines that have joined the room one by one, by
@@ -1443,7 +1649,7 @@ is the moment a user should be deciding.
 ## The endpoint is a bootstrap hint
 
 An endpoint is opaque to the collaboration protocol. It is whatever the transport in
-use can reach, such as a direct address or an overlay address (section 4), and
+use can reach, such as a direct address, a relay address or an overlay address (section 4), and
 synchronization never depends on its form.
 
 An endpoint needs to be correct only once. Having joined, a machine learns the
@@ -1553,7 +1759,9 @@ because a room that began when the session did would give the first person invit
 hours of work, disclosed by an act that looks like saying hello.
 
 Throughout this specification, "from its beginning" means the beginning of the room,
-never the beginning of a session that belongs to it.
+never the beginning of a session that belongs to it. On a machine whose operator's
+configuration sets how much of each room to keep, it means the oldest turn the machine
+keeps, since the machine has no earlier turn to give.
 
 Before a room exists, a session is an ordinary agent session: nothing is
 captured, injected or shared. Collaboration is something a user starts, not a state
@@ -1755,12 +1963,14 @@ A response is published whole, never summarized.
 A response never includes the assistant's internal reasoning, which is not part of a shared
 conversation.
 
+A response records how many tool calls its turn made, and never the tools' names, their arguments
+or their results, as section 27 describes.
+
 ## Codex responses
 
 A completed Codex response includes its commentary and final answer, in the order
-written. Tool calls are counted without publishing their arguments or results.
-Reasoning is excluded. Capture reads the response records for the completed turn,
-so environment context and records from another turn cannot become a response.
+written. Its tool calls are counted, as every response's are. Reasoning is excluded.
+Capture reads the response records for the completed turn, so environment context and records from another turn cannot become a response.
 The final text reported by the completion hook fills any gap in the transcript
 without duplicating text that was written to disk before the hook ran.
 
@@ -1935,7 +2145,8 @@ found answers most of what a view would.
 
 Seeing a colleague's turn arrive without asking takes a view outside the agent
 session, and that view is a page in the browser, for reading an exchange properly,
-with code and formatting. It reads only from the daemon on the user's own machine.
+with code and formatting. It reads only from a daemon of the user's own, such as the one on the
+computer the browser runs on, or the user's hosted machine, which section 6 describes.
 cogmer works without it: a user who never opens it still has injection and asking.
 
 Each room has its own address:
@@ -1984,7 +2195,9 @@ You're right. The retry path shows...
 The view:
 
 - updates live;
-- shows who wrote each turn, and whose assistant wrote each response;
+- shows who wrote each turn, and whose assistant wrote each response, by the name the
+  user gave the colleague, or by the name they claim with the end of their key, with the
+  derived name beside a colleague not verified or not named;
 - shows the name of the machine each turn came from, apart from the user's name and as
   a name the user asserts, so a reader can tell which of a user's machines a turn came
   from;
@@ -2010,8 +2223,7 @@ The view:
 - says once, above the turns, how many have not been given to the user's assistant, that they are
   included with the next prompt sent in a session in the room, and how to join the room when no session
   is in it, so the user knows why the assistant lacks them and what to do;
-- keeps the reader's place: a turn arriving does not close a list of tool operations the
-  reader opened or clear text the reader selected, and when the reader has scrolled away
+- keeps the reader's place: a turn arriving does not clear text the reader selected, and when the reader has scrolled away
   from the newest turn, a button says how many colleagues' turns arrived and jumps to them,
   and the browser tab's title carries the count;
 - exports the room as a Markdown file, with who wrote each turn, from which machine, when, and
@@ -2092,7 +2304,9 @@ at every prompt of that session.
 
 The whole room is never injected again. The exception is a session that joins a room
 already in progress, which receives the room from its beginning, the room's and not
-any member session's, because a room is bounded by the work it was created for.
+any member session's, because a room is bounded by the work it was created for. On a
+machine that keeps only part of each room, the session receives the room from the oldest
+turn the machine keeps.
 
 ---
 
@@ -2167,11 +2381,16 @@ a claim.
 A display name a user chose (section 6) is still a claim, asserted by the peer, and
 the derived name still anchors it.
 
-The block also carries the label, the name the receiving user gave that peer when
-they paired (section 6), and says it is the name to refer to them by. It is the only
+The block also carries the label, the name the receiving user gave that peer (section 6),
+and says it is the name to refer to them by. It is the only
 name in the block that the user reading the answer also uses. All three names travel
 together, because the label is preferred, not substituted, and what can be checked
 stays checkable.
+
+A colleague the receiving user has not named carries no label in the block. The block says
+that their display name is their own claim, which the user never gave, and gives it with
+the end of their key only to tell people apart, so that the model never treats a claim
+anybody could make as the name of somebody the user knows.
 
 ---
 
@@ -2211,8 +2430,7 @@ Injected context is never summarized by a model.
 
 # 22\. Persistence
 
-Each machine keeps a complete local database of every room a session on it has joined,
-in SQLite:
+Each machine keeps a local database of every room a session on it has joined, in SQLite:
 
 ```
 ~/.cogmer/
@@ -2227,6 +2445,10 @@ in SQLite:
 
 A room's database is named by the room's identifier, never by its name, because names
 may collide and identifiers do not.
+
+A machine keeps every turn of its rooms unless its operator's configuration sets how much
+of each room to keep, so that a user's own computer holds the whole of each room's history
+and an operator who runs machines for many users can bound what each room costs.
 
 A cogmer that finds a machine's stored state in a form newer than it can read neither reads
 nor changes it, and says that the plugin needs updating, so that running an older cogmer never
@@ -2579,18 +2801,24 @@ reopen when a member comes back online.
 
 # 27\. Tool Activity
 
-A response shows how many tool calls its turn made, rather than each call:
+A response shows how many tool calls its turn made, and nothing else about them:
 
 ```
 Assistant — David
 
 I found the problem in VerificationService.ts...
 
-▸ 14 tool operations
+14 tool operations
 ```
 
-The names of the tools a turn called travel with its response. Synchronizing prompts
-and responses comes before anything about tools.
+A turn records only that count. The names of the tools it called, their arguments and their
+results never leave the user's machine, so a colleague cannot learn from a turn which services the
+user has connected, such as a mail connector, or what the session did with them.
+
+A colleague's turn that carries the names of its tools is shown, exported and given to the
+assistant without them, so the names never reach the user who receives it.
+
+Synchronizing prompts and responses comes before anything about tools.
 
 ---
 
@@ -2622,6 +2850,11 @@ still shared with the room.
 
 Nothing a user configures for reaching other machines is committed to a repository.
 
+A machine reads its operator's configuration from one file that only whoever administers
+the computer can change, and follows that file and never whether it is hosted, so that an
+operator sets one value for every machine it runs, a hosted user cannot change it, and a
+user who writes the same file on their own computer gets the same behavior.
+
 ---
 
 # 29\. The Experience We Want
@@ -2635,7 +2868,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, the first time a command needs your identity
 /cogmer:self-status
 → points to the daemon's page: have you used cogmer on another machine?
-→ no: save the recovery phrase, confirm words from it, give your name
+→ no: give your name, then make your passkey and sign your first key on cogmer.ai
 
 # once with each colleague, on a call with them, both at the same time
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
@@ -2747,8 +2980,8 @@ refuses any request that changes something unless it carries the header a page f
 another origin cannot send (section 25).
 
 Making the user's identity, adding a machine and recovering happen in the daemon's
-page, because each shows or takes the recovery phrase or ends in a two-word
-comparison, and neither may pass through the model.
+page, because each has the user's passkey sign, takes the recovery phrase or ends in a
+two-word comparison, and none of these may pass through the model.
 
 Removing and renaming a machine happen in the same page, so that a user manages all
 their machines in one place. `/cogmer:self-machines` opens it.
@@ -2891,12 +3124,15 @@ The product, the plugin and the repository are `cogmer`. The name reaches the mo
 path, the binary, the plugin manifest, the state directory and the release path, and
 nowhere else.
 
-Nothing cryptographic carries the name. Signing uses a namespace that is arbitrary on
+No signing namespace carries the name. Signing uses a namespace that is arbitrary on
 purpose and never changes, because a namespace carrying a product name would make every
 signature ever produced depend on a naming decision. A signature scheme is added beside
 the current one and never edited, so a signature outlives every later change to what an
 event carries, and a rename after real events existed would mean carrying the old
-namespace for ever.
+namespace for ever. A tag that protects only a live exchange can carry the name, since
+nothing signed under it outlives the exchange. A signed record can carry the project's
+domain as data, where a passkey is bound to its site or a record says where a machine or
+a page is reached.
 
 The state directory is `~/.cogmer`, the one place the name reaches the filesystem, and
 nothing derives state from any other name.

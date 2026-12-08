@@ -2,10 +2,7 @@ package main
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	_ "embed"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,9 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
-	"time"
 )
 
 // --- the identity page: where a user identity is made, recovered and given machines ---
@@ -38,29 +33,24 @@ import (
 //go:embed identity.html
 var identityPageSrc string
 
-// createTTL bounds how long a drawn phrase waits for the user to confirm it. A phrase
-// not confirmed in that time is dropped, and the page draws another.
-const createTTL = 30 * time.Minute
-
 // selfFlows holds the identity page's work in progress.
 type selfFlows struct {
-	mu       sync.Mutex
-	creating map[string]*pendingCreate
-	join     *pendingJoin
-	adds     map[string]*pendingAdd
+	mu   sync.Mutex
+	join *pendingJoin
+	adds map[string]*pendingAdd
+	// passkey is each act waiting for the passkey to sign its next record, by that
+	// record's hash; passkeyCreate is an identity waiting for its passkey to be made,
+	// and passkeyUser the user that passkey is, once it is made.
+	passkey       map[string]*passkeyAct
+	passkeyCreate *pendingPasskeyCreate
+	passkeyUser   string
+	// passkeyRecover is a recovery waiting for the passkey to say which it is.
+	passkeyRecover *pendingRecover
 	// acked is, for each of the user's other machines, the hashes of the records it
 	// has acknowledged, so a record is sent to each until it has (D-222, a machine
 	// sends its list to every machine it knows until each has acknowledged). It is in
 	// memory, so a restarted daemon sends everything once more.
 	acked map[string]map[string]bool
-}
-
-// pendingCreate is a phrase drawn and shown, waiting for the user to type back the
-// words at the positions confirm names.
-type pendingCreate struct {
-	phrase  Phrase
-	confirm []int
-	created time.Time
 }
 
 func (d *Daemon) advertised() string {
@@ -82,8 +72,6 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// script asks the guarded routes below.
 	mux.HandleFunc("/identity", d.handleIdentityPage)
 	mux.HandleFunc("/identity/state", guardLocal(d.handleIdentityState))
-	mux.HandleFunc("/identity/phrase", guardLocal(d.handleIdentityPhrase))
-	mux.HandleFunc("/identity/create", guardLocal(d.handleIdentityCreate))
 	mux.HandleFunc("/identity/recover", guardLocal(d.handleIdentityRecover))
 	mux.HandleFunc("/identity/join/start", guardLocal(d.handleJoinStart))
 	mux.HandleFunc("/identity/join/status", guardLocal(d.handleJoinStatus))
@@ -102,6 +90,15 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
 	mux.HandleFunc("/machines/newkey/preview", guardLocal(d.handleNewKeyPreview))
 	mux.HandleFunc("/machines/newkey", guardLocal(d.handleNewKey))
+	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
+	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
+	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
+	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
+	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
+	mux.HandleFunc("/identity/move/start", guardLocal(d.handleMoveStart))
+	mux.HandleFunc("/identity/move/finish", guardLocal(d.handleMoveFinish))
+	mux.HandleFunc("/identity/move/afresh", guardLocal(d.handleMoveFinish))
+	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
 }
 
 func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
@@ -147,6 +144,16 @@ type identityState struct {
 	Hostname    string `json:"hostname"`
 	Machine     string `json:"machine"`
 	CanCertify  bool   `json:"canCertify"`
+	// Move is how a move to a passkey stands, for a user whose identity came from a
+	// recovery phrase (D-331).
+	Move *moveState `json:"move,omitempty"`
+	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
+	// key is a passkey for the site cogmer.ai), whose page signs on the signing page.
+	Passkey bool `json:"passkey,omitempty"`
+	// Suspended is true for a passkey's user when this machine is not certified under the
+	// current shared key, as after a recovery whose key lost to another of one length,
+	// and the page offers to sign a new key on the current one (D-309).
+	Suspended bool `json:"suspended,omitempty"`
 	// Cloud is true in a cloud session, whose page adds, removes and certifies nothing.
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
@@ -169,6 +176,13 @@ func (d *Daemon) identityState() identityState {
 	}
 	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
 	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
+	st.Passkey = IsP256ID(id.User)
+	if st.Passkey {
+		if ms, ok := d.members.UserState(id.User, nil).Machines[id.PeerID]; !ok || !ms.Current {
+			st.Suspended = true
+		}
+	}
+	st.Move = d.moveView()
 	st.Machines = d.machineViews()
 	return st
 }
@@ -243,89 +257,11 @@ func (m *Membership) highestSerial(user string) uint64 {
 
 // --- creating a user: the phrase, its confirmation, and the first machine ---
 
-type phraseResponse struct {
-	CreateID string   `json:"createId,omitempty"`
-	Words    []string `json:"words,omitempty"`
-	// Confirm is the positions, counted from 1, of the words the user types back.
-	Confirm []int  `json:"confirm,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-// handleIdentityPhrase draws the phrase of a new user and shows it. This response
-// is the only one that ever carries the words.
-func (d *Daemon) handleIdentityPhrase(w http.ResponseWriter, r *http.Request) {
-	if d.isCloudSession() {
-		writeJSON(w, phraseResponse{Error: cloudNoPhrase})
-		return
-	}
-	if d.id.HasUser() {
-		writeJSON(w, phraseResponse{Error: "this machine already speaks for a user"})
-		return
-	}
-	draw := d.newPhrase
-	if draw == nil {
-		draw = NewPhrase
-	}
-	p, err := draw()
-	if err != nil {
-		writeJSON(w, phraseResponse{Error: "could not draw a phrase from the system's random source"})
-		return
-	}
-	confirm, err := confirmPositions(3)
-	if err != nil {
-		writeJSON(w, phraseResponse{Error: "could not choose words to confirm"})
-		return
-	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		writeJSON(w, phraseResponse{Error: "could not draw an identifier for this page"})
-		return
-	}
-	cid := base64.RawURLEncoding.EncodeToString(raw)
-	d.flows.mu.Lock()
-	if d.flows.creating == nil {
-		d.flows.creating = map[string]*pendingCreate{}
-	}
-	for k, v := range d.flows.creating {
-		if time.Since(v.created) > createTTL {
-			v.phrase = Phrase{}
-			delete(d.flows.creating, k)
-		}
-	}
-	d.flows.creating[cid] = &pendingCreate{phrase: p, confirm: confirm, created: time.Now()}
-	d.flows.mu.Unlock()
-	out := phraseResponse{CreateID: cid, Words: p.Words()}
-	for _, c := range confirm {
-		out.Confirm = append(out.Confirm, c+1)
-	}
-	writeJSON(w, out)
-}
-
-// confirmPositions picks n distinct positions of the phrase, in order.
-func confirmPositions(n int) ([]int, error) {
-	seen := map[int]bool{}
-	var out []int
-	for len(out) < n {
-		var b [2]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			return nil, err
-		}
-		p := int(binary.BigEndian.Uint16(b[:])) % phraseWords
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
-	sort.Ints(out)
-	return out, nil
-}
-
+// createRequest is the name colleagues will see and this machine's name, asked for
+// before a passkey is made.
 type createRequest struct {
-	CreateID string `json:"createId"`
-	// Words maps a position, counted from 1, to the word the user typed for it.
-	Words       map[int]string `json:"words"`
-	DisplayName string         `json:"displayName"`
-	MachineName string         `json:"machineName"`
+	DisplayName string `json:"displayName"`
+	MachineName string `json:"machineName"`
 }
 
 type identityResult struct {
@@ -339,71 +275,6 @@ type identityResult struct {
 // is not a place the user controls (D-223) and its identity comes from its cloud value
 // (D-246).
 const cloudNoPhrase = "This is a cloud session, which never takes your recovery phrase and takes its identity from the cloud value in its environment."
-
-// handleIdentityCreate makes the user once the words typed back match the phrase:
-// the master key certifies shared key 1, the shared key certifies this machine, and
-// the master key and the phrase are dropped (D-230; D-219, a user is a master key that
-// certifies machines through a shared key). A wrong word refuses, naming its position
-// and never a word.
-func (d *Daemon) handleIdentityCreate(w http.ResponseWriter, r *http.Request) {
-	var req createRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
-	if display == "" {
-		writeJSON(w, identityResult{Error: "Give the name your colleagues will see."})
-		return
-	}
-	if machine == "" {
-		writeJSON(w, identityResult{Error: "Give this machine a name."})
-		return
-	}
-	d.flows.mu.Lock()
-	pc, ok := d.flows.creating[req.CreateID]
-	d.flows.mu.Unlock()
-	if !ok || time.Since(pc.created) > createTTL {
-		writeJSON(w, identityResult{Error: "This phrase is no longer waiting. Start again, and a new phrase is drawn."})
-		return
-	}
-	words := pc.phrase.Words()
-	for _, pos := range pc.confirm {
-		typed := strings.TrimSpace(req.Words[pos+1])
-		if !strings.EqualFold(typed, words[pos]) {
-			writeJSON(w, identityResult{Error: fmt.Sprintf(
-				"Word %d does not match the phrase. Check what you wrote down, since recovery needs every word.", pos+1)})
-			return
-		}
-	}
-	d.flows.mu.Lock()
-	delete(d.flows.creating, req.CreateID)
-	d.flows.mu.Unlock()
-	user, err := d.makeUser(pc.phrase, display, machine)
-	pc.phrase = Phrase{}
-	if err != nil {
-		writeJSON(w, identityResult{Error: err.Error()})
-		return
-	}
-	writeJSON(w, identityResult{Status: "created", User: user})
-}
-
-// makeUser derives the master key from p, certifies shared key 1 and this machine as
-// serial 1, writes shared.key and identity.json, and zeroes the master key.
-func (d *Daemon) makeUser(p Phrase, display, machine string) (string, error) {
-	master := p.MasterKey()
-	defer zero(master)
-	user := PeerIDFromPublic(master.Public().(ed25519.PublicKey))
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		return "", err
-	}
-	chain := Chain{
-		Shared:  CertifySharedKey(master, 1, sharedPub),
-		Machine: CertifyMachine(shared, user, 1, d.id.private.Public().(ed25519.PublicKey), KindMachine, machine, 1),
-	}
-	return user, d.becomeUser(user, display, chain, shared, 1)
-}
 
 // becomeUser makes this machine one of user's: the shared key in shared.key, the
 // chain in identity.json and membership.db, and the daemon presenting the chain from
@@ -433,6 +304,10 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	if err := saveIdentityIn(home, &next); err != nil {
 		return err
 	}
+	// A hosted machine's new chain carries its operator's certificates, which are kept
+	// beside identity.json and never in it (D-357).
+	attachHosting(&next, home)
+	d.hostingStamp = hostingStamp(home)
 	d.id = &next
 	d.tls.reset()
 	// The rooms this machine joined before it had a user identity are carried into it,
@@ -446,12 +321,40 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 // user, adding a machine and recovering keep it in becomeUser; this is for a daemon
 // starting with a chain already in identity.json.
 func (d *Daemon) storeOwnChain() {
+	// The hosting file is read again whenever the chain is kept, so that it carries the
+	// operator's newest certificates (D-357, a hosted machine is marked by a certificate
+	// from its operator's key).
+	d.reloadHosting(true)
 	if !d.id.HasUser() {
 		return
 	}
 	if err := d.members.StoreChain(*d.id.Chain); err != nil {
 		log.Printf("identity: this machine's own certificates were not kept: %v", err)
 	}
+}
+
+// chainFromRecords is the chain the user's records in members give the key machine: its
+// winning certificate and the winning shared-key certificate of that certificate's
+// version, which verify together. A renaming and a restored machine's new key take their
+// chain from it.
+func chainFromRecords(members *Membership, user, machine string) (Chain, bool) {
+	certs, _ := members.displayCerts(user)
+	cert, ok := certs[machine]
+	if !ok {
+		return Chain{}, false
+	}
+	rs, _, _ := members.IdentityRecords(user)
+	st := Resolve(user, rs)
+	for _, c := range rs.Shared {
+		if c.Version == cert.SharedVersion && c.SharedKey == st.SharedKeys[c.Version] {
+			chain := Chain{Shared: c, Machine: cert}
+			if _, err := chain.Verify(user, machine); err != nil {
+				return Chain{}, false
+			}
+			return chain, true
+		}
+	}
+	return Chain{}, false
 }
 
 // saveIdentityIn writes identity.json into dir. The private key is never in it.
@@ -591,28 +494,41 @@ func (d *Daemon) certifyMachine(machine, name string) error {
 	if !id.HasUser() {
 		return errors.New("this machine speaks for no user")
 	}
-	pub, err := PublicFromPeerID(machine)
-	if err != nil {
-		return err
-	}
-	shared, version, ok, err := loadSharedKeyIn(d.homeDirectory())
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("this machine holds no shared key, so it cannot certify a machine")
-	}
 	kind := KindMachine
 	if certs, _ := d.members.displayCerts(id.User); certs[machine].Kind != "" {
 		kind = certs[machine].Kind
 	}
-	cert := CertifyMachine(shared, id.User, version, pub, kind, name, d.members.highestSerial(id.User)+1)
+	_, err := certifyMachineIn(d.homeDirectory(), d.members, id.User, machine, name, kind)
+	return err
+}
+
+// certifyMachineIn signs a certificate for machine, one of user's machines, under name
+// and kind and the next serial, with the shared key held in the state directory dir,
+// and keeps it with the user's records in members. A renaming, an addition and a
+// restored machine's new key (D-367, a machine restored from a copy taken while it ran
+// is given a new key, and its old key is retired with every event it signed still
+// counting) all certify through it.
+func certifyMachineIn(dir string, members *Membership, user, machine, name, kind string) (MachineCert, error) {
+	pub, err := PublicFromPeerID(machine)
+	if err != nil {
+		return MachineCert{}, err
+	}
+	shared, version, ok, err := loadSharedKeyIn(dir)
+	if err != nil {
+		return MachineCert{}, err
+	}
+	if !ok {
+		return MachineCert{}, errors.New("this machine holds no shared key, so it cannot certify a machine")
+	}
+	cert := CertifyMachine(shared, user, version, pub, kind, name, members.highestSerial(user)+1)
 	body, err := json.Marshal(cert)
 	if err != nil {
-		return err
+		return MachineCert{}, err
 	}
-	_, _, err = d.members.PutIdentityRecord(RecordMachine, id.User, body)
-	return err
+	if _, _, err := members.PutIdentityRecord(RecordMachine, user, body); err != nil {
+		return MachineCert{}, err
+	}
+	return cert, nil
 }
 
 // refreshOwnChain takes as this machine's chain the certificate its user's records
@@ -623,32 +539,15 @@ func (d *Daemon) refreshOwnChain() {
 	if !id.HasUser() {
 		return
 	}
-	certs, _ := d.members.displayCerts(id.User)
-	cert, ok := certs[id.PeerID]
-	if !ok || cert.Hash() == id.Chain.Machine.Hash() {
-		return
-	}
-	rs, _, _ := d.members.IdentityRecords(id.User)
-	st := Resolve(id.User, rs)
-	var shared *SharedKeyCert
-	for i, c := range rs.Shared {
-		if c.Version == cert.SharedVersion && c.SharedKey == st.SharedKeys[c.Version] {
-			shared = &rs.Shared[i]
-			break
-		}
-	}
-	if shared == nil {
-		return
-	}
-	chain := Chain{Shared: *shared, Machine: cert}
-	if _, err := chain.Verify(id.User, id.PeerID); err != nil {
+	chain, ok := chainFromRecords(d.members, id.User, id.PeerID)
+	if !ok || chain.Machine.Hash() == id.Chain.Machine.Hash() {
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := *d.id
 	next.Chain = &chain
-	next.MachineID = cert.Name
+	next.MachineID = chain.Machine.Name
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
 		return
 	}

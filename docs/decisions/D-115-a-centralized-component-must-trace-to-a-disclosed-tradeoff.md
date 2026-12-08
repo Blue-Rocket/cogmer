@@ -15,8 +15,8 @@ thing is not yet defensible and names the part that is missing, and it does not 
 - A compromise that buys the builders convenience, operational simplicity or data is not one that
   benefits the person, however small. W-82 in `docs/writing.md`.
 - The relay is forced and not chosen, since two people behind strict NAT cannot reach each other
-  otherwise, so the alternative is not a purer system and is no collaboration. D-068 (tailcat is
-  the cross-network transport, behind our own dialer).
+  otherwise, so the alternative is not a purer system and is no collaboration. D-338 (a dialer reaches
+  a machine through the relay by its key).
 - The model provider is the least obvious of the three, since a colleague's words reach the
   user's provider on the user's subscription, which nobody would assume. §28 (configuration).
 

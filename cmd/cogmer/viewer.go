@@ -205,7 +205,7 @@ func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {
 // when the daemon cannot make one.
 func cloudWatchLine(room string) string {
 	body, _ := json.Marshal(map[string]string{"room": room})
-	resp, err := localPost(&http.Client{Timeout: 3 * time.Second}, "http://"+addr()+"/view/link", body)
+	resp, err := localPost(localClient(3*time.Second), "http://"+addr()+"/view/link", body)
 	if err != nil {
 		return "the room's page is in this cloud workspace and no browser of yours reaches it, and the link for yours could not be made because the daemon did not answer"
 	}

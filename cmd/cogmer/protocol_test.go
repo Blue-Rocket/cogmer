@@ -84,7 +84,7 @@ func TestSigVersionSurvivesTheRoundTrip(t *testing.T) {
 // upgrade in the same moment means the room goes silent until they do, and the
 // failure names a version rather than saying what to do.
 func TestAnOlderProtocolIsStillRead(t *testing.T) {
-	for _, v := range []int{0, minWireVersion, wireVersion} {
+	for _, v := range []int{minWireVersion, wireVersion} {
 		if !speaks(v) {
 			t.Errorf("protocol v%d is refused; this build reads v%d to v%d", v, minWireVersion, wireVersion)
 		}

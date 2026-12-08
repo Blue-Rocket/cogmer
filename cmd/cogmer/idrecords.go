@@ -52,12 +52,42 @@ const idRecordScheme = 1
 // which is never edited (D-058, signature schemes are kept, never replaced).
 const cloudRemovalScheme = 2
 
+// The records the user's passkey signs (D-309, a user's master key is a passkey for the
+// site cogmer.ai), each with its scheme among the bytes signed and a WebAuthn assertion
+// over its hash in place of an Ed25519 signature (D-330, a record the passkey signs is a
+// WebAuthn assertion over the hash of its fields, its scheme among them). A shared-key
+// certificate under passkeySharedScheme names the certificate before it, so that its
+// version is the length of its chain (D-310, a shared key's version is the length of the
+// chain of certificates that leads to it). The two removals are the master's removal of
+// a machine and of a cloud key, beside schemes 1 and 2, which a shared key, a machine
+// and an Ed25519 master go on signing.
+const (
+	passkeySharedScheme       = 2
+	passkeyRemovalScheme      = 3
+	passkeyCloudRemovalScheme = 4
+)
+
+// retirementScheme is the removal of a machine key that a restored machine no longer
+// holds, which names no cutoff: every event the key signed goes on counting, and the key
+// may no longer connect, sync or be admitted (D-367, a machine restored from a copy taken
+// while it ran is given a new key, and its old key is retired with every event it signed
+// still counting). It stands beside schemes 1 to 4, and only a shared key signs it.
+const retirementScheme = 5
+
 type SharedKeyCert struct {
 	Scheme    int    `json:"scheme"`
 	User      string `json:"user"`
 	Version   uint64 `json:"version"`
 	SharedKey string `json:"sharedKey"`
 	Signature string `json:"signature"`
+	// Previous is the hash of the certificate before this one in base64url, and
+	// Disowns the hash of the first of the certificates before it that the user did not
+	// make, which disowns that one and every one after it before this one (D-314, a user
+	// can disown a shared key they did not make), each empty when there is none.
+	// Only a certificate the passkey signs has them, or the assertion.
+	Previous  string     `json:"previous,omitempty"`
+	Disowns   string     `json:"disowns,omitempty"`
+	Assertion *Assertion `json:"assertion,omitempty"`
 }
 
 type MachineCert struct {
@@ -106,16 +136,23 @@ type Removal struct {
 	Cutoffs        []RoomCutoff    `json:"cutoffs"`
 	SessionCutoffs []SessionCutoff `json:"sessionCutoffs,omitempty"`
 	Signature      string          `json:"signature"`
+	Assertion      *Assertion      `json:"assertion,omitempty"`
 }
 
 // Chain is what a key sends to show that it speaks for a user. A session
 // certificate is present only under a cloud key, since a cloud key never signs
 // an event itself, and each session numbers its own events (D-216, a cloud
 // session signs with a key of its own).
+//
+// Hosting is present only for a machine an operator hosts, and carries the operator's
+// certificate and the one the operator's key gave the machine (D-357, a hosted machine
+// is marked by a certificate from its operator's key). It is not signed with the event, so a relay can drop it and a
+// receiver then takes the machine for one its user runs.
 type Chain struct {
 	Shared  SharedKeyCert `json:"shared"`
 	Machine MachineCert   `json:"machine"`
 	Session *SessionCert  `json:"session,omitempty"`
+	Hosting *Hosting      `json:"hosting,omitempty"`
 }
 
 // ChainLink is what a verified chain says about the key at its end.
@@ -128,6 +165,8 @@ type ChainLink struct {
 	Serial        uint64
 	Signer        string // the key that signs: the machine key, or the session key
 	Expires       string // a session certificate's expiry, empty otherwise
+	// Hosted is the operator that hosts the machine, for a chain that carries one.
+	Hosted *HostedLink
 }
 
 // idBytes builds signing bytes in the encoding events use: a string is its
@@ -198,6 +237,24 @@ func (c SharedKeyCert) signingBytes() ([]byte, error) {
 		b.num(c.Version)
 		b.str(c.SharedKey)
 		return b, nil
+	case passkeySharedScheme:
+		prev, err := hashField("previous", c.Previous)
+		if err != nil {
+			return nil, err
+		}
+		disowns, err := hashField("disowns", c.Disowns)
+		if err != nil {
+			return nil, err
+		}
+		var b idBytes
+		b.str(protocolNamespace + "/shared-key-cert/v2")
+		b.num(passkeySharedScheme)
+		b.str(c.User)
+		b.num(c.Version)
+		b.str(string(prev))
+		b.str(string(disowns))
+		b.str(c.SharedKey)
+		return b, nil
 	default:
 		return nil, unknownScheme(fmt.Sprintf("shared-key certificate v%d", c.Version), c.Scheme)
 	}
@@ -218,6 +275,12 @@ func (c SharedKeyCert) Verify() error {
 	if err != nil {
 		return err
 	}
+	if c.Scheme == passkeySharedScheme {
+		return c.verifyPasskey(msg)
+	}
+	if c.Assertion != nil || c.Previous != "" || c.Disowns != "" {
+		return errors.New("an Ed25519 shared-key certificate carries a field only a passkey's certificate has")
+	}
 	if c.Version == 0 {
 		return errors.New("shared key version is 0; versions start at 1")
 	}
@@ -232,6 +295,74 @@ func (c SharedKeyCert) Verify() error {
 		return fmt.Errorf("user: %w", err)
 	}
 	return checkID(master, msg, c.Signature, "the master key the certificate names")
+}
+
+// hashField reads a record's hash written in base64url, or an empty string for none.
+func hashField(name, s string) ([]byte, error) {
+	if s == "" {
+		return nil, nil
+	}
+	raw, err := b64Strict.DecodeString(s)
+	if err != nil || len(raw) != 32 {
+		return nil, fmt.Errorf("%s is not a record's hash in base64url", name)
+	}
+	return raw, nil
+}
+
+// HashString writes a record's hash as a certificate names it.
+func HashString(h [32]byte) string { return b64Strict.EncodeToString(h[:]) }
+
+// NewPasskeySharedCert is the certificate of shared under the passkey user, following
+// the certificate whose hash is previous, or first when previous is nil, and disowning
+// the one whose hash is disowns when it is not nil. It carries no assertion: its Hash
+// is the challenge the passkey signs, and the assertion it gives is set in Assertion.
+func NewPasskeySharedCert(user string, previous *SharedKeyCert, disowns *[32]byte, shared ed25519.PublicKey) SharedKeyCert {
+	c := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: 1, SharedKey: PeerIDFromPublic(shared)}
+	if previous != nil {
+		c.Version = previous.Version + 1
+		c.Previous = HashString(previous.Hash())
+	}
+	if disowns != nil {
+		c.Disowns = HashString(*disowns)
+	}
+	return c
+}
+
+// verifyPasskey checks what a passkey's certificate says of itself: its shape, and
+// that the passkey its user names signed it. Whether the certificate it follows exists
+// and has the version before its own, and whether the one it disowns is before it in
+// its chain, needs the user's other records, and Resolve decides it.
+func (c SharedKeyCert) verifyPasskey(msg []byte) error {
+	if c.Signature != "" {
+		return errors.New("a passkey's shared-key certificate carries an Ed25519 signature")
+	}
+	if c.Assertion == nil {
+		return errors.New("a passkey's shared-key certificate carries no assertion")
+	}
+	if c.Version == 0 {
+		return errors.New("shared key version is 0; versions start at 1")
+	}
+	if c.Version >= maxSharedVersion {
+		return fmt.Errorf("shared key version %d is at or above %d, so no version could follow it", c.Version, maxSharedVersion)
+	}
+	if (c.Version == 1) != (c.Previous == "") {
+		return fmt.Errorf("shared-key certificate of version %d names %s certificate before it; only version 1 names none",
+			c.Version, map[bool]string{true: "no", false: "a"}[c.Previous == ""])
+	}
+	if c.Disowns != "" && c.Previous == "" {
+		return errors.New("the first shared-key certificate disowns a certificate, and none is before it")
+	}
+	if _, err := PublicFromPeerID(c.SharedKey); err != nil {
+		return fmt.Errorf("shared key: %w", err)
+	}
+	master, err := P256FromID(c.User)
+	if err != nil {
+		return fmt.Errorf("user: %w", err)
+	}
+	if err := c.Assertion.VerifyOver(master, sha256.Sum256(msg)); err != nil {
+		return fmt.Errorf("the user's passkey: %w", err)
+	}
+	return nil
 }
 
 // CertifyMachine has a shared key vouch for a machine or cloud key. The version
@@ -400,10 +531,45 @@ func sessionCutoffLess(a, b SessionCutoff) bool {
 	return a.Session < b.Session
 }
 
+// SignRetirement signs, with the shared key of version signerVersion, the retirement of
+// machine, a removal that names no cutoff, so that every event machine signed goes on
+// counting (D-367, a machine restored from a copy taken while it ran is given a new key,
+// and its old key is retired with every event it signed still counting).
+func SignRetirement(signer ed25519.PrivateKey, signerVersion uint64, user, machine string) (Removal, error) {
+	r := Removal{
+		Scheme:        retirementScheme,
+		User:          user,
+		Machine:       machine,
+		SignerLevel:   LevelShared,
+		Signer:        PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
+		SignerVersion: signerVersion,
+		Cutoffs:       []RoomCutoff{},
+	}
+	if err := r.checkShape(); err != nil {
+		return Removal{}, err
+	}
+	msg, _ := r.signingBytes()
+	r.Signature = signID(signer, msg)
+	return r, nil
+}
+
+// Retires reports whether r is a retirement, which names no cutoff and leaves every
+// event of its machine counting.
+func (r Removal) Retires() bool { return r.Scheme == retirementScheme }
+
 // Again signs r's cutoffs anew with signer, under r's own scheme, for a removal
 // carried over to a new shared key (D-220, a removal names the last event of a
 // machine that counts).
 func (r Removal) Again(signer ed25519.PrivateKey, level Level, signerVersion uint64) (Removal, error) {
+	if r.isPasskey() {
+		return Removal{}, errors.New("a removal the passkey signed is the master's, and no shared key signs it again")
+	}
+	if r.Retires() {
+		if level != LevelShared {
+			return Removal{}, errors.New("only a shared key signs a retirement")
+		}
+		return SignRetirement(signer, signerVersion, r.User, r.Machine)
+	}
 	if r.Scheme == cloudRemovalScheme {
 		return SignCloudRemoval(signer, level, signerVersion, r.User, r.Machine, r.SessionCutoffs)
 	}
@@ -415,6 +581,14 @@ func (r Removal) Again(signer ed25519.PrivateKey, level Level, signerVersion uin
 // two cutoffs to choose between, impossible to sign or accept. A cutoff of the kind
 // the removal's scheme does not sign is refused, since nothing vouches for it.
 func (r Removal) checkShape() error {
+	if r.isPasskey() {
+		if r.SignerLevel != LevelMaster || r.Signer != r.User {
+			return errors.New("a removal the passkey signs is the master's, signed by the user the removal names")
+		}
+		if _, err := P256FromID(r.User); err != nil {
+			return fmt.Errorf("user: %w", err)
+		}
+	}
 	switch r.SignerLevel {
 	case LevelShared:
 		if r.SignerVersion == 0 {
@@ -431,7 +605,16 @@ func (r Removal) checkShape() error {
 	if _, err := PublicFromPeerID(r.Machine); err != nil {
 		return fmt.Errorf("removed machine: %w", err)
 	}
-	if r.Scheme == cloudRemovalScheme {
+	if r.Retires() {
+		if r.SignerLevel != LevelShared {
+			return errors.New("a retirement is signed by a shared key, and by no other")
+		}
+		if len(r.Cutoffs) > 0 || len(r.SessionCutoffs) > 0 {
+			return errors.New("a retirement names a cutoff, which its scheme does not sign")
+		}
+		return nil
+	}
+	if r.Scheme == cloudRemovalScheme || r.Scheme == passkeyCloudRemovalScheme {
 		if len(r.Cutoffs) > 0 {
 			return errors.New("a removal of a cloud key names a room cutoff, which its scheme does not sign")
 		}
@@ -493,6 +676,47 @@ func (r Removal) signingBytes() ([]byte, error) {
 			b.num(uint64(c.Sequence))
 		}
 		return b, nil
+	case passkeyRemovalScheme:
+		var b idBytes
+		b.str(protocolNamespace + "/removal/v3")
+		b.num(passkeyRemovalScheme)
+		b.str(r.User)
+		b.str(r.Machine)
+		b.num(uint64(r.SignerLevel))
+		b.str(r.Signer)
+		b.num(r.SignerVersion)
+		b.num(uint64(len(r.Cutoffs)))
+		for _, c := range r.Cutoffs {
+			b.str(c.Room)
+			b.num(uint64(c.Sequence))
+		}
+		return b, nil
+	case passkeyCloudRemovalScheme:
+		var b idBytes
+		b.str(protocolNamespace + "/cloud-removal/v4")
+		b.num(passkeyCloudRemovalScheme)
+		b.str(r.User)
+		b.str(r.Machine)
+		b.num(uint64(r.SignerLevel))
+		b.str(r.Signer)
+		b.num(r.SignerVersion)
+		b.num(uint64(len(r.SessionCutoffs)))
+		for _, c := range r.SessionCutoffs {
+			b.str(c.Room)
+			b.str(c.Session)
+			b.num(uint64(c.Sequence))
+		}
+		return b, nil
+	case retirementScheme:
+		var b idBytes
+		b.str(protocolNamespace + "/retirement/v5")
+		b.num(retirementScheme)
+		b.str(r.User)
+		b.str(r.Machine)
+		b.num(uint64(r.SignerLevel))
+		b.str(r.Signer)
+		b.num(r.SignerVersion)
+		return b, nil
 	case cloudRemovalScheme:
 		var b idBytes
 		b.str(protocolNamespace + "/cloud-removal/v2")
@@ -526,10 +750,72 @@ func (r Removal) VerifyBy(pub ed25519.PublicKey) error {
 	if err := r.checkShape(); err != nil {
 		return err
 	}
+	if r.isPasskey() {
+		return errors.New("a removal the passkey signs is checked against the passkey, not an Ed25519 key")
+	}
+	if r.Assertion != nil {
+		return errors.New("an Ed25519 removal carries an assertion, which only a passkey's removal has")
+	}
 	if r.Signer != PeerIDFromPublic(pub) {
 		return errors.New("removal names a signer other than the key checking it")
 	}
 	return checkID(pub, msg, r.Signature, "the signer the removal names")
+}
+
+func (r Removal) isPasskey() bool {
+	return r.Scheme == passkeyRemovalScheme || r.Scheme == passkeyCloudRemovalScheme
+}
+
+// Verify checks the removal's shape and that the key it names as its signer made it:
+// the user's passkey for a removal under a passkey's scheme, and an Ed25519 key for
+// any other.
+func (r Removal) Verify() error {
+	msg, err := r.signingBytes()
+	if err != nil {
+		return err
+	}
+	if !r.isPasskey() {
+		pub, err := PublicFromPeerID(r.Signer)
+		if err != nil {
+			return fmt.Errorf("signer: %w", err)
+		}
+		return r.VerifyBy(pub)
+	}
+	if err := r.checkShape(); err != nil {
+		return err
+	}
+	if r.Signature != "" {
+		return errors.New("a passkey's removal carries an Ed25519 signature")
+	}
+	if r.Assertion == nil {
+		return errors.New("a passkey's removal carries no assertion")
+	}
+	master, _ := P256FromID(r.User) // checkShape has read it
+	if err := r.Assertion.VerifyOver(master, sha256.Sum256(msg)); err != nil {
+		return fmt.Errorf("the user's passkey: %w", err)
+	}
+	return nil
+}
+
+// NewPasskeyRemoval is the master's removal of machine, under the scheme whose cutoffs
+// name rooms, with no assertion yet: its Hash is the challenge the passkey signs. The
+// cutoffs are sorted by room, as SignRemoval sorts them.
+func NewPasskeyRemoval(user, machine string, cutoffs []RoomCutoff) (Removal, error) {
+	sorted := append([]RoomCutoff{}, cutoffs...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Room < sorted[j].Room })
+	r := Removal{Scheme: passkeyRemovalScheme, User: user, Machine: machine, SignerLevel: LevelMaster,
+		Signer: user, Cutoffs: sorted}
+	return r, r.checkShape()
+}
+
+// NewPasskeyCloudRemoval is the master's removal of the cloud key cloud, whose cutoffs
+// name a room and a session key, with no assertion yet.
+func NewPasskeyCloudRemoval(user, cloud string, cutoffs []SessionCutoff) (Removal, error) {
+	sorted := append([]SessionCutoff{}, cutoffs...)
+	sort.Slice(sorted, func(i, j int) bool { return sessionCutoffLess(sorted[i], sorted[j]) })
+	r := Removal{Scheme: passkeyCloudRemovalScheme, User: user, Machine: cloud, SignerLevel: LevelMaster,
+		Signer: user, Cutoffs: []RoomCutoff{}, SessionCutoffs: sorted}
+	return r, r.checkShape()
 }
 
 // Verify checks that the chain ends at user's master key and that its last key
@@ -572,7 +858,17 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		if c.Session != nil {
 			return ChainLink{}, errors.New("session certificate under a machine key, which only a cloud key may issue")
 		}
+		if c.Hosting != nil {
+			h, err := c.Hosting.Verify(user, m.Machine)
+			if err != nil {
+				return ChainLink{}, fmt.Errorf("hosting: %w", err)
+			}
+			link.Hosted = &h
+		}
 	case KindCloud:
+		if c.Hosting != nil {
+			return ChainLink{}, errors.New("hosting certificates under a cloud key, which no operator hosts")
+		}
 		ss := c.Session
 		if ss == nil {
 			return ChainLink{}, errors.New("session certificate missing: a cloud key never signs for itself")
@@ -606,6 +902,9 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 // sync request or an admission proof. An expiry that does not parse is refused
 // rather than read as never expiring.
 func (l ChainLink) LiveAt(now time.Time) error {
+	if l.Hosted != nil {
+		return l.Hosted.LiveAt(now)
+	}
 	if l.Kind != KindCloud {
 		return nil
 	}

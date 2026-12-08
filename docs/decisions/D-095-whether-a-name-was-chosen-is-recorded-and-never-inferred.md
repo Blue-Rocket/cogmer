@@ -20,7 +20,7 @@ carries (D-219, a user is a master key that certifies machines through a shared 
 - Renaming changes nothing others rely on. Turns sent earlier keep the name they carried,
   because events are immutable, and the label a colleague gave is theirs, so a rename cannot
   change what anybody else calls the user. §7 (event model), D-094 (the name you chose leads
-  in the view, with the derived name beside it).
+  in the view, with the derived name beside a colleague not verified or not named).
 
 **Rejected.**
 - *Inferring that a name was chosen because it differs from the guess.* A user whose username

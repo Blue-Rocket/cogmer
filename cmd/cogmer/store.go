@@ -78,7 +78,17 @@ type Store struct {
 	// imageDir holds the room's pasted images as files named by their hash (D-213). It is
 	// fixed when the store opens, since the state directory is resolved from the environment.
 	imageDir string
+	// id is the identifier the database made when it was made, which a database made
+	// again in its place does not share (D-320).
+	id string
 }
+
+// storeIdentitySchema holds the identifier a room database makes for itself when it is
+// made, or when it is first opened by a program that has the table, so that a record
+// kept elsewhere of a row in it can tell this database from one made again in its place.
+const storeIdentitySchema = `
+CREATE TABLE IF NOT EXISTS store_identity (id TEXT NOT NULL);
+INSERT INTO store_identity (id) SELECT lower(hex(randomblob(16))) WHERE NOT EXISTS (SELECT 1 FROM store_identity);`
 
 const schema = `
 CREATE TABLE IF NOT EXISTS events (
@@ -113,6 +123,11 @@ CREATE TABLE IF NOT EXISTS events (
   chain             TEXT,
   identity_version  INTEGER,
   removals_seen     TEXT,
+  -- The bytes of the event's text, metadata and certificate chain, which a turn counts for
+  -- against a retention (D-364, a daemon keeps of each room only the newest history its
+  -- operator's configuration file allows). NULL in a row an earlier program wrote, which is
+  -- measured where it is read.
+  size              INTEGER,
   -- An event is identified by its signer, room and sequence, since each machine of a
   -- user numbers its own events (D-239, an event a machine signs for its user names the signing key; D-027, a sequence conflict is quarantined).
   -- For a v3 event the signer is the peer, so this is the old (peer_id,
@@ -120,6 +135,33 @@ CREATE TABLE IF NOT EXISTS events (
   UNIQUE(signer, peer_sequence)
 );
 CREATE INDEX IF NOT EXISTS idx_events_room ON events(room_id, rowid_alias);
+
+-- For each signer of a room, the highest sequence up to which the room holds every
+-- one of the signer's events, as the last poll found it. A poll reads the signer's
+-- events from there, so that its cost is that of what arrived since and not of the
+-- room's history. A store made before this table gains it when it opens, empty, and
+-- the first poll fills it.
+CREATE TABLE IF NOT EXISTS held_runs (
+  room_id TEXT NOT NULL,
+  signer  TEXT NOT NULL,
+  through INTEGER NOT NULL,
+  PRIMARY KEY (room_id, signer)
+);
+
+-- For each machine that polled the room, the sequence of each signer up to which its
+-- last poll said it held the signer's events, kept only on a hosted machine, which
+-- judges from it whether any machine lacks an event it holds (D-351, a hosted machine
+-- keeps a file that says whether any machine lacks what it holds). A row whose signer
+-- is empty says that the machine polled, which a poll that holds nothing shows by no
+-- other row. A store made before this table gains it when it opens, empty.
+CREATE TABLE IF NOT EXISTS polled_held (
+  room_id TEXT NOT NULL,
+  machine TEXT NOT NULL,
+  user    TEXT NOT NULL,
+  signer  TEXT NOT NULL,
+  through INTEGER NOT NULL,
+  PRIMARY KEY (room_id, machine, signer)
+);
 
 -- Events that could not be stored because their (peer_id, peer_sequence) was
 -- already held by a DIFFERENT event. Quarantined rather than dropped: discarding
@@ -162,6 +204,16 @@ CREATE TABLE IF NOT EXISTS pending_injection (
 );
 CREATE INDEX IF NOT EXISTS idx_pending_session ON pending_injection(origin_session_id);
 
+-- Where each session's last stop finished reading its transcript (D-318): the path, the byte
+-- after the last complete line read, and the sha256 of the bytes before that byte. The next
+-- stop reads from there.
+CREATE TABLE IF NOT EXISTS transcript_cursor (
+  origin_session_id TEXT PRIMARY KEY,
+  path              TEXT NOT NULL,
+  end_offset        INTEGER NOT NULL,
+  tail_sha256       TEXT NOT NULL
+);
+
 -- Where each pasted image a room's events name stands on this machine (D-213). The event
 -- names the image and its hash; this is whether the bytes are here yet. state is 'have' when
 -- the file is stored and 'wanted' while it is still to be fetched from a peer.
@@ -188,7 +240,7 @@ func OpenStore(room string) (*Store, error) {
 	}
 	path := filepath.Join(dir, room+".db")
 	// WAL keeps the UI's reads from blocking hook writes.
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma)
 	if err != nil {
 		return nil, err
 	}
@@ -201,10 +253,28 @@ func OpenStore(room string) (*Store, error) {
 	if _, err := db.Exec(refusalSchema); err != nil {
 		return nil, fmt.Errorf("init refusals: %w", err)
 	}
-	return &Store{db: db, imageDir: filepath.Join(dir, room+".images")}, nil
+	if _, err := db.Exec(retentionSchema); err != nil {
+		return nil, fmt.Errorf("init retention: %w", err)
+	}
+	if _, err := db.Exec(storeIdentitySchema); err != nil {
+		return nil, fmt.Errorf("init the database's identifier: %w", err)
+	}
+	var id string
+	if err := db.QueryRow(`SELECT id FROM store_identity LIMIT 1`).Scan(&id); err != nil {
+		return nil, fmt.Errorf("read the database's identifier: %w", err)
+	}
+	return &Store{db: db, imageDir: filepath.Join(dir, room+".images"), id: id}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// sqliteCachePragma sets the page cache of each connection to a room store or the
+// membership store at 256KiB, against SQLite's 2MB. The allocator under SQLite keeps
+// what a connection's cache has held until the connection closes, and a daemon keeps
+// its connections open, so each one holds its whole cache from the first time a scan
+// fills it for as long as the daemon runs, which is most of an idle daemon's memory on a
+// store of a few days of turns.
+const sqliteCachePragma = "&_pragma=cache_size(-256)"
 
 // migrate brings an existing room's schema up to date.
 //
@@ -255,7 +325,7 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	for _, c := range []string{"signer TEXT", "chain TEXT", "identity_version INTEGER", "removals_seen TEXT"} {
+	for _, c := range []string{"signer TEXT", "chain TEXT", "identity_version INTEGER", "removals_seen TEXT", "size INTEGER"} {
 		name, typ, _ := strings.Cut(c, " ")
 		if err := addColumnIfMissing(db, "events", name, typ); err != nil {
 			return fmt.Errorf("migrate %s: %w", name, err)
@@ -284,8 +354,21 @@ func migrate(db *sql.DB) error {
 	// neither reads the content of every event the room holds or sorts the room's
 	// history on every poll. It is made after the rekey, which rebuilds the table
 	// without it.
-	_, err = db.Exec(`CREATE INDEX IF NOT EXISTS idx_events_room_signer ON events(room_id, signer, peer_sequence)`)
-	return err
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_events_room_signer ON events(room_id, signer, peer_sequence)`); err != nil {
+		return err
+	}
+	// A retention reads a room's turns from the newest back, with their sizes, and the last
+	// event of each signer at or before a time, through these, so that neither reads the
+	// content of the room's history (D-364).
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_events_room_time ON events(room_id, timestamp, event_type, size)`,
+		`CREATE INDEX IF NOT EXISTS idx_events_room_signer_time ON events(room_id, signer, timestamp, peer_sequence)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rekeyEventsOnSigner rebuilds an events table whose uniqueness is on (peer_id,
@@ -552,11 +635,12 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		INSERT INTO events
 		  (event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
 		   user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-		   signature, sig_version, signer, chain, identity_version, removals_seen)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   signature, sig_version, signer, chain, identity_version, removals_seen, size)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID,
 		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content,
-		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, version, removals); err != nil {
+		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, version, removals,
+		len(ev.Content)+len(ev.Metadata)+len(chain.String)); err != nil {
 		return InsertStored, err
 	}
 	return InsertStored, tx.Commit()
@@ -704,6 +788,49 @@ func (s *Store) ListRoom(room string) ([]Event, error) {
 		return nil, err
 	}
 	return scanEvents(rows)
+}
+
+// eachIdentityClaimAfter calls fn for each event of room stored after the row after,
+// in the order they were stored, with only what an event says of its signer's
+// identity records filled in, and returns the row and identifier of the last one. It
+// reads through idx_events_room and never reads an event's content.
+func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event)) (int64, string, error) {
+	rows, err := s.db.Query(`SELECT rowid_alias, event_id, peer_id, room_id, COALESCE(sig_version, 0),
+		COALESCE(signer, peer_id), identity_version, removals_seen
+		FROM events WHERE room_id = ? AND rowid_alias > ? ORDER BY rowid_alias`, room, after)
+	if err != nil {
+		return after, "", err
+	}
+	defer rows.Close()
+	last, lastID := after, ""
+	for rows.Next() {
+		var e Event
+		var version sql.NullInt64
+		var removals sql.NullString
+		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.SigVersion, &e.Signer, &version, &removals); err != nil {
+			return after, "", err
+		}
+		lastID = e.EventID
+		e.IdentityVersion = uint64(version.Int64)
+		if removals.Valid && removals.String != "" {
+			_ = json.Unmarshal([]byte(removals.String), &e.RemovalsSeen)
+		}
+		fn(e)
+	}
+	if err := rows.Err(); err != nil {
+		return after, "", err
+	}
+	return last, lastID, nil
+}
+
+// eventAtRow is the identifier of the event stored at row, or "" when none is.
+func (s *Store) eventAtRow(row int64) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT event_id FROM events WHERE rowid_alias = ?`, row).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return id, err
 }
 
 // UndeliveredFor returns room events this agent session has not been confirmed
@@ -855,8 +982,16 @@ func (s *Store) commitPendingRow(sessionID, promptID, idsJSON string) (int, erro
 // the content of every event in the room or sorts the room's history
 // (TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory).
 const (
-	heldSequencesQuery = `SELECT signer, peer_sequence FROM events WHERE room_id = ? ORDER BY signer, peer_sequence`
-	nextSignerQuery    = `SELECT signer FROM events WHERE room_id = ? AND signer > ? ORDER BY signer LIMIT 1`
+	nextSignerQuery = `SELECT signer FROM events WHERE room_id = ? AND signer > ? ORDER BY signer LIMIT 1`
+	// heldQuery asks whether one sequence of a signer is held.
+	heldQuery = `SELECT 1 FROM events WHERE room_id = ? AND signer = ? AND peer_sequence = ?`
+	// runEndQuery is the first held sequence of a signer after the one given whose
+	// successor is not held, which, when the sequence after the one given is held, is
+	// where the run that starts there ends. It reads the index from the sequence given
+	// up to that end and stops there.
+	runEndQuery = `SELECT e.peer_sequence FROM events e WHERE e.room_id = ? AND e.signer = ? AND e.peer_sequence > ?
+		AND NOT EXISTS (SELECT 1 FROM events f WHERE f.room_id = e.room_id AND f.signer = e.signer AND f.peer_sequence = e.peer_sequence + 1)
+		ORDER BY e.peer_sequence LIMIT 1`
 )
 
 // eventsAfterQuery reads the events after a sequence for each of n signers, each
@@ -917,64 +1052,133 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 			return nil, err
 		}
 	}
-	state := map[string]int64{}
-	advance := func(k string) {
-		for extra[k][state[k]+1] {
-			state[k]++
-		}
-	}
-	// The stored events come in order of signer and sequence from the index alone.
-	// Every row's signer column holds the key signerKey gives (Insert writes it, and
-	// migrate fills the rows from before the column).
-	rows, err := s.db.Query(heldSequencesQuery, room)
+	// Each signer's run of stored events starts from where held_runs says an earlier
+	// poll found it ended, so a poll reads only the events stored since, and nothing of
+	// a room whose events have not changed but one probe for each signer. held_runs
+	// only ever rises; the refused and quarantined sequences, which a refusal cleared can
+	// remove, are added here at each poll. The turns a retention deleted count as held up
+	// to the sequence it recorded for each signer, which is where the signer's run starts,
+	// so that sync never asks for them again (D-364).
+	signers, err := s.signers(room)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var k string
-		var seq int64
-		if err := rows.Scan(&k, &seq); err != nil {
-			return nil, err
-		}
-		advance(k)
-		if seq == state[k]+1 {
-			state[k] = seq
+	dropped, err := s.Dropped(room)
+	if err != nil {
+		return nil, err
+	}
+	for k := range dropped {
+		if !slices.Contains(signers, k) {
+			signers = append(signers, k)
 		}
 	}
+	runs := map[string]int64{}
+	rows, err := s.db.Query(`SELECT signer, through FROM held_runs WHERE room_id = ?`, room)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var k string
+		var through int64
+		if err := rows.Scan(&k, &through); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		runs[k] = through
+	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for k := range extra {
-		advance(k)
+	state := map[string]int64{}
+	for _, k := range signers {
+		from := max(runs[k], dropped[k])
+		stored, err := s.runFrom(room, k, from)
+		if err != nil {
+			return nil, err
+		}
+		if stored > runs[k] {
+			if _, err := s.db.Exec(`INSERT INTO held_runs (room_id, signer, through) VALUES (?,?,?)
+				ON CONFLICT(room_id, signer) DO UPDATE SET through = MAX(through, excluded.through)`,
+				room, k, stored); err != nil {
+				return nil, err
+			}
+		}
+		at := stored
+		for extra[k][at+1] {
+			for extra[k][at+1] {
+				at++
+			}
+			if at, err = s.runFrom(room, k, at); err != nil {
+				return nil, err
+			}
+		}
+		if at > 0 {
+			state[k] = at
+		}
 	}
-	for k := range state {
-		advance(k)
-		if state[k] == 0 {
-			delete(state, k)
+	for k, seqs := range extra {
+		if _, ok := state[k]; ok {
+			continue
+		}
+		at := state[k]
+		for seqs[at+1] {
+			at++
+		}
+		if at > 0 {
+			state[k] = at
 		}
 	}
 	return state, nil
 }
 
-// EventsSince returns what a peer reporting `have` is missing from this room,
-// in the deterministic order so a receiver sees them as this peer does.
-func (s *Store) EventsSince(room string, have map[string]int64) ([]Event, error) {
-	// The signers in the room, found by stepping through the index one key at a time,
-	// so that the room's history is never read to list them.
-	var args []any
+// runFrom is the highest sequence of signer up to which room holds every stored
+// event, given that it holds every one up to after.
+func (s *Store) runFrom(room, signer string, after int64) (int64, error) {
+	var one int
+	err := s.db.QueryRow(heldQuery, room, signer, after+1).Scan(&one)
+	if err == sql.ErrNoRows {
+		return after, nil
+	}
+	if err != nil {
+		return after, err
+	}
+	var end int64
+	if err := s.db.QueryRow(runEndQuery, room, signer, after).Scan(&end); err != nil {
+		return after, err
+	}
+	return end, nil
+}
+
+// signers is every key that signed an event of room, found by stepping through the
+// index one key at a time, so that the room's history is never read to list them.
+func (s *Store) signers(room string) ([]string, error) {
+	var out []string
 	last := ""
 	for {
 		var k string
 		err := s.db.QueryRow(nextSignerQuery, room, last).Scan(&k)
 		if err == sql.ErrNoRows {
-			break
+			return out, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, room, k, have[k])
+		out = append(out, k)
 		last = k
+	}
+}
+
+// EventsSince returns what a peer reporting `have` is missing from this room,
+// in the deterministic order so a receiver sees them as this peer does.
+func (s *Store) EventsSince(room string, have map[string]int64) ([]Event, error) {
+	signers, err := s.signers(room)
+	if err != nil {
+		return nil, err
+	}
+	var args []any
+	for _, k := range signers {
+		args = append(args, room, k, have[k])
 	}
 	if len(args) == 0 {
 		return nil, nil
@@ -987,11 +1191,45 @@ func (s *Store) EventsSince(room string, have map[string]int64) ([]Event, error)
 	return scanEvents(rows)
 }
 
-// PendingCount reports how many injections are awaiting confirmation.
-func (s *Store) PendingCount(sessionID string) (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM pending_injection WHERE origin_session_id = ?`, sessionID).Scan(&n)
-	return n, err
+// TranscriptCursor is where the session's last stop finished reading its transcript, or the
+// zero cursor when no stop has recorded one.
+func (s *Store) TranscriptCursor(sessionID string) (transcriptCursor, error) {
+	var c transcriptCursor
+	err := s.db.QueryRow(`SELECT path, end_offset, tail_sha256 FROM transcript_cursor WHERE origin_session_id = ?`,
+		sessionID).Scan(&c.Path, &c.Offset, &c.Sum)
+	if err == sql.ErrNoRows {
+		return transcriptCursor{}, nil
+	}
+	return c, err
+}
+
+// SaveTranscriptCursor records where the session's next stop starts reading.
+func (s *Store) SaveTranscriptCursor(sessionID string, c transcriptCursor) error {
+	_, err := s.db.Exec(`
+		INSERT INTO transcript_cursor (origin_session_id, path, end_offset, tail_sha256) VALUES (?,?,?,?)
+		ON CONFLICT(origin_session_id) DO UPDATE SET
+		  path = excluded.path, end_offset = excluded.end_offset, tail_sha256 = excluded.tail_sha256`,
+		sessionID, c.Path, c.Offset, c.Sum)
+	return err
+}
+
+// PendingFor reports how many events the injection offered at a prompt holds while it awaits
+// confirmation, and 0 once it is confirmed or when nothing was offered there.
+func (s *Store) PendingFor(sessionID, promptID string) (int, error) {
+	var ids string
+	err := s.db.QueryRow(`SELECT event_ids FROM pending_injection WHERE prompt_id = ? AND origin_session_id = ?`,
+		promptID, sessionID).Scan(&ids)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var events []string
+	if err := json.Unmarshal([]byte(ids), &events); err != nil {
+		return 0, err
+	}
+	return len(events), nil
 }
 
 // PrunePending bounds unmatched pending rows, which accumulate only when

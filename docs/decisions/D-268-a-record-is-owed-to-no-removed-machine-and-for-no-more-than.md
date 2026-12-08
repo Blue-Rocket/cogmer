@@ -10,4 +10,4 @@
 
 **Limits.** A machine that is away for more than a week is not sent what it missed when it returns, and learns it by its first exchange with a machine that is ahead of it.
 
-**Revisit when** a machine is found to lack a removal or a shared-key certificate after a week away.
+**Revisit when** a machine is found to lack a removal other than a retirement, or a shared-key certificate, after a week away. A retirement is named by no event, so a machine away that long is expected to lack one (D-367, a machine restored from a copy taken while it ran is given a new key, and its old key is retired with every event it signed still counting).

@@ -4,8 +4,12 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"tailscale.com/tailcfg"
 )
 
 // A colleague's daemon dials with a client key this machine has never been told,
@@ -51,5 +55,34 @@ func TestATunnelAdmitsADialerItHasNeverSeen(t *testing.T) {
 	got, err := io.ReadAll(conn)
 	if err != nil || string(got) != "ok" {
 		t.Fatalf("the tunnel opened but carried nothing back: %q, %v", got, err)
+	}
+}
+
+// Where a machine's network interfaces cannot be read, as in a sandbox that denies netlink
+// sockets, the relay library dereferences a nil interface state while measuring the relays.
+// The daemon has to go on at its TCP address without the overlay, so the choice of a region
+// returns an error, records no region, and the overlay's start fails like any other.
+func TestARelayRegionChoiceThatPanicsFailsTheOverlayAndNotTheDaemon(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COGMER_HOME", home)
+	saved := chooseRelayRegion
+	t.Cleanup(func() { chooseRelayRegion = saved })
+	chooseRelayRegion = func() (*tailcfg.DERPRegion, error) {
+		var ifState *struct{ HaveV4 bool }
+		_ = ifState.HaveV4 // the nil dereference netcheck makes without interface state
+		return nil, nil
+	}
+
+	l, _, srv, err := StartTailcat()
+	if err == nil {
+		srv.Close()
+		l.Close()
+		t.Fatal("the overlay started although choosing its relay region panicked")
+	}
+	if !strings.Contains(err.Error(), "panicked") {
+		t.Fatalf("the error does not say the choice panicked: %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(home, tailcatRegionFile)); !os.IsNotExist(serr) {
+		t.Fatalf("a region was recorded although none was chosen: %v", serr)
 	}
 }

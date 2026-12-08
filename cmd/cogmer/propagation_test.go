@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -761,5 +762,92 @@ func TestARecordIsNotSentAfterAWeekOfFailedAttempts(t *testing.T) {
 	// the backoff means the limit is about a week: ten minutes at the longest wait
 	if weeks := time.Duration(pushAttemptLimit) * propagationBackoff(1000); weeks < 6*24*time.Hour || weeks > 8*24*time.Hour {
 		t.Errorf("the limit of %d attempts is %s of waiting at the longest backoff, not about a week", pushAttemptLimit, weeks)
+	}
+}
+
+// The scan for lacking records reads only the events stored since its last pass, and
+// reads a room's events again from the first when membership.db has lost the record of
+// how far it read, or when the room's database no longer holds the event it stopped at.
+// An event stored without its want, as one stored by a build before wants or by a
+// process that stopped before recording it, gets one from the scan.
+func TestTheScanForLackingRecordsReadsOnlyWhatArrivedSinceItsLastPass(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	bRoomDB := filepath.Join(homeDir(), "rooms", trustRoom+".db")
+	introduceUsers(t, a, b, trustRoom)
+	if err := a.d.members.StoreChain(*a.d.id.Chain); err != nil {
+		t.Fatal(err)
+	}
+	_, h := removalOf(t, ana, ana.machine(t, "old").PeerID, a)
+	a.say(t, trustRoom, "a-session", EventUserPrompt, "the first turn that names a removal")
+	a.say(t, trustRoom, "a-session", EventAssistantMessage, "the second")
+	carry(t, a, b, trustRoom)
+
+	wanted := func() bool {
+		t.Helper()
+		due, err := b.d.members.dueIdentityWants(time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range due[ana.id] {
+			if w.Want == h {
+				return true
+			}
+		}
+		return false
+	}
+	forget := func() {
+		t.Helper()
+		if err := b.d.members.dropIdentityWant(ana.id, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if wanted() {
+		t.Fatal("the removal was wanted before anything read the events")
+	}
+	b.d.scanWithheld()
+	if !wanted() {
+		t.Fatal("the scan recorded no want for an event naming a removal this machine lacks")
+	}
+
+	forget()
+	b.d.scanWithheld()
+	if wanted() {
+		t.Fatal("a second pass read the events the first had read")
+	}
+
+	if _, err := b.d.members.db.Exec(`DELETE FROM identity_scanned`); err != nil {
+		t.Fatal(err)
+	}
+	b.d.scanWithheld()
+	if !wanted() {
+		t.Fatal("with the record of the scan lost, as with membership.db, the events were not read again")
+	}
+
+	// The room's database is made again and holds only the first event, so the event
+	// the scan stopped at is not in it.
+	forget()
+	first := heldEvents(t, a, trustRoom)[0]
+	b.d.closeStores()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(bRoomDB + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("COGMER_HOME", filepath.Dir(filepath.Dir(bRoomDB)))
+	store, err := OpenStore(trustRoom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	b.d.stores = map[string]*Store{trustRoom: store}
+	if _, err := store.Insert(&first); err != nil {
+		t.Fatal(err)
+	}
+	b.d.scanWithheld()
+	if !wanted() {
+		t.Fatal("a room database made again was not read from its first event")
 	}
 }

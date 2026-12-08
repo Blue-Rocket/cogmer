@@ -84,9 +84,11 @@ does not reach it. On claude.ai, under Settings, Customize, Plugins, add the mar
 `/cogmer:self-machines` on your computer, add a cloud environment, and download the plugin the page
 offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
 nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,
-including the model's shell, can read it. The sandbox then needs to reach the relay cogmer uses, which an owner
-of your organization allows under Organization settings, Capabilities, by adding `tailcat.dev`,
-`tc301a.ipn.dev`, `tc302a.ipn.dev`, `tc303a.ipn.dev` and `tc304a.ipn.dev` as allowed domains. That
+including the model's shell, can read it. The sandbox then needs to reach the relays cogmer uses, which an owner
+of your organization allows under Organization settings, Capabilities, as allowed domains. If you made
+your identity with a passkey, the one domain is `relay.cogmer.ai`. If your identity came from a
+recovery phrase, the domains are `relay.cogmer.ai`, `tailcat.dev`, `tc301a.ipn.dev`, `tc302a.ipn.dev`,
+`tc303a.ipn.dev` and `tc304a.ipn.dev`, until you move to a passkey. That
 setting applies to every member of the organization. A task shares nothing until one of your own
 machines is awake to send it your colleagues and rooms. Whether a Pro or Max plan can allow those
 domains is not yet known.
@@ -107,6 +109,45 @@ cannot tell the daemon about the tool operations in a turn, so its turns show no
 A conversation in Chat mode captures and shares nothing, since Chat mode does not run plugin hooks.
 Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a
 cogmer command or asks for a shell, and nothing before that turn is shared.
+
+## Your identity is a passkey
+
+The first time you pair or create a room, cogmer makes your identity with a passkey for the
+site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
+passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
+you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
+passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys,
+your passkey's credential and the certificates that name your hosted machines, so that you can
+recover with the passkey after losing every machine, and so that the passkey page can send you
+back to a hosted machine's page your passkey was not made on; it can withhold that copy, and
+cannot forge it. Your daemon also fetches from
+`cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
+network address and nothing else. When your daemon sends a turn or a request to a colleague's
+machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
+cogmer, to start the machine, which shows the operator your network address, when you did so,
+and which hosted machine you reached.
+
+## A hosted machine's page
+
+If cogmer hosts a machine for you, you read and act on your rooms on a page at an address of your
+own under `cogmer.ai`, which names nothing about you. cogmer serves the page's files, so it sees
+your network address when you open the page and supplies the script that reads your rooms in your
+browser. When you sign up for a hosted machine, cogmer sends you to your new page, which makes
+your passkey and your identity there; the machine takes its identity only from the browser that
+signed up. The page then sends `account.cogmer.ai` the code from your sign-up, your machine's
+public keys and your passkey's identifier, so that cogmer certifies the machine as one it hosts for
+you. If the page closes before cogmer has them, it offers to finish setting up your machine the next
+time you open it, and sends the same keys to `account.cogmer.ai` with your passkey's signature.
+The page signs in to
+your machine with your passkey, inside a session encrypted to the
+machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read
+your rooms or act as you; they see when your page connects and how much passes. Before a request
+you make on the page, it asks `wake.cogmer.ai` to start your machine, naming your page's address.
+
+Each release publishes the SHA-256 of every file of that page in `plugin/page-checksums.txt`. From
+a clone of this repository, `scripts/check-page.sh v<version> https://<your address>` rebuilds the
+page from that release and compares it, and what your address serves, with those hashes. The page
+has no loader and cannot be installed, so what your address serves is the code that runs.
 
 ## Pair, once, on a call
 

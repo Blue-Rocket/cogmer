@@ -26,6 +26,8 @@ import (
 //
 //	tcp://198.51.100.7:4783   a direct address, and the bare form host:port
 //	tc://<tailcat address>    a path negotiated through DERP, then direct if it can be
+//	cr://<machine key>        the machine registered at that key with cogmer's relay, and
+//	cr://<key>@<host>         with the relay at host (relay.go)
 //
 // A transport carries bytes. Every decision about who may speak sits above it and
 // is unchanged: requests are signed (D-044), refused unless the peer is a guest
@@ -54,7 +56,7 @@ func ParseEndpoint(s string) (Endpoint, error) {
 	if i := strings.Index(s, "://"); i > 0 {
 		scheme, value := s[:i], s[i+3:]
 		switch scheme {
-		case schemeTCP, schemeTailcat:
+		case schemeTCP, schemeTailcat, schemeRelay:
 			if value == "" {
 				return Endpoint{}, fmt.Errorf("endpoint %q names a transport and no address", s)
 			}
@@ -99,11 +101,20 @@ type tcpDialer struct{}
 // wrapped in TLS pinned to the peer's key (D-101), so this dialler's job is to
 // produce a socket and nothing more.
 func (tcpDialer) Dial(ctx context.Context, e Endpoint) (net.Conn, error) {
+	reachGuard(e.Value)
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", e.Value)
 }
 
 var dialers = map[string]Dialer{schemeTCP: tcpDialer{}}
+
+// reachGuard is given each address on this machine that the program is about to dial a
+// peer at or stop a daemon at. It does nothing in a program. A test binary sets it to
+// refuse the addresses this machine's own daemon listens on by default, as D-265 (a
+// development or test build never opens the account's real state directory) refuses its
+// state directory, so a test that forgot to name addresses of its own fails instead of
+// reaching the account's daemon.
+var reachGuard = func(addr string) {}
 
 // RegisterDialer adds a transport. Called from an init so that removing a
 // transport removes its dependency with it.
@@ -123,6 +134,19 @@ func clientFor(endpoint string, timeout time.Duration, tlsConf *tls.Config) (*ht
 	d, ok := dialers[e.Scheme]
 	if !ok {
 		return nil, fmt.Errorf("this build cannot reach a %s endpoint", e.Scheme)
+	}
+	// Every peer handshake offers peerALPN, which the proxy in front of hosted machines
+	// routes on. A hosted machine is dialed at its public name, and the handshake names it,
+	// so that the proxy routes the connection to that machine without ending its TLS. The
+	// key is pinned as for any peer, so neither decides anything of trust (D-338, a dialer
+	// reaches a machine through the relay by its key, and first at a public name when it
+	// knows one; D-101, peer connections are TLS pinned to a key this machine has recorded).
+	if tlsConf != nil {
+		tlsConf = tlsConf.Clone()
+		tlsConf.NextProtos = []string{peerALPN}
+		if sn := serverNameFor(e); sn != "" {
+			tlsConf.ServerName = sn
+		}
 	}
 	return &http.Client{
 		Timeout: timeout,

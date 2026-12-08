@@ -2,9 +2,11 @@
 
 **Date:** 2026-09-16 · **Status:** active · **Areas:** capture
 
-**Decision.** A completed turn is reassembled in `ReassembleLastTurn` from the union
-of the transcript, read when the turn completes, and the Stop hook's
-`last_assistant_message`.
+**Decision.** A completed turn is reassembled by `claudeHost.ReassembleTurn`, which
+parses the transcript with `reassembleLastTurn`, from the union of the transcript, read
+when the turn completes from where the session's last stop finished (D-318, a stop reads
+its session's transcript from where the session's last stop finished), and the Stop
+hook's `last_assistant_message`.
 
 **Support.**
 - `last_assistant_message` holds only the turn's final text block. B04.

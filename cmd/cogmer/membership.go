@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -43,7 +44,26 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- When this address was last advertised by the peer whose address it is. An
   -- address is a snapshot of where a machine was, so age is the only thing that
   -- distinguishes one worth trying from one worth trying last (§4).
-  endpoint_at TEXT
+  endpoint_at TEXT,
+  -- Where this colleague came from, in words the user reads: their pairing, the
+  -- invitation to a room, or which of the user's machines their record was copied
+  -- from. Shown beside keys the user gave one name, so the user can tell which is which
+  -- (D-315, a name the user gave more than one key is shown with the end of each key).
+  origin TEXT,
+  -- When a pairing with this key ended in words that did not match, while it was
+  -- never verified. Until a later pairing verifies it, the view never asks the user
+  -- to name it (D-184, a pairing's three endings leave different state).
+  mismatched_at TEXT,
+  -- When the user dismissed, on this machine, the notice that they gave this key's
+  -- name to another key as well. A change of name clears it (D-315).
+  clash_noticed_at TEXT
+);
+-- Each colleague the view has asked the user to name, and the user answered or put it
+-- off, so that the view asks once (D-316, a colleague the user has not named is shown
+-- by their claim with the end of their key).
+CREATE TABLE IF NOT EXISTS naming_asked (
+  peer_id  TEXT PRIMARY KEY,
+  asked_at TEXT NOT NULL
 );
 -- endpoint and endpoint_at above stay while code still reads and writes them.
 -- Every reader moves to machines below, in the slice that makes a user rather than
@@ -59,6 +79,35 @@ CREATE TABLE IF NOT EXISTS known_peers (
 -- names it whoever holds it. Nothing here decides whether a record is valid: a
 -- record that does not verify now may verify once another arrives, so every record
 -- is kept and Resolve decides each time it runs.
+-- Each of the user's shared-key certificates this machine has told the user of, or
+-- needs to tell nothing of: one it made itself, one it held when it first looked, or
+-- one the user dismissed the notice of (D-311, each of the user's machines tells the
+-- user when a new shared key is certified). A certificate of the user's winning chain
+-- with no row here is a notice still shown.
+CREATE TABLE IF NOT EXISTS key_notices (
+  hash  TEXT PRIMARY KEY,
+  user  TEXT NOT NULL,
+  state TEXT NOT NULL,
+  at    TEXT NOT NULL
+);
+
+-- Each Claude Code session a notice was shown in through a hook, so that it is shown
+-- once in each.
+-- Each room the identity made from a recovery phrase invited its passkey identity into,
+-- with the sequence of the invitation and whether a guest of another user holds it, for
+-- a move to a passkey (D-331).
+CREATE TABLE IF NOT EXISTS move_invitations (
+  room_id   TEXT PRIMARY KEY,
+  sequence  INTEGER NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS key_notice_sessions (
+  hash    TEXT NOT NULL,
+  session TEXT NOT NULL,
+  PRIMARY KEY (hash, session)
+);
+
 CREATE TABLE IF NOT EXISTS identity_records (
   hash        TEXT PRIMARY KEY,
   user        TEXT NOT NULL,
@@ -200,6 +249,8 @@ type KnownPeer struct {
 	AddedAt    string `json:"addedAt"`
 	VerifiedAt string `json:"verifiedAt,omitempty"`
 	Endpoint   string `json:"endpoint,omitempty"`
+	// Origin is where the colleague came from, in words (D-315).
+	Origin string `json:"origin,omitempty"`
 }
 
 type Room struct {
@@ -231,7 +282,7 @@ func OpenMembership() (*Membership, error) {
 		return nil, err
 	}
 	path := filepath.Join(homeDir(), "membership.db")
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +295,20 @@ func OpenMembership() (*Membership, error) {
 	if _, err := db.Exec(propagationSchema); err != nil {
 		return nil, fmt.Errorf("init propagation: %w", err)
 	}
+	if err := addColumnIfMissing(db, "identity_push", "queued_at", "TEXT"); err != nil {
+		return nil, fmt.Errorf("migrate propagation: %w", err)
+	}
+	if err := addColumnIfMissing(db, "identity_scanned", "store_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return nil, fmt.Errorf("migrate propagation: %w", err)
+	}
 	if _, err := db.Exec(machineLinksSchema); err != nil {
 		return nil, fmt.Errorf("init machine links: %w", err)
 	}
 	if _, err := db.Exec(cloudSchema); err != nil {
 		return nil, fmt.Errorf("init lists versions: %w", err)
+	}
+	if _, err := db.Exec(operatorsSchema); err != nil {
+		return nil, fmt.Errorf("init operator revocations: %w", err)
 	}
 	m := &Membership{db: db}
 	m.ensureMarkers()
@@ -286,6 +346,9 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "verified_at", "TEXT"},
 		{"known_peers", "endpoint", "TEXT"},
 		{"known_peers", "endpoint_at", "TEXT"},
+		{"known_peers", "origin", "TEXT"},
+		{"known_peers", "mismatched_at", "TEXT"},
+		{"known_peers", "clash_noticed_at", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
@@ -308,6 +371,9 @@ func migrateMembership(db *sql.DB) error {
 		return err
 	}
 	if err := copyPeerEndpointsToMachines(db); err != nil {
+		return err
+	}
+	if err := clearDerivedLabels(db); err != nil {
 		return err
 	}
 	if unique == "" {
@@ -341,6 +407,39 @@ func migrateMembership(db *sql.DB) error {
 	return tx.Commit()
 }
 
+// clearDerivedLabels empties every stored name that is the peer's derived name. A
+// colleague given no name was once stored under it, so two colleagues whose keys
+// derive one name looked like one name held by two keys, and the second was refused
+// as a changed key (D-074). A derived name is shown and never stored (D-021, a derived
+// name is a word pair computed from the key, never chosen).
+func clearDerivedLabels(db *sql.DB) error {
+	rows, err := db.Query(`SELECT peer_id, name FROM known_peers WHERE name <> ''`)
+	if err != nil {
+		return err
+	}
+	var derived []string
+	for rows.Next() {
+		var peer, name string
+		if err := rows.Scan(&peer, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == PeerName(peer) {
+			derived = append(derived, peer)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, peer := range derived {
+		if _, err := db.Exec(`UPDATE known_peers SET name = '' WHERE peer_id = ?`, peer); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Membership) Close() error { return m.db.Close() }
 
 // NameTakenError is a name already held by a different key.
@@ -354,10 +453,28 @@ type NameTakenError struct {
 	Name     string
 	Existing string // the key already known by that name
 	Offered  string // the key being recorded
+	// ExistingVerified says whether the user verified the key that holds the name. A
+	// holder never verified exchanges nothing (D-054), so the refusal offers to forget
+	// it (D-074, a name means one master key).
+	ExistingVerified bool
 }
 
 func (e *NameTakenError) Error() string {
+	if !e.ExistingVerified {
+		return fmt.Sprintf(commandText("you already call a different key %q, one you never verified (%s), so nothing has passed between you and it. If you do not recognize it, /cogmer:peer-forget %s, then try again, or pick another name"),
+			e.Name, e.Existing, e.Existing)
+	}
 	return fmt.Sprintf("you already know a different key as %q", e.Name)
+}
+
+// DerivedNameError is a name that is the fingerprint computed from the colleague's
+// own key. The view shows it beside a colleague who is not verified, so as their
+// name it would say nothing (D-021, a derived name is a word pair computed from the
+// key, never chosen).
+type DerivedNameError struct{ Name string }
+
+func (e *DerivedNameError) Error() string {
+	return fmt.Sprintf("%q is the fingerprint computed from their key, not a name; give them a name of your own", e.Name)
 }
 
 // Allow records a peer this machine knows. The identifier is a public key, so
@@ -559,6 +676,20 @@ func (m *Membership) EndpointOwners() map[string]string {
 	return out
 }
 
+// MachineAt is the key of the machine an address is recorded for, or "" when none is. Only a row
+// that names a machine key apart from its user is a machine's for certain, and a row recorded under
+// one key for both is a machine's from before user identities or a user's bootstrap address, so the
+// first kind is preferred.
+func (m *Membership) MachineAt(endpoint string) string {
+	var key string
+	err := m.db.QueryRow(`SELECT machine_key FROM machines WHERE endpoint = ?
+		ORDER BY (machine_key = user), endpoint_at DESC LIMIT 1`, endpoint).Scan(&key)
+	if err != nil {
+		return ""
+	}
+	return key
+}
+
 // NameFree reports whether a label may be attached to this peer.
 //
 // A name must mean one key. Without that, recording a substituted key under a
@@ -566,10 +697,9 @@ func (m *Membership) EndpointOwners() map[string]string {
 // would then admit whichever came back first, which is the failure the whole
 // verification apparatus exists to prevent (D-074).
 //
-// Separate from Allow so a pairing can check the label is available BEFORE spending
-// ninety seconds on a ceremony, rather than discovering the clash once the words
-// have already matched — which would leave a verified peer and an unusable name,
-// and so a second thing for somebody to finish (D-093).
+// A pairing records the colleague under the name before spending ninety seconds on
+// a ceremony, so a clash is found while the person is there to choose another
+// (D-093).
 // Label is the name this person gave one peer, or empty if they gave none.
 //
 // A label equal to the derived name is a placeholder rather than a choice, and
@@ -615,25 +745,48 @@ func (m *Membership) Labels() map[string]string {
 	return out
 }
 
+// NameFree reports whether name may be given to peerID: it holds no mark that tells
+// colleagues apart, and no other key has it as the name the user gives it (D-074, a
+// name means one master key). A name derived from a key is a fingerprint and no name a
+// user types, so it is never a clash (D-021).
 func (m *Membership) NameFree(name, peerID string) error {
 	if name == "" {
 		return nil
 	}
-	var existing string
-	if err := m.db.QueryRow(`SELECT peer_id FROM known_peers WHERE name = ? AND peer_id <> ?`,
-		name, peerID).Scan(&existing); err == nil {
-		return &NameTakenError{Name: name, Existing: existing, Offered: peerID}
+	if strings.Contains(name, standInMark) {
+		return &ReservedMarkError{Name: name}
+	}
+	var existing, verified string
+	if err := m.db.QueryRow(`SELECT peer_id, COALESCE(verified_at,'') FROM known_peers WHERE name = ? AND peer_id <> ?`,
+		name, peerID).Scan(&existing, &verified); err == nil {
+		return &NameTakenError{Name: name, Existing: existing, Offered: peerID, ExistingVerified: verified != ""}
 	}
 	return nil
 }
 
-// Allow records a peer, under name. A peer already recorded and given no name keeps
-// the name it has, so that recording the inviter of a room joined from an invitation
-// leaves the label the user gave them. A machine key linked to its user records the
-// user (D-242, a machine key from before the user identity carries its verification,
-// label and turns to the first user it proves it belongs to).
+// ReservedMarkError is a name holding the mark that separates a name from the end of a
+// key, which would let one colleague's name copy how another is shown (D-316, a
+// colleague the user has not named is shown by their claim with the end of their key).
+type ReservedMarkError struct{ Name string }
+
+func (e *ReservedMarkError) Error() string {
+	return fmt.Sprintf("%q holds %s, which is reserved for telling colleagues apart by the end of their key; give a name without it", e.Name, standInMark)
+}
+
+// Allow records a colleague under name, or renames one, with a person present: a
+// name another key holds is refused, for the person to choose another (D-074). Given
+// no name, a colleague already recorded keeps the name they have, and one not yet
+// recorded is recorded as RecordUnattended records them. A machine key linked to its
+// user records the user (D-242, a machine key from before the user identity carries
+// its verification, label and turns to the first user it proves it belongs to).
 func (m *Membership) Allow(peerID, name string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	return m.Record(peerID, name, "")
+}
+
+// Record is Allow with where the colleague came from, which is written when the
+// colleague is first recorded.
+func (m *Membership) Record(peerID, name, origin string) error {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
 	peerID = m.colleagueOf(peerID)
@@ -641,16 +794,32 @@ func (m *Membership) Allow(peerID, name string) error {
 		if m.Knows(peerID) {
 			return nil
 		}
-		name = PeerName(peerID)
+		_, err := m.RecordUnattended(nil, peerID, "", origin)
+		return err
+	}
+	if name == PeerName(peerID) {
+		return &DerivedNameError{Name: name}
 	}
 	if err := m.NameFree(name, peerID); err != nil {
 		return err
 	}
+	return m.writeName(peerID, name, origin)
+}
 
+// writeName writes a colleague's name, recording them when they are new. A name
+// another key has is written all the same, since it comes from the user, and the notice
+// shows it (D-315); a new name answers the view's question and ends any dismissal of a
+// clash (D-316).
+func (m *Membership) writeName(peerID, name, origin string) error {
 	_, err := m.db.Exec(`
-		INSERT INTO known_peers (peer_id, name, added_at) VALUES (?,?,?)
-		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name`,
-		peerID, name, time.Now().UTC().Format(time.RFC3339))
+		INSERT INTO known_peers (peer_id, name, added_at, origin) VALUES (?,?,?,NULLIF(?, ''))
+		ON CONFLICT(peer_id) DO UPDATE SET name = excluded.name,
+			clash_noticed_at = CASE WHEN known_peers.name = excluded.name THEN known_peers.clash_noticed_at END`,
+		peerID, name, time.Now().UTC().Format(time.RFC3339), origin)
+	if err != nil || name == "" {
+		return err
+	}
+	_, err = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
 	return err
 }
 
@@ -665,6 +834,9 @@ func (m *Membership) Allow(peerID, name string) error {
 // with them.
 func (m *Membership) Forget(peerID string) error {
 	_, err := m.db.Exec(`DELETE FROM known_peers WHERE peer_id = ?`, peerID)
+	if err == nil {
+		_, _ = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
+	}
 	return err
 }
 
@@ -684,7 +856,7 @@ func (m *Membership) Knows(peerID string) bool {
 // colleague rather than somebody in their place (§25).
 func (m *Membership) MarkVerified(peerID string) error {
 	peerID = m.colleagueOf(peerID)
-	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ? WHERE peer_id = ?`,
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL WHERE peer_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), peerID)
 	if err != nil {
 		return err
@@ -719,11 +891,14 @@ func (m *Membership) IsVerified(peerID string) bool {
 	return at != ""
 }
 
+// KnownPeers lists every colleague, by the name the user gives them. A colleague the
+// user has not named has an empty name (D-316).
 func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	rows, err := m.db.Query(`SELECT peer_id, name, added_at, COALESCE(verified_at,''),
 		COALESCE((SELECT mc.endpoint FROM machines mc WHERE mc.user = known_peers.peer_id
-			AND mc.endpoint IS NOT NULL AND mc.endpoint <> '' ORDER BY mc.endpoint_at DESC LIMIT 1), '')
-		FROM known_peers ORDER BY name`)
+			AND mc.endpoint IS NOT NULL AND mc.endpoint <> '' ORDER BY mc.endpoint_at DESC LIMIT 1), ''),
+		COALESCE(origin, '')
+		FROM known_peers`)
 	if err != nil {
 		return nil, err
 	}
@@ -731,12 +906,21 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	var out []KnownPeer
 	for rows.Next() {
 		var p KnownPeer
-		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint); err != nil {
+		if err := rows.Scan(&p.PeerID, &p.Name, &p.AddedAt, &p.VerifiedAt, &p.Endpoint, &p.Origin); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].PeerID < out[j].PeerID
+	})
+	return out, nil
 }
 
 // CreateRoom mints a room and makes its creator the first guest.
@@ -854,7 +1038,7 @@ func (m *Membership) FindRoom(nameOrID string) (Room, error) {
 // Invite admits a peer to a room. Nothing here issues a token: admission is a
 // record that this peer may enter, proved later by possession of its key (D-026).
 func (m *Membership) Invite(roomID, peerID string) error {
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		return fmt.Errorf("refusing to admit an identifier that names no key: %w", err)
 	}
 	_, err := m.db.Exec(`INSERT OR IGNORE INTO room_guests (room_id, peer_id) VALUES (?,?)`, roomID, peerID)
@@ -1448,6 +1632,10 @@ const (
 	RecordSession = "session"
 	RecordRemoval = "removal"
 	RecordList    = "list"
+	// RecordHosting is a hosted machine's two certificates, its operator's and the
+	// operator key's of the machine (D-357, a hosted machine is marked by a certificate
+	// from its operator's key).
+	RecordHosting = "hosting"
 )
 
 // decodeExactly decodes body into v, refusing a field v does not have, so that a
@@ -1503,6 +1691,14 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		if err = decodeExactly(body, &c); err == nil {
 			_, schemeErr = c.signingBytes()
 			user, hash = c.User, c.Hash()
+		}
+	case RecordHosting:
+		var h Hosting
+		if err = decodeExactly(body, &h); err == nil {
+			if _, schemeErr = h.Operator.signingBytes(); schemeErr == nil {
+				_, schemeErr = h.Machine.signingBytes()
+			}
+			user, hash = h.Machine.User, h.Hash()
 		}
 	default:
 		return "", [32]byte{}, fmt.Errorf("%q is not a kind of identity record", kind)

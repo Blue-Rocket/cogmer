@@ -61,11 +61,11 @@ func TestCoworkIsFoundOnlyThroughItsOwnVariableOrADeclaration(t *testing.T) {
 }
 
 func TestACoworkTurnIsTheLastMessageWithNoToolCount(t *testing.T) {
-	turn, err := (coworkHost{}).ReassembleTurn("/in/the/sandbox/t.jsonl", "the final reply", "")
-	if err != nil || turn.Text != "the final reply" || len(turn.ToolCalls) != 0 {
+	turn, err := (coworkHost{}).ReassembleTurn(newStopTranscript("/in/the/sandbox/t.jsonl", transcriptCursor{}), "the final reply", "")
+	if err != nil || turn.Text != "the final reply" || turn.ToolCalls != 0 {
 		t.Errorf("turn %+v %v", turn, err)
 	}
-	blocks, err := (coworkHost{}).InjectedBlocks("/in/the/sandbox/t.jsonl")
+	blocks, err := (coworkHost{}).InjectedBlocks(newStopTranscript("/in/the/sandbox/t.jsonl", transcriptCursor{}))
 	if err != nil || len(blocks) != 0 {
 		t.Errorf("a transcript the host cannot read produced evidence: %v %v", blocks, err)
 	}
@@ -125,12 +125,12 @@ func TestTheCoworkDeliveryRule(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := daemonSeeing(t, c.version)
 			s, req := pending(t)
-			d.confirmDelivery(s, req, coworkHost{})
+			confirmAtStop(d, s, req, coworkHost{})
 			if undelivered(s) != 1 {
 				t.Error("a version not looked up yet was trusted, which loses a turn if the harness changed")
 			}
 			d.background.Wait()
-			d.confirmDelivery(s, req, coworkHost{})
+			confirmAtStop(d, s, req, coworkHost{})
 			if got := undelivered(s) == 0; got != c.delivered {
 				t.Errorf("delivered = %v, want %v", got, c.delivered)
 			}

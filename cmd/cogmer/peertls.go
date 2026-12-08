@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"sync"
 	"time"
 )
@@ -253,7 +254,45 @@ func (p *peerTLS) reset() {
 	p.mu.Unlock()
 }
 
+// peerALPN is the ALPN protocol every peer connection offers in its TLS handshake, direct or
+// relayed, so that the proxy in front of hosted machines, which reads the handshake's first
+// message without ending TLS, passes a connection that offers it through to the machine and
+// ends TLS itself for any other, which is a browser loading the user's page at the same name
+// (D-338, a dialer reaches a machine through the relay by its key, and first at a public name
+// when it knows one; D-346, a hosted user's page is at <id>.cogmer.ai under one wildcard
+// certificate).
+const peerALPN = "cogmer-peer/1"
+
+// peerListener wraps a peer listener in TLS with conf, as tls.NewListener does, and hands
+// net/http each connection as a type that is not a *tls.Conn. net/http serves HTTP/1.1 on a
+// *tls.Conn only when the handshake negotiated no protocol or HTTP/1, and closes one that
+// negotiated a protocol it has no handler for, such as peerALPN. On any other connection that
+// can report its TLS state, it still performs the handshake and gives each request its TLS
+// state, which is how a handler reads the peer's certificate.
+func peerListener(l net.Listener, conf *tls.Config) net.Listener {
+	return peerTLSListener{tls.NewListener(l, conf)}
+}
+
+type peerTLSListener struct{ net.Listener }
+
+func (l peerTLSListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if tc, ok := c.(*tls.Conn); ok {
+		return peerTLSConn{tc}, nil
+	}
+	return c, nil
+}
+
+// peerTLSConn is a peer's TLS connection as net/http receives it.
+type peerTLSConn struct{ *tls.Conn }
+
 // serverConfig is what the peer listeners present.
+//
+// The server lists only peerALPN, so Go refuses a handshake that offers other protocols and
+// not this one, and accepts one that offers none, which is an older daemon's (D-338).
 //
 // A client certificate is REQUIRED, not requested: an anonymous peer has nothing to
 // pin and no business here, and refusing at the handshake is cheaper and clearer
@@ -272,6 +311,7 @@ func (d *Daemon) serverConfig() (*tls.Config, error) {
 			return &c, err
 		},
 		MinVersion: tls.VersionTLS13,
+		NextProtos: []string{peerALPN},
 		ClientAuth: tls.RequireAnyClientCert,
 		VerifyPeerCertificate: func(raw [][]byte, chains [][]*x509.Certificate) error {
 			return pinnedVerifier(d.pinTrust(), "")(raw, chains)

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -96,7 +97,7 @@ func stamp(from, to, v string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(to, data, 0o755); err != nil {
+	if err := writeExecutable(to, data, 0o755); err != nil {
 		return err
 	}
 	if runtime.GOOS == "darwin" {
@@ -162,20 +163,11 @@ func buildVersion(t *testing.T, dir, v string) string {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	src, err := os.Open(b.path)
+	data, err := os.ReadFile(b.path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer src.Close()
-	dst, err := os.OpenFile(out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(dst, src); err != nil {
-		dst.Close()
-		t.Fatal(err)
-	}
-	if err := dst.Close(); err != nil {
+	if err := writeExecutable(out, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS == "darwin" {
@@ -191,6 +183,20 @@ func buildVersion(t *testing.T, dir, v string) string {
 		}
 	}
 	return out
+}
+
+// writeExecutable writes a file that a test runs, or that a program the test starts runs, as
+// os.WriteFile does, while holding syscall.ForkLock. A forked child holds a copy of every
+// descriptor its parent had open until the child calls exec, and Linux refuses with "text file
+// busy" to run a file that any process holds open for writing. Tests run in parallel, so a fork
+// in another test could copy the descriptor of a file being written here, and running the file
+// at that moment failed, as a daemon that a test started did in a full-suite run on 2026-11-29.
+// Go forks only while holding ForkLock for writing, so no fork in this process can take place
+// while the file is open.
+func writeExecutable(name string, data []byte, perm os.FileMode) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(name, data, perm)
 }
 
 // removeSharedBuilds deletes the binaries the process built, when the tests have finished.
@@ -223,6 +229,14 @@ func freeAddr(t *testing.T) string {
 	}
 	defer l.Close()
 	return l.Addr().String()
+}
+
+// forgetInheritedHome unsets the COGMER_HOME the tests' process was started with. A test names its
+// state directory with setHome, which moves HOME, and COGMER_HOME takes precedence over HOME, so an
+// inherited one would give every machine the tests make one state directory. A test that wants
+// COGMER_HOME sets it itself.
+func forgetInheritedHome() {
+	_ = os.Unsetenv("COGMER_HOME")
 }
 
 // setHome points the account's home at dir for the test, as the operating system names it: HOME
@@ -292,7 +306,7 @@ func standInProgram(t *testing.T, dir, name, sh, cmd string) string {
 		path += ".cmd"
 		body = "@echo off\r\n" + cmd + "\r\n"
 	}
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+	if err := writeExecutable(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path

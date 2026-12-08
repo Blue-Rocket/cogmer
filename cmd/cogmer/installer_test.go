@@ -72,7 +72,7 @@ func runInstaller(t *testing.T, installed, want string) installerRun {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(target, versionScript(installed), 0o755); err != nil {
+		if err := writeExecutable(target, versionScript(installed), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

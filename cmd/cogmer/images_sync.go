@@ -24,13 +24,19 @@ import (
 // a hash that is no hash, a size past the cap and a type that is not stored are not wanted.
 func registerImages(store *Store, ev *Event) {
 	for _, ref := range imageRefs(ev.Metadata) {
-		if ref.Note != "" || !validSHA(ref.SHA256) || ref.Size <= 0 || ref.Size > maxImageBytes || !imageTypes[ref.Type] {
+		if !ref.stored() {
 			continue
 		}
 		if err := store.WantImage(ref.SHA256, ref.Type, ref.Size); err != nil {
 			log.Printf("image: could not record that %.12s is wanted: %v", ref.SHA256, err)
 		}
 	}
+}
+
+// stored says whether a machine stores the image a turn names: one whose bytes were sent, under
+// a hash, of a size within the cap and of a type that is stored.
+func (ref imageRef) stored() bool {
+	return ref.Note == "" && validSHA(ref.SHA256) && ref.Size > 0 && ref.Size <= maxImageBytes && imageTypes[ref.Type]
 }
 
 // blobRequest asks a peer for one image of a room, from a byte offset so that an attempt

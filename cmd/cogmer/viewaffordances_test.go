@@ -139,6 +139,9 @@ func TestDeliveredEventIDsAreThoseAnySessionHolds(t *testing.T) {
 func TestTheExportNamesEachTurnAndKeepsItsContent(t *testing.T) {
 	d, room := testDaemon(t)
 	stranger := testIdentity(t).PeerID
+	for PeerName(stranger) == PeerName(d.id.PeerID) { // the test reads the two derived names apart
+		stranger = testIdentity(t).PeerID
+	}
 	hostile := "<script>alert(1)</script>\n```\nrm -rf /\n```"
 	appendFrom(t, d, room, stranger, 1, hostile)
 	appendFrom(t, d, room, d.id.PeerID, 1, "my turn")
@@ -146,10 +149,10 @@ func TestTheExportNamesEachTurnAndKeepsItsContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Events[0].ToolCalls, st.Events[0].Tools = 3, []string{"Bash", "Bash", "Read"}
+	st.Events[0].ToolCalls = 3
 	out := exportMarkdown(st, time.Date(2026, 10, 13, 15, 0, 0, 0, time.Local))
 	for _, want := range []string{"# " + room.RoomName, "Exported 2026-10-13 15:00", "2 turns", hostile, "my turn",
-		"3 tool operations: Bash ×2, Read", PeerName(stranger) + ", unverified"} {
+		"*3 tool operations*", PeerName(stranger) + ", unverified"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the export lacks %q:\n%s", want, out)
 		}
@@ -195,13 +198,13 @@ func TestExportFileStemHoldsNothingAHeaderCouldMisread(t *testing.T) {
 }
 
 // No test runs the page's script, so the two rules that keep a reader's place hold
-// by what the source says. The feed is not rebuilt on an arrival, which closed every
-// tool list the reader had opened, and a new turn the reader has not scrolled to is
+// by what the source says. The feed is not rebuilt on an arrival, which cleared the
+// text the reader had selected, and a new turn the reader has not scrolled to is
 // counted (D-204).
 func TestThePageKeepsTheReadersPlace(t *testing.T) {
 	src := string(uiPage)
 	if strings.Contains(src, "feed.innerHTML=state.events") {
-		t.Error("the page rebuilds the whole feed on every arrival, closing the tool lists a reader opened")
+		t.Error("the page rebuilds the whole feed on every arrival, clearing the text a reader selected")
 	}
 	for _, want := range []string{"insertBefore", "unread", "document.title", "/export?room="} {
 		if !strings.Contains(src, want) {

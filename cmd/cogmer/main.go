@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -136,6 +136,10 @@ func main() {
 		for _, b := range AllBehaviors() {
 			fmt.Printf("  %s  [%s]  %s\n", b.ID, b.Tier, b.Title)
 		}
+	case "relay":
+		runRelay(os.Args[2:])
+	case "rekey":
+		runRekey(os.Args[2:])
 	case "probe-hook":
 		if len(os.Args) < 4 {
 			os.Exit(0)
@@ -159,6 +163,8 @@ func usage() {
   cogmer seed            Insert a simulated teammate conversation
   cogmer log             Print the room transcript
   cogmer version         Print the build version
+  cogmer relay           Run cogmer's relay on a server, behind a proxy that ends TLS
+  cogmer rekey           Give a stopped, restored machine a new key, retiring the old (D-367)
   cogmer where           Print the address to watch the room at
   cogmer whoami          Show this peer's identity and room
   cogmer machines        Open the page where your machines are added, renamed and recovered
@@ -194,6 +200,9 @@ Rooms — per room, repeated as often as you like:
 Environment:
   COGMER_ADDR        hooks and UI address (loopback only, default 127.0.0.1:4782)
   COGMER_PEER_ADDR   peer sync address (default 127.0.0.1:4783)
+  COGMER_SOCKET      listen on this Unix socket, for a hosted machine's proxy, and
+                     not on COGMER_ADDR (off by default); commands then reach the
+                     daemon on commands.sock in COGMER_HOME
   COGMER_PREFLIGHT   set to "off" to skip behavior checks on new rooms
   COGMER_IDENTITY_PAGE  set to "off" to run a command on a machine with no user identity (tests)
   COGMER_PEERS       comma-separated peer addresses to synchronize with
@@ -464,6 +473,40 @@ func listenWithin(address string, wait time.Duration) (net.Listener, error) {
 	}
 }
 
+// listenLoopback listens on the loopback address that hooks and the local view are
+// served on. It returns false when another daemon is left to serve it or the address is
+// blocked, which it has said in the log.
+func listenLoopback() (net.Listener, bool) {
+	if !isLoopback(addr()) {
+		log.Fatalf("refusing to serve hooks on %s: the hook API publishes into the room "+
+			"and reads the conversation back, so it must stay on loopback (§25)", addr())
+	}
+	local, err := net.Listen("tcp", addr())
+	if err != nil {
+		// A busy port means one of two very different things, and dying with the
+		// same message for both is what made this failure invisible. Several
+		// sessions routinely start at once and race to start a daemon: exactly one
+		// wins and the rest find the port taken. That is the ORDINARY outcome, not
+		// an error (§29). Anything else holding the port is a real fault -- and one
+		// nobody would otherwise see, because a hook starts this detached into a log
+		// that is not read.
+		running, ok := daemonVersionAt(addr())
+		if !ok {
+			reportDaemonBlocked("hooks and the local view", addr(), err)
+			return nil, false
+		}
+		if !shouldReplace(running, version) {
+			clearDaemonState()
+			log.Printf("a cogmer daemon is already serving %s; leaving it to it", addr())
+			return nil, false
+		}
+		if local = replaceDaemon(running); local == nil {
+			return nil, false
+		}
+	}
+	return local, true
+}
+
 func runDaemon() {
 	// A daemon that is running ends the user's stop, so the marker that says one stands
 	// is removed here, whoever started this daemon (D-208).
@@ -480,6 +523,9 @@ func runDaemon() {
 
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
+	// The copy of the user's chain at cogmer.ai, which each certificate is filed with and a
+	// recovery reads (D-309, a user's master key is a passkey for the site cogmer.ai).
+	d.directory = newHTTPDirectory(chainsURL())
 	// A cloud session's daemon speaks for its user with a session key the cloud key in
 	// its environment certifies (D-216, D-247). The variable is dropped from this
 	// process's environment once read, so that nothing the daemon starts inherits it.
@@ -497,38 +543,53 @@ func runDaemon() {
 	// identity.json (D-219, a user is a master key that certifies machines through a
 	// shared key).
 	d.storeOwnChain()
+	// The newest revocation list of operators this release carries, and then cogmer's,
+	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
+	// keys, which every daemon fetches daily and takes only when newer).
+	d.holdReleasedRevocations()
+	if u := revocationsURL(); u != "" {
+		go d.RunRevocations(context.Background(), u, revocationsEvery)
+	}
+	// A move to a passkey leaves the new identity's rooms for it to take in (D-331).
+	d.importMoved()
 	// A room left uncarried by a machine that stopped while becoming its user's is
 	// carried now (D-243, a room from before user identities takes one guest list).
 	d.mu.Lock()
 	d.carryRooms()
 	d.mu.Unlock()
 
-	if !isLoopback(addr()) {
-		log.Fatalf("refusing to serve hooks on %s: the hook API publishes into the room "+
-			"and reads the conversation back, so it must stay on loopback (§25)", addr())
-	}
-	local, err := net.Listen("tcp", addr())
-	if err != nil {
-		// A busy port means one of two very different things, and dying with the
-		// same message for both is what made this failure invisible. Several
-		// sessions routinely start at once and race to start a daemon: exactly one
-		// wins and the rest find the port taken. That is the ORDINARY outcome, not
-		// an error (§29). Anything else holding the port is a real fault -- and one
-		// nobody would otherwise see, because a hook starts this detached into a log
-		// that is not read.
-		running, ok := daemonVersionAt(addr())
-		if !ok {
-			reportDaemonBlocked("hooks and the local view", addr(), err)
-			return
+	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
+	// nothing on loopback, which every account on its server reaches (D-325).
+	var local, commands net.Listener
+	var localHandler http.Handler
+	if path := localSocketPath(); path != "" {
+		l, served, err := listenLocalSocket(path)
+		if err != nil {
+			log.Fatalf("refusing to listen on %s: %v", path, err)
 		}
-		if !shouldReplace(running, version) {
+		if served {
 			clearDaemonState()
-			log.Printf("a cogmer daemon is already serving %s; leaving it to it", addr())
+			log.Printf("a cogmer daemon is already serving %s; leaving it to it", path)
 			return
 		}
-		if local = replaceDaemon(running); local == nil {
+		// The user's page signs in over a session to the machine key's X25519 form, at
+		// /session on this socket or through the relay (D-345).
+		d.pageStatic = x25519FromEd25519(d.id.private)
+		local, localHandler = l, d.SocketHandler()
+		// Commands run as the user's account reach the daemon on a socket only that account
+		// can open (D-327). Without it the daemon still serves its user's colleagues, so a
+		// failure costs the commands and nothing else.
+		if c, err := listenCommandSocket(); err != nil {
+			log.Printf("  commands cannot reach this daemon: %v", err)
+		} else {
+			commands = c
+		}
+	} else {
+		l, ok := listenLoopback()
+		if !ok {
 			return
 		}
+		local, localHandler = l, d.LocalHandler()
 	}
 	// The peer address can lag the hooks address by a moment while a replaced
 	// daemon exits, so it is tried for a few seconds before it counts as blocked.
@@ -545,11 +606,39 @@ func runDaemon() {
 	// daemon that cannot start it still serves TCP, because a peer on the same
 	// network is unaffected and saying nothing would be worse than saying less.
 	advertised := peerAddr()
-	var tcListener net.Listener
+	var tcListener, relayL net.Listener
+	// A user whose master key is a passkey advertises and dials only relay addresses, and reaches a
+	// colleague who keeps the overlay at the key of the machine an overlay address is recorded for
+	// (D-342, a passkey identity is reached through cogmer's relay or at a hosted machine's
+	// certified public name, and a recovery-phrase identity keeps the overlay). Every daemon registers with the relay, so that such a colleague reaches it.
+	relayOnly := relayOnlyIdentity(d.id)
+	if relayOnly {
+		RegisterDialer(schemeTailcat, overlayByRelay{machineAt: members.MachineAt})
+	}
+	if relayEnabled() {
+		base := relayBaseURL()
+		rl := listenRelay(base, d.id.private, relayOnly && d.servesView() || d.pageStatic != nil)
+		relayL = rl
+		defer rl.Close()
+		log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
+		if relayOnly {
+			advertised = relayEndpoint(d.id.private.Public().(ed25519.PublicKey), base)
+			d.selfCheck = relaySelfCheck(rl)
+			d.relayNow = rl.Registered
+			if v := rl.View(); v != nil && d.pageStatic == nil {
+				go d.ServeView(v)
+				log.Printf("  browser view  through the relay, for a page that holds the link's token")
+			}
+		}
+		if v := rl.View(); v != nil && d.pageStatic != nil {
+			go d.ServeHostedView(v)
+			log.Printf("  hosted page   through the relay, for a page that signs in as this machine's user")
+		}
+	}
 	// The page is served where the daemon is a cloud session's: in a cloud container, or when it read
 	// a cloud key, which it drops from its own environment once read, so a cloud host that does not set
 	// CLAUDE_CODE_REMOTE still gets it.
-	if tailcatEnabled() {
+	if tailcatEnabled() && !relayOnly {
 		l, endpoint, srv, viewL, err := StartTailcatWithView(d.servesView())
 		if err != nil {
 			log.Printf("  tailcat unavailable (%v) — reachable only at %s", err, peerAddr())
@@ -580,9 +669,12 @@ func runDaemon() {
 	if terr != nil {
 		log.Fatalf("peer tls: %v", terr)
 	}
-	peer = tls.NewListener(peer, serverTLS)
+	peer = peerListener(peer, serverTLS)
 	if tcListener != nil {
-		tcListener = tls.NewListener(tcListener, serverTLS)
+		tcListener = peerListener(tcListener, serverTLS)
+	}
+	if relayL != nil {
+		relayL = peerListener(relayL, serverTLS)
 	}
 
 	rooms, _ := members.Rooms()
@@ -597,9 +689,16 @@ func runDaemon() {
 	} else {
 		log.Printf("%s", commandText("  rooms         none yet — /cogmer:room-create in a session makes one"))
 	}
-	log.Printf("  hooks and UI  http://%s  (loopback)", addr())
+	if path := localSocketPath(); path != "" {
+		log.Printf("  socket        unix:%s  (health, and the page's session; no loopback port)", path)
+		if commands != nil {
+			log.Printf("  commands      unix:%s  (this account only)", commands.Addr())
+		}
+	} else {
+		log.Printf("  hooks and UI  http://%s  (loopback)", addr())
+	}
 	log.Printf("  peer sync     https://%s  (TLS, pinned to known peers)", peerAddr())
-	if tcListener != nil {
+	if tcListener != nil || relayOnly && relayL != nil {
 		log.Printf("  reachable at  %s", shortEndpoint(advertised))
 	}
 	if !isLoopback(peerAddr()) {
@@ -609,6 +708,20 @@ func runDaemon() {
 		log.Printf("        worth knowing about.")
 	}
 
+	// A hosted machine says at once whether it owes anything, and from then on whenever
+	// the answer changes (D-351, a hosted machine keeps a file that says whether any machine
+	// lacks what it holds).
+	d.owedChanged()
+	// A hosted machine is dialed at the public name its operator's certificate gives it
+	// before the relay (D-338, a dialer reaches a machine through the relay by its key,
+	// and first at a public name when it knows one).
+	if rd, ok := dialers[schemeRelay].(*relayDialer); ok {
+		rd.setNameOf(d.directNameOf)
+	}
+	// The operator's retention is read before the first poll, so that no poll asks for the
+	// turns it would delete (D-364).
+	d.retainPass()
+	go d.RunRetention(retentionEvery)
 	go d.RunSync(peerList(), syncInterval())
 	go d.replaySpool()
 	go d.RunImages(2 * time.Second)
@@ -628,6 +741,13 @@ func runDaemon() {
 			}
 		}()
 	}
+	if relayL != nil {
+		go func() {
+			if err := peerServer(routes).Serve(relayL); err != nil && !errors.Is(err, net.ErrClosed) {
+				log.Printf("relay server stopped: %v", err)
+			}
+		}()
+	}
 	// SIGTERM is how `stop` and a replacing daemon end this one (D-123). Closing the
 	// listeners ends the servers, and returning runs the deferred closes of the
 	// overlay and the stores.
@@ -641,18 +761,33 @@ func runDaemon() {
 		close(stopWatch)
 		stopping.Store(true)
 		log.Printf("stopping on %v", s)
-		local.Close()
 		peer.Close()
 		if tcListener != nil {
 			tcListener.Close()
 		}
+		if relayL != nil {
+			relayL.Close()
+		}
+		// With no poll coming in, and before the local listener's close ends the daemon.
+		d.writeOwedAtStop()
+		local.Close()
+		if commands != nil {
+			commands.Close()
+		}
 	}()
+	if commands != nil {
+		go func() {
+			if err := http.Serve(commands, d.LocalHandler()); err != nil && !stopping.Load() {
+				log.Printf("command socket stopped: %v", err)
+			}
+		}()
+	}
 	go func() {
 		if err := peerServer(routes).Serve(peer); err != nil && !stopping.Load() {
 			log.Fatalf("peer server: %v", err)
 		}
 	}()
-	if err := http.Serve(local, d.LocalHandler()); err != nil && !stopping.Load() {
+	if err := http.Serve(local, localHandler); err != nil && !stopping.Load() {
 		log.Fatal(err)
 	}
 }
@@ -730,7 +865,7 @@ func runHook(kind string, host Host) {
 		notice = noticeFor(host)
 	}
 	body, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := localClient(3 * time.Second)
 	resp, err := localPost(client, "http://"+addr()+endpoint, body)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer: daemon unreachable (%v); continuing without collaboration\n", err)
@@ -750,10 +885,19 @@ func runHook(kind string, host Host) {
 
 	var out struct {
 		Context string `json:"context"`
+		// Notice is a line the daemon has for the person, such as a new shared key
+		// (D-311), shown after a first install's line when there are both.
+		Notice string `json:"notice"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		_, _ = os.Stdout.Write(promptHookOutput(host, notice, ""))
 		os.Exit(0)
+	}
+	if out.Notice != "" {
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += out.Notice
 	}
 	// What a prompt hook writes to stdout is appended to the pending turn's
 	// context, in the form the host reads (verified against Claude Code 2.1.273 and
@@ -901,6 +1045,16 @@ func explainNameTaken(err error) {
 	if !errors.As(err, &taken) {
 		return
 	}
+	if !taken.ExistingVerified {
+		// The holder was never verified, so nothing has passed between the user and
+		// it, and forgetting it loses nothing (D-074).
+		fmt.Printf("\nYou already call a different key %q, and you never verified it:\n\n", taken.Name)
+		fmt.Printf("  already known:  %s (not verified)\n", taken.Existing)
+		fmt.Printf("  offered now:    %s\n\n", taken.Offered)
+		fmt.Println("Nothing has passed between you and an unverified key. If you do not recognize")
+		fmt.Printf(commandText("it, forget it with /cogmer:peer-forget %s and try again, or pick another name.\n\n"), taken.Existing)
+		return
+	}
 	fmt.Printf("\nYou already know a different key as %q.\n\n", taken.Name)
 	fmt.Printf("  already known:  %s\n", taken.Existing)
 	fmt.Printf("  offered now:    %s\n\n", taken.Offered)
@@ -916,8 +1070,15 @@ func explainNameTaken(err error) {
 	fmt.Println()
 }
 
+// resolvePeer finds a colleague by the name the user gives them, by their key, or by
+// a name followed by the end of their key, as a colleague whose name another key holds
+// is shown (D-315, a name the user gave more than one key is shown with the end of
+// each key; D-316, a colleague the user has not named is shown by their claim with the
+// end of their key). A name derived from a key is a fingerprint shown beside a colleague,
+// never something a user types, so it resolves nothing (D-317, a derived name is a
+// fingerprint that nobody types).
 func resolvePeer(m *Membership, arg string) (string, error) {
-	if _, err := PublicFromPeerID(arg); err == nil {
+	if err := CheckUserID(arg); err == nil {
 		return arg, nil
 	}
 	known, err := m.KnownPeers()
@@ -926,20 +1087,58 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 	}
 	var matches []string
 	for _, p := range known {
-		if p.Name == arg || PeerName(p.PeerID) == arg {
+		if p.Name != "" && m.Label(p.PeerID) == arg {
 			matches = append(matches, p.PeerID)
+		}
+	}
+	standIn, given := false, len(matches) > 1
+	if len(matches) == 0 {
+		matches = m.resolveStandIn(known, arg)
+		standIn = len(matches) > 1
+	} else if strings.Contains(arg, ".") {
+		// A name the user gave may hold a full stop, which a name with the end of a key
+		// may also be typed with, so a form that reads both ways names nobody (D-316).
+		for _, k := range m.resolveStandIn(known, arg) {
+			if !slices.Contains(matches, k) {
+				matches, standIn = append(matches, k), true
+			}
 		}
 	}
 	switch len(matches) {
 	case 1:
 		return matches[0], nil
 	case 0:
-		return "", fmt.Errorf(commandText("no peer known as %q; pass its identifier, or run /cogmer:peer-list"), arg)
+		return "", fmt.Errorf(commandText("no peer you call %q; pass a name from /cogmer:peer-list, or the key it shows"), arg)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%q names %d different keys, so it names nobody. Say which:", arg, len(matches))
 	for _, k := range matches {
-		fmt.Fprintf(&b, "\n  %s", k)
+		state := "not verified"
+		if m.IsVerified(k) {
+			state = "verified"
+		}
+		fmt.Fprintf(&b, "\n  %s, %s (%s)", m.calledOrKey(k), k, state)
+	}
+	if given {
+		// A name the user gave more than one key is never settled for them; each key
+		// is reached by its name with the end of its key (D-315).
+		b.WriteString(commandText("\n\nYou gave this name to more than one key. Use the name shown with the end of the key,\nand rename all but one with /cogmer:peer-rename <name shown> <new name>."))
+		b.WriteString("\nTwo keys under one name is also what a substituted key looks like, so if you did")
+		b.WriteString("\nnot knowingly name both, ask the person which is theirs over a channel you can")
+		b.WriteString(commandText("\nrecognize them on, and /cogmer:peer-forget the other."))
+		return "", errors.New(b.String())
+	}
+	if standIn && strings.Contains(arg, ".") {
+		b.WriteString("\n\nThis reads as a name you gave and as a name with the end of a key. Type the")
+		b.WriteString("\nmark as " + standInMark + " to mean the end of a key, or use the whole key.")
+		return "", errors.New(b.String())
+	}
+	if standIn {
+		// The end of a key can be made to be any characters, so two keys that end
+		// alike are told apart by the whole key (D-315).
+		b.WriteString("\n\nThese keys end in the same characters. Use more of the end of the key, or the")
+		b.WriteString("\nwhole key, to say which.")
+		return "", errors.New(b.String())
 	}
 	b.WriteString("\n\nTwo keys under one name is what a substituted key looks like once it has been")
 	b.WriteString("\nrecorded. If you did not knowingly record both, ask the person which is theirs")
@@ -989,12 +1188,17 @@ func runPeers() {
 		for i, p := range known {
 			ids[i] = p.PeerID
 		}
-		reported := reportedNames(ids)
+		reported, shown := reportedNames(ids), m.ShownNames()
 		for _, p := range known {
 			if p.VerifiedAt == "" {
-				unfinished = append(unfinished, p.Name)
+				unfinished = append(unfinished, m.calledOrKey(p.PeerID))
 			}
-			fmt.Print(formatPeer(p, reported[p.PeerID]))
+			fmt.Print(formatPeer(p, reported[p.PeerID], shown[p.PeerID]))
+		}
+		// A name the user gave more than one key is shown with the end of each key, and
+		// the list says so beside them (D-315).
+		for _, c := range m.NameClashes() {
+			fmt.Printf("\n%s\n", clashNotice(m, c))
 		}
 		// A key that proved it belongs to a second user carried nothing to them, and
 		// only a pairing says who that user is (D-242).
@@ -1018,19 +1222,26 @@ func runAllow(args []string) {
 	}
 	name := ""
 	if len(args) > 1 {
-		name = args[1]
+		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	withMembership(func(m *Membership, id *Identity) {
-		if err := m.Allow(args[0], name); err != nil {
+		if err := CheckUserID(args[0]); err != nil {
+			log.Fatalf("allow: %v", err)
+		}
+		// A colleague has a name only when the user gives one (D-313); given none, they
+		// are recorded unnamed and shown by their claim with the end of their key
+		// (D-316).
+		if err := m.Record(args[0], name, "the allow command"); err != nil {
 			explainNameTaken(err)
 			log.Fatalf("allow: %v", err)
 		}
 		if err := m.RecordColleague(id, args[0]); err != nil {
 			fmt.Printf("recorded here, but your other machines were not told: %v\n", err)
 		}
-		fmt.Printf("recorded %s as %s — UNVERIFIED.\n", PeerName(args[0]), firstNonEmpty(name, PeerName(args[0])))
+		called := m.calledOrKey(args[0])
+		fmt.Printf("recorded %s — UNVERIFIED.\n", called)
 		fmt.Println("nothing yet says this key is theirs rather than someone who intercepted it.")
-		fmt.Printf("finish with:  %s verify %s\n", invocation(), firstNonEmpty(name, PeerName(args[0])))
+		fmt.Printf("finish with:  %s verify %s\n", invocation(), called)
 		fmt.Println(commandText("(/cogmer:peer-pair does both at once, in a browser, and is the ordinary way.)"))
 	})
 }
@@ -1060,21 +1271,28 @@ func renamePeer(m *Membership, id *Identity, who, name string) (string, error) {
 	}
 	pid = m.colleagueOf(pid)
 	if !m.Knows(pid) {
-		return "", fmt.Errorf(commandText("no peer known as %q; run /cogmer:peer-list"), who)
+		return "", fmt.Errorf(commandText("no peer you call %q; run /cogmer:peer-list"), who)
 	}
 	newName := sanitizeName(name)
 	if newName == "" {
 		return "", errors.New(commandText("usage: /cogmer:peer-rename <peer> <new name>"))
 	}
-	old := firstNonEmpty(m.Label(pid), PeerName(pid))
-	if newName == old {
-		return fmt.Sprintf("%s is already called %s.", PeerName(pid), newName), nil
+	old := m.calledOrKey(pid)
+	if newName == m.Label(pid) {
+		return fmt.Sprintf("%s is already called %s.", old, newName), nil
 	}
 	if err := m.Allow(pid, newName); err != nil {
 		var taken *NameTakenError
 		if errors.As(err, &taken) {
-			return "", fmt.Errorf(commandText("you already call a different peer %q (%s), so %s is unchanged. Pick another name, or /cogmer:peer-forget the other one first."),
-				taken.Name, PeerName(taken.Existing), old)
+			if !taken.ExistingVerified {
+				return "", fmt.Errorf("%v. %s is unchanged", taken, old)
+			}
+			return "", fmt.Errorf(commandText("you already call a different peer %q, so %s is unchanged. Pick another name, or /cogmer:peer-forget the other one first."),
+				taken.Name, old)
+		}
+		var derived *DerivedNameError
+		if errors.As(err, &derived) {
+			return "", fmt.Errorf("%v. %s is unchanged", derived, old)
 		}
 		return "", fmt.Errorf("rename: %w", err)
 	}
@@ -1098,9 +1316,8 @@ func runForget(args []string) {
 			log.Fatal(err)
 		}
 		// Read before forgetting: the label is about to be discarded with the
-		// peer, and naming them by a word pair they were never called reads as
-		// having forgotten somebody else.
-		who := firstNonEmpty(m.Label(pid), PeerName(pid))
+		// peer.
+		who := m.calledOrKey(pid)
 		if err := m.Forget(pid); err != nil {
 			log.Fatalf("forget: %v", err)
 		}
@@ -1151,7 +1368,7 @@ func runRooms() {
 			fmt.Println("\nwaiting for you to accept:")
 			for _, o := range offers {
 				fmt.Printf(commandText("  %-24s from %-20s  /cogmer:room-join %s\n"),
-					o.RoomName, firstNonEmpty(m.Label(o.Host), PeerName(o.Host)), o.RoomName)
+					o.RoomName, m.ShownAs(o.Host), o.RoomName)
 			}
 		}
 		// Rooms of yours that a session on another of your machines joined, which a
@@ -1299,7 +1516,7 @@ func parseInvitation(arg string) (name, id, endpoint, host string, full bool) {
 func runJoin(args []string) {
 	args, showOnlyFlag := takeFlag(args, "--show-only")
 	if len(args) == 0 {
-		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [--show-only]   (or a room you already know)"))
+		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [name] [--show-only]   (or a room you already know)"))
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
@@ -1320,6 +1537,42 @@ func runJoin(args []string) {
 		// here (D-200). A room already recorded keeps its setting, and a request for
 		// the other one is refused before anything is written, so a refused join
 		// admits nobody and records no address.
+		// A host this user has not recorded is recorded under a name the user gives
+		// them, asked for before anything is written, and offered as the name they claim
+		// when this machine has seen one, since a colleague has a name only when the user
+		// gives one (D-313).
+		hostName := sanitizeName(strings.Join(args[1:], " "))
+		hostKnown := host == "" || m.Knows(m.colleagueOf(host))
+		// A name given for an inviter recorded with none is used as any name the user
+		// gives, and refused here, before anything is written, when it cannot be.
+		nameKnownHost := full && host != "" && hostKnown && hostName != "" && m.Label(host) == ""
+		if nameKnownHost {
+			if err := m.NameFree(hostName, m.colleagueOf(host)); err != nil {
+				explainNameTaken(err)
+				fmt.Printf("%v\n", err)
+				os.Exit(1)
+			}
+		}
+		if full && !hostKnown {
+			if hostName == "" {
+				claim := reportedNames([]string{host})[host]
+				fmt.Println("This invitation is from somebody you have not paired with, so it needs a name")
+				fmt.Println("for them as well, which is what you will call them:")
+				fmt.Println()
+				if claim != "" && claim != PeerName(host) {
+					fmt.Printf("They call themselves %s. To call them that:\n\n", claim)
+					fmt.Printf(commandText("  /cogmer:room-join %s %s\n"), args[0], claim)
+				} else {
+					fmt.Printf(commandText("  /cogmer:room-join %s <name>\n"), args[0])
+				}
+				os.Exit(1)
+			}
+			if err := m.NameFree(hostName, host); err != nil {
+				explainNameTaken(err)
+				fmt.Printf("%v\n", err)
+				os.Exit(1)
+			}
+		}
 		showOnly := showOnlyFlag
 		if full {
 			if existing, ok := m.RoomByID(roomID); ok && !showOnlyFlag {
@@ -1344,10 +1597,14 @@ func runJoin(args []string) {
 			// The address is recorded against the host and after Allow, because
 			// SetPeerEndpoint is an UPDATE: run before the row exists it matches
 			// nothing and the only address anybody had is lost (D-103).
-			if host != "" {
-				if err := m.Allow(host, ""); err != nil {
+			if host != "" && (!hostKnown || nameKnownHost) {
+				// The name the user gave goes to their other machines at once (D-228;
+				// D-313).
+				if err := m.RecordGiven(id, host, hostName, "the invitation to "+name); err != nil {
 					log.Fatalf("join: %v", err)
 				}
+			}
+			if host != "" {
 				if err := m.SetPeerEndpoint(host, endpoint); err != nil {
 					log.Fatalf("join: %v", err)
 				}
@@ -1377,7 +1634,7 @@ func runJoin(args []string) {
 				fmt.Printf("No room named %q. Waiting for you:\n", name)
 				for _, o := range offers {
 					fmt.Printf("  %-20s from %s\n", o.RoomName,
-						firstNonEmpty(m.Label(o.Host), PeerName(o.Host)))
+						m.ShownAs(o.Host))
 				}
 				return
 			}
@@ -1413,9 +1670,7 @@ func runJoin(args []string) {
 			fmt.Print(showOnlyNote(r))
 		}
 		if host != "" {
-			// The derived name, correctly: the host was recorded a moment ago with
-			// no label, because nobody has chosen one for them yet.
-			fmt.Printf("admitted %s, who invited you.\n", PeerName(host))
+			fmt.Printf("admitted %s, who invited you.\n", m.calledOrKey(host))
 			if !m.IsVerified(host) {
 				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet. On a call with\n")
 				fmt.Printf("%s", commandText("them, both run /cogmer:peer-pair — it opens the two-word check in a browser.\n"))
@@ -1475,8 +1730,9 @@ func runGuests() {
 		}
 		reach, self, up, refusing, fromBefore := fetchPeers(r.RoomID)
 		var rows []guestRow
+		names := m.shownAs(g)
 		for _, p := range g {
-			rows = append(rows, guestRow{Name: firstNonEmpty(m.Label(p), PeerName(p)), ID: p, Self: p == id.Peer()})
+			rows = append(rows, guestRow{Name: names[p], ID: p, Self: p == id.Peer()})
 		}
 		// A user removed from the room is no longer on its list, and is told so here,
 		// by whom and from which turns on (D-241).
@@ -1520,7 +1776,7 @@ func coworkLine(sessions []string, calls map[string]string, daemonUp bool) strin
 
 // fetchHostCalls asks the running daemon when each host last called it.
 func fetchHostCalls() map[string]string {
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := localClient(2 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/peers")
 	if err != nil {
 		return nil
@@ -1578,7 +1834,7 @@ func renderRemoval(w io.Writer, s removalSummary, removed, refusing bool) {
 // which is the process that tries, so a command that is a separate process has to ask
 // it. The third result is false when no daemon answered.
 func fetchPeers(roomID string) (peers []uiPeer, self *uiSelf, up, refusing, fromBeforeUsers bool) {
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := localClient(2 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/peers?room=" + url.QueryEscape(roomID))
 	if err != nil {
 		return nil, nil, false, false, false
@@ -1738,14 +1994,14 @@ func runInvite(args []string) {
 		}
 		// The label, not the derived name. Switching between the two inside one
 		// message reads as two different peers (D-094).
-		fmt.Printf("%s may now enter %s.\n", firstNonEmpty(m.Label(pid), PeerName(pid)), r.RoomName)
+		fmt.Printf("%s may now enter %s.\n", m.calledOrKey(pid), r.RoomName)
 
 		// Admitted, queued, one step from done — and never a refusal. Wanting to
 		// start a room is what makes somebody willing to verify, so this is the
 		// moment the check finally has a visible purpose, and blocking here would
 		// send them away to do an errand instead of finishing (D-106).
 		if !m.IsVerified(pid) {
-			who := firstNonEmpty(m.Label(pid), PeerName(pid))
+			who := m.calledOrKey(pid)
 			fmt.Printf("\nThey have not been told yet — you and %s have not finished pairing,\n", who)
 			fmt.Printf("and until you do nothing would pass between you in either direction.\n\n")
 			fmt.Printf(commandText("  /cogmer:peer-pair %s\n\n"), who)
@@ -1786,7 +2042,7 @@ func runRevoke(args []string) {
 			log.Fatalf("revoke: %v", err)
 		}
 		fmt.Printf("%s may no longer enter %s. What they already hold remains theirs.\n",
-			PeerName(pid), r.RoomName)
+			m.calledOrKey(pid), r.RoomName)
 	})
 }
 
@@ -1889,6 +2145,13 @@ func runWhoami() {
 		writeIdentityNeeded(os.Stdout)
 	}
 	writeOwnMachines(os.Stdout, m, id)
+	if isPhraseUser(id) {
+		text := moveMarkText
+		if movedToIn(m, id.User) != "" {
+			text = movedMarkText
+		}
+		fmt.Printf("\n%s\n", commandText(text))
+	}
 	if line := nextStepLine(m, id); line != "" {
 		fmt.Printf("\n%s\n", line)
 	}
@@ -1963,7 +2226,7 @@ func runVerify(args []string) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		peerID, name, mine = pid, PeerName(pid), id.PeerName
+		peerID, name, mine = pid, m.calledOrKey(pid), id.PeerName
 	})
 
 	beginCeremony(peerID, name, mine, "", "", terminal)
@@ -1976,7 +2239,7 @@ func postLocal(path string, body, out any) error {
 	}
 	// The exchange waits up to verifyTimeout for the other person to type the
 	// command, so the client must outlast it.
-	client := &http.Client{Timeout: verifyTimeout + 30*time.Second}
+	client := localClient(verifyTimeout + 30*time.Second)
 	resp, err := localPost(client, "http://"+addr()+path, raw)
 	if err != nil {
 		return err
@@ -1998,7 +2261,7 @@ func postLocal(path string, body, out any) error {
 // pairingString is what one person sends another, once, ever.
 //
 // It carries the sender's chosen name when there is one, so the receiver has a
-// sensible default for the label they must supply (D-093) rather than being asked
+// sensible default for the label they must supply (D-097) rather than being asked
 // to invent one for somebody whose name they obviously know. A GUESSED name is
 // never carried: `Ec2-user` traveling as though somebody picked it is worse than
 // carrying nothing, because the derived name is at least honest about being
@@ -2006,9 +2269,9 @@ func postLocal(path string, body, out any) error {
 // one).
 //
 // The name is a claim by whoever sent the string, and a substituted string carries
-// a substituted name. That is safe here only because the label is written after the
-// two words match (D-093), by which point the string came from the person on the
-// call. Do not move the write earlier.
+// a substituted name. That is safe because the colleague it names stays unverified,
+// and so exchanges nothing, until the two words match on a call with the person
+// (D-054, verification gates synchronization and injection, not just a marker).
 func pairingString(peerID, endpoint, name string) string {
 	out := peerID
 	if endpoint != "" {
@@ -2106,7 +2369,7 @@ func runPair(args []string) {
 	// inside it, so the same command has to serve both halves — otherwise the
 	// second half has no name anybody would guess, and this one silently hashes
 	// "alice" into a peer nobody has ever met.
-	if _, err := PublicFromPeerID(peerID); err != nil {
+	if err := CheckUserID(peerID); err != nil {
 		var pid, display, mine, since string
 		var done bool
 		withMembership(func(m *Membership, id *Identity) {
@@ -2114,7 +2377,7 @@ func runPair(args []string) {
 			if rerr != nil {
 				log.Fatal(rerr)
 			}
-			pid, display, mine = resolved, firstNonEmpty(m.Label(resolved), PeerName(resolved)), id.PeerName
+			pid, display, mine = resolved, m.calledOrKey(resolved), id.PeerName
 			done, since = m.IsVerified(resolved), m.VerifiedAt(resolved)
 		})
 		if done && !again {
@@ -2129,11 +2392,11 @@ func runPair(args []string) {
 
 	// Asked before anything is named, because somebody already paired needs no
 	// name chosen for them and should not be asked about one.
-	var alreadyDone bool
+	var alreadyDone, recorded bool
 	var doneAt, known string
 	withMembership(func(m *Membership, _ *Identity) {
 		alreadyDone, doneAt = m.IsVerified(peerID), m.VerifiedAt(peerID)
-		known = firstNonEmpty(m.Label(peerID), PeerName(peerID))
+		recorded, known = m.Knows(m.colleagueOf(peerID)), m.Label(peerID)
 	})
 	if alreadyDone && !again {
 		// The address in the string is deliberately ignored. Pairing is a
@@ -2142,32 +2405,38 @@ func runPair(args []string) {
 		// every use repairs itself. A host who cannot reach a guest falls back to
 		// a line the guest pastes, and the guest's first synchronization carries
 		// their current address back (D-108).
-		reportAlreadyPaired(known, doneAt)
+		reportAlreadyPaired(firstNonEmpty(known, peerID), doneAt)
 		return
 	}
 
-	// What to call them: what this person said, else what THEY said they are
-	// called, else ask. Resolved before anything happens, because a flow with two
-	// completion points has to answer what an unfinished second one means, and
-	// every answer was worse than asking now (D-093).
+	// What to call them is what this person says, offered as what THEY said they are
+	// called, since a colleague has a name only when the user gives one (D-313). The
+	// name is written when the colleague is recorded, before the words are compared,
+	// and they stay unverified until the words match. A colleague already recorded
+	// keeps the name they have, which /cogmer:peer-rename changes (D-257).
 	name := ""
 	if len(args) > 1 {
-		name = sanitizeName(args[1])
+		name = sanitizeName(strings.Join(args[1:], " "))
 	}
 	switch {
+	case recorded && known != "":
+		if name != "" && name != known {
+			fmt.Printf(commandText("They are recorded as %s, and pairing keeps that name. /cogmer:peer-rename %s <name> changes it.\n\n"), known, known)
+		}
+		name = ""
 	case name != "":
+	case recorded:
+		// A colleague recorded with no name is paired with none, and named later.
 	case theirName != "":
-		// They said what they are called, so asking again would be asking
-		// somebody to invent a name for a person whose name they can see.
-		name = theirName
-		fmt.Printf("Calling them %s, which is the name they gave.\n", name)
-		fmt.Printf("%s", commandText("Add a name of your own if you would rather:  /cogmer:peer-pair <their string> <name>\n\n"))
+		// They said what they are called, which is offered as the name to give, and
+		// given only when this person gives it (D-097).
+		fmt.Printf("They call themselves %s. To call them that:\n\n", theirName)
+		fmt.Printf(commandText("  /cogmer:peer-pair %s %s\n\n"), args[0], theirName)
+		fmt.Println("or give the name you call them in its place.")
+		return
 	default:
-		fmt.Printf("This needs a name for them as well — what you will call %s in your own\n",
-			PeerName(peerID))
-		fmt.Printf(commandText("room and peer list:\n\n  /cogmer:peer-pair %s <name>\n\n"), args[0])
-		fmt.Println("The derived name above is computed from their key. It identifies them")
-		fmt.Println("exactly, and it will mean nothing to you in three weeks.")
+		fmt.Printf("This needs a name for them as well, which is what you will call them in your\n")
+		fmt.Printf(commandText("rooms and peer list:\n\n  /cogmer:peer-pair %s <name>\n\n"), args[0])
 		fmt.Println("They did not include a name of their own in what they sent you.")
 		return
 	}
@@ -2184,7 +2453,7 @@ func runPair(args []string) {
 		fmt.Println("only one of you needs a reachable address, and they can reach you.")
 		fmt.Printf("If nothing happens within %s, ask them for their whole pairing string.\n\n", verifyTimeout)
 	}
-	beginCeremony(peerID, PeerName(peerID), mine, name, endpoint, terminal)
+	beginCeremony(peerID, firstNonEmpty(firstNonEmpty(known, name), peerID), mine, name, endpoint, terminal)
 }
 
 // takeFlag removes a flag from args and reports whether it was there.
@@ -2203,9 +2472,9 @@ func takeFlag(args []string, flag string) ([]string, bool) {
 
 // beginCeremony puts the two-word comparison somewhere a person can do it.
 //
-// label is what this person calls the peer, and is empty when re-verifying one they
-// already named. It is carried to the daemon and written only if the words match,
-// so abandoning leaves nothing claimed (D-093).
+// label is what this person calls the peer, and is empty for one already recorded.
+// The daemon writes it when it records the colleague, who stays unverified until the
+// words match (D-313, a colleague has a name only when the user gives one).
 func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bool) {
 	// BOTH paths need the daemon: the terminal one posts to /verify/start just as
 	// the page does. Falling back to it when the daemon is down produced a second
@@ -2225,6 +2494,7 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 		fmt.Println(res.Error)
 		return
 	}
+	res.URL = localPageURL(res.URL)
 	if !preferTerminal {
 		if err := openInBrowser(res.URL); err != nil {
 			// A machine with no browser. Say so once, then do the thing that works.
@@ -2240,6 +2510,21 @@ func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bo
 	fmt.Printf("ask %s to run their side now (on their machine you are %s) — this waits %s.\n\n",
 		name, mine, verifyTimeout)
 	verifyWith(pairIDFromURL(res.URL), peerID, name)
+}
+
+// localPageURL joins a page's path, as the daemon answers it, to the address this
+// command reached the daemon at. An address that is already whole, as a daemon of an
+// earlier release answers, is returned as it is.
+func localPageURL(ref string) string {
+	base, err := url.Parse("http://" + addr() + "/")
+	if err != nil {
+		return ref
+	}
+	u, err := base.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return u.String()
 }
 
 // pairIDFromURL takes the id back off the URL the daemon minted, so the terminal
@@ -2319,7 +2604,7 @@ func daemonAlreadyServing(address string) bool {
 // and whether a cogmer daemon answered at all. A daemon built before /healthz
 // carried a version answers with none, which reads as "".
 func daemonVersionAt(address string) (string, bool) {
-	c := &http.Client{Timeout: 700 * time.Millisecond}
+	c := localClient(700 * time.Millisecond)
 	resp, err := c.Get("http://" + address + "/healthz")
 	if err != nil {
 		return "", false
@@ -2414,6 +2699,8 @@ func stopDaemonsAt(addresses []string) ([]stopOutcome, error) {
 	seen := map[int]bool{os.Getpid(): true}
 	var out []stopOutcome
 	for _, a := range addresses {
+		// Whatever listens on the port is stopped, whichever address it is bound to.
+		reachGuard(net.JoinHostPort("127.0.0.1", portOf(a)))
 		pids, err := listeningPIDs(portOf(a))
 		if err != nil {
 			return out, err
@@ -2642,7 +2929,7 @@ var queryDaemonSelf = fetchSelfCheck
 // fetchSelfCheck asks the daemon over its own address. The second result is false
 // when no daemon answered. The wait covers a check that has to time out.
 func fetchSelfCheck() (SelfCheck, bool) {
-	c := &http.Client{Timeout: 12 * time.Second}
+	c := localClient(12 * time.Second)
 	resp, err := c.Get("http://" + addr() + "/self")
 	if err != nil {
 		return SelfCheck{}, false
@@ -2673,7 +2960,7 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 	if err != nil {
 		return false, "that address cannot be read, so nobody can reach you at it.", ""
 	}
-	if e.Scheme == schemeTailcat {
+	if e.Scheme == schemeTailcat || e.Scheme == schemeRelay {
 		sc, up := queryDaemonSelf()
 		switch {
 		case !up:
