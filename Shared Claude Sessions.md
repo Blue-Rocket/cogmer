@@ -878,6 +878,10 @@ page shows the steps to working with a colleague, making a room, inviting a coll
 in, with only the next one open, and moves on by itself as the user takes each, so that a user whose
 identity was made with no session waiting sees only what the next step needs.
 
+The page shows the same steps whenever the user opens or reloads it before a colleague has joined
+them, with a way to the user's machines, and the machines once a colleague has joined, so that a user
+who leaves the page in the middle of the steps comes back to the step they were on.
+
 The step that invites a colleague says what the colleague will see: what the user asks in the room's
 session and what it answers, and nothing from the user's sessions that are not in the room, so that the
 user knows what they share before they invite anyone.
@@ -3362,9 +3366,10 @@ Only its argument `extended` starts the whole check, which drives real turns on 
 subscription, and it starts it in the background so that the session is never held while it runs.
 
 A user who runs `/cogmer:self-status` or `/cogmer:self-doctor` is told the one step to take next on
-the way to a first shared room: to create or join a room, to open an invitation link a colleague
-sent, to pair with a colleague, to finish a pairing, or to invite a colleague. A user who can invite
-a colleague by link is never told to pair first. A user whose room already has a colleague in it is
+the way to a first shared room: to create or join a room, to invite a colleague, to open the reply
+link an invited colleague sends back, to pair with a colleague, or to finish a pairing. A user who can
+invite a colleague by link is told the step the daemon's page shows open, and is never told to pair
+first. A user whose room already has a colleague in it is
 told nothing, so that a fresh install never leaves a user guessing what comes next, and a user past
 it is never nagged.
 

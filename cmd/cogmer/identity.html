@@ -179,7 +179,18 @@ async function load(){
       upload the plugin it offers.</p></div>`);
     return;
   }
-  state.hasUser ? machines() : passkeyForm();
+  if(!state.hasUser){ passkeyForm(); return; }
+  stepsOnLoad() ? showSteps('') : machines();
+}
+
+// stepsOnLoad is whether the page, opened or reloaded with the identity made, shows the steps rather
+// than the machines: while the user is not yet working with a colleague, unless the page was opened
+// for the machines, as /cogmer:self-machines opens it, or has a command, a key or a suspension to show,
+// which only the machines view shows (D-429, with no command waiting, the identity page shows the next
+// step of making a room, inviting a colleague and letting them in).
+function stepsOnLoad(){
+  return location.hash !== '#machines' && !state.cloud && state.passkey && !!state.next && state.next.step !== 'together' &&
+    !state.pending && !state.needsCustody && !state.suspended;
 }
 
 // --- no user yet: one way in, the passkey (D-398, a machine is added with the user's passkey alone) ---
@@ -297,6 +308,7 @@ function showSteps(kind){
     catch(e){ b.textContent = 'Select it to copy'; }
   });
   if(el('host')) el('host').onclick = () => { codex = !codex; showSteps(kind); };
+  el('toMachines').onclick = () => { history.replaceState(null, '', location.pathname + '#machines'); machines(); };
   if(n.step !== 'together') setTimeout(() => followSteps(kind, shownStep), 3000);
 }
 async function followSteps(kind, was){
@@ -361,7 +373,7 @@ function stepsView(kind, n){
     out.push(`<div class="together"><h2>Keep working as you do</h2>
       <p>From your next prompt, your ${assistant} is given what ${esc(name)} asks theirs and what it answers, and theirs is given yours. Ask it what ${esc(name)} has been working on.</p></div>`);
   }
-  out.push('</div>');
+  out.push('</div><button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>');
   return out.join('');
 }
 function doneHead(kind){
@@ -405,6 +417,7 @@ function reachText(m){
 }
 
 function machines(msg){
+  shownStep = '';
   if(state.cloud){
     show(`<p class="lead">This is a cloud session of ${esc(state.displayName)} (${esc(state.userName)}).</p>
       <div class="card"><p style="margin:0">A cloud session takes its identity from the value in its

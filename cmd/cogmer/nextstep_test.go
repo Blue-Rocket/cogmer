@@ -1,8 +1,12 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // One line says what a user does next on the way to a first shared room, from the state this
@@ -18,8 +22,11 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		"a peer, no room":                  {journey{HasUser: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
 		"a room of one":                    {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true}, "/cogmer:room-invite"},
 		"a room with a colleague":          {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true, Others: true}, ""},
-		"a passkey user with no colleague": {journey{HasUser: true, Links: true}, "make a room with /cogmer:room-create, or open the invitation link a colleague sent you"},
+		"a passkey user with no colleague": {journey{HasUser: true, Links: true}, "make a room with /cogmer:room-create."},
 		"a passkey user alone in a room":   {journey{HasUser: true, Links: true, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},
+		"a passkey user awaiting a reply":  {journey{HasUser: true, Links: true, InRoom: true, Awaiting: "Bob"}, "when Bob accepts, open the reply link they send back"},
+		"a reply awaited from no room":     {journey{HasUser: true, Links: true, Awaiting: "Bob"}, "when Bob accepts"},
+		"a reply awaited in a shared room": {journey{HasUser: true, Links: true, InRoom: true, Others: true, Awaiting: "Bob"}, ""},
 		"a passkey user with a colleague":  {journey{HasUser: true, Links: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
 	} {
 		got := nextStep(c.j)
@@ -32,14 +39,20 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		if c.j.Links && strings.Contains(got, "pair") {
 			t.Errorf("%s: a passkey user is told to pair: %q", name, got)
 		}
+		// The identity page never puts opening a colleague's invitation link beside making a room
+		// (D-429), and neither does the line.
+		if strings.Contains(got, "invitation link") {
+			t.Errorf("%s: the line names opening an invitation link: %q", name, got)
+		}
 	}
 }
 
-// A passkey user who knows no colleague is told to make a room or open an invitation link, and never
-// to pair first, since an invitation link verifies a colleague with no pairing (D-429, with no
-// command waiting, the identity page shows the next step of making a room, inviting a colleague and
-// letting them in).
-func TestAPasskeyUserWithNoColleagueIsToldToMakeARoomOrOpenAnInvitationLink(t *testing.T) {
+// A passkey user who knows no colleague is told the step the identity page shows open: making a room,
+// inviting a colleague, and letting them in while an invitation by link awaits its reply, and never to
+// pair first, since an invitation link verifies a colleague with no pairing (D-429, with no command
+// waiting, the identity page shows the next step of making a room, inviting a colleague and letting
+// them in).
+func TestAPasskeyUserWithNoColleagueIsToldTheStepTheIdentityPageShows(t *testing.T) {
 	m := testMembership(t)
 	id := testIdentity(t)
 	id.User = newPasskeyUser(t, "alice").id(t)
@@ -47,7 +60,7 @@ func TestAPasskeyUserWithNoColleagueIsToldToMakeARoomOrOpenAnInvitationLink(t *t
 	t.Setenv("COGMER_HOST", "claude")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
 
-	if got := nextStepLine(m, id); !strings.Contains(got, "make a room with /cogmer:room-create, or open the invitation link") || strings.Contains(got, "pair") {
+	if got := nextStepLine(m, id); got != "Next step: make a room with /cogmer:room-create." {
 		t.Errorf("a passkey user with no colleague and no room: %q", got)
 	}
 	room, err := m.CreateRoom(id.PeerID, false)
@@ -59,6 +72,20 @@ func TestAPasskeyUserWithNoColleagueIsToldToMakeARoomOrOpenAnInvitationLink(t *t
 	}
 	if got := nextStepLine(m, id); !strings.Contains(got, "/cogmer:room-invite <what you call them>") || strings.Contains(got, "pair") {
 		t.Errorf("a passkey user alone in a room: %q", got)
+	}
+	now := time.Now()
+	invitations := map[string]linkInvitation{
+		"b": {ID: "b", Room: room.RoomID, Label: "Bob", Made: now},
+		"a": {ID: "a", Room: room.RoomID, Label: "Ann", Made: now, Replies: []linkReply{{Peer: "p", At: now}}},
+		"c": {ID: "c", Room: room.RoomID, Label: "Cid", Made: now, Cancelled: true},
+		"0": {ID: "0", Room: room.RoomID, Label: "Old", Made: now.Add(-linkInvitationTTL - time.Hour)},
+	}
+	raw, _ := json.Marshal(invitations)
+	if err := os.WriteFile(filepath.Join(homeDir(), linkInvitationsFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextStepLine(m, id); !strings.Contains(got, "when Bob accepts, open the reply link they send back, and confirm it with your passkey") {
+		t.Errorf("an invitation by link awaiting its reply: %q", got)
 	}
 }
 

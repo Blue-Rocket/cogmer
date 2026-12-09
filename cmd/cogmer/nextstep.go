@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"sort"
+	"strings"
+	"time"
+)
 
 // journey is how far a user is from a first shared room, as far as this machine can tell.
 type journey struct {
@@ -11,23 +15,30 @@ type journey struct {
 	InRoom     bool   // this session is in a room
 	Others     bool   // somebody besides this user may enter that room
 	Links      bool   // the user's identity is a passkey, whose machines invite by link
+	Awaiting   string // whom an invitation by link this machine made is for, while it awaits its reply
 }
 
 // nextStep is the one line that says what a user does next on the way to a first shared room, or
 // nothing once they are there. It is the same line from every command that shows it, so that a
 // user told what to do next by one command is not told something else by another. A user with no
 // identity is told by the command that needs one, which opens the page that makes it. A passkey
-// user who knows no colleague is told to make a room or open an invitation link, and making a room
-// and inviting a colleague are the identity page's first two steps (D-429, with no command waiting,
-// the identity page shows the next step of making a room, inviting a colleague and letting them in),
-// since an invitation link verifies a colleague with no pairing first (D-404, an invitation link and
-// its reply verify two colleagues over a channel they trust).
+// user who knows no colleague is told the step the identity page shows open: making a room,
+// inviting a colleague, or letting them in once an invitation by link awaits its reply (D-429,
+// with no command waiting, the identity page shows the next step of making a room, inviting a
+// colleague and letting them in), and never to pair first, since an invitation link verifies a
+// colleague with no pairing (D-404, an invitation link and its reply verify two colleagues over a
+// channel they trust).
 func nextStep(j journey) string {
 	switch {
 	case !j.HasUser:
 		return ""
+	case j.Links && j.InRoom && j.Others:
+		return ""
+	case j.Links && j.Awaiting != "":
+		return "Next step: when " + j.Awaiting + " accepts, open the reply link they send back, and confirm it " +
+			"with your passkey once you are sure it came from them."
 	case j.Peers == 0 && j.Links && !j.InRoom:
-		return "Next step: make a room with /cogmer:room-create, or open the invitation link a colleague sent you."
+		return "Next step: make a room with /cogmer:room-create."
 	case j.Peers == 0 && j.Links && !j.Others:
 		return "Next step: invite a colleague with /cogmer:room-invite <what you call them>, which gives you a link " +
 			"to send them."
@@ -58,6 +69,9 @@ func nextStepLine(m *Membership, id *Identity) string {
 		return ""
 	}
 	j := journey{HasUser: true, Links: IsP256ID(id.User)}
+	if j.Links {
+		j.Awaiting = awaitingReplyFor(homeDir(), time.Now())
+	}
 	known, err := m.KnownPeers()
 	if err != nil {
 		return ""
@@ -84,4 +98,21 @@ func nextStepLine(m *Membership, id *Identity) string {
 		}
 	}
 	return strings.TrimSpace(commandText(nextStep(j)))
+}
+
+// awaitingReplyFor is whom an invitation by link that awaits its reply is for, among those the
+// machine whose state directory is dir made, chosen by the invitation's identifier as the identity
+// page chooses it (identitySteps), or "" when none awaits one.
+func awaitingReplyFor(dir string, now time.Time) string {
+	var waiting []linkInvitation
+	for _, inv := range linkInvitationsIn(dir, now) {
+		if inv.awaitsReply() {
+			waiting = append(waiting, inv)
+		}
+	}
+	if len(waiting) == 0 {
+		return ""
+	}
+	sort.Slice(waiting, func(i, k int) bool { return waiting[i].ID < waiting[k].ID })
+	return firstNonEmpty(waiting[0].Label, "your colleague")
 }

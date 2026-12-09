@@ -137,3 +137,27 @@ func TestTheIdentityPageAsksOnlyItsOwnDaemon(t *testing.T) {
 		}
 	}
 }
+
+// The identity page, opened or reloaded once the identity is made, shows the steps while the user is not
+// yet working with a colleague, and the machines once they are, when it was opened for the machines,
+// and when only the machines view shows what the page has to say. The steps link to the machines, and
+// leaving for them stops the steps from coming back (D-429, with no command waiting, the identity page
+// shows the next step of making a room, inviting a colleague and letting them in).
+func TestTheIdentityPageShowsTheStepsWhenReloadedWhileTheyAreUnfinished(t *testing.T) {
+	page := strings.Join(strings.Fields(identityPageSrc), " ")
+	for _, said := range []string{
+		"if(!state.hasUser){ passkeyForm(); return; } stepsOnLoad() ? showSteps('') : machines();",
+		"return location.hash !== '#machines' && !state.cloud && state.passkey && !!state.next && state.next.step !== 'together' && !state.pending && !state.needsCustody && !state.suspended;",
+		`id="toMachines"`,
+		"el('toMachines').onclick = () => { history.replaceState(null, '', location.pathname + '#machines'); machines(); };",
+		"function machines(msg){ shownStep = '';",
+	} {
+		if !strings.Contains(page, said) {
+			t.Errorf("the identity page does not hold %q", said)
+		}
+	}
+	// /cogmer:self-machines opens the page for the machines, which stepsOnLoad leaves to them.
+	if got := identityPageURL("machines"); !strings.HasSuffix(got, "/identity#machines") {
+		t.Errorf("the machines command opens %s", got)
+	}
+}

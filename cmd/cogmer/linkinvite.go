@@ -216,8 +216,16 @@ func (d *Daemon) writeLinkFile(name string, v any) error {
 
 // linkInvitations is every invitation this machine made that has not expired, under links.mu.
 func (d *Daemon) linkInvitationsLocked(now time.Time) map[string]linkInvitation {
+	return linkInvitationsIn(d.homeDirectory(), now)
+}
+
+// linkInvitationsIn is the invitations by link the machine whose state directory is dir made and
+// that have not expired, which a command reads as the daemon does.
+func linkInvitationsIn(dir string, now time.Time) map[string]linkInvitation {
 	all := map[string]linkInvitation{}
-	d.readLinkFile(linkInvitationsFile, &all)
+	if raw, err := os.ReadFile(filepath.Join(dir, linkInvitationsFile)); err == nil {
+		_ = json.Unmarshal(raw, &all)
+	}
 	for id, inv := range all {
 		if now.Sub(inv.Made) > linkInvitationTTL {
 			delete(all, id)
@@ -225,6 +233,10 @@ func (d *Daemon) linkInvitationsLocked(now time.Time) map[string]linkInvitation 
 	}
 	return all
 }
+
+// awaitsReply is whether an invitation this machine made waits for its reply: nobody cancelled it
+// and no reply has answered it.
+func (inv linkInvitation) awaitsReply() bool { return !inv.Cancelled && len(inv.Replies) == 0 }
 
 func (d *Daemon) linkAwaitingLocked(now time.Time) map[string]linkAwaiting {
 	all := map[string]linkAwaiting{}
@@ -317,7 +329,7 @@ func (d *Daemon) linksWaiting(now time.Time) (made, confirmed []linkWaiting) {
 	awaits := d.linkAwaitingLocked(now)
 	d.links.mu.Unlock()
 	for _, inv := range invs {
-		if !inv.Cancelled && len(inv.Replies) == 0 {
+		if inv.awaitsReply() {
 			made = append(made, linkWaiting{Invitation: inv.ID, Room: inv.Room, RoomName: inv.RoomName, For: inv.Label})
 		}
 	}
