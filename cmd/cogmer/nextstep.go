@@ -17,10 +17,11 @@ type journey struct {
 // nothing once they are there. It is the same line from every command that shows it, so that a
 // user told what to do next by one command is not told something else by another. A user with no
 // identity is told by the command that needs one, which opens the page that makes it. A passkey
-// user who knows no colleague is told to make a room or open an invitation link, as the identity
-// page tells them (D-429, with no command waiting, the identity page names making a room or opening
-// an invitation link), since an invitation link verifies a colleague with no pairing first (D-404,
-// an invitation link and its reply verify two colleagues over a channel they trust).
+// user who knows no colleague is told to make a room or open an invitation link, and making a room
+// and inviting a colleague are the identity page's first two steps (D-429, with no command waiting,
+// the identity page shows the next step of making a room, inviting a colleague and letting them in),
+// since an invitation link verifies a colleague with no pairing first (D-404, an invitation link and
+// its reply verify two colleagues over a channel they trust).
 func nextStep(j journey) string {
 	switch {
 	case !j.HasUser:

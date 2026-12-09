@@ -389,15 +389,29 @@ func TestTheDaemonServesTheIdentityPagesFonts(t *testing.T) {
 	}
 }
 
-// With no command waiting, the identity page's finished state names making a room in each host's form,
-// with a button that copies it, or opening an invitation link, and never sends the user back to a
-// session to run a command again (D-429, with no command waiting, the identity page names making a
-// room or opening an invitation link as the next step). With a command waiting, it shows that command.
-func TestTheIdentityPageNamesTheNextStepWhenNoCommandIsWaiting(t *testing.T) {
+// With no command waiting, the identity page's finished state shows the steps from here, making a
+// room, inviting a colleague and letting them in, with the daemon's step open and the others a line
+// each, and never sends the user back to a session to run a command again (D-429, with no command
+// waiting, the identity page shows the next step of making a room, inviting a colleague and letting
+// them in). With a command waiting, it shows that command.
+func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 	page := strings.Join(strings.Fields(identityPageSrc), " ")
 	for _, said := range []string{
-		"line('/cogmer:room-create')", "line('$cogmer room-create')", `data-copy="${esc(c)}">Copy</button>`,
-		"A colleague sent you an invitation link? Open it instead",
+		"const stepOrder = ['room', 'invite', 'reply', 'joining', 'together'];",
+		"function command(c){ return codex ? '$cogmer ' + c : '/cogmer:' + c; }",
+		"cmdLine(command('room-create'), command('room-create'))", `data-copy="${esc(copied)}">Copy</button>`,
+		"codex ? 'Using Claude Code instead?' : 'Using Codex instead?'",
+		"<p class=\"hint\">This page moves on by itself once the room is made.</p>",
+		"cmdLine(command('room-invite') + ' <name>', command('room-invite') + ' ')",
+		"<details><summary>What will they see?</summary><ul>",
+		"<li>What you ask ${assistant} in this session, with any image you paste, and what it answers.</li>",
+		"<li>Nothing from a session of yours that is not in the room.</li>",
+		"Open it, and once you are sure it came from ${esc(name)}, confirm it with your passkey.",
+		"doneLine('Room made', '')", "doneLine('Invitation made', 'for ' + name)",
+		"at === 3 ? Name + ' is added to the room' : Name + ' is in the room'",
+		"together: ['You are working together',", "Ask it what ${esc(name)} has been working on.",
+		"if(n.step !== 'together') setTimeout(() => followSteps(kind, shownStep), 3000);",
+		"try { state = await post('/identity/state'); } catch(e){}",
 		"if(state && state.pending){ pendingDone(kind, Date.now() + 60000); return; }",
 		"The command you typed runs by itself in your session once your identity is made.",
 	} {
@@ -405,7 +419,9 @@ func TestTheIdentityPageNamesTheNextStepWhenNoCommandIsWaiting(t *testing.T) {
 			t.Errorf("the identity page does not hold %q", said)
 		}
 	}
-	if strings.Contains(page, "run the command again") {
-		t.Error("the identity page sends the user back to run a command again")
+	for _, never := range []string{"run the command again", "tool"} {
+		if strings.Contains(strings.ToLower(page[strings.Index(page, "function stepsView"):strings.Index(page, "function doneHead")]), strings.ToLower(never)) {
+			t.Errorf("the identity page's steps say %q", never)
+		}
 	}
 }

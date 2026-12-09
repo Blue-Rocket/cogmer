@@ -53,6 +53,25 @@
   .cmd{display:flex;align-items:center;gap:12px;padding:10px 12px;margin:12px 0;background:var(--code);border-radius:10px}
   .cmd code{flex:1;min-width:0;background:none;padding:0;font-size:15px;color:var(--fg)}
   .cmd button{padding:6px 14px;font-weight:500;font-size:14px}
+  /* The steps once the identity is made: the open step on a card, a finished one as a line, a later one as its title. */
+  .steps{display:flex;flex-direction:column;gap:10px}
+  .step{background:var(--card);border:1.5px solid var(--fg);border-radius:14px;padding:22px 24px;color:var(--text)}
+  .step p{margin:0 0 12px}
+  .step .of{display:block;font-size:13px;font-weight:600;color:var(--dim);letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px}
+  .step h2{font-size:21px;line-height:28px;color:var(--fg)}
+  .step .cmd{margin:0 0 12px}
+  .step .hint{margin:0}
+  .step ul{margin:8px 0 0;padding-left:20px;font-size:14px;line-height:22px}
+  .step li{margin:0 0 6px}
+  .step summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--fg)}
+  .linkish{all:unset;cursor:pointer;display:inline-block;margin:0 0 12px;font-size:14px;color:var(--text);text-decoration:underline;text-underline-offset:3px}
+  .linkish:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+  .doneline{display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:12px;background:var(--ok-bg);color:var(--ok);font-size:15px;overflow-wrap:anywhere}
+  .doneline svg{flex:none}
+  .later{padding:14px 18px;border-radius:12px;border:1px solid var(--line);color:var(--dim);font-size:15px}
+  .together{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;color:var(--text)}
+  .together h2{font-size:21px;line-height:28px;color:var(--fg)}
+  .together p{margin:0}
   .stop{border-color:var(--stop)} .stop h2{color:var(--stop)} .ok h2{color:var(--ok)}
   .err{color:var(--stop);margin-top:12px}
   table{width:100%;border-collapse:collapse} td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -65,6 +84,7 @@
     main{padding-top:32px}
     h1{font-size:30px;line-height:38px}
     .card{padding:18px 16px}
+    .step,.together{padding:18px 16px}
     td{display:block;border-bottom:none;padding:4px 0} tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}
   }
 </style>
@@ -252,38 +272,103 @@ function passkeyForm(msg){
 
 // done says the identity is made, or this machine added to it, as kind says. A command typed before
 // it existed runs by itself once it is made (D-394), so the page shows that command and, once it has
-// run, what it printed. With no command waiting, the page names the next step, which no session is
-// waiting to take (D-429, with no command waiting, the identity page names making a room or opening
-// an invitation link as the next step).
+// run, what it printed. With no command waiting, no session is waiting to take the next step, so the
+// page shows the steps from here, making a room, inviting a colleague and letting them in, with one
+// open at a time (D-429, with no command waiting, the identity page shows the next step of making a
+// room, inviting a colleague and letting them in).
 async function done(kind){
   try { state = await post('/identity/state'); } catch(e){}
   if(state && state.pending){ pendingDone(kind, Date.now() + 60000); return; }
-  show(doneHead(kind) + nextStepCard(kind));
+  showSteps(kind);
+}
+
+// The daemon says which step is open, from this machine's rooms, its invitations by link and its
+// rooms' guests and machines, and the page asks it again every few seconds, so that it moves on by
+// itself as the user takes each step in their session.
+const stepOrder = ['room', 'invite', 'reply', 'joining', 'together'];
+let codex = false, shownStep = '';
+function nextOf(){ const n = (state && state.next) || {}; return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || ''}; }
+function showSteps(kind){
+  const n = nextOf();
+  shownStep = n.step + '\n' + n.name;
+  show(stepsView(kind, n));
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
     catch(e){ b.textContent = 'Select it to copy'; }
   });
+  if(el('host')) el('host').onclick = () => { codex = !codex; showSteps(kind); };
+  if(n.step !== 'together') setTimeout(() => followSteps(kind, shownStep), 3000);
+}
+async function followSteps(kind, was){
+  if(was !== shownStep) return;
+  if(!document.hidden){
+    try { state = await post('/identity/state'); } catch(e){}
+    const n = nextOf();
+    if(n.step + '\n' + n.name !== was){ showSteps(kind); return; }
+  }
+  setTimeout(() => followSteps(kind, was), 3000);
+}
+function command(c){ return codex ? '$cogmer ' + c : '/cogmer:' + c; }
+function cmdLine(shown, copied){
+  return `<div class="cmd"><code>${esc(shown)}</code><button type="button" data-copy="${esc(copied)}">Copy</button></div>`;
+}
+const tick = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>';
+function doneLine(what, rest){ return `<div class="doneline">${tick}<span><b>${esc(what)}</b>${rest ? ' ' + esc(rest) : ''}</span></div>`; }
+function stepsView(kind, n){
+  const at = stepOrder.indexOf(n.step), name = n.name || 'your colleague', Name = n.name || 'Your colleague';
+  const host = codex ? 'Codex' : 'Claude Code', assistant = codex ? 'Codex' : 'Claude';
+  const heads = {
+    room: ['This computer is set up', 'A room links sessions, yours and your colleagues\u2019. Each session sees what the others asked and what their assistant answered.'],
+    invite: ['Your room is ready', 'Next, bring in someone to work with.'],
+    reply: ['Almost there', 'One more step, once ' + name + ' answers.'],
+    joining: [Name + ' can join now', Name + ' joins from a session of theirs when they choose, and this page moves on once they do.'],
+    together: ['You are working together', Name + '\u2019s session and yours now share what each of you asks.'],
+  };
+  const out = [`<h1>${esc(heads[n.step][0])}</h1><p class="sub">${esc(heads[n.step][1])}</p><div class="steps">`];
+  if(at === 0){
+    out.push(`<div class="step"><span class="of">Step 1 of 3</span><h2>Make a room</h2>
+      <p>Open ${host} in the folder you are working in, and send:</p>
+      ${cmdLine(command('room-create'), command('room-create'))}
+      <button type="button" class="linkish" id="host">${codex ? 'Using Claude Code instead?' : 'Using Codex instead?'}</button>
+      ${kind === 'joined' ? `<p>To put a session in one of the rooms you are already in, send <code>${esc(command('room-join'))}</code> with the room's name instead.</p>` : ''}
+      <p class="hint">This page moves on by itself once the room is made.</p></div>`);
+  } else {
+    out.push(doneLine('Room made', ''));
+  }
+  if(at === 1){
+    out.push(`<div class="step"><span class="of">Step 2 of 3</span><h2>Invite a colleague</h2>
+      <p>In the same session, send this with the name you call them. It gives you a link to send them in a chat or email you already share with them.</p>
+      ${cmdLine(command('room-invite') + ' <name>', command('room-invite') + ' ')}
+      <details><summary>What will they see?</summary><ul>
+        <li>What you ask ${assistant} in this session, with any image you paste, and what it answers.</li>
+        <li>Nothing from a session of yours that is not in the room.</li>
+      </ul></details></div>`);
+  } else if(at > 1){
+    out.push(doneLine('Invitation made', 'for ' + name));
+  } else {
+    out.push('<div class="later">2 \u00b7 Invite a colleague</div>');
+  }
+  if(at === 2){
+    out.push(`<div class="step"><span class="of">Step 3 of 3</span><h2>Let them in</h2>
+      <p>When ${esc(name)} accepts, their page gives them a reply link to send back to you. Open it, and once you are sure it came from ${esc(name)}, confirm it with your passkey.</p>
+      <p class="hint">${esc(Name)} needs cogmer too. The page your link opens shows them how to start.</p></div>`);
+  } else if(at > 2){
+    out.push(doneLine(at === 3 ? Name + ' is added to the room' : Name + ' is in the room', ''));
+  } else {
+    out.push('<div class="later">3 \u00b7 Let them in</div>');
+  }
+  if(at === 4){
+    out.push(`<div class="together"><h2>Keep working as you do</h2>
+      <p>From your next prompt, your ${assistant} is given what ${esc(name)} asks theirs and what it answers, and theirs is given yours. Ask it what ${esc(name)} has been working on.</p></div>`);
+  }
+  out.push('</div>');
+  return out.join('');
 }
 function doneHead(kind){
   return `<p class="badge">${kind === 'joined' ? 'Machine added' : 'Identity made'}</p>
     <h1>This computer is set up</h1>
     <p class="sub">${kind === 'joined' ? 'This computer is now one of your machines.' :
       'Your passkey is the key to your identity, and this computer is one of your machines.'}</p>`;
-}
-// nextStepCard is the command that makes a room, in each host's form, since the page does not know
-// which host the user works in, and the invitation link a colleague may have sent instead.
-function nextStepCard(kind){
-  const line = c => `<div class="cmd"><code>${esc(c)}</code><button type="button" data-copy="${esc(c)}">Copy</button></div>`;
-  return `<div class="card"><h2>Next, make a room</h2>
-    <p style="margin:0">In a Claude Code session, send this command. It makes a room and puts that session in it, and
-    <code>/cogmer:room-invite</code> with a colleague's name then gives you a link to send them.</p>
-    ${line('/cogmer:room-create')}
-    <p style="margin:0">In Codex, send this instead, and start every cogmer command there with <code>$cogmer</code>.</p>
-    ${line('$cogmer room-create')}
-    ${kind === 'joined' ? `<p style="margin:0 0 12px">To put a session in one of the rooms you are already in, send
-    <code>/cogmer:room-join</code> with the room's name in that session.</p>` : ''}
-    <p class="hint" style="margin:0">A colleague sent you an invitation link? Open it instead: its page asks you to accept their
-    invitation and gives you a reply to send back to them.</p></div>`;
 }
 function pendingDone(kind, deadline){
   show(`${doneHead(kind)}${pendingCard()}`);

@@ -35,10 +35,10 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 	}
 }
 
-// A passkey user who knows no colleague is told to make a room or open an invitation link, as the
-// identity page tells them, and never to pair first, since an invitation link verifies a colleague
-// with no pairing (D-429, with no command waiting, the identity page names making a room or opening
-// an invitation link).
+// A passkey user who knows no colleague is told to make a room or open an invitation link, and never
+// to pair first, since an invitation link verifies a colleague with no pairing (D-429, with no
+// command waiting, the identity page shows the next step of making a room, inviting a colleague and
+// letting them in).
 func TestAPasskeyUserWithNoColleagueIsToldToMakeARoomOrOpenAnInvitationLink(t *testing.T) {
 	m := testMembership(t)
 	id := testIdentity(t)

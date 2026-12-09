@@ -874,9 +874,13 @@ for the session that typed it once the user has made the identity in the page, a
 what it did, so that the user does not type it a second time.
 
 When the page has made the identity, or added the machine to it, and no such command is waiting, the
-page names the next step: the command that makes a room, in each host's form with a way to copy it,
-or an invitation link a colleague sent, so that a user whose identity was made with no session
-waiting knows what to do next.
+page shows the steps to working with a colleague, making a room, inviting a colleague and letting them
+in, with only the next one open, and moves on by itself as the user takes each, so that a user whose
+identity was made with no session waiting sees only what the next step needs.
+
+The step that invites a colleague says what the colleague will see: what the user asks in the room's
+session and what it answers, and nothing from the user's sessions that are not in the room, so that the
+user knows what they share before they invite anyone.
 
 The daemon's page sends the user to the page where the passkey signs. That page asks first
 whether the user is new to cogmer or has a cogmer passkey, and asks a new user for no passkey

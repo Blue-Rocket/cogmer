@@ -1179,6 +1179,24 @@ func (m *Membership) RoomMachines(roomID string) []string {
 	return out
 }
 
+// RoomMachineUsers is the users whose machines have joined a room, as RecordRoomMachine recorded
+// them.
+func (m *Membership) RoomMachineUsers(roomID string) []string {
+	rows, err := m.db.Query(`SELECT DISTINCT user FROM room_machines WHERE room_id = ? ORDER BY user`, roomID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 // RecordRoom stores a room learned from an invitation. The guest did not create it
 // and cannot invent its identity, so both come from the invitation.
 //

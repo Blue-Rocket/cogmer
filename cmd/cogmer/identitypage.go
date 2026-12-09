@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"time"
 )
 
 // --- the identity page: where a user identity is made, recovered and given machines ---
@@ -174,6 +175,22 @@ type identityState struct {
 	// rooms a new one may name (D-399).
 	Tokens []tokenView `json:"tokens,omitempty"`
 	Rooms  []roomView  `json:"rooms,omitempty"`
+	// Next is where the user stands in the steps the page shows once the identity is made, and
+	// the one name the step shows (D-429).
+	Next *nextStepView `json:"next,omitempty"`
+}
+
+// nextStepView is the step the identity page shows open once the identity is made, from this
+// machine's rooms, its invitations by link and its rooms' guests and machines: "room" before any
+// room, "invite" with a room and nobody invited, "reply" while an invitation by link awaits its
+// reply, "joining" once a colleague is on a room's guest list, and "together" once a machine of a
+// colleague has joined a room (D-429, with no command waiting, the identity page shows the next
+// step of making a room, inviting a colleague and letting them in). Name is whom the invitation is
+// for, or the colleague, as the user sees them. It says nothing else about the rooms, so that the
+// page is given only what it shows.
+type nextStepView struct {
+	Step string `json:"step"`
+	Name string `json:"name,omitempty"`
 }
 
 // roomView is one of this machine's rooms, as the page offers it for a token.
@@ -203,6 +220,10 @@ func (d *Daemon) identityState() identityState {
 	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
 	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
 	st.Passkey = IsP256ID(id.User)
+	if !st.Cloud {
+		next := d.identitySteps(time.Now())
+		st.Next = &next
+	}
 	if st.Passkey && !st.Cloud {
 		st.Tokens = d.tokenViews()
 		if rooms, err := d.members.Rooms(); err == nil {
@@ -223,6 +244,44 @@ func (d *Daemon) identityState() identityState {
 		st.Statement = id.Chain.Domain.Statement
 	}
 	return st
+}
+
+// identitySteps is where this machine's user stands in making a room, inviting a colleague and letting
+// them in. A colleague counts once their user is on the guest list of one of this machine's rooms,
+// whether a link or pairing put them there, and has joined once a machine of theirs has, which this
+// machine records when that machine's request for the room passes admission (D-103, a room's sync
+// targets are the machines from which a session has joined it).
+func (d *Daemon) identitySteps(now time.Time) nextStepView {
+	rooms, err := d.members.Rooms()
+	if err != nil || len(rooms) == 0 {
+		return nextStepView{Step: "room"}
+	}
+	own := map[string]bool{d.id.User: true, d.id.PeerID: true}
+	var admitted string
+	for _, r := range rooms {
+		for _, u := range d.members.RoomMachineUsers(r.RoomID) {
+			if !own[u] {
+				return nextStepView{Step: "together", Name: d.members.shownAs([]string{u})[u]}
+			}
+		}
+		if admitted == "" {
+			guests, _ := d.members.Guests(r.RoomID)
+			for _, g := range guests {
+				if !own[g] {
+					admitted = g
+					break
+				}
+			}
+		}
+	}
+	if admitted != "" {
+		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{admitted})[admitted]}
+	}
+	if made, _ := d.linksWaiting(now); len(made) > 0 {
+		sort.Slice(made, func(i, j int) bool { return made[i].Invitation < made[j].Invitation })
+		return nextStepView{Step: "reply", Name: made[0].For}
+	}
+	return nextStepView{Step: "invite"}
 }
 
 // machineViews is the user's machines as this machine knows them, by serial, with

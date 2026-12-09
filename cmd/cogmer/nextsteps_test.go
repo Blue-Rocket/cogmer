@@ -1,0 +1,139 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// nextFrom is the step the identity page's route says is open, read through the guarded route the
+// page posts to.
+func nextFrom(t *testing.T, m *machine) nextStepView {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	m.local(t, "/identity/state", struct{}{}, &raw)
+	var fields map[string]any
+	if err := json.Unmarshal(raw["next"], &fields); err != nil {
+		t.Fatalf("the identity state holds no step: %v", err)
+	}
+	for k := range fields {
+		if k != "step" && k != "name" {
+			t.Errorf("the identity state's step carries %q, which the page does not show", k)
+		}
+	}
+	var n nextStepView
+	_ = json.Unmarshal(raw["next"], &n)
+	return n
+}
+
+// The identity page's open step follows the daemon's state: making a room until this machine has
+// one, inviting a colleague until an invitation by link awaits its reply, letting them in while it
+// does, and then the colleague's name once they are on the room's guest list and once a machine of
+// theirs has joined (D-429, with no command waiting, the identity page shows the next step of
+// making a room, inviting a colleague and letting them in).
+func TestTheIdentityStateSaysWhichStepIsOpen(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	if n := nextFrom(t, a); n != (nextStepView{Step: "room"}) {
+		t.Errorf("with no room the step is %+v", n)
+	}
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	if n := nextFrom(t, a); n != (nextStepView{Step: "invite"}) {
+		t.Errorf("with a room and nobody invited the step is %+v", n)
+	}
+
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := nextFrom(t, a); n != (nextStepView{Step: "reply", Name: "Ben"}) {
+		t.Errorf("with an invitation awaiting its reply the step is %+v", n)
+	}
+
+	b := newMachine(t)
+	newCloudUser(t, b)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := nextFrom(t, a); n.Step != "reply" {
+		t.Errorf("before the reply is confirmed the step is %+v", n)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if n := nextFrom(t, a); n != (nextStepView{Step: "joining", Name: "Ben"}) {
+		t.Errorf("with the colleague on the guest list the step is %+v", n)
+	}
+
+	// What a machine records when a colleague's machine asks for the room and passes admission.
+	if err := a.d.members.RecordRoomMachine(room.RoomID, b.d.id.PeerID, b.d.id.User); err != nil {
+		t.Fatal(err)
+	}
+	if n := nextFrom(t, a); n != (nextStepView{Step: "together", Name: "Ben"}) {
+		t.Errorf("with the colleague's machine in the room the step is %+v", n)
+	}
+}
+
+// A machine of the user's own in the room is no colleague, so the user's second machine leaves the
+// step at inviting one.
+func TestTheUsersOwnMachineInTheRoomIsNoColleague(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE FIRST MACHINE")
+	if err := a.d.members.RecordRoomMachine(room.RoomID, "another-machine-of-mine", a.d.id.User); err != nil {
+		t.Fatal(err)
+	}
+	if n := nextFrom(t, a); n != (nextStepView{Step: "invite"}) {
+		t.Errorf("with only the user's own machines in the room the step is %+v", n)
+	}
+}
+
+// The route that says which step is open answers only the daemon's own page: a request without the
+// header a page from another site cannot send, one from another origin and a navigation are each
+// refused, and none is told the step.
+func TestTheStepIsToldOnlyToTheDaemonsOwnPage(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	foundAndSay(t, a, "FROM THE INVITER")
+	for _, c := range []struct {
+		what   string
+		method string
+		header map[string]string
+		code   int
+	}{
+		{"without the guard header", http.MethodPost, nil, http.StatusForbidden},
+		{"from another origin", http.MethodPost, map[string]string{localGuardHeader: localGuardValue, "Origin": "https://example.com"}, http.StatusForbidden},
+		{"as a navigation", http.MethodGet, map[string]string{localGuardHeader: localGuardValue}, http.StatusMethodNotAllowed},
+	} {
+		r := httptest.NewRequest(c.method, "/identity/state", strings.NewReader("{}"))
+		for k, v := range c.header {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		a.d.LocalRoutes().ServeHTTP(w, r)
+		if w.Code != c.code || strings.Contains(w.Body.String(), "step") {
+			t.Errorf("a request %s answered %d: %s", c.what, w.Code, w.Body.String())
+		}
+	}
+}
+
+// The identity page asks only its own daemon, at a path of the daemon's, so its steps tell no other
+// host that the page is open.
+func TestTheIdentityPageAsksOnlyItsOwnDaemon(t *testing.T) {
+	calls := regexp.MustCompile(`\b(fetch|EventSource|WebSocket|XMLHttpRequest|sendBeacon)\b\(?\s*([^,)]*)`).FindAllStringSubmatch(identityPageSrc, -1)
+	if len(calls) != 1 || calls[0][1] != "fetch" || calls[0][2] != "path" {
+		t.Errorf("the identity page calls %q, want only fetch(path) in post", calls)
+	}
+	for _, path := range regexp.MustCompile(`\bpost\('([^']*)'`).FindAllStringSubmatch(identityPageSrc, -1) {
+		if !strings.HasPrefix(path[1], "/identity/") && !strings.HasPrefix(path[1], "/machines/") {
+			t.Errorf("the identity page posts to %s", path[1])
+		}
+	}
+}
