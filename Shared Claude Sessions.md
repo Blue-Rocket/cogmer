@@ -873,6 +873,11 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
+When the page has made the identity, or added the machine to it, and no such command is waiting, the
+page names the next step: the command that makes a room, in each host's form with a way to copy it,
+or an invitation link a colleague sent, so that a user whose identity was made with no session
+waiting knows what to do next.
+
 The page asks first whether the user is new to cogmer or has a cogmer passkey, and asks a new
 user for no passkey before it makes one, so that a new user is never shown a request for a passkey
 they do not have, and a user who has one uses it rather than becoming a second peer.
@@ -912,6 +917,12 @@ is to sign before the user answers the device's prompt, since the prompt itself 
 only the site, so that the user can refuse to sign something they did not ask for. It
 sends the passkey's answer back only to a page on the user's own computer or to the
 user's own hosted page, so that no other site can obtain a signature through it.
+
+The signing page opens with a heading and one sentence saying what the user is asked to do, then
+the records the passkey is to sign, each on a card of its own with its keys shortened until the user
+asks to see them in full, and then the choices or the button. Who serves the page and who sees the
+user's network address come below that, behind one control, so that the user can pick out what they
+are asked to do while everything the page discloses is on it.
 
 A page of the service that asks the user to show that they hold the passkey, as the service's
 sign-in does, has the passkey answer the service's challenge on that page, and the service takes

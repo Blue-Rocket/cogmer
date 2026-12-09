@@ -16,8 +16,11 @@ import { checkAcceptance } from "./link-confirm.js";
 const SITE = siteOf(location.hostname);
 // The page's text names the domain it is served at, which it is written with as cogmer's.
 for (const c of document.querySelectorAll("code.domain")) c.textContent = SITE;
+const title = document.getElementById("title");
+const badge = document.getElementById("badge");
 const ask = document.getElementById("ask");
 const what = document.getElementById("what");
+const full = document.getElementById("full");
 const go = document.getElementById("go");
 const stop = document.getElementById("stop");
 const out = document.getElementById("out");
@@ -35,12 +38,95 @@ function back(fields) {
   location.assign(u.href);
 }
 
-function show(lines) {
-  what.replaceChildren(...lines.flatMap(([k, v]) => {
+// head puts the page's heading, its one sentence and, when there is one, the mark of what is done
+// above the choices or the button.
+function head(heading, lead, mark) {
+  title.textContent = heading;
+  ask.textContent = lead;
+  badge.textContent = mark || "";
+  badge.hidden = !mark;
+}
+
+// label names a button, with a line beneath its name that says what it does.
+function label(b, name, sub, key) {
+  b.textContent = name;
+  if (!sub) return;
+  const s = document.createElement("span");
+  s.className = key ? "sub key" : "sub";
+  s.textContent = sub;
+  b.append(s);
+}
+
+// A key is shown shortened, its kind and its first and last characters, and in full once the user
+// asks, so that a record's title and what it says read first and every value signed is still shown
+// (D-428, the signing page puts the action first, and what it discloses below it behind one control).
+function shorten(v) {
+  return v.replace(/[A-Za-z0-9_-]{32,}/g, (k) => k.slice(0, 5) + "\u2026" + k.slice(-6));
+}
+// oneKey is whether v is a key and nothing else, which the page sets in a typeface for keys.
+const oneKey = (v) => /^[A-Za-z0-9_:.@-]+$/.test(v) && /[A-Za-z0-9_-]{32,}/.test(v);
+
+// card is one record as the page shows it: what it is as its title, and the rest of what describe
+// says of it as rows. A record of where a machine runs is titled by the answer, which is what the
+// passkey says of the machine.
+function card(lines) {
+  let rows = lines.filter(([k]) => k !== "What");
+  const what = (lines.find(([k]) => k === "What") || ["", ""])[1];
+  let heading = what.charAt(0).toUpperCase() + what.slice(1), meta = "", note = "";
+  const runsOn = rows.find(([k]) => k === "It runs on");
+  if (runsOn) {
+    heading = "This machine runs on " + runsOn[1];
+    note = "Your colleagues' machines check this before they take part with it.";
+    rows = rows.filter((r) => r !== runsOn);
+  }
+  const version = rows.find(([k]) => k === "Version");
+  if (version) {
+    meta = "Version " + version[1];
+    rows = rows.filter((r) => r !== version);
+  }
+  const c = document.createElement("div"); c.className = "card";
+  const h = document.createElement("div"); h.className = "card-head";
+  const t = document.createElement("span"); t.className = "card-title"; t.textContent = heading;
+  const top = document.createElement("div"); top.append(t);
+  if (note) { const n = document.createElement("p"); n.className = "card-note"; n.textContent = note; top.append(n); }
+  h.append(top);
+  if (meta) { const m = document.createElement("span"); m.className = "card-meta"; m.textContent = meta; h.append(m); }
+  const dl = document.createElement("dl"); dl.className = "rows";
+  let shortened = false;
+  for (const [k, v] of rows) {
     const dt = document.createElement("dt"); dt.textContent = k;
-    const dd = document.createElement("dd"); dd.textContent = v;
-    return [dt, dd];
-  }));
+    const dd = document.createElement("dd");
+    const text = String(v);
+    if (oneKey(text)) dd.className = "key";
+    const short = shorten(text);
+    if (short === text) {
+      dd.textContent = text;
+    } else {
+      shortened = true;
+      const a = document.createElement("span"); a.className = "short"; a.textContent = short;
+      const b = document.createElement("span"); b.className = "long"; b.textContent = text;
+      dd.append(a, b);
+    }
+    dl.append(dt, dd);
+  }
+  c.append(h);
+  if (rows.length) c.append(dl);
+  return { el: c, shortened };
+}
+
+// show puts each record the passkey is asked to sign on a card of its own, given what describe says
+// of each, with the control that shows every key in full when any is shortened.
+function show(records) {
+  const cards = records.map(card);
+  what.className = "cards";
+  what.replaceChildren(...cards.map((c) => c.el));
+  full.hidden = !cards.some((c) => c.shortened);
+  full.textContent = "Show the full keys";
+  full.onclick = () => {
+    const shown = what.className === "cards full";
+    what.className = shown ? "cards" : "cards full";
+    full.textContent = shown ? "Show the full keys" : "Show the keys shortened";
+  };
 }
 
 function decodeRecord(s) {
@@ -81,11 +167,13 @@ async function create(name) {
 // passkey where the browser can, and offers retry, to make the passkey again.
 function keepBound(id, retry) {
   show([]);
-  ask.innerHTML = "";
+  head("Check where your passkey is kept", "", "Passkey made");
   const warn = document.createElement("span");
   warn.className = "warn";
   warn.textContent = "This passkey stays on this computer. It does not sync to your phone or your other devices, and only your passkey can add a machine to your cogmer identity, so you could never add another machine, and if you lose this computer you lose your identity. Nothing is signed yet. You can stop here and make your passkey on your phone, or in a password manager that syncs, instead.";
   ask.append(warn);
+  go.className = "primary";
+  stop.className = "secondary";
   go.textContent = "Go on with this passkey";
   stop.textContent = "Stop and sign nothing";
   go.hidden = false;
@@ -98,10 +186,11 @@ function keepBound(id, retry) {
       if (typeof PublicKeyCredential !== "undefined" && PublicKeyCredential.signalUnknownCredential) {
         try { await PublicKeyCredential.signalUnknownCredential({ rpId: SITE, credentialId: id }); forgotten = true; } catch { forgotten = false; }
       }
-      ask.textContent = (forgotten
+      head("Make your passkey again", (forgotten
         ? "Nothing was signed. Your browser was asked to remove this passkey. If your password settings still list it, delete it there."
         : `Nothing was signed. Delete this passkey for ${SITE} in your password settings, so that your browser does not offer it again.`)
-        + " Then make your passkey again, and when your browser asks where to save it, choose your phone or a password manager that syncs.";
+        + " Then make your passkey again, and when your browser asks where to save it, choose your phone or a password manager that syncs.");
+      go.className = "primary";
       go.textContent = "Make my passkey again";
       go.onclick = retry;
       resolve(false);
@@ -176,14 +265,13 @@ async function createAndSign(name, templates) {
     try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
   }
   const fr = await firstRun(cert, custody, task, accept);
-  const lines = [...await describe(cert, null), ...await describe(custody, null)];
-  if (task) lines.push(...await describe(task, null), ...(kept.roomName ? [["Room’s name", kept.roomName]] : []));
-  if (accept) lines.push(...await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), null));
-  show(lines);
-  const also = [task ? "the cloud task you left" : "", accept ? "the invitation you opened" : ""].filter(Boolean);
-  ask.textContent = also.length
-    ? "Your passkey is made. Sign your first shared key, where this machine runs and " + also.join(" and ") + ", all with one tap."
-    : "Your passkey is made. Sign your first shared key and where this machine runs with one tap.";
+  const records = [await describe(cert, null), await describe(custody, null)];
+  if (task) records.push([...await describe(task, null), ...(kept.roomName ? [["Room’s name", kept.roomName]] : [])]);
+  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), null));
+  show(records);
+  const count = ["", "one thing", "two things", "three things", "four things"][records.length];
+  head("Sign to finish", `One tap of your passkey signs the ${count} below. Then this page sends you back to ${new URL(ret).host}.`, "Passkey made");
+  go.className = "primary";
   go.textContent = "Sign with my passkey";
   const challenge = await recordHash(fr);
   const signed = await new Promise((resolve, reject) => {
@@ -216,7 +304,6 @@ async function createAndSign(name, templates) {
 // passkey first, for one tap, beside a different passkey and a new identity. A passkey that does
 // not answer or does not sign brings the user back to the choices, and nothing is made in its place.
 function continueWith(name, templates) {
-  const host = new URL(ret).host;
   const mem = known();
   const remembered = Boolean(mem.user && mem.credential);
   const custodyFor = (user) => completeTemplate(templates[1], user);
@@ -229,8 +316,9 @@ function continueWith(name, templates) {
     busy();
     out.textContent = "";
     const custody = custodyFor(user);
-    show(await describe(custody, null));
-    ask.textContent = "Sign where this machine runs, so that one of your machines adds it to your identity.";
+    show([await describe(custody, null)]);
+    head("Add this computer to your identity", "One tap of your passkey signs where this machine runs. Then one of your machines adds it to your identity.");
+    go.className = "primary";
     go.textContent = "Sign with my passkey";
     go.hidden = false;
     const challenge = await recordHash(custody);
@@ -290,19 +378,27 @@ function continueWith(name, templates) {
     show([]);
     busy();
     out.textContent = why || "";
+    // Each choice is its name, what it does and what a press runs; the user's identifier under the
+    // remembered passkey is a key, shown shortened.
     const choices = remembered
-      ? [["Continue with my passkey", () => signCustody(mem.user, mem.credential, mem.machines)],
-        ["Use a different cogmer passkey", findPasskey],
-        ["Start a new cogmer identity", makeNew]]
-      : [["I am new to cogmer", makeNew],
-        ["I already have a cogmer passkey", findPasskey]];
-    ask.textContent = remembered
-      ? `${host} asks for your cogmer passkey, to add this machine to your identity. This browser remembers your passkey, so one tap adds it. If that passkey is gone, use a different cogmer passkey, or start a new cogmer identity, named ${name}.`
-      : `${host} asks for your cogmer passkey. If you are new to cogmer, this page makes your passkey, named ${name}, and it signs your first shared key and where this machine runs. If you already have a cogmer passkey, on this device or your phone, it signs where this machine runs, so that one of your machines adds it to your identity.`;
+      ? [["Continue with my passkey", shorten(mem.user), () => signCustody(mem.user, mem.credential, mem.machines), true],
+        ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
+        ["Start a new cogmer identity", `Makes a new passkey, named ${name}, and a second identity, which colleagues meet as someone new and which is in no room yet.`, makeNew]]
+      : [["I am new to cogmer", `Makes your passkey, named ${name}. Your browser asks where to save it.`, makeNew],
+        ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, and one of your machines adds it to your identity.", findPasskey]];
+    if (remembered) {
+      head("Welcome back", "This browser remembers your cogmer passkey, so one tap adds this machine to your identity.");
+    } else {
+      head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.`);
+    }
     [go, ...more].forEach((b, i) => {
       const c = choices[i];
       b.hidden = !c;
-      if (c) { b.textContent = c[0]; b.onclick = c[1]; }
+      if (c) {
+        b.className = i === 0 ? "choice primary" : "choice";
+        label(b, c[0], c[1], c[3]);
+        b.onclick = c[2];
+      }
     });
   };
   choose("");
@@ -310,7 +406,7 @@ function continueWith(name, templates) {
 
 async function main() {
   if (!returnAllowed(ret, null, SITE)) {
-    ask.innerHTML = '<span class="warn">Nothing to do: this page is opened by your own cogmer page, which says where to send you back.</span>';
+    head("Nothing to do here", "Nothing to do: this page is opened by your own cogmer page, which says where to send you back.");
     return;
   }
   const host = new URL(ret).host;
@@ -324,7 +420,7 @@ async function main() {
       return;
     }
     if (templates) {
-      ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`;
+      head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`);
       go.textContent = "Make my passkey";
       go.onclick = async () => {
         try { await createAndSign(name, templates); } catch (e) { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }
@@ -332,10 +428,10 @@ async function main() {
       go.hidden = false;
       return;
     }
-    ask.textContent = `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`;
+    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`);
     go.textContent = "Make my passkey";
   } else if (mode === "identify") {
-    ask.textContent = `${host} asks which of your passkeys is your cogmer passkey, to recover your identity on a new machine. Nothing is signed.`;
+    head("Recover your identity", `${host} asks which of your passkeys is your cogmer passkey, to recover your identity on a new machine. Nothing is signed.`);
     go.textContent = "Use my passkey";
     go.onclick = async () => {
       try { back(await identify()); } catch (e) { out.textContent = `The passkey did not answer: ${e.name}: ${e.message}`; }
@@ -346,17 +442,17 @@ async function main() {
     const record = decodeRecord(params.get("record"));
     const elsewhere = signedElsewhere(record);
     if (elsewhere) {
-      ask.textContent = elsewhere;
+      head("Nothing to do here", elsewhere);
       return;
     }
     if (!signInAllowed(record, ret)) {
-      ask.textContent = "Nothing to do: this asks to sign you in to a page other than the one that sent you here.";
+      head("Nothing to do here", "Nothing to do: this asks to sign you in to a page other than the one that sent you here.");
       return;
     }
     const disowned = params.get("disowned") ? decodeRecord(params.get("disowned")) : null;
     const challenge = await recordHash(record);
-    show(await describe(record, disowned));
-    ask.textContent = `${host} asks your passkey to sign this. Sign only if you asked for it.`;
+    show([await describe(record, disowned)]);
+    head("Sign with your passkey", `${host} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
     go.textContent = "Sign with my passkey";
     go.onclick = async () => {
       try {
@@ -370,7 +466,7 @@ async function main() {
     go.hidden = false;
     return;
   } else {
-    ask.textContent = "Nothing to do: the page that sent you here asked for nothing this page does.";
+    head("Nothing to do here", "Nothing to do: the page that sent you here asked for nothing this page does.");
     return;
   }
   const makeOnly = async () => {

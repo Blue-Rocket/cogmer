@@ -284,3 +284,73 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
+
+// The signing page puts the action first and keeps what it discloses below it, inside the one control
+// that is closed when the page opens, and every fact of those paragraphs is on the page: who serves it
+// and sees the user's network address, what its script chooses, the list fetched once a day and the
+// wake host (D-428, the signing page puts the action first, and what it discloses below it behind one
+// control).
+func TestTheSigningPageKeepsWhoSeesTheUsersAddressBehindOneControl(t *testing.T) {
+	page := strings.Join(strings.Fields(string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html")))), " ")
+	about := strings.Index(page, `<details class="about"> <summary>About this page: who serves it and what they can see</summary>`)
+	end := strings.Index(page, "</details>")
+	if about < 0 || end < about {
+		t.Fatal("the signing page has no closed control named for who serves it and what they can see")
+	}
+	if action := strings.Index(page, `id="go"`); action < 0 || action > about {
+		t.Error("the signing page's button comes after what it discloses")
+	}
+	inside := page[about:end]
+	for _, said := range []string{
+		"<h2>Your passkey</h2>", "<h2>Who sees your network address</h2>",
+		"no page, machine or operator can copy it",
+		"asks for the passkey only for what is shown above",
+		"travels in the part of the address after <code>#</code>",
+		"fetches the copy of your signed keys",
+		"a name its operator registers",
+		"Whoever serves it sees your network address and supplies the script that chooses what your passkey signs",
+		"once a day the list of hosting operators cogmer has revoked",
+		"it asks that operator's wake host, <code>wake.cogmer.ai</code> for cogmer, to start it; each sees your network address",
+	} {
+		if !strings.Contains(inside, said) {
+			t.Errorf("the signing page's control does not say %q", said)
+		}
+	}
+}
+
+// The signing pages and the daemon's identity page load nothing from another origin, fonts and the
+// logo included, so that no other service sees the user's network address when a page opens (D-428).
+func TestThePasskeyPagesLoadNothingFromElsewhere(t *testing.T) {
+	for name, page := range map[string]string{
+		"the signing page":  string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html"))),
+		"the link page":     string(mustRead(t, filepath.Join("..", "..", "web", "sign", "link.html"))),
+		"the identity page": identityPageSrc,
+	} {
+		for _, loads := range []string{`src="http`, `href="http`, `src="//`, `href="//`, "@import", "url(", "@font-face", "<link"} {
+			if strings.Contains(page, loads) {
+				t.Errorf("%s holds %q", name, loads)
+			}
+		}
+	}
+}
+
+// With no command waiting, the identity page's finished state names making a room in each host's form,
+// with a button that copies it, or opening an invitation link, and never sends the user back to a
+// session to run a command again (D-429, with no command waiting, the identity page names making a
+// room or opening an invitation link as the next step). With a command waiting, it shows that command.
+func TestTheIdentityPageNamesTheNextStepWhenNoCommandIsWaiting(t *testing.T) {
+	page := strings.Join(strings.Fields(identityPageSrc), " ")
+	for _, said := range []string{
+		"line('/cogmer:room-create')", "line('$cogmer room-create')", `data-copy="${esc(c)}">Copy</button>`,
+		"A colleague sent you an invitation link? Open it instead",
+		"if(state && state.pending){ pendingDone(kind, Date.now() + 60000); return; }",
+		"The command you typed runs by itself in your session once your identity is made.",
+	} {
+		if !strings.Contains(page, said) {
+			t.Errorf("the identity page does not hold %q", said)
+		}
+	}
+	if strings.Contains(page, "run the command again") {
+		t.Error("the identity page sends the user back to run a command again")
+	}
+}

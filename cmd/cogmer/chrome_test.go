@@ -344,7 +344,7 @@ func (b *chromeBrowser) signInOnTheSigningPage() {
 	b.t.Helper()
 	b.waitFor("asking the user to sign in", bannerSays("Sign in on this browser"))
 	b.click("the hosted page's sign-in button", `//div[@id="cogmerHostedBanner"]/button[normalize-space()="Sign in with your passkey"]`)
-	b.waitFor("the signing page showing the sign-in", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("signing in to your page on this browser")`)
+	b.waitFor("the signing page showing the sign-in", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Signing in to your page on this browser")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 }
 
@@ -439,7 +439,7 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
 	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing the first shared key", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("your first shared key")`)
+	b.waitFor("the signing page signing the first shared key", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your first shared key")`)
 	// One tap signs the first shared key and where the machine runs together (D-397).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))
