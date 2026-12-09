@@ -174,6 +174,12 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 		fmt.Fprintln(w, "Nothing more is typed here.")
 		return
 	}
+	if in.Op == "start" {
+		// start is the way in, and the page shows each step after the identity (D-432).
+		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. It then shows")
+		fmt.Fprintln(w, "each next step, and nothing more is typed here.")
+		return
+	}
 	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")
 	fmt.Fprintln(w, "done, run this command again.")
 }

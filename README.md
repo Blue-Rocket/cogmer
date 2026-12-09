@@ -33,6 +33,10 @@ they arrive as a single command, and the first one fails.
 /plugin install cogmer@blue-rocket
 ```
 
+Then, in the same session, run `/cogmer:start`. It opens a page in your browser where your passkey
+makes your identity, or adds this computer to the one you have, and the page then shows each step
+to working with a colleague: making a room, inviting them and letting them in.
+
 The plugin carries cogmer's program for each platform it runs on, compressed, which is about
 36MB in all. The first session that starts, or the first `/cogmer:` command you run, unpacks the
 one for your machine, about 18MB, into `~/.cogmer/bin` in under a second and starts a daemon on
@@ -40,10 +44,9 @@ your machine, so the session you installed from needs no restart and no command 
 Installing changes nothing about how Claude Code starts, edits no shell profile, downloads
 nothing, and registers no service with the operating system.
 
-Run `/cogmer:self-status` as that first command. It prints the string to send a colleague and,
-when your machine can be reached, a line saying that a connection from outside reached your
-machine through the relay, which is how you know the install works. If it prints a reason
-instead, the reason says what is wrong.
+`/cogmer:self-status` says whether a connection from outside reached your machine through the
+relay, which is how you know colleagues can reach you, and if it prints a reason instead, the
+reason says what is wrong.
 
 The plugin also carries the SHA-256 of each compressed program and of each program unpacked
 from it, and the program is checked against both before it is put in place. A copy that does not
@@ -58,12 +61,14 @@ codex plugin marketplace add Blue-Rocket/cogmer-plugin
 codex plugin add cogmer@blue-rocket
 ```
 
-In the desktop app, the Blue Rocket marketplace also appears in the plugin browser.
-Review and trust the plugin's hooks before starting a new session. The CLI's `/hooks`
-command shows hooks waiting for review. Installing a plugin does not trust its hooks.
+Then run `/hooks` in Codex, review cogmer's hooks and trust them, start a new session, and
+send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
+them nothing in a session is captured or shared. `$cogmer start` opens the same page as
+`/cogmer:start` in Claude Code. In the desktop app, the Blue Rocket marketplace also appears in
+the plugin browser.
 
-Use the cogmer skill in your session, such as `$cogmer self-status` or
-`$cogmer room-create`. In the desktop app, select the cogmer skill from the skill
+Use the cogmer skill in your session, such as `$cogmer room-create` or
+`$cogmer self-status`. In the desktop app, select the cogmer skill from the skill
 picker and give it the same command. Room names and pairing strings work across
 Claude Code and Codex, and both hosts can share the same daemon on one machine.
 
@@ -132,8 +137,8 @@ cogmer command or asks for a shell, and nothing before that turn is shared.
 
 ## Your identity is a passkey
 
-The first time you pair or create a room, cogmer makes your identity with a passkey for the
-site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
+When you run `/cogmer:start`, or first pair or create a room, cogmer makes your identity with a
+passkey for the site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
 passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
 you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
 passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys,

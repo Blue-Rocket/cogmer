@@ -62,6 +62,17 @@ if ! cogmer_binary > /dev/null 2>&1; then
   ct_context="$ct_context cogmer could not unpack its program from the plugin: $(json_safe "$why"). Room commands will not work until it can. Do not speculate about other causes; this is the reason."
 fi
 
+# While this machine has no identity, setup is unfinished, and the model is told so and what comes
+# next, so that a user who asks their assistant how to start with cogmer is answered with the one way
+# in (D-432, every way in to cogmer leads to /cogmer:start, which opens the identity page). The check
+# reads one small file and runs nothing. A cloud session takes its identity from a cloud value or its
+# user's approval, which its daemon may not have written yet, so it is told nothing here.
+if cogmer_binary > /dev/null 2>&1 && [ "${CLAUDE_CODE_REMOTE:-}" != true ] && [ -z "${COGMER_CLOUD_KEY:-}" ] &&
+  [ "${CLAUDE_CODE_ENTRYPOINT:-}" != remote_cowork ] && ! user_identity_here; then
+  if [ "$host" = codex ]; then start_cmd='$cogmer start'; else start_cmd='/cogmer:start'; fi
+  ct_context="$ct_context cogmer is installed on this machine, and its setup is unfinished: this machine has no cogmer identity yet. If the user asks how to start with cogmer or set it up, the next step is to send $start_cmd in a session. It opens a page in their browser where their passkey makes their identity, or adds this machine to the one they have, and the page then shows each step after that."
+fi
+
 # A daemon that could not bind reports why, because nothing else will.
 #
 # Only stated when the daemon is genuinely not answering: the mark is cleared when

@@ -860,8 +860,8 @@ A machine's key is made on the machine's first use of cogmer, and persists from 
 on.
 
 A user's identity is made the first time the user does something that needs it:
-printing a first pairing string, pairing, creating or joining a room, or adding a
-machine. It is not created per room, per session or per invitation, and it outlives
+running the start command, printing a first pairing string, pairing, creating or joining a room, or
+adding a machine. It is not created per room, per session or per invitation, and it outlives
 all of them, so a colleague recognizes the user on a later occasion rather than
 meeting them afresh.
 
@@ -3194,10 +3194,11 @@ machines. These examples use Claude Code commands; in Codex, use the same comman
 and arguments with `$cogmer`, such as `$cogmer room-create`:
 
 ```
-# once, the first time a command needs your identity
-/cogmer:self-status
-→ points to the daemon's page: continue with your passkey
+# once, right after installing, in the same session
+/cogmer:start
+→ the daemon's page: continue with your passkey
 → no passkey yet: give your name, then make your passkey and sign your first key on cogmer.ai, or on your service's domain
+→ the page then shows each next step: make a room, invite a colleague, let them in
 
 # once with each colleague, on a call with them, both at the same time
 /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
@@ -3207,7 +3208,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 /cogmer:room-invite David   → a link you send David → David taps, sends a reply → you tap → verified
 
 # once for each further machine, on that machine
-/cogmer:self-status
+/cogmer:start
 → the daemon's page: continue with your passkey → it signs where this machine runs → one of your machines adds it
 
 # thereafter, per room, from inside a session
@@ -3221,6 +3222,17 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 Every place that tells a user how to start, the READMEs, the pages a cloud session links to and
 every invitation, points to one start page on the user's domain, `cogmer.ai/start` for cogmer, so
 that a user is told one current way to start wherever they meet cogmer.
+
+On a user's own computer, every way in leads to one command, `/cogmer:start`, or `$cogmer start` in
+Codex: the line shown when the install finishes, what a session's model is told while setup is
+unfinished, and the READMEs. The command opens the daemon's page, which makes the identity or adds
+the machine and then shows each next step, so that a user who has just installed cogmer has one thing
+to type and is guided from there.
+
+While a machine has no identity, the model in each session on it is told at the session's start that
+cogmer's setup is unfinished and that the start command comes next, so that a user who asks their
+assistant how to start with cogmer is told the one way in. Once the identity exists, a session's start
+says nothing of setup.
 
 Where a cogmer page asks the user to run a command next that a Claude session can take, it is a
 button that opens Claude with the command filled in and unsent, beside the same line to copy, so that
@@ -3404,7 +3416,7 @@ as its user, as a session in a cloud environment does, so that a user who works 
 takes part in their rooms.
 
 When cogmer's first install has finished, the user is told once, in one line, that cogmer is installed
-and what to run next, so that a user knows the install worked. After that line, a session
+and to run the start command next, so that a user knows the install worked and what to type. After that line, a session
 shows nothing of cogmer unless something needs repair.
 
 A command typed in a session whose machine has no program of the plugin's version, such as the

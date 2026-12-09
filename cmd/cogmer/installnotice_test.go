@@ -28,7 +28,7 @@ func TestTheInstallNoticeIsTakenOnceAndNamesTheVersionAndTheNextCommand(t *testi
 		t.Fatal(err)
 	}
 	line := takeInstallNotice()
-	if !strings.Contains(line, "cogmer 0.10.6 is installed") || !strings.Contains(line, "/cogmer:self-status") {
+	if !strings.Contains(line, "cogmer 0.10.6 is installed") || !strings.Contains(line, "/cogmer:start") {
 		t.Errorf("the notice reads %q", line)
 	}
 	if _, err := os.Stat(installNoticePath()); err == nil {
@@ -42,6 +42,83 @@ func TestTheInstallNoticeIsTakenOnceAndNamesTheVersionAndTheNextCommand(t *testi
 	}
 	if line := takeInstallNotice(); !strings.HasPrefix(line, "cogmer is installed") {
 		t.Errorf("an empty mark gave %q", line)
+	}
+}
+
+// identityWithUser is the part of identity.json that says a machine speaks for a user.
+const identityWithUser = `{"peerId": "ed25519:m", "user": "p256:u", "chain": {"shared": {}}}`
+
+// The line for a finished install sends the user to /cogmer:start, the one way in (D-432, every way in
+// to cogmer leads to /cogmer:start, which opens the identity page): to make the identity where there
+// is none, and to see the next step where the identity exists, as when the install script's page made
+// it before any session showed the line.
+func TestTheInstallNoticeSendsTheUserToStart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COGMER_HOME", home)
+	notice := func() string {
+		t.Helper()
+		if err := os.WriteFile(installNoticePath(), []byte("0.11.12\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return takeInstallNotice()
+	}
+	if got := notice(); got != "cogmer 0.11.12 is installed. Run /cogmer:start to set it up: it opens a page where "+
+		"your passkey makes your identity, and the page then shows each next step." {
+		t.Errorf("with no identity the line is %q", got)
+	}
+	for _, partial := range []string{`{"peerId": "ed25519:m"}`, `{"peerId": "ed25519:m", "user": "p256:u"}`, `{"user": "p256:u", "chain": null}`, "{not json"} {
+		writeFile(t, filepath.Join(home, "identity.json"), []byte(partial))
+		if got := notice(); !strings.Contains(got, "to set it up") {
+			t.Errorf("identity.json %s gave %q", partial, got)
+		}
+	}
+	writeFile(t, filepath.Join(home, "identity.json"), []byte(identityWithUser))
+	if got := notice(); got != "cogmer 0.11.12 is installed and speaks for you here. Run /cogmer:start to see your next step." {
+		t.Errorf("with an identity the line is %q", got)
+	}
+	if strings.Contains(installNoticeText("1", false)+installNoticeText("1", true), "self-status") {
+		t.Error("the line still sends the user to /cogmer:self-status")
+	}
+}
+
+// The model is told at a session's start that setup is unfinished, and that the next step is the start
+// command in the host's own form, while this machine has no identity, and nothing of it once the
+// identity exists or in a cloud session, whose identity its daemon writes (D-432).
+func TestTheSessionStartTellsTheModelSetupIsUnfinishedOnlyWithNoIdentity(t *testing.T) {
+	bin := noticeStand(t)
+	context := func(v map[string]any) string {
+		h, _ := v["hookSpecificOutput"].(map[string]any)
+		s, _ := h["additionalContext"].(string)
+		return s
+	}
+	for _, c := range []struct {
+		host, start, other string
+	}{{"claude", "send /cogmer:start in a session", "$cogmer"}, {"codex", "send $cogmer start in a session", "/cogmer:"}} {
+		home := t.TempDir()
+		var args []string
+		if c.host == "codex" {
+			args = []string{"codex"}
+		}
+		got := context(startHook(t, home, bin, args...))
+		if !strings.Contains(got, "standing policy") || !strings.Contains(got, "its setup is unfinished: this machine has no cogmer identity yet") ||
+			!strings.Contains(got, c.start) || strings.Contains(got, c.other) {
+			t.Errorf("%s with no identity was told %q", c.host, got)
+		}
+		writeFile(t, filepath.Join(home, "identity.json"), []byte(identityWithUser))
+		if got := context(startHook(t, home, bin, args...)); strings.Contains(got, "setup") || strings.Contains(got, "start") || !strings.Contains(got, "standing policy") {
+			t.Errorf("%s with an identity was told %q", c.host, got)
+		}
+	}
+	for _, env := range []string{"CLAUDE_CODE_REMOTE=true", "COGMER_CLOUD_KEY=x"} {
+		if got := context(startHookWith(t, []string{env}, t.TempDir(), bin)); strings.Contains(got, "setup") {
+			t.Errorf("a cloud session with %s was told %q", env, got)
+		}
+	}
+	// With no program, the commands cannot run, and the context says why instead.
+	root, home := cliHarness(t)
+	writeFile(t, filepath.Join(root, "VERSION"), []byte("0.11.4\n"))
+	if got := context(startHookIn(t, root, home, "/missing")); strings.Contains(got, "setup is unfinished") {
+		t.Errorf("a machine with no program was told %q", got)
 	}
 }
 

@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,5 +119,61 @@ func TestTheGateSaysToRunTheCommandAgainWhenNothingKeepsIt(t *testing.T) {
 	out := strings.Join(strings.Fields(w.String()), " ")
 	if !strings.Contains(out, "run this command again") || strings.Contains(out, "runs by itself") {
 		t.Errorf("the gate said %q", out)
+	}
+}
+
+// /cogmer:start is the way in, and the page it opens shows each step after the identity, so the gate
+// never tells a user who ran it to run it again (D-432, every way in to cogmer leads to /cogmer:start,
+// which opens the identity page).
+func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
+	t.Setenv("COGMER_HOME", t.TempDir())
+	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s1")
+	var w bytes.Buffer
+	writeIdentityNeededFor(&w, taskIntent{Op: "start"})
+	out := strings.Join(strings.Fields(w.String()), " ")
+	if !strings.Contains(out, "It then shows each next step, and nothing more is typed here.") || strings.Contains(out, "run this command again") {
+		t.Errorf("start with no identity said %q", out)
+	}
+}
+
+// On a computer whose identity exists, /cogmer:start opens the identity page, which shows the step the
+// user is on, and a cloud container, which has no page of its own for the steps, names the commands
+// (D-432).
+func TestStartWithAnIdentityOpensTheIdentityPageOnAComputer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COGMER_HOME", home)
+	setHome(t, home)
+	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	t.Setenv("CLAUDE_PLUGIN_ROOT", "")
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s1")
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	t.Setenv(cloudKeyVar, "")
+	f := newIdentityFixture(t)
+	if err := saveSharedKey(f.shared, 1); err != nil {
+		t.Fatal(err)
+	}
+	id, err := LoadIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.User = f.user
+	id.Chain = &Chain{Shared: f.sharedCert, Machine: CertifyMachine(f.shared, f.user, 1, id.private.Public().(ed25519.PublicKey), KindMachine, "laptop", 1)}
+	buf, _ := json.Marshal(id)
+	if err := os.WriteFile(filepath.Join(home, "identity.json"), buf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := strings.Join(strings.Fields(string(captureStdout(t, runStart))), " ")
+	// No daemon answers at the test's address, so the page says it needs one rather than opening.
+	if !strings.Contains(out, "Your identity page shows your next step, and your machines once a colleague has joined you.") ||
+		!strings.Contains(out, "the page needs it") || strings.Contains(out, "/cogmer:room-create makes a room") {
+		t.Errorf("start on a computer with an identity said %q", out)
+	}
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	out = strings.Join(strings.Fields(string(captureStdout(t, runStart))), " ")
+	if !strings.Contains(out, "/cogmer:room-create makes a room") || strings.Contains(out, "identity page") {
+		t.Errorf("start in a cloud container with an identity said %q", out)
 	}
 }

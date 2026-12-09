@@ -15,14 +15,36 @@ import (
 
 func installNoticePath() string { return filepath.Join(homeDir(), "install-notice") }
 
-// installNoticeText is the line that says a first install has finished and what to run next.
-func installNoticeText(version string) string {
+// installNoticeText is the line that says a first install has finished and what to run next, which
+// is /cogmer:start, the one way in (D-432, every way in to cogmer leads to /cogmer:start, which opens
+// the identity page): on a machine with no identity it makes one or adds the machine, and on one
+// whose identity exists, as when the install script's page made it, it opens the page at the step
+// the user is on.
+func installNoticeText(version string, hasUser bool) string {
 	name := "cogmer"
 	if version != "" {
 		name += " " + version
 	}
-	return name + " is installed. Run /cogmer:self-status to get the string to send a colleague " +
-		"and to check that colleagues can reach you."
+	if hasUser {
+		return name + " is installed and speaks for you here. Run /cogmer:start to see your next step."
+	}
+	return name + " is installed. Run /cogmer:start to set it up: it opens a page where your passkey " +
+		"makes your identity, and the page then shows each next step."
+}
+
+// userOnFile is whether identity.json names this machine's user and the chain that ties the machine
+// to them, as Identity.HasUser does, read without making a key or opening a database, so that a hook
+// that runs it changes nothing in the state directory.
+func userOnFile() bool {
+	raw, err := os.ReadFile(filepath.Join(homeDir(), "identity.json"))
+	if err != nil {
+		return false
+	}
+	var id struct {
+		User  string          `json:"user"`
+		Chain json.RawMessage `json:"chain"`
+	}
+	return json.Unmarshal(raw, &id) == nil && id.User != "" && len(id.Chain) > 0 && string(id.Chain) != "null"
 }
 
 // keepInstallNoticeVar is set by the install script for the `claude -p` session it runs, which
@@ -43,7 +65,7 @@ func takeInstallNotice() string {
 	}
 	_ = os.Remove(installNoticePath())
 	version := strings.TrimSpace(strings.SplitN(string(raw), "\n", 2)[0])
-	return installNoticeText(version)
+	return installNoticeText(version, userOnFile())
 }
 
 // runNotice is `cogmer notice`, which the session-start hook runs when the installer left its

@@ -338,14 +338,25 @@ var taskAskWait = 15 * time.Second
 // startTaskDaemon starts the task's daemon, which a test replaces.
 var startTaskDaemon = startDaemon
 
-// runStart sets cogmer up where it is run, for a user who would before creating or joining a room:
-// a machine with no identity is sent to the page that makes one, and a cloud task with no identity
-// and no cloud value prints the link where the user's passkey approves it (D-388, a command in a cloud task runs once the user approves it).
+// runStart is the one way in (D-432, every way in to cogmer leads to /cogmer:start, which opens the
+// identity page): a machine with no identity is sent to the page that makes one, a cloud task with no
+// identity and no cloud value prints the link where the user's passkey approves it (D-388, a command
+// in a cloud task runs once the user approves it), and a computer whose identity exists opens the same
+// page, which shows the step the user is on until a colleague has joined them (D-429, with no command
+// waiting, the identity page shows the next step of making a room, inviting a colleague and letting
+// them in). A cloud container has no page of its own to show steps in, so it names the commands.
 func runStart() {
 	withMembership(func(m *Membership, id *Identity) {
 		if needsUserIdentityFor(id, taskIntent{Op: "start"}) {
 			return
 		}
-		fmt.Print(commandText("cogmer is set up here and speaks for you. /cogmer:room-create makes a room, and /cogmer:room-join joins one.\n"))
+		if inCloudContainer() {
+			fmt.Print(commandText("cogmer is set up here and speaks for you. /cogmer:room-create makes a room, and /cogmer:room-join joins one.\n"))
+			return
+		}
+		fmt.Println("cogmer is set up here and speaks for you. Your identity page shows your next step, and your")
+		fmt.Println("machines once a colleague has joined you.")
+		fmt.Println()
+		openPage(os.Stdout, identityPageURL(""))
 	})
 }

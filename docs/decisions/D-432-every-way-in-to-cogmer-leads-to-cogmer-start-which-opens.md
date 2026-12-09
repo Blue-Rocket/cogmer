@@ -1,0 +1,16 @@
+# D-432 — Every way in to cogmer leads to /cogmer:start, which opens the identity page
+
+**Date:** 2026-12-09 · **Status:** active · **Areas:** commands, release, view
+
+**Decision.** On a user's own computer, every way in to cogmer leads to `/cogmer:start`, `$cogmer start` in Codex, which opens the identity page, whose steps then guide the user (D-429, with no command waiting, the identity page shows the next step of making a room, inviting a colleague and letting them in). A user who has just installed cogmer then has one command to type, in the session they installed from (D-191, a command answers at once and says what to do when the install is not finished; D-392, the plugin carries the program for each target, compressed, and its first hook unpacks the one for the machine). On 2026-12-09 the person who directs cogmer, asked "should I have all four built" of the line shown when an install finishes, the model's context at session start, Codex's skill and the two READMEs each leading there, answered "yes".
+
+The line shown when an install finishes (D-282, the person is shown one line when the install finishes and when cogmer needs repair) names the command: to set cogmer up on a machine with no identity, and to see the next step on one whose identity exists, as when the install script's page made it before any session showed the line (D-425, the install script runs only the hosts' own commands). While the machine has no identity, the session-start hook adds one sentence to the model's context saying that setup is unfinished and that the start command, in the host's form, comes next, so that a user who asks their assistant how to start with cogmer is told the one way in. The hook reads only `identity.json` for it and runs nothing, and says nothing of setup once the identity exists, when the machine has no program, or in a cloud session, whose daemon writes the identity from a cloud value or the user's approval. Both READMEs give the command as the line after the install commands.
+
+On a computer whose identity exists, the command opens the same page, which shows the step the user is on until a colleague has joined them, and a cloud container, which has no page of its own for the steps, names the commands that make and join a room.
+
+**Rejected.**
+- *Sending a new user to `/cogmer:self-status` first.* It prints a pairing string, which a passkey user needs for none of the page's steps, and its name says nothing of setting up.
+- *Telling the model where setup stands at every session start, finished or not.* Every session of a user who has set up would carry text about setup that none of their questions needs.
+- *Asking the program or the daemon at session start which step the user is on.* The session start would wait on a program or a request for a sentence the model needs only while there is no identity, which reading one file answers.
+
+**Limits.** At session start the model learns only that the identity is missing, so a user with an identity and no room is told nothing there, and `/cogmer:self-status` names their next step (D-299, a command names the one next step toward a first shared room, from the state of the machine). The sentence reaches the user only if the model gives it when asked.

@@ -263,6 +263,18 @@ daemon_state() {
   printf '%s %s %s' "$state" "$age" "$detail"
 }
 
+# user_identity_here succeeds when identity.json names this machine's user and the chain that ties
+# the machine to them, which is what the program counts as an identity, read in the shell with no
+# program run, so that a session start spends no more than reading one small file on it. A file
+# that is missing or unreadable fails it.
+user_identity_here() {
+  local f="${COGMER_HOME:-$HOME/.cogmer}/identity.json" text
+  local user_re='"user"[[:space:]]*:[[:space:]]*"[^"]+"' chain_re='"chain"[[:space:]]*:[[:space:]]*[{]'
+  [ -r "$f" ] || return 1
+  text="$(< "$f")" 2> /dev/null || return 1
+  [[ $text =~ $user_re ]] && [[ $text =~ $chain_re ]]
+}
+
 # The mark that says a first install has finished and the person has not been told. The
 # unpacking writes the version into it, and the first hook that runs afterwards shows the person
 # one line and removes it (D-282).
