@@ -66,9 +66,9 @@ type contentBlock struct {
 // AssistantTurn is a complete reassembled assistant response.
 type AssistantTurn struct {
 	Text string
-	// ToolCalls is how many tool calls the turn made. A turn records the count and never a
-	// tool's name, since a connector's name says which services the user has connected and
-	// what the session did with them (D-326).
+	// ToolCalls is how many tool calls the turn made. It is kept for the behavior checks
+	// and this machine's log, and never published: a turn's event records nothing about
+	// its tools (D-431, a turn records nothing about its tool calls).
 	ToolCalls int
 }
 
@@ -160,8 +160,8 @@ func reassembleLastTurn(in io.Reader, lastMessage string) (turn *AssistantTurn, 
 					parts = append(parts, s)
 				}
 			case "tool_use":
-				// Only the call is counted: §27 shows a response's tool calls
-				// as a count, and the tool's name is never kept.
+				// Only the call is counted, for the log, and nothing about it is
+				// published (§27).
 				turn.ToolCalls++
 			}
 			// "thinking" blocks are deliberately never published.

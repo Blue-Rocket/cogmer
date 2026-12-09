@@ -658,8 +658,8 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if _, err := d.appendLocal(store, room, req.SessionID, EventAssistantMessage, turn.Text,
-		map[string]any{"toolCalls": turn.ToolCalls}); err != nil {
+	// A turn's event carries nothing about the tools it called, not even how many (D-431).
+	if _, err := d.appendLocal(store, room, req.SessionID, EventAssistantMessage, turn.Text, nil); err != nil {
 		hookFailed(w, "ASSISTANT_MESSAGE", req.SessionID, "storing the turn", err)
 		return
 	}

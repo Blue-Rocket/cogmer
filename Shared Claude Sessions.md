@@ -2236,13 +2236,12 @@ A response is published whole, never summarized.
 A response never includes the assistant's internal reasoning, which is not part of a shared
 conversation.
 
-A response records how many tool calls its turn made, and never the tools' names, their arguments
-or their results, as section 27 describes.
+A response records nothing about the tools its turn called, as section 27 describes.
 
 ## Codex responses
 
 A completed Codex response includes its commentary and final answer, in the order
-written. Its tool calls are counted, as every response's are. Reasoning is excluded.
+written. Reasoning is excluded.
 Capture reads the response records for the completed turn, so environment context and records from another turn cannot become a response.
 The final text reported by the completion hook fills any gap in the transcript
 without duplicating text that was written to disk before the hook ran.
@@ -2270,7 +2269,7 @@ union                            →  the complete turn
 
 A Claude Code session whose host sends no transcript, as a Cowork task does,
 is recorded from the hook's final text block alone. A colleague sees the closing text of each
-response, and nothing said before a tool was called, and no count of tool calls.
+response, and nothing said before a tool was called.
 
 ## The union tolerates the hook being fixed
 
@@ -3132,22 +3131,13 @@ reopen when a member comes back online.
 
 # 27\. Tool Activity
 
-A response shows how many tool calls its turn made, and nothing else about them:
+A response shows nothing about the tools its turn called, and a turn records nothing about
+them: not how many calls it made, and not the tools' names, their arguments or their results.
+Nothing about them leaves the user's machine, so a colleague cannot learn from a turn which
+services the user has connected, such as a mail connector, or what the session did with them.
 
-```
-Assistant — David
-
-I found the problem in VerificationService.ts...
-
-14 tool operations
-```
-
-A turn records only that count. The names of the tools it called, their arguments and their
-results never leave the user's machine, so a colleague cannot learn from a turn which services the
-user has connected, such as a mail connector, or what the session did with them.
-
-A colleague's turn that carries the names of its tools is shown, exported and given to the
-assistant without them, so the names never reach the user who receives it.
+A colleague's turn that carries a count of its tool calls or the names of its tools is shown,
+exported and given to the assistant without them, so neither reaches the user who receives it.
 
 Synchronizing prompts and responses comes before anything about tools.
 

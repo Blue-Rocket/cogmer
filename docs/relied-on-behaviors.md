@@ -45,7 +45,7 @@ If this changes, reassembly anchors on the wrong record and publishes a fragment
 
 ### B07: Assistant content blocks use type text / tool_use / thinking
 
-If this changes, response text goes missing from captured turns: reassembly publishes only blocks of type text, and records tool_use blocks as tool calls. It fails silently. A renamed thinking type is not published either way, since only text is.
+If this changes, response text goes missing from captured turns: reassembly publishes only blocks of type text. It fails silently. A renamed thinking type is not published either way, since only text is.
 
 ### B08: isSidechain marks subagent traffic
 
@@ -126,7 +126,7 @@ If this changes, prompts and responses cannot be associated with their session o
 
 ### B26: Codex rollouts and Stop together contain commentary, tool calls and final text
 
-If this changes, the room records an incomplete response or counts no tools. Reading only the final answer loses what the assistant said before a tool call.
+If this changes, the room records an incomplete response. Reading only the final answer loses what the assistant said before a tool call.
 
 ### B27: Codex records injected context as a hook-marked message and the model receives it
 

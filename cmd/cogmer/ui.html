@@ -56,7 +56,6 @@
   .body th{background:var(--code)}
   .body hr{border:0;border-top:1px solid var(--line);margin:1em 0}
   .body a{color:var(--them)}
-  .tools{font-size:12px;color:var(--dim);margin-top:8px}
   .notyet{font-size:10px;color:var(--dim);border:1px dashed var(--dim);border-radius:3px;
           padding:0 4px;letter-spacing:.03em}
   .export{font-size:12px;color:var(--dim);text-decoration:none;border:1px solid var(--line);
@@ -217,12 +216,6 @@ const CAN_ACT = !VIEW || !!VIEW.post;
       ? '<span class="marked" title="This turn does not count, and no assistant is given it.">'+esc(e.marked)+'</span>':'';
     return '<span class="name '+(mine?'me':'them')+'">'+esc(name)+'</span>'
       +ident+machine+marked+notyet+'<span class="time">'+esc(e.clock)+'</span>';
-  }
-  function toolsHtml(e){
-    // A turn shows how many tool calls it made and nothing else about them (D-326).
-    const n=Number(e.toolCalls)||0;
-    if(!(n>0)) return '';
-    return '<div class="tools">'+n+' tool operation'+(n>1?'s':'')+'</div>';
   }
   // The daemon wrote the HTML of a turn, its pasted images included, and the text is only
   // the fallback.
@@ -456,7 +449,7 @@ const CAN_ACT = !VIEW || !!VIEW.post;
       let t=turns.get(e.eventId);
       if(!t){
         const el=document.createElement('div'); el.className='turn';
-        el.innerHTML='<div class="who"></div><div class="body"><div class="md"></div>'+toolsHtml(e)+'</div>';
+        el.innerHTML='<div class="who"></div><div class="body"><div class="md"></div></div>';
         t={el,who:el.firstChild,md:el.querySelector('.md'),html:'',body:''}; turns.set(e.eventId,t);
       }
       // A turn is drawn once, but its body can change after: a pasted image arrives from a

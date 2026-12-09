@@ -11,12 +11,13 @@ import (
 )
 
 // connectorTool is a tool name that says which service a user has connected and what the
-// session did with it, which a turn never publishes (D-326).
+// session did with it, which a turn never publishes (D-431, a turn records nothing about its
+// tool calls).
 const connectorTool = "mcp__claude_ai_Gmail__send_message"
 
-// A turn captured now records how many tool calls it made, and its event carries no tool's
-// name for a colleague to read (D-326).
-func TestANewTurnRecordsItsToolCountAndNoToolName(t *testing.T) {
+// A turn captured now carries nothing about its tool calls for a colleague to read: no count
+// and no tool's name (D-431).
+func TestANewTurnRecordsNothingAboutItsToolCalls(t *testing.T) {
 	m := testMembership(t)
 	id := testIdentity(t)
 	room, _ := m.CreateRoom(id.PeerID, false)
@@ -56,14 +57,15 @@ func TestANewTurnRecordsItsToolCountAndNoToolName(t *testing.T) {
 		}
 		found = true
 		var meta map[string]any
-		if err := json.Unmarshal(e.Metadata, &meta); err != nil {
-			t.Fatalf("metadata %s: %v", e.Metadata, err)
+		if len(e.Metadata) > 0 {
+			if err := json.Unmarshal(e.Metadata, &meta); err != nil {
+				t.Fatalf("metadata %s: %v", e.Metadata, err)
+			}
 		}
-		if meta["toolCalls"] != float64(1) {
-			t.Errorf("the turn's metadata is %s, want a count of 1", e.Metadata)
-		}
-		if _, ok := meta["tools"]; ok {
-			t.Errorf("the turn's metadata carries tool names: %s", e.Metadata)
+		for _, key := range []string{"toolCalls", "tools"} {
+			if _, ok := meta[key]; ok {
+				t.Errorf("the turn's metadata carries %s: %s", key, e.Metadata)
+			}
 		}
 		if strings.Contains(string(e.Metadata), connectorTool) || strings.Contains(e.Content, connectorTool) {
 			t.Errorf("the turn carries the connector's name: %s %q", e.Metadata, e.Content)
@@ -74,9 +76,10 @@ func TestANewTurnRecordsItsToolCountAndNoToolName(t *testing.T) {
 	}
 }
 
-// A colleague's event signed with tool names cannot be rewritten, so it still verifies, and
-// everything cogmer shows of it, to the page, the export and the model, is its count alone.
-func TestATurnSignedWithToolNamesVerifiesAndShowsOnlyItsCount(t *testing.T) {
+// A colleague's event signed with a count of tool calls and tool names cannot be rewritten, so
+// it still verifies, and nothing cogmer shows of it, to the page, the export or the model,
+// carries either.
+func TestATurnSignedWithAToolCountAndNamesVerifiesAndShowsNeither(t *testing.T) {
 	d, room := testDaemon(t)
 	store, err := d.storeFor(room.RoomID)
 	if err != nil {
@@ -105,18 +108,18 @@ func TestATurnSignedWithToolNamesVerifiesAndShowsOnlyItsCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(st.Events) != 1 || st.Events[0].ToolCalls != 2 {
-		t.Fatalf("the view has %+v, want one turn with a count of 2", st.Events)
+	if len(st.Events) != 1 || st.Events[0].Content != "sent" {
+		t.Fatalf("the view has %+v, want the one turn", st.Events)
 	}
 	streamed, _ := json.Marshal(st)
 	rec := httptest.NewRecorder()
 	d.viewMux(&viewSession{signedIn: true}).ServeHTTP(rec, httptest.NewRequest("GET", "/snapshot?room="+room.RoomName, nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"toolCalls":2`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "sent") {
 		t.Fatalf("the snapshot gave %d: %s", rec.Code, rec.Body.String())
 	}
 	export := exportMarkdown(st, time.Now())
-	if !strings.Contains(export, "*2 tool operations*") {
-		t.Errorf("the export does not count the turn's tool operations:\n%s", export)
+	if !strings.Contains(export, "sent") {
+		t.Fatalf("the export lacks the turn:\n%s", export)
 	}
 	block := FormatTeamContext(evs, fixedFacts{verified: true})
 	if !strings.Contains(block, "sent") {
@@ -129,6 +132,11 @@ func TestATurnSignedWithToolNamesVerifiesAndShowsOnlyItsCount(t *testing.T) {
 		for _, tool := range []string{"Bash", connectorTool} {
 			if strings.Contains(out, tool) {
 				t.Errorf("%s names the tool %s", name, tool)
+			}
+		}
+		for _, count := range []string{"toolCalls", "tool operation", "tool call"} {
+			if strings.Contains(out, count) {
+				t.Errorf("%s carries the turn's count of tool calls (%q)", name, count)
 			}
 		}
 	}

@@ -38,7 +38,7 @@ var CodexBehaviors = []Behavior{
 			return nil
 		}},
 	{ID: "B26", Title: "Codex rollouts and Stop together contain commentary, tool calls and final text",
-		Reliance: "If this changes, the room records an incomplete response or counts no tools. Reading only the final answer loses what the assistant said before a tool call.", Tier: TierSession,
+		Reliance: "If this changes, the room records an incomplete response. Reading only the final answer loses what the assistant said before a tool call.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			if p.Reassembled == nil || !strings.Contains(p.Reassembled.Text, "ALPHA") || !strings.Contains(p.Reassembled.Text, "OMEGA") || p.Reassembled.ToolCalls == 0 {
 				return fmt.Errorf("Codex reassembly lost commentary, final text or the tool call")

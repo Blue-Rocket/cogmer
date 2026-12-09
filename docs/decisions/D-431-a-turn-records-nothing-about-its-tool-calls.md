@@ -1,0 +1,14 @@
+# D-431 — A turn records nothing about its tool calls
+
+**Date:** 2026-12-09 · **Status:** active · **Areas:** capture, view
+
+**Decision.** An assistant turn's event records nothing about the tools the turn called: not how many calls it made, and not the tools' names, their arguments or their results (§27, tool activity). A connector's tool name such as `mcp__claude_ai_Gmail__send_message` tells a colleague which services a user has connected and what the session did with them, and a count is one more fact about the session that leaves the user's machine, with no benefit to that user to justify it. The view, the export and the injected block show nothing about a turn's tools, and an event whose metadata carries a count or tool names is shown and exported without either, with neither sent to the page. The signature covers the metadata as the bytes it was written with, and the signed fields are the same whether or not the metadata holds a count, so an event that carries one verifies as it is and a turn without one needs no new format version.
+
+**Rejected.**
+- *Recording how many tool calls a turn made, and showing the count under the turn in the view and the export.* A turn whose work was mostly tool calls then looks nearly empty to a colleague, since the count is the only sign the work happened. Against that, the count is a fact about the session that leaves the user's machine, which is justified only by a benefit to that user, and it is a line in the view that a colleague does not act on. On 2026-12-09 the person who directs cogmer, shown a mockup line "How many tools Claude used in a turn, never which ones or what they did", said: "the bullet about "How many tools" makes me feel that a) this is not important to the user at this point and b) it probably never is and shouldn't be captured or displayed".
+- *Publishing each tool's name, and listing the names under the turn in the view.* A connector's name tells every colleague in the room which services the user has connected and what the session did with them, whether or not the user meant to share either.
+- *Publishing the names of built-in tools and collapsing every connector's tool into one name.* It needs a rule for which names are safe to publish. The built-in tools change with each host version and a user's own tool server can take any name, so a name the rule did not foresee is published.
+
+**Limits.** An event signed with a count or tool names carries them for as long as it exists. A colleague's machine holds it as it was written and sends it on to the room's other machines, and the daemon's local route that serves a room's stored events serves it as it is stored, so only what cogmer shows a person leaves them out.
+
+**Revisit when** users ask to see what a colleague's session did with its tools, or say that a turn which mostly ran tools reads as empty.

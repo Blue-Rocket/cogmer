@@ -137,7 +137,7 @@ var Behaviors = []Behavior{
 	{
 		ID:       "B07",
 		Title:    "Assistant content blocks use type text / tool_use / thinking",
-		Reliance: "If this changes, response text goes missing from captured turns: reassembly publishes only blocks of type text, and records tool_use blocks as tool calls. It fails silently. A renamed thinking type is not published either way, since only text is.",
+		Reliance: "If this changes, response text goes missing from captured turns: reassembly publishes only blocks of type text. It fails silently. A renamed thinking type is not published either way, since only text is.",
 		Tier:     TierSession,
 		Check: func(p *Probe) error {
 			seen := map[string]bool{}

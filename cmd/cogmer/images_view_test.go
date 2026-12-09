@@ -157,12 +157,12 @@ func TestTheViewIsServedAHeldImageAndNothingElse(t *testing.T) {
 // only the body.
 func TestThePageUpdatesATurnsBodyWhenItsImageArrives(t *testing.T) {
 	src := string(uiPage)
-	for _, want := range []string{"m!==t.body", "t.md.innerHTML=m", ".imagenote", "img.pasted", "toolsHtml"} {
+	for _, want := range []string{"m!==t.body", "t.md.innerHTML=m", ".imagenote", "img.pasted"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("the page no longer has %q", want)
 		}
 	}
 	if strings.Contains(src, "bodyHtml") {
-		t.Error("the page rebuilds the body with its count of tool operations")
+		t.Error("the page rebuilds a turn's whole body when its image arrives")
 	}
 }

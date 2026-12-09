@@ -149,10 +149,9 @@ func TestTheExportNamesEachTurnAndKeepsItsContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Events[0].ToolCalls = 3
 	out := exportMarkdown(st, time.Date(2026, 10, 13, 15, 0, 0, 0, time.Local))
 	for _, want := range []string{"# " + room.RoomName, "Exported 2026-10-13 15:00", "2 turns", hostile, "my turn",
-		"*3 tool operations*", PeerName(stranger) + ", unverified"} {
+		PeerName(stranger) + ", unverified"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the export lacks %q:\n%s", want, out)
 		}
