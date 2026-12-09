@@ -298,6 +298,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/room/read", guardLocal(d.handleRoomRead))
 	mux.HandleFunc("/relay/dial", d.handleRelayDial)
 	mux.HandleFunc("/script/", handlePageScript)
+	mux.HandleFunc("/font/", handlePageFont)
 	// The ceremony page itself is a GET somebody navigated to.
 	mux.HandleFunc("/pair/", d.handlePairPage)
 	mux.HandleFunc("/verify/start", guardLocal(d.handleVerifyStart))

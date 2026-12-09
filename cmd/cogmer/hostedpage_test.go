@@ -805,6 +805,7 @@ func checkPageAgainstARelease(t *testing.T, flag, build, sums, under, script, so
 		"web/view/poll.js", "web/view/relay-client.js", "web/view/elsewhere.js", "web/hosted/session.js", "web/hosted/pairing.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
 		"web/sign/index.html", "web/sign/sign.js", "web/sign/record.js", "web/sign/hosting.js", "web/sign/cloud.js", "web/sign/cloud-join.js", "web/sign/cloud-task.js", "web/sign/cloud-signin.js", "web/sign/memory.js",
 		"web/sign/link.html", "web/sign/link.js", "web/sign/link-confirm.js",
+		"web/sign/fonts/quicksand.ttf", "web/sign/fonts/inter-latin.woff2", "web/sign/fonts/OFL-Quicksand.txt", "web/sign/fonts/OFL-Inter.txt",
 	} {
 		if err := os.MkdirAll(filepath.Join(repo, filepath.Dir(f)), 0o755); err != nil {
 			t.Fatal(err)

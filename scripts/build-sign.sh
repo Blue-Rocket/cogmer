@@ -8,9 +8,9 @@
 # reply opens at https://sign.<domain>/sign/link.html, which the domain also serves at /i and /r (D-404, an
 # invitation link and its reply verify two colleagues over a channel they trust).
 #
-# The signing page needs no build step: it is the files of web/sign/ but its tests. The cloud
-# session's page is the view as scripts/build-hosted.sh builds it, with the same policy, and with
-# web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client,
+# The signing page needs no build step: it is the files of web/sign/ but its tests, with its fonts
+# under fonts/. The cloud session's page is the view as scripts/build-hosted.sh builds it, with
+# the same policy, and with web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client,
 # poll.js and the sign-in of session.js that page uses. The build reads only files of this tree
 # and writes only text it copies or fixed lines, so the same commit builds the same bytes on any
 # machine, whose hashes release.sh publishes in plugin/sign-checksums.txt (D-349, each release
@@ -24,6 +24,12 @@ out=${1:?usage: scripts/build-sign.sh <directory>}
 mkdir -p "$out"
 for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js cloud-signin.js link.html link.js link-confirm.js; do
   cp "$root/web/sign/$f" "$out/$f"
+done
+# The pages' typefaces, served beside them from the same origin, each with its license (D-430, the
+# passkey pages load their typefaces from their own origin).
+mkdir -p "$out/fonts"
+for f in quicksand.ttf inter-latin.woff2 OFL-Quicksand.txt OFL-Inter.txt; do
+  cp "$root/web/sign/fonts/$f" "$out/fonts/$f"
 done
 
 work=$(mktemp -d)

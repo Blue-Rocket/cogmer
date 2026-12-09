@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -318,18 +319,72 @@ func TestTheSigningPageKeepsWhoSeesTheUsersAddressBehindOneControl(t *testing.T)
 	}
 }
 
-// The signing pages and the daemon's identity page load nothing from another origin, fonts and the
-// logo included, so that no other service sees the user's network address when a page opens (D-428).
+// The signing pages and the daemon's identity page load nothing from another origin, the logo
+// included, so that no other service sees the user's network address when a page opens (D-428). The
+// one thing a page's styles load is a font, at a path of the page's own origin (D-430, the passkey
+// pages load their typefaces from their own origin).
 func TestThePasskeyPagesLoadNothingFromElsewhere(t *testing.T) {
-	for name, page := range map[string]string{
-		"the signing page":  string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html"))),
-		"the link page":     string(mustRead(t, filepath.Join("..", "..", "web", "sign", "link.html"))),
-		"the identity page": identityPageSrc,
+	for _, c := range []struct{ name, page, fonts string }{
+		{"the signing page", string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html"))), "fonts/"},
+		{"the link page", string(mustRead(t, filepath.Join("..", "..", "web", "sign", "link.html"))), "/sign/fonts/"},
+		{"the identity page", identityPageSrc, "/font/"},
 	} {
-		for _, loads := range []string{`src="http`, `href="http`, `src="//`, `href="//`, "@import", "url(", "@font-face", "<link"} {
-			if strings.Contains(page, loads) {
-				t.Errorf("%s holds %q", name, loads)
+		for _, loads := range []string{`src="http`, `href="http`, `src="//`, `href="//`, "@import", "<link"} {
+			if strings.Contains(c.page, loads) {
+				t.Errorf("%s holds %q", c.name, loads)
 			}
+		}
+		urls := regexp.MustCompile(`url\(([^)]*)\)`).FindAllStringSubmatch(c.page, -1)
+		if len(urls) != 2 {
+			t.Errorf("%s loads %d things from its styles, want its two fonts", c.name, len(urls))
+		}
+		for _, u := range urls {
+			if want := regexp.MustCompile(`^"` + regexp.QuoteMeta(c.fonts) + `[a-z-]+\.(ttf|woff2)"$`); !want.MatchString(u[1]) {
+				t.Errorf("%s loads %s, which is no font of its own origin under %s", c.name, u[1], c.fonts)
+			}
+		}
+	}
+}
+
+// The signing pages' policies and the identity page's let a font load from the page's own origin
+// and from nowhere else, and change nothing else the pages' policies allow (D-430, the passkey pages
+// load their typefaces from their own origin).
+func TestThePasskeyPagesLoadFontsOnlyFromTheirOwnOrigin(t *testing.T) {
+	const signing = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'"
+	for _, f := range []string{"index.html", "link.html"} {
+		page := string(mustRead(t, filepath.Join("..", "..", "web", "sign", f)))
+		if want := `<meta http-equiv="Content-Security-Policy" content="` + signing + `">`; strings.Count(page, "Content-Security-Policy") != 1 || !strings.Contains(page, want) {
+			t.Errorf("%s's policy is not %q", f, signing)
+		}
+	}
+	d, _ := testDaemon(t)
+	rec := httptest.NewRecorder()
+	d.LocalRoutes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/identity", nil))
+	if got := rec.Header().Get("Content-Security-Policy"); got != "font-src 'self'; frame-ancestors 'none'" {
+		t.Errorf("the identity page's policy is %q", got)
+	}
+}
+
+// The daemon serves the identity page's fonts at /font/, as the bytes a domain serves beside the
+// signing page, each with its font type and no sniffing, and serves nothing else there (D-430, the
+// passkey pages load their typefaces from their own origin).
+func TestTheDaemonServesTheIdentityPagesFonts(t *testing.T) {
+	d, _ := testDaemon(t)
+	for name, typ := range map[string]string{"quicksand.ttf": "font/ttf", "inter-latin.woff2": "font/woff2"} {
+		rec := httptest.NewRecorder()
+		d.LocalRoutes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/font/"+name, nil))
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != typ || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("/font/%s is %d %q %q", name, rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("X-Content-Type-Options"))
+		}
+		if string(rec.Body.Bytes()) != string(mustRead(t, filepath.Join("..", "..", "web", "sign", "fonts", name))) {
+			t.Errorf("/font/%s is not web/sign/fonts/%s", name, name)
+		}
+	}
+	for _, path := range []string{"/font/OFL-Inter.txt", "/font/", "/font/x.woff2", "/font/../web.go", "/font/fonts/inter-latin.woff2"} {
+		rec := httptest.NewRecorder()
+		d.LocalRoutes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code == http.StatusOK {
+			t.Errorf("%s was served", path)
 		}
 	}
 }

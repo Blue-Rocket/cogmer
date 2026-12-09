@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <!-- Served at /i and /r as well as /sign/link.html, so its scripts are named from the root. -->
 <title>cogmer invitation</title>
 <style>
-  /* The signing page's colours and type. The policy above loads no font, so each family names the brand's face first and falls back to the system's. */
+  /* The signing page's colors and type. The brand's faces are served under /sign/fonts/, from the page's own origin, and keys are in the system's monospace face. */
+  @font-face { font-family: Quicksand; src: url("/sign/fonts/quicksand.ttf") format("truetype"); font-weight: 300 700; font-display: swap; }
+  @font-face { font-family: Inter; src: url("/sign/fonts/inter-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
   :root { --fg: #1f2a44; --bg: #f2f2ee; --muted: #5a6274; --warn: #9b2226; --line: #dcdcd4; --edge: #c9cbc2; --card: #ffffff; --main: #1f2a44; --on-main: #f2f2ee;
     --display: Quicksand, ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   @media (prefers-color-scheme: dark) { :root { --fg: #e8e8e2; --bg: #151a24; --muted: #9aa1b0; --warn: #f08a8f; --line: #2d3546; --edge: #3a4356; --card: #1c2230; --main: #e8e8e2; --on-main: #1f2a44; } }
   body { font: 16px/1.5 var(--body); color: var(--fg); background: var(--bg); max-width: 592px; margin: 0 auto; padding: 32px 16px 64px; }
   h1 { font: 600 32px/40px var(--display); margin: 24px 0 16px; overflow-wrap: anywhere; }

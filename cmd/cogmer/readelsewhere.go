@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -390,6 +391,31 @@ func handlePageScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(b)
+}
+
+// fontTypes is the content type of each font the daemon serves, by the name's extension.
+var fontTypes = map[string]string{".ttf": "font/ttf", ".woff2": "font/woff2"}
+
+// handlePageFont serves, at /font/<name>, the typefaces the identity page names, from the daemon's own
+// origin, which is the only one that page's policy loads a font from (D-430, the passkey pages load
+// their typefaces from their own origin). They are the files a domain serves beside the signing page,
+// embedded with the binary as the page is.
+func handlePageFont(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/font/")
+	typ, ok := fontTypes[path.Ext(name)]
+	if strings.Contains(name, "/") || !ok {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := web.Fonts.ReadFile("sign/fonts/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", typ)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(b)

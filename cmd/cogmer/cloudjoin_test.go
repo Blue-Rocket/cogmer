@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -378,24 +379,34 @@ func buildSignPage(t *testing.T) string {
 }
 
 // Two builds of the signing page and the cloud session's page in different places are the same
-// bytes, so the hashes a release publishes of them name files anyone can rebuild (D-349).
+// bytes, so the hashes a release publishes of them name files anyone can rebuild (D-349), the fonts
+// and their licenses under fonts/ included (D-430, the passkey pages load their typefaces from their
+// own origin).
 func TestTheSigningPagesBuildToTheSameBytesInAnotherPlace(t *testing.T) {
 	a, b := buildSignPage(t), buildSignPage(t)
 	files := func(dir string) map[string]string {
 		out := map[string]string{}
-		entries, err := os.ReadDir(dir)
+		err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(dir, p)
+			out[filepath.ToSlash(rel)] = fmt.Sprintf("%x", sha256.Sum256(mustRead(t, p)))
+			return nil
+		})
 		if err != nil {
 			t.Fatal(err)
-		}
-		for _, e := range entries {
-			sum := sha256.Sum256(mustRead(t, filepath.Join(dir, e.Name())))
-			out[e.Name()] = fmt.Sprintf("%x", sum)
 		}
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 18 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 22 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
+	}
+	for _, f := range []string{"quicksand.ttf", "inter-latin.woff2", "OFL-Quicksand.txt", "OFL-Inter.txt"} {
+		if want := fmt.Sprintf("%x", sha256.Sum256(mustRead(t, filepath.Join("..", "..", "web", "sign", "fonts", f)))); fa["fonts/"+f] != want {
+			t.Errorf("the build's fonts/%s is not web/sign/fonts/%s", f, f)
+		}
 	}
 }
 
@@ -425,8 +436,8 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 			}
 		}
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 18 {
-		t.Errorf("the build holds %d files, want the 18 above, the signing page's and the link page's", len(entries))
+	if entries, _ := os.ReadDir(dir); len(entries) != 19 {
+		t.Errorf("the build holds %d entries, want the 18 files above, the signing page's and the link page's, and fonts/", len(entries))
 	}
 }
 
