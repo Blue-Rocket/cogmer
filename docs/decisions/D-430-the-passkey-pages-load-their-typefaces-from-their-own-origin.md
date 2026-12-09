@@ -11,3 +11,5 @@ Inter is the Latin characters and the weights 400 to 700 of the variable font in
 - *Loading the fonts from a font service.* The service would see the user's network address on every visit, and would serve bytes no release hashed.
 - *Cutting Quicksand to its Latin characters, as Inter is.* The font's license makes a cut copy a modified version, which may not carry the reserved name Quicksand.
 - *Serving JetBrains Mono for keys.* A third font file adds to each page load and to the binary, and a key reads the same in the system's monospace face.
+
+**Limits.** Serving the fonts from a domain's `/sign/fonts/` rests on D-309 (a user's master key is a passkey for their domain's site), which is not built.

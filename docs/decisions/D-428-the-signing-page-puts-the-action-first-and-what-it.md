@@ -9,3 +9,5 @@ The signing page, the link page beside it (D-404, an invitation link and its rep
 **Rejected.**
 - *Showing every key in full on its card.* An identifier or a key runs to more than 40 characters, and two or three of them on a card bury the record's title and what it says, which is what the maintainer's words above describe.
 - *Leaving who serves the page and who sees the user's network address off the signing page, since the page that sends the user there says the same.* A user who reaches the signing page from an invitation link, or opens it on its own, would find no statement on it of who serves it and sees their address.
+
+**Limits.** The signing page rests on D-309 (a user's master key is a passkey for their domain's site), which is not built.

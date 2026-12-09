@@ -8,6 +8,6 @@
 - *Asking the browser for a passkey first, and making one when the user cancels, so that the page never asks whether the user has used cogmer before.* A new user is shown a request for a passkey they do not have, and has to know that cancelling it is the way on.
 - *Making a passkey whenever a request for an existing one fails.* A user who cancelled by mistake, or whose phone did not answer, would be given a second identity, and colleagues would meet them as a second peer.
 
-**Limits.** A user who has used cogmer before and chooses that they are new makes a second identity, which colleagues meet as a second peer. The words of the two choices are what stand against that.
+**Limits.** A user who has used cogmer before and chooses that they are new makes a second identity, which colleagues meet as a second peer. The words of the two choices are what stand against that. The signing page rests on D-309 (a user's master key is a passkey for their domain's site), which is not built.
 
 **Revisit when** browsers let a page ask whether the user holds a passkey for the site without showing a dialog when they hold none.
