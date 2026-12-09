@@ -202,18 +202,30 @@ var joinEndpoint = func(d *Daemon, machine string) string {
 }
 
 // joinThrough asks one of the user's machines, at endpoint, to add this machine under name,
-// presenting cust, and gives what it sent.
-func (d *Daemon) joinThrough(machine, endpoint, name string, cust MachineCustody) (machineDelivery, error) {
+// presenting cust, and gives what it sent. When hosted names the machine's public name, the
+// machine is woken first (D-350, a sender wakes a hosted machine before a request that must
+// reach it), since this machine holds none of its user's records to find the name in.
+func (d *Daemon) joinThrough(machine, endpoint, name string, cust MachineCustody, hosted *HostedLink) (machineDelivery, error) {
 	conf, err := d.joiningClientConfig(machine, cust)
 	if err != nil {
 		return machineDelivery{}, err
 	}
-	client, err := clientFor(endpoint, 20*time.Second, conf)
+	timeout, woken := 20*time.Second, false
+	if hosted != nil && wakeOn() {
+		d.sendWakeFor(*hosted)
+		timeout, woken = wakeStartTimeout, true
+	}
+	client, err := clientFor(endpoint, timeout, conf)
 	if err != nil {
 		return machineDelivery{}, err
 	}
 	body, _ := json.Marshal(joinRequest{Name: name, Endpoint: d.advertised()})
-	resp, err := client.Post(peerURL("/self/join"), "application/json", bytes.NewReader(body))
+	var resp *http.Response
+	err = whileStarting(woken, func() error {
+		var err error
+		resp, err = client.Post(peerURL("/self/join"), "application/json", bytes.NewReader(body))
+		return err
+	})
 	if err != nil {
 		return machineDelivery{}, err
 	}
@@ -284,6 +296,9 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 	}
 	machines := []string{}
 	seen := map[string]bool{}
+	// hosted is the public name of each machine the copy files a hosted machine's certificates
+	// for that this machine would accept now, which it is woken at.
+	hosted := map[string]HostedLink{}
 	add := func(m string) {
 		if _, err := PublicFromPeerID(m); err == nil && !seen[m] && m != machineKey {
 			seen[m] = true
@@ -298,8 +313,11 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, h := range f.Hosting {
-			if _, err := h.Verify(user, h.Machine.Machine); err == nil {
+			if link, err := h.Verify(user, h.Machine.Machine); err == nil {
 				add(h.Machine.Machine)
+				if link.LiveAt(time.Now()) == nil && d.members.checkOperator(&link) == nil {
+					hosted[h.Machine.Machine] = link
+				}
 			}
 		}
 		for _, m := range f.machineKeys() {
@@ -316,7 +334,11 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		if endpoint == "" {
 			continue
 		}
-		del, err := d.joinThrough(m, endpoint, pc.machine, cust)
+		var link *HostedLink
+		if l, ok := hosted[m]; ok {
+			link = &l
+		}
+		del, err := d.joinThrough(m, endpoint, pc.machine, cust, link)
 		if err != nil {
 			reasons = append(reasons, PeerName(m)+": "+err.Error())
 			continue

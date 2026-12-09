@@ -433,3 +433,47 @@ func TestARelayRefusalSendsAHostedMachinesDialToItsNameAtOnce(t *testing.T) {
 		t.Errorf("the direct dials went to %v", got)
 	}
 }
+
+// A new machine added with the passkey alone wakes a machine of the user's that the domain's copy
+// of chains files as hosted before it asks that machine to add it, and wakes no machine the copy
+// files as not hosted (D-350, a sender wakes a hosted machine before a request that must reach it).
+func TestAnAddWakesAHostedMachineBeforeAskingIt(t *testing.T) {
+	wake := newWakeHost(t)
+	op := newTestOperator(t)
+	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
+	user := makePasskeyUser(t, a, p)
+	pub, err := PublicFromPeerID(a.d.id.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "j01n." + testDomain
+	hosting := Hosting{Operator: op.cert, Machine: CertifyHosted(op.key.priv, testDomain, user, pub, name)}
+	saved := taskLookup
+	taskLookup = func(_ *Daemon, _ string) ([]filedChain, error) {
+		return []filedChain{{User: user, Hosting: []Hosting{hosting}}}, nil
+	}
+	t.Cleanup(func() { taskLookup = saved })
+	// The pings counted when the hosted machine is asked to add the new one.
+	pingsAtJoin := -1
+	a.addr = servePeerTLSHandler(t, a.d, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/self/join" && pingsAtJoin < 0 {
+			pingsAtJoin = wake.count(name)
+		}
+		a.d.PeerRoutes().ServeHTTP(w, r)
+	}))
+	if res := joinWith(t, a, b, "desk", p); res.Status != "joined" {
+		t.Fatalf("the machine was not added: %+v", res)
+	}
+	if pingsAtJoin != 1 {
+		t.Errorf("the hosted machine was asked to add the new one after %d pings to its public name, want 1", pingsAtJoin)
+	}
+
+	taskLookup = func(_ *Daemon, _ string) ([]filedChain, error) { return []filedChain{{User: user}}, nil }
+	c := newMachine(t)
+	if res := joinWith(t, a, c, "spare", p); res.Status != "joined" {
+		t.Fatalf("the second machine was not added: %+v", res)
+	}
+	if n := wake.total(); n != 1 {
+		t.Errorf("an add through a machine the copy files as not hosted sent a ping: %d pings in all", n)
+	}
+}
