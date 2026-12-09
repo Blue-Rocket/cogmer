@@ -13,11 +13,14 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		want string // a phrase the line holds, or "" for no line
 	}{
 		"no identity yet, which the command that needs one handles": {journey{}, ""},
-		"no peer":                 {journey{HasUser: true}, "/cogmer:peer-pair <their string>"},
-		"a peer not verified":     {journey{HasUser: true, Peers: 1, Unverified: "Bob"}, "finish pairing with Bob"},
-		"a peer, no room":         {journey{HasUser: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
-		"a room of one":           {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true}, "/cogmer:room-invite"},
-		"a room with a colleague": {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true, Others: true}, ""},
+		"no peer":                          {journey{HasUser: true}, "/cogmer:peer-pair <their string>"},
+		"a peer not verified":              {journey{HasUser: true, Peers: 1, Unverified: "Bob"}, "finish pairing with Bob"},
+		"a peer, no room":                  {journey{HasUser: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
+		"a room of one":                    {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true}, "/cogmer:room-invite"},
+		"a room with a colleague":          {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true, Others: true}, ""},
+		"a passkey user with no colleague": {journey{HasUser: true, Links: true}, "make a room with /cogmer:room-create, or open the invitation link a colleague sent you"},
+		"a passkey user alone in a room":   {journey{HasUser: true, Links: true, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},
+		"a passkey user with a colleague":  {journey{HasUser: true, Links: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
 	} {
 		got := nextStep(c.j)
 		if c.want == "" && got != "" {
@@ -26,6 +29,36 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		if c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q does not hold %q", name, got, c.want)
 		}
+		if c.j.Links && strings.Contains(got, "pair") {
+			t.Errorf("%s: a passkey user is told to pair: %q", name, got)
+		}
+	}
+}
+
+// A passkey user who knows no colleague is told to make a room or open an invitation link, as the
+// identity page tells them, and never to pair first, since an invitation link verifies a colleague
+// with no pairing (D-429, with no command waiting, the identity page names making a room or opening
+// an invitation link).
+func TestAPasskeyUserWithNoColleagueIsToldToMakeARoomOrOpenAnInvitationLink(t *testing.T) {
+	m := testMembership(t)
+	id := testIdentity(t)
+	id.User = newPasskeyUser(t, "alice").id(t)
+	t.Setenv("COGMER_IDENTITY_PAGE", "off")
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
+
+	if got := nextStepLine(m, id); !strings.Contains(got, "make a room with /cogmer:room-create, or open the invitation link") || strings.Contains(got, "pair") {
+		t.Errorf("a passkey user with no colleague and no room: %q", got)
+	}
+	room, err := m.CreateRoom(id.PeerID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.BindSession("s", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextStepLine(m, id); !strings.Contains(got, "/cogmer:room-invite <what you call them>") || strings.Contains(got, "pair") {
+		t.Errorf("a passkey user alone in a room: %q", got)
 	}
 }
 

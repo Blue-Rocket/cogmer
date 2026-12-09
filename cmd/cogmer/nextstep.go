@@ -10,15 +10,27 @@ type journey struct {
 	Unverified string // the name of one that was not, when none was
 	InRoom     bool   // this session is in a room
 	Others     bool   // somebody besides this user may enter that room
+	Links      bool   // the user's identity is a passkey, whose machines invite by link
 }
 
 // nextStep is the one line that says what a user does next on the way to a first shared room, or
 // nothing once they are there. It is the same line from every command that shows it, so that a
 // user told what to do next by one command is not told something else by another. A user with no
-// identity is told by the command that needs one, which opens the page that makes it.
+// identity is told by the command that needs one, which opens the page that makes it. A passkey
+// user who knows no colleague is told to make a room or open an invitation link, as the identity
+// page tells them (D-429, with no command waiting, the identity page names making a room or opening
+// an invitation link), since an invitation link verifies a colleague with no pairing first (D-404,
+// an invitation link and its reply verify two colleagues over a channel they trust).
 func nextStep(j journey) string {
 	switch {
 	case !j.HasUser:
+		return ""
+	case j.Peers == 0 && j.Links && !j.InRoom:
+		return "Next step: make a room with /cogmer:room-create, or open the invitation link a colleague sent you."
+	case j.Peers == 0 && j.Links && !j.Others:
+		return "Next step: invite a colleague with /cogmer:room-invite <what you call them>, which gives you a link " +
+			"to send them."
+	case j.Peers == 0 && j.Links:
 		return ""
 	case j.Peers == 0:
 		return "Next step: pair with a colleague. They send you their string, you send them yours (it is in " +
@@ -44,7 +56,7 @@ func nextStepLine(m *Membership, id *Identity) string {
 	if inCloudContainer() || id == nil || !(id.HasUser() || userIdentityGateOff()) {
 		return ""
 	}
-	j := journey{HasUser: true}
+	j := journey{HasUser: true, Links: IsP256ID(id.User)}
 	known, err := m.KnownPeers()
 	if err != nil {
 		return ""
