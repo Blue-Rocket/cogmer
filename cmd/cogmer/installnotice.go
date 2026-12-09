@@ -26,7 +26,7 @@ func installNoticeText(version string, hasUser bool) string {
 		name += " " + version
 	}
 	if hasUser {
-		return name + " is installed and speaks for you here. Run /cogmer:start to see your next step."
+		return name + " is installed and set up here. Run /cogmer:start to see your next step."
 	}
 	return name + " is installed. Run /cogmer:start to set it up: it opens a page where your passkey " +
 		"makes your identity, and the page then shows each next step."

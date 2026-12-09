@@ -73,7 +73,7 @@ func TestTheInstallNoticeSendsTheUserToStart(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(home, "identity.json"), []byte(identityWithUser))
-	if got := notice(); got != "cogmer 0.11.12 is installed and speaks for you here. Run /cogmer:start to see your next step." {
+	if got := notice(); got != "cogmer 0.11.12 is installed and set up here. Run /cogmer:start to see your next step." {
 		t.Errorf("with an identity the line is %q", got)
 	}
 	if strings.Contains(installNoticeText("1", false)+installNoticeText("1", true), "self-status") {
