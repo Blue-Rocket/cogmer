@@ -18,7 +18,7 @@ Claude Code or Codex starts, and it replaces or wraps nothing.
 | hook | what it does |
 |---|---|
 | `SessionStart` | unpacks the program the plugin carries when this machine has none of the plugin's version or newer, starts the daemon if it is not running, and replaces a running daemon of an older version; while this machine has no identity, it tells the model that setup is unfinished and that the start command comes next; in Claude Code it also shows one line when the program could not be unpacked, or the daemon or an upgrade needs repair |
-| `UserPromptSubmit` | captures your prompt, and injects the colleagues' turns this session has not seen; in Claude Code, when a first install has just finished, it also shows one line that says so |
+| `UserPromptSubmit` | captures your prompt, and injects the colleagues' turns this session has not seen; in Claude Code, when a first install has just finished, it also shows one line that says so; in Codex, it and `Stop` mark the session, so that a command in a session whose hooks have not run says so |
 | `Stop` | captures the completed response |
 
 ## The first room under a new version
@@ -38,7 +38,8 @@ below apply to both hosts; Codex uses the skill in place of the `/cogmer:` prefi
 The skill runs only when invoked. It obtains this session's identity from the tool
 process environment, so running a command from a terminal cannot choose a session
 on your behalf. Review the hooks when Codex says they need trust; until trusted,
-no prompts or responses are captured and no colleague's turns reach the model.
+no prompts or responses are captured and no colleague's turns reach the model, and each
+command says so in one line before its output.
 
 The first room command on a Codex version runs one isolated behavior-check turn.
 Run `cogmer doctor --host codex` to repeat it. This checks the local Codex runtime, not

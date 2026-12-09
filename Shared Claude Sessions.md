@@ -3225,7 +3225,8 @@ that a user is told one current way to start wherever they meet cogmer.
 
 On a user's own computer, every way in leads to one command, `/cogmer:start`, or `$cogmer start` in
 Codex: the line shown when the install finishes, what a session's model is told while setup is
-unfinished, and the READMEs. The command opens the daemon's page, which makes the identity or adds
+unfinished, the line a Codex command gives when cogmer's hooks have not run in its session, and the
+READMEs. The command opens the daemon's page, which makes the identity or adds
 the machine and then shows each next step, so that a user who has just installed cogmer has one thing
 to type and is guided from there.
 
@@ -3287,6 +3288,11 @@ the same program and daemon startup. Users review and trust Codex hooks
 through the host's own controls before those hooks can capture or inject anything.
 Codex commands use the cogmer skill with the room, peer and self command names.
 They bind the session that invoked them, never a session selected for the machine.
+
+A cogmer command run in a Codex session whose cogmer hooks have not run, because the user has not
+trusted them, still runs, and first says in one line that nothing in the session is captured or
+shared and how to trust the hooks and start again with the start command, so that a user who skipped
+the trust step learns why nothing is shared.
 
 ## Claude Cowork installation
 

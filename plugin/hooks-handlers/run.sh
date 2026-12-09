@@ -15,6 +15,12 @@
 # `cogmer notice`, which takes it, and is shown the line. The prompt still reaches
 # nothing, and once the mark is gone the hook costs one file test.
 payload="$(cat)"
+# A Codex hook marks its session, so that a command in a session whose hooks never ran, because the
+# user has not trusted them, says so (D-433). Every prompt marks it again, before the model can run
+# the command the prompt asks for.
+if [ "${1:-} ${2:-} ${3:-}" = "hook --host codex" ]; then
+  codex_hook_mark "$payload"
+fi
 if hook_for_session_in_no_room "$payload" "$@"; then
   if [ "$*" = "hook prompt" ] && install_notice_due && bin="$(cogmer_binary)"; then
     line="$(bounded_line "$bin" notice)"

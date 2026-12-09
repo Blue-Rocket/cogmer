@@ -83,6 +83,21 @@ hook_for_session_in_no_room() {
   [ ! -e "$dir/$id" ]
 }
 
+# codex_hook_mark records that a hook of the Codex session named in the payload ran, as an empty
+# file named for the session under codex-hooks/ in the state directory, which a Codex command reads to
+# tell a session whose hooks Codex has not run, because the user has not trusted them (D-433, a Codex
+# command tells a session whose cogmer hooks have not run by a mark its prompt hook leaves). The
+# session's identifier is the one CODEX_THREAD_ID holds in a command (B28). A payload with no
+# identifier of letters, digits, `-` and `_` leaves no mark. It runs no program but mkdir, once.
+codex_hook_mark() {
+  local re='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"' dir
+  [[ $1 =~ $re ]] || return 0
+  dir="${COGMER_HOME:-$HOME/.cogmer}/codex-hooks"
+  [ -d "$dir" ] || { ct_state_dir; (umask 077; mkdir -p "$dir") 2> /dev/null; }
+  : > "$dir/${BASH_REMATCH[1]}" 2> /dev/null
+  return 0
+}
+
 # cowork_cloud_without_value succeeds in a Cowork cloud session that holds no cloud value,
 # where a daemon would speak for nobody and could join no room, so the session-start hook
 # fetches and starts nothing (D-286). A value is the variable, or a cloud.value in a synced

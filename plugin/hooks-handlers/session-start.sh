@@ -25,6 +25,13 @@ fi
 # The host this hook is for: Claude Code's hook line passes none, and Codex's passes codex.
 host="${1:-claude}"
 
+# A Codex session marks itself at each prompt (D-433), and a mark untouched for 30 days is removed
+# here, so that the marks of ended sessions do not pile up. A session resumed after that marks itself
+# again at its next prompt, before any command it asks for runs.
+if [ "$host" = codex ] && [ -d "${COGMER_HOME:-$HOME/.cogmer}/codex-hooks" ]; then
+  find "${COGMER_HOME:-$HOME/.cogmer}/codex-hooks" -type f -mtime +30 -delete 2> /dev/null
+fi
+
 # The one line the person sees, in the hook's systemMessage, when an install has finished or
 # cogmer cannot work and the person can act (D-282). Claude Code shows it on the screen. A host
 # that is not shown to show it gets the note for the model alone.

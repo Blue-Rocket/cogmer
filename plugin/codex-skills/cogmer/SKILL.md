@@ -35,7 +35,8 @@ commands and ask which the user wants.
 | `room-revoke` | `revoke <peer>` |
 | `room-conflicts` | `conflicts [room]` |
 
-Relay the command's result. If it says installation is in progress or a command
+If the output begins with a line saying cogmer's hooks have not run in this session, give
+that line to the user as it is, then relay the rest. Relay the command's result. If it says installation is in progress or a command
 failed, report that result and stop. Do not repeat a command that creates a room
 or changes membership. Pairing opens a browser where the users compare the words
 on their call; never read, compare or confirm those words through the model.
