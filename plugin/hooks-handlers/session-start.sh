@@ -119,7 +119,7 @@ fi
 
 # With nothing wrong, a first install that has finished and has not been announced is announced
 # once, by the program that holds the mark (D-282).
-if [ -z "$ct_notice" ] && [ "$notice_late" = 0 ] && [ "$host" = claude ] && [ -f "$(install_notice_file)" ] && notice_bin="$(cogmer_binary)"; then
+if [ -z "$ct_notice" ] && [ "$notice_late" = 0 ] && [ "$host" = claude ] && install_notice_due && notice_bin="$(cogmer_binary)"; then
   ct_notice="$(bounded_line "$notice_bin" notice)"
 fi
 

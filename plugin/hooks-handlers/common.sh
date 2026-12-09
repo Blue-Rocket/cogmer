@@ -268,6 +268,11 @@ daemon_state() {
 # one line and removes it (D-282).
 install_notice_file() { printf '%s' "${COGMER_HOME:-$HOME/.cogmer}/install-notice"; }
 
+# install_notice_due is whether a first install's line waits to be shown here: the mark is there,
+# and the session is not the install script's `claude -p`, which shows no hook's line and so sets
+# COGMER_KEEP_INSTALL_NOTICE to leave the mark for the next session (D-425).
+install_notice_due() { [ -z "${COGMER_KEEP_INSTALL_NOTICE:-}" ] && [ -f "$(install_notice_file)" ]; }
+
 write_install_notice() {
   ct_state_dir
   (umask 077; printf '%s\n' "$1" > "$(install_notice_file)") 2>/dev/null

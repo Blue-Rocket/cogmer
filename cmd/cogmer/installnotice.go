@@ -25,9 +25,18 @@ func installNoticeText(version string) string {
 		"and to check that colleagues can reach you."
 }
 
+// keepInstallNoticeVar is set by the install script for the `claude -p` session it runs, which
+// shows the person no hook's line, so that the mark is left for the first session that does
+// (D-425, the install script runs only the hosts' own commands).
+const keepInstallNoticeVar = "COGMER_KEEP_INSTALL_NOTICE"
+
 // takeInstallNotice returns the line for a first install that has finished and has not been
-// announced, and removes the mark, or "" when there is none.
+// announced, and removes the mark, or "" when there is none or the environment sets
+// keepInstallNoticeVar.
 func takeInstallNotice() string {
+	if os.Getenv(keepInstallNoticeVar) != "" {
+		return ""
+	}
 	raw, err := os.ReadFile(installNoticePath())
 	if err != nil {
 		return ""

@@ -19,6 +19,7 @@ const installScript = "../../packaging/install.sh"
 // 2.1.328 and Codex 0.163.0 both did on 2026-12-07.
 const installStub = `#!/bin/sh
 printf '%s\t%s\t%s\n' "$STUB_HOST" "$PWD" "$*" >> "$STUB_LOG/calls"
+if [ -n "${COGMER_KEEP_INSTALL_NOTICE:-}" ]; then printf '%s %s\n' "$STUB_HOST" "$*" >> "$STUB_LOG/kept"; fi
 while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line" >> "$STUB_LOG/stdin"; done
 case "$*" in
   "plugin marketplace add "*)
@@ -188,6 +189,16 @@ func TestTheInstallScriptRunsOnlyEachHostsOwnInstallCommands(t *testing.T) {
 					t.Errorf("the session ran in %s, not the home folder %s", dirs[i], r.home)
 				}
 			}
+			// `claude -p` shows no hook's line, so its session leaves the line that says the
+			// install finished for the user's next session, and no other command is told to.
+			kept, _ := os.ReadFile(filepath.Join(r.log, "kept"))
+			wantKept := ""
+			if hosts[0] == "claude" {
+				wantKept = "claude -p /cogmer:start\n"
+			}
+			if string(kept) != wantKept {
+				t.Errorf("the commands told to keep the install's line were %q, want %q", kept, wantKept)
+			}
 			hasCodex := hosts[len(hosts)-1] == "codex"
 			if strings.Contains(out, codexTrustStep) != hasCodex {
 				t.Errorf("with %s, the step to trust Codex's hooks was printed %v, want %v:\n%s",
@@ -239,7 +250,25 @@ func TestTheInstallScriptRunsWhenPipedToAShell(t *testing.T) {
 	}
 }
 
-// With neither host on PATH the script says so, names both, and fails, having run nothing.
+// startPage is the page the script sends a user with neither host to, as the script names it.
+func startPage(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(installScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "start_page="); ok {
+			return v
+		}
+	}
+	t.Fatal("the script names no start_page")
+	return ""
+}
+
+// With neither host on PATH the script says so, names both, prints the address of the page that
+// explains the user's choices, and fails, having run nothing. With no opener on PATH the printed
+// address is the way there, and nothing else fails.
 func TestTheInstallScriptWithNoHostSaysSoAndFails(t *testing.T) {
 	r := newInstallRun(t)
 	out, errOut, err := r.run(t, "/bin/sh", false)
@@ -249,8 +278,47 @@ func TestTheInstallScriptWithNoHostSaysSoAndFails(t *testing.T) {
 	if !strings.Contains(errOut, "Claude Code (claude)") || !strings.Contains(errOut, "Codex (codex)") {
 		t.Errorf("the script did not name both hosts it looked for:\n%s", errOut)
 	}
+	if !strings.Contains(errOut, startPage(t)) {
+		t.Errorf("the script did not print the address of the page that explains the choices:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "not found") {
+		t.Errorf("a missing opener showed an error:\n%s", errOut)
+	}
 	if got, _ := r.calls(t); len(got) > 0 {
 		t.Errorf("the script ran %v with no host", got)
+	}
+	r.leftNothing(t)
+}
+
+// With neither host on PATH, the script opens the page that explains the user's choices with the
+// operating system's opener, which reads nothing of a script piped to the shell, and still fails
+// (D-425, the install script runs only the hosts' own commands).
+func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	r := newInstallRun(t)
+	// The test's PATH holds no uname, so the script takes the opener it uses on Linux.
+	opener := strings.Replace(installStub, "#!/bin/sh\n", "#!/bin/sh\nSTUB_HOST=xdg-open\n", 1)
+	if err := writeExecutable(filepath.Join(r.stubs, "xdg-open"), []byte(opener), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, piped := range []bool{false, true} {
+		out, errOut, err := r.run(t, bash, piped)
+		if err == nil {
+			t.Fatalf("the script succeeded with no host:\n%s%s", out, errOut)
+		}
+		if !strings.Contains(errOut, startPage(t)) {
+			t.Errorf("the script did not print the page's address beside opening it:\n%s", errOut)
+		}
+	}
+	got, _ := r.calls(t)
+	if want := "xdg-open " + startPage(t); strings.Join(got, "\n") != want+"\n"+want {
+		t.Errorf("the script ran\n  %s\nwant %s once for each run", strings.Join(got, "\n  "), want)
+	}
+	if b, err := os.ReadFile(filepath.Join(r.log, "stdin")); err == nil && len(b) > 0 {
+		t.Errorf("the opener read the script's input:\n%s", b)
 	}
 	r.leftNothing(t)
 }

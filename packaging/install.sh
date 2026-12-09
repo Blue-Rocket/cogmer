@@ -3,7 +3,8 @@
 # cogmer with one Claude Code session (D-425, the install script runs only the hosts' own
 # commands). On Windows, run it in the Git Bash that Git for Windows provides (D-277).
 #
-# It runs the commands the README gives, and nothing else. The program cogmer runs comes
+# It runs the commands the README gives, and, when neither host is on PATH, the operating
+# system's opener for the page that explains your choices. The program cogmer runs comes
 # inside the plugin, and the plugin's first hook checks it against the hashes the plugin
 # carries (D-392), so this script fetches, checks and writes nothing of its own. It changes
 # no setting and no shell profile, registers no service, and never trusts Codex's hooks for
@@ -24,9 +25,33 @@ fail() {
 
 has() { command -v "$1" > /dev/null 2>&1; }
 
+# open_page opens the address in the default browser with the operating system's own opener:
+# open on macOS, cmd.exe's start in Git for Windows' bash, and xdg-open elsewhere, when it is
+# there. It says nothing when it fails, since the address is printed either way. Linux can have
+# an unrelated command named open, so the system is asked before open is run.
+open_page() {
+  case "$(uname -s 2> /dev/null)" in
+    Darwin) opener="open" ;;
+    MINGW* | MSYS* | CYGWIN*) opener="cmd.exe" ;;
+    *) opener="xdg-open" ;;
+  esac
+  has "$opener" || return 0
+  if [ "$opener" = cmd.exe ]; then
+    cmd.exe /c start "" "$1" < /dev/null > /dev/null 2>&1
+  else
+    "$opener" "$1" < /dev/null > /dev/null 2>&1
+  fi
+}
+
+# cogmer on a computer of your own runs in Claude Code or Codex, so one of them comes first. With
+# neither, the page explains the choices: a machine cogmer hosts for you, or one of the two on
+# this computer.
 if ! has claude && ! has codex; then
-  fail "Neither Claude Code (claude) nor Codex (codex) is on your PATH, so cogmer has nowhere
-to go. Install one of them, then run this again. $start_page says more."
+  printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, so cogmer has nowhere
+to go on this computer. $start_page explains your choices: install one of them and run this
+again, or have cogmer host a machine for you." >&2
+  open_page "$start_page" || true
+  exit 1
 fi
 
 # Adding a marketplace that is there, or a plugin that is installed, succeeds in both hosts,
@@ -48,11 +73,13 @@ fi
 
 # The session's start unpacks cogmer's program and starts its daemon, and /cogmer:start opens
 # the page where your passkey makes your identity. The session runs in your home folder, so
-# that no project's own settings or hooks run with it.
+# that no project's own settings or hooks run with it. `claude -p` shows no hook's line, so
+# COGMER_KEEP_INSTALL_NOTICE leaves the line that says the install finished for your next
+# Claude Code session.
 if has claude; then
   echo
   echo "Starting cogmer with one Claude Code session."
-  if ! (cd "$HOME" && claude -p /cogmer:start < /dev/null); then
+  if ! (cd "$HOME" && COGMER_KEEP_INSTALL_NOTICE=1 claude -p /cogmer:start < /dev/null); then
     echo
     echo "That session did not finish. If Claude Code asked you to log in, start claude, log in,"
     echo "and run /cogmer:start in that session."

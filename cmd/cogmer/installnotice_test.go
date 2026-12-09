@@ -108,6 +108,12 @@ func TestAPromptHookCarriesTheNoticeInTheFormAHostShows(t *testing.T) {
 // one does. It returns the JSON the hook printed.
 func startHook(t *testing.T, home, bin string, args ...string) map[string]any {
 	t.Helper()
+	return startHookWith(t, nil, home, bin, args...)
+}
+
+// startHookWith is startHook with env added to the hook's environment.
+func startHookWith(t *testing.T, env []string, home, bin string, args ...string) map[string]any {
+	t.Helper()
 	root, _ := cliHarness(t)
 	src, err := os.ReadFile("../../plugin/hooks-handlers/session-start.sh")
 	if err != nil {
@@ -120,6 +126,7 @@ func startHook(t *testing.T, home, bin string, args ...string) map[string]any {
 	cmd := exec.Command("bash", append([]string{path}, args...)...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root,
 		"COGMER_BIN=" + bin, "COGMER_ADDR=127.0.0.1:1"}
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -339,5 +346,43 @@ func TestAProgramThatHangsOnItsVersionDelaysNoSessionStartPastTheBound(t *testin
 	}
 	if _, err := os.Stat(filepath.Join(home, "install-notice")); err == nil {
 		t.Error("the session start announced an install over a program that did not say its version")
+	}
+}
+
+// The install script's `claude -p` session shows the person no hook's line, so a session whose
+// environment sets COGMER_KEEP_INSTALL_NOTICE leaves the mark for the next session, in the
+// session-start hook and in the program (D-425, the install script runs only the hosts' own
+// commands).
+func TestASessionThatKeepsTheInstallNoticeLeavesTheMark(t *testing.T) {
+	bin := noticeStand(t)
+	_, home := cliHarness(t)
+	mark := filepath.Join(home, "install-notice")
+	if err := os.WriteFile(mark, []byte("9.9.9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemMessage(startHookWith(t, []string{keepInstallNoticeVar + "=1"}, home, bin)); got != "" {
+		t.Errorf("the install script's session was given the line %q", got)
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatal("the install script's session took the mark")
+	}
+	if got := systemMessage(startHook(t, home, bin)); got != "STUB NOTICE" {
+		t.Errorf("the next session was shown %q", got)
+	}
+
+	t.Setenv("COGMER_HOME", t.TempDir())
+	if err := os.WriteFile(installNoticePath(), []byte("0.10.6\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(keepInstallNoticeVar, "1")
+	if line := noticeFor(claudeHost{}); line != "" {
+		t.Errorf("the program gave the install script's session the line %q", line)
+	}
+	if _, err := os.Stat(installNoticePath()); err != nil {
+		t.Error("the program took the mark in the install script's session")
+	}
+	t.Setenv(keepInstallNoticeVar, "")
+	if line := noticeFor(claudeHost{}); !strings.Contains(line, "0.10.6") {
+		t.Errorf("the next session was given %q", line)
 	}
 }
