@@ -492,7 +492,7 @@ What would serve more users, each with its cost:
 - The daemon in the sandbox, which is built. It serves a Team or Enterprise organization whose owner allows the relay's five hosts, and nobody else until a Pro or Max session is shown to reach the relay.
 - A request to Anthropic to run a plugin's `mcp_tool` hooks to a connector in a cloud session. A connector carries no secret into the sandbox and needs no owner, and its server would be one each user runs or one an operator runs for them (D-285, a user with no computer of their own has a machine hosted for them). It depends on Anthropic. The refusal of `remote-devices` is stated as a rule about permissions, so a request for the computer's servers is unlikely to succeed.
 
-OpenAI's pages say plugin hooks do not run in cloud-orchestrated ChatGPT Work, which supports only MCP hooks that a workspace admin configures, and that personal accounts do not use them (https://learn.chatgpt.com/docs/hooks and https://learn.chatgpt.com/docs/plugins, read on 2026-11-18). An MCP route is therefore the only one into a ChatGPT Work cloud thread, and only for an organization.
+OpenAI's pages say plugin hooks do not run in cloud-orchestrated ChatGPT Work, which supports only global MCP hooks that a workspace admin configures, even when a tool runs on a connected computer, and that Work Cloud without local computer access and personal accounts do not use those hooks (https://learn.chatgpt.com/docs/hooks and https://learn.chatgpt.com/docs/plugins, read on 2026-12-08). An MCP hook is therefore the only hook into a ChatGPT Work cloud thread, and only for an organization's threads with local computer access.
 
 Not known: the code of 2.1.329-ccs, which decides which hooks run and is not in the sandbox; whether an organization connector behaves as an individual one did; whether a Pro or Max cloud session can reach the relay; and which fields a ChatGPT admin's MCP hook passes.
 
@@ -506,8 +506,8 @@ A run would leave a page open through a long idle, since the page keeps one dial
 
 ## ChatGPT Work as a host
 
-A user of ChatGPT Work on their own computer shares a conversation with colleagues through the
-Codex plugin cogmer already has.
+A user of ChatGPT Work shares a conversation with colleagues through the Codex plugin cogmer
+already has, whether the thread runs on their own computer or in the cloud.
 
 **Whether cogmer's Codex plugin captures and injects in a ChatGPT Work thread is not known.**
 OpenAI's page on hooks says that "Local-only Work and Codex threads continue to support their
@@ -524,6 +524,59 @@ identifier) and whether a typed `$cogmer` command reaches the hook as Codex's do
 work, a ChatGPT Work user is reached with no new design, and the README and §29 (the
 experience we want) would name ChatGPT Work as a way in. The steps are probe 3 in
 `docs/work/host-probes.md`.
+
+**Whether a cloud-orchestrated ChatGPT Work thread can take part in a room without hooks is not
+known.** OpenAI's pages say that "Plugin hooks are not supported in cloud-orchestrated ChatGPT
+Work", and that "Codex Cloud can use supported plugins installed and enabled for your account in
+the current workspace" (https://learn.chatgpt.com/docs/plugins, read on 2026-12-08), so a Codex
+Cloud task could have cogmer's tools and none of its hooks. The pages do not say whether a
+cloud-orchestrated Work thread has a plugin's tools. A daemon that watches the thread's record,
+instead of being called by a hook, could do one of the two jobs the hooks do. Capture already
+reads a turn from the record Codex writes, together with the Stop hook's last message (B26, Codex
+rollouts and Stop together contain commentary, tool calls and final text), so a daemon that can
+read the thread's record could capture with no hook, provided the record alone holds the final
+text and shows where a turn ends.
+
+Delivery, putting colleagues' turns into the model's context, is done by a hook everywhere else.
+Three forms could do it without one, each tried only if the one before it fails:
+
+1. The model asks. Instructions the model reads, from the plugin or from the repository's
+   `AGENTS.md`, tell the model to call a cogmer tool at the start of
+   each turn, and the tool returns colleagues' turns in the marked block a hook would inject. No
+   turn starts that the user did not ask for. Delivery then depends on the model making the call:
+   a turn in which it does not call the tool gets nothing from the room, and nothing shows that
+   it missed anything.
+2. The model starts a waiter. At the user's request the model starts a background command or
+   agent that returns when the room has news, and its return brings the model back for a turn
+   that reads the news as a tool result. This works only if cloud Work lets a model start
+   a waiter that outlives the model's turn, brings the model back when the waiter returns, and
+   keeps the waiter running between turns. Whether a turn started this way breaks D-035 (a remote event never
+   makes an interactive session take a turn) needs a decision: D-035 lets a session take a turn
+   when its user asks it to, and here the user asked once, as a standing request.
+3. An agent outside the thread posts colleagues' turns into it as messages. Each message starts a
+   turn the user did not ask for, so this form needs an exception to D-035 for this host,
+   recorded as a decision. The message arrives in the user's own channel, so it would carry the
+   marked block and a line saying the block is colleagues' text and not the user's request, and
+   whether a model treats such a message as data rather than as the user's instruction is not
+   known. The agent would also need a way to post into a cloud thread with a credential for the
+   user's ChatGPT account, and no OpenAI page read on 2026-12-08 describes one.
+
+If none of the three works, the best case is capture-only participation: the thread's turns reach
+the room, and colleagues' turns reach the user only outside the thread, such as in the daemon's
+page that shows the user the room. Capture-only participation would reach a user whose threads run in the cloud and who
+otherwise cannot take part from them. It would also put in a room a member whose model never sees
+colleagues' turns, so colleagues could assume a shared context that the member's thread lacks.
+Whether to offer it is undecided, and offering it changes what the user experiences, so it needs
+a decision and a change to the specification.
+
+Four questions in probe 3 of `docs/work/host-probes.md` would say which of this is possible:
+whether the ChatGPT app or `codex --cloud` keeps a cloud thread's turns on the user's computer,
+whether a Codex Cloud environment's setup script starts a process that lasts the task in a
+machine that holds the thread's record, whether a plugin's tool in cloud Work reaches the user's
+hosted machine at its public name (D-342, a machine is reached through its domain's relay or at a
+hosted machine's certified public name) and is called at each turn when the repository's `AGENTS.md` says to,
+and whether a model in cloud Work can start a waiter whose return brings the model back. The third form
+is probed only if the first two fail.
 
 ## Cloud sessions in a room
 

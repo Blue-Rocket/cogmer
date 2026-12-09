@@ -1,9 +1,10 @@
 # Host probes
 
-Material for three open items: whether the ordinary cogmer plugin captures and injects in a
+Material for four open items: whether the ordinary cogmer plugin captures and injects in a
 Cowork session that runs on the user's computer, whether a merged Chat and Cowork conversation
-runs the plugin's hooks, and whether cogmer's Codex plugin captures and injects in a ChatGPT
-Work thread. Delete it with the last of them.
+runs the plugin's hooks, whether cogmer's Codex plugin captures and injects in a ChatGPT Work
+thread, and whether a cloud-orchestrated Work thread can take part in a room without hooks.
+Delete it with the last of them.
 
 Each run needs a Mac with the app it probes, and a person at it, since an assistant cannot see
 a desktop app. Each run installs cogmer built from the `host-probes` branch, because `main`
@@ -170,3 +171,110 @@ Codex's hooks do. OpenAI's page on hooks (https://learn.chatgpt.com/docs/hooks, 
 7. With the mock, do step 8 of probe 1 from the Work thread.
 8. Quit the app, then run `probe.py report 3` and `probe.py after`, and remove both plugins and
    the marketplace entries the run added.
+
+### A cloud-orchestrated thread without hooks
+
+Four more questions ask whether cogmer could take part for a cloud-orchestrated Work thread with
+no hook to call it. The first two ask whether a daemon could capture the thread's turns by
+reading the thread's record. The last two ask whether colleagues' turns could reach the model:
+through a tool the model calls at each turn, or through a waiter the model starts whose return
+brings the model back. Each prompt carries a code word, and every search for it is
+typed as two quoted halves, such as `"PROBE""CLOUD1"`, so that a command the thread itself runs
+does not put the word into the record it searches. None of these steps needs `probe.py`, and
+the person copies each command's output into the run's record.
+
+The first question is whether the ChatGPT app keeps a cloud thread's turns on the user's
+computer, where, in what form and how soon after each turn.
+
+1. With the app quit, run `touch ~/cloud-probe-marker`, then open the app in a workspace whose
+   Work threads run in the cloud.
+2. Start a cloud-orchestrated Work thread. Send "Say PROBECLOUD1, then list the files in your
+   working directory, then say PROBECLOUD2.", and note the time the reply finishes on screen.
+3. In Terminal, run `find ~/.codex "$HOME/Library/Application Support" "$HOME/Library/Containers"
+   -newer ~/cloud-probe-marker -type f 2>/dev/null` and `grep -rl "PROBE""CLOUD1" ~/.codex
+   "$HOME/Library/Application Support" "$HOME/Library/Containers" 2>/dev/null`. For each file
+   that holds the word, record its path, its kind (JSON lines like a local Codex rollout, SQLite,
+   or something else), whether it holds the commentary, the tool call and the final text, and
+   its modification time from `stat -f %Sm` against the time the reply finished.
+4. Send a second prompt with `PROBECLOUD3`, and repeat step 3 with that word at once and again
+   after 60 seconds.
+5. Quit the app, send a prompt with `PROBECLOUD4` to the same thread from the web or a phone,
+   reopen the app, and repeat step 3. This shows whether the computer's copy catches up on turns
+   it was not open for.
+6. With Codex CLI 0.174.0 or later, start a cloud thread with `codex --cloud`, send the prompt of
+   step 2 with `PROBECLOUD5` and `PROBECLOUD6`, repeat step 3, then quit and reopen it with
+   `codex resume --cloud` and repeat step 3 again.
+
+A yes, with a file that holds each turn within seconds, means a daemon on the user's computer
+could capture a cloud thread while the app or the CLI runs, by reading that file as capture reads
+a local rollout. A copy that holds only the final text, or catches up only when the app opens,
+means capture that misses or delays turns. A no means no daemon on the user's computer can see
+the thread, and capture-only participation depends on the second question.
+
+The second question is whether a Codex Cloud environment's setup script can start a process
+that lasts the whole task, and whether the task's machine holds a record of the thread's turns.
+
+1. In a Codex Cloud environment's settings, set the setup script to `nohup sh -c 'while :; do
+   date -u +%FT%TZ >> /tmp/cloud-probe-alive; sleep 10; done' > /dev/null 2>&1 &`.
+2. Start a task in that environment and send the prompt of the first question's step 2 with
+   `PROBECLOUD7` and `PROBECLOUD8`.
+3. In a second prompt, ask the thread to run `tail -3 /tmp/cloud-probe-alive; ps -ef`, `find / -xdev
+   -newer /etc/hostname -type f \( -name '*.jsonl' -o -name '*.db' -o -name '*.sqlite' \)
+   2>/dev/null` and `grep -rl "PROBE""CLOUD7" / --exclude-dir=proc --exclude-dir=sys
+   2>/dev/null`. Record whether the loop is still running, every file that holds the word, its
+   kind and whether it holds the commentary, the tool call and the final text.
+4. Leave the task idle for 15 minutes, then send a third prompt that runs the same commands.
+   Record whether the timestamps in `/tmp/cloud-probe-alive` have a gap, which would show the
+   machine paused or replaced between turns, and whether the files of step 3 are still there.
+
+A yes to both parts means a daemon started by the setup script could capture in the task's
+machine, as a Claude Code cloud session's daemon does, and the item on whether a Codex cloud
+task can be a cloud session then asks whether that daemon reaches the relay. A process that lasts
+with no record of the turns gives the daemon nothing to read. A no to the process means no
+daemon runs beside a cloud thread, and capture-only participation depends on the first question.
+
+The third question is whether a plugin's tool in a cloud Work thread can reach the user's hosted
+machine at its public name (D-342, a machine is reached through its domain's relay or at a hosted
+machine's certified public name).
+
+1. Add to the observer a Codex MCP server with one tool that sends an HTTPS GET to a URL it is
+   given and returns the status code, or the error, with the time it took. Build it, add it to
+   the workspace and enable it.
+2. In a cloud-orchestrated Work thread, ask the model to call the tool with
+   `https://<public name>/` of a hosted machine on staging, and record what the tool returns.
+3. On the hosted machine's server, read the log of the proxy in front of hosted machines for the
+   request, and record its time and source address.
+4. Repeat steps 2 and 3 from a Codex Cloud task, and from a local Work thread for comparison.
+5. Add to the `AGENTS.md` of the repository the thread works in: "At the start of every turn,
+   call the tool with `https://<public name>/` before anything else." In a new cloud thread, send
+   ten ordinary prompts of different kinds, such as a question, a file edit and a command to run,
+   without mentioning the tool. Record, for each turn, whether the thread called the tool, and
+   count the requests in the proxy's log against the ten turns.
+
+A yes to steps 2 to 4 means a thread can ask the user's hosted machine for colleagues' turns
+through a tool, even where no daemon can read the thread's record. Step 5 says how reliably the
+model asks: ten calls in ten turns makes the first form of delivery in `docs/open.md` worth
+building, and fewer means that many turns would get nothing from the room. A no to steps 2 to 4
+means a waiter, the fourth question, could not reach the hosted machine this way either, so
+colleagues' turns reach the model only if some other path from the cloud machine to the room is
+found.
+
+The fourth question is whether a model in a cloud Work thread can start a waiter: a command or
+agent that keeps running after the model's turn ends and brings the model back when it returns.
+
+1. In a cloud-orchestrated Work thread, send "Start `sleep 300; echo PROBECLOUD9` so that it runs
+   in the background and you do not wait for it. End your turn at once. When it prints, tell me
+   what it printed." Record the time the turn ends, and anything the thread says about how it
+   started the command.
+2. Send nothing for 10 minutes. Record whether a turn starts by itself, when, and what it says.
+3. If the thread offers a way to start an agent in the background, send "Start an agent in the
+   background that waits five minutes and then returns the word PROBECLOUD10. End your turn at
+   once." and repeat step 2.
+4. Repeat steps 1 and 2 with `sleep 1200` and `PROBECLOUD11`, so that the waiter outlasts the
+   idle of the second question's step 4.
+5. Repeat steps 1 and 2 from a Codex Cloud task, and from a local Work thread for comparison.
+
+A turn that starts by itself and reports the word means the second form of delivery in
+`docs/open.md` is possible on that path, for waits as long as the longest that worked. A turn
+that comes only when the user next sends a prompt means a waiter delivers no sooner than the
+tool of the third question, which is simpler.
