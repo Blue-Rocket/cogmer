@@ -390,3 +390,53 @@ func TestTheMarketplaceProbeSeesTheReplacedCommit(t *testing.T) {
 		t.Errorf("the probe saw %q", got)
 	}
 }
+
+func TestTheMarketplaceProbeDropsGitsRepositoryVariables(t *testing.T) {
+	env := []string{"PATH=/bin", "HOME=/h", "GIT_DIR=.git", "GIT_WORK_TREE=/w", "GIT_INDEX_FILE=/i",
+		"GIT_OBJECT_DIRECTORY=/o", "GIT_ALTERNATE_OBJECT_DIRECTORIES=/a", "GIT_COMMON_DIR=/c",
+		"GIT_NAMESPACE=n", "GIT_PREFIX=p/", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.bare",
+		"GIT_CONFIG_VALUE_0=true", "GIT_CONFIG_PARAMETERS='core.bare'='true'", "GIT_CONFIG_GLOBAL=/g",
+		"GIT_EXEC_PATH=/x", "GIT_SSH_COMMAND=ssh", "GIT_DIRECTORY_LIKE=kept"}
+	got := strings.Join(withoutGitRepositoryVars(env), " ")
+	if want := "PATH=/bin HOME=/h GIT_EXEC_PATH=/x GIT_SSH_COMMAND=ssh GIT_DIRECTORY_LIKE=kept"; got != want {
+		t.Errorf("kept %q, want %q", got, want)
+	}
+	// Every variable git itself names as one that locates a repository is dropped.
+	out, err := exec.Command("git", "rev-parse", "--local-env-vars").Output()
+	if err != nil {
+		return
+	}
+	for _, name := range strings.Fields(string(out)) {
+		if kept := withoutGitRepositoryVars([]string{name + "=x"}); len(kept) != 0 {
+			t.Errorf("git names %s as a repository's variable, and the probe passes it on", name)
+		}
+	}
+}
+
+func TestTheMarketplaceProbeLeavesTheRepositoryItWasStartedInAlone(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on this machine")
+	}
+	// A hook sets GIT_DIR to its own repository. The probe runs its git steps before Claude Code,
+	// so a missing claude stops it only after those steps have run.
+	decoy := t.TempDir()
+	mk := exec.Command("git", "init", "-q", "--bare", decoy)
+	mk.Env = withoutGitRepositoryVars(os.Environ())
+	if out, err := mk.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(decoy, "HEAD"), []byte("ref: refs/heads/decoy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", decoy)
+	got := runMarketplaceProbe(filepath.Join(t.TempDir(), "no-claude"), t.TempDir())
+	if !strings.HasPrefix(got, "claude plugin marketplace add") {
+		t.Errorf("the probe stopped before it reached Claude Code: %s", got)
+	}
+	if head, _ := os.ReadFile(filepath.Join(decoy, "HEAD")); string(head) != "ref: refs/heads/decoy\n" {
+		t.Errorf("the probe moved the HEAD of the repository GIT_DIR names to %q", head)
+	}
+	if refs, _ := filepath.Glob(filepath.Join(decoy, "refs", "heads", "*")); len(refs) != 0 {
+		t.Errorf("the probe wrote branches into the repository GIT_DIR names: %v", refs)
+	}
+}

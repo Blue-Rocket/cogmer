@@ -569,7 +569,7 @@ func runMarketplaceProbe(claude, dir string) string {
 	git := func(cwd string, args ...string) error {
 		cmd := exec.Command(gitPath, args...)
 		cmd.Dir = cwd
-		cmd.Env = append(os.Environ(), "HOME="+home, "GIT_AUTHOR_NAME=probe", "GIT_AUTHOR_EMAIL=probe@example.invalid",
+		cmd.Env = append(withoutGitRepositoryVars(os.Environ()), "HOME="+home, "GIT_AUTHOR_NAME=probe", "GIT_AUTHOR_EMAIL=probe@example.invalid",
 			"GIT_COMMITTER_NAME=probe", "GIT_COMMITTER_EMAIL=probe@example.invalid")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
@@ -620,7 +620,7 @@ func runMarketplaceProbe(claude, dir string) string {
 		cmd := exec.Command(claude, claudeArgs(args...)...)
 		cmd.Dir = work
 		cmd.Stdin = strings.NewReader("")
-		cmd.Env = append(os.Environ(), "HOME="+home, "COGMER_ADDR=127.0.0.1:1")
+		cmd.Env = append(withoutGitRepositoryVars(os.Environ()), "HOME="+home, "COGMER_ADDR=127.0.0.1:1")
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
@@ -648,6 +648,34 @@ func runMarketplaceProbe(claude, dir string) string {
 		}
 	}
 	return held
+}
+
+// gitRepositoryVars are the variables that tell git which repository, work tree, index, objects
+// or configuration to use: those `git rev-parse --local-env-vars` lists, and the others git help
+// environment names for the same purpose. Git sets several of them for a hook it runs, so a probe
+// started from a hook would otherwise create, commit to and move the HEAD of the repository the
+// hook belongs to rather than its own.
+var gitRepositoryVars = map[string]bool{
+	"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_IMPLICIT_WORK_TREE": true, "GIT_INDEX_FILE": true,
+	"GIT_OBJECT_DIRECTORY": true, "GIT_ALTERNATE_OBJECT_DIRECTORIES": true, "GIT_COMMON_DIR": true,
+	"GIT_NAMESPACE": true, "GIT_PREFIX": true, "GIT_GRAFT_FILE": true, "GIT_SHALLOW_FILE": true,
+	"GIT_NO_REPLACE_OBJECTS": true, "GIT_REPLACE_REF_BASE": true, "GIT_QUARANTINE_PATH": true,
+	"GIT_CEILING_DIRECTORIES": true, "GIT_DISCOVERY_ACROSS_FILESYSTEM": true,
+	"GIT_CONFIG": true, "GIT_CONFIG_PARAMETERS": true, "GIT_CONFIG_COUNT": true, "GIT_CONFIG_GLOBAL": true,
+}
+
+// withoutGitRepositoryVars is env without gitRepositoryVars and the GIT_CONFIG_KEY_n and
+// GIT_CONFIG_VALUE_n pairs GIT_CONFIG_COUNT numbers.
+func withoutGitRepositoryVars(env []string) []string {
+	var kept []string
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if gitRepositoryVars[name] || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		kept = append(kept, kv)
+	}
+	return kept
 }
 
 // initSkills is the skills listed in the init event of a stream-json run.
