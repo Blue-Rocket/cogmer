@@ -873,9 +873,17 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
-The page asks for the user's passkey and never asks whether the user has used cogmer before,
-since the passkey answers that, so that a user who has is never made into a second peer by
-accident.
+The page asks first whether the user is new to cogmer or has a cogmer passkey, and asks a new
+user for no passkey before it makes one, so that a new user is never shown a request for a passkey
+they do not have, and a user who has one uses it rather than becoming a second peer.
+
+A browser that remembers the user's passkey offers it first, for one tap, beside a different
+passkey and a new identity, so that a returning user adds a machine with one tap and a user whose
+remembered passkey is gone still has a way on.
+
+When the passkey does not answer or does not sign, because the user cancelled or the passkey is
+gone, the page brings the user back to those choices and makes nothing in its place, so that a
+cancelled request never strands the user and never makes a second identity they did not choose.
 
 A user who has not is given a new identity made with a passkey for the site of the
 service the user's plugin names, cogmer.ai for cogmer's own, which the user's device makes and keeps and, where the device can, syncs to the user's other devices, and which

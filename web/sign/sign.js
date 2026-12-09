@@ -208,73 +208,104 @@ async function createAndSign(name, templates) {
 }
 
 // continueWith is the one way in for a machine with no user (D-398, a machine is added with the
-// user's passkey alone): the user's passkey, when they have one, signs where the new machine runs,
-// and the page hands that back for one of the user's machines to add it; a user with none makes one
-// here, and it signs the first run's records (D-397). The passkey answers whether the user has one,
-// so the page never asks. A browser that remembers the user asks for one tap; one that does not
-// first asks which passkey is the user's, then for the tap that signs.
+// user's passkey alone). The page asks first whether the user is new to cogmer or has a cogmer
+// passkey (D-426, the signing page asks whether the user is new to cogmer before it asks for a
+// passkey). A new user's passkey is made at once, with no request for one first, and signs the
+// first run's records (D-397); a user's passkey signs where the new machine runs, and the page hands
+// that back for one of the user's machines to add it. A browser that remembers the user offers that
+// passkey first, for one tap, beside a different passkey and a new identity. A passkey that does
+// not answer or does not sign brings the user back to the choices, and nothing is made in its place.
 function continueWith(name, templates) {
   const host = new URL(ret).host;
   const mem = known();
+  const remembered = Boolean(mem.user && mem.credential);
   const custodyFor = (user) => completeTemplate(templates[1], user);
+  // The choices after the first are buttons of their own, after go.
+  const more = [document.createElement("button"), document.createElement("button")];
+  for (const b of more) { b.type = "button"; b.hidden = true; }
+  go.after(...more);
+  const busy = () => { for (const b of more) b.hidden = true; stop.hidden = true; };
   const signCustody = async (user, credential, machines) => {
+    busy();
+    out.textContent = "";
     const custody = custodyFor(user);
     show(await describe(custody, null));
-    ask.textContent = `Sign where this machine runs, so that one of your machines adds it to your identity.`;
+    ask.textContent = "Sign where this machine runs, so that one of your machines adds it to your identity.";
     go.textContent = "Sign with my passkey";
     go.hidden = false;
     const challenge = await recordHash(custody);
     go.onclick = async () => {
+      let s;
       try {
-        const s = await sign(challenge, credential);
-        remember(user, s.id, custody.machine);
-        back({ mode: "joined", id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
-          signature: s.signature, user, machines: machines.join(",") });
-      } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
-    };
-  };
-  const make = () => {
-    ask.textContent = `You have no cogmer passkey on this device, or you chose none. Make one, named ${name}: it then signs your first shared key and where this machine runs with one tap, shown to you first. If you use cogmer on another device, choose your passkey there instead.`;
-    go.textContent = "Make my passkey";
-    go.hidden = false;
-    go.onclick = async () => {
-      try { await createAndSign(name, templates); } catch (e) { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }
-    };
-    again.hidden = false;
-  };
-  const again = document.createElement("button");
-  again.textContent = "Use my passkey after all";
-  again.hidden = true;
-  again.onclick = () => { again.hidden = true; stop.hidden = true; out.textContent = ""; start(); };
-  go.after(again);
-  const start = () => {
-    ask.textContent = `${host} asks for your cogmer passkey, to add this machine to your identity or, if you have none, to make it.`;
-    go.textContent = "Continue with my passkey";
-    go.hidden = false;
-    go.onclick = async () => {
-      if (mem.user && mem.credential) { await signCustody(mem.user, mem.credential, mem.machines); return; }
-      const challenge = crypto.getRandomValues(new Uint8Array(32));
-      let a;
-      try {
-        a = await navigator.credentials.get({ publicKey: { challenge, rpId: SITE, userVerification: "required" } });
+        s = await sign(challenge, credential);
       } catch (e) {
-        if (e.name === "NotAllowedError") { make(); return; }
-        out.textContent = `The passkey did not answer: ${e.name}: ${e.message}`;
+        choose(e.name === "NotAllowedError"
+          ? "Your passkey did not sign, so nothing was sent. If that passkey is gone, use a different one or start a new cogmer identity."
+          : `Your passkey did not sign: ${e.name}: ${e.message}`);
         return;
       }
-      const r = a.response;
-      const id = b64u(new Uint8Array(a.rawId));
-      const user = await userOfCredential(id, { authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
-        clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)), signature: b64u(new Uint8Array(r.signature)) }, challenge);
-      if (!user) {
-        out.textContent = `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, try again from a browser you used cogmer in, or make a new passkey.`;
-        make();
-        return;
-      }
-      await signCustody(user, id, user === mem.user ? mem.machines : []);
+      remember(user, s.id, custody.machine);
+      back({ mode: "joined", id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
+        signature: s.signature, user, machines: machines.join(",") });
     };
   };
-  start();
+  // findPasskey asks the browser for the user's cogmer passkey and learns from the domain whose
+  // passkey it is.
+  const findPasskey = async () => {
+    busy();
+    out.textContent = "";
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    let a;
+    try {
+      a = await navigator.credentials.get({ publicKey: { challenge, rpId: SITE, userVerification: "required" } });
+    } catch (e) {
+      choose(e.name === "NotAllowedError"
+        ? "No passkey was chosen, so nothing was signed. If you have no cogmer passkey, choose that you are new to cogmer."
+        : `Your passkey did not answer: ${e.name}: ${e.message}`);
+      return;
+    }
+    const r = a.response;
+    const id = b64u(new Uint8Array(a.rawId));
+    const user = await userOfCredential(id, { authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
+      clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)), signature: b64u(new Uint8Array(r.signature)) }, challenge);
+    if (!user) {
+      choose(`${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
+      return;
+    }
+    await signCustody(user, id, user === mem.user ? mem.machines : []);
+  };
+  const makeNew = async () => {
+    busy();
+    out.textContent = "";
+    try {
+      await createAndSign(name, templates);
+    } catch (e) {
+      choose(e.name === "NotAllowedError"
+        ? "No passkey was made, or it did not sign, so nothing was sent."
+        : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
+    }
+  };
+  // choose offers the choices, with why the user is back at them, when they are.
+  const choose = (why) => {
+    show([]);
+    busy();
+    out.textContent = why || "";
+    const choices = remembered
+      ? [["Continue with my passkey", () => signCustody(mem.user, mem.credential, mem.machines)],
+        ["Use a different cogmer passkey", findPasskey],
+        ["Start a new cogmer identity", makeNew]]
+      : [["I am new to cogmer", makeNew],
+        ["I already have a cogmer passkey", findPasskey]];
+    ask.textContent = remembered
+      ? `${host} asks for your cogmer passkey, to add this machine to your identity. This browser remembers your passkey, so one tap adds it. If that passkey is gone, use a different cogmer passkey, or start a new cogmer identity, named ${name}.`
+      : `${host} asks for your cogmer passkey. If you are new to cogmer, this page makes your passkey, named ${name}, and it signs your first shared key and where this machine runs. If you already have a cogmer passkey, on this device or your phone, it signs where this machine runs, so that one of your machines adds it to your identity.`;
+    [go, ...more].forEach((b, i) => {
+      const c = choices[i];
+      b.hidden = !c;
+      if (c) { b.textContent = c[0]; b.onclick = c[1]; }
+    });
+  };
+  choose("");
 }
 
 async function main() {

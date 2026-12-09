@@ -265,3 +265,22 @@ func firstRunTaskFixture() FirstRun {
 	f.Task = HashString([32]byte{3})
 	return f
 }
+
+// The signing page asks a machine's user first whether they are new to cogmer: a new user's passkey
+// is made with no request for one first, and a passkey request or signature that is cancelled,
+// whether for a passkey the user says they have or for the one the browser remembers, brings the
+// user back to the choices, among them a new identity (D-426, the signing page asks whether the
+// user is new to cogmer before it asks for a passkey). web/sign/sign.test.mjs runs the page's own
+// script under node, when node is installed.
+func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed, so the signing page's script cannot run here")
+	}
+	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
+	cmd.Dir = filepath.Join("..", "..", "web", "sign")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "# pass 3") {
+		t.Fatalf("node --test: %v\n%s", err, out)
+	}
+}
