@@ -3246,6 +3246,13 @@ the machine, so that a damaged or incomplete copy of the plugin is never run.
 The repository a user installs from holds only the newest release, so that installing fetches one
 release's files however many releases there have been.
 
+A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
+which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the
+computer has, and starts cogmer, so that the user installs without typing each host's commands.
+
+The script that line runs is published with each release beside the plugin, so that the script a
+user runs always installs the plugin published with it.
+
 Claude Code loads a plugin wherever it loads plugins, so cogmer reaches every surface
 Claude Code runs on without knowing which they are (section 3.8).
 

@@ -13,12 +13,13 @@ import (
 )
 
 // A release is published as one commit of a distribution repository, the plugin with its builds
-// (D-392), and tested first from the staging repository (D-292). The staging plugin must differ from
-// the released one only in the repository it names and the domain its users belong to, or the test
-// is of something other than what is released, and each must carry the builds its checksums.txt
-// names. These run the two scripts on a commit made for the test, whose checksums.txt names builds
-// made for the test, and push nothing.
-func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles(t *testing.T) {
+// (D-392) and the install script at its root (D-427), and tested first from the staging repository
+// (D-292). What is staged must differ from what is released only in the repository it names, the
+// domain its users belong to and that domain's start page, or the test is of something other than
+// what is released, and each must carry the builds its checksums.txt names. These run the two
+// scripts on a commit made for the test, whose checksums.txt names builds made for the test, and
+// push nothing.
+func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesOnlyWhatNamesItsRepositoryAndDomain(t *testing.T) {
 	for _, tool := range []string{"bash", "git", "tar", "gzip"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("no %s", tool)
@@ -62,7 +63,7 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 		index := filepath.Join(t.TempDir(), "index")
 		env = append(env, "GIT_INDEX_FILE="+index)
 		run("", "git", "read-tree", "HEAD")
-		run("", "git", "add", "-A", "--", "plugin", ".claude-plugin", ".agents")
+		run("", "git", "add", "-A", "--", "plugin", ".claude-plugin", ".agents", "packaging")
 		run("", "git", "update-index", "--cacheinfo", "100644,"+blob+",plugin/checksums.txt")
 		tree := run("", "git", "write-tree")
 		env = env[:len(env)-1]
@@ -99,6 +100,17 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 			t.Errorf("the published plugin lacks the build %s", name)
 		}
 	}
+	// The released install script is the commit's, which names the distribution repository and the
+	// start page of the domain the plugin names, so publishing changes nothing in it.
+	if want := run("", "git", "show", commit+":packaging/install.sh"); strings.TrimSpace(rel["install.sh"]) != want {
+		t.Error("the published install.sh is not the commit's packaging/install.sh")
+	}
+	if info, err := os.Stat(filepath.Join(released, "install.sh")); err != nil || info.Mode().Perm()&0o111 == 0 {
+		t.Errorf("the published install.sh is not executable: %v", err)
+	}
+	if !strings.Contains(rel["README.md"], "https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh") {
+		t.Errorf("the published README does not give the install line for its own install.sh:\n%s", rel["README.md"])
+	}
 	if !strings.Contains(rel["README.md"], commit) {
 		t.Error("the published README does not name the commit it was built from")
 	}
@@ -132,8 +144,23 @@ func TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFi
 		}
 	}
 	sort.Strings(changed)
-	if got := strings.Join(changed, " "); got != "plugin/distribution.txt plugin/service-domain.txt" {
-		t.Errorf("staging changes %q; it must change plugin/distribution.txt and plugin/service-domain.txt alone", got)
+	if got := strings.Join(changed, " "); got != "README.md install.sh plugin/distribution.txt plugin/service-domain.txt" {
+		t.Errorf("staging changes %q; it must change README.md, install.sh, plugin/distribution.txt and plugin/service-domain.txt alone", got)
+	}
+	// The staged install script differs from the released one in the two lines that name the
+	// repository and the start page, so that its install line installs the staged plugin.
+	relLines, stgLines := strings.Split(rel["install.sh"], "\n"), strings.Split(stg["install.sh"], "\n")
+	var differ []string
+	for i := range relLines {
+		if i < len(stgLines) && relLines[i] != stgLines[i] {
+			differ = append(differ, stgLines[i])
+		}
+	}
+	if len(relLines) != len(stgLines) || strings.Join(differ, " ") != "marketplace=Blue-Rocket/cogmer-staging start_page=https://cogmer.dev/start" {
+		t.Errorf("the staged install.sh differs from the released one in %q; it must name Blue-Rocket/cogmer-staging and https://cogmer.dev/start and change nothing else", differ)
+	}
+	if !strings.Contains(stg["README.md"], "https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh | sh") {
+		t.Errorf("the staged README does not give the install line for the staged install.sh:\n%s", stg["README.md"])
 	}
 	if got := strings.TrimSpace(stg["plugin/service-domain.txt"]); got != "cogmer.dev" {
 		t.Errorf("the staged plugin names the domain %q, not cogmer.dev", got)

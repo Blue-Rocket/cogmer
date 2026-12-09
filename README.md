@@ -72,6 +72,20 @@ When testing an unpublished build, run `go build -o bin/cogmer ./cmd/cogmer`, se
 checkout with `codex plugin marketplace add .`. A checkout's plugin carries no programs, which
 `scripts/release.sh` builds, so without `COGMER_BIN` it has nothing to run.
 
+## Or install from a terminal
+
+On a computer with Claude Code's `claude` or Codex's `codex` command on your PATH, this line takes
+the steps above in each of them, starts cogmer with one Claude Code session, and tells you how
+to trust cogmer's hooks in Codex. On Windows, run it in Git Bash.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh
+```
+
+The script is published with each release beside the plugin it installs. It runs only the hosts'
+own commands, writes nothing of its own and trusts no hooks for you, and you can read it at that
+address before running it.
+
 ## Use it from Claude Cowork
 
 Every Cowork task runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the

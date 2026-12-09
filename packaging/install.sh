@@ -14,6 +14,10 @@
 # input, and a command that read it would swallow the rest of the script.
 set -u
 
+# scripts/publish.sh sets marketplace to the repository it publishes this script to, and start_page
+# to the start page of the domain the plugin there names, so the script installs the plugin
+# published beside it (D-427, the install script is published at the root of the distribution
+# repository with each release).
 marketplace=Blue-Rocket/cogmer-plugin
 plugin=cogmer@blue-rocket
 start_page=https://cogmer.ai/start

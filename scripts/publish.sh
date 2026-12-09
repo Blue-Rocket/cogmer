@@ -9,16 +9,19 @@
 #        scripts/publish.sh --builds <dir> ...
 #
 # A distribution repository holds only the latest release: its main branch is one commit whose tree
-# is the plugin with its builds, beside the two marketplace manifests that list it, and each
-# release replaces that commit (D-392, the plugin carries the program for each target, compressed,
+# is the plugin with its builds, beside the two marketplace manifests that list it and the install
+# script, and each release replaces that commit (D-392, the plugin carries the program for each target, compressed,
 # and its first hook unpacks the one for the machine). A user's Claude Code, Codex and Claude
 # account then fetch one release's files and no history of builds.
 #
 # Everything published is read from the commit named: the plugin, the manifests, the hashes in
 # plugin/checksums.txt that every build in dist/builds must match, and the repository named in
-# plugin/distribution.txt. --to and --domain publish to another repository and write it and the
-# domain into the plugin, which is how scripts/stage.sh publishes to the staging repository
-# (D-292). --where prints the repository and the version and publishes nothing. --tree writes the
+# plugin/distribution.txt. The install script, packaging/install.sh, is published as install.sh at
+# the commit's root, naming the repository it is published to and the start page of the domain the
+# plugin names, so that a user who pipes it to a shell installs the plugin beside it (D-427, the
+# install script is published at the root of the distribution repository with each release).
+# --to and --domain publish to another repository and write it and the domain into the plugin and
+# the install script, which is how scripts/stage.sh publishes to the staging repository (D-292). --where prints the repository and the version and publishes nothing. --tree writes the
 # commit into <dir>, a new repository, and pushes nothing. --builds takes the builds from a
 # directory other than dist/builds, for a test.
 set -euo pipefail
@@ -40,6 +43,8 @@ version="$(git show "$commit:plugin/VERSION" | tr -d '[:space:]')"
 repo="${to:-$(git show "$commit:plugin/distribution.txt" | grep -v '^#' | head -1 | tr -d '[:space:]')}"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "the distribution repository '$repo' is not owner/name" >&2; exit 1; }
 if [ -n "$where" ]; then echo "$repo $version"; exit 0; fi
+site="${domain:-$(git show "$commit:plugin/service-domain.txt" | grep -v '^#' | head -1 | tr -d '[:space:]')}"
+[[ "$site" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || { echo "the domain '$site' is not a domain name" >&2; exit 1; }
 
 sha256() {
   if command -v shasum > /dev/null 2>&1; then
@@ -91,6 +96,13 @@ if [ -n "$to" ]; then
   { git show "$commit:plugin/distribution.txt" | grep '^#'; echo "$to"; } > "$work/plugin/distribution.txt"
   [ -n "$domain" ] && echo "$domain" > "$work/plugin/service-domain.txt"
 fi
+# The install script names the repository it is published to and its domain's start page, and the
+# two lines that name them are each replaced whole.
+git show "$commit:packaging/install.sh" |
+  sed -e "s|^marketplace=.*|marketplace=${repo}|" -e "s|^start_page=.*|start_page=https://${site}/start|" > "$work/install.sh"
+chmod 755 "$work/install.sh"
+[ "$(grep -c -x -e "marketplace=${repo}" -e "start_page=https://${site}/start" "$work/install.sh")" -eq 2 ] ||
+  { echo "packaging/install.sh at $commit has no single marketplace= and start_page= line to set" >&2; exit 1; }
 cat > "$work/README.md" <<EOF
 # cogmer plugin
 
@@ -99,6 +111,10 @@ with the program for each platform it runs on. It is replaced at each release.
 
 The source, and how to install cogmer, are at https://github.com/Blue-Rocket/cogmer, and this
 release was built from its commit ${commit}.
+
+\`install.sh\` installs this release in Claude Code and in Codex, whichever are on your PATH:
+
+    curl -fsSL https://raw.githubusercontent.com/${repo}/main/install.sh | sh
 EOF
 (
   cd "$work"
@@ -114,7 +130,8 @@ if [ -n "$tree" ]; then echo "$published"; exit 0; fi
 
 git -C "$work" push --force "git@github.com:${repo}.git" "main:refs/heads/main"
 
-# What the repository serves is checked against the same hashes the plugin's hook will check. A
+# What the repository serves is checked against the same hashes the plugin's hook will check, and
+# its install script against the one written here. A
 # push that succeeded while the repository serves something else is the one failure a user would
 # meet and the maintainer would not.
 echo "verifying what ${repo} serves:"
@@ -123,5 +140,6 @@ served="$(git ls-remote "https://github.com/${repo}.git" refs/heads/main | awk '
 fetched="$(mktemp -d)"
 git clone -q --depth 1 "https://github.com/${repo}.git" "$fetched/repo"
 check_builds "$fetched/repo/plugin/builds"
+cmp -s "$fetched/repo/install.sh" "$work/install.sh" || { echo "  the install.sh it serves is not the one written for ${version}" >&2; exit 1; }
 rm -rf "$fetched"
 echo "published and verified ${version} as ${repo} ${published:0:12}"

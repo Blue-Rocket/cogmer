@@ -322,3 +322,32 @@ func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing
 	}
 	r.leftNothing(t)
 }
+
+// The script in the source names the distribution repository plugin/distribution.txt names and the
+// start page of the domain plugin/service-domain.txt names, the values scripts/publish.sh writes
+// into the released copy, so the released copy is the source's and a reader of either reads the same
+// script (D-427, the install script is published at the root of the distribution repository with
+// each release).
+func TestTheInstallScriptNamesTheDistributionRepositoryAndItsDomainsStartPage(t *testing.T) {
+	repo, _ := installNames(t)
+	b, err := os.ReadFile(installScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marketplace []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "marketplace="); ok {
+			marketplace = append(marketplace, v)
+		}
+	}
+	if len(marketplace) != 1 || marketplace[0] != repo {
+		t.Errorf("the script sets marketplace= to %q; it must set it once, to %s", marketplace, repo)
+	}
+	domain, err := os.ReadFile("../../plugin/service-domain.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://" + strings.TrimSpace(string(domain)) + "/start"; startPage(t) != want {
+		t.Errorf("the script's start_page is %s, not %s", startPage(t), want)
+	}
+}

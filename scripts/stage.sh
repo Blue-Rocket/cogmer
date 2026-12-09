@@ -7,10 +7,11 @@
 #
 # Run after scripts/release.sh and before scripts/publish.sh, from the release commit, with dist/
 # built for it. It publishes with scripts/publish.sh to the staging repository's main, as the one
-# commit that repository holds, and the plugin it publishes differs from the release's in two
-# files: plugin/distribution.txt names the staging repository, and plugin/service-domain.txt
-# names cogmer's staging service, so a user the test makes belongs to the staging service (D-292,
-# D-368). --tree writes that commit into <dir> and pushes nothing.
+# commit that repository holds, and what it publishes differs from the release in three files:
+# plugin/distribution.txt names the staging repository, plugin/service-domain.txt names cogmer's
+# staging service, so a user the test makes belongs to the staging service (D-292, D-368), and
+# install.sh names the staging repository and the staging service's start page, so its install
+# line installs the staged plugin (D-427). --tree writes that commit into <dir> and pushes nothing.
 #
 # A candidate rebuilt after a failed test takes the next version: a plugin updates only when its
 # version moves, and a program is replaced only by a newer one, so a rebuild under the same
