@@ -2224,6 +2224,14 @@ turn says so, so that a small file holding an enormous picture cannot stall a co
 A colleague's daemon fetches an image from any machine that holds it, so the image is available while its
 author is offline.
 
+A file other than an image that David attaches to a prompt is named to the room with the prompt, by its
+name and size, and a colleague can download it only from the machine David attached it on, while that
+machine can be reached and the file is unchanged where David attached it, so that a colleague can have what
+David asked about and no machine holds a copy that David or the colleague did not ask for.
+
+A colleague's assistant is given an attached file's name and size and never its contents, so that a file
+cannot crowd colleagues' turns out of the context or speak to the assistant as context.
+
 The agent session never waits for synchronization with other machines before answering a prompt.
 
 ---
@@ -2504,6 +2512,7 @@ The view:
 - shows when each turn was written;
 - renders the Markdown in a turn, because rendered Markdown is much easier to understand than the characters typed;
 - shows an image pasted into a turn once its bytes reach this machine, and says when one is on its way or was not sent;
+- offers a file attached to a turn as a download and never opens it in the page, for safety, and says when the file can no longer be had;
 - leaves unrendered what could act in the reader's browser, for safety: markup a colleague typed is
   shown as typed, a link is followable only when it is a web address, and an image is shown as its
   address and never loaded;
