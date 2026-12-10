@@ -257,11 +257,10 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: d.speaksForUser()})
 		return
 	}
+	// The name colleagues see may be left for the signing page, which asks it only of a user who
+	// says they are new to cogmer (D-426, the signing page asks whether the user is new to cogmer
+	// before it asks for a passkey), and hands it back with the passkey it names.
 	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
-	if display == "" {
-		writeJSON(w, passkeyPage{Error: "Give the name your colleagues will see."})
-		return
-	}
 	if machine == "" {
 		writeJSON(w, passkeyPage{Error: "Give this machine a name."})
 		return
@@ -294,6 +293,9 @@ type passkeyCreated struct {
 	// Accepts is the hash of the acceptance of an invitation link the same assertion signs, when
 	// the user opened one before they had an identity (D-404).
 	Accepts string `json:"accepts,omitempty"`
+	// Name is the name colleagues will see, when the signing page asked it of a user new to cogmer
+	// rather than the page that sent the user there.
+	Name string `json:"name,omitempty"`
 }
 
 // handlePasskeyCreated takes the passkey the signing page made, makes shared key 1
@@ -310,6 +312,14 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	d.flows.mu.Unlock()
 	if pc == nil || time.Since(pc.created) > passkeyTTL || d.id.HasUser() {
 		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for a passkey. Start again from this page."})
+		return
+	}
+	display := pc.display
+	if display == "" {
+		display = sanitizeName(req.Name)
+	}
+	if display == "" {
+		writeJSON(w, passkeyPage{Error: "The signing page handed back no name for your colleagues to see. Start again from this page."})
 		return
 	}
 	user, err := userFromSPKI(req.PublicKey, d.domain())
@@ -357,7 +367,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	d.flows.passkeyCreate, d.flows.passkeyUser = nil, ""
 	d.flows.mu.Unlock()
 	d.members.markKeyNotice(user, c.Hash(), "made")
-	if err := d.becomeUser(user, pc.display, chain, shared, 1); err != nil {
+	if err := d.becomeUser(user, display, chain, shared, 1); err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}

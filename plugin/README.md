@@ -87,8 +87,9 @@ stop.
 
 ## Your identity and your machines
 
-The first time you pair, create or join a room, cogmer opens a page in your browser to make
-your identity, and asks for the name colleagues will see. Your identity is a passkey for the
+The first time you run `/cogmer:start`, pair, or create or join a room, cogmer opens a page in
+your browser to make your identity, and, if you are new to cogmer, asks for the name colleagues
+will see. Your identity is a passkey for the
 site `cogmer.ai`, the domain this plugin names in `service-domain.txt`, which your device makes and keeps, as it keeps the passkeys of other sites,
 and syncs through your Apple or Google account. The page sends you to `cogmer.ai`, where you tap
 your passkey twice: once to make it, and once to sign your first key and where this machine

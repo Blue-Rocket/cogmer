@@ -126,7 +126,7 @@ function toSigningPage(fields){
 }
 function afterPasskey(res){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
-  if(res.status === 'create'){ const f = {mode: 'create', name: res.create}; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); toSigningPage(f); return; }
+  if(res.status === 'create'){ const f = {mode: 'create'}; if(res.create) f.name = res.create; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); toSigningPage(f); return; }
   if(res.status === 'identify'){ toSigningPage({mode: 'identify'}); return; }
   if(res.status === 'sign'){
     const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
@@ -160,7 +160,7 @@ async function fromSigningPage(){
     const signed = [];
     for(let i = 0; f.get('s'+i+'signature'); i++) signed.push({id: f.get('id'), authenticatorData: f.get('s'+i+'authenticatorData'),
       clientDataJSON: f.get('s'+i+'clientDataJSON'), signature: f.get('s'+i+'signature')});
-    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey'), signed, task: f.get('task') || undefined, accepts: f.get('accepts') || undefined}).catch(e => ({error:e.message}));
+    res = await post('/identity/passkey/created', {id: f.get('id'), publicKey: f.get('publicKey'), signed, task: f.get('task') || undefined, accepts: f.get('accepts') || undefined, name: f.get('name') || undefined}).catch(e => ({error:e.message}));
   } else {
     res = await post('/identity/passkey/signed', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
@@ -265,16 +265,14 @@ function passkeyForm(msg){
       from ${esc(state.domain)} once a day the list of hosting operators cogmer has revoked, and before it sends a turn or a request
       to a colleague's machine that an operator hosts, it asks that operator's wake host, <code>wake.cogmer.ai</code> for
       cogmer, to start it; each sees this machine's network address.</p>
-      <label for="display">The name your colleagues will see, if you are new to cogmer</label>
-      <input id="display" autocomplete="off" value="${esc(state.displayName||'')}">
       <label for="machine">This machine's name</label>
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <p class="hint">The name is shown beside your turns and in the list of your machines. Give each of your machines a different one.</p>
+      <p class="hint">It is shown in the list of your machines, so give each of them a different one. If you are new to cogmer, the next page asks the name your colleagues will see.</p>
       ${custodyHint()}
       <div class="row"><button class="yes" id="make">Continue with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}
       <p class="hint"><a href="#" id="recoverLink">I have lost every machine I used cogmer on</a></p></div>`);
   el('make').onclick = async () => {
-    const res = await post('/identity/passkey/create', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
+    const res = await post('/identity/passkey/create', {machineName: el('machine').value}).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
   };

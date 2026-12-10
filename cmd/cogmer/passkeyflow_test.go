@@ -220,3 +220,29 @@ func TestAPasskeysNewKeyFollowsTheCurrentOneAndCanDisownIt(t *testing.T) {
 		t.Fatalf("a signature over a record nothing waits for was taken: %+v", stale)
 	}
 }
+
+// The daemon's page asks only this machine's name, and the signing page asks the name colleagues will
+// see of a user who says they are new to cogmer, and hands it back with the passkey (D-426, the signing
+// page asks whether the user is new to cogmer before it asks for a passkey). A passkey handed back with
+// no name makes no identity.
+func TestANewUsersNameComesBackFromTheSigningPage(t *testing.T) {
+	m := newMachine(t)
+	p := newSoftPasskey(t)
+	var start passkeyPage
+	m.local(t, "/identity/passkey/create", createRequest{MachineName: "laptop"}, &start)
+	if start.Status != "create" || start.Create != "" {
+		t.Fatalf("the page was not sent to make a passkey with the name left to the signing page: %+v", start)
+	}
+	created := createdBy(t, p, "Y3JlZA", start)
+	var refused identityResult
+	m.local(t, "/identity/passkey/created", created, &refused)
+	if refused.Status == "created" || !strings.Contains(refused.Error, "no name") || m.d.id.HasUser() {
+		t.Fatalf("a passkey handed back with no name made an identity: %+v", refused)
+	}
+	created.Name = "Ann"
+	var done identityResult
+	m.local(t, "/identity/passkey/created", created, &done)
+	if done.Status != "created" || m.d.id.UserDisplayName != "Ann" {
+		t.Fatalf("the name the signing page handed back is not the user's: %+v %q", done, m.d.id.UserDisplayName)
+	}
+}

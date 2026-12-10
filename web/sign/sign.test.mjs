@@ -15,9 +15,9 @@ const templates = b64u(JSON.stringify([
 
 function element() {
   return {
-    textContent: '', hidden: false, onclick: null, innerHTML: '', className: '', type: '', next: [],
+    textContent: '', hidden: false, onclick: null, innerHTML: '', className: '', type: '', value: '', id: '', next: [],
     after(...els) { this.next.push(...els); },
-    append() {}, replaceChildren() {},
+    append() {}, replaceChildren() {}, focus() {},
   };
 }
 
@@ -25,17 +25,18 @@ function element() {
 // requests end as get and create say. It gives the page's buttons in order and each passkey request.
 function browser({ remembered = null, get, create }) {
   const ids = {};
+  const made = [];
   const calls = [];
   const store = new Map();
   if (remembered) store.set('cogmer.known', JSON.stringify(remembered));
   globalThis.document = {
     querySelectorAll: () => [],
     getElementById: (id) => (ids[id] ??= element()),
-    createElement: () => element(),
+    createElement: () => { const e = element(); made.push(e); return e; },
   };
   globalThis.location = {
     hostname: 'sign.example.test', pathname: '/sign/',
-    hash: '#' + new URLSearchParams({ mode: 'create', name: 'laptop', templates,
+    hash: '#' + new URLSearchParams({ mode: 'create', templates,
       return: 'http://127.0.0.1:4782/identity' }).toString(),
     assign: (u) => calls.push(['back', u]),
   };
@@ -55,7 +56,9 @@ function browser({ remembered = null, get, create }) {
     assert.ok(b, `no button "${label}" among ${JSON.stringify(buttons().map((x) => x.textContent))}`);
     await b.onclick();
   };
-  return { ids, calls, buttons, press };
+  // field is the input the page made with the id given, such as the name a new user is asked.
+  const field = (id) => made.find((e) => e.id === id);
+  return { ids, calls, buttons, press, field };
 }
 
 let loads = 0;
@@ -69,12 +72,21 @@ async function load(page) {
 const cancelled = () => { throw Object.assign(new Error('The operation either timed out or was not allowed.'), { name: 'NotAllowedError' }); };
 const labels = (page) => page.buttons().map((b) => b.textContent);
 
-test('with nothing remembered, the page asks whether the user is new, and a new user makes a passkey with no request for one first', async () => {
+test('with nothing remembered, the page asks whether the user is new, and a new user is asked their name and makes a passkey with no request for one first', async () => {
   const page = await load(browser({ get: cancelled, create: cancelled }));
   assert.deepEqual(labels(page), ['I am new to cogmer', 'I already have a cogmer passkey']);
   await page.press('I am new to cogmer');
+  // The name colleagues will see is asked only now, in a field that starts empty, and is required.
+  assert.deepEqual(labels(page), ['Make my passkey']);
+  assert.equal(page.field('name').value, '');
+  await page.press('Make my passkey');
+  assert.deepEqual(page.calls, []);
+  assert.match(page.ids.out.textContent, /Give the name/);
+  page.field('name').value = 'Ann';
+  await page.press('Make my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['create']);
   assert.equal(page.calls[0][1].publicKey.rp.id, 'example.test');
+  assert.equal(page.calls[0][1].publicKey.user.name, 'Ann');
   // Cancelling the new passkey brings the choices back.
   assert.deepEqual(labels(page), ['I am new to cogmer', 'I already have a cogmer passkey']);
   assert.match(page.ids.out.textContent, /No passkey was made/);
@@ -86,6 +98,8 @@ test('a user who says they have a passkey and cancels its request is brought bac
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
   assert.deepEqual(labels(page), ['I am new to cogmer', 'I already have a cogmer passkey']);
   assert.match(page.ids.out.textContent, /No passkey was chosen/);
+  // A user with a passkey is never asked a name.
+  assert.equal(page.field('name'), undefined);
 });
 
 test('a remembered user is offered one tap first, and a new identity, and a cancelled signature brings the choices back', async () => {
@@ -99,7 +113,9 @@ test('a remembered user is offered one tap first, and a new identity, and a canc
   assert.equal(Buffer.from(page.calls[0][1].publicKey.allowCredentials[0].id).toString(), 'cred');
   assert.deepEqual(labels(page), ['Continue with my passkey', 'Use a different cogmer passkey', 'Start a new cogmer identity']);
   assert.match(page.ids.out.textContent, /did not sign/);
-  // From there, a new identity makes a passkey with no request for the remembered one.
+  // From there, a new identity asks the name and makes a passkey with no request for the remembered one.
   await page.press('Start a new cogmer identity');
+  page.field('name').value = 'Ann';
+  await page.press('Make my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get', 'create']);
 });

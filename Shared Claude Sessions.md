@@ -823,9 +823,11 @@ A user chooses the display name other people see for them when their identity is
 before the name first leaves any machine. Only other people see the name, so its owner
 has no later moment at which they would notice it is wrong.
 
-The daemon's page asks for the name with an empty field and offers no guess, because a
-name inferred from the operating-system account, which is David on a laptop and Ec2-user
-in a container, would travel as though the user had chosen it.
+The page that makes the identity asks for the name with an empty field and offers no guess,
+because a name inferred from the operating-system account, which is David on a laptop and
+Ec2-user in a container, would travel as though the user had chosen it. On a user's own
+computer that is the signing page, which asks only once the user says they are new to cogmer,
+so that a user adding a machine to the identity they already have is not asked for a name.
 
 A user's display name is the same from every one of their machines, because colleagues
 know one user, and two names for one user would read as two users.
@@ -3232,8 +3234,9 @@ to type and is guided from there.
 
 While a machine has no identity, the model in each session on it is told at the session's start that
 cogmer's setup is unfinished and that the start command comes next, so that a user who asks their
-assistant how to start with cogmer is told the one way in. Once the identity exists, a session's start
-says nothing of setup.
+assistant how to start with cogmer is told the one way in. The model is told to mention none of it
+unless the user asks about cogmer, so that a session started for something else is not steered to
+cogmer. Once the identity exists, a session's start says nothing of setup.
 
 Where a cogmer page asks the user to run a command next that a Claude session can take, it is a
 button that opens Claude with the command filled in and unsent, beside the same line to copy, so that

@@ -278,7 +278,7 @@ async function createAndSign(name, templates) {
     go.onclick = () => sign(challenge, made.id).then(resolve, reject);
   });
   remember(user, made.id, custody.machine);
-  const back_ = { mode: "created", id: made.id, publicKey: made.publicKey,
+  const back_ = { mode: "created", id: made.id, publicKey: made.publicKey, name,
     s0authenticatorData: signed.authenticatorData, s0clientDataJSON: signed.clientDataJSON, s0signature: signed.signature };
   if (task) {
     back_.task = fr.task;
@@ -295,11 +295,54 @@ async function createAndSign(name, templates) {
   back(back_);
 }
 
+// askName asks a user who said they are new to cogmer for the name their colleagues will see, which
+// also names their passkey, and runs then with it. The field starts with the name the page that sent
+// the user here gave, or empty, since a guessed name is never presented as one the user chose (D-095,
+// whether a name was chosen is recorded, and never inferred). Back returns to the choices.
+function askName(given, then, back) {
+  out.textContent = "";
+  const box = document.createElement("div");
+  box.className = "card";
+  const l = document.createElement("label");
+  l.htmlFor = "name";
+  l.className = "field";
+  l.textContent = "The name your colleagues will see";
+  const input = document.createElement("input");
+  input.id = "name";
+  input.autocomplete = "off";
+  input.maxLength = 64;
+  input.value = given;
+  const note = document.createElement("p");
+  note.className = "card-note";
+  note.textContent = "It is shown beside what you ask in a shared room, and names your passkey, so you can find it later.";
+  box.append(l, input, note);
+  what.className = "cards";
+  what.replaceChildren(box);
+  full.hidden = true;
+  head("What should colleagues call you?", "Then your browser makes your passkey and asks where to save it.");
+  go.className = "primary";
+  go.textContent = "Make my passkey";
+  go.hidden = false;
+  go.onclick = () => {
+    const n = input.value.trim().slice(0, 64);
+    if (!n) {
+      out.textContent = "Give the name your colleagues will see.";
+      return;
+    }
+    return then(n);
+  };
+  stop.className = "secondary";
+  stop.textContent = "Back";
+  stop.hidden = false;
+  stop.onclick = back;
+  input.focus();
+}
+
 // continueWith is the one way in for a machine with no user (D-398, a machine is added with the
 // user's passkey alone). The page asks first whether the user is new to cogmer or has a cogmer
 // passkey (D-426, the signing page asks whether the user is new to cogmer before it asks for a
-// passkey). A new user's passkey is made at once, with no request for one first, and signs the
-// first run's records (D-397); a user's passkey signs where the new machine runs, and the page hands
+// passkey). A new user is asked the name colleagues will see, and their passkey is then made, with
+// no request for one first, and signs the first run's records (D-397); a user's passkey signs where the new machine runs, and the page hands
 // that back for one of the user's machines to add it. A browser that remembers the user offers that
 // passkey first, for one tap, beside a different passkey and a new identity. A passkey that does
 // not answer or does not sign brings the user back to the choices, and nothing is made in its place.
@@ -362,16 +405,19 @@ function continueWith(name, templates) {
     }
     await signCustody(user, id, user === mem.user ? mem.machines : []);
   };
-  const makeNew = async () => {
+  const makeNew = () => {
     busy();
-    out.textContent = "";
-    try {
-      await createAndSign(name, templates);
-    } catch (e) {
-      choose(e.name === "NotAllowedError"
-        ? "No passkey was made, or it did not sign, so nothing was sent."
-        : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
-    }
+    askName(name, async (n) => {
+      busy();
+      out.textContent = "";
+      try {
+        await createAndSign(n, templates);
+      } catch (e) {
+        choose(e.name === "NotAllowedError"
+          ? "No passkey was made, or it did not sign, so nothing was sent."
+          : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
+      }
+    }, () => choose(""));
   };
   // choose offers the choices, with why the user is back at them, when they are.
   const choose = (why) => {
@@ -383,8 +429,8 @@ function continueWith(name, templates) {
     const choices = remembered
       ? [["Continue with my passkey", shorten(mem.user), () => signCustody(mem.user, mem.credential, mem.machines), true],
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
-        ["Start a new cogmer identity", `Makes a new passkey, named ${name}, and a second identity, which colleagues meet as someone new and which is in no room yet.`, makeNew]]
-      : [["I am new to cogmer", `Makes your passkey, named ${name}. Your browser asks where to save it.`, makeNew],
+        ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
+      : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],
         ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, and one of your machines adds it to your identity.", findPasskey]];
     if (remembered) {
       head("Welcome back", "This browser remembers your cogmer passkey, so one tap adds this machine to your identity.");
@@ -411,12 +457,13 @@ async function main() {
   }
   const host = new URL(ret).host;
   if (mode === "create") {
-    const name = (params.get("name") || "cogmer").slice(0, 64);
+    const given = (params.get("name") || "").slice(0, 64);
+    const name = given || "cogmer";
     const templates = params.get("templates") ? decodeRecord(params.get("templates")) : null;
     // A hosted machine's claim makes its user's first identity (D-360), and a daemon on the user's
     // own computer takes the passkey's answer either way (D-398).
     if (templates && hostedName(ret) === null) {
-      continueWith(name, templates);
+      continueWith(given, templates);
       return;
     }
     if (templates) {
