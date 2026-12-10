@@ -1,20 +1,54 @@
 #!/usr/bin/env bash
 # A PreToolUse hook on Bash. Before a `git push` that sends added or changed decisions,
-# it asks for the decision-consistency skill unless that check has run for the commit
+# it asks for the decision-consistency skill unless that check has run for the decisions
 # being pushed. It fails open: anything it cannot work out lets the push through.
+#
+# It checks the repository the push runs in, which is often a worktree rather than the
+# project directory. That is the session's working directory, from the hook input's `cwd`,
+# moved by a leading `cd <dir> &&` or `cd <dir>;` and by `git -C <dir> push`.
 input=$(cat)
-cmd=$(printf '%s' "$input" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("tool_input",{}).get("command",""))' 2>/dev/null) || exit 0
-case "$cmd" in *"git push"*) ;; *) exit 0 ;; esac
-
-cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
+dir=$(printf '%s' "$input" | python3 -I -c '
+import json, os, re, shlex, sys
+d = json.load(sys.stdin)
+cmd = (d.get("tool_input") or {}).get("command") or ""
+push = re.search(r"\bgit\s+(?:-C\s+(\"[^\"]*\"|\x27[^\x27]*\x27|\S+)\s+)?push\b", cmd)
+if not push:
+    sys.exit(0)
+def path(word):
+    return os.path.expanduser(os.path.expandvars(shlex.split(word)[0]))
+where = d.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or "."
+cd = re.match(r"\s*cd\s+(\"[^\"]*\"|\x27[^\x27]*\x27|\S+)\s*(?:&&|;)", cmd)
+if cd:
+    where = os.path.join(where, path(cd.group(1)))
+if push.group(1):
+    where = os.path.join(where, path(push.group(1)))
+print(where)
+' 2>/dev/null) || exit 0
+[ -n "$dir" ] || exit 0
+cd "$dir" 2>/dev/null || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
-base=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null) || base=origin/main
-changed=$(git diff --name-only --diff-filter=AMR "$base"..HEAD -- docs/decisions/ 2>/dev/null |
-  grep -v -e '/areas\.md$' -e '/README\.md$') || exit 0
-[ -n "$changed" ] || exit 0
-head=$(git rev-parse HEAD) || exit 0
-[ -e "$(git rev-parse --git-dir)/decision-consistency/$head" ] && exit 0
 
-list=$(printf '%s' "$changed" | tr '\n' ' ')
-reason="This push changes decisions that have not been checked against the other active decisions: $list. Run the decision-consistency skill on them, which runs in a subagent and records that it ran, report its findings to the user, and push again only if the user still wants to."
+# The decisions pushed are those changed by commits that no remote-tracking ref holds,
+# which are the commits a push sends. A diff against one ref overstates them: origin/main
+# is only as fresh as the last fetch, and on a clone that pushes branches and rarely
+# fetches it lags by hundreds of commits, while the refs of branches pushed from the clone
+# move with each push. This reads only local refs, so it needs no network. `--cc` adds
+# what a merge commit changed beyond its parents. A clone with no remote-tracking ref has
+# nothing to compare with, and is let through.
+[ -n "$(git for-each-ref --count=1 refs/remotes)" ] || exit 0
+changed=$(git log --format= --name-only --diff-filter=AMR --cc HEAD --not --remotes -- docs/decisions/ 2>/dev/null |
+  sort -u | grep -v -e '^$' -e '/areas\.md$' -e '/README\.md$') || exit 0
+list=
+for f in $changed; do
+  git cat-file -e "HEAD:$f" 2>/dev/null && list="$list$f "
+done
+[ -n "$list" ] || exit 0
+
+# The check is recorded under the tree of docs/decisions it read, so a later commit that
+# leaves the decisions as they were keeps it. The record is in the clone's common git
+# directory, which every worktree of the clone shares.
+tree=$(git rev-parse HEAD:docs/decisions 2>/dev/null) || exit 0
+[ -e "$(git rev-parse --git-common-dir)/decision-consistency/$tree" ] && exit 0
+
+reason="This push from $(pwd) sends decisions that have not been checked against the other active decisions: ${list% }. Run the decision-consistency skill in $(pwd), which runs in a subagent and records that it ran. Fix its clear findings, give the person a short summary with open questions highlighted, and push again only if the person says to."
 python3 -I -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":sys.argv[1]}}))' "$reason"

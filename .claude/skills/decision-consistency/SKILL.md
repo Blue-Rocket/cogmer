@@ -15,15 +15,17 @@ reports and never edits a decision. The person decides what to change.
 
 ## 1. Find the changed decisions
 
-If the arguments name decision files or numbers, check those. Otherwise take the
-decisions the push would send:
+Run every command in the checkout being pushed, which the push hook names, since each
+worktree has its own HEAD. If the arguments name decision files or numbers, check
+those. Otherwise take the decisions changed by the commits that no remote-tracking ref
+holds, which are the commits a push sends:
 
 ```
-git diff --name-only --diff-filter=AMR @{upstream}..HEAD -- docs/decisions/
+git log --format= --name-only --diff-filter=AMR --cc HEAD --not --remotes -- docs/decisions/ | sort -u
 ```
 
-With no upstream, compare with `origin/main`. Leave out `areas.md` and `README.md`.
-If nothing is left, say so and stop.
+Leave out `areas.md`, `README.md` and any file HEAD no longer holds. If nothing is
+left, say so and stop.
 
 ## 2. Gather what each one touches
 
@@ -89,12 +91,14 @@ covers those.
 
 ## 4. Record that the check ran, and report
 
-Record that this check ran for the commit being pushed, whatever it found, so that
-the push hook lets the push through:
+Record that this check ran for the decisions being pushed, whatever it found, so that
+the push hook lets the push through. The record is named for the tree of
+`docs/decisions` at HEAD, so a later commit that leaves the decisions unchanged keeps
+it, and it is kept in the git directory every worktree of the clone shares:
 
 ```
-mkdir -p "$(git rev-parse --git-dir)/decision-consistency" &&
-  touch "$(git rev-parse --git-dir)/decision-consistency/$(git rev-parse HEAD)"
+d="$(git rev-parse --git-common-dir)/decision-consistency" && mkdir -p "$d" &&
+  touch "$d/$(git rev-parse HEAD:docs/decisions)"
 ```
 
 Then report, grouped by changed decision: each finding's kind from section 3, the two

@@ -40,7 +40,9 @@ and how to run it.
 - **Check changed decisions against the rest before pushing them.** No test reads two
   decisions against each other. A push that changes `docs/decisions/` is stopped by a
   hook in the project's Claude Code settings until the `decision-consistency` skill has
-  run for that commit, in a subagent, and its findings go to the person.
+  run for those decisions in a subagent and recorded that it ran, and a short summary of
+  its findings, with open questions highlighted, goes to the person. Fix the clear
+  findings, leave the arguable ones to the person, and push only when the person says to.
 - **Corrections are clean replacements.** Leave no superseded text, and do not narrate
   what the old text said.
 - **Give every `§`, `D-NNN` and `B-NN` a few words**, such as "D-054 (verification
