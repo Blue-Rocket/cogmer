@@ -1162,8 +1162,8 @@ A hosted machine says, when it joins an enclave that does not allow its operator
 view of the enclave, that it holds none of the enclave and why, so that a user is not left
 wondering why it shows nothing.
 
-A guest admitted to an enclave receives its turns, and the images those turns name, only from
-their admission on, so that what guests said and showed before someone arrived stays with those
+A guest admitted to an enclave receives its turns only from their admission on, and only the
+images those turns name, so that what guests said and showed before someone arrived stays with those
 who were there.
 
 A guest's turns in an enclave after a newcomer's admission, and the images only those turns
@@ -2223,8 +2223,8 @@ colleague's disk or hold up the room.
 An image with more pixels than a screen of a few thousand pixels on a side is not sent, shown or kept, and the
 turn says so, so that a small file holding an enormous picture cannot stall a colleague's browser.
 
-A colleague's daemon fetches an image from any machine that holds it, so the image is available while its
-author is offline.
+A colleague's daemon fetches an image from any machine that holds it and would give it to that colleague's
+machine, so the image is available while its author is offline.
 
 A machine gives an image to another machine only when it would send that machine a turn that names the
 image, so that an image never reaches someone the turns it was pasted into are kept from.
