@@ -564,16 +564,6 @@ slice of the second run, and none has a choice taken yet:
 - Whether a colleague holding shares of the recovery phrase could recover a user who has lost
   it, which no decision has examined.
 
-**Whether a Codex cloud task can be a cloud session is not known.** The cloud key, its session
-certificates and the fetch of the user's lists depend only on `COGMER_CLOUD_KEY` being set
-(`cmd/cogmer/cloud.go`, read on 2026-10-27), and so need nothing of a host. The WebSocket relay
-switch tests `CLAUDE_CODE_REMOTE`, the plugin reaches the cloud through claude.ai's marketplace
-sync, and the environment's variable is set in a Claude Code environment's settings, and each of
-those is a Claude Code fact. D-201 (Claude Code and Codex are supported hosts) covers Codex CLI and
-desktop sessions and not a cloud task, and nothing has shown whether a Codex cloud task loads the
-plugin's hooks, accepts an environment variable and reaches the relay. A run in one, as
-`docs/work/cloud-run.md` was run in a Claude Code environment, would answer it.
-
 **Two checks of a cloud session in a room with a paired machine are not shown.**
 
 `docs/work/cloud-run.md` is the run that shows a cloud session in a room with a paired machine,
