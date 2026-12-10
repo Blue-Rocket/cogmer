@@ -8,8 +8,8 @@ import (
 )
 
 // A user made from a recovery phrase has an Ed25519 master key, which the general release never
-// makes and still verifies, since colleagues' rooms hold records it signed (D-372, a state directory from a release before passkey identities
-// is never run by the general release). Tests make such users from 16 bytes,
+// makes (D-372, a state directory from a release before passkey identities is never run by the
+// general release). Tests make such users from 16 bytes,
 // derived as the releases before passkey identities derived them.
 
 const masterKeyInfo = protocolNamespace + "/master-key/v1"

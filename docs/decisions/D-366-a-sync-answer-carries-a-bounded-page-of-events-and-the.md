@@ -9,6 +9,6 @@
 - *A page cut by the room's order alone.* A page that ends among one signer's events can leave a gap in that signer's run behind a later one of another signer, and the asker would then ask from the same sequences again.
 - *Keeping the unpaged protocol readable beside pages, so that a machine of an earlier version still syncs.* An upgraded machine would still answer a whole room to an older one and read a whole room from it, which is the failure paging is for. On 2026-11-29 the person who directs cogmer said "we should avoid needing to be backward compatible for unbounded pulls".
 
-**Limits.** A guest-list change, and a signer's first event from before user identities, is sent at every page while the asker's run of its signer waits on a turn, which costs a few hundred bytes for each change and the size of each such first event.
+**Limits.** A guest-list change is sent at every page while the asker's run of its signer waits on a turn, which costs a few hundred bytes for each change.
 
-**Revisit when** a room's changes to its guest list and its signers' first events from before user identities come to more than a page holds, or a daemon's memory is found to grow with the pages one poll reads.
+**Revisit when** a room's changes to its guest list come to more than a page holds, or a daemon's memory is found to grow with the pages one poll reads.

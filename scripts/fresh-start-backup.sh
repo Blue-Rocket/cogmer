@@ -38,7 +38,7 @@ if [ -n "$pids" ]; then
 fi
 
 echo "2. Moving $state to $backup/state."
-mkdir -p "$backup/history" || exit 1
+(umask 077 && mkdir -p "$backup/history") || exit 1
 if ! mv "$state" "$backup/state"; then
   echo "   The move failed, and $state is as it was."
   exit 1
