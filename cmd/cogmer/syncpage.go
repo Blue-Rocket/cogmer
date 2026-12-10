@@ -10,8 +10,7 @@ import (
 // the one that pages is answered with this version and no events, which tells its user to
 // upgrade, since that version would answer or expect a whole room at once.
 //
-// The page holds the changes to the guest list first, with each signer's first event from
-// before user identities (D-364), since the receiver judges every other event by the list
+// The page holds the changes to the guest list first, since the receiver judges every other event by the list
 // they make (D-235, a room's one guest list), and then the
 // other events in the order the room lists them, each signer's from the sequence after the
 // one the asker holds, so that every signer's part of a page continues the asker's run.
