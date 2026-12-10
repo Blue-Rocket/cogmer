@@ -449,30 +449,6 @@ func TestAChangeSharingItsMachinesSequenceCountsForNobody(t *testing.T) {
 	wantGuestDiscarded(t, l, forged, "shares its machine's sequence")
 }
 
-// A room from before user identities is founded by the users given as its founders,
-// each admitted as a founding self-invitation admits its creator, and a founder
-// lifts no revocation (D-243, a room from before user identities takes one guest list).
-func TestFoundersOfARoomFromBeforeUserIdentities(t *testing.T) {
-	var evs []GuestEvent
-	add := func(e GuestEvent) string {
-		e.EventID = fmt.Sprintf("ev%03d", len(evs))
-		evs = append(evs, e)
-		return e.EventID
-	}
-	add(GuestEvent{Author: "alice", Machine: "alice/laptop", Sequence: 7, Kind: GuestInvite, Subject: "carol"})
-	l := ResolveGuests("an-old-room", evs, "alice", "bob")
-	wantOnList(t, l, map[string]bool{"alice": true, "bob": true, "carol": true})
-	if l := ResolveGuests("an-old-room", evs); len(l.Admitted) != 0 {
-		t.Fatalf("a room with no founders and no founding invitation admits %v", l.Admitted)
-	}
-
-	r := add(GuestEvent{Author: "alice", Machine: "alice/laptop", Sequence: 8, Kind: GuestRevoke, Subject: "bob",
-		Cutoffs: map[string]int64{"bob/laptop": 3}})
-	wantOnList(t, ResolveGuests("an-old-room", evs, "alice", "bob"), map[string]bool{"bob": false})
-	add(GuestEvent{Author: "alice", Machine: "alice/laptop", Sequence: 9, Kind: GuestInvite, Subject: "bob", Lifts: []string{r}})
-	wantOnList(t, ResolveGuests("an-old-room", evs, "alice", "bob"), map[string]bool{"bob": true})
-}
-
 // settleRounds stops at its cap, and judges the rounds by their later half, when
 // no state repeats before it.
 func TestSettleRoundsStopsAtItsCap(t *testing.T) {
@@ -508,7 +484,7 @@ func TestAContrivedRecordStopsAtTheRoundCap(t *testing.T) {
 		g.revoke(users[length-1], 2, users[0], nil)
 		n++
 	}
-	l, rounds := resolveGuests(g.room, g.events, nil)
+	l, rounds := resolveGuests(g.room, g.events)
 	if cap := guestRoundCap(len(g.events) - 1); rounds != cap {
 		t.Fatalf("ran %d rounds; want the cap of %d, which a record this contrived reaches", rounds, cap)
 	}
@@ -531,7 +507,7 @@ func TestALongChainOfInvitationsSettlesBeforeTheCap(t *testing.T) {
 		g.invite(prev, int64(2+i), next)
 		prev = next
 	}
-	l, rounds := resolveGuests(g.room, g.events, nil)
+	l, rounds := resolveGuests(g.room, g.events)
 	if rounds >= guestRoundCap(len(g.events)-1) {
 		t.Fatalf("an honest chain reached the cap after %d rounds", rounds)
 	}

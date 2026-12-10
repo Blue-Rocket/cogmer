@@ -70,11 +70,6 @@ type GuestList struct {
 	Founding  *EnclaveFounding
 	Changes   []GuestEvent // the counted changes, sorted, for the view
 	Discarded []Discarded
-	// Aliases maps a machine key that signed events before its user existed to the
-	// user, so that Counts reads such an event as the user's (D-242, a machine key from
-	// before the user identity carries its turns to its user). ResolveGuests leaves it
-	// empty, and the daemon fills it from what it knows.
-	Aliases map[string]string
 }
 
 // guestKey is a canonical encoding of an event, which orders events and finds
@@ -117,7 +112,7 @@ func normalGuestEvent(e GuestEvent) GuestEvent {
 type guestState struct {
 	counted  []bool                      // by index into the room's invitations
 	revoked  []bool                      // by index into the room's revocations
-	ever     map[string]bool             // the founders and every subject of a counted invitation
+	ever     map[string]bool             // the founder and every subject of a counted invitation
 	revsOf   map[string]map[string]bool  // revoked user to counted revocations' identifiers
 	cutoffs  map[string]map[string]int64 // revoked user to machine key to last counting sequence
 	admitted map[string]bool             // each user ever invited to whether on the list
@@ -290,12 +285,7 @@ func settleRounds[S any](start S, key string, step func(S) (S, string), cap int)
 	return states[len(states)/2:], rounds
 }
 
-// ResolveGuests computes room's guest list from its guest events. founders are the
-// users who found a room made before user identities, which has no founding
-// self-invitation: the users whose machines signed its turns under the scheme from
-// before user identities (D-243, a room from before user identities takes one guest
-// list, founded by the users whose machines wrote its turns). A founder is admitted
-// as a founding self-invitation admits its creator, and lifts no revocation.
+// ResolveGuests computes room's guest list from its guest events.
 //
 // It works in rounds because the rules depend on one another in a circle: whether
 // an invitation or a revocation counts depends on its author's cutoff, a cutoff on
@@ -304,7 +294,7 @@ func settleRounds[S any](start S, key string, step func(S) (S, string), cap int)
 // the last turn that counts). A single pass has to break the circle somewhere, and
 // breaking it by ignoring cutoffs lets an expelled guest invite an accomplice after
 // the cutoff, or expel every guest who remains. So each round starts from a set of
-// counted changes, beginning with the founders alone, derives who was ever invited,
+// counted changes, beginning with the founding alone, derives who was ever invited,
 // the cutoffs and the list from it, and takes the changes that state counts as the
 // next set, until a set repeats.
 //
@@ -322,13 +312,13 @@ func settleRounds[S any](start S, key string, step func(S) (S, string), cap int)
 // nobody (D-027, a sequence conflict is quarantined), so that a revoked user cannot
 // sign a change under a sequence within the cutoff. The caller leaves out a change
 // that shares its sequence with an event of another kind.
-func ResolveGuests(room string, events []GuestEvent, founders ...string) *GuestList {
-	g, _ := resolveGuests(room, events, founders)
+func ResolveGuests(room string, events []GuestEvent) *GuestList {
+	g, _ := resolveGuests(room, events)
 	return g
 }
 
 // resolveGuests is ResolveGuests, which also reports how many rounds it ran.
-func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestList, int) {
+func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 	g := &GuestList{
 		Room:     room,
 		Admitted: map[string]bool{},
@@ -375,9 +365,6 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 	}
 
 	var founding, invites, revokes []GuestEvent
-	for _, u := range founders {
-		founding = append(founding, GuestEvent{EventID: founderEventID(u), Author: u, Kind: GuestInvite, Subject: u})
-	}
 	for _, e := range unique {
 		if len(slot[place{e.Machine, e.Sequence}]) > 1 {
 			discard(e, "a change that shares its machine's sequence with a different change, so it counts for nobody (D-027, a sequence conflict is quarantined)")
@@ -418,7 +405,7 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 		}
 	}
 
-	// The rounds, from the founders alone, until a set of counted changes repeats.
+	// The rounds, from the founding alone, until a set of counted changes repeats.
 	counted, revoked := make([]bool, len(invites)), make([]bool, len(revokes))
 	loop, rounds := settleRounds(newGuestState(founding, invites, revokes, counted, revoked), countedKey(counted, revoked),
 		func(s *guestState) (*guestState, string) {
@@ -511,20 +498,12 @@ func resolveGuests(room string, events []GuestEvent, founders []string) (*GuestL
 	return g, rounds
 }
 
-// founderEventID names the founding of a room from before user identities by one
-// of its founders, which is no event, so that the list's changes show it as they
-// show a founding self-invitation.
-func founderEventID(user string) string { return "founder:" + user }
-
 // Counts reports whether user's event with this sequence from machine counts in
 // the room. A user on the list counts in full, including after an earlier
 // cutoff, since the invitation that readmitted them lifted the revocation that
 // set it (D-236). An expelled user's events count up to their machine's cutoff,
 // and a user never invited counts for nothing.
 func (g *GuestList) Counts(user, machine string, sequence int64) bool {
-	if u, ok := g.Aliases[user]; ok {
-		user = u
-	}
 	admitted, ever := g.Admitted[user]
 	if !ever {
 		return false

@@ -62,7 +62,7 @@ type signerCursor struct {
 func (c *signerCursor) head() (*Event, error) {
 	if len(c.buf) == 0 && !c.done {
 		rows, err := c.s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND signer = ?
-			AND peer_sequence > ? AND event_type NOT IN `+guestTypesSQL+` AND NOT `+legacyFirstSQL+`
+			AND peer_sequence > ? AND event_type NOT IN `+guestTypesSQL+`
 			ORDER BY peer_sequence LIMIT ?`,
 			c.room, c.signer, c.after, pageChunk)
 		if err != nil {
@@ -111,15 +111,15 @@ func (s *Store) EventsPageUntil(room string, have, from, until map[string]int64)
 	size := 0
 	full := func() bool { return len(out) >= syncPageEvents || size >= syncPageBytes }
 	// The guest list's changes are few and small, and every one after what the asker holds
-	// is sent whatever the page's bounds, with each signer's first event when it was signed
-	// before user identities, which founds a room from before them (D-243, D-364). A page
+	// is sent whatever the page's bounds (D-364, a daemon keeps of each room only the newest
+	// history its operator's configuration file allows). A page
 	// that stopped among them could hold the same ones at every poll while the asker's run of
 	// their signer waits on a turn. Each signer's are read through the index on the signer
 	// and sequence.
 	var guests []Event
 	for _, k := range signers {
 		rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND signer = ?
-			AND peer_sequence > ? AND (event_type IN `+guestTypesSQL+` OR `+legacyFirstSQL+`) ORDER BY peer_sequence`,
+			AND peer_sequence > ? AND event_type IN `+guestTypesSQL+` ORDER BY peer_sequence`,
 			room, k, have[k])
 		if err != nil {
 			return nil, false, err

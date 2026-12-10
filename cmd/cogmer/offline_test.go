@@ -95,7 +95,7 @@ func introduce(t *testing.T, a, b *offlinePeer, roomID string) {
 	t.Helper()
 	for _, pair := range []struct{ from, to *offlinePeer }{{a, b}, {b, a}} {
 		peer := pair.to.d.id.Peer()
-		if err := pair.from.d.members.Allow(peer, testLabel(pair.from.d.members.colleagueOf(peer))); err != nil {
+		if err := pair.from.d.members.Allow(peer, testLabel(peer)); err != nil {
 			t.Fatal(err)
 		}
 		if err := pair.from.d.members.MarkVerified(peer); err != nil {

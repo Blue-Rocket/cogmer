@@ -23,9 +23,7 @@ import (
 // Every path here is taken only when a chain is presented. A connection, a sync request, a
 // verification step or an offer that presents none is refused before it reaches them (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service). An event a key signed
-// before user identities, which carries no chain, is still read in a room that holds one
-// (D-242, a machine key from before the user identity carries its verification, label and
-// turns to the first user it proves it belongs to).
+// before user identities, which carries no chain, is still read in a room that holds one.
 
 // UserState resolves what this machine holds for user, with the records of extra
 // added when it is given, so that a chain that came with an event or a request is

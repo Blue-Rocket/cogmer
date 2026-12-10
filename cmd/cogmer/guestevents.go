@@ -23,10 +23,7 @@ import (
 // and membership.db caches it, so that every check on a hot path reads a table.
 //
 // A room with no valid founding self-invitation among its events, which is every
-// room a machine with no user identity made, keeps room_guests as its list on a
-// machine that speaks for no user. A machine that speaks for a user computes such a
-// room's list from its events, founded by the users whose machines wrote its turns
-// (D-243, a room from before user identities takes one guest list).
+// room a machine with no user identity made, keeps room_guests as its list.
 
 // guestFormat is the version of the content a guest event carries. Every guest
 // event names it, and a format this build does not know is not a guest event to it,
@@ -149,18 +146,10 @@ func (s *Store) GuestEvents(room string) ([]GuestEvent, error) {
 // lastSequences is, for each machine that signed an event of user in the room, the
 // highest of its sequences this store holds, which a revocation names as its cutoff
 // (D-236, a revocation names the last turn that counts, as the revoking machine saw
-// it). keys are the machine keys that signed for user before user existed, whose
-// earlier events name the key as their peer (D-242).
-func (s *Store) lastSequences(room, user string, keys ...string) (map[string]int64, error) {
-	ids := append([]string{user}, keys...)
-	args := []any{room}
-	marks := make([]string, len(ids))
-	for i, id := range ids {
-		args = append(args, id)
-		marks[i] = "?"
-	}
+// it).
+func (s *Store) lastSequences(room, user string) (map[string]int64, error) {
 	rows, err := s.db.Query(`SELECT COALESCE(signer, peer_id), MAX(peer_sequence) FROM events
-		WHERE room_id = ? AND peer_id IN (`+strings.Join(marks, ",")+`) GROUP BY COALESCE(signer, peer_id)`, args...)
+		WHERE room_id = ? AND peer_id = ? GROUP BY COALESCE(signer, peer_id)`, room, user)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +164,15 @@ func (s *Store) lastSequences(room, user string, keys ...string) (map[string]int
 		out[machine] = seq
 	}
 	return out, rows.Err()
+}
+
+// resolveRoomGuests computes a room's list from the guest events its store holds.
+func (d *Daemon) resolveRoomGuests(store *Store, roomID string) (*GuestList, []GuestEvent, error) {
+	evs, err := store.GuestEvents(roomID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ResolveGuests(roomID, evs), evs, nil
 }
 
 // refreshGuestList computes a room's list from the guest events its store holds and
@@ -203,9 +201,6 @@ func (d *Daemon) guestList(roomID string) *GuestList {
 	if err != nil {
 		log.Printf("guests: could not read the cached list of %s: %v", roomID, err)
 		return nil
-	}
-	if g != nil {
-		g.Aliases = d.aliases()
 	}
 	return g
 }
@@ -355,7 +350,6 @@ func (d *Daemon) inviteUserEvent(roomID, user string) (*Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	user = d.userOf(user)
 	if user == d.id.User {
 		return nil, errors.New("you cannot invite yourself; another guest can invite you back")
 	}
@@ -392,8 +386,7 @@ func (d *Daemon) RevokeUser(roomID, user string) error {
 	if err != nil {
 		return err
 	}
-	user = d.userOf(user)
-	cutoffs, err := store.lastSequences(roomID, user, d.members.linkedKeys(user)...)
+	cutoffs, err := store.lastSequences(roomID, user)
 	if err != nil {
 		return err
 	}

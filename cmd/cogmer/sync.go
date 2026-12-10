@@ -723,7 +723,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	defer readList()
 	for i := range events {
 		ev := events[i]
-		if isTurnType(ev.EventType) && !keptWhatever(&ev) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
+		if isTurnType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
 			continue
 		}
 		guestChange := isGuestEventType(ev.EventType)

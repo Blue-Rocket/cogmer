@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -337,70 +336,6 @@ func (c *syncCounter) wrap(t *testing.T, p *offlinePeer) string {
 		w.WriteHeader(rec.Code)
 		_, _ = io.Copy(w, bytes.NewReader(body))
 	}))
-}
-
-// A machine that deleted the earliest turns of a room from before user identities computes the
-// same guest list as one that holds every turn, since each signer's first event from before
-// them, which makes its user a founder, is never deleted (D-243, a room from before user
-// identities takes one guest list, founded by the users whose machines wrote its turns).
-func TestAPrunedMachineFoundsARoomFromBeforeUsersAsAnUnprunedOneDoes(t *testing.T) {
-	a := newOfflinePeer(t, oldRoom, oldRoomName)
-	b := newOfflinePeer(t, oldRoom, oldRoomName)
-	introduce(t, a, b, oldRoom)
-	// Each machine's key wrote a turn before its user existed, and both machines hold both.
-	legacyTurn(t, legacyKeyOf(a), a, "before a", b)
-	legacyTurn(t, legacyKeyOf(b), b, "before b", a)
-	// Each machine holds the link of the other's key to its user, as a build before this release records it.
-	linkAsAnEarlierBuildDid(t, a.d.members, b.d.id.PeerID, b.d.id.User)
-	linkAsAnEarlierBuildDid(t, b.d.members, a.d.id.PeerID, a.d.id.User)
-	sayBig(t, a, oldRoom, 0, 30)
-	settle(t, a, b, Room{RoomID: oldRoom})
-	noConfig(t, a)
-	writeConfig(t, b, `{"retention": "1MB"}`)
-	b.d.retainPass()
-	if turns, _ := turnsHeld(t, b, oldRoom); len(turns) > 10 {
-		t.Fatalf("the machine with a retention holds %d turns", len(turns))
-	}
-	list := func(p *offlinePeer) string {
-		t.Helper()
-		g, _, err := p.d.resolveRoomGuests(p.store, oldRoom)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var users []string
-		for u, ok := range g.Admitted {
-			if ok {
-				users = append(users, u)
-			}
-		}
-		sort.Strings(users)
-		return strings.Join(users, ",")
-	}
-	if pruned, full := list(b), list(a); pruned != full || strings.Count(full, ",") != 1 {
-		t.Fatalf("the pruned machine admits %q and the unpruned one %q, want the same two users", pruned, full)
-	}
-
-	// A machine that keeps a window is sent each signer's first event from before user
-	// identities however far outside the window it falls.
-	signers, _ := a.store.signers(oldRoom)
-	from := map[string]int64{}
-	for _, k := range signers {
-		from[k] = 1 << 40
-	}
-	page, _, err := a.store.EventsPage(oldRoom, map[string]int64{}, from)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var firsts []string
-	for _, e := range page {
-		if e.PeerSequence == 1 && e.SigVersion != 4 {
-			firsts = append(firsts, e.Content)
-		}
-	}
-	sort.Strings(firsts)
-	if strings.Join(firsts, ",") != "before a,before b" {
-		t.Fatalf("a page past every turn carries the first events %q", firsts)
-	}
 }
 
 // A room whose machine deleted every turn it wrote, under its retention, is not reported as a

@@ -931,3 +931,63 @@ func TestRoomPeersAreItsGuests(t *testing.T) {
 		}
 	}
 }
+
+// A machine given to its user keeps the rooms it joined as sync targets, in a room
+// whose list is room_guests and in one whose list is kept as events.
+func TestAMachineGivenToItsUserStaysARoomsSyncTarget(t *testing.T) {
+	m := testMembership(t)
+	self := testIdentity(t)
+	room, err := m.CreateRoom(self.PeerID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := testIdentity(t)
+	if err := m.Allow(key.PeerID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Invite(room.RoomID, key.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	const bobAt = "cr://bobs-machine@relay.example.test"
+	if err := m.SetPeerEndpoint(key.PeerID, bobAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RecordRoomMachine(room.RoomID, key.PeerID, key.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	u := newTestUser(t)
+	if err := m.AssignMachineUser(key.PeerID, u.id); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.RoomPeers(room.RoomID, self.PeerID); len(got) != 1 || got[0] != bobAt {
+		t.Fatalf("the room's targets are %v once the machine is its user's", got)
+	}
+	if err := m.CacheGuestList(&GuestList{Room: room.RoomID, Admitted: map[string]bool{u.id: true, self.PeerID: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.RoomPeers(room.RoomID, self.PeerID); len(got) != 1 || got[0] != bobAt {
+		t.Fatalf("the room's targets are %v once its list is kept as events", got)
+	}
+}
+
+// Recording a peer with no name keeps the name the user gave them, so joining a room
+// from an invitation leaves the inviter's label.
+func TestAllowWithNoNameKeepsTheLabel(t *testing.T) {
+	m := testMembership(t)
+	p := testIdentity(t)
+	if err := m.Allow(p.PeerID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Allow(p.PeerID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Label(p.PeerID); got != "bob" {
+		t.Fatalf("the label is %q after recording the peer again with no name", got)
+	}
+	if err := m.Allow(p.PeerID, "robert"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Label(p.PeerID); got != "robert" {
+		t.Fatalf("a name given replaced nothing: %q", got)
+	}
+}

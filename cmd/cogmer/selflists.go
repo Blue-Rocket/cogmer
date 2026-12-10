@@ -464,7 +464,7 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 		return err
 	}
 	if v.OfferedBy != "" {
-		if !m.Knows(m.colleagueOf(v.OfferedBy)) {
+		if !m.Knows(v.OfferedBy) {
 			// Nobody is present, so the colleague who offered the room is recorded with
 			// no name, shown by their claim with the end of their key (D-316).
 			if _, err := m.RecordUnattended(id, v.OfferedBy, "", "the offer of "+firstNonEmpty(v.Name, roomID)); err != nil {
@@ -683,14 +683,14 @@ func (m *Membership) settleName(id *Identity, l userLists, peer string, v collea
 	if want == PeerName(peer) {
 		want = ""
 	}
-	known := m.Knows(m.colleagueOf(peer))
+	known := m.Knows(peer)
 	switch {
 	case want == "" && known:
 		return nil
 	case known && m.Label(peer) == want:
 		return nil
 	case known:
-		return m.writeName(m.colleagueOf(peer), want, "")
+		return m.writeName(peer, want, "")
 	}
 	_, err := m.RecordUnattended(id, peer, want, m.copiedFrom(v.LabelBy))
 	return err
@@ -701,7 +701,6 @@ func (m *Membership) settleName(id *Identity, l userLists, peer string, v collea
 // an empty one takes the name back, and a name the user gave it since is used as any
 // name the user gave is (D-184; D-228).
 func (m *Membership) applyMismatch(peer string, v colleagueEntry) error {
-	peer = m.colleagueOf(peer)
 	want := v.Label
 	if want == PeerName(peer) {
 		want = ""
