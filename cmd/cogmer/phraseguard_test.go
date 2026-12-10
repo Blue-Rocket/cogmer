@@ -98,9 +98,9 @@ func snapshotDir(t *testing.T, dir string) map[string]string {
 // A daemon that finds a state directory from before this release, one whose identity was made from
 // a recovery phrase or one a release before user identities wrote, leaves every file of it as it
 // was and runs nothing as its user, and the only file it adds is its state mark, which says what
-// to install. A command says the same, and a hook says nothing (D-372, a state directory from
-// a release before passkey identities runs only in the move release).
-func TestAStateDirectoryFromBeforeIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing.T) {
+// to do. A command says the same, and a hook says nothing (D-372, a state directory from
+// a release before passkey identities is never run by the general release).
+func TestAStateDirectoryFromBeforeIsLeftUntouchedAndToldToBackUpAndStartFresh(t *testing.T) {
 	bin := buildVersion(t, t.TempDir(), "0.11.0")
 	for name, make := range map[string]func(*testing.T) (string, map[string]string){
 		"a recovery phrase's":         phraseStateDir,
@@ -151,7 +151,7 @@ func earlierStateIsLeftUntouched(t *testing.T, bin, home string, before map[stri
 	}
 	for _, args := range [][]string{{"whoami"}, {"rooms"}, {"stop"}} {
 		out, code := run("", args...)
-		if code != 0 || strings.TrimSpace(out) != needsMoveText {
+		if code != 0 || strings.TrimSpace(out) != freshStartText {
 			t.Errorf("cogmer %v exited %d and said:\n%s", args, code, out)
 		}
 	}
@@ -171,7 +171,7 @@ func earlierStateIsLeftUntouched(t *testing.T, bin, home string, before map[stri
 		}
 	}
 	f := markLine(t, home)
-	if f[0] != needsMoveState || f[2] != needsMoveText {
+	if f[0] != needsMoveState || f[2] != freshStartText {
 		t.Errorf("the daemon's mark is %q", f)
 	}
 
@@ -205,7 +205,7 @@ func earlierStateIsLeftUntouched(t *testing.T, bin, home string, before map[stri
 		}
 		return v.System, v.H.C
 	}
-	if system, context := start("127.0.0.1:1"); system != needsMoveText || !strings.Contains(context, needsMoveText) {
+	if system, context := start("127.0.0.1:1"); system != freshStartText || !strings.Contains(context, freshStartText) {
 		t.Errorf("the session's start showed %q and told the model %q", system, context)
 	}
 	// A daemon of an earlier release that still runs for the identity does not hide the line.
@@ -213,15 +213,15 @@ func earlierStateIsLeftUntouched(t *testing.T, bin, home string, before map[stri
 		_, _ = w.Write([]byte(`{"ok":true,"peerId":"x","version":"0.10.5"}`))
 	}))
 	defer older.Close()
-	if system, _ := start(strings.TrimPrefix(older.URL, "http://")); system != needsMoveText {
+	if system, _ := start(strings.TrimPrefix(older.URL, "http://")); system != freshStartText {
 		t.Errorf("beside a daemon of an earlier release, the session's start showed %q", system)
 	}
 }
 
 // A passkey identity, and a machine with no identity yet or with no user identity yet, whose data
 // carries this release's version, are not taken for a state directory from before. An identity
-// made from a phrase, one with no user and no data version, and a move the move release has not
-// finished are.
+// made from a phrase, one with no user and no data version, and an unfinished move to a passkey
+// identity are.
 func TestOnlyAStateDirectoryFromBeforeIsGuarded(t *testing.T) {
 	home := filepath.Join(t.TempDir(), ".cogmer")
 	t.Setenv("COGMER_HOME", home)
@@ -237,7 +237,7 @@ func TestOnlyAStateDirectoryFromBeforeIsGuarded(t *testing.T) {
 	for _, f := range movedFiles {
 		writeFile(t, filepath.Join(home, f), []byte("[]"))
 		if !earlierStateHere() {
-			t.Errorf("a state directory holding %s, which a move left for the move release to take in, is not guarded", f)
+			t.Errorf("a state directory holding %s, which an unfinished move left for the new identity to take in, is not guarded", f)
 		}
 		if err := os.Remove(filepath.Join(home, f)); err != nil {
 			t.Fatal(err)
@@ -265,6 +265,6 @@ func TestOnlyAStateDirectoryFromBeforeIsGuarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !earlierStateHere() {
-		t.Error("a new state directory the move release staged and did not put in place is not guarded")
+		t.Error("a new state directory that an unfinished move staged beside this one is not guarded")
 	}
 }

@@ -204,7 +204,7 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 // A user whose identity was made from a recovery phrase is refused in the general release for a
 // verification step and an offer, and a machine of theirs is refused a connection though this
 // machine knows the user and the machine passes the check every live act makes (D-372, a state
-// directory from a release before passkey identities runs only in the move release).
+// directory from a release before passkey identities is never run by the general release).
 func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *testing.T) {
 	m := testMembership(t)
 	trust := pinTrust{knows: func(string) bool { return true }, live: func(string, string, Chain) error { return nil }}

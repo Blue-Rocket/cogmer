@@ -98,9 +98,10 @@ for each machine you add, to sign where it runs; and again whenever you certify 
 does not run what an earlier cogmer left on a machine, either an identity made before passkeys from
 a recovery phrase of 18 words or the data of a cogmer from before identities, such as 0.10.5: it
 leaves your identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the
-start of each session say so. That data moves to a passkey with the cogmer move release, which is
-sent to you as a file whose README says how to install it in place of this plugin and move, and you
-install this plugin again once every user of an earlier cogmer has moved. A second machine is added with your passkey: on the new machine, the
+start of each session say so. Run the backup script you were sent, which moves that data into a
+`cogmer-backup-<time>` folder in your home folder, writes each room's prompts and answers there as
+a Markdown file, and removes this plugin; then install cogmer again, as a new user, with a new
+passkey identity and no rooms. A second machine is added with your passkey: on the new machine, the
 page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. Colleagues who
 verified you once see your turns from every one of your machines, each with the machine's name.
 

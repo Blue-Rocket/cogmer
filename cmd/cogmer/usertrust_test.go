@@ -25,7 +25,7 @@ import (
 // master key, a shared key under version 1, and a certificate for each machine the user adds. A
 // user made with newPhraseTestUser has a master key derived from a recovery phrase instead, as an
 // identity of a release before this one has, which this release refuses as a colleague (D-372, a state directory from a release
-// before passkey identities runs only in the move release).
+// before passkey identities is never run by the general release).
 type testUser struct {
 	master  ed25519.PrivateKey
 	id      string

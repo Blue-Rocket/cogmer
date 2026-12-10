@@ -290,7 +290,7 @@ func TestAPublicNameThatDoesNotConnectFallsBackToTheRelay(t *testing.T) {
 	}
 }
 
-// A machine dials no overlay address, which only a machine of the move release advertises, even
+// A machine dials no overlay address, which only a machine of a release before the general release advertises, even
 // where it records a machine there, and starts no overlay (D-342).
 func TestAMachineDialsNoOverlayAddress(t *testing.T) {
 	_, _, base := useTestRelay(t)
@@ -446,14 +446,14 @@ func TestARelayAddressIsCheckedByTheDaemonBeforeItIsHandedOut(t *testing.T) {
 	}
 }
 
-// A machine is reached through the relay, and reaches a machine of the move release, which
+// A machine is reached through the relay, and reaches a machine of a release before the general release, which
 // advertises an overlay address, at that machine's key: the colleague receives the passkey user's
 // turn at the relay address, and the passkey user's machine receives the colleague's at the
 // colleague's overlay address, both through the relay (D-342, a machine is reached through its
 // domain's relay or at a hosted machine's certified public name).
 func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleague(t *testing.T) {
 	_, _, base := useTestRelay(t)
-	relayAt(t, defaultDomain, base) // where a machine of the move release registers
+	relayAt(t, defaultDomain, base) // where a machine of a release before the general release registers
 	a := newMachine(t)
 	user := makePasskeyUser(t, a, newSoftPasskey(t))
 	room := foundAndSay(t, a, "FROM THE PASSKEY")

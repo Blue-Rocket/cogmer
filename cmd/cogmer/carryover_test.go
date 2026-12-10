@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Reading rooms and machine keys from before user identities, which only the move release links
-// and carries (D-242, a machine key from before the user identity carries its verification, label
+// Reading rooms and machine keys from before user identities, which only a build before this release
+// links and carries (D-242, a machine key from before the user identity carries its verification, label
 // and turns to the first user it proves it belongs to; D-243, a room from before user identities
 // takes one guest list, founded by the users whose machines wrote its turns).
 
@@ -41,9 +41,9 @@ func legacyKeyOf(p *offlinePeer) *Identity {
 	return &Identity{PeerID: p.d.id.PeerID, PeerName: p.d.id.PeerName, private: p.d.id.private}
 }
 
-// linkAsTheMoveReleaseDid records that key is a machine of user, as the move release records it
+// linkAsAnEarlierBuildDid records that key is a machine of user, as a build before this release records it
 // when the machine presents its chain, and gives the machine's rows to the user.
-func linkAsTheMoveReleaseDid(t *testing.T, m *Membership, key, user string) {
+func linkAsAnEarlierBuildDid(t *testing.T, m *Membership, key, user string) {
 	t.Helper()
 	if _, err := m.db.Exec(`INSERT INTO machine_links (machine_key, user, linked_at) VALUES (?,?,?)`,
 		key, user, time.Now().UTC().Format(time.RFC3339)); err != nil {
@@ -66,7 +66,7 @@ func TestARoomFromBeforeUserIdentitiesIsFoundedByTheUsersItsLinksName(t *testing
 	aKey, bKey := a.d.id.PeerID, colleague.PeerID
 
 	ub := newTestUser(t)
-	linkAsTheMoveReleaseDid(t, a.d.members, bKey, ub.id)
+	linkAsAnEarlierBuildDid(t, a.d.members, bKey, ub.id)
 	a.d.mu.Lock()
 	g, err := a.d.refreshGuestList(a.store, oldRoom)
 	a.d.mu.Unlock()
@@ -105,7 +105,7 @@ func TestAMachineGivenToItsUserStaysARoomsSyncTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := newTestUser(t)
-	linkAsTheMoveReleaseDid(t, m, key.PeerID, u.id)
+	linkAsAnEarlierBuildDid(t, m, key.PeerID, u.id)
 	if got := m.RoomPeers(room.RoomID, self.PeerID); len(got) != 1 || got[0] != bobAt {
 		t.Fatalf("the room's targets are %v once the machine is its user's", got)
 	}

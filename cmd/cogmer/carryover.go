@@ -8,13 +8,13 @@ import "sort"
 // users whose machines wrote its turns, each machine key standing for the user it proved it
 // belongs to (D-243, a room from before user identities takes one guest list, founded by the users
 // whose machines wrote its turns; D-242, a machine key from before the user identity carries its
-// verification, label and turns to the first user it proves it belongs to). Only the move release
+// verification, label and turns to the first user it proves it belongs to). Only a build before this release
 // links a key to its user and carries such a room into user identities. This release reads the
 // links its state directory holds, and computes such a room's list from them, so that every
 // machine that holds the room computes the same founders.
 
 // machineLinksSchema is the first user each machine key known here as a colleague has
-// proved it belongs to, as the move release recorded it. The first user is final: a second
+// proved it belongs to, as a build before this release recorded it. The first user is final: a second
 // user the key proved it belongs to is recorded as a conflict and carries nothing, since only
 // a copied or stolen key is certified under two users.
 const machineLinksSchema = `

@@ -217,7 +217,7 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 // be this machine's own, the machine must be neither removed nor suspended, and a named
 // peer must be the user or the key itself. A machine of an identity made from a recovery
 // phrase is refused whichever way it would otherwise be known (D-372, a state directory from a release
-// before passkey identities runs only in the move release).
+// before passkey identities is never run by the general release).
 func pinChain(trust pinTrust, expect, got string, c Chain) error {
 	user := c.UserID()
 	if _, err := c.Verify(user, got); err != nil {

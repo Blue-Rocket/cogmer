@@ -47,6 +47,6 @@ without ceremony, which is the limit of self-certifying identifiers.
 admissions. A user identity is created once and lives until its passkey is lost (D-309, a
 user's master key is a passkey for their domain's site), or, for an identity made from a
 recovery phrase, until its phrase is lost or stolen (D-219, a user is a master key that
-certifies machines through a shared key) or its user moves to a passkey identity, which
-colleagues verify again and its rooms invite (D-331, an identity made from a recovery
-phrase moves to a new passkey identity, which its rooms invite).
+certifies machines through a shared key) or its user starts fresh with a passkey identity, which
+colleagues verify again (D-434, a user of a release before passkey identities backs up
+their state directory with a script and installs cogmer fresh).

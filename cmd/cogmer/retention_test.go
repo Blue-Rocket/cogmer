@@ -350,9 +350,9 @@ func TestAPrunedMachineFoundsARoomFromBeforeUsersAsAnUnprunedOneDoes(t *testing.
 	// Each machine's key wrote a turn before its user existed, and both machines hold both.
 	legacyTurn(t, legacyKeyOf(a), a, "before a", b)
 	legacyTurn(t, legacyKeyOf(b), b, "before b", a)
-	// Each machine holds the link of the other's key to its user, as the move release records it.
-	linkAsTheMoveReleaseDid(t, a.d.members, b.d.id.PeerID, b.d.id.User)
-	linkAsTheMoveReleaseDid(t, b.d.members, a.d.id.PeerID, a.d.id.User)
+	// Each machine holds the link of the other's key to its user, as a build before this release records it.
+	linkAsAnEarlierBuildDid(t, a.d.members, b.d.id.PeerID, b.d.id.User)
+	linkAsAnEarlierBuildDid(t, b.d.members, a.d.id.PeerID, a.d.id.User)
 	sayBig(t, a, oldRoom, 0, 30)
 	settle(t, a, b, Room{RoomID: oldRoom})
 	noConfig(t, a)

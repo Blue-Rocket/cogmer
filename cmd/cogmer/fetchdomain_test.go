@@ -5,7 +5,7 @@ import "testing"
 // A machine whose user's master key comes from a recovery phrase, who belongs to no domain,
 // registers with cogmer's relay and fetches cogmer's revocation list, whatever
 // domain its environment names; a passkey user's machine uses its user's domain, and a
-// machine with no user the domain it would make one under (D-372, a state directory from a release before passkey identities runs only in the move release, which moves it to a passkey identity).
+// machine with no user the domain it would make one under (D-372, a state directory from a release before passkey identities is never run by the general release).
 func TestARecoveryPhraseUsersMachineFetchesFromCogmersDomain(t *testing.T) {
 	phrase := &Daemon{id: &Identity{User: newStateUser("phrase").id()}}
 	if got := phrase.fetchDomain(); got != defaultDomain {

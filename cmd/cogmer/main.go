@@ -53,7 +53,7 @@ func main() {
 	}
 	guardRealHome(os.Args[1])
 	// Before anything that could write to the state directory (D-372, a state directory from a
-	// release before passkey identities runs only in the move release).
+	// release before passkey identities is never run by the general release).
 	guardEarlierState(os.Args[1])
 	guardStateDirectory(os.Args[1])
 	switch os.Args[1] {
