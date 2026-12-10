@@ -189,9 +189,9 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// An enclave is served only by a machine it admits, and each guest is sent its turns only
 	// from their admission on, and a guest's turns past it only once the guest acknowledged
 	// them (D-374; D-376; D-377).
+	var serving enclaveServing
 	var until map[string]int64
 	var before map[string]int64
-	var skip map[string]map[int64]bool
 	if d.members.IsEnclave(room.RoomID) {
 		if why := d.enclaveRefusal(d.members.EnclaveCustodians(room.RoomID)); why != "" {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
@@ -202,7 +202,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		until, skip = s.until, s.skip
+		serving, until = s, s.until
 		for k, c := range s.before {
 			if c > req.Have[k] && c > from[k] {
 				if before == nil {
@@ -244,9 +244,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	evs = d.onlyServed(room.RoomID, evs)
-	if len(skip) > 0 {
-		evs = slices.DeleteFunc(evs, func(e Event) bool { return skip[e.signerKey()][e.PeerSequence] })
-	}
+	evs = slices.DeleteFunc(evs, func(e Event) bool { return !serving.sends(&e) })
 	out := make([]wireEvent, 0, len(evs))
 	for _, e := range evs {
 		out = append(out, toWire(e))

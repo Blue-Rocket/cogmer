@@ -334,6 +334,26 @@ type enclaveServing struct {
 	skip map[string]map[int64]bool
 }
 
+// sends reports whether an event is sent to the asker: every event that is not a turn, since
+// the guest list's changes reach every guest, and a turn past before, within until and not
+// skipped. Sync and the image handler both judge a turn by it, so that an image reaches a
+// guest only through a turn the guest receives (D-376, a newcomer receives an enclave's turns
+// from their admission on; D-377, a guest's turns are held from a newcomer until the guest
+// acknowledges them). The zero value sends everything, as an ordinary room does.
+func (s enclaveServing) sends(e *Event) bool {
+	if !isTurnType(e.EventType) {
+		return true
+	}
+	signer := e.signerKey()
+	if e.PeerSequence <= s.before[signer] {
+		return false
+	}
+	if last, ok := s.until[signer]; ok && e.PeerSequence > last {
+		return false
+	}
+	return !s.skip[signer][e.PeerSequence]
+}
+
 // servingFor computes what of an enclave asker's user is sent. Called with d.mu held, or
 // from a request handler, since it only reads.
 func (d *Daemon) servingFor(store *Store, roomID, asker string) (enclaveServing, error) {

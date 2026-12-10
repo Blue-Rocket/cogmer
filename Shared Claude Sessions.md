@@ -1162,13 +1162,15 @@ A hosted machine says, when it joins an enclave that does not allow its operator
 view of the enclave, that it holds none of the enclave and why, so that a user is not left
 wondering why it shows nothing.
 
-A guest admitted to an enclave receives its turns only from their admission on, so that
-what guests said before someone arrived stays with those who were there.
+A guest admitted to an enclave receives its turns, and the images those turns name, only from
+their admission on, so that what guests said and showed before someone arrived stays with those
+who were there.
 
-A guest's turns in an enclave after a newcomer's admission reach the newcomer only once
-that guest acknowledges them in the view, which shows where the newcomer's machines run,
-and the guest who invited the newcomer has acknowledged them by inviting them, so that
-nobody speaks to a larger audience than they knew about.
+A guest's turns in an enclave after a newcomer's admission, and the images only those turns
+name, reach the newcomer only once that guest acknowledges the newcomer in the view, which
+shows where the newcomer's machines run, and the guest who invited the newcomer has
+acknowledged the newcomer by inviting them, so that nobody speaks to a larger audience than
+they knew about.
 
 A guest is told once in each session, on the screen and never to the model, of each
 newcomer to an enclave they have not acknowledged, and their turns go on reaching everyone
@@ -2223,6 +2225,12 @@ turn says so, so that a small file holding an enormous picture cannot stall a co
 
 A colleague's daemon fetches an image from any machine that holds it, so the image is available while its
 author is offline.
+
+A machine gives an image to another machine only when it would send that machine a turn that names the
+image, so that an image never reaches someone the turns it was pasted into are kept from.
+
+A machine answers a request for an image it will not give as it answers one for an image it does not hold,
+so that a refusal does not tell the asker that the image exists.
 
 The agent session never waits for synchronization with other machines before answering a prompt.
 
