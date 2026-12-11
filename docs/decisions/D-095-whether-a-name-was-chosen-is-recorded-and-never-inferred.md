@@ -4,7 +4,7 @@
 
 **Decision.** `NameChosen` records whether the user's display name was chosen, and is
 never inferred by comparing the name with the guess computed from the operating system
-user. The user chooses the name in the daemon's page when the user identity is made
+user. The user chooses the name when the user identity is made
 (D-230, a user identity is made in the daemon's page the first time the user needs one),
 and any deliberate act of naming sets it, including naming it as the guess. A machine's
 name is a different name: the one the user gives that machine, which its certificate

@@ -24,6 +24,8 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		"a room with a colleague":          {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true, Others: true}, ""},
 		"a passkey user with no colleague": {journey{HasUser: true, Links: true}, "make a room with /cogmer:room-create."},
 		"a passkey user alone in a room":   {journey{HasUser: true, Links: true, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},
+		"a passkey user's room, asked from another session": {journey{HasUser: true, Links: true, MachineRoom: true},
+			"/cogmer:room-invite <what you call them> in the session that is in your room"},
 		"a passkey user awaiting a reply":  {journey{HasUser: true, Links: true, InRoom: true, Awaiting: "Bob"}, "when Bob accepts, open the reply link they send back"},
 		"a reply awaited from no room":     {journey{HasUser: true, Links: true, Awaiting: "Bob"}, "when Bob accepts"},
 		"a reply awaited in a shared room": {journey{HasUser: true, Links: true, InRoom: true, Others: true, Awaiting: "Bob"}, ""},
@@ -66,6 +68,11 @@ func TestAPasskeyUserWithNoColleagueIsToldTheStepTheIdentityPageShows(t *testing
 	room, err := m.CreateRoom(id.PeerID, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Asked from a session that is not in the room, the line names inviting, as the page does once
+	// this machine holds a room, and not making another.
+	if got := nextStepLine(m, id); !strings.Contains(got, "in the session that is in your room") || strings.Contains(got, "room-create") {
+		t.Errorf("a passkey user whose room this session is not in: %q", got)
 	}
 	if err := m.BindSession("s", room.RoomID); err != nil {
 		t.Fatal(err)

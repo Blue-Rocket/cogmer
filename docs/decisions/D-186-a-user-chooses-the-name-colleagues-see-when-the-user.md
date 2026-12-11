@@ -1,10 +1,13 @@
-# D-186 — A user chooses the name colleagues see when the user identity is made in the daemon's page
+# D-186 — A user chooses the name colleagues see when the user identity is made
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** identity, pairing
 
-**Decision.** The user chooses the name colleagues will see in the daemon's page, as a step
-of making the user identity, the first time the user does something that needs it (D-230, a
-user identity is made in the daemon's page the first time the user needs one). That comes
+**Decision.** The user chooses the name colleagues will see as a step of making the user
+identity, the first time the user does something that needs it (D-230, a user identity is made
+in the daemon's page the first time the user needs one). On the user's own computer the signing
+page asks for it once the user says they are new to cogmer (D-426, the signing page asks whether
+the user is new to cogmer before it asks for a passkey), so that a user adding a machine to the
+identity they have is asked for none. That comes
 before the user's identity first travels, so no pairing string carries an identity whose
 name was not offered. `whoami` shows the name plainly and adds the line that it was guessed
 only while it is.
@@ -26,3 +29,5 @@ only while it is.
   and a user would not know to run it.
 - *Showing only the provenance line, or only the name.* One hides the answer and the other
   repeats what the user knows.
+
+**Limits.** On the user's own computer the name is asked on the signing page of D-426 (the signing page asks whether the user is new to cogmer before it asks for a passkey), which rests on D-309 (a user's master key is a passkey for their domain's site), whose status is not built.

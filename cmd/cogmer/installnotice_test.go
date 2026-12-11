@@ -82,8 +82,9 @@ func TestTheInstallNoticeSendsTheUserToStart(t *testing.T) {
 }
 
 // The model is told at a session's start that setup is unfinished, and that the next step is the start
-// command in the host's own form, while this machine has no identity, and nothing of it once the
-// identity exists or in a cloud session, whose identity its daemon writes (D-432).
+// command in the host's own form, while this machine has no identity, with the instruction to mention
+// none of it unless the user asks about cogmer, and nothing of it once the identity exists or in a
+// cloud session, whose identity its daemon writes (D-432).
 func TestTheSessionStartTellsTheModelSetupIsUnfinishedOnlyWithNoIdentity(t *testing.T) {
 	bin := noticeStand(t)
 	context := func(v map[string]any) string {
@@ -101,6 +102,7 @@ func TestTheSessionStartTellsTheModelSetupIsUnfinishedOnlyWithNoIdentity(t *test
 		}
 		got := context(startHook(t, home, bin, args...))
 		if !strings.Contains(got, "standing policy") || !strings.Contains(got, "its setup is unfinished: this machine has no cogmer identity yet") ||
+			!strings.Contains(got, "Do not mention cogmer or its setup unless the user asks about cogmer") ||
 			!strings.Contains(got, c.start) || strings.Contains(got, c.other) {
 			t.Errorf("%s with no identity was told %q", c.host, got)
 		}

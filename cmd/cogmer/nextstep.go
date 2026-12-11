@@ -8,22 +8,24 @@ import (
 
 // journey is how far a user is from a first shared room, as far as this machine can tell.
 type journey struct {
-	HasUser    bool
-	Peers      int    // peers this machine knows
-	Verified   int    // of them, those whose two words were compared
-	Unverified string // the name of one that was not, when none was
-	InRoom     bool   // this session is in a room
-	Others     bool   // somebody besides this user may enter that room
-	Links      bool   // the user's identity is a passkey, whose machines invite by link
-	Awaiting   string // whom an invitation by link this machine made is for, while it awaits its reply
+	HasUser     bool
+	Peers       int    // peers this machine knows
+	Verified    int    // of them, those whose two words were compared
+	Unverified  string // the name of one that was not, when none was
+	InRoom      bool   // this session is in a room
+	MachineRoom bool   // this machine holds a room, whether or not this session is in it
+	Others      bool   // somebody besides this user may enter that room
+	Links       bool   // the user's identity is a passkey, whose machines invite by link
+	Awaiting    string // whom an invitation by link this machine made is for, while it awaits its reply
 }
 
 // nextStep is the one line that says what a user does next on the way to a first shared room, or
 // nothing once they are there. It is the same line from every command that shows it, so that a
 // user told what to do next by one command is not told something else by another. A user with no
 // identity is told by the command that needs one, which opens the page that makes it. A passkey
-// user who knows no colleague is told the step the identity page shows open: making a room,
-// inviting a colleague, or letting them in once an invitation by link awaits its reply (D-429,
+// user who knows no colleague is told the step the identity page shows open: making a room until
+// this machine holds one, whichever session it is asked from, then inviting a colleague, or letting
+// them in once an invitation by link awaits its reply (D-429,
 // with no command waiting, the identity page shows the next step of making a room, inviting a
 // colleague and letting them in), and never to pair first, since an invitation link verifies a
 // colleague with no pairing (D-404, an invitation link and its reply verify two colleagues over a
@@ -37,8 +39,11 @@ func nextStep(j journey) string {
 	case j.Links && j.Awaiting != "":
 		return "Next step: when " + j.Awaiting + " accepts, open the reply link they send back, and confirm it " +
 			"with your passkey once you are sure it came from them."
-	case j.Peers == 0 && j.Links && !j.InRoom:
+	case j.Peers == 0 && j.Links && !j.InRoom && !j.MachineRoom:
 		return "Next step: make a room with /cogmer:room-create."
+	case j.Peers == 0 && j.Links && !j.InRoom:
+		return "Next step: invite a colleague by sending /cogmer:room-invite <what you call them> in the session " +
+			"that is in your room, which gives you a link to send them."
 	case j.Peers == 0 && j.Links && !j.Others:
 		return "Next step: invite a colleague with /cogmer:room-invite <what you call them>, which gives you a link " +
 			"to send them."
@@ -77,6 +82,9 @@ func nextStepLine(m *Membership, id *Identity) string {
 		return ""
 	}
 	j.Peers = len(known)
+	if rooms, err := m.Rooms(); err == nil && len(rooms) > 0 {
+		j.MachineRoom = true
+	}
 	for _, p := range known {
 		if p.VerifiedAt != "" {
 			j.Verified++
