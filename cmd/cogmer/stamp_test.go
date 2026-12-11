@@ -28,11 +28,8 @@ func TestAPasskeyUserCountsForALiveActOnlyWithAStamp(t *testing.T) {
 	if _, err := m.checkLiveChain(u.id(), machine.id, stamped, now); err != nil {
 		t.Fatalf("a stamped user was refused: %v", err)
 	}
-	if err := m.StoreChain(stamped); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := m.checkLiveChain(u.id(), machine.id, bare, now); err != nil {
-		t.Errorf("a user whose stamp this machine holds was refused: %v", err)
+		t.Errorf("a user whose stamp an earlier live act carried was refused: %v", err)
 	}
 
 	s := newStateUser("phrase-user")

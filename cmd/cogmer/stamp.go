@@ -298,7 +298,7 @@ func (d *Daemon) withStamp(c *Chain) {
 // its chain carries is under a key the root has withdrawn, and carries the new one in its chain,
 // keeps it, and files the chain with the user's domain, so that colleagues that read the list
 // count the user again at the next live act (D-370, a passkey user counts only with a stamp from
-// cogmer's stamp service). A cloud session or a task takes its stamp from the user's machines.
+// cogmer's stamp service). A task takes its stamp from the domain's copy of chains.
 func (d *Daemon) renewWithdrawnStamp(ctx context.Context) {
 	id := d.id
 	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.IsTask() ||

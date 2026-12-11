@@ -23,8 +23,6 @@ room).
 **Rejected.**
 - *A key per room, session or invitation on a machine the user keeps.* Each new key would
   start a sequence of its own and would need a new certificate from a machine that holds
-  the shared key before it could speak. A cloud task has one because tasks that run at the
-  same time would otherwise claim the same sequence numbers (D-249, each key that signs in a
-  room counts its own sequence from 1).
+  the shared key before it could speak.
 
 **Revisit when** a machine's key has to be moved to another machine.
