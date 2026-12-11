@@ -203,7 +203,7 @@ func (f receivingFacts) TellApart(peer string) string {
 		return ""
 	}
 	shown := f.m.Called(peer)
-	if shown == f.m.Label(peer) || shown == PeerName(f.m.colleagueOf(peer)) {
+	if shown == f.m.Label(peer) || shown == PeerName(peer) {
 		return ""
 	}
 	return shown
@@ -289,8 +289,7 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 			}
 			switch {
 			case c.Kind == GuestInvite && c.Author == u:
-				// A founding self-invitation, or a founder of a room from before user
-				// identities (D-243), since no other self-invitation counts.
+				// A founding self-invitation, since no other self-invitation counts.
 				v.Founder = true
 			case c.Kind == GuestInvite:
 				v.InvitedBy = appendOnce(v.InvitedBy, name(c.Author))
@@ -338,10 +337,6 @@ type removalSummary struct {
 	// Resuming is a room an admitted guest has offered again since, which is coming
 	// back once the invitation that lifts the revocation arrives (D-241).
 	Resuming bool `json:"resuming,omitempty"`
-	// FromBeforeUsers is a room made before user identities, whose guests' machines
-	// refuse this one until they count its user as a guest (D-243, a room from before
-	// user identities takes one guest list).
-	FromBeforeUsers bool `json:"fromBeforeUsers,omitempty"`
 	// key names the revocations the summary is of, so a notice is given once for them.
 	key string
 }

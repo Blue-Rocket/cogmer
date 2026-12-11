@@ -86,9 +86,9 @@ fi
 # a daemon next serves successfully, but a machine that never ran one again would
 # otherwise keep repeating a fault that has since been fixed by hand.
 read -r dstate dage ddetail <<< "$(daemon_state)"
-# A state directory from a release before this one runs only in the move release, and the daemon
-# records that it did not start for it, with the one line that says what to install (D-372, a
-# state directory from a release before passkey identities runs only in the move release).
+# A state directory from a release before this one is never run, and the daemon records that it did
+# not start for it, with the one line that says to back it up and install cogmer fresh (D-372, a
+# state directory from a release before passkey identities is never run by the general release).
 # A daemon of an earlier release that was running when this one arrived still answers for that
 # directory, so for this mark only a daemon of this plugin's own version counts as answering.
 # The daemon's answer is the one start_daemon_if_needed was given, so that a session start asks the

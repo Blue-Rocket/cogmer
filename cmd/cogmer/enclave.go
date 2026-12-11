@@ -273,7 +273,7 @@ func (d *Daemon) notePending(store *Store, before, after *GuestList) {
 	if evs, err := store.GuestEvents(after.Room); err == nil {
 		for _, e := range evs {
 			if e.Kind == GuestAck && e.Author == me {
-				acked[d.userOf(e.Subject)] = true
+				acked[e.Subject] = true
 			}
 		}
 	}
@@ -311,7 +311,6 @@ func (d *Daemon) AckNewcomer(roomID, user string) error {
 	if !d.members.IsEnclave(roomID) {
 		return fmt.Errorf("%s is not an enclave, so nobody's turns are held from a newcomer", room.RoomName)
 	}
-	user = d.userOf(user)
 	g := d.guestList(roomID)
 	if g == nil || !g.Admitted[user] {
 		return fmt.Errorf("%s is not on the guest list of %s", PeerName(user), room.RoomName)
@@ -345,13 +344,13 @@ func (d *Daemon) servingFor(store *Store, roomID, asker string) (enclaveServing,
 	}
 	if g := d.guestList(roomID); g != nil {
 		for _, c := range g.Changes {
-			if c.Kind == GuestInvite && d.userOf(c.Subject) == asker {
+			if c.Kind == GuestInvite && c.Subject == asker {
 				acked[c.Author] = true
 			}
 		}
 	}
 	for _, e := range evs {
-		if e.Kind == GuestAck && d.userOf(e.Subject) == asker {
+		if e.Kind == GuestAck && e.Subject == asker {
 			acked[e.Author] = true
 		}
 	}
@@ -592,7 +591,7 @@ func (d *Daemon) inheritPending(roomID string) []string {
 	if evs, err := store.GuestEvents(roomID); err == nil {
 		for _, e := range evs {
 			if e.Author == me && (e.Kind == GuestAck || e.Kind == GuestInvite) {
-				settled[d.userOf(e.Subject)] = true
+				settled[e.Subject] = true
 			}
 		}
 	}

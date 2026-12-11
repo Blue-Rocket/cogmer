@@ -174,14 +174,14 @@ func (m *box) putStateFiles(files map[string][]byte) {
 	}
 }
 
-// TestContainerAnEarlierStateIsLeftUntouchedAndToldToInstallTheMoveRelease runs release 0.10.5,
+// TestContainerAnEarlierStateIsLeftUntouchedAndToldToBackUpAndStartFresh runs release 0.10.5,
 // main's binary, on a machine until it has a room and a turn, and then runs this tree on the same
-// state: its daemon does not start, its hooks say nothing, its command says the state needs the
-// move release, and every file in the state directory is byte for byte as it was, but for the
+// state: its daemon does not start, its hooks say nothing, its command says to back the state up and
+// install cogmer fresh, and every file in the state directory is byte for byte as it was, but for the
 // daemon's state mark. The same holds once the state holds an identity made from a recovery phrase
 // with the data version that identity's release wrote (D-372, a state directory from a release
-// before passkey identities runs only in the move release, which moves it to a passkey identity).
-func TestContainerAnEarlierStateIsLeftUntouchedAndToldToInstallTheMoveRelease(t *testing.T) {
+// before passkey identities is never run by the general release).
+func TestContainerAnEarlierStateIsLeftUntouchedAndToldToBackUpAndStartFresh(t *testing.T) {
 	c := newCluster(t)
 	work := harnessImage(t, imageWork)
 	m := c.start("alice", harnessImage(t, imageMain))
@@ -200,8 +200,8 @@ func TestContainerAnEarlierStateIsLeftUntouchedAndToldToInstallTheMoveRelease(t 
 			t.Fatalf("%s: the state holds no identity.json, so the test shows nothing", what)
 		}
 		out, errOut := m.once(work, nil, nil, "daemon")
-		if !strings.Contains(out+errOut, "not starting") || !strings.Contains(out+errOut, "needs the cogmer move release") {
-			t.Errorf("%s: this tree's daemon did not say it needs the move release:\n%s%s", what, out, errOut)
+		if !strings.Contains(out+errOut, "not starting") || !strings.Contains(out+errOut, "Run the backup script you were sent") {
+			t.Errorf("%s: this tree's daemon did not say to run the backup script:\n%s%s", what, out, errOut)
 		}
 		payload := []byte(`{"session_id":"session-alice-1","prompt":"said to this tree","prompt_id":"p-work","cwd":"/h","transcript_path":"/h/transcripts/session-alice-1.jsonl","hook_event_name":"UserPromptSubmit"}`)
 		for _, kind := range []string{"prompt", "stop"} {
@@ -210,8 +210,8 @@ func TestContainerAnEarlierStateIsLeftUntouchedAndToldToInstallTheMoveRelease(t 
 			}
 		}
 		out, errOut = m.once(work, []string{"CLAUDE_CODE_SESSION_ID=" + session}, nil, "whoami")
-		if strings.TrimSpace(out) != needsMoveText {
-			t.Errorf("%s: this tree's command did not say the state needs the move release:\n%s%s", what, out, errOut)
+		if strings.TrimSpace(out) != freshStartText {
+			t.Errorf("%s: this tree's command did not say to back the state up and start fresh:\n%s%s", what, out, errOut)
 		}
 		after := m.stateFiles()
 		for p, h := range before {

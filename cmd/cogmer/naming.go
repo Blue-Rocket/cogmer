@@ -24,7 +24,6 @@ func (m *Membership) RecordUnattended(id *Identity, peerID, candidate, origin st
 	if err := CheckUserID(peerID); err != nil {
 		return "", fmt.Errorf("refusing to record an identifier that names no key: %w", err)
 	}
-	peerID = m.colleagueOf(peerID)
 	if m.Knows(peerID) {
 		return m.Label(peerID), nil
 	}
@@ -46,7 +45,7 @@ func (m *Membership) RecordGiven(id *Identity, peer, name, origin string) error 
 	if err := m.Record(peer, name, origin); err != nil {
 		return err
 	}
-	return m.RecordColleague(id, m.colleagueOf(peer))
+	return m.RecordColleague(id, peer)
 }
 
 // listIfAbsent writes a colleague to the user's lists when the lists do not hold
@@ -149,20 +148,12 @@ func (m *Membership) ShownNames() map[string]string {
 			break
 		}
 	}
-	// A turn a colleague's machine signed before its user existed is shown by the name
-	// its user is shown by (D-242).
-	for key, user := range m.Links() {
-		if name, ok := out[user]; ok {
-			out[key] = name
-		}
-	}
 	return out
 }
 
 // Called is the name a colleague is shown by, as ShownNames gives it. A colleague
 // whose name the user gave no other key needs no claim read, so it costs one query.
 func (m *Membership) Called(peer string) string {
-	peer = m.colleagueOf(peer)
 	if label := m.Label(peer); label != "" && m.holderOf(label, peer) == "" {
 		return label
 	}
@@ -178,7 +169,7 @@ func (m *Membership) shownAs(peers []string) map[string]string {
 	shown := m.ShownNames()
 	var rest []string
 	for _, p := range peers {
-		if name := shown[m.colleagueOf(p)]; name != "" {
+		if name := shown[p]; name != "" {
 			out[p] = name
 		} else {
 			rest = append(rest, p)
@@ -207,7 +198,7 @@ func (m *Membership) ShownAs(peer string) string {
 // name they are shown by, or their key when that is the name derived from their key,
 // which nobody types (D-317, a derived name is a fingerprint that nobody types).
 func (m *Membership) calledOrKey(peer string) string {
-	if c := m.Called(peer); c != "" && c != PeerName(m.colleagueOf(peer)) {
+	if c := m.Called(peer); c != "" && c != PeerName(peer) {
 		return c
 	}
 	return peer
@@ -297,7 +288,7 @@ func (m *Membership) MarkClashNoticed(name string, peers []string) error {
 	at := time.Now().UTC().Format(time.RFC3339)
 	for _, p := range peers {
 		if _, err := m.db.Exec(`UPDATE known_peers SET clash_noticed_at = ? WHERE peer_id = ? AND name = ? AND name <> ''`,
-			at, m.colleagueOf(p), name); err != nil {
+			at, p, name); err != nil {
 			return err
 		}
 	}
@@ -308,7 +299,7 @@ func (m *Membership) MarkClashNoticed(name string, peers []string) error {
 // recorded them before it noted that.
 func (m *Membership) Origin(peer string) string {
 	var origin string
-	_ = m.db.QueryRow(`SELECT COALESCE(origin, '') FROM known_peers WHERE peer_id = ?`, m.colleagueOf(peer)).Scan(&origin)
+	_ = m.db.QueryRow(`SELECT COALESCE(origin, '') FROM known_peers WHERE peer_id = ?`, peer).Scan(&origin)
 	return origin
 }
 
@@ -413,7 +404,7 @@ func (m *Membership) markMismatched(peer string) error {
 		return err
 	}
 	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`,
-		time.Now().UTC().Format(time.RFC3339), m.colleagueOf(peer))
+		time.Now().UTC().Format(time.RFC3339), peer)
 	return err
 }
 
@@ -421,7 +412,7 @@ func (m *Membership) markMismatched(peer string) error {
 // or a pairing has verified it since.
 func (m *Membership) mismatchedAt(peer string) string {
 	var at string
-	_ = m.db.QueryRow(`SELECT COALESCE(mismatched_at, '') FROM known_peers WHERE peer_id = ?`, m.colleagueOf(peer)).Scan(&at)
+	_ = m.db.QueryRow(`SELECT COALESCE(mismatched_at, '') FROM known_peers WHERE peer_id = ?`, peer).Scan(&at)
 	return at
 }
 
@@ -434,7 +425,7 @@ func (m *Membership) mismatched(peer string) bool {
 // clearName takes back a colleague's name when the words did not match on a key never
 // verified (D-184), or a label is taken back from a suspended machine (D-228).
 func (m *Membership) clearName(peer string) error {
-	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clash_noticed_at = NULL WHERE peer_id = ?`, m.colleagueOf(peer))
+	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clash_noticed_at = NULL WHERE peer_id = ?`, peer)
 	return err
 }
 

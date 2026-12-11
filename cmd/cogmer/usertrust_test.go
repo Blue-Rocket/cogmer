@@ -25,7 +25,7 @@ import (
 // master key, a shared key under version 1, and a certificate for each machine the user adds. A
 // user made with newPhraseTestUser has a master key derived from a recovery phrase instead, as an
 // identity of a release before this one has, which this release refuses as a colleague (D-372, a state directory from a release
-// before passkey identities runs only in the move release).
+// before passkey identities is never run by the general release).
 type testUser struct {
 	master  ed25519.PrivateKey
 	id      string
@@ -191,7 +191,7 @@ func introduceUsers(t *testing.T, a, b *offlinePeer, roomID string) {
 	t.Helper()
 	for _, pair := range []struct{ from, to *offlinePeer }{{a, b}, {b, a}} {
 		peer := pair.to.d.id.Peer()
-		if err := pair.from.d.members.Allow(peer, testLabel(pair.from.d.members.colleagueOf(peer))); err != nil {
+		if err := pair.from.d.members.Allow(peer, testLabel(peer)); err != nil {
 			t.Fatal(err)
 		}
 		if err := pair.from.d.members.MarkVerified(peer); err != nil {
@@ -208,7 +208,7 @@ func introduceUsers(t *testing.T, a, b *offlinePeer, roomID string) {
 func copyColleague(t *testing.T, machine, colleague *offlinePeer, roomID string) {
 	t.Helper()
 	peer := colleague.d.id.Peer()
-	if err := machine.d.members.Allow(peer, testLabel(machine.d.members.colleagueOf(peer))); err != nil {
+	if err := machine.d.members.Allow(peer, testLabel(peer)); err != nil {
 		t.Fatal(err)
 	}
 	if err := machine.d.members.MarkVerified(peer); err != nil {

@@ -402,9 +402,8 @@ the service's users keep their colleagues wherever that relay can be reached.
 
 cogmer's general program dials no address but a relay address and a hosted machine's
 certified public name, and reaches no machine of a program from before passkey identities,
-since every user of such a program moves with the move release (section 6) before any of them
-installs the general program, so that the general program carries no way to reach an earlier
-program's machine.
+since every user of such a program backs up its data and installs the general program fresh
+(section 6), so that the general program carries no way to reach an earlier program's machine.
 
 Everything an address is built from, the machine key, is persisted with the identity, so the
 address survives both moving and restarting. An address assembled afresh at each start would silently invalidate
@@ -569,18 +568,18 @@ losing one machine loses no other machine's key, and removing one leaves the res
 speaking as the user.
 
 cogmer's general program does not run what an earlier program left on a machine: the identity
-of a user made before passkeys, the data of a program from before user identities, or a move
-to a passkey that the move release has not finished. It leaves those files as they are,
-captures and shares nothing for that user, and says in the user's status and at each session's
-start that the data needs the move release and that the user installs it from the file they were sent,
-so that the user loses collaboration until they move and nothing else.
+of a user made before passkeys, the data of a program from before user identities, or an
+unfinished move to a passkey. It leaves those files as they are, captures and shares nothing for
+that user, and says in the user's status and at each session's start that this program does not
+run the data, and that the user runs the backup script they were sent and installs cogmer again,
+so that the user loses collaboration until they do and nothing else.
 
-The move release is a program for the users of earlier programs alone, sent to each of them as
-a file and published nowhere, so that no other user installs it. Every user of an earlier
-program moves with it, and keeps using it until all of them have moved, before any of them
-installs the general program, so that the general program carries nothing to upgrade, reach
-or read an earlier program's machine. What the move release does is governed by that release's
-own branch of cogmer, and not by this specification.
+A user of an earlier program starts fresh. The backup script they are sent moves the earlier
+program's data whole into a backup folder in their home folder, writes each room's prompts and
+answers there as a Markdown file for them and their assistant to read, and removes the plugin, and
+the user then installs cogmer as a new user does, with a new passkey identity and no rooms.
+Nothing in the backup is brought back into cogmer, so the general program carries nothing to
+upgrade, reach or read an earlier program's machine.
 
 A passkey user's machine connects to no machine that does not speak for a passkey user, whether
 that machine's user was made before passkeys or that machine has no user identity. It pairs with

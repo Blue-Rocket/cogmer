@@ -50,7 +50,7 @@ func serviceDomain() string {
 // fetchDomain is the domain whose relay this machine registers with and whose revocation list
 // it fetches: cogmer's for a user whose master key comes from a recovery phrase, who belongs
 // to no domain, registers so that the new identity of a move reaches it there, and serves its
-// rooms to their guests (D-372, a state directory from a release before passkey identities runs only in the move release, which moves it to a passkey identity), and otherwise domain.
+// rooms to their guests (D-372, a state directory from a release before passkey identities is never run by the general release), and otherwise domain.
 func (d *Daemon) fetchDomain() string {
 	if d.id != nil && d.id.User != "" && !IsP256ID(d.id.User) {
 		return defaultDomain

@@ -46,18 +46,6 @@ func isTurnType(t string) bool {
 	return t == EventUserPrompt || t == EventAssistantMessage || t == EventUserImage
 }
 
-// A signer's first event, when it was signed under a scheme from before user identities, is
-// what makes the signer's user a founder of a room from before them (D-243, a room from before
-// user identities takes one guest list, founded by the users whose machines wrote its turns),
-// so it is never deleted and always sent, and every machine computes the same founders.
-const legacyFirstSQL = `(peer_sequence = 1 AND COALESCE(sig_version, 0) <> 4)`
-
-// keptWhatever says whether an event is kept and sent whatever a retention says: a change to
-// the guest list, or a signer's first event under a scheme from before user identities.
-func keptWhatever(e *Event) bool {
-	return isGuestEventType(e.EventType) || (e.PeerSequence == 1 && e.SigVersion != 4)
-}
-
 // sizeOf is the bytes a stored turn's row counts for against the bound: its text, its metadata
 // and its signer's certificate chain. windowCuts adds the images the turn names. A row an earlier program wrote has no size, and is measured.
 const sizeOf = `COALESCE(size, length(CAST(COALESCE(content,'') AS BLOB)) + length(CAST(COALESCE(metadata,'') AS BLOB)) + length(CAST(COALESCE(chain,'') AS BLOB)))`
@@ -162,7 +150,7 @@ func (s *Store) RecordDropped(room string, cuts map[string]int64) (int, error) {
 	deleted := 0
 	for k, through := range cuts {
 		res, err := tx.Exec(`DELETE FROM events WHERE room_id = ? AND signer = ? AND peer_sequence <= ?
-			AND event_type IN `+turnTypesSQL+` AND NOT `+legacyFirstSQL, room, k, through)
+			AND event_type IN `+turnTypesSQL, room, k, through)
 		if err != nil {
 			return 0, err
 		}

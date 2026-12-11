@@ -45,15 +45,10 @@ the user confirms (D-220, D-234), suspended machines' turns hidden from the view
 injection, marked turns past a cutoff, machine names and the user's own turns in the view and
 the injected block (D-232, D-233), reachability per colleague and per own machine (D-194), and
 the notice of an expulsion (D-241). A follow-up stops a machine serving a suspended
-machine's events or images to others (D-234). The carry-over is merged: a machine key known
-as a colleague that signs a v5 request, an identity request or a TLS handshake for a user
-links to that user in `machine_links`, the first user being final, and the colleague's record,
-addresses and joined rooms move to the user (D-242); a machine with a user identity carries each
-room from before user identities into one list founded by the authors of its v3 turns, and
-invites the guests of its own `room_guests` (D-243, `carryRoom` in `carryover.go`). The same
-work bounds a revoked user's revocations by their cutoff, drops a list change that shares its
-sequence, caps the rounds of `ResolveGuests`, raises `wireVersion` to 3, and keeps a label
-`Allow` is not given. D-219 to D-225 and D-228 to D-243 are active.
+machine's events or images to others (D-234). Later work bounds a revoked user's revocations
+by their cutoff, drops a list change that shares its sequence, caps the rounds of
+`ResolveGuests`, raises `wireVersion` to 3, and keeps a label `Allow` is not given. D-219 to
+D-225 and D-228 to D-241 are active.
 Slice 6, cloud sessions, is merged: the machines page adds a
 cloud environment and shows its value once (D-246, `cloud.go`), a daemon with
 `COGMER_CLOUD_KEY` certifies a session key for 24 hours and replaces it with a new key two hours

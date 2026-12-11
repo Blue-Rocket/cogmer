@@ -885,8 +885,7 @@ func (d *Daemon) handlePeers(w http.ResponseWriter, r *http.Request) {
 	if roomID := r.URL.Query().Get("room"); roomID != "" {
 		if _, ok := d.members.RoomByID(roomID); ok {
 			writeJSON(w, map[string]any{"peers": d.roomPeerStatus(roomID), "self": d.selfStatus(),
-				"refusing":        d.roomRefusing(roomID),
-				"fromBeforeUsers": d.fromBeforeUsers(roomID)})
+				"refusing": d.roomRefusing(roomID)})
 			return
 		}
 	}

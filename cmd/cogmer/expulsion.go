@@ -41,7 +41,7 @@ func (d *Daemon) revokedIn(store *Store, roomID, user string) bool {
 	if err != nil {
 		return false
 	}
-	admitted, ever := g.Admitted[d.userOf(user)]
+	admitted, ever := g.Admitted[user]
 	return ever && !admitted
 }
 

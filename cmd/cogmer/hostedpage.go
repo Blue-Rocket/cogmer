@@ -845,7 +845,7 @@ func (d *Daemon) handlePairString(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pairStringResponse{Paired: true, Name: d.members.calledOrKey(peerID)})
 		return
 	}
-	recorded, known := d.members.Knows(d.members.colleagueOf(peerID)), d.members.Label(peerID)
+	recorded, known := d.members.Knows(peerID), d.members.Label(peerID)
 	name := sanitizeName(req.Name)
 	switch {
 	case recorded && known != "":

@@ -256,16 +256,12 @@ func (d *Daemon) handlePairOffers(w http.ResponseWriter, r *http.Request) {
 // offersFrom is each room peer offered this machine's user that is not recorded here as joined.
 func (d *Daemon) offersFrom(peer string) []pairOffer {
 	out := []pairOffer{}
-	host := d.userOf(peer)
-	if host == "" {
-		host = peer
-	}
 	user := ""
 	if d.id.HasUser() {
 		user = d.id.User
 	}
 	for _, o := range d.members.Offers() {
-		if o.Host != peer && o.Host != host && d.userOf(o.Host) != host {
+		if o.Host != peer {
 			continue
 		}
 		if _, joined := d.members.RoomByID(o.RoomID); joined {
