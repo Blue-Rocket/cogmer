@@ -149,7 +149,6 @@ function afterPasskey(res){
   if(res.status === 'joined'){ done('joined'); return; }
   if(res.status === 'unanswered'){ unanswered(res.error); return; }
   if(res.value){ showCloud(res); return; }
-  if(res.plugin && res.pluginFile){ showToken(res); return; }
   if(res.status === 'attested'){ load(); return; }
   if(res.status === 'moving'){ load(); return; }
   load();
@@ -490,18 +489,6 @@ function machines(msg){
       <label for="cloudName">The environment's name</label>
       <input id="cloudName" autocomplete="off">
       <div class="row"><button class="yes" id="addCloud">Add a cloud environment</button></div>`}</div>
-    ${state.passkey ? `<div class="card" id="tokens"><h2>Tasks with nobody there to approve them</h2>
-      <p style="margin:0 0 6px">A cloud task that a schedule starts has nobody there to approve it with your passkey. A token,
-      which you upload once as a plugin, lets one of your machines approve such a task in the rooms you choose here. Only your
-      own machines honor it, each limits how often it is used, and withdrawing it here stops your machines approving with it;
-      a task it approved shares for up to three days after that. Anything that runs in such a task, the model's shell
-      included, can read the token.</p>
-      ${(state.tokens||[]).map((k, i) => `<p style="margin:0 0 4px"><b>${esc(k.name)}</b> <span class="hint">${esc((k.rooms||[]).join(', '))}${k.withdrawn ? ', withdrawn' : (k.lastUsed ? ', last used ' + esc(k.lastUsed) : '')}</span>
-        ${k.withdrawn ? '' : `<button data-withdraw="${esc(k.token)}">Withdraw</button>`}</p>`).join('')}
-      ${(state.rooms||[]).length ? `<label for="tokenName">The token's name</label><input id="tokenName" autocomplete="off">
-      <p class="hint" style="margin:6px 0 2px">Rooms its tasks take part in:</p>
-      ${(state.rooms||[]).map((r, i) => `<label><input type="checkbox" id="tr${i}" style="width:auto"> ${esc(r.name)}</label>`).join('')}
-      <div class="row"><button id="addToken">Add a token</button></div>` : '<p class="hint" style="margin:0">Join or create a room first.</p>'}</div>` : ''}
     <div class="card"><h2>A new shared key</h2><p class="hint" style="margin:0 0 6px">If someone other than you could still use one of your machines,
       a new shared key, certified with your passkey, vouches again for the machines you keep, and any
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
@@ -516,37 +503,7 @@ function machines(msg){
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
   if(el('addCloud')) el('addCloud').onclick = addCloud;
-  if(el('addToken')) el('addToken').onclick = async () => {
-    const rooms = (state.rooms||[]).filter((r, i) => el('tr'+i).checked).map(r => r.id);
-    const res = await post('/machines/token/add', {name: el('tokenName').value, rooms}).catch(e => ({error:e.message}));
-    if(res.error){ machines(res.error); return; }
-    afterPasskey(res);
-  };
-  document.querySelectorAll('[data-withdraw]').forEach(b => b.onclick = async () => {
-    const res = await post('/machines/token/withdraw', {token: b.dataset.withdraw}).catch(e => ({error:e.message}));
-    state = await post('/identity/state');
-    machines(res.error);
-  });
   el('newkey').onclick = newKeyForm;
-}
-
-// --- a token for tasks with nobody there to approve them (D-399) ---
-
-// showToken offers the token's plugin once, with what keeping it there reveals.
-function showToken(res){
-  show(`<p class="lead">Upload this plugin once in Cowork or on claude.ai under Customize, Plugins, as a personal plugin.</p>
-    <div class="card"><p style="margin:0 0 6px">It holds the token, so whoever has it can have your machines approve a task in
-    the rooms you chose. Share and publish it nowhere, and withdraw the token on this page if it may have been exposed.</p>
-    <div class="row"><button class="yes" id="plugin">Download the token's plugin, ${esc(res.pluginFile)}</button></div></div>
-    <div class="row"><button id="doneToken">Done</button></div>`);
-  el('plugin').onclick = () => {
-    const bytes = Uint8Array.from(atob(res.plugin), c => c.charCodeAt(0));
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], {type: 'application/zip'}));
-    a.download = res.pluginFile;
-    a.click();
-  };
-  el('doneToken').onclick = async () => { state = await post('/identity/state'); machines(); };
 }
 
 // --- adding a cloud environment (D-246) ---

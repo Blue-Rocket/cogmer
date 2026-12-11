@@ -190,16 +190,10 @@ type Chain struct {
 	Task     *CloudTask   `json:"task,omitempty"`
 	Renewal  *TaskRenewal `json:"renewal,omitempty"`
 	TaskUser string       `json:"taskUser,omitempty"`
-	// Grant and Vouch are, for a task a token started in place of Task, the passkey's grant of
-	// the token and the token's vouch for the task's key (D-399, a task with nobody there to
-	// approve it is certified by one of the user's machines on a token the passkey granted).
-	Grant *UnattendedGrant `json:"grant,omitempty"`
-	Vouch *TokenVouch      `json:"vouch,omitempty"`
 }
 
-// IsTask reports whether the chain is a cloud task's, approved by the passkey or started with a
-// token.
-func (c *Chain) IsTask() bool { return c != nil && (c.Task != nil || c.Grant != nil) }
+// IsTask reports whether the chain is a cloud task's, which its user's passkey approved.
+func (c *Chain) IsTask() bool { return c != nil && c.Task != nil }
 
 // UserID is the user the chain speaks for: its shared key's, or a task's that carries none.
 func (c Chain) UserID() string {
@@ -891,13 +885,10 @@ func NewPasskeyCloudRemoval(user, cloud string, cutoffs []SessionCutoff) (Remova
 // the clock, so that a relayed event verifies after its session expired; a live
 // act also calls LiveAt.
 func (c Chain) Verify(user, signer string) (ChainLink, error) {
-	if c.Task != nil && c.Grant == nil && c.Vouch == nil {
+	if c.Task != nil {
 		return c.verifyTask(user, signer)
 	}
-	if c.Task == nil && c.Grant != nil {
-		return c.verifyTokenTask(user, signer)
-	}
-	if c.Renewal != nil || c.TaskUser != "" || c.Vouch != nil {
+	if c.Renewal != nil || c.TaskUser != "" {
 		return ChainLink{}, errors.New("a task's renewal or user in a chain that is not a task's")
 	}
 	s := c.Shared

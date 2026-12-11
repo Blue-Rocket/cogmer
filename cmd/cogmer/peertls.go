@@ -153,9 +153,9 @@ type pinTrust struct {
 // chain that does not verify, or whose machine is removed or suspended, refuses the
 // connection (D-234, a suspended machine's connections are refused). A certificate that
 // carries no chain is refused, whatever this machine has recorded of its key, except on a
-// server for a machine joining this machine's user or a task presenting its user's token,
-// each of which reaches one route only (D-370, a passkey user counts only with a stamp
-// from cogmer's stamp service; D-398; D-399).
+// server for a machine joining this machine's user, which reaches one route only (D-370, a
+// passkey user counts only with a stamp from cogmer's stamp service; D-398, a machine is added
+// with the user's passkey alone).
 //
 // `expect` is empty for a server, which cannot know who is calling until they
 // present something, and for a client dialling a room address, because a room
@@ -189,18 +189,6 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 			if cust, err := certJoining(cert); err == nil && cust != nil {
 				if err := cust.VerifyFor(trust.self, got); err != nil {
 					return fmt.Errorf("%s presents a custody record that is not its user's passkey's word on its key: %w", PeerName(got), err)
-				}
-				return nil
-			}
-			// A task that presents its user's token reaches the route that certifies it and no
-			// other (D-399, a task with nobody there to approve it is certified by one of the
-			// user's machines on a token the passkey granted).
-			if g, err := certToken(cert); err == nil && g != nil {
-				if err := g.Grant.VerifyFor(trust.self); err != nil {
-					return fmt.Errorf("%s presents a token the user's passkey did not grant: %w", PeerName(got), err)
-				}
-				if _, err := g.Vouch.verifyUnder(g.Grant, got); err != nil {
-					return fmt.Errorf("%s presents a token that does not vouch for its key: %w", PeerName(got), err)
 				}
 				return nil
 			}

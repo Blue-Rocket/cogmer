@@ -83,8 +83,6 @@ func (m *Membership) StoreChain(c Chain) error {
 		session = c.Session.Session
 	case c.Task != nil:
 		session = c.Task.Session
-	case c.Vouch != nil:
-		session = c.Vouch.Session
 	}
 	if c.Stamp != nil && c.Stamp.VerifyFor(user) == nil && !m.stampKeyWithdrawn(c.Stamp.KeyCert.Key) {
 		if err := m.HoldStamp(user, *c.Stamp); err != nil {
@@ -122,13 +120,6 @@ func (m *Membership) StoreChain(c Chain) error {
 	if c.Task != nil && c.Task.VerifyFor(user, c.Task.Session) == nil {
 		if err := put(RecordCloudTask, storedTask{User: user, Task: *c.Task}); err != nil {
 			return err
-		}
-	}
-	if c.Grant != nil && c.Vouch != nil && c.Grant.VerifyFor(user) == nil {
-		if _, err := c.Vouch.verifyUnder(*c.Grant, c.Vouch.Session); err == nil {
-			if err := put(RecordTokenTask, storedTokenTask{User: user, Grant: *c.Grant, Vouch: *c.Vouch}); err != nil {
-				return err
-			}
 		}
 	}
 	if c.Session != nil {

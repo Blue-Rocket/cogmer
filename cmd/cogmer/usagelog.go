@@ -16,7 +16,7 @@ type usageLimit struct {
 	most   int
 }
 
-// usageLog counts uses of each key, such as a token or a passkey's credential, and keeps the
+// usageLog counts uses of each key, such as a passkey's credential, and keeps the
 // count in a file of the state directory, so that a machine that stops and starts again, as a
 // hosted machine does whenever nothing needs it, carries on counting where it left off. A
 // count kept only in memory would start from nothing at each start, and a limit it enforced
@@ -117,15 +117,4 @@ func (u *usageLog) take(path, key string, now time.Time, limits ...usageLimit) b
 	u.uses[key] = append(kept, now)
 	u.saveLocked(path)
 	return true
-}
-
-// last is when key was last counted in the count kept at path, or the zero time.
-func (u *usageLog) last(path, key string) time.Time {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.loadLocked(path)
-	if ts := u.uses[key]; len(ts) > 0 {
-		return ts[len(ts)-1]
-	}
-	return time.Time{}
 }

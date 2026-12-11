@@ -26,10 +26,6 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 		var c MachineCustody
 		_ = json.Unmarshal(raw, &c)
 		h = c.Hash()
-	case unattendedGrantScheme:
-		var g UnattendedGrant
-		_ = json.Unmarshal(raw, &g)
-		h = g.Hash()
 	default:
 		var r Removal
 		_ = json.Unmarshal(raw, &r)
