@@ -119,28 +119,38 @@ func (d *Daemon) onlyServed(roomID string, evs []Event) []Event {
 	return d.standingsFor(roomID).onlyShown(evs)
 }
 
-// imageOnlyHidden reports whether every event of a room that names an image is a
-// suspended machine's, so that the image is not served while its turns are not
-// (D-234). An image no event names is judged as before, by the room's image rows.
-func (d *Daemon) imageOnlyHidden(store *Store, roomID, sha string) bool {
-	evs, err := store.ListRoom(roomID)
+// imageServedTo reports whether this machine serves an image of a room to the asker's machine:
+// only when some turn that names the image is one it would send the asker. A turn of a
+// suspended machine is served to nobody (D-234, a machine not certified under the current
+// shared key is suspended until it is certified again), and in an enclave a turn is sent only
+// as sync sends it: never one from before the asker's admission (D-376, a newcomer to an
+// enclave receives its turns only from their admission on), and not one held from the asker
+// until its author acknowledges them (D-377, in an enclave a guest's turns are held from a
+// newcomer until the guest acknowledges them). An image no turn names is served to nobody.
+// The turns that name the image are found through the record the store writes as it stores
+// each turn, and whether each is sent to the asker is judged at the request, since suspension,
+// admission and acknowledgement change after a turn is stored.
+func (d *Daemon) imageServedTo(store *Store, roomID, sha, asker string) (bool, error) {
+	evs, err := store.EventsNamingImage(roomID, sha)
 	if err != nil {
-		return false
+		return false, err
 	}
-	judge := d.standingsFor(roomID)
-	named := false
-	for _, e := range evs {
-		for _, r := range imageRefs(e.Metadata) {
-			if r.SHA256 != sha {
-				continue
-			}
-			named = true
-			if judge.of(e) != standingHidden {
-				return false
-			}
+	var serving enclaveServing
+	if d.members.IsEnclave(roomID) {
+		if d.enclaveRefusal(d.members.EnclaveCustodians(roomID)) != "" {
+			return false, nil
+		}
+		if serving, err = d.servingFor(store, roomID, asker); err != nil {
+			return false, err
 		}
 	}
-	return named
+	judge := d.standingsFor(roomID)
+	for _, e := range evs {
+		if judge.of(e) != standingHidden && serving.sends(&e) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // turnMachine is the name of the machine a turn came from, as its user gave it: the

@@ -156,6 +156,11 @@ func (s *Store) RecordDropped(room string, cuts map[string]int64) (int, error) {
 		}
 		n, _ := res.RowsAffected()
 		deleted += int(n)
+		if _, err := tx.Exec(`DELETE FROM image_names WHERE signer = ? AND peer_sequence <= ? AND NOT EXISTS
+			(SELECT 1 FROM events WHERE events.signer = image_names.signer AND events.peer_sequence = image_names.peer_sequence)`,
+			k, through); err != nil {
+			return 0, err
+		}
 		if _, err := tx.Exec(`INSERT INTO dropped_turns (room_id, signer, through) VALUES (?,?,?)
 			ON CONFLICT(room_id, signer) DO UPDATE SET through = MAX(through, excluded.through)`, room, k, through); err != nil {
 			return 0, err

@@ -221,6 +221,71 @@ func TestANewcomerToAnEnclaveReceivesTurnsFromTheirAdmissionAndEachGuestsOnceAck
 	}
 }
 
+// An enclave serves an image's bytes to a guest only when a turn that names it is one the guest
+// receives: a newcomer is refused an image only a turn from before their admission names, and
+// is refused an image only a held turn names until its author acknowledges them, as a
+// refusal that reads as an image not held (D-376, a newcomer to an enclave receives its turns
+// only from their admission on; D-377, in an enclave a guest's turns are held from a newcomer
+// until the guest acknowledges them).
+func TestAnEnclaveServesAGuestOnlyTheImagesOfTurnsTheGuestReceives(t *testing.T) {
+	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
+	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"), cal)
+	introduceUsers(t, a, b, room.RoomID)
+	introduceUsers(t, a, c, room.RoomID)
+	introduceUsers(t, b, c, room.RoomID)
+	share := func(p *offlinePeer, shade uint8) imageRef {
+		t.Helper()
+		data := pngBytes(t, shade)
+		ref := imageRef{N: 1, SHA256: hashOf(data), Type: "image/png", Size: int64(len(data))}
+		if err := p.store.SaveImage(ref.SHA256, ref.Type, data); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.d.appendLocal(p.store, room, "s", EventUserPrompt, "[Image #1] look",
+			map[string]any{"images": []imageRef{ref}}); err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+
+	early := share(a, 31)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	late := share(a, 32)
+	notHeld := blobAs(t, a.d, b.d.id, room.RoomID, hashOf([]byte("never stored")), 0)
+	if w := blobAs(t, a.d, b.d.id, room.RoomID, early.SHA256, 0); w.Code != notHeld.Code || w.Body.String() != notHeld.Body.String() {
+		t.Errorf("the newcomer asking for an image from before their admission gets %d %q, and one not held gets %d %q",
+			w.Code, w.Body.String(), notHeld.Code, notHeld.Body.String())
+	}
+	if w := blobAs(t, a.d, b.d.id, room.RoomID, late.SHA256, 0); w.Code != 200 {
+		t.Errorf("the newcomer is refused an image from after their admission: %d", w.Code)
+	}
+
+	pull(t, b, a)
+	if err := a.d.InviteUser(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	if got := b.d.members.Pending(room.RoomID); len(got) != 1 || got[0] != cal.id {
+		t.Fatalf("ben's machine holds %v to acknowledge", got)
+	}
+	held := share(b, 33)
+	if w := blobAs(t, b.d, c.d.id, room.RoomID, held.SHA256, 0); w.Code != 404 {
+		t.Errorf("the newcomer is served an image of a turn held from them: %d", w.Code)
+	}
+	if w := blobAs(t, b.d, a.d.id, room.RoomID, held.SHA256, 0); w.Code != 200 {
+		t.Errorf("a guest already in the enclave is refused the image: %d", w.Code)
+	}
+	if err := b.d.AckNewcomer(room.RoomID, cal.id); err != nil {
+		t.Fatal(err)
+	}
+	if w := blobAs(t, b.d, c.d.id, room.RoomID, held.SHA256, 0); w.Code != 200 {
+		t.Errorf("the newcomer is refused the image once its author acknowledged them: %d", w.Code)
+	}
+}
+
 // A turn written in an ordinary room carries no enclave audience, so nothing of an ordinary
 // room changes.
 func TestAnOrdinaryRoomsTurnsCarryNoEnclaveAudience(t *testing.T) {

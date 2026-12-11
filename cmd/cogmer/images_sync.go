@@ -57,7 +57,8 @@ type blobRequest struct {
 }
 
 // handleBlob serves the bytes of an image to a peer that is a verified guest of the room, and
-// to nobody else. It answers only for images this machine holds.
+// to nobody else. It answers only for images this machine holds and named by a turn it would
+// send that guest.
 func (d *Daemon) handleBlob(w http.ResponseWriter, r *http.Request) {
 	var req blobRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
@@ -100,9 +101,19 @@ func (d *Daemon) handleBlob(w http.ResponseWriter, r *http.Request) {
 	if _, found, err := store.ImageRow(req.SHA256); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
-	} else if !found || d.imageOnlyHidden(store, room.RoomID, req.SHA256) {
-		// An image only a suspended machine's turns name is served no more than they are
-		// (D-234).
+	} else if !found {
+		http.NotFound(w, r)
+		return
+	}
+	// An image is served no more than the turns that name it are, and one the asker may not
+	// receive is answered as one not held, so that the answer says nothing of what the room
+	// holds (D-234, a suspended machine's turns are served to nobody; D-376, an enclave's
+	// newcomer receives its turns from their admission on; D-377, a guest's turns are held
+	// from a newcomer until the guest acknowledges them).
+	if ok, err := d.imageServedTo(store, room.RoomID, req.SHA256, req.PeerID); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	} else if !ok {
 		http.NotFound(w, r)
 		return
 	}

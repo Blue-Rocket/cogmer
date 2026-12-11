@@ -195,3 +195,25 @@ func (s *Store) AttachedImageHashes(sessionID string) (map[string]bool, error) {
 	}
 	return out, rows.Err()
 }
+
+// nameImages records that the event of a signer and sequence names each image its metadata names.
+func nameImages(tx *sql.Tx, signer string, seq int64, meta json.RawMessage) error {
+	for _, r := range imageRefs(meta) {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO image_names (sha256, signer, peer_sequence) VALUES (?, ?, ?)`,
+			r.SHA256, signer, seq); err != nil {
+			return fmt.Errorf("record the images an event names: %w", err)
+		}
+	}
+	return nil
+}
+
+// EventsNamingImage is the events of a room that name an image, read through the table of the
+// events that name each image.
+func (s *Store) EventsNamingImage(room, sha string) ([]Event, error) {
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND (signer, peer_sequence) IN
+		(SELECT signer, peer_sequence FROM image_names WHERE sha256 = ?) `+orderBy, room, sha)
+	if err != nil {
+		return nil, err
+	}
+	return scanEvents(rows)
+}

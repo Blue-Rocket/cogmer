@@ -316,6 +316,21 @@ func TestAnImageIsServedOnlyWhenItIsHeldAndOnlyByItsHash(t *testing.T) {
 	_ = ref
 }
 
+// An image this machine holds that no turn names is served to nobody, as an image not held
+// is, since a machine serves an image only to a machine it would send a turn that names it
+// (D-213, a pasted image is sent to peers and each receiver stores it as a file).
+func TestAnImageNoTurnNamesIsNotServed(t *testing.T) {
+	a, b := imagePair(t)
+	data := pngBytes(t, 21)
+	if err := a.store.SaveImage(hashOf(data), "image/png", data); err != nil {
+		t.Fatal(err)
+	}
+	notHeld := blobAs(t, a.d, b.d.id, imageRoom, hashOf([]byte("never stored")), 0)
+	if w := blobAs(t, a.d, b.d.id, imageRoom, hashOf(data), 0); w.Code != notHeld.Code || w.Body.String() != notHeld.Body.String() {
+		t.Errorf("an image no turn names gives %d, and one not held gives %d", w.Code, notHeld.Code)
+	}
+}
+
 func TestTheTimeAnImageMayTakeGrowsWithItsSize(t *testing.T) {
 	small, large := imageTimeout(250<<10), imageTimeout(maxImageBytes)
 	if small < 20*time.Second || large <= small || large > 5*time.Minute {

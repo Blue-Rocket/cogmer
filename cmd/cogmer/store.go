@@ -225,6 +225,17 @@ CREATE TABLE IF NOT EXISTS images (
   attempts   INTEGER NOT NULL DEFAULT 0,
   next_try   TEXT NOT NULL DEFAULT ''
 );
+
+-- The events that name each image, so that a request for an image finds the turns that name it
+-- without reading the room's history. An event is keyed by its signer and sequence, which
+-- identify it and never change (D-239, an event a machine signs for its user names the signing
+-- key). A row is written in the transaction that stores its event, and deleted with it.
+CREATE TABLE IF NOT EXISTS image_names (
+  sha256        TEXT NOT NULL,
+  signer        TEXT NOT NULL,
+  peer_sequence INTEGER NOT NULL,
+  PRIMARY KEY (sha256, signer, peer_sequence)
+);
 `
 
 // roomExists reports whether a room already has a local replica.
@@ -651,6 +662,9 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content,
 		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, version, removals,
 		len(ev.Content)+len(ev.Metadata)+len(chain.String)); err != nil {
+		return InsertStored, err
+	}
+	if err := nameImages(tx, signer, ev.PeerSequence, ev.Metadata); err != nil {
 		return InsertStored, err
 	}
 	return InsertStored, tx.Commit()
