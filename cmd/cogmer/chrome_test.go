@@ -70,6 +70,18 @@ type chromeSite struct {
 
 	mu     sync.Mutex
 	claims []string
+	// hosts are further names under the domain a test serves, such as the account service's.
+	hosts map[string]http.Handler
+}
+
+// serve has the site answer at host with h.
+func (s *chromeSite) serve(host string, h http.Handler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hosts == nil {
+		s.hosts = map[string]http.Handler{}
+	}
+	s.hosts[host] = h
 }
 
 func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
@@ -82,6 +94,13 @@ func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
 	socket := m.d.SocketHandler()
 	s := &chromeSite{spki: spki, m: m}
 	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		extra := s.hosts[r.Host]
+		s.mu.Unlock()
+		if extra != nil {
+			extra.ServeHTTP(w, r)
+			return
+		}
 		switch r.Host {
 		case chromePageHost:
 			switch r.URL.Path {

@@ -3,9 +3,11 @@
 // with what to do in the address after #, and gets back by navigation what the passkey
 // gave. In mode=create the page makes the passkey and hands back its public key; in
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
-// sign that hash, so that what is shown is what is signed (D-330).
+// sign that hash, so that what is shown is what is signed (D-330). In mode=join the account
+// service of this page's domain has the user's passkey sign that a new hosted machine of theirs
+// runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -225,6 +227,9 @@ async function sign(challenge, id) {
   };
   // A passkey made on the user's own computer names no hosted page, and the page returns to one
   // only when the user's chain at this domain certifies it as a machine of this user (D-309).
+  // In join mode the account service of this domain, which began the add in this browser, takes the
+  // signature over the record of where the new hosted machine runs (D-439).
+  if (mode === "join" && accountReturnAllowed(ret, SITE)) return signed;
   if (!returnAllowed(ret, handle, SITE) && !(hostedName(ret) !== null && await hostedPageOfUser(ret, signed.id, signed, challenge))) {
     throw new Error("this passkey was not made for the page that sent you here, and no hosted machine of yours is certified there, so its signature is not sent there");
   }
@@ -394,7 +399,11 @@ function askName(given, then, back) {
 // that back for one of the user's machines to add it. A browser that remembers the user offers that
 // passkey first, for one tap, beside a different passkey and a new identity. A passkey that does
 // not answer or does not sign brings the user back to the choices, and nothing is made in its place.
-function continueWith(name, templates) {
+//
+// For a hosted machine the account service adds to an identity that exists (D-439), hosted is true:
+// the page offers the user's passkey alone, since the user has an identity, and says the machine is
+// hosted (D-426).
+function continueWith(name, templates, hosted = false) {
   const mem = known();
   const remembered = Boolean(mem.user && mem.credential);
   const custodyFor = (user) => completeTemplate(templates[1], user);
@@ -408,7 +417,11 @@ function continueWith(name, templates) {
     out.textContent = "";
     const custody = custodyFor(user);
     show([await describe(custody, null)]);
-    head("Add this computer to your identity", "One tap of your passkey signs where this machine runs. Then one of your machines adds it to your identity.");
+    if (hosted) {
+      head("Add your hosted machine", `One tap of your passkey signs that your new machine runs on a computer ${SITE} hosts. Then one of your machines adds it to your identity.`);
+    } else {
+      head("Add this computer to your identity", "One tap of your passkey signs where this machine runs. Then one of your machines adds it to your identity.");
+    }
     go.className = "primary";
     go.textContent = "Sign with my passkey";
     go.hidden = false;
@@ -448,7 +461,9 @@ function continueWith(name, templates) {
     const user = await userOfCredential(id, { authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
       clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)), signature: b64u(new Uint8Array(r.signature)) }, challenge);
     if (!user) {
-      choose(`${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
+      choose(hosted
+        ? `${SITE} knows no cogmer identity of that passkey. Choose the passkey you use cogmer with; if you made it on another device, choose it there.`
+        : `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
       return;
     }
     await signCustody(user, id, user === mem.user ? mem.machines : []);
@@ -471,13 +486,20 @@ function continueWith(name, templates) {
     out.textContent = why || "";
     // Each choice is its name, what it does and what a press runs; the user's identifier under the
     // remembered passkey is a key, shown shortened.
-    const choices = remembered
+    const choices = hosted
+      ? (remembered
+        ? [["Continue with my passkey", shorten(mem.user), () => signCustody(mem.user, mem.credential, mem.machines), true],
+          ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey]]
+        : [["Continue with my passkey", "On this device or your phone. Your browser asks which passkey to use.", findPasskey]])
+      : remembered
       ? [["Continue with my passkey", shorten(mem.user), () => signCustody(mem.user, mem.credential, mem.machines), true],
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
         ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
       : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],
         ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, and one of your machines adds it to your identity.", findPasskey]];
-    if (remembered) {
+    if (hosted) {
+      head("Add a hosted machine", `Your new machine runs on a computer ${SITE} hosts. One tap of your cogmer passkey signs that, and then one of your machines adds it to your identity.`);
+    } else if (remembered) {
       head("Welcome back", "This browser remembers your cogmer passkey, so one tap adds this machine to your identity.");
     } else {
       head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.`);
@@ -496,6 +518,22 @@ function continueWith(name, templates) {
 }
 
 async function main() {
+  // The account service of this domain sends the user here to have their passkey sign where a new
+  // hosted machine runs, and takes the signature back (D-439). Join mode returns nowhere else and
+  // signs nothing else.
+  if (mode === "join") {
+    let template;
+    try { template = hostedJoinTemplate(decodeRecord(params.get("template") || "")); } catch (e) {
+      head("Nothing to do here", `Nothing to do: ${e.message}.`);
+      return;
+    }
+    if (!accountReturnAllowed(ret, SITE)) {
+      head("Nothing to do here", `Nothing to do: only the account service of ${SITE} adds a hosted machine here.`);
+      return;
+    }
+    continueWith("", [null, template], true);
+    return;
+  }
   if (!returnAllowed(ret, null, SITE)) {
     head("Nothing to do here", "Nothing to do: this page is opened by your own cogmer page, which says where to send you back.");
     return;

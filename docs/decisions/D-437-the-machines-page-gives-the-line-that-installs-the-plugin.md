@@ -6,5 +6,3 @@
 
 **Rejected.**
 - *Writing cogmer's own repository into the page.* A staging plugin's user would be given the line that installs the release, which is not the plugin under test.
-
-**Limits.** The card offers no hosted machine. A hosted machine is made only by a sign-up that makes a new identity with it (D-360, a new hosted machine makes its first identity only for the page that holds its claim token), and D-287 (a user with a computer of their own can also have a machine hosted), which would add one for an existing identity, is not built, so the page has nowhere to send a user who has one.

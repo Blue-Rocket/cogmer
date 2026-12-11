@@ -104,6 +104,8 @@ func parseRetention(value json.RawMessage) (int64, string, error) {
 type operatorSettings struct {
 	mu     sync.Mutex
 	logged string
+	// loggedAddress is the operator's address file as it read when its fault was last logged.
+	loggedAddress string
 }
 
 // configFile is the operator's configuration file, which a test points elsewhere.

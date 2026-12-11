@@ -1123,6 +1123,13 @@ func (m *Membership) EventListed(roomID string) bool {
 	return err == nil && n > 0
 }
 
+// IsRoomMachine reports whether machine is recorded as one that joined the room.
+func (m *Membership) IsRoomMachine(roomID, machine string) bool {
+	var n int
+	err := m.db.QueryRow(`SELECT COUNT(*) FROM room_machines WHERE room_id = ? AND machine_key = ?`, roomID, machine).Scan(&n)
+	return err == nil && n > 0
+}
+
 // RecordRoomMachine records that machine, which speaks for user, has joined a room:
 // a session there created or joined it, or it asked for the room and was admitted
 // (D-103, a room's sync targets are the machines from which a session has joined

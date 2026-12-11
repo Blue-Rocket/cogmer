@@ -92,13 +92,67 @@ func (d *Daemon) checkPageClaim(c pageClaimLine, hash [32]byte) error {
 const unclaimedRefusal = "this machine has no user yet, and becomes yours only from the page your hosting account sent you to when you signed up"
 
 // claimMux is the routes a session that holds the claim reaches: making an identity with a
-// passkey through the signing page, as the daemon's own page on a computer makes one.
+// passkey through the signing page, as the daemon's own page on a computer makes one, or joining
+// the identity of a user who has one, with the custody record their passkey signed for this machine
+// on the signing page before the machine's page opened (D-439, a user with an identity gets a hosted
+// machine through the account service, which hands the machine's page the custody record).
 func (d *Daemon) claimMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/identity/passkey/create", sessionAction(d.handlePasskeyCreate))
 	mux.HandleFunc("/identity/passkey/created", sessionAction(d.handlePasskeyCreated))
 	mux.HandleFunc("/identity/passkey/signed", sessionAction(d.handlePasskeySigned))
+	mux.HandleFunc("/identity/passkey/join", sessionAction(d.handleHostedJoin))
 	return mux
+}
+
+// hostedJoinRequest is what a new hosted machine's page sends to join its user's identity: the
+// custody record of this machine's key that the user's passkey signed, which the account service
+// handed the page with the claim, the passkey's credential, and the user's machines the signing
+// page remembers.
+type hostedJoinRequest struct {
+	Custody    MachineCustody `json:"custody"`
+	Credential string         `json:"credential"`
+	Machines   []string       `json:"machines,omitempty"`
+}
+
+// hostedMachineName is the name a hosted machine carries among its user's machines, as when its
+// claim makes the user's first identity (D-360).
+const hostedMachineName = "hosted"
+
+// handleHostedJoin has one of the user's machines add this one, as D-398 (a machine is added with
+// the user's passkey alone) adds a machine whose page had the passkey sign its custody record. The
+// record must be the passkey's word that this machine's own key runs on a computer the user's
+// domain hosts, for a passkey user of this machine's domain, so that a page can make this machine
+// no one's but the user who signed for it, and never one the user controls.
+func (d *Daemon) handleHostedJoin(w http.ResponseWriter, r *http.Request) {
+	var req hostedJoinRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if d.id.HasUser() {
+		writeJSON(w, identityResult{Error: d.speaksForUser()})
+		return
+	}
+	cust := req.Custody
+	user := cust.User
+	if _, dom, err := splitUserID(user); err != nil || dom != d.domain() || !IsP256ID(user) {
+		writeJSON(w, identityResult{Error: "The record your passkey signed is not for a cogmer user of " + d.domain() + "."})
+		return
+	}
+	if cust.Where != CustodyHosted {
+		writeJSON(w, identityResult{Error: "The record your passkey signed does not say this machine is hosted, so this machine does not take it."})
+		return
+	}
+	if err := cust.VerifyFor(user, d.id.PeerID); err != nil {
+		writeJSON(w, identityResult{Error: "The record your passkey signed is not for this machine: " + err.Error()})
+		return
+	}
+	var filed []filedChain
+	if req.Credential != "" {
+		filed, _ = taskLookup(d, req.Credential)
+	}
+	writeJSON(w, d.joinUser(user, cust, hostedMachineName, req.Machines, filed))
 }
 
 // machineChain is what the account service needs to have the operator certify this machine as
@@ -134,6 +188,9 @@ type hostedChain struct {
 	// that a re-key is why, so that the page offers the passkey's signature (serveCustody).
 	NeedsCustody bool `json:"needsCustody,omitempty"`
 	Restored     bool `json:"restored,omitempty"`
+	// Address is the email address the operator's file names and whether it is confirmed, which
+	// the page shows (D-440).
+	Address *addressView `json:"address,omitempty"`
 	machineChain
 }
 
@@ -144,7 +201,8 @@ func (d *Daemon) handleHostedChain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	needs := awaitsCustody(id)
-	writeJSON(w, hostedChain{Hosted: id.Chain.Hosting != nil, NeedsCustody: needs, Restored: needs && d.restoredAwaiting(), machineChain: d.machineChain()})
+	writeJSON(w, hostedChain{Hosted: id.Chain.Hosting != nil, NeedsCustody: needs, Restored: needs && d.restoredAwaiting(),
+		Address: d.addressView(time.Now()), machineChain: d.machineChain()})
 }
 
 // finishClaim deletes the claim and admits the page key of the session that made the identity,

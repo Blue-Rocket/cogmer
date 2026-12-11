@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -159,9 +160,14 @@ type Daemon struct {
 	// it for its first room; D-245, a cloud session takes its user's lists only from one of the
 	// user's machines). cloudLoop starts the task's loop once. noCloudLoop stops a test
 	// starting it.
-	cloud       *cloudSession
-	cloudLoop   sync.Once
-	noCloudLoop bool
+	cloud *cloudSession
+	// hostingOffered says whether the domain's hosting service last said it offers hosting
+	// (D-439, a user with an identity gets a hosted machine through the account service).
+	hostingOffered atomic.Bool
+	// hostingWaitlist says whether that service last said its waitlist is on.
+	hostingWaitlist atomic.Bool
+	cloudLoop       sync.Once
+	noCloudLoop     bool
 
 	// owed is what a hosted machine keeps to say whether any machine lacks what it holds
 	// (D-351, a hosted machine keeps a file that says whether any machine lacks what it
@@ -332,6 +338,12 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 	// user's passkey alone).
 	gated := http.NewServeMux()
 	gated.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// A machine whose operator's date passed while its user's address is unconfirmed serves
+		// nothing but its health (D-440).
+		if r.URL.Path != "/healthz" && d.pausedForAddress(time.Now()) {
+			http.Error(w, pausedRefusal, http.StatusServiceUnavailable)
+			return
+		}
 		if only := admittedFor(r); only != "" && r.URL.Path != only {
 			http.Error(w, "this connection reaches only "+only, http.StatusForbidden)
 			return

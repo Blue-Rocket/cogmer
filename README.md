@@ -140,8 +140,8 @@ machines' keys and names and where you said each runs, so that you can recover w
 after losing every machine, so that the passkey page can send you back to a hosted machine's page
 your passkey was not made on, and so that a cloud task you approve from any browser reaches your
 machines; it can withhold that copy, and cannot forge it. Your daemon also fetches from
-`id.cogmer.ai` once a day the list of hosting operators cogmer has revoked, which shows cogmer your
-network address and nothing else. When your daemon sends a turn or a request to a colleague's
+`id.cogmer.ai` once a day the list of hosting operators cogmer has revoked, and whether cogmer
+offers hosted machines, which shows cogmer your network address and nothing else. When your daemon sends a turn or a request to a colleague's
 machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for
 cogmer, to start the machine, which shows the operator your network address, when you did so,
 and which hosted machine you reached. For a colleague on another service, your daemon asks through
@@ -167,6 +167,10 @@ signed up. The page then sends `account.cogmer.ai` the code from your sign-up, y
 public keys and your passkey's identifier, so that cogmer certifies the machine as one it hosts for
 you. If the page closes before cogmer has them, it offers to finish setting up your machine the next
 time you open it, and sends the same keys to `account.cogmer.ai` with your passkey's signature.
+If you already use cogmer on a computer of your own, its machines page offers a hosted machine, and
+one tap of your passkey adds it to your identity through `account.cogmer.ai`, which learns your
+identifier and your passkey's credential with your email address. A hosted machine holds no images
+until you confirm that address, and stops sharing 14 days after it was made until you do.
 The page signs in to
 your machine with your passkey, inside a session encrypted to the
 machine's own key, so neither the server in front of hosted machines nor cogmer's relay can read

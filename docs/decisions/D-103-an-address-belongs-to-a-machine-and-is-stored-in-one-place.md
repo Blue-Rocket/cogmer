@@ -7,7 +7,7 @@ the machines from which a session has joined the room, this user's own machines 
 only this machine excluded, each joined to the address recorded for it, with the exclusion of
 this machine written explicitly. A colleague's machine learns the address of a machine newly
 joined to the room from the signed address in that machine's sync requests (D-160, the address
-in a sync request is signed).
+in a sync request is signed). A passkey user's machine whose turn this machine stores, relayed by another machine, also counts as one that joined the room, reached at the relay of its user's domain by its key until one of its sync requests gives an address (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).
 
 **Support.**
 - An address that arrives with an identity was stored in a table with no column for its owner,

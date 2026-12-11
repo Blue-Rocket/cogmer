@@ -1038,6 +1038,24 @@ A user who runs cogmer on a computer of their own can add a hosted machine besid
 that their cloud sessions are answered and their rooms' turns are kept while that
 computer is asleep, shut or away.
 
+The page of a user's machine offers a hosted machine with one button, in its list of the
+user's machines and beside its next steps, and one tap of the user's passkey adds the new
+machine to the identity they have, so that a user who started on their own computer gets a
+hosted machine without making a second identity.
+
+The page offers no hosted machine in a cloud session, to a user who has one, or when the
+user's service hosts no machines, so that the button is shown only where pressing it can
+give the user a machine. A user has at most one hosted machine.
+
+While the user's service has paused new hosted machines, the same button puts the user on its
+waitlist, and the invitation that comes when their turn does adds the machine to the identity
+they have, so that a user who runs cogmer on their own computer is in line for a hosted machine
+like anyone else.
+
+The page of a new hosted machine that none of the user's machines answers says so and
+offers to try again without another tap, so that a user whose computer was briefly asleep
+does not start over.
+
 A hosted machine is one of the user's machines like any other, and answers for the user
 while every other machine of theirs is off, so that a cloud session started from a phone
 finds the user's identity.
@@ -1115,9 +1133,9 @@ that a colleague who comes back after a turn was written receives it at their fi
 
 Before a colleague joins a room, they are shown which of its guests have a hosted
 machine and which operator runs it, named by the operator's domain, which cogmer's root
-certified and no other operator can carry, and a guest of the room is shown when another guest
-gains one, so that a colleague can decline to join, or leave, a room whose turns an
-operator's server keeps.
+certified and no other operator can carry, and a guest of the room is shown each other guest's
+operator beside that guest, so that a colleague can decline to join, or leave, a room whose turns
+an operator's server keeps.
 
 A user is shown each of a colleague's machines that the colleague's passkey says is hosted,
 with the domain whose operator hosts it, when the two pair and when the colleague joins an
@@ -1183,6 +1201,18 @@ which could show the user false rooms and receive what the user does there.
 A user who signs up for a hosted machine is sent to their new page, where their passkey and
 their identity are made, so that a user with no computer that runs cogmer makes their identity
 where they will use it.
+
+A user who gets a hosted machine gives an email address, and the machine's page shows the
+address as unconfirmed until the user taps the link sent to it, so that the operator can reach
+the user and the user sees what is left to do.
+
+Until the user confirms their address, the hosted machine holds and shows no image a turn names,
+though every turn's text reaches it, and the images reach it once the address is confirmed, so
+that an operator holds no picture for someone it cannot reach.
+
+A hosted machine whose address is still unconfirmed 14 days after it was made stops sharing with
+colleagues and cloud sessions until the address is confirmed, and its page says why, so that an
+operator does not keep serving for someone it cannot reach.
 
 A new hosted machine makes its identity only for a page that holds the code its operator sent to
 the browser that signed up for it, so that reaching a new machine before its user does not let

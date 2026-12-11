@@ -154,6 +154,14 @@ type identityState struct {
 	// machine's plugin is published from, and empty when the plugin named none (D-437, the
 	// machines page gives the line that installs the plugin from its own distribution repository).
 	Install string `json:"install,omitempty"`
+	// OfferHosted is true when the page offers a hosted machine, at AccountPage, the account service
+	// of the user's domain: for a passkey user none of whose machines is hosted, on a machine that is
+	// not a cloud session, of a domain whose hosting service says it offers hosting (D-287, a user with
+	// a computer of their own can also have a machine hosted).
+	OfferHosted bool `json:"offerHosted,omitempty"`
+	// HostedWaitlist says the domain's waitlist is on, so that the button puts the user on it.
+	HostedWaitlist bool   `json:"hostedWaitlist,omitempty"`
+	AccountPage    string `json:"accountPage,omitempty"`
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
@@ -266,6 +274,9 @@ func (d *Daemon) identityState() identityState {
 		if ms, ok := d.members.UserState(id.User, nil).Machines[id.PeerID]; !ok || !ms.Current {
 			st.Suspended = true
 		}
+	}
+	if d.offersHosted(st) {
+		st.OfferHosted, st.AccountPage, st.HostedWaitlist = true, accountPage(d.domain()), d.hostingWaitlist.Load()
 	}
 	st.Machines = d.machineViews()
 	st.NeedsCustody = st.Passkey && !st.Cloud && awaitsCustody(id)
@@ -614,4 +625,18 @@ func (d *Daemon) refreshOwnChain() {
 	}
 	d.id = &next
 	d.tls.reset()
+}
+
+// userHasHosted reports whether one of this machine's user's machines, this one among them, runs on
+// a computer the user's domain hosts, as the custody record the user's passkey signed for it says
+// (D-373, the user's passkey attests where each of their machines runs).
+func (d *Daemon) userHasHosted() bool {
+	id := d.id
+	if !id.HasUser() {
+		return false
+	}
+	if id.Chain != nil && (id.Chain.Hosting != nil || (id.Chain.Custody != nil && id.Chain.Custody.Where == CustodyHosted)) {
+		return true
+	}
+	return len(d.members.HostedMachines(id.User)) > 0
 }

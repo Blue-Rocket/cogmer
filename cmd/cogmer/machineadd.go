@@ -138,6 +138,13 @@ func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The record the passkey signed is kept as one from the new machine's chain would be, so that
+	// this machine knows at once where the new one runs.
+	if body, err := json.Marshal(cust); err == nil {
+		if _, _, err := d.members.PutIdentityRecord(RecordCustody, d.id.User, body); err != nil {
+			log.Printf("add: the record of where %s runs was not kept: %v", name, err)
+		}
+	}
 	if req.Endpoint != "" {
 		if err := d.members.SetMachineEndpoint(machine, d.id.User, req.Endpoint); err != nil {
 			log.Printf("add: could not record where %s listens: %v", name, err)
@@ -294,6 +301,23 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, identityResult{Error: "Your passkey signed, but no cogmer user of " + d.domain() + " whose passkey it is is known: the signing page remembers none, and the domain's copy of signed keys holds none under that passkey."})
 		return
 	}
+	res := d.joinUser(user, cust, pc.machine, req.Machines, filed)
+	if res.Status == "joined" {
+		d.flows.mu.Lock()
+		d.flows.passkeyCreate = nil
+		d.flows.mu.Unlock()
+	}
+	writeJSON(w, res)
+}
+
+// joinUser has one of user's machines add this one under name, presenting cust, the custody record
+// of this machine's key that the user's passkey signed: the machines asked are those the page names
+// and those the domain's copy of chains files for user under the passkey's credential, hosted or
+// not (D-402, every machine's certificate and custody record is filed with the domain's copy of
+// chains). It gives what the page is told: "joined" once a machine added this one, and "unanswered",
+// with why, when none did.
+func (d *Daemon) joinUser(user string, cust MachineCustody, name string, pageMachines []string, filed []filedChain) identityResult {
+	machineKey := d.id.PeerID
 	machines := []string{}
 	seen := map[string]bool{}
 	// hosted is the public name of each machine the copy files a hosted machine's certificates
@@ -305,7 +329,7 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 			machines = append(machines, m)
 		}
 	}
-	for _, m := range req.Machines {
+	for _, m := range pageMachines {
 		add(m)
 	}
 	for _, f := range filed {
@@ -338,7 +362,7 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		if l, ok := hosted[m]; ok {
 			link = &l
 		}
-		del, err := d.joinThrough(m, endpoint, pc.machine, cust, link)
+		del, err := d.joinThrough(m, endpoint, name, cust, link)
 		if err != nil {
 			reasons = append(reasons, PeerName(m)+": "+err.Error())
 			continue
@@ -351,12 +375,8 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		if err := d.members.SetMachineEndpoint(m, user, endpoint); err != nil {
 			log.Printf("add: could not record where %s listens: %v", PeerName(m), err)
 		}
-		d.flows.mu.Lock()
-		d.flows.passkeyCreate = nil
-		d.flows.mu.Unlock()
 		d.publishChain()
-		writeJSON(w, identityResult{Status: "joined", User: user})
-		return
+		return identityResult{Status: "joined", User: user}
 	}
 	msg := "None of your machines answered, so this machine was not added. Open cogmer on one of them, or wait for your hosted machine to start, and try again."
 	if len(machines) == 0 {
@@ -365,7 +385,7 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 	if len(reasons) > 0 {
 		log.Printf("add: no machine of %s added this one: %v", PeerName(user), reasons)
 	}
-	writeJSON(w, identityResult{Status: "unanswered", User: user, Error: msg})
+	return identityResult{Status: "unanswered", User: user, Error: msg}
 }
 
 // deliveryFor certifies the new machine and gathers what it is sent.

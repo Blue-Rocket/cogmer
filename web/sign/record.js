@@ -231,8 +231,35 @@ function loopback(address) {
 export function returnAllowed(address, handle, site) {
   if (loopback(address)) return true;
   const id = hostedID(address, site);
-  if (id === null) return false;
+  if (id === null || SERVICE_HOSTS.includes(id)) return false;
   return handle === null || handle === id;
+}
+
+// SERVICE_HOSTS are the names under a domain that its operator's services answer at, which are never
+// a hosted user's page, so that no mode but join returns a signature to one of them.
+const SERVICE_HOSTS = ["account", "sign", "id", "relay", "wake", "start"];
+
+// accountReturnAllowed reports whether address is the account service of site, at
+// https://account.<site>/, the one page besides the user's own machines that join mode returns to
+// (D-439, a user with an identity gets a hosted machine through the account service, which hands the
+// machine's page the custody record). The account service and this page are the same operator's, and
+// the account service takes the signature only from the browser that began the add.
+export function accountReturnAllowed(address, site) {
+  let u;
+  try { u = new URL(address); } catch { return false; }
+  return u.protocol === "https:" && !u.username && !u.password && u.port === "" &&
+    u.hostname === "account." + site && u.pathname === "/" && u.search === "";
+}
+
+// hostedJoinTemplate is the custody record join mode is sent to have the passkey sign, once it reads
+// as one that says a machine is hosted and names no user yet, for the page to fill in the user the
+// passkey is; any other record throws, so that join mode signs nothing else.
+export function hostedJoinTemplate(t) {
+  if (!t || typeof t !== "object" || t.scheme !== 6 || t.where !== "hosted" || typeof t.machine !== "string" || !t.machine ||
+    t.user || t.assertion) {
+    throw new Error("the page that sent you here asked to sign something other than where a new hosted machine of yours runs");
+  }
+  return { scheme: 6, machine: t.machine, where: "hosted" };
 }
 
 // userFromSPKI is the identifier of the user whose passkey has the public key spki, a P-256 key in

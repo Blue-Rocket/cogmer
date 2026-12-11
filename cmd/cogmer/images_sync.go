@@ -87,6 +87,12 @@ func (d *Daemon) handleBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.markPeerHeardFrom(req.PeerID)
+	// A machine whose user's address is unconfirmed serves no image, which it answers as one it
+	// does not hold (D-440).
+	if d.withholdsFiles() {
+		http.NotFound(w, r)
+		return
+	}
 	if !validSHA(req.SHA256) {
 		http.Error(w, "not an image hash", http.StatusBadRequest)
 		return
@@ -173,6 +179,11 @@ func (d *Daemon) RunImages(every time.Duration) {
 // fetchWanted makes one pass over every room's wanted images whose next attempt is due, and
 // returns how many it fetched.
 func (d *Daemon) fetchWanted() int {
+	// A machine whose user's address is unconfirmed fetches no image; the room goes on wanting
+	// each one until it is confirmed (D-440).
+	if d.withholdsFiles() {
+		return 0
+	}
 	rooms, err := d.members.Rooms()
 	if err != nil {
 		return 0

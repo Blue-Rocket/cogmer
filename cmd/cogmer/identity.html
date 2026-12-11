@@ -38,9 +38,10 @@
   .card h2, .card b{color:var(--fg)}
   .hint{color:var(--dim);font-size:13px}
   .row{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
-  button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;cursor:pointer;
+  button,a.button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;cursor:pointer;
          border:1px solid var(--edge);background:var(--card);color:var(--fg)}
-  button:hover{border-color:var(--dim)}
+  a.button{display:inline-block;text-decoration:none}
+  button:hover,a.button:hover{border-color:var(--dim)}
   button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
   button.yes{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
   button.no{border-color:var(--stop);color:var(--stop)}
@@ -295,7 +296,7 @@ function passkeyForm(msg){
       <h2>Who sees your network address</h2>
       <p>Whoever runs ${d} serves the next page and sees your network address.</p>
       <h2>What this machine fetches</h2>
-      <p>Once a day this machine fetches from ${d} the list of hosting operators cogmer has revoked. Before it sends a turn
+      <p>Once a day this machine fetches from ${d} the list of hosting operators cogmer has revoked, and whether ${d} offers hosted machines. Before it sends a turn
       or a request to a colleague's machine that an operator hosts, it has that operator's wake host start the machine: it
       asks <code>${esc(state.wakeHost)}</code> itself for a machine that ${d} hosts, and for one that another operator hosts,
       it asks <code>${esc(state.relayHost)}</code>, which passes the request on to that operator's relay and wake host.
@@ -402,8 +403,28 @@ function stepsView(kind, n){
     out.push(`<div class="together"><h2>Keep working as you do</h2>
       <p>From your next prompt, your ${assistant} is given what ${esc(name)} asks theirs and what it answers, and theirs is given yours. Ask it what ${esc(name)} has been working on.</p></div>`);
   }
-  out.push('</div><button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>');
+  out.push('</div>');
+  if(state.offerHosted) out.push(`<div class="card" style="margin-top:16px">${hostedPart('h2')}</div>`);
+  out.push('<button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>');
   return out.join('');
+}
+// hostedPart offers a machine the user's domain hosts, beside the computers of the user's own, when the
+// daemon says the domain offers one and none of the user's machines is hosted (D-287, a user with a
+// computer of their own can also have a machine hosted). The button opens the domain's account
+// service in a tab of its own, which says what the operator holds before it makes the machine, and
+// this page lists the machine once it has joined.
+//
+// While the domain's waitlist is on, the same button puts the user on it, and the machine joins their
+// identity when their turn comes (D-439).
+function hostedPart(tag){
+  if(!state.offerHosted || !state.accountPage) return '';
+  const wait = !!state.hostedWaitlist;
+  return `<${tag}>A hosted machine</${tag}>
+      <p style="margin:0">A machine ${esc(state.domain)} hosts answers your cloud sessions and keeps your rooms' turns while
+      this computer is asleep or off. ${wait ? `New hosted machines are paused for now, so the page it opens puts you on the
+      waitlist, and when your turn comes one tap of your passkey adds the machine to your identity.` : `One tap of your passkey
+      adds it to your identity.`} The page it opens says what the operator of ${esc(state.domain)} holds first.</p>
+      <div class="row"><a class="button" id="getHosted" href="${esc(state.accountPage)}" target="_blank" rel="noopener">${wait ? 'Join the waitlist for a hosted machine' : 'Get a hosted machine'}</a></div>`;
 }
 function doneHead(kind){
   return `<p class="badge">${kind === 'joined' ? 'Machine added' : 'Identity made'}</p>
@@ -473,7 +494,8 @@ function machines(msg){
       <p style="margin:0">Install cogmer there, send <code>/cogmer:start</code> in Claude Code there, and continue with your
       passkey on the page it opens. Keep this computer on until the new one shows up in your machines above, since a
       machine of yours that is on lets the new one in.</p>
-      ${state.install ? `<div class="row"><button type="button" id="copyInstall" data-copy="${esc(state.install)}">Copy install line</button></div>` : ''}</div>
+      ${state.install ? `<div class="row"><button type="button" id="copyInstall" data-copy="${esc(state.install)}">Copy install line</button></div>` : ''}
+      ${hostedPart('h3')}</div>
     <div class="card"><h2>A new shared key</h2><p class="hint" style="margin:0 0 6px">If someone other than you could still use one of your machines,
       a new shared key, certified with your passkey, vouches again for the machines you keep, and any
       machine you do not keep, such as one a thief added, stops speaking as you.</p>

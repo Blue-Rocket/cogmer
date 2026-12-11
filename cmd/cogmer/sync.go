@@ -857,6 +857,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 				ownStored++
 			}
 			registerImages(store, &ev)
+			d.learnRoomMachine(room.RoomID, &ev)
 			// Stored and shown, and withheld from every assistant until the records it
 			// names are fetched, which is off this path (D-221, an event whose identity
 			// version the receiver lacks is withheld from the assistant until fetched).
@@ -912,5 +913,42 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 func (d *Daemon) refuse(store *Store, ev *Event) {
 	if err := store.RecordRefusal(ev); err != nil {
 		log.Printf("sync: could not record that %.12s was refused: %v", ev.EventID, err)
+	}
+}
+
+// learnRoomMachine makes the machine that signed ev, a turn this machine stored, one of the room's
+// sync targets when it is a passkey user's machine this machine has not recorded in the room. Its
+// address is the relay of its user's domain by its key, where every passkey user's machine
+// registers (D-342, a machine is reached through its domain's relay or at a hosted machine's
+// certified public name), unless one of its requests gave an address. Without this, a machine whose
+// turns reached this one only through another machine, such as a colleague's hosted machine added
+// after this machine last heard from the colleague, would exchange nothing with this one while the
+// machine between them is off, since neither would ever send the other a request (D-103, an address
+// belongs to a machine). A cloud task's key is not one: a task reaches its user's machines, and
+// none polls it.
+func (d *Daemon) learnRoomMachine(roomID string, ev *Event) {
+	machine, user := ev.signerKey(), ev.PeerID
+	if machine == user || machine == d.id.PeerID || !IsP256ID(user) || d.members.IsRoomMachine(roomID, machine) {
+		return
+	}
+	if ms, ok := d.members.UserState(user, nil).Machines[machine]; !ok || ms.Cert.Kind != KindMachine {
+		return
+	}
+	_, domain, err := splitUserID(user)
+	if err != nil {
+		return
+	}
+	pub, err := PublicFromPeerID(machine)
+	if err != nil {
+		return
+	}
+	if e, _ := d.members.MachineEndpoint(machine); e == "" {
+		if err := d.members.SetMachineEndpoint(machine, user, relayEndpoint(pub, domain)); err != nil {
+			log.Printf("sync: could not record where %s listens: %v", PeerName(machine), err)
+			return
+		}
+	}
+	if err := d.members.RecordRoomMachine(roomID, machine, user); err != nil {
+		log.Printf("sync: could not record that %s is in the room: %v", PeerName(machine), err)
 	}
 }

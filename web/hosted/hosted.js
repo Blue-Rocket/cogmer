@@ -7,7 +7,9 @@
 // sends the wake ping first (D-347). A new machine, which has no user yet, is claimed here: the page
 // that holds the claim token from the sign-up makes the user's identity with a passkey and has the
 // account service certify the machine, and a signed-in page whose machine the account service never
-// certified offers to finish that (D-360).
+// certified offers to finish that (D-360). A machine the account service made for a user who has an
+// identity joins it here instead, with the record of where it runs that the user's passkey signed on
+// the signing page, which the account service hands this page with the claim (D-439).
 
 import { supported } from './relay-client.js';
 import {
@@ -141,10 +143,23 @@ function returnPage(v) {
     return undefined;
   }
 }
+// A machine the account service made for a user who has an identity comes with the record the
+// user's passkey signed of where it runs, the passkey's credential and the user's machines the
+// signing page remembered, which the page keeps with the claim until the machine has joined, so that
+// trying again needs no second tap (D-439).
+function joinFrom(p) {
+  if (!p.get('custody')) return undefined;
+  try {
+    const custody = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(p.get('custody').replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+    const machines = (p.get('machines') || '').split(',').filter(Boolean);
+    return { custody, credential: p.get('credential') || '', machines };
+  } catch {
+    return undefined;
+  }
+}
 if (params.get('claim')) {
-  claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')) });
-  params.delete('claim');
-  params.delete('return');
+  claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')), join: joinFrom(params) });
+  for (const k of ['claim', 'return', 'custody', 'credential', 'machines']) params.delete(k);
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();
@@ -382,8 +397,11 @@ async function checkSetUp() {
   try { m = await request('/hosted/chain').then(parse); } catch { return; }
   if (m.error) return;
   if (m.needsCustody) { sayCustody(m.restored); return; }
-  if (m.hosted || certifiedAt.recent()) return;
-  say('Setting up this machine did not finish: the operator of ' + DOMAIN + ' has not certified it as a machine it hosts for you.', 'finish');
+  if (!m.hosted && !certifiedAt.recent()) {
+    say('Setting up this machine did not finish: the operator of ' + DOMAIN + ' has not certified it as a machine it hosts for you.', 'finish');
+    return;
+  }
+  if (m.address && !m.address.confirmed) sayAddress(m.address);
 }
 
 // finishSetUp sends the account service the machine's chain with an assertion of the user's passkey
@@ -419,6 +437,15 @@ finishButton.addEventListener('click', finishSetUp);
 // by every colleague's machine, as after it was restored with a new key (D-367, a machine restored
 // from a copy taken while it ran is given a new key). The page has the passkey sign it on a session
 // that needs no sign-in, so that one tap on the signing page is all it takes in any browser.
+
+// sayAddress tells the user that their email address is unconfirmed, and what that holds back: the
+// machine holds no images until it is confirmed, and pauses on the date its operator set (D-440).
+function sayAddress(a) {
+  const when = a.pausesAt ? new Date(a.pausesAt).toLocaleDateString() : '';
+  say(a.paused
+    ? 'Your email address ' + a.address + ' is unconfirmed, so this machine is paused: it shares nothing with your colleagues or your cloud sessions until you tap the link ' + DOMAIN + ' sent you. You can have the link sent again from your account at account.' + DOMAIN + '.'
+    : 'Your email address ' + a.address + ' is unconfirmed. Until you tap the link ' + DOMAIN + ' sent you, this machine holds no images' + (when ? ', and on ' + when + ' it pauses until you do.' : '.'));
+}
 
 function sayCustody(restored) {
   custodyOffer = (restored ? 'Your machine was restored with a new key after the server it ran on was lost. ' : 'Your passkey has not signed where your machine runs. ')
@@ -562,7 +589,22 @@ async function claimMachineNow() {
       el('p', 'Your machine sends ' + DOMAIN + ' a copy of your signed public keys, so that you can recover with your passkey. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, your signed public keys and your machine\'s, and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'),
       el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
   }
+  // join has the machine join the identity the user has, with the record the account service handed
+  // this page, and is tried again with the same record when none of the user's machines answers.
+  async function join() {
+    show(el('p', 'Adding this machine to your cogmer identity. One of your machines that is on adds it…'));
+    const res = await claimStep('/identity/passkey/join', claiming.join);
+    if (res.status === 'created' && res.chain) {
+      claiming = { token: claiming.token, then: claiming.then, machine: { chain: res.chain, sharedChain: res.sharedChain, credential: res.credential } };
+      claimKept.set(claiming);
+      certify();
+      return;
+    }
+    if (res.refused) { next(res); return; }
+    failed((res.error || 'Your machine gave an answer this page does not know.') + ' Your passkey has signed already, so trying again needs no tap.', join);
+  }
   if (claiming.machine) { certify(); return; }
+  if (claiming.join) { join(); return; }
   if (created || signed) {
     show(el('p', 'Making your identity…'));
     const res = created

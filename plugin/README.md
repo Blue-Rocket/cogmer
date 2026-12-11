@@ -264,8 +264,19 @@ not be unpacked, so that a session asked why a command does not work answers fro
   domain still passes the request on.
 - Your daemon fetches the list of hosting operators and stamp keys that cogmer has revoked from
   `id.cogmer.ai` when it starts and once a day after, so that a machine hosted by an operator cogmer
-  has shut out stops reaching you within a day. cogmer sees your network address at each fetch and learns nothing
+  has shut out stops reaching you within a day, and with it whether `cogmer.ai` offers hosted
+  machines, so that your machines page offers one only when it does. cogmer sees your network address at each fetch and learns nothing
   else; it can hold back a newer list but cannot forge one or make your daemon take an older one.
+- When you press "Get a hosted machine" on your machines page, `account.cogmer.ai` makes the machine
+  and sends you to the passkey page, where one tap signs that the new machine runs on a computer
+  `cogmer.ai` hosts. The passkey page sends that signature, your identifier, your passkey's
+  credential and the keys of the machines your browser remembers back to `account.cogmer.ai`, which
+  keeps your identifier and credential with your email address and passes the rest to your new
+  machine's page, which has one of your machines that is on add the new one. While `cogmer.ai` has
+  paused new hosted machines, the button reads "Join the waitlist for a hosted machine", and the
+  invitation emailed when your turn comes opens the same steps. Until you tap the link
+  emailed to that address, your hosted machine holds no images, and 14 days after it was made it
+  stops sharing until you do.
 - In a cloud session, your daemon fetches the newest release's version from `id.` and your domain,
   such as `https://id.cogmer.ai/release.json`, when it starts and every six hours after, so that
   `/cogmer:self-status` and the session's page can tell you when your Claude account's copy of the

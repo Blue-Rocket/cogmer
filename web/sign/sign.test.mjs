@@ -24,7 +24,7 @@ function element() {
 // browser stands in for the signing page in a browser that remembers remembered, and whose passkey
 // requests end as get and create say. It gives the page's buttons in order, each passkey request, and
 // each passkey the page asks the browser to forget.
-function browser({ remembered = null, get, create, ret = 'http://127.0.0.1:4782/identity' }) {
+function browser({ remembered = null, get, create, ret = 'http://127.0.0.1:4782/identity', hash = null }) {
   const ids = {};
   const made = [];
   const calls = [];
@@ -38,7 +38,7 @@ function browser({ remembered = null, get, create, ret = 'http://127.0.0.1:4782/
   };
   globalThis.location = {
     hostname: 'sign.example.test', pathname: '/sign/',
-    hash: '#' + new URLSearchParams({ mode: 'create', templates,
+    hash: '#' + new URLSearchParams(hash || { mode: 'create', templates,
       return: ret }).toString(),
     assign: (u) => calls.push(['back', u]),
   };
@@ -278,4 +278,68 @@ test('the page names the wake host and the relay of the domain it is served from
   assert.equal(shown['code.domain'][0].textContent, 'example.test');
   assert.equal(shown['code.wake'][0].textContent, 'wake.example.test');
   assert.equal(shown['code.relay'][0].textContent, 'relay.example.test');
+});
+
+// joinHash is what the account service sends the signing page to have the user's passkey sign that a
+// new hosted machine runs on a computer the domain hosts (D-439, a user with an identity gets a hosted
+// machine through the account service, which hands the machine's page the custody record).
+const hostedTemplate = { scheme: 6, machine: 'machine', where: 'hosted' };
+const joinHash = (template = hostedTemplate, ret = 'https://account.example.test/#added') =>
+  ({ mode: 'join', template: b64u(JSON.stringify(template)), return: ret });
+const signedBy = () => ({
+  rawId: new Uint8Array([9, 9]).buffer,
+  response: {
+    authenticatorData: new Uint8Array([1]).buffer, clientDataJSON: new Uint8Array([2]).buffer,
+    signature: new Uint8Array([3]).buffer, userHandle: null,
+  },
+});
+
+test('join mode signs a hosted machine\'s custody record with the passkey alone and returns it to the account service', async () => {
+  const remembered = { user: 'p256:Ag@example.test', credential: 'Y3JlZA', machines: ['laptop'] };
+  const page = await load(browser({ remembered, get: signedBy, create: cancelled, hash: joinHash() }));
+  // A user who already has an identity is offered their passkey and no new identity.
+  assert.deepEqual(labels(page), ['Continue with my passkey', 'Use a different cogmer passkey']);
+  await page.press('Continue with my passkey');
+  assert.deepEqual(labels(page), ['Sign with my passkey']);
+  await page.press('Sign with my passkey');
+  await until('the return', () => page.calls.some((c) => c[0] === 'back'));
+  assert.deepEqual(page.calls.map((c) => c[0]), ['get', 'back']);
+  const back = new URL(page.calls[1][1]);
+  assert.equal(back.origin, 'https://account.example.test');
+  const got = Object.fromEntries(new URLSearchParams(back.hash.slice(1)));
+  assert.equal(got.mode, 'joined');
+  assert.equal(got.user, 'p256:Ag@example.test');
+  assert.equal(got.machines, 'laptop');
+  assert.equal(got.id, 'CQk');
+});
+
+test('join mode with nothing remembered asks only for the user\'s passkey', async () => {
+  const page = await load(browser({ get: cancelled, create: cancelled, hash: joinHash() }));
+  assert.deepEqual(labels(page), ['Continue with my passkey']);
+  await page.press('Continue with my passkey');
+  assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
+  assert.deepEqual(labels(page), ['Continue with my passkey']);
+  assert.match(page.ids.out.textContent, /No passkey was chosen/);
+});
+
+test('join mode returns only to the account service of the domain it is served at', async () => {
+  for (const ret of ['https://account.other.test/#added', 'https://ann.example.test/', 'http://account.example.test/#added',
+    'https://account.example.test:444/#added', 'https://sign.example.test/#added', 'http://127.0.0.1:4782/identity']) {
+    const page = await load(browser({ get: signedBy, create: cancelled, hash: joinHash(hostedTemplate, ret) }));
+    assert.equal(page.ids.title.textContent, 'Nothing to do here', ret);
+    assert.deepEqual(labels(page).filter((l) => l), [], ret);
+  }
+});
+
+test('join mode signs only a custody record that says hosted and names no user yet', async () => {
+  for (const template of [{ scheme: 6, machine: 'machine', where: 'controlled' }, { scheme: 6, machine: 'machine', where: 'hosted', user: 'p256:Ag@example.test' },
+    { scheme: 2, version: 1, sharedKey: 'shared' }, { scheme: 6, where: 'hosted' }]) {
+    const page = await load(browser({ get: signedBy, create: cancelled, hash: joinHash(template) }));
+    assert.equal(page.ids.title.textContent, 'Nothing to do here', JSON.stringify(template));
+  }
+});
+
+test('no other mode returns to the account service', async () => {
+  const page = await load(browser({ get: signedBy, create: cancelled, ret: 'https://account.example.test/#added' }));
+  assert.equal(page.ids.title.textContent, 'Nothing to do here');
 });

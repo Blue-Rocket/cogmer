@@ -276,8 +276,11 @@ func firstRunTaskFixture() FirstRun {
 // again after the warning about a passkey that cannot leave the computer, brings the user back to
 // the choices, among them a new identity (D-426, the signing page asks whether the user is new to
 // cogmer before it asks for a passkey). A hosted machine's claim, which offers no choices, goes back
-// to its start instead. The page asks the browser to forget a passkey it made that then signs
-// nothing, and forgets none when no passkey was made. web/sign/sign.test.mjs runs the page's own
+// to its start instead. The account service adding a hosted machine to an identity is offered the
+// user's passkey alone, and is the one page besides the user's own machines that join mode returns to
+// (D-439, a user with an identity gets a hosted machine through the account service). The page asks
+// the browser to forget a passkey it made that then signs nothing, and forgets none when no passkey
+// was made. web/sign/sign.test.mjs runs the page's own
 // script under node, when node is installed.
 func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	node, err := exec.LookPath("node")
@@ -287,7 +290,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 11") {
+	if err != nil || !strings.Contains(string(out), "# pass 16") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
@@ -345,7 +348,8 @@ globalThis.location = { hash: hash || '', pathname: '/identity', origin: 'http:/
 globalThis.history = { replaceState() {} };
 globalThis.fetch = async () => ({ ok: true, json: async () => state, text: async () => '' });
 vm.runInThisContext(script);
-setTimeout(() => process.stdout.write(els.stage.innerHTML), 50);
+// The steps view asks the daemon again every few seconds, so the runner ends once it has printed.
+setTimeout(() => { process.stdout.write(els.stage.innerHTML, () => process.exit(0)); }, 50);
 `
 
 // showIdentityPage runs the identity page's script under node with the daemon's state given and the
@@ -408,7 +412,7 @@ func TestTheIdentityPagePutsTheActionBeforeWhatItDisclosesInNode(t *testing.T) {
 		"asks the name your colleagues will see, then makes your passkey and signs, with one tap, your first key and where this machine runs",
 		"If example.test is ever lost, no passkey made under it can sign again.",
 		"Whoever runs example.test serves the next page and sees your network address.",
-		"Once a day this machine fetches from example.test the list of hosting operators cogmer has revoked.",
+		"Once a day this machine fetches from example.test the list of hosting operators cogmer has revoked, and whether example.test offers hosted machines.",
 		"asks <code>wake.example.test</code> itself for a machine that example.test hosts",
 		"each see this machine's network address",
 	} {
