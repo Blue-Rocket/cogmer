@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -284,7 +286,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 9") {
+	if err != nil || !strings.Contains(string(out), "# pass 11") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
@@ -292,8 +294,8 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 // The signing page puts the action first and keeps what it discloses below it, inside the one control
 // that is closed when the page opens, and every fact of those paragraphs is on the page: who serves it
 // and sees the user's network address, what its script chooses, the list fetched once a day and the
-// wake host (D-428, the signing page puts the action first, and what it discloses below it behind one
-// control).
+// wake host (D-428, the passkey pages put the action first, and what they disclose below it behind
+// one control).
 func TestTheSigningPageKeepsWhoSeesTheUsersAddressBehindOneControl(t *testing.T) {
 	page := strings.Join(strings.Fields(string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html")))), " ")
 	about := strings.Index(page, `<details class="about"> <summary>About this page: who serves it and what they can see</summary>`)
@@ -314,10 +316,157 @@ func TestTheSigningPageKeepsWhoSeesTheUsersAddressBehindOneControl(t *testing.T)
 		"a name its operator registers",
 		"Whoever serves it sees your network address and supplies the script that chooses what your passkey signs",
 		"once a day the list of hosting operators cogmer has revoked",
-		"it asks that operator's wake host, <code>wake.cogmer.ai</code> for cogmer, to start it; each sees your network address",
+		"it has that operator's wake host start the machine: it asks <code class=\"wake\">wake.cogmer.ai</code> itself for a machine that <code class=\"domain\">cogmer.ai</code> hosts",
+		"it asks <code class=\"relay\">relay.cogmer.ai</code>, which passes the request on to that operator's relay and wake host. Each sees your network address.",
 	} {
 		if !strings.Contains(inside, said) {
 			t.Errorf("the signing page's control does not say %q", said)
+		}
+	}
+}
+
+// identityPageRunner runs the identity page's own script under node, in a stand-in for the browser
+// whose daemon answers /identity/state with the state in the file given, opened at the hash given,
+// and prints what the page shows once it has loaded.
+const identityPageRunner = `const fs = require('fs'), vm = require('vm');
+const [page, stateFile, hash] = process.argv.slice(2);
+const html = fs.readFileSync(page, 'utf8');
+const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
+const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+const els = {};
+const text = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+globalThis.document = {
+  getElementById: (id) => (els[id] ??= { id, innerHTML: '', onclick: null, value: '' }),
+  createElement: () => { const o = { innerHTML: '' }; Object.defineProperty(o, 'textContent', { set(v) { o.innerHTML = text(v); } }); return o; },
+  querySelectorAll: () => [],
+};
+globalThis.location = { hash: hash || '', pathname: '/identity', origin: 'http://127.0.0.1:4782' };
+globalThis.history = { replaceState() {} };
+globalThis.fetch = async () => ({ ok: true, json: async () => state, text: async () => '' });
+vm.runInThisContext(script);
+setTimeout(() => process.stdout.write(els.stage.innerHTML), 50);
+`
+
+// showIdentityPage runs the identity page's script under node with the daemon's state given and the
+// page opened at hash, and gives what the page shows with its spaces folded, or skips without node.
+func showIdentityPage(t *testing.T, state, hash string) string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed, so the identity page's script cannot run here")
+	}
+	dir := t.TempDir()
+	page, stateFile, runner := filepath.Join(dir, "identity.html"), filepath.Join(dir, "state.json"), filepath.Join(dir, "run.cjs")
+	for f, b := range map[string]string{page: identityPageSrc, stateFile: state, runner: identityPageRunner} {
+		if err := os.WriteFile(f, []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := exec.Command(node, runner, page, stateFile, hash).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, raw)
+	}
+	return strings.Join(strings.Fields(string(raw)), " ")
+}
+
+// The identity page of a machine with no user puts the action first, a heading naming the kind of
+// computer, the machine's name and the button, and keeps what it discloses below it, inside one
+// control closed when the page opens, as the signing page does (D-428, the passkey pages put the
+// action first, and what they disclose below it behind one control). Every fact of the
+// disclosure is under it, with the wake host and the relay of this machine's own domain, which
+// the daemon names, and the page asks the user to save the passkey where it syncs before the
+// browser asks where to.
+func TestTheIdentityPagePutsTheActionBeforeWhatItDisclosesInNode(t *testing.T) {
+	m := newMachine(t)
+	shown := showIdentityPage(t, m.local(t, "/identity/state", struct{}{}, nil), "")
+	kind := machineKind(runtime.GOOS, false)
+	if kind == "" {
+		kind = "computer"
+	}
+	if !strings.Contains(shown, "<h1>Make this "+kind+" yours in cogmer</h1>") {
+		t.Errorf("the identity page's heading does not name this %s:\n%s", kind, shown)
+	}
+	about := strings.Index(shown, `<details class="about"><summary>About this step: who serves the passkey page and what they can see</summary>`)
+	end := strings.Index(shown, "</details>")
+	if about < 0 || end < about {
+		t.Fatalf("the identity page has no closed control named for who serves the passkey page and what they can see:\n%s", shown)
+	}
+	for _, before := range []string{`id="machine"`, `id="make"`, `id="recoverLink"`,
+		"If your browser asks where to save your passkey, choose "} {
+		if at := strings.Index(shown, before); at < 0 || at > about {
+			t.Errorf("the identity page does not show %q before what it discloses", before)
+		}
+	}
+	inside := shown[about:end]
+	for _, said := range []string{
+		"<h2>Your passkey</h2>", "<h2>Who sees your network address</h2>", "<h2>What this machine fetches</h2>",
+		"which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it.",
+		"your passkey signs where this machine runs, which your colleagues are shown",
+		"signs that this machine runs on a computer you control, which your colleagues' machines check",
+		"If you already use cogmer, one of your machines then adds this one.",
+		"asks the name your colleagues will see, then makes your passkey and signs, with one tap, your first key and where this machine runs",
+		"If example.test is ever lost, no passkey made under it can sign again.",
+		"Whoever runs example.test serves the next page and sees your network address.",
+		"Once a day this machine fetches from example.test the list of hosting operators cogmer has revoked.",
+		"asks <code>wake.example.test</code> itself for a machine that example.test hosts",
+		"each see this machine's network address",
+	} {
+		if !strings.Contains(inside, said) {
+			t.Errorf("the identity page's control does not say %q", said)
+		}
+	}
+	if strings.Contains(shown, "wake.cogmer.ai") {
+		t.Error("the identity page of a machine whose domain is example.test names wake.cogmer.ai")
+	}
+	for _, c := range []struct {
+		goos      string
+		elsewhere bool
+		want      string
+	}{{"darwin", false, "Mac"}, {"windows", false, "Windows PC"}, {"linux", false, "Linux machine"}, {"darwin", true, ""}, {"plan9", false, ""}} {
+		if got := machineKind(c.goos, c.elsewhere); got != c.want {
+			t.Errorf("machineKind(%s, %v) = %q, want %q", c.goos, c.elsewhere, got, c.want)
+		}
+	}
+}
+
+// The machines page's card for adding a machine says what to do on the other computer and gives the
+// line that installs cogmer from the repository this machine's plugin is published from, which the
+// plugin names in the daemon's environment, and no line where it named none (D-437, the machines
+// page gives the line that installs the plugin from its own distribution repository). Nothing on the
+// identity page speaks of a price or of anything being free, so that a change to what hosting costs
+// changes no text here.
+func TestTheMachinesPageGivesTheInstallLineOfItsOwnDistributionInNode(t *testing.T) {
+	if regexp.MustCompile(`(?i)\bfree\b|\$[0-9]|\bprice|\btrial\b`).MatchString(identityPageSrc) {
+		t.Error("the identity page speaks of a price or of something free")
+	}
+	m := newMachine(t)
+	shownWith := func(repo string) string {
+		t.Setenv(distributionVar, repo)
+		var st map[string]any
+		if err := json.Unmarshal([]byte(m.local(t, "/identity/state", struct{}{}, nil)), &st); err != nil {
+			t.Fatal(err)
+		}
+		st["hasUser"], st["passkey"], st["displayName"], st["userName"] = true, true, "Ann", "ann"
+		raw, _ := json.Marshal(st)
+		return showIdentityPage(t, string(raw), "#machines")
+	}
+	shown := shownWith("example-owner/example-plugin")
+	for _, said := range []string{
+		`<div class="card" id="addMachine"><h2>Add a machine</h2> <h3>Another computer of yours</h3>`,
+		"Install cogmer there, send <code>/cogmer:start</code> in Claude Code there, and continue with your passkey on the page it opens.",
+		"Keep this computer on until the new one shows up in your machines above, since a machine of yours that is on lets the new one in.",
+		`<button type="button" id="copyInstall" data-copy="curl -fsSL https://raw.githubusercontent.com/example-owner/example-plugin/main/install.sh | sh">Copy install line</button>`,
+	} {
+		if !strings.Contains(shown, said) {
+			t.Errorf("the machines page does not show %q:\n%s", said, shown)
+		}
+	}
+	if strings.Contains(shown, "Blue-Rocket/cogmer-plugin") {
+		t.Error("the machines page names a repository other than the plugin's own")
+	}
+	for _, repo := range []string{"", "not a repository", "owner/name; rm -rf ~", "owner/name/extra"} {
+		if strings.Contains(shownWith(repo), `id="copyInstall"`) {
+			t.Errorf("the machines page offers an install line for the repository %q", repo)
 		}
 	}
 }

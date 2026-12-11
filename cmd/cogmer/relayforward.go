@@ -878,7 +878,7 @@ func (r *relayServer) startForwarding(keyPath, certPath, revocationsURL string) 
 		}
 	}
 	if r.cfg.domain != "" && r.cfg.wakeBase == "" {
-		r.cfg.wakeBase = "https://wake." + r.cfg.domain
+		r.cfg.wakeBase = "https://" + wakeHostOf(r.cfg.domain)
 	}
 	switch {
 	case strings.EqualFold(revocationsURL, "off"):

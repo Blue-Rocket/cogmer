@@ -257,3 +257,25 @@ test('a hosted claim whose passkey is made and whose signature is cancelled has 
   assert.deepEqual(page.forgotten, [{ rpId: 'example.test', credentialId: 'AQID' }]);
   assert.match(page.ids.out.textContent, /did not sign.*asked to remove this unused passkey/);
 });
+
+test('before a passkey is made, the page asks the user to save it in a store that syncs to all their devices', async () => {
+  const advice = /When your browser asks where to save your passkey, choose a store that syncs to all your devices: Google Password Manager and iCloud Keychain both do\. On a Mac in Chrome, iCloud Keychain may be under “Save another way”\./;
+  const page = await load(browser({ get: cancelled, create: cancelled }));
+  assert.doesNotMatch(page.ids.ask.textContent, advice);
+  await page.press('I am new to cogmer');
+  assert.deepEqual(labels(page), ['Make my passkey']);
+  assert.match(page.ids.ask.textContent, advice);
+  const hosted = await load(browser({ get: cancelled, create: cancelled, ret: 'https://ann.example.test/' }));
+  assert.deepEqual(labels(hosted), ['Make my passkey']);
+  assert.match(hosted.ids.ask.textContent, advice);
+});
+
+test('the page names the wake host and the relay of the domain it is served from, not cogmer\'s', async () => {
+  const page = browser({ get: cancelled, create: cancelled });
+  const shown = { 'code.domain': [element()], 'code.wake': [element()], 'code.relay': [element()] };
+  globalThis.document.querySelectorAll = (sel) => shown[sel] || [];
+  await load(page);
+  assert.equal(shown['code.domain'][0].textContent, 'example.test');
+  assert.equal(shown['code.wake'][0].textContent, 'wake.example.test');
+  assert.equal(shown['code.relay'][0].textContent, 'relay.example.test');
+});

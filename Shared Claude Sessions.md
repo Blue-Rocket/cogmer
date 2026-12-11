@@ -909,6 +909,11 @@ first-time user is not asked again and again on one page for records they accept
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 
+Before a new passkey is made, the daemon's page and the page where the passkey signs each ask the
+user to choose a store that syncs to all their devices when the browser asks where to save the
+passkey, and name stores that do, so that the user's passkey can add each of their other machines and
+survives the loss of one computer.
+
 When the passkey the device makes can be used on that computer alone, because the passkey neither
 syncs to the user's other devices nor is held by a phone or a security key, the page says so before
 the passkey signs anything, and lets the user go on with that passkey or stop, which signs nothing,
@@ -936,8 +941,15 @@ user's own hosted page, so that no other site can obtain a signature through it.
 The signing page opens with a heading and one sentence saying what the user is asked to do, then
 the records the passkey is to sign, each on a card of its own with its keys shortened until the user
 asks to see them in full, and then the choices or the button. Who serves the page and who sees the
-user's network address come below that, behind one control, so that the user can pick out what they
+user's network address, named for the service that serves the page, come below that, behind one control, so that the user can pick out what they
 are asked to do while everything the page discloses is on it.
+
+The daemon's page, on a machine with no identity, opens with a heading naming the kind of computer
+the machine is and one sentence saying what the passkey does for the user, then the machine's name
+and the button that continues with the passkey. What the passkey is, who sees the user's network
+address and what the machine fetches come below that, behind one control, and name the hosts of the
+user's own service, so that the user sees first what they are asked to do and why, while everything
+the page discloses is on it and true for the service they use.
 
 A page of the service that asks the user to show that they hold the passkey, as the service's
 sign-in does, has the passkey answer the service's challenge on that page, and the service takes
@@ -999,6 +1011,11 @@ adding a machine asks for nothing to be carried or compared between two screens.
 The new machine's page asks what the machine is to be called, offering the computer's own name
 and saying that each of the user's machines needs a different one, so that the user can tell
 their machines apart.
+
+The page listing the user's machines says how to add another computer: install cogmer there, start
+it, continue with the passkey, and keep a machine of theirs on until the new one is listed, with the
+line that installs cogmer from the same place as the user's own plugin to copy, so that a user adding
+a computer has what to type there and a staging or operator's plugin installs its own release.
 
 When none of the user's machines answers, the new machine's page says so and offers to try again
 or to recover with the passkey, so that a user whose other machines are off is not left waiting

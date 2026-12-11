@@ -72,6 +72,16 @@
   .together{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;color:var(--text)}
   .together h2{font-size:21px;line-height:28px;color:var(--fg)}
   .together p{margin:0}
+  .about{border-top:1px solid var(--line)}
+  .about summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:14px 0;font-size:15px;font-weight:500;color:var(--text)}
+  .about summary::-webkit-details-marker{display:none}
+  .about summary::before{content:"";flex:none;width:7px;height:7px;margin:0 4px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg)}
+  .about summary:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+  .about[open] summary{color:var(--fg);font-weight:600}
+  .about[open] summary::before{transform:rotate(135deg)}
+  .about h2{margin:12px 0 6px;font-size:15px;font-weight:600}
+  .about p{margin:0 0 12px;font-size:15px;line-height:24px;color:var(--text)}
+  .card h3{font:600 16px/24px var(--display);margin:0 0 6px;color:var(--fg)}
   .stop{border-color:var(--stop)} .stop h2{color:var(--stop)} .ok h2{color:var(--ok)}
   .err{color:var(--stop);margin-top:12px}
   table{width:100%;border-collapse:collapse} td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -252,25 +262,50 @@ function wireCustody(){
 
 // --- making a user, or adding this machine to one, with the passkey ---
 
+// saveAdvice asks a user about to make a passkey to save it where it syncs, naming the store of the
+// kind of computer the daemon says this is where it has one, since a passkey kept on one computer
+// alone can never add another machine (D-424, the signing page warns before a first run signs with
+// a passkey that cannot leave the computer).
+function saveAdvice(kind){
+  if(kind === 'Mac') return 'If your browser asks where to save your passkey, choose Google Password Manager or iCloud Keychain, which both sync to all your devices. In Chrome, iCloud Keychain may be under &ldquo;Save another way&rdquo;.';
+  return 'If your browser asks where to save your passkey, choose a store that syncs to all your devices, such as Google Password Manager, iCloud Keychain or another password manager that syncs.';
+}
+
+// passkeyForm puts the action first, a heading naming the kind of computer, the machine's name and the
+// button, and what the page discloses below it, behind one control closed when the page opens (D-428,
+// the passkey pages put the action first, and what they disclose below it behind one control). The
+// wake host and the relay it names are the ones the daemon forms for its own domain.
 function passkeyForm(msg){
-  show(`<p class="lead">Continue with your cogmer passkey.</p>
+  const kind = state.kind || 'computer', d = esc(state.domain);
+  show(`<h1>Make this ${esc(kind)} yours in cogmer</h1>
+    <p class="sub">Your passkey shows your colleagues that this machine is really you. A tap or two on the next page, and you're ready to share sessions.</p>
     ${pendingCard()}
     <div class="card">
-      <p style="margin:0 0 6px">Your identity is a passkey for <code>${esc(state.domain)}</code>, which your device makes and keeps,
-      and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ${esc(state.domain)},
-      where your passkey signs where this machine runs, which your colleagues are shown. If you already use cogmer, one of
-      your machines then adds this one. If you have no cogmer passkey yet, that page makes one and signs, with one tap, your
-      first key and where this machine runs. Whoever runs ${esc(state.domain)} serves that page and sees your
-      network address, and if ${esc(state.domain)} is ever lost no passkey made under it can sign again. This machine also fetches
-      from ${esc(state.domain)} once a day the list of hosting operators cogmer has revoked, and before it sends a turn or a request
-      to a colleague's machine that an operator hosts, it asks that operator's wake host, <code>wake.cogmer.ai</code> for
-      cogmer, to start it; each sees this machine's network address.</p>
-      <label for="machine">This machine's name</label>
+      <label for="machine" style="margin-top:0">This machine's name</label>
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <p class="hint">It is shown in the list of your machines, so give each of them a different one. If you are new to cogmer, the next page asks the name your colleagues will see.</p>
-      ${custodyHint()}
+      <p class="hint" style="margin:6px 0 0">Shown in the list of your machines, so give each a different name.</p>
+      <p style="margin:18px 0 0">${saveAdvice(state.kind)}</p>
       <div class="row"><button class="yes" id="make">Continue with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}
-      <p class="hint"><a href="#" id="recoverLink">I have lost every machine I used cogmer on</a></p></div>`);
+      <p class="hint" style="margin:14px 0 0"><a href="#" id="recoverLink">I have lost every machine I used cogmer on</a></p></div>
+    <details class="about"><summary>About this step: who serves the passkey page and what they can see</summary>
+      <h2>Your passkey</h2>
+      <p>Your identity is a passkey for <code>${d}</code>, which your device makes and keeps, and syncs to your other
+      devices. Nobody, cogmer included, can copy it. On the next page, at ${d}, your passkey signs where this machine runs,
+      which your colleagues are shown. It also signs that this machine runs on a computer you control, which your
+      colleagues' machines check before they take part with it.</p>
+      <p>If you already use cogmer, one of your machines then adds this one. If you have no cogmer passkey yet, that page
+      asks the name your colleagues will see, then makes your passkey and signs, with one tap, your first key and where this
+      machine runs. If ${d} is ever lost, no passkey made under it can sign again.</p>
+      <h2>Who sees your network address</h2>
+      <p>Whoever runs ${d} serves the next page and sees your network address.</p>
+      <h2>What this machine fetches</h2>
+      <p>Once a day this machine fetches from ${d} the list of hosting operators cogmer has revoked. Before it sends a turn
+      or a request to a colleague's machine that an operator hosts, it has that operator's wake host start the machine: it
+      asks <code>${esc(state.wakeHost)}</code> itself for a machine that ${d} hosts, and for one that another operator hosts,
+      it asks <code>${esc(state.relayHost)}</code>, which passes the request on to that operator's relay and wake host.
+      ${d}, <code>${esc(state.wakeHost)}</code> and <code>${esc(state.relayHost)}</code> each see this machine's network
+      address.</p>
+    </details>`);
   el('make').onclick = async () => {
     const res = await post('/identity/passkey/create', {machineName: el('machine').value}).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
@@ -439,9 +474,12 @@ function machines(msg){
       the same length. If you made that key, add this machine from a machine certified under it. Otherwise sign a new key
       on top of it here with your passkey.</p><div class="row"><button class="yes" id="signAgain">Sign a new key here</button></div></div>` : ''}
     <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>
-    <div class="card"><h2>Add a machine</h2>
-      <p style="margin:0">On the new machine, run any cogmer command and continue with your passkey on the page it opens.
-      One of your machines that is on, this one among them, then adds it.</p></div>
+    <div class="card" id="addMachine"><h2>Add a machine</h2>
+      <h3>Another computer of yours</h3>
+      <p style="margin:0">Install cogmer there, send <code>/cogmer:start</code> in Claude Code there, and continue with your
+      passkey on the page it opens. Keep this computer on until the new one shows up in your machines above, since a
+      machine of yours that is on lets the new one in.</p>
+      ${state.install ? `<div class="row"><button type="button" id="copyInstall" data-copy="${esc(state.install)}">Copy install line</button></div>` : ''}</div>
     <div class="card" id="cloud"><h2>Add a cloud environment</h2>
       ${!state.canCertify ? `<p class="hint" style="margin:0">This machine holds no shared key, so it cannot add a cloud environment.</p>`
       : haveCloud ? `<p class="hint" style="margin:0">You have a cloud environment, ${esc(haveCloud.name)}. Remove it above first, then add another:
@@ -469,6 +507,11 @@ function machines(msg){
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
       <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
   if(el('signAgain')) el('signAgain').onclick = () => newKeyForm();
+  if(el('copyInstall')) el('copyInstall').onclick = async () => {
+    const b = el('copyInstall');
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch(e){ b.textContent = 'Select the line below to copy it'; if(!el('installLine')) b.insertAdjacentHTML('afterend', `<code class="fp" id="installLine">${esc(b.dataset.copy)}</code>`); }
+  };
   wireCustody();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));

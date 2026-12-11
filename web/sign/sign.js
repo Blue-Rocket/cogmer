@@ -5,7 +5,7 @@
 // mode=sign it shows the record, computes the record's hash itself and has the passkey
 // sign that hash, so that what is shown is what is signed (D-330).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, userFromSPKI, completeTemplate, firstRun, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -16,6 +16,8 @@ import { checkAcceptance } from "./link-confirm.js";
 const SITE = siteOf(location.hostname);
 // The page's text names the domain it is served at, which it is written with as cogmer's.
 for (const c of document.querySelectorAll("code.domain")) c.textContent = SITE;
+for (const c of document.querySelectorAll("code.wake")) c.textContent = wakeHostOf(SITE);
+for (const c of document.querySelectorAll("code.relay")) c.textContent = relayHostOf(SITE);
 const title = document.getElementById("title");
 const badge = document.getElementById("badge");
 const ask = document.getElementById("ask");
@@ -59,7 +61,7 @@ function label(b, name, sub, key) {
 
 // A key is shown shortened, its kind and its first and last characters, and in full once the user
 // asks, so that a record's title and what it says read first and every value signed is still shown
-// (D-428, the signing page puts the action first, and what it discloses below it behind one control).
+// (D-428, the passkey pages put the action first, and what they disclose below it behind one control).
 function shorten(v) {
   return v.replace(/[A-Za-z0-9_-]{32,}/g, (k) => k.slice(0, 5) + "\u2026" + k.slice(-6));
 }
@@ -335,6 +337,12 @@ async function signFirstRun(made, name, templates) {
   return back_;
 }
 
+// SAVE_ADVICE asks a user about to make a passkey to save it where it syncs, since the browser asks
+// where to save it as it makes it, and a passkey kept on one computer alone can never add another
+// machine (D-424, the signing page warns before a first run signs with a passkey that cannot leave
+// the computer).
+const SAVE_ADVICE = "When your browser asks where to save your passkey, choose a store that syncs to all your devices: Google Password Manager and iCloud Keychain both do. On a Mac in Chrome, iCloud Keychain may be under “Save another way”.";
+
 // askName asks a user who said they are new to cogmer for the name their colleagues will see, which
 // also names their passkey, and runs then with it. The field starts with the name the page that sent
 // the user here gave, or empty, since a guessed name is never presented as one the user chose (D-095,
@@ -359,7 +367,7 @@ function askName(given, then, back) {
   what.className = "cards";
   what.replaceChildren(box);
   full.hidden = true;
-  head("What should colleagues call you?", "Then your browser makes your passkey and asks where to save it.");
+  head("What should colleagues call you?", `Then your browser makes your passkey. ${SAVE_ADVICE}`);
   go.className = "primary";
   go.textContent = "Make my passkey";
   go.hidden = false;
@@ -508,7 +516,7 @@ async function main() {
       // the user back, with what happened.
       const start = (why) => {
         show([]);
-        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`);
+        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first. ${SAVE_ADVICE}`);
         out.textContent = why || "";
         go.className = "primary";
         go.textContent = "Make my passkey";
@@ -520,7 +528,7 @@ async function main() {
       start("");
       return;
     }
-    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`);
+    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key. ${SAVE_ADVICE}`);
     go.textContent = "Make my passkey";
   } else if (mode === "identify") {
     head("Recover your identity", `${host} asks which of your passkeys is your cogmer passkey, to recover your identity on a new machine. Nothing is signed.`);

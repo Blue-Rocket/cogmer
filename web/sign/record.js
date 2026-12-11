@@ -335,6 +335,13 @@ export function siteOf(host) {
   return host.startsWith("sign.") ? host.slice("sign.".length) : host;
 }
 
+// wakeHostOf and relayHostOf are the wake host and the relay of the domain site, as a machine of
+// that domain forms them to start a hosted machine (D-408, a daemon reaches a machine on another
+// domain through its own domain's relay, which forwards to that domain's relay), which the signing
+// page names among those that see the user's network address.
+export function wakeHostOf(site) { return "wake." + site; }
+export function relayHostOf(site) { return "relay." + site; }
+
 // boundToThisComputer is whether a passkey the browser just made can be used on this computer
 // alone, read from the authenticator data and the transports the browser gave when it made it
 // (D-424, the signing page warns before a first run signs with a passkey that cannot leave the

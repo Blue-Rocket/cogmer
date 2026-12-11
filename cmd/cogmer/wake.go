@@ -22,13 +22,16 @@ import (
 // from its operator's key, carried in its chain with the operator's certificate).
 
 // wakeURL is where the machine at publicName is woken: the wake host under its operator's
-// domain, `wake.` and the domain, with the public name as the path. The domain is one
-// cogmer's root certified for the operator (D-356, the root certifies an operator's
-// domain and key for a period), so a ping goes to no host the root has not
-// named.
+// domain, with the public name as the path. The domain is one cogmer's root certified for
+// the operator (D-356, the root certifies an operator's domain and key for a period), so a
+// ping goes to no host the root has not named.
 func wakeURL(domain, publicName string) string {
-	return "https://wake." + domain + "/" + publicName
+	return "https://" + wakeHostOf(domain) + "/" + publicName
 }
+
+// wakeHostOf is the wake host of the operator whose domain is domain, `wake.` and the domain,
+// which the identity page names to the user as well.
+func wakeHostOf(domain string) string { return "wake." + domain }
 
 const (
 	// wakePingTimeout bounds the ping itself, which the wake host answers once it has

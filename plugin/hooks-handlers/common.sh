@@ -21,6 +21,19 @@ if [ -z "${COGMER_DOMAIN:-}" ]; then
   unset _ct_domain_file
 fi
 
+# The repository this plugin is published from, from distribution.txt, which the daemon's
+# machines page gives in the line that installs cogmer on another computer (D-437, the machines
+# page gives the line that installs the plugin from its own distribution repository). A value
+# already in the environment wins, as a test sets it.
+if [ -z "${COGMER_DISTRIBUTION:-}" ]; then
+  _ct_dist_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/distribution.txt"
+  if [ -r "$_ct_dist_file" ]; then
+    COGMER_DISTRIBUTION="$(grep -v '^#' "$_ct_dist_file" | head -1 | tr -d '[:space:]')"
+    export COGMER_DISTRIBUTION
+  fi
+  unset _ct_dist_file
+fi
+
 # cogmer_binary prints the path to the binary, or fails.
 #
 # Searched in the order a person would expect to win: an explicit override, a

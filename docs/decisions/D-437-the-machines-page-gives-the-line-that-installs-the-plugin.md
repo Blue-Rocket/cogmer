@@ -1,0 +1,10 @@
+# D-437 — The machines page gives the line that installs the plugin from its own distribution repository
+
+**Date:** 2026-12-11 · **Status:** active · **Areas:** view, release
+
+**Decision.** The identity page's machines view has a card "Add a machine", whose part "Another computer of yours" says to install cogmer on the other computer, send `/cogmer:start` there (D-432, every way in to cogmer leads to /cogmer:start, which opens the identity page) and continue with the passkey (D-398, a machine is added with the user's passkey alone), and to keep this computer on until the new one is listed, with a button "Copy install line" that copies `curl -fsSL https://raw.githubusercontent.com/<repository>/main/install.sh | sh` (D-427, the install script is published at the root of the distribution repository with each release). The repository is the one the plugin's `distribution.txt` names, which the plugin's hooks put in the daemon's environment as `COGMER_DISTRIBUTION`, so that a staging plugin (D-292, a release is tested from a staging repository first) or an operator's names its own; the daemon gives the line only for a value of the form owner/name, and the page offers no button without one. Where the clipboard refuses, the page shows the line to select. The card names no price and says nothing of anything being free, which the maintainer asked on 2026-12-11: "the text here shouldn't refer to its free-ness, I don't want to have to track down a bunch of places where "free" is mentioned when I change the offer".
+
+**Rejected.**
+- *Writing cogmer's own repository into the page.* A staging plugin's user would be given the line that installs the release, which is not the plugin under test.
+
+**Limits.** The card offers no hosted machine. A hosted machine is made only by a sign-up that makes a new identity with it (D-360, a new hosted machine makes its first identity only for the page that holds its claim token), and D-287 (a user with a computer of their own can also have a machine hosted), which would add one for an existing identity, is not built, so the page has nowhere to send a user who has one.

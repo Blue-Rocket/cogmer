@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -145,6 +147,20 @@ type identityState struct {
 	// passkey belongs to).
 	Domain     string `json:"domain"`
 	CanCertify bool   `json:"canCertify"`
+	// Kind is the kind of computer this machine is, as the page names it to the user, such as
+	// "Mac", and empty in a cloud session, on a hosted machine and on a system it does not name.
+	Kind string `json:"kind,omitempty"`
+	// WakeHost and RelayHost are the hosts this machine asks to start a colleague's hosted
+	// machine, which the page names among those that see this machine's network address: the
+	// wake host of an operator at this machine's domain, and the relay that passes the request on
+	// for an operator at another (D-408, a daemon reaches a machine on another domain through its
+	// own domain's relay, which forwards to that domain's relay).
+	WakeHost  string `json:"wakeHost"`
+	RelayHost string `json:"relayHost"`
+	// Install is the line that installs cogmer on another computer from the repository this
+	// machine's plugin is published from, and empty when the plugin named none (D-437, the
+	// machines page gives the line that installs the plugin from its own distribution repository).
+	Install string `json:"install,omitempty"`
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
@@ -199,6 +215,42 @@ type roomView struct {
 	Name string `json:"name"`
 }
 
+// distributionVar names the repository the plugin is published from, which the plugin sets from
+// its distribution.txt (D-393, a release is published as the one commit of a distribution
+// repository), so that a staging plugin's page names the staging repository.
+const distributionVar = "COGMER_DISTRIBUTION"
+
+// distributionRepo is a GitHub repository written as owner/name.
+var distributionRepo = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`)
+
+// installLine is the line that runs the install script published at the root of repo (D-427, the
+// install script is published at the root of the distribution repository with each release), or
+// "" when repo is not a repository's name.
+func installLine(repo string) string {
+	if !distributionRepo.MatchString(repo) {
+		return ""
+	}
+	return "curl -fsSL https://raw.githubusercontent.com/" + repo + "/main/install.sh | sh"
+}
+
+// machineKind names the kind of computer a machine on the system goos is, for the identity page's
+// heading, and "" for a machine that is not on a computer its user sits at, a cloud session's or
+// a hosted one, and for a system it does not name, which the page calls "this computer".
+func machineKind(goos string, elsewhere bool) string {
+	if elsewhere {
+		return ""
+	}
+	switch goos {
+	case "darwin":
+		return "Mac"
+	case "windows":
+		return "Windows PC"
+	case "linux":
+		return "Linux machine"
+	}
+	return ""
+}
+
 func hostname() string {
 	h, _ := os.Hostname()
 	return sanitizeName(h)
@@ -211,6 +263,9 @@ func (d *Daemon) handleIdentityState(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) identityState() identityState {
 	id := d.id
 	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isCloudSession()}
+	st.Kind = machineKind(runtime.GOOS, st.Cloud || hostingStamp(d.homeDirectory()) != "")
+	st.WakeHost, st.RelayHost = wakeHostOf(d.fetchDomain()), relayHostOf(relayBaseURL(d.fetchDomain()))
+	st.Install = installLine(os.Getenv(distributionVar))
 	if !st.Cloud {
 		st.Pending = d.pendingView()
 	}
