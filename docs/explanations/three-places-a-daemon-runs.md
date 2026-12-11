@@ -53,7 +53,7 @@ before. The operator then gives the machine a
 certificate saying it hosts that machine, which cogmer's root vouches for, and a room's
 guest list shows "hosted by" and the operator's name beside the user.
 
-A cloud session's daemon never makes an identity, and one of three things speaks for it.
+A cloud session's daemon never makes an identity, and one of two things speaks for it.
 
 Most often the user approves it. A cogmer command in the session prints a link, and on the
 page it opens the user's passkey certifies the session's own key for three days and approves
@@ -63,11 +63,10 @@ first, so the same tap covers it. A user with no passkey yet makes one from that
 tap that signs their first records approves the session too. The user's machines then renew
 the approval while the session runs.
 
-A session with nobody there to tap, such as a scheduled task, presents a token the user
-uploaded once as a personal plugin, and one of the user's machines approves it in the rooms
-the token names, waking the machine first if it is hosted.
+A session that holds no cloud value and has nobody there to tap, such as a scheduled task, is
+never approved, and shares nothing.
 
-The third way is a cloud value. The user adds a cloud environment on the machines page of
+The other way is a cloud value. The user adds a cloud environment on the machines page of
 one of their machines, signs with their passkey that they made it, and gets one value, which
 they paste into the environment or upload once as a personal plugin. The value holds a cloud
 key. The daemon makes a session key of its own and has the cloud key certify it for a day, and
@@ -166,7 +165,7 @@ which makes the change. Its page says which machine its lists came from and how 
 they are.
 
 Every machine is reached through the relay of its user's domain, by its key. A hosted machine is also tried first at the public name its operator gave it, and a
-machine sending it a turn, an offer, a request for the user's lists or a token first asks the
+machine sending it a turn, an offer, or a request for the user's lists first asks the
 operator's wake service to start it. A poll never wakes it. A cloud session's daemon is
 reached only through the relay, and only while its sandbox is awake.
 

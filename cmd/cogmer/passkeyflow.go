@@ -90,8 +90,6 @@ func recordChallenge(rec any) (string, error) {
 		return HashString(r.Hash()), nil
 	case MachineCustody:
 		return HashString(r.Hash()), nil
-	case UnattendedGrant:
-		return HashString(r.Hash()), nil
 	}
 	return "", fmt.Errorf("%T is not a record a passkey signs", rec)
 }
@@ -188,12 +186,6 @@ func (d *Daemon) takeAssertion(req passkeySigned, user string) (*passkeyAct, err
 			return nil, errors.New("the record waiting is for another user")
 		}
 		if err := r.VerifyFor(user, r.Machine); err != nil {
-			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
-		}
-		rec = r
-	case UnattendedGrant:
-		r.Assertion = a
-		if err := r.VerifyFor(user); err != nil {
 			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
 		}
 		rec = r

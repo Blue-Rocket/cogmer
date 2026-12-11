@@ -238,9 +238,6 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 
 // taskJoined reports whether a task's chain approves it for room.
 func (c *Chain) taskJoined(user, room string) bool {
-	if c != nil && c.Grant != nil {
-		return c.Grant.names(room)
-	}
 	return c != nil && c.Task != nil && c.Task.RoomFor(user) == room
 }
 
@@ -702,17 +699,7 @@ type taskIntentRequest struct {
 type taskIntentResponse struct {
 	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
-	// Token is the user's token's name, when one of the user's machines certified the task with it
-	// and the command runs with nobody there to approve it (D-399).
-	Token string `json:"token,omitempty"`
-	// Waking is set when the user's machines are still being presented the token, such as a hosted
-	// machine that is starting, when the command can wait no longer.
-	Waking bool `json:"waking,omitempty"`
 }
-
-// tokenIntentWait is how long a command's request waits for the user's machines to certify the task
-// with its token, inside the command's own wait of taskAskWait.
-var tokenIntentWait = 10 * time.Second
 
 // handleTaskIntent keeps the command a task with no user asks its user to approve, and answers
 // with the link to the task's page. A create is given the nonce of the room it will found, which
@@ -745,31 +732,6 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 	if err := d.saveTask(st); err != nil {
 		writeJSON(w, taskIntentResponse{Error: err.Error()})
 		return
-	}
-	// A task that holds its user's token is certified by one of the user's machines and runs the
-	// command with nobody there to approve it (D-399).
-	// A hosted machine that has to be woken first can take longer to answer than the command waits,
-	// and the task then goes on presenting the token after the command has ended.
-	if v, key := readTokenPlugins(syncedPluginsRoot()); v != nil && in.Op != "create" {
-		done := make(chan error, 1)
-		go func() {
-			_, err := d.takeToken(v, key, time.Now())
-			if err != nil {
-				log.Printf("cloud: %v", err)
-			}
-			done <- err
-		}()
-		name := firstNonEmpty(v.Grant.Name, "your token")
-		select {
-		case err := <-done:
-			if err == nil {
-				writeJSON(w, taskIntentResponse{Token: name})
-				return
-			}
-		case <-time.After(tokenIntentWait):
-			writeJSON(w, taskIntentResponse{Token: name, Waking: true})
-			return
-		}
 	}
 	if d.viewKey == "" {
 		writeJSON(w, taskIntentResponse{Error: "the task has not reached the relay of " + d.domain() + " yet"})
@@ -891,24 +853,6 @@ func (m *Membership) taskKeys(user string, extra *Chain) map[string]bool {
 	out := map[string]bool{}
 	if extra != nil && extra.Task != nil && extra.TaskUser == user && extra.Task.VerifyFor(user, extra.Task.Session) == nil {
 		out[extra.Task.Session] = true
-	}
-	if extra != nil && extra.Grant != nil && extra.Vouch != nil && extra.TaskUser == user && extra.Grant.VerifyFor(user) == nil {
-		if _, err := extra.Vouch.verifyUnder(*extra.Grant, extra.Vouch.Session); err == nil {
-			out[extra.Vouch.Session] = true
-		}
-	}
-	if tokenRows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordTokenTask); err == nil {
-		for tokenRows.Next() {
-			var body string
-			var k storedTokenTask
-			if tokenRows.Scan(&body) != nil || json.Unmarshal([]byte(body), &k) != nil || k.User != user || k.Grant.VerifyFor(user) != nil {
-				continue
-			}
-			if _, err := k.Vouch.verifyUnder(k.Grant, k.Vouch.Session); err == nil {
-				out[k.Vouch.Session] = true
-			}
-		}
-		tokenRows.Close()
 	}
 	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordCloudTask)
 	if err != nil {

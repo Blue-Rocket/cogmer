@@ -171,12 +171,6 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	if err := rem.Verify(); err == nil {
 		t.Error("a removal verified under a first-run record")
 	}
-	_, sk, _ := ed25519.GenerateKey(nil)
-	g := UnattendedGrant{Scheme: unattendedGrantScheme, User: id, Token: PeerIDFromPublic(sk.Public().(ed25519.PublicKey)), Name: "x", Rooms: []string{"room"}}
-	g.Assertion = firstRunOver(g.Hash(), g.Hash())
-	if err := g.VerifyFor(id); err == nil {
-		t.Error("an unattended grant verified under a first-run record")
-	}
 	// A custody record named only in the shared slot, and a first certificate named only in the
 	// custody slot, are covered by neither.
 	machine := stateKeyFrom("fr/first")

@@ -235,11 +235,6 @@ not be unpacked, so that a session asked why a command does not work answers fro
   ask whether you have a room of a name they guess, and learn its identifier, which admits nobody.
   Each machine answers at most 5 such questions a minute and 20 an hour, and answers one past that as
   it answers a name you have no room of.
-- A token you add for tasks that nobody is there to approve is a file in a plugin you upload to your
-  Claude account, which every such task can read, the model's shell included. A task presents it to
-  one of your machines through the relay, so that machine sees the task's key and its network address
-  through the relay, waking it first when it is a hosted machine, and approves the task for three days
-  in the rooms you chose for the token. Each machine approves at most 48 tasks a day with one token.
 - Your passkey signs only on the page at `cogmer.ai`, which cogmer serves. A plugin that an
   organization gives its users names that organization's domain, which serves its own page, copy
   and relay in place of cogmer's for each item below, and its users share rooms with cogmer's. Whoever serves it sees

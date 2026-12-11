@@ -101,11 +101,8 @@ a machine cogmer hosts for you, and offers a computer of your own beneath it, wh
 lives and which renews your tasks' approval while they run; with a computer of your own, no
 operator holds your rooms, and your tasks share only while that computer is on. The start page,
 https://cogmer.ai/start, gives the marketplace to add on claude.ai and names in words the path to
-your account's plugin settings. A task that nobody is there to approve, such as a scheduled one, needs a
-token: on the machines page of one of your machines, `/cogmer:self-machines`, add one for the rooms such
-tasks take part in, sign it with your passkey, and upload the plugin the page offers once. Only your
-own machines honor the token, and withdrawing it there stops them; a task it approved shares for up to
-three days after that.
+your account's plugin settings. A task that holds no cloud value and that nobody is there to approve, such as a
+scheduled one, shares nothing.
 
 cogmer runs inside the task's sandbox and speaks as you. A Cowork task loads plugins from your Claude
 account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace

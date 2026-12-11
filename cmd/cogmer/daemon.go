@@ -114,8 +114,6 @@ type Daemon struct {
 
 	// The prompts that were commands (D-209).
 	commandPrompts commandPrompts
-	// tokens counts the tasks this machine certified with each of its user's tokens (D-399).
-	tokens usageLog
 	// roomLookups counts the room lookups this machine answered (D-403).
 	roomLookups usageLog
 	// links guards the files of invitation links and their replies (D-404).
@@ -353,8 +351,8 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 }
 
 // admittedFor is the one route a connection may reach whose certificate carries no chain and a
-// custody record, a machine joining this machine's user (D-398), or a token, a task its user's
-// token started (D-399), and empty for any other connection.
+// custody record, a machine joining this machine's user (D-398), and empty for any other
+// connection.
 func admittedFor(r *http.Request) string {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return ""
@@ -368,9 +366,6 @@ func admittedFor(r *http.Request) string {
 	}
 	if cust, err := certJoining(cert); err != nil || cust != nil {
 		return "/self/join"
-	}
-	if g, err := certToken(cert); err != nil || g != nil {
-		return "/self/task-token"
 	}
 	return ""
 }
