@@ -81,7 +81,7 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if !id.HasUser() {
 		return rekeyResult{}, errors.New("this machine speaks for no user, so its daemon makes a key of its own at its first start")
 	}
-	if id.Chain.IsSession() {
+	if id.Chain.IsTask() {
 		return rekeyResult{}, errors.New("this is a cloud session, whose daemon makes a session key of its own")
 	}
 	shared, version, held, err := loadSharedKeyIn(dir)

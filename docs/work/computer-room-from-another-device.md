@@ -31,7 +31,7 @@ and dial, with a Noise handshake to the machine key's X25519 form):
   the relay.
 - A cloud session's page at `https://sign.<domain>/sign/cloud.html` opens with the token
   of D-301 (a cloud session's daemon serves its room through the relay, in lines, with a
-  token made from the cloud key) and reads nothing until the user's passkey signs that
+  token made from its key) and reads nothing until the user's passkey signs that
   browser in (D-422, a cloud session's page reads nothing until the user's passkey signs
   in that browser, which admits a key the page keeps).
 - A page of the user's view reads an ordinary room its own machine does not hold from
@@ -182,7 +182,7 @@ What the page newly does:
   `web/sign/cloud-signin.js` and `web/view/poll.js`, without the token.
 
 The page carries no token of D-301 (a cloud session's daemon serves its room through the
-relay, in lines). A computer holds no cloud key to make one from, and the
+relay, in lines, with a token made from its key). A computer holds no task's key to make one from, and the
 sign-in decides who reads, so a token would add a secret to a link and admit nothing
 that the sign-in does not.
 
@@ -344,7 +344,7 @@ The rejected entry "Serving these lines in every daemon" of D-301 (a cloud sessi
 daemon serves its room through the relay, in lines) and its condition to revisit need a
 decision of their own. The new decision does not serve D-301's lines, since there is no
 token, but it meets the condition D-301 names. Either D-301's entry is rewritten to say
-that a computer has no cloud key to make the token from and its page is admitted by the
+that a computer has no task's key to make the token from and its page is admitted by the
 passkey sign-in instead, with a new condition to revisit, or the entry is left and the
 new decision says why it does not apply. The first keeps a reader of D-301 from
 proposing the token again for a computer.

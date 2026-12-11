@@ -55,10 +55,10 @@ func audienceOf(meta json.RawMessage) (enclaveAudience, bool) {
 // admitsToEnclave refuses a machine an enclave may not hold: one whose chain carries no custody
 // record saying its user controls the computer it runs on, unless its custody record says it
 // is hosted, its user's domain is on the enclave's list of custodians, and the machine carries
-// that domain's operator's certificate, which the root signed (D-374). A cloud session's key is admitted, since its custodian is the model provider, which receives
+// that domain's operator's certificate, which the root signed (D-374). A cloud task's key is admitted, since its custodian is the model provider, which receives
 // the turns injected into it anyway.
 func admitsToEnclave(link ChainLink, custodians []string) error {
-	if link.Kind == KindCloud || link.Kind == KindTask {
+	if link.Kind == KindTask {
 		return nil
 	}
 	if link.Custody == nil {
@@ -634,5 +634,5 @@ func enclaveJoinRefusal(m *Membership, id *Identity, roomID string) string {
 	if !m.IsEnclave(roomID) {
 		return ""
 	}
-	return enclaveRefusalOf(id, id.Chain.IsSession(), m.EnclaveCustodians(roomID))
+	return enclaveRefusalOf(id, id.Chain.IsTask(), m.EnclaveCustodians(roomID))
 }

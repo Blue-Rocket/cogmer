@@ -73,8 +73,8 @@ CREATE TABLE IF NOT EXISTS naming_asked (
 -- a machine the peer, and then they are dropped, so that an address is stored in
 -- one place (D-103, an address belongs to a machine and is stored in one place).
 
--- Every identity record of any user this machine knows: shared-key, machine and
--- session certificates, removals, and changes to a user's copied lists (D-219, a
+-- Every identity record of any user this machine knows: shared-key and machine
+-- certificates, removals, a task's records, and changes to a user's copied lists (D-219, a
 -- user is a master key that certifies machines through a shared key; D-228, a
 -- user's lists are copied between the user's machines). body is the record's JSON,
 -- as it travels (D-238, identity records are signed over length-prefixed fields and
@@ -1701,7 +1701,6 @@ func copyPeerEndpointsToMachines(db *sql.DB) error {
 const (
 	RecordShared  = "shared"
 	RecordMachine = "machine"
-	RecordSession = "session"
 	RecordRemoval = "removal"
 	RecordList    = "list"
 	// RecordHosting is a hosted machine's two certificates, its operator's and the
@@ -1716,8 +1715,7 @@ const (
 	// passkey signs for that session and room).
 	RecordCloudJoin = "cloud-join"
 	// RecordCloudTask is the user's passkey's certificate of a cloud task's key, kept with the
-	// user it verified for, since the record names none (D-386, a cloud task with no cloud value
-	// is certified by one passkey assertion that also approves it for its first room).
+	// user it verified for, since the record names none (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room).
 	RecordCloudTask = "cloud-task"
 )
 
@@ -1753,12 +1751,6 @@ func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, e
 		}
 	case RecordMachine:
 		var c MachineCert
-		if err = decodeExactly(body, &c); err == nil {
-			_, schemeErr = c.signingBytes()
-			user, hash = c.User, c.Hash()
-		}
-	case RecordSession:
-		var c SessionCert
 		if err = decodeExactly(body, &c); err == nil {
 			_, schemeErr = c.signingBytes()
 			user, hash = c.User, c.Hash()
@@ -1840,7 +1832,7 @@ func (m *Membership) PutIdentityRecord(kind, user string, body []byte) (hash [32
 
 // IdentityRecordByHash is one stored record as it arrived, for a machine that
 // asks for a record by its hash. Unlike IdentityRecords it returns any kind,
-// session certificates among them, which a RecordSet has no place for.
+// a task's records among them, which a RecordSet has no place for.
 func (m *Membership) IdentityRecordByHash(hash [32]byte) (kind string, body []byte, ok bool, err error) {
 	var b string
 	err = m.db.QueryRow(`SELECT kind, body FROM identity_records WHERE hash = ?`,
@@ -1857,10 +1849,8 @@ func (m *Membership) IdentityRecordByHash(hash [32]byte) (kind string, body []by
 // IdentityRecords decodes every record held for user into the forms Resolve and
 // MergeListChanges take. A row whose body does not decode is left out rather than
 // failing the rest, because storage never decides validity and one bad record must
-// not hide a user's good ones. Session certificates are kept in the table and not
-// returned here, since a RecordSet has no place for them: a session certificate
-// travels in the chain of the event it came with (D-216, a cloud session signs with
-// a key of its own that the user's shared key vouches for).
+// not hide a user's good ones. A task's certificates and join records are kept in the
+// table and not returned here, since a RecordSet has no place for them.
 func (m *Membership) IdentityRecords(user string) (RecordSet, []ListChange, error) {
 	var rs RecordSet
 	var changes []ListChange

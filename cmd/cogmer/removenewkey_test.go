@@ -87,31 +87,3 @@ func TestACombinedRemovalIsRefusedWhenItCannotBeCarriedOut(t *testing.T) {
 		}
 	}
 }
-
-// A cloud environment is removed on its own, never as part of a new key, so a new key the
-// passkey would sign that names one is refused before the signing page, and no key is
-// certified.
-func TestANewKeyThatNamesACloudEnvironmentIsRefused(t *testing.T) {
-	a, _ := twoCloudMachines(t)
-	addCloudEnv(t, a, "env")
-	var st0 newKeyPreview
-	a.local(t, "/machines/newkey/preview", struct{}{}, &st0)
-	var cloudKey string
-	for _, m := range st0.Machines {
-		if m.Name == "env" {
-			cloudKey = m.Machine
-		}
-	}
-	if cloudKey == "" {
-		t.Fatal("the cloud environment is not among the machines")
-	}
-	before := a.d.members.UserState(a.d.id.User, nil).Current
-	var page passkeyPage
-	a.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{newKeyRequest: newKeyRequest{Remove: []newKeyRemoval{{Machine: cloudKey}}}}, &page)
-	if page.Error == "" || page.Status == "sign" {
-		t.Errorf("a new key that removes a cloud environment went to be signed: %+v", page)
-	}
-	if v := a.d.members.UserState(a.d.id.User, nil).Current; v != before {
-		t.Fatalf("a refused request certified key %d", v)
-	}
-}

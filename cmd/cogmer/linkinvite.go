@@ -256,7 +256,7 @@ func (d *Daemon) linkAwaitingLocked(now time.Time) map[string]linkAwaiting {
 // since the reply has to reach a machine that can put the colleague on the room's guest list.
 func (d *Daemon) makeLinkInvitation(roomID, label string, now time.Time) (string, error) {
 	id := d.id
-	if !id.HasUser() || !IsP256ID(id.User) || d.isCloudSession() {
+	if !id.HasUser() || !IsP256ID(id.User) || d.isTask() {
 		return "", errors.New("only a machine of a user whose identity is a passkey makes an invitation link")
 	}
 	label = sanitizeName(label)
@@ -509,7 +509,7 @@ type linkResult struct {
 // actOnLink records what the user's confirmation of p means. Only a machine whose user is a
 // passkey user's acts on a link, since the lists it writes are copied to the user's other machines.
 func (d *Daemon) actOnLink(p linkPayload, now time.Time) (linkResult, error) {
-	if !d.id.HasUser() || !IsP256ID(d.id.User) || d.isCloudSession() {
+	if !d.id.HasUser() || !IsP256ID(d.id.User) || d.isTask() {
 		return linkResult{}, errors.New("only one of your machines acts on a link; open it in the browser where your passkey is, or on the computer that runs cogmer")
 	}
 	if p.Kind == linkKindInvitation {
@@ -657,7 +657,7 @@ func (d *Daemon) serveLink(c net.Conn, r *bufio.Reader, rest string) {
 		_ = writeViewReply(c, status, "text/plain", []byte(why+"\n"))
 	}
 	id := d.id
-	if !id.HasUser() || !IsP256ID(id.User) || id.Passkey == "" || d.isCloudSession() {
+	if !id.HasUser() || !IsP256ID(id.User) || id.Passkey == "" || d.isTask() {
 		refuse(http.StatusNotFound, "this machine acts on no link")
 		return
 	}
@@ -753,7 +753,7 @@ func (d *Daemon) serveLinkAccepted(c net.Conn, rest string) {
 		_ = writeViewReply(c, http.StatusForbidden, "text/plain", []byte(why+"\n"))
 	}
 	id := d.id
-	if !id.HasUser() || !IsP256ID(id.User) || d.isCloudSession() {
+	if !id.HasUser() || !IsP256ID(id.User) || d.isTask() {
 		refuse("this machine acts on no link")
 		return
 	}

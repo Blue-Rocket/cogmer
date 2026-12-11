@@ -16,10 +16,11 @@ import (
 	"time"
 )
 
-func daemonWithCloudKey(t *testing.T, seedByte byte) *Daemon {
+// taskDaemonWithKey is a task's daemon whose own key is made from seedByte.
+func taskDaemonWithKey(t *testing.T, seedByte byte) *Daemon {
 	t.Helper()
-	d := &Daemon{}
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(seedByte, ed25519.SeedSize))}}
+	d := &Daemon{id: &Identity{private: ed25519.NewKeyFromSeed(bytesOf(seedByte, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	return d
 }
 
@@ -31,21 +32,21 @@ func bytesOf(b byte, n int) []byte {
 	return out
 }
 
-// The token is made from the cloud key alone, so the same key makes the same token at every start
-// and another key makes another (D-301).
-func TestTheViewTokenIsMadeFromTheCloudKeyAlone(t *testing.T) {
-	a1, a2, b := daemonWithCloudKey(t, 1), daemonWithCloudKey(t, 1), daemonWithCloudKey(t, 2)
+// The token is made from the task's own key alone, so the same key makes the same token at every
+// start and another key makes another (D-301).
+func TestTheViewTokenIsMadeFromTheTasksKeyAlone(t *testing.T) {
+	a1, a2, b := taskDaemonWithKey(t, 1), taskDaemonWithKey(t, 1), taskDaemonWithKey(t, 2)
 	if a1.viewToken() == "" || a1.viewToken() != a2.viewToken() {
-		t.Errorf("one cloud key made %q and %q", a1.viewToken(), a2.viewToken())
+		t.Errorf("one key made %q and %q", a1.viewToken(), a2.viewToken())
 	}
 	if a1.viewToken() == b.viewToken() {
-		t.Error("two cloud keys made one token")
+		t.Error("two keys made one token")
 	}
 	if strings.Contains(a1.viewToken(), string(bytesOf(1, 8))) {
 		t.Error("the token holds the key")
 	}
 	if got := (&Daemon{}).viewToken(); got != "" {
-		t.Errorf("a daemon with no cloud key made the token %q", got)
+		t.Errorf("a daemon that is no task's made the token %q", got)
 	}
 }
 
@@ -118,12 +119,12 @@ func viewExchangeAs(t *testing.T, d *Daemon, s *viewSession, lines ...string) []
 // only the routes a page reads through, as reads.
 func TestOnlyAConnectionThatOpensWithTheTokenIsServedAndOnlyTheViewsRoutes(t *testing.T) {
 	d, _, _ := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	good := d.viewToken()
 
 	for name, token := range map[string]string{
 		"no token":           "",
-		"another token":      daemonWithCloudKey(t, 2).viewToken(),
+		"another token":      taskDaemonWithKey(t, 2).viewToken(),
 		"a prefix":           good[:10],
 		"the token and more": good + "x",
 	} {
@@ -161,7 +162,7 @@ func TestOnlyAConnectionThatOpensWithTheTokenIsServedAndOnlyTheViewsRoutes(t *te
 	}
 }
 
-func TestADaemonWithNoCloudKeyServesNothingToAPage(t *testing.T) {
+func TestADaemonThatIsNoTasksServesNothingToAPage(t *testing.T) {
 	d, _, _ := promptRoom(t, false)
 	for _, token := range []string{"", "x"} {
 		got := viewExchange(t, d, token, "/healthz")
@@ -175,7 +176,7 @@ func TestADaemonWithNoCloudKeyServesNothingToAPage(t *testing.T) {
 // that is too long ends the connection.
 func TestAnAnswerTooLargeForThePageAndALineTooLongAreRefused(t *testing.T) {
 	d, _, _ := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	reply := &viewReply{header: http.Header{}, status: 200}
 	if _, err := reply.Write(make([]byte, viewMaxBody)); err != nil {
 		t.Fatalf("a body at the limit was refused: %v", err)
@@ -192,7 +193,7 @@ func TestAnAnswerTooLargeForThePageAndALineTooLongAreRefused(t *testing.T) {
 // The room comes back as the view draws it, with the token, from the same snapshot the stream sends.
 func TestAPageThatCarriesTheTokenReadsTheRoomAsTheViewDrawsIt(t *testing.T) {
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(7, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn for the page"})
 
 	got := viewExchange(t, d, d.viewToken(), "/snapshot?room="+room.RoomName)
@@ -208,7 +209,7 @@ func TestAPageThatCarriesTheTokenReadsTheRoomAsTheViewDrawsIt(t *testing.T) {
 // carries the daemon's key, the token and the room in its fragment (D-301, D-382).
 func TestTheDaemonMakesTheLinkAPageOpensTheRoomFrom(t *testing.T) {
 	d, room, _ := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(3, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	post := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/view/link", strings.NewReader(`{"room":"`+room.RoomName+`"}`))
 		r.Header.Set(localGuardHeader, localGuardValue)
@@ -247,18 +248,16 @@ func TestTheDaemonMakesTheLinkAPageOpensTheRoomFrom(t *testing.T) {
 	}
 }
 
-// A cloud host that does not set CLAUDE_CODE_REMOTE still gets the page, because the daemon that read
-// a cloud key drops the key from its environment and then serves the port as a cloud session's.
-func TestADaemonThatReadACloudKeyServesThePageWithoutTheHostVariable(t *testing.T) {
+// A daemon serves the page's port in a cloud container and as a task's.
+func TestADaemonServesThePageInACloudContainerOrAsATasks(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
-	t.Setenv(cloudKeyVar, "")
 	d := &Daemon{}
 	if d.servesView() {
-		t.Fatal("a daemon with no cloud key and no cloud host variable serves the page")
+		t.Fatal("a daemon that is no task's and no cloud container's serves the page")
 	}
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	if !d.servesView() {
-		t.Fatal("a daemon that speaks as a cloud session serves no page")
+		t.Fatal("a task's daemon serves no page")
 	}
 	d.cloud = nil
 	t.Setenv("CLAUDE_CODE_REMOTE", "true")
@@ -271,7 +270,7 @@ func TestADaemonThatReadACloudKeyServesThePageWithoutTheHostVariable(t *testing.
 // with only the age of the lists, which moves while a room sits quiet (D-307).
 func TestARoomPolledWithTheHashItHoldsIsAnsweredAsUnchangedInAFewBytes(t *testing.T) {
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	good := d.viewToken()
 	post(promptReq{SessionID: "s", PromptID: "p1", Prompt: strings.Repeat("a long turn with many words. ", 50)})
 	path := "/snapshot?room=" + room.RoomName
@@ -312,7 +311,7 @@ func TestARoomPolledWithTheHashItHoldsIsAnsweredAsUnchangedInAFewBytes(t *testin
 // hash and sent beside the answer.
 func TestTheAgeOfTheListsDoesNotChangeTheHashOfARoom(t *testing.T) {
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	good := d.viewToken()
 	post(promptReq{SessionID: "s", PromptID: "p1", Prompt: "hello"})
 	path := "/snapshot?room=" + room.RoomName
@@ -346,7 +345,7 @@ func pagedRoom(t *testing.T, turns, perPage, minTurns, bytes int) (*Daemon, Room
 	pageTurns, pageBytes, pageMinTurns = perPage, bytes, minTurns
 	t.Cleanup(func() { pageTurns, pageBytes, pageMinTurns = oldTurns, oldBytes, oldMin })
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	for i := 1; i <= turns; i++ {
 		post(promptReq{SessionID: "s", PromptID: fmt.Sprintf("p%d", i), Prompt: fmt.Sprintf("turn %02d", i)})
 	}
@@ -429,7 +428,7 @@ func TestAPageHoldsItsMinimumOfTurnsThatAreEachOverTheByteCap(t *testing.T) {
 	d, room, post := promptRoom(t, false)
 	pageTurns, pageBytes, pageMinTurns = 100, 2000, 3
 	t.Cleanup(func() { pageTurns, pageBytes, pageMinTurns = 20, 300<<10, 10 })
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	for i := 0; i < 10; i++ {
 		post(promptReq{SessionID: "s", PromptID: fmt.Sprintf("p%d", i), Prompt: strings.Repeat("x", 5000)})
 	}
@@ -455,7 +454,7 @@ func TestAPageRoomWithFewTurnsHasNoEarlierPage(t *testing.T) {
 // would keep a quiet room polled every second.
 func TestThePagesRouteWakesTheRoomOnlyWhenAPageOpensIt(t *testing.T) {
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	good := d.viewToken()
 	post(promptReq{SessionID: "s", PromptID: "p1", Prompt: "hello"})
 	path := "/snapshot?room=" + room.RoomName
@@ -487,7 +486,7 @@ func TestThePagesRouteWakesTheRoomOnlyWhenAPageOpensIt(t *testing.T) {
 // the link (D-384). A turn without the link enters as it was written.
 func TestATurnEntersTheRoomWithLinksToTheSessionsPageReplaced(t *testing.T) {
 	h := newStopHarness(t)
-	h.d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	h.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	token := h.d.viewToken()
 	page := cloudPageURL(testDomain, "nodekey:abc", token, "quiet-otter")
 	view := cloudPageURL(testDomain, "nodekey:def", token, "")

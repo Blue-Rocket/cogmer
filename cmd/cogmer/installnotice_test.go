@@ -111,7 +111,7 @@ func TestTheSessionStartTellsTheModelSetupIsUnfinishedOnlyWithNoIdentity(t *test
 			t.Errorf("%s with an identity was told %q", c.host, got)
 		}
 	}
-	for _, env := range []string{"CLAUDE_CODE_REMOTE=true", "COGMER_CLOUD_KEY=x"} {
+	for _, env := range []string{"CLAUDE_CODE_REMOTE=true"} {
 		if got := context(startHookWith(t, []string{env}, t.TempDir(), bin)); strings.Contains(got, "setup") {
 			t.Errorf("a cloud session with %s was told %q", env, got)
 		}

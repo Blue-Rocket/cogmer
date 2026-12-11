@@ -104,28 +104,12 @@ func TestAMachineErasesNothingForARequestItShouldNotObey(t *testing.T) {
 		"a machine asking itself":              {retireRequest(t, b, selfRetireTag, self), http.StatusUnauthorized},
 		"a machine of another user":            {retireRequest(t, c, selfRetireTag, self), http.StatusUnauthorized},
 	}
-	// the cloud key itself, which holds no shared key, with a chain that is live
-	value := addCloudEnv(t, a, "cloud-test")
-	setup, err := parseCloudValue(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cloudAsk := retireRequest(t, a, selfRetireTag, self)
-	cloudAsk.Signer = PeerIDFromPublic(setup.key.Public().(ed25519.PublicKey))
-	cloudAsk.Chain = &Chain{Shared: setup.shared, Machine: setup.cloud}
-	cloudAsk.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(setup.key,
-		selfRequestBytes(selfRetireTag, cloudAsk.User, cloudAsk.Signer, cloudAsk.Timestamp, cloudAsk.Nonce, cloudAsk.Endpoint, cloudAsk.Payload)))
-	// a cloud session, whose chain is live and ends in a session key
-	session := newCloudMachine(t, value)
-	sessionAsk := retireRequest(t, session, selfRetireTag, self)
-	cases["a cloud session"] = struct {
+	// a task, whose chain is live and holds no shared key
+	task := approvedTask(t, a, "")
+	cases["a cloud task"] = struct {
 		req  selfListsRequest
 		want int
-	}{sessionAsk, http.StatusUnauthorized}
-	cases["a cloud key"] = struct {
-		req  selfListsRequest
-		want int
-	}{cloudAsk, http.StatusUnauthorized}
+	}{retireRequest(t, task, selfRetireTag, self), http.StatusUnauthorized}
 	noChain := retireRequest(t, a, selfRetireTag, self)
 	noChain.Chain = nil
 	cases["a request with no chain"] = struct {

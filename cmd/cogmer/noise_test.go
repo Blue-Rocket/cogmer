@@ -138,7 +138,7 @@ func pageThroughRelay(t *testing.T, ctx context.Context, base string, priv ed255
 func TestAPageReadsTheRoomThroughTheRelayWithNoise(t *testing.T) {
 	_, _, base := useTestRelay(t)
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(7, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn read through the relay"})
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	l := listenRelay(base, priv, true)
@@ -239,7 +239,7 @@ func TestThePagesRelayClientReadsTheRoomInNode(t *testing.T) {
 	}
 	_, _, base := useTestRelay(t)
 	d, room, post := promptRoom(t, false)
-	d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(7, ed25519.SeedSize))}}
+	d.cloud = &cloudSession{setup: &cloudSetup{}}
 	post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn read by the page in node"})
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	l := listenRelay(base, priv, true)

@@ -71,9 +71,6 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// A command typed before the identity exists, which the daemon runs once it is made (D-394).
 	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
-	// Adding a cloud environment, whose value is shown only in this route's response
-	// (D-246, a cloud environment is added from the machines page).
-	mux.HandleFunc("/machines/cloud/add", guardLocal(d.handleCloudAdd))
 	// Removing a machine (D-220, a removal names the last event of a machine that counts,
 	// room by room).
 	mux.HandleFunc("/machines/retire/ask", guardLocal(d.handleRetireAsk))
@@ -119,7 +116,7 @@ type machineView struct {
 	Machine string `json:"machine"`
 	Name    string `json:"name"`
 	Serial  uint64 `json:"serial"`
-	// Kind is "machine", or "cloud" for a cloud environment's key (D-246).
+	// Kind is "machine", the one kind of key the shared key certifies.
 	Kind string `json:"kind"`
 	Self bool   `json:"self,omitempty"`
 	// Current is false for a machine not certified under the user's current shared
@@ -248,7 +245,7 @@ func (d *Daemon) handleIdentityState(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) identityState() identityState {
 	id := d.id
-	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isCloudSession()}
+	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isTask()}
 	st.Kind = machineKind(runtime.GOOS, st.Cloud || hostingStamp(d.homeDirectory()) != "")
 	st.WakeHost, st.RelayHost = wakeHostOf(d.fetchDomain()), relayHostOf(relayBaseURL(d.fetchDomain()))
 	st.Install = installLine(os.Getenv(distributionVar))
@@ -326,7 +323,6 @@ func (d *Daemon) machineViews() []machineView {
 	var out []machineView
 	for key, c := range certs {
 		v := machineView{Machine: key, Name: c.Name, Serial: c.Serial, Kind: c.Kind, Self: key == id.PeerID, Current: current[key]}
-		// A cloud key listens nowhere, since each of its sessions has a key of its own.
 		if !v.Self && c.Kind == KindMachine {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
@@ -400,10 +396,11 @@ type identityResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// cloudNoPhrase is the page's answer, in a cloud session, to anything that would make an
-// identity or add a machine, since a cloud session's identity comes from its cloud value
-// (D-246).
-const cloudNoPhrase = "This is a cloud session, which takes its identity from the cloud value in its environment and never makes one."
+// cloudNoPhrase is the page's answer, in a cloud task, to anything that would make an identity
+// or add a machine, since a task speaks for its user only once the user's passkey approves it
+// (D-386, a cloud task is certified by one passkey assertion that also approves it for its first
+// room).
+const cloudNoPhrase = "This is a cloud task, which speaks for you once you approve it with your passkey on the link a cogmer command prints there, and never makes an identity."
 
 // becomeUser makes this machine one of user's: the shared key in shared.key, the
 // chain in identity.json and membership.db, and the daemon presenting the chain from
@@ -451,7 +448,7 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	// A command typed before the identity existed runs now, once the lock this holds is let go
 	// (D-394, a command typed on a computer before the identity exists runs once the identity is
 	// made).
-	if !d.isCloudSession() {
+	if !d.isTask() {
 		go d.completePendingCommand()
 	}
 	return nil

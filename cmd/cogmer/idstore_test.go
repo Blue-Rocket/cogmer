@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 // The membership.db schema as it was before identity_records, machines and the
@@ -157,16 +156,15 @@ func TestAMembershipStoreFromBeforeTheUserIdentityMigrates(t *testing.T) {
 	}
 }
 
-// identityFixture is one user with a shared key, a machine, a cloud key with a
-// session, a removal and a list change, all validly signed.
+// identityFixture is one user with a shared key, two machines, a removal of the second and a
+// list change, all validly signed.
 type identityFixture struct {
-	master, shared, machine, cloud, session ed25519.PrivateKey
-	user                                    string
-	sharedCert                              SharedKeyCert
-	machineCert, cloudCert                  MachineCert
-	sessionCert                             SessionCert
-	removal                                 Removal
-	change                                  ListChange
+	master, shared, machine, second ed25519.PrivateKey
+	user                            string
+	sharedCert                      SharedKeyCert
+	machineCert, secondCert         MachineCert
+	removal                         Removal
+	change                          ListChange
 }
 
 func newIdentityFixture(t *testing.T) *identityFixture {
@@ -179,14 +177,13 @@ func newIdentityFixture(t *testing.T) *identityFixture {
 		return priv
 	}
 	pub := func(k ed25519.PrivateKey) ed25519.PublicKey { return k.Public().(ed25519.PublicKey) }
-	f := &identityFixture{master: key(), shared: key(), machine: key(), cloud: key(), session: key()}
+	f := &identityFixture{master: key(), shared: key(), machine: key(), second: key()}
 	f.user = PeerIDFromPublic(pub(f.master))
 	f.sharedCert = CertifySharedKey(f.master, 1, pub(f.shared))
 	f.machineCert = CertifyMachine(f.shared, f.user, 1, pub(f.machine), KindMachine, "laptop", 1)
-	f.cloudCert = CertifyMachine(f.shared, f.user, 1, pub(f.cloud), KindCloud, "cloud", 2)
-	f.sessionCert = CertifySession(f.cloud, f.user, pub(f.session), time.Now().Add(time.Hour))
+	f.secondCert = CertifyMachine(f.shared, f.user, 1, pub(f.second), KindMachine, "desktop", 2)
 	var err error
-	f.removal, err = SignRemoval(f.shared, LevelShared, 1, f.user, f.cloudCert.Machine, []RoomCutoff{{Room: "room-a", Sequence: 4}})
+	f.removal, err = SignRemoval(f.shared, LevelShared, 1, f.user, f.secondCert.Machine, []RoomCutoff{{Room: "room-a", Sequence: 4}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +221,6 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 	}{
 		{RecordShared, f.sharedCert, f.sharedCert.Hash()},
 		{RecordMachine, f.machineCert, f.machineCert.Hash()},
-		{RecordSession, f.sessionCert, f.sessionCert.Hash()},
 		{RecordRemoval, f.removal, f.removal.Hash()},
 		{RecordList, f.change, f.change.Hash()},
 	} {
@@ -245,7 +241,7 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 
 	other := newIdentityFixture(t)
 	shared, _ := json.Marshal(f.sharedCert)
-	session, _ := json.Marshal(f.sessionCert)
+	machine, _ := json.Marshal(f.machineCert)
 	unknown := f.machineCert
 	unknown.Scheme = 99
 	unknownBody, _ := json.Marshal(unknown)
@@ -254,9 +250,9 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 		body       []byte
 	}{
 		"a record for another user":          {RecordShared, other.user, shared},
-		"a session certificate for another":  {RecordSession, other.user, session},
+		"a machine certificate for another":  {RecordMachine, other.user, machine},
 		"a shared certificate as a machine":  {RecordMachine, f.user, shared},
-		"a session certificate as a removal": {RecordRemoval, f.user, session},
+		"a machine certificate as a removal": {RecordRemoval, f.user, machine},
 		"a record under an unknown scheme":   {RecordMachine, f.user, unknownBody},
 		"a body that is not JSON":            {RecordMachine, f.user, []byte("{not json")},
 		"a record of no known kind":          {"certificate", f.user, shared},
@@ -266,8 +262,8 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 		}
 	}
 	var n int
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records`).Scan(&n); err != nil || n != 5 {
-		t.Errorf("the store holds %d records, want the 5 accepted", n)
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records`).Scan(&n); err != nil || n != 4 {
+		t.Errorf("the store holds %d records, want the 4 accepted", n)
 	}
 }
 
@@ -286,8 +282,7 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 		t.Error("a record stored twice was reported as new the second time")
 	}
 	putRecord(t, m, RecordMachine, f.user, f.machineCert, f.machineCert.Hash())
-	putRecord(t, m, RecordMachine, f.user, f.cloudCert, f.cloudCert.Hash())
-	putRecord(t, m, RecordSession, f.user, f.sessionCert, f.sessionCert.Hash())
+	putRecord(t, m, RecordMachine, f.user, f.secondCert, f.secondCert.Hash())
 	putRecord(t, m, RecordRemoval, f.user, f.removal, f.removal.Hash())
 	putRecord(t, m, RecordList, f.user, f.change, f.change.Hash())
 	// A row written by something other than PutIdentityRecord, which refuses a body
@@ -324,7 +319,7 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	if ms := s.Machines[f.machineCert.Machine]; ms == nil || !ms.Current || ms.Removed {
 		t.Errorf("the machine read back from the store is not current: %+v", ms)
 	}
-	if ms := s.Machines[f.cloudCert.Machine]; ms == nil || !ms.Removed || ms.Cutoffs["room-a"] != 4 {
+	if ms := s.Machines[f.secondCert.Machine]; ms == nil || !ms.Removed || ms.Cutoffs["room-a"] != 4 {
 		t.Errorf("the removal read back from the store did not take effect: %+v", ms)
 	}
 	if merged := MergeListChanges(f.user, changes); merged[f.change.Entry].Value != "carol" {

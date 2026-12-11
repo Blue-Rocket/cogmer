@@ -13,9 +13,7 @@ import (
 
 // The records that let a machine speak for a user (D-219, a user is a master key
 // that certifies machines through a shared key). The master key certifies a
-// shared key, the shared key certifies each machine or cloud key, and a cloud key
-// certifies each session's key (D-216, a cloud session signs with a key of its
-// own that the user's shared key vouches for).
+// shared key, and the shared key certifies each machine's key.
 //
 // Each record is signed over length-prefixed fields behind a purpose tag, as an
 // event is (D-152, events are signed at origin over length-prefixed fields), so
@@ -31,26 +29,16 @@ import (
 type Level int
 
 const (
-	LevelMachine Level = 1 // a machine, cloud or session key
+	LevelMachine Level = 1 // a machine's key
 	LevelShared  Level = 2
 	LevelMaster  Level = 3
 )
 
-const (
-	KindMachine = "machine"
-	KindCloud   = "cloud"
-)
+const KindMachine = "machine"
 
 // idRecordScheme is the scheme every record below is signed under now. A change
 // to the fields of any of them is a new scheme beside this one.
 const idRecordScheme = 1
-
-// cloudRemovalScheme is the removal of a cloud key, whose cutoffs name a session key
-// as well as a room, since a cloud key signs no event and each of its sessions
-// numbers its own (D-250, a removal of a cloud key names a cutoff for each of its
-// session keys in each room). It stands beside scheme 1, the removal of a machine,
-// which is never edited (D-058, signature schemes are kept, never replaced).
-const cloudRemovalScheme = 2
 
 // The records the user's passkey signs (D-309, a user's master key is a passkey for their
 // domain's site), each with its scheme among the bytes signed and a WebAuthn assertion
@@ -58,20 +46,19 @@ const cloudRemovalScheme = 2
 // WebAuthn assertion over the hash of its fields, its scheme among them). A shared-key
 // certificate under passkeySharedScheme names the certificate before it, so that its
 // version is the length of its chain (D-310, a shared key's version is the length of the
-// chain of certificates that leads to it). The two removals are the master's removal of
-// a machine and of a cloud key, beside schemes 1 and 2, which a shared key, a machine
-// and an Ed25519 master go on signing.
+// chain of certificates that leads to it). The removal is the master's removal of a
+// machine, beside scheme 1, which a shared key, a machine and an Ed25519 master sign.
+// Schemes 2 and 4 of a removal are not used.
 const (
-	passkeySharedScheme       = 2
-	passkeyRemovalScheme      = 3
-	passkeyCloudRemovalScheme = 4
+	passkeySharedScheme  = 2
+	passkeyRemovalScheme = 3
 )
 
 // retirementScheme is the removal of a machine key that a restored machine no longer
 // holds, which names no cutoff: every event the key signed goes on counting, and the key
 // may no longer connect, sync or be admitted (D-367, a machine restored from a copy taken
 // while it ran is given a new key, and its old key is retired with every event it signed
-// still counting). It stands beside schemes 1 to 4, and only a shared key signs it.
+// still counting). It stands beside schemes 1 and 3, and only a shared key signs it.
 const retirementScheme = 5
 
 type SharedKeyCert struct {
@@ -101,48 +88,26 @@ type MachineCert struct {
 	Signature     string `json:"signature"`
 }
 
-type SessionCert struct {
-	Scheme    int    `json:"scheme"`
-	User      string `json:"user"`
-	CloudKey  string `json:"cloudKey"`
-	Session   string `json:"session"`
-	Expires   string `json:"expires"`
-	Signature string `json:"signature"`
-}
-
 type RoomCutoff struct {
 	Room     string `json:"room"`
 	Sequence int64  `json:"sequence"`
 }
 
-// SessionCutoff is the last sequence of one session key in one room that counts,
-// in a removal of the cloud key that certified the session.
-type SessionCutoff struct {
-	Room     string `json:"room"`
-	Session  string `json:"session"`
-	Sequence int64  `json:"sequence"`
-}
-
-// Removal is a removal of a machine, under scheme 1, whose cutoffs name rooms, or of
-// a cloud key, under scheme 2, whose cutoffs name a room and a session key. Each
-// scheme signs only its own kind of cutoff, so the other kind must be empty.
+// Removal is a removal of a machine, under scheme 1 or the passkey's scheme 3, whose
+// cutoffs name rooms, or a retirement under scheme 5, which names none.
 type Removal struct {
-	Scheme         int             `json:"scheme"`
-	User           string          `json:"user"`
-	Machine        string          `json:"machine"`
-	SignerLevel    Level           `json:"signerLevel"`
-	Signer         string          `json:"signer"`
-	SignerVersion  uint64          `json:"signerVersion"` // the shared version, when a shared key signed
-	Cutoffs        []RoomCutoff    `json:"cutoffs"`
-	SessionCutoffs []SessionCutoff `json:"sessionCutoffs,omitempty"`
-	Signature      string          `json:"signature"`
-	Assertion      *Assertion      `json:"assertion,omitempty"`
+	Scheme        int          `json:"scheme"`
+	User          string       `json:"user"`
+	Machine       string       `json:"machine"`
+	SignerLevel   Level        `json:"signerLevel"`
+	Signer        string       `json:"signer"`
+	SignerVersion uint64       `json:"signerVersion"` // the shared version, when a shared key signed
+	Cutoffs       []RoomCutoff `json:"cutoffs"`
+	Signature     string       `json:"signature"`
+	Assertion     *Assertion   `json:"assertion,omitempty"`
 }
 
-// Chain is what a key sends to show that it speaks for a user. A session
-// certificate is present only under a cloud key, since a cloud key never signs
-// an event itself, and each session numbers its own events (D-216, a cloud
-// session signs with a key of its own).
+// Chain is what a key sends to show that it speaks for a user.
 //
 // Hosting is present only for a machine an operator hosts, and carries the operator's
 // certificate and the one the operator's key gave the machine (D-357, a hosted machine
@@ -156,13 +121,11 @@ type Removal struct {
 type Chain struct {
 	Shared  SharedKeyCert `json:"shared"`
 	Machine MachineCert   `json:"machine"`
-	Session *SessionCert  `json:"session,omitempty"`
 	Hosting *Hosting      `json:"hosting,omitempty"`
 	Stamp   *UserStamp    `json:"stamp,omitempty"`
 	// Custody is the passkey user's word on where the machine runs (D-373, the user's
 	// passkey attests where each of their machines runs), which a receiver needs before a
-	// live act from a passkey user's machine. A cloud key's says it is a cloud key (D-379, a
-	// passkey user's cloud key counts only with a record their passkey signs).
+	// live act from a passkey user's machine.
 	Custody *MachineCustody `json:"custody,omitempty"`
 	// Domain is the root's certificate of a passkey user's domain, carried so that a
 	// colleague is shown the operator's statement of where it departs from cogmer's
@@ -174,18 +137,10 @@ type Chain struct {
 	// part in a room only with a record their passkey signs for that session and room), which a
 	// receiver needs before an act of the session in that room.
 	Joins []CloudJoin `json:"joins,omitempty"`
-	// Handovers lead, each signed by the key it gives up, from earlier keys of the same cloud
-	// session to the session's key, earliest first, and EarlierJoins are the join records of
-	// those earlier keys, which the session's key takes part under (D-383, a renewed cloud
-	// session key takes part in the rooms its predecessor was approved for, by a handover the
-	// predecessor signs).
-	Handovers    []SessionHandover `json:"handovers,omitempty"`
-	EarlierJoins []CloudJoin       `json:"earlierJoins,omitempty"`
 	// Task is the passkey's certificate of a cloud task's key, which carries no machine
 	// certificate, and Renewal a later expiry a shared key gave it, with Shared the certificate of
 	// that shared key. TaskUser is the user a task's chain speaks for, which the task's record
-	// does not name and whose key its assertion verifies under (D-386, a cloud task with no cloud value is certified by one passkey
-	// assertion that also approves it for its first room; D-387, the user's machines renew a cloud
+	// does not name and whose key its assertion verifies under (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room; D-387, the user's machines renew a cloud
 	// task's certificate for three days at a time, and a task none renews pauses its sharing).
 	Task     *CloudTask   `json:"task,omitempty"`
 	Renewal  *TaskRenewal `json:"renewal,omitempty"`
@@ -203,19 +158,16 @@ func (c Chain) UserID() string {
 	return c.Shared.User
 }
 
-// IsSession reports whether the chain is a cloud session's: a cloud key's session or a task.
-func (c *Chain) IsSession() bool { return c != nil && (c.Session != nil || c.IsTask()) }
-
 // ChainLink is what a verified chain says about the key at its end.
 type ChainLink struct {
 	User          string
 	SharedVersion uint64
-	Machine       string // the machine or cloud key certified by the shared key
+	Machine       string // the machine key certified by the shared key, or a task's key
 	Kind          string
 	Name          string
 	Serial        uint64
-	Signer        string // the key that signs: the machine key, or the session key
-	Expires       string // a session certificate's expiry, empty otherwise
+	Signer        string // the key that signs
+	Expires       string // a task's certificate's expiry, renewal included, empty otherwise
 	// Hosted is the operator that hosts the machine, for a chain that carries one.
 	Hosted *HostedLink
 	// Stamped is whether the chain carries a stamp of its user, and StampKey the key that
@@ -428,7 +380,7 @@ func (c SharedKeyCert) verifyPasskey(msg []byte) error {
 	return nil
 }
 
-// CertifyMachine has a shared key vouch for a machine or cloud key. The version
+// CertifyMachine has a shared key vouch for a machine's key. The version
 // is the shared key's own, which the certificate names because it does not name
 // the shared key: a receiver finds the key by its version.
 func CertifyMachine(shared ed25519.PrivateKey, user string, version uint64,
@@ -477,63 +429,13 @@ func (c MachineCert) VerifyBy(shared ed25519.PublicKey) error {
 	if c.SharedVersion >= maxSharedVersion {
 		return fmt.Errorf("shared key version %d is at or above %d, so no version could follow it", c.SharedVersion, maxSharedVersion)
 	}
-	if c.Kind != KindMachine && c.Kind != KindCloud {
-		return fmt.Errorf("kind %.16q is neither %q nor %q", c.Kind, KindMachine, KindCloud)
+	if c.Kind != KindMachine {
+		return fmt.Errorf("kind %.16q is not %q", c.Kind, KindMachine)
 	}
 	if _, err := PublicFromPeerID(c.Machine); err != nil {
 		return fmt.Errorf("machine key: %w", err)
 	}
 	return checkID(shared, msg, c.Signature, fmt.Sprintf("the shared key of version %d", c.SharedVersion))
-}
-
-// CertifySession has a cloud key vouch for one session's key until expires. The
-// expiry is written in UTC to the second, so that every receiver reads the same
-// instant from the same bytes.
-func CertifySession(cloud ed25519.PrivateKey, user string, session ed25519.PublicKey, expires time.Time) SessionCert {
-	c := SessionCert{
-		Scheme:   idRecordScheme,
-		User:     user,
-		CloudKey: PeerIDFromPublic(cloud.Public().(ed25519.PublicKey)),
-		Session:  PeerIDFromPublic(session),
-		Expires:  expires.UTC().Format(time.RFC3339),
-	}
-	msg, _ := c.signingBytes()
-	c.Signature = signID(cloud, msg)
-	return c
-}
-
-func (c SessionCert) signingBytes() ([]byte, error) {
-	switch c.Scheme {
-	case 1:
-		var b idBytes
-		b.str(protocolNamespace + "/session-cert/v1")
-		b.str(c.User)
-		b.str(c.CloudKey)
-		b.str(c.Session)
-		b.str(c.Expires)
-		return b, nil
-	default:
-		return nil, unknownScheme("session certificate", c.Scheme)
-	}
-}
-
-func (c SessionCert) Hash() [32]byte { return recordHash(c.signingBytes()) }
-
-// VerifyBy checks the signature and not the expiry. An event a session signed
-// before its certificate expired is still that session's event when a peer
-// relays it afterwards, so the clock is consulted only for a live act (LiveAt).
-func (c SessionCert) VerifyBy(cloud ed25519.PublicKey) error {
-	msg, err := c.signingBytes()
-	if err != nil {
-		return err
-	}
-	if c.CloudKey != PeerIDFromPublic(cloud) {
-		return errors.New("certificate names a cloud key other than the one checking it")
-	}
-	if _, err := PublicFromPeerID(c.Session); err != nil {
-		return fmt.Errorf("session key: %w", err)
-	}
-	return checkID(cloud, msg, c.Signature, "the cloud key the certificate names")
 }
 
 // SignRemoval signs a removal of machine at the signer's level. The cutoffs are
@@ -558,40 +460,6 @@ func SignRemoval(signer ed25519.PrivateKey, level Level, signerVersion uint64,
 	msg, _ := r.signingBytes()
 	r.Signature = signID(signer, msg)
 	return r, nil
-}
-
-// SignCloudRemoval signs a removal of the cloud key cloud at the signer's level,
-// under the scheme whose cutoffs name a session key in a room (D-250, a removal of a
-// cloud key names a cutoff for each of its session keys in each room). The cutoffs
-// are sorted by room and then by session key, so that one set of cutoffs has one
-// encoding and so one hash.
-func SignCloudRemoval(signer ed25519.PrivateKey, level Level, signerVersion uint64,
-	user, cloud string, cutoffs []SessionCutoff) (Removal, error) {
-	sorted := append([]SessionCutoff{}, cutoffs...)
-	sort.Slice(sorted, func(i, j int) bool { return sessionCutoffLess(sorted[i], sorted[j]) })
-	r := Removal{
-		Scheme:         cloudRemovalScheme,
-		User:           user,
-		Machine:        cloud,
-		SignerLevel:    level,
-		Signer:         PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
-		SignerVersion:  signerVersion,
-		Cutoffs:        []RoomCutoff{},
-		SessionCutoffs: sorted,
-	}
-	if err := r.checkShape(); err != nil {
-		return Removal{}, err
-	}
-	msg, _ := r.signingBytes()
-	r.Signature = signID(signer, msg)
-	return r, nil
-}
-
-func sessionCutoffLess(a, b SessionCutoff) bool {
-	if a.Room != b.Room {
-		return a.Room < b.Room
-	}
-	return a.Session < b.Session
 }
 
 // SignRetirement signs, with the shared key of version signerVersion, the retirement of
@@ -633,16 +501,12 @@ func (r Removal) Again(signer ed25519.PrivateKey, level Level, signerVersion uin
 		}
 		return SignRetirement(signer, signerVersion, r.User, r.Machine)
 	}
-	if r.Scheme == cloudRemovalScheme {
-		return SignCloudRemoval(signer, level, signerVersion, r.User, r.Machine, r.SessionCutoffs)
-	}
 	return SignRemoval(signer, level, signerVersion, r.User, r.Machine, r.Cutoffs)
 }
 
 // checkShape refuses a removal whose meaning is ambiguous before its signature
 // is worth checking. Strict order by room is what makes a room given twice, with
-// two cutoffs to choose between, impossible to sign or accept. A cutoff of the kind
-// the removal's scheme does not sign is refused, since nothing vouches for it.
+// two cutoffs to choose between, impossible to sign or accept.
 func (r Removal) checkShape() error {
 	if r.isPasskey() {
 		if r.SignerLevel != LevelMaster || r.Signer != r.User {
@@ -672,39 +536,10 @@ func (r Removal) checkShape() error {
 		if r.SignerLevel != LevelShared {
 			return errors.New("a retirement is signed by a shared key, and by no other")
 		}
-		if len(r.Cutoffs) > 0 || len(r.SessionCutoffs) > 0 {
+		if len(r.Cutoffs) > 0 {
 			return errors.New("a retirement names a cutoff, which its scheme does not sign")
 		}
 		return nil
-	}
-	if r.Scheme == cloudRemovalScheme || r.Scheme == passkeyCloudRemovalScheme {
-		if len(r.Cutoffs) > 0 {
-			return errors.New("a removal of a cloud key names a room cutoff, which its scheme does not sign")
-		}
-		for i, c := range r.SessionCutoffs {
-			if c.Room == "" {
-				return fmt.Errorf("removal cutoff %d names no room", i)
-			}
-			if _, err := PublicFromPeerID(c.Session); err != nil {
-				return fmt.Errorf("removal cutoff %d: session key: %w", i, err)
-			}
-			if c.Session == r.Machine {
-				return fmt.Errorf("removal cutoff %d names the cloud key itself as a session's key", i)
-			}
-			if c.Sequence < 0 {
-				return fmt.Errorf("removal cutoff for room %.12s is negative", c.Room)
-			}
-			if i > 0 && !sessionCutoffLess(r.SessionCutoffs[i-1], c) {
-				if r.SessionCutoffs[i-1].Room == c.Room && r.SessionCutoffs[i-1].Session == c.Session {
-					return fmt.Errorf("removal names session %.24s in room %.12s twice", c.Session, c.Room)
-				}
-				return errors.New("removal cutoffs are not sorted by room and session")
-			}
-		}
-		return nil
-	}
-	if len(r.SessionCutoffs) > 0 {
-		return errors.New("a removal of a machine names a session cutoff, which its scheme does not sign")
 	}
 	for i, c := range r.Cutoffs {
 		if c.Room == "" {
@@ -754,22 +589,6 @@ func (r Removal) signingBytes() ([]byte, error) {
 			b.num(uint64(c.Sequence))
 		}
 		return b, nil
-	case passkeyCloudRemovalScheme:
-		var b idBytes
-		b.str(protocolNamespace + "/cloud-removal/v4")
-		b.num(passkeyCloudRemovalScheme)
-		b.str(r.User)
-		b.str(r.Machine)
-		b.num(uint64(r.SignerLevel))
-		b.str(r.Signer)
-		b.num(r.SignerVersion)
-		b.num(uint64(len(r.SessionCutoffs)))
-		for _, c := range r.SessionCutoffs {
-			b.str(c.Room)
-			b.str(c.Session)
-			b.num(uint64(c.Sequence))
-		}
-		return b, nil
 	case retirementScheme:
 		var b idBytes
 		b.str(protocolNamespace + "/retirement/v5")
@@ -779,21 +598,6 @@ func (r Removal) signingBytes() ([]byte, error) {
 		b.num(uint64(r.SignerLevel))
 		b.str(r.Signer)
 		b.num(r.SignerVersion)
-		return b, nil
-	case cloudRemovalScheme:
-		var b idBytes
-		b.str(protocolNamespace + "/cloud-removal/v2")
-		b.str(r.User)
-		b.str(r.Machine)
-		b.num(uint64(r.SignerLevel))
-		b.str(r.Signer)
-		b.num(r.SignerVersion)
-		b.num(uint64(len(r.SessionCutoffs)))
-		for _, c := range r.SessionCutoffs {
-			b.str(c.Room)
-			b.str(c.Session)
-			b.num(uint64(c.Sequence))
-		}
 		return b, nil
 	default:
 		return nil, unknownScheme("removal", r.Scheme)
@@ -826,7 +630,7 @@ func (r Removal) VerifyBy(pub ed25519.PublicKey) error {
 }
 
 func (r Removal) isPasskey() bool {
-	return r.Scheme == passkeyRemovalScheme || r.Scheme == passkeyCloudRemovalScheme
+	return r.Scheme == passkeyRemovalScheme
 }
 
 // Verify checks the removal's shape and that the key it names as its signer made it:
@@ -870,20 +674,10 @@ func NewPasskeyRemoval(user, machine string, cutoffs []RoomCutoff) (Removal, err
 	return r, r.checkShape()
 }
 
-// NewPasskeyCloudRemoval is the master's removal of the cloud key cloud, whose cutoffs
-// name a room and a session key, with no assertion yet.
-func NewPasskeyCloudRemoval(user, cloud string, cutoffs []SessionCutoff) (Removal, error) {
-	sorted := append([]SessionCutoff{}, cutoffs...)
-	sort.Slice(sorted, func(i, j int) bool { return sessionCutoffLess(sorted[i], sorted[j]) })
-	r := Removal{Scheme: passkeyCloudRemovalScheme, User: user, Machine: cloud, SignerLevel: LevelMaster,
-		Signer: user, Cutoffs: []RoomCutoff{}, SessionCutoffs: sorted}
-	return r, r.checkShape()
-}
-
 // Verify checks that the chain ends at user's master key and that its last key
 // is signer, the key that signed whatever the chain came with. It does not read
-// the clock, so that a relayed event verifies after its session expired; a live
-// act also calls LiveAt.
+// the clock, so that a relayed event verifies after its task's certificate expired; a
+// live act also calls LiveAt.
 func (c Chain) Verify(user, signer string) (ChainLink, error) {
 	if c.Task != nil {
 		return c.verifyTask(user, signer)
@@ -928,108 +722,47 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		link.Stamped, link.StampKey = true, c.Stamp.KeyCert.Key
 	}
 	if c.Custody != nil {
-		// A cloud key's record is of the cloud kind, and a machine's never is (D-379, a passkey
-		// user's cloud key counts only with a record their passkey signs).
-		if (m.Kind == KindCloud) != (c.Custody.Where == CustodyCloud) {
-			return ChainLink{}, errors.New("a custody record of another kind than the key it names")
-		}
 		if err := c.Custody.VerifyFor(user, m.Machine); err != nil {
 			return ChainLink{}, fmt.Errorf("custody: %w", err)
 		}
 		cust := *c.Custody
 		link.Custody = &cust
 	}
-	switch m.Kind {
-	case KindMachine:
-		if c.Session != nil {
-			return ChainLink{}, errors.New("session certificate under a machine key, which only a cloud key may issue")
+	if c.Hosting != nil {
+		h, err := c.Hosting.Verify(user, m.Machine)
+		if err != nil {
+			return ChainLink{}, fmt.Errorf("hosting: %w", err)
 		}
-		if c.Hosting != nil {
-			h, err := c.Hosting.Verify(user, m.Machine)
-			if err != nil {
-				return ChainLink{}, fmt.Errorf("hosting: %w", err)
-			}
-			link.Hosted = &h
-		}
-	case KindCloud:
-		if c.Hosting != nil {
-			return ChainLink{}, errors.New("hosting certificates under a cloud key, which no operator hosts")
-		}
-		ss := c.Session
-		if ss == nil {
-			return ChainLink{}, errors.New("session certificate missing: a cloud key never signs for itself")
-		}
-		if ss.User != user {
-			return ChainLink{}, errors.New("session certificate is for another user")
-		}
-		if ss.CloudKey != m.Machine {
-			return ChainLink{}, errors.New("session certificate is from a cloud key other than the one the machine certificate names")
-		}
-		// A session key that is the cloud key itself would have the cloud key sign
-		// as a session, which it never does (D-216, a cloud session signs with a key of
-		// its own that the user's shared key vouches for).
-		if ss.Session == m.Machine {
-			return ChainLink{}, errors.New("session certificate names the cloud key itself as the session's key")
-		}
-		cloudPub, _ := PublicFromPeerID(m.Machine)
-		if err := ss.VerifyBy(cloudPub); err != nil {
-			return ChainLink{}, fmt.Errorf("session certificate: %w", err)
-		}
-		link.Signer = ss.Session
-		link.Expires = ss.Expires
+		link.Hosted = &h
 	}
 	if link.Signer != signer {
 		return ChainLink{}, fmt.Errorf("chain ends at %.24s, not at the key that signed", link.Signer)
 	}
-	if len(c.Joins) > 0 && m.Kind != KindCloud {
-		return ChainLink{}, errors.New("join records under a machine key, which only a cloud session carries")
-	}
-	for _, j := range c.Joins {
-		if err := j.VerifyFor(user, link.Signer); err != nil {
-			return ChainLink{}, fmt.Errorf("join record: %w", err)
-		}
-	}
-	if len(c.Handovers)+len(c.EarlierJoins) > 0 {
-		if m.Kind != KindCloud {
-			return ChainLink{}, errors.New("key handovers under a machine key, which only a cloud session carries")
-		}
-		cloudPub, _ := PublicFromPeerID(m.Machine)
-		earlier, err := verifyHandovers(c.Handovers, user, cloudPub, *c.Session)
-		if err != nil {
-			return ChainLink{}, err
-		}
-		for _, j := range c.EarlierJoins {
-			if !earlier[j.Session] {
-				return ChainLink{}, errors.New("an earlier join record names a key no handover leads from")
-			}
-			if err := j.VerifyFor(user, j.Session); err != nil {
-				return ChainLink{}, fmt.Errorf("earlier join record: %w", err)
-			}
-		}
+	if len(c.Joins) > 0 {
+		return ChainLink{}, errors.New("join records under a machine key, which only a cloud task carries")
 	}
 	return link, nil
 }
 
-// LiveAt refuses a session whose certificate has expired, for a connection, a
+// LiveAt refuses a task whose certificate has expired, for a connection, a
 // sync request or an admission proof. An expiry that does not parse is refused
 // rather than read as never expiring.
 func (l ChainLink) LiveAt(now time.Time) error {
 	if l.Hosted != nil {
 		return l.Hosted.LiveAt(now)
 	}
-	if l.Kind != KindCloud && l.Kind != KindTask {
+	if l.Kind != KindTask {
 		return nil
 	}
 	exp, err := time.Parse(time.RFC3339, l.Expires)
 	if err != nil {
-		return fmt.Errorf("session certificate expiry %.32q is not RFC 3339", l.Expires)
+		return fmt.Errorf("the task's certificate expiry %.32q is not RFC 3339", l.Expires)
 	}
 	if !now.Before(exp) {
-		return fmt.Errorf("session certificate expired at %s", l.Expires)
+		return fmt.Errorf("the task's certificate expired at %s", l.Expires)
 	}
 	// A task's certificate and each renewal certify it for taskCertTTL from when they are made, so
-	// one that ends further ahead than that is not one a user's passkey or machine gave (D-386, a
-	// cloud task with no cloud value is certified by one passkey assertion; D-387, the user's
+	// one that ends further ahead than that is not one a user's passkey or machine gave (D-386, a cloud task is certified by one passkey assertion; D-387, the user's
 	// machines renew a cloud task's certificate for three days at a time).
 	if l.Kind == KindTask && exp.After(now.Add(taskCertTTL+time.Hour)) {
 		return fmt.Errorf("the task's certificate ends at %s, more than %s ahead", l.Expires, taskCertTTL)

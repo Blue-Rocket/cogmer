@@ -1,6 +1,5 @@
-// How the page of a cloud task with no cloud value has the user's passkey certify the task's key,
-// and approve it for the room its command creates or joins, with one assertion (D-386, a cloud task
-// with no cloud value is certified by one passkey assertion that also approves it for its first
+// How the page of a cloud task has the user's passkey certify the task's key,
+// and approve it for the room its command creates or joins, with one assertion (D-386, a cloud task is certified by one passkey assertion that also approves it for its first
 // room). The page asks the task, over the connection it reads the room through, for the record,
 // shows it, computes its hash itself and has the passkey sign that hash, and sends the record with
 // the assertion, the credential that answered, and what this browser remembers of the user and

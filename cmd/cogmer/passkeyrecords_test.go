@@ -311,11 +311,7 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r4, err := NewPasskeyCloudRemoval(user, shared, []SessionCutoff{{Room: "a", Session: "ed25519:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA", Sequence: 3}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, got := range map[string][32]byte{"c1": c1.Hash(), "c2": c2.Hash(), "r3": r3.Hash(), "r4": r4.Hash()} {
+	for name, got := range map[string][32]byte{"c1": c1.Hash(), "c2": c2.Hash(), "r3": r3.Hash()} {
 		if want := frozenPasskeyHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -326,7 +322,6 @@ var frozenPasskeyHashes = map[string]string{
 	"c1": "f12ddccbf7401b85245af3d8ed471edf4aee9fc2fad8c4b1765168d6a2ec8f6a",
 	"c2": "7651a626e0f8ec7da331d936f3c40959d6c3afc03321f4cb6a83d1f7418a9044",
 	"r3": "85137ab6aab2d6999beb72088f85531f717ee826a5e1662536f5f2a5831095e1",
-	"r4": "6aefe52ddad588b45aa174212c1a5bf26f3da4eeb1e237dda611626a06ca46e9",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to
@@ -423,7 +418,7 @@ func TestDisowningAKeyRemovesOnlyTheMachinesItAloneCertified(t *testing.T) {
 	if th == nil || !th.Removed || !th.Disowned || len(th.Cutoffs) != 0 {
 		t.Fatalf("the machine the disowned key alone certified is not removed from the start: %+v", th)
 	}
-	if th.counts(theirs.id, "r", 1) {
+	if th.counts("r", 1) {
 		t.Fatal("a turn of the disowned key's machine counts")
 	}
 	my := s.Machines[mine.id]

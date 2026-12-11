@@ -20,8 +20,6 @@ const (
 	seedMasterHex  = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 	seedSharedHex  = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
 	seedMachineHex = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
-	seedCloudHex   = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
-	seedSessionHex = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
 	seedOtherHex   = "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
 )
 
@@ -44,15 +42,13 @@ func keyFromSeed(t *testing.T, seedHex string) idKey {
 	return idKey{priv, pub, PeerIDFromPublic(pub)}
 }
 
-type idKeys struct{ master, shared, machine, cloud, session, other idKey }
+type idKeys struct{ master, shared, machine, other idKey }
 
 func testIDKeys(t *testing.T) idKeys {
 	return idKeys{
 		master:  keyFromSeed(t, seedMasterHex),
 		shared:  keyFromSeed(t, seedSharedHex),
 		machine: keyFromSeed(t, seedMachineHex),
-		cloud:   keyFromSeed(t, seedCloudHex),
-		session: keyFromSeed(t, seedSessionHex),
 		other:   keyFromSeed(t, seedOtherHex),
 	}
 }
@@ -61,14 +57,6 @@ func (k idKeys) sharedCert() SharedKeyCert { return CertifySharedKey(k.master.pr
 
 func (k idKeys) machineCert() MachineCert {
 	return CertifyMachine(k.shared.priv, k.master.id, 3, k.machine.pub, KindMachine, "laptop Ünïcode", 7)
-}
-
-func (k idKeys) cloudCert() MachineCert {
-	return CertifyMachine(k.shared.priv, k.master.id, 3, k.cloud.pub, KindCloud, "cloud", 8)
-}
-
-func (k idKeys) sessionCert() SessionCert {
-	return CertifySession(k.cloud.priv, k.master.id, k.session.pub, frozenExpiry)
 }
 
 func (k idKeys) removal(t *testing.T) Removal {
@@ -86,11 +74,6 @@ func (k idKeys) listChange() ListChange {
 }
 
 func (k idKeys) machineChain() Chain { return Chain{Shared: k.sharedCert(), Machine: k.machineCert()} }
-
-func (k idKeys) cloudChain() Chain {
-	s := k.sessionCert()
-	return Chain{Shared: k.sharedCert(), Machine: k.cloudCert(), Session: &s}
-}
 
 func roundTrip[T any](t *testing.T, v T) T {
 	t.Helper()
@@ -121,27 +104,13 @@ func TestEveryIdentityRecordVerifiesAfterAJSONRoundTrip(t *testing.T) {
 		t.Errorf("machine certificate after JSON: verify %v", got.VerifyBy(k.shared.pub))
 	}
 
-	ss := k.sessionCert()
-	if ss.Expires != "2026-11-01T00:00:00Z" {
-		t.Errorf("session expiry is written %q, want RFC 3339 in UTC", ss.Expires)
-	}
-	if got := roundTrip(t, ss); got.VerifyBy(k.cloud.pub) != nil || got.Hash() != ss.Hash() {
-		t.Errorf("session certificate after JSON: verify %v", got.VerifyBy(k.cloud.pub))
-	}
-
 	r := k.removal(t)
 	if got := roundTrip(t, r); got.VerifyBy(k.shared.pub) != nil || got.Hash() != r.Hash() {
 		t.Errorf("removal after JSON: verify %v", got.VerifyBy(k.shared.pub))
 	}
 
-	for name, c := range map[string]Chain{"machine": k.machineChain(), "cloud": k.cloudChain()} {
-		signer := k.machine.id
-		if name == "cloud" {
-			signer = k.session.id
-		}
-		if _, err := roundTrip(t, c).Verify(k.master.id, signer); err != nil {
-			t.Errorf("%s chain after JSON: %v", name, err)
-		}
+	if _, err := roundTrip(t, k.machineChain()).Verify(k.master.id, k.machine.id); err != nil {
+		t.Errorf("machine chain after JSON: %v", err)
 	}
 }
 
@@ -149,8 +118,7 @@ func TestTheHashOfARecordIsItsIdentityAndDiffersByRecord(t *testing.T) {
 	k := testIDKeys(t)
 	hashes := map[[32]byte]string{}
 	for name, h := range map[string][32]byte{
-		"shared": k.sharedCert().Hash(), "machine": k.machineCert().Hash(), "cloud": k.cloudCert().Hash(),
-		"session": k.sessionCert().Hash(), "removal": k.removal(t).Hash(),
+		"shared": k.sharedCert().Hash(), "machine": k.machineCert().Hash(), "removal": k.removal(t).Hash(),
 	} {
 		if h == ([32]byte{}) {
 			t.Errorf("%s hashes to zero", name)
@@ -197,30 +165,12 @@ func TestATamperedFieldOfAMachineCertFailsVerification(t *testing.T) {
 		"user":           func(c *MachineCert) { c.User = k.other.id },
 		"shared version": func(c *MachineCert) { c.SharedVersion = 4 },
 		"machine":        func(c *MachineCert) { c.Machine = k.other.id },
-		"kind":           func(c *MachineCert) { c.Kind = KindCloud },
 		"name":           func(c *MachineCert) { c.Name = "laptop Ünïcodf" },
 		"serial":         func(c *MachineCert) { c.Serial = 8 },
 	} {
 		c := k.machineCert()
 		change(&c)
 		wantSignatureRefusal(t, name, c.VerifyBy(k.shared.pub))
-	}
-}
-
-func TestATamperedFieldOfASessionCertFailsVerification(t *testing.T) {
-	k := testIDKeys(t)
-	for name, tc := range map[string]struct {
-		change func(*SessionCert)
-		by     ed25519.PublicKey
-	}{
-		"user":    {func(c *SessionCert) { c.User = k.other.id }, k.cloud.pub},
-		"cloud":   {func(c *SessionCert) { c.CloudKey = k.other.id }, k.other.pub},
-		"session": {func(c *SessionCert) { c.Session = k.other.id }, k.cloud.pub},
-		"expires": {func(c *SessionCert) { c.Expires = "2026-11-02T00:00:00Z" }, k.cloud.pub},
-	} {
-		c := k.sessionCert()
-		tc.change(&c)
-		wantSignatureRefusal(t, name, c.VerifyBy(tc.by))
 	}
 }
 
@@ -264,9 +214,6 @@ func TestARecordCheckedAgainstTheWrongKeyFails(t *testing.T) {
 	if k.machineCert().VerifyBy(k.other.pub) == nil {
 		t.Error("a machine certificate verified against a key that did not sign it")
 	}
-	if k.sessionCert().VerifyBy(k.other.pub) == nil {
-		t.Error("a session certificate verified against a key that did not sign it")
-	}
 	if k.removal(t).VerifyBy(k.other.pub) == nil {
 		t.Error("a removal verified against a key that did not sign it")
 	}
@@ -274,18 +221,18 @@ func TestARecordCheckedAgainstTheWrongKeyFails(t *testing.T) {
 
 func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 	k := testIDKeys(t)
-	// Schemes 2 to 5 are known for a removal (D-250, a removal of a cloud key names a
-	// cutoff for each of its session keys in each room; D-330, a record the passkey signs
-	// is a WebAuthn assertion over the hash of its fields; D-367, a machine restored from a
-	// copy taken while it ran is given a new key, and its old key is retired with every
-	// event it signed still counting), so 6 is the first unknown to all.
+	// Schemes 3 and 5 are known for a removal (D-330, a record the passkey signs is a
+	// WebAuthn assertion over the hash of its fields; D-367, a machine restored from a copy
+	// taken while it ran is given a new key, and its old key is retired with every event it
+	// signed still counting), so 6 is the first unknown to all. Schemes 2 and 4 of a removal,
+	// a cloud key's, are read by no release (D-438, a cloud session speaks for its user only
+	// as a task their passkey approves).
 	for _, scheme := range []int{0, 6} {
-		sc, mc, ss, r, lc := k.sharedCert(), k.machineCert(), k.sessionCert(), k.removal(t), k.listChange()
-		sc.Scheme, mc.Scheme, ss.Scheme, r.Scheme, lc.Scheme = scheme, scheme, scheme, scheme, scheme
+		sc, mc, r, lc := k.sharedCert(), k.machineCert(), k.removal(t), k.listChange()
+		sc.Scheme, mc.Scheme, r.Scheme, lc.Scheme = scheme, scheme, scheme, scheme
 		for name, err := range map[string]error{
 			"shared-key certificate": sc.Verify(),
 			"machine certificate":    mc.VerifyBy(k.shared.pub),
-			"session certificate":    ss.VerifyBy(k.cloud.pub),
 			"removal":                r.VerifyBy(k.shared.pub),
 			"list change":            lc.VerifyBy(k.machine.pub),
 		} {
@@ -295,6 +242,17 @@ func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testi
 		}
 		if sc.Hash() != ([32]byte{}) {
 			t.Errorf("a record under scheme %d has a hash, which this build cannot compute", scheme)
+		}
+	}
+}
+
+func TestARemovalUnderACloudKeysSchemeIsRefused(t *testing.T) {
+	k := testIDKeys(t)
+	for _, scheme := range []int{2, 4} {
+		r := k.removal(t)
+		r.Scheme = scheme
+		if err := r.Verify(); err == nil || !strings.Contains(err.Error(), "upgrade") {
+			t.Errorf("a removal under scheme %d: got %v, want a refusal that says to upgrade", scheme, err)
 		}
 	}
 }
@@ -391,19 +349,11 @@ func TestAWellFormedChainYieldsWhatItSaysAboutItsKey(t *testing.T) {
 	if link != want {
 		t.Errorf("machine chain link is %+v, want %+v", link, want)
 	}
-	link, err = k.cloudChain().Verify(k.master.id, k.session.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if link.Machine != k.cloud.id || link.Signer != k.session.id || link.Expires != "2026-11-01T00:00:00Z" {
-		t.Errorf("cloud chain link is %+v", link)
-	}
 }
 
 func TestEveryBrokenLinkOfAChainIsRefusedAndNamed(t *testing.T) {
 	k := testIDKeys(t)
 	otherMaster := keyFromSeed(t, "0707070707070707070707070707070707070707070707070707070707070707")
-	session := k.sessionCert()
 	for name, tc := range map[string]struct {
 		chain  func() Chain
 		user   string
@@ -441,36 +391,16 @@ func TestEveryBrokenLinkOfAChainIsRefusedAndNamed(t *testing.T) {
 			return c
 		}, k.master.id, k.machine.id, "machine certificate"},
 		"machine key that is not the signer": {k.machineChain, k.master.id, k.other.id, "not at the key that signed"},
-		"machine key with a session cert": {func() Chain {
+		"a cloud key's certificate": {func() Chain {
 			c := k.machineChain()
-			c.Session = &session
+			c.Machine = CertifyMachine(k.shared.priv, k.master.id, 3, k.machine.pub, "cloud", "m", 1)
 			return c
-		}, k.master.id, k.session.id, "session certificate under a machine key"},
-		"cloud key with no session cert": {func() Chain {
-			c := k.cloudChain()
-			c.Session = nil
+		}, k.master.id, k.machine.id, "machine certificate"},
+		"machine key with a join record": {func() Chain {
+			c := k.machineChain()
+			c.Joins = []CloudJoin{{Scheme: cloudJoinScheme, User: k.master.id, Session: k.machine.id, Room: "room-a"}}
 			return c
-		}, k.master.id, k.cloud.id, "session certificate missing"},
-		"session cert for another user": {func() Chain {
-			c := k.cloudChain()
-			s := CertifySession(k.cloud.priv, otherMaster.id, k.session.pub, frozenExpiry)
-			c.Session = &s
-			return c
-		}, k.master.id, k.session.id, "session certificate"},
-		"session cert from another cloud key": {func() Chain {
-			c := k.cloudChain()
-			s := CertifySession(k.other.priv, k.master.id, k.session.pub, frozenExpiry)
-			c.Session = &s
-			return c
-		}, k.master.id, k.session.id, "session certificate"},
-		"session cert forged": {func() Chain {
-			c := k.cloudChain()
-			s := *c.Session
-			s.Session = k.other.id
-			c.Session = &s
-			return c
-		}, k.master.id, k.other.id, "session certificate"},
-		"session key that is not the signer": {k.cloudChain, k.master.id, k.cloud.id, "not at the key that signed"},
+		}, k.master.id, k.machine.id, "join records under a machine key"},
 	} {
 		_, err := tc.chain().Verify(tc.user, tc.signer)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -479,40 +409,16 @@ func TestEveryBrokenLinkOfAChainIsRefusedAndNamed(t *testing.T) {
 	}
 }
 
-func TestAnExpiredSessionStillVerifiesButIsNotLive(t *testing.T) {
-	k := testIDKeys(t)
-	link, err := k.cloudChain().Verify(k.master.id, k.session.id)
-	if err != nil {
-		t.Fatalf("a chain whose session expired in the past must still verify for relayed events: %v", err)
-	}
-	if err := link.LiveAt(frozenExpiry.Add(-time.Second)); err != nil {
-		t.Errorf("a session a second before its expiry: %v", err)
-	}
-	for _, at := range []time.Time{frozenExpiry, frozenExpiry.Add(time.Hour)} {
-		if link.LiveAt(at) == nil {
-			t.Errorf("a session at %s, at or after its expiry, is live", at)
-		}
-	}
-	link.Expires = "next tuesday"
-	if link.LiveAt(frozenExpiry.Add(-time.Hour)) == nil {
-		t.Error("a malformed expiry was read as live")
-	}
-	mlink, _ := k.machineChain().Verify(k.master.id, k.machine.id)
-	if err := mlink.LiveAt(time.Now()); err != nil {
-		t.Errorf("a machine key has no expiry, yet: %v", err)
-	}
-}
-
 func TestNoPrivateKeyAppearsInARecordOrAnError(t *testing.T) {
 	k := testIDKeys(t)
 	var text strings.Builder
-	for _, v := range []any{k.sharedCert(), k.machineCert(), k.sessionCert(), k.removal(t), k.cloudChain()} {
+	for _, v := range []any{k.sharedCert(), k.machineCert(), k.removal(t), k.machineChain()} {
 		raw, _ := json.Marshal(v)
 		text.Write(raw)
 	}
-	_, err := k.cloudChain().Verify(k.master.id, k.cloud.id)
+	_, err := k.machineChain().Verify(k.master.id, k.other.id)
 	text.WriteString(err.Error())
-	for _, key := range []idKey{k.master, k.shared, k.machine, k.cloud, k.session} {
+	for _, key := range []idKey{k.master, k.shared, k.machine} {
 		for _, enc := range []*base64.Encoding{base64.RawURLEncoding, base64.RawStdEncoding} {
 			if strings.Contains(text.String(), enc.EncodeToString(key.priv.Seed())) {
 				t.Error("a private key's seed appears in a record or an error")
@@ -531,15 +437,12 @@ func TestNoPrivateKeyAppearsInARecordOrAnError(t *testing.T) {
 
 type frozenIdentity struct {
 	Keys struct {
-		Master, Shared, Machine, Cloud, Session string
+		Master, Shared, Machine string
 	} `json:"keys"`
 	Shared       SharedKeyCert     `json:"shared"`
 	Machine      MachineCert       `json:"machine"`
-	Cloud        MachineCert       `json:"cloud"`
-	Session      SessionCert       `json:"session"`
 	Removal      Removal           `json:"removal"`
 	MachineChain Chain             `json:"machineChain"`
-	CloudChain   Chain             `json:"cloudChain"`
 	Hashes       map[string]string `json:"hashes"`
 	ListChange   struct {
 		Record ListChange `json:"record"`
@@ -563,16 +466,14 @@ func loadIdentityVectors(t *testing.T) frozenIdentity {
 func TestFrozenIdentityRecordsStillVerifyAndHashAsTheyDid(t *testing.T) {
 	k := testIDKeys(t)
 	v := loadIdentityVectors(t)
-	if got := []string{v.Keys.Master, v.Keys.Shared, v.Keys.Machine, v.Keys.Cloud, v.Keys.Session}; !reflect.DeepEqual(got,
-		[]string{k.master.id, k.shared.id, k.machine.id, k.cloud.id, k.session.id}) {
+	if got := []string{v.Keys.Master, v.Keys.Shared, v.Keys.Machine}; !reflect.DeepEqual(got,
+		[]string{k.master.id, k.shared.id, k.machine.id}) {
 		t.Fatalf("the frozen seeds give other identifiers than the vectors name: %v", got)
 	}
 	const why = "the bytes scheme v1 signs have changed; add a scheme and leave v1 as it was (D-058, signature schemes are kept, never replaced)"
 	for name, err := range map[string]error{
 		"shared":  v.Shared.Verify(),
 		"machine": v.Machine.VerifyBy(k.shared.pub),
-		"cloud":   v.Cloud.VerifyBy(k.shared.pub),
-		"session": v.Session.VerifyBy(k.cloud.pub),
 		"removal": v.Removal.VerifyBy(k.shared.pub),
 	} {
 		if err != nil {
@@ -582,12 +483,8 @@ func TestFrozenIdentityRecordsStillVerifyAndHashAsTheyDid(t *testing.T) {
 	if _, err := v.MachineChain.Verify(k.master.id, k.machine.id); err != nil {
 		t.Errorf("frozen machine chain: %v; %s", err, why)
 	}
-	if _, err := v.CloudChain.Verify(k.master.id, k.session.id); err != nil {
-		t.Errorf("frozen cloud chain: %v; %s", err, why)
-	}
 	for name, h := range map[string][32]byte{
-		"shared": v.Shared.Hash(), "machine": v.Machine.Hash(), "cloud": v.Cloud.Hash(),
-		"session": v.Session.Hash(), "removal": v.Removal.Hash(),
+		"shared": v.Shared.Hash(), "machine": v.Machine.Hash(), "removal": v.Removal.Hash(),
 	} {
 		if got := hex.EncodeToString(h[:]); got != v.Hashes[name] {
 			t.Errorf("frozen %s hashes to %s, was %s; a hash is how peers name a record to one another", name, got, v.Hashes[name])

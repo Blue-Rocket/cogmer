@@ -8,8 +8,9 @@ numbers and its certificate run unbroken from one use to the next. Colleagues re
 user by the master key, and never by a machine's key. The private key never leaves the
 machine that made it, and a user's machines are tied together by certificates and not by a
 shared private key (D-219, a user is a master key that certifies machines through a shared
-key). A cloud session's key is made for each session (D-216, a cloud session signs with a
-key of its own that the user's shared key vouches for).
+key). A cloud task's key is made by the task's daemon and certified by the user's passkey
+(D-386, a cloud task is certified by one passkey assertion that also approves it for its first
+room).
 
 **Support.**
 - A key that exists before there is anything to join, with a certificate that ends at the
@@ -22,7 +23,8 @@ key of its own that the user's shared key vouches for).
 **Rejected.**
 - *A key per room, session or invitation on a machine the user keeps.* Each new key would
   start a sequence of its own and would need a new certificate from a machine that holds
-  the shared key before it could speak. A cloud session has one because sessions that run
-  at the same time would otherwise claim the same sequence numbers (D-216).
+  the shared key before it could speak. A cloud task has one because tasks that run at the
+  same time would otherwise claim the same sequence numbers (D-249, each key that signs in a
+  room counts its own sequence from 1).
 
 **Revisit when** a machine's key has to be moved to another machine.

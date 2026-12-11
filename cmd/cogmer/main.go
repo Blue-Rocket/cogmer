@@ -543,23 +543,11 @@ func runDaemon() {
 	// The copy of the user's chain at the user's domain, which each certificate is filed with
 	// and a recovery reads (D-309, a user's master key is a passkey for their domain's site).
 	d.directory = newHTTPDirectory(chainsURL(d.domain()))
-	// A cloud session's daemon speaks for its user with a session key the cloud key in
-	// its environment certifies (D-216, D-247). The variable is dropped from this
-	// process's environment once read, so that nothing the daemon starts inherits it.
-	if v, ok := os.LookupEnv(cloudKeyVar); ok {
-		_ = os.Unsetenv(cloudKeyVar)
-		d.startCloud(v)
-	} else if os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
-		// No variable, so the value may be in a plugin the user uploaded, and is looked for
-		// again at each prompt of a session in a room and when a command asks (D-279).
-		d.pluginRoot = syncedPluginsRoot()
-		d.startCloudFromPlugins()
-		// With no value, the daemon is a task's, whose own key the user's passkey certifies on the
-		// link a command prints (D-386, a cloud task with no cloud value is certified by one passkey
-		// assertion that also approves it for its first room).
-		if d.cloud == nil {
-			d.startTask()
-		}
+	// A cloud session's daemon is a task's, whose own key the user's passkey certifies on the
+	// link a command prints (D-386, a cloud task is certified by one passkey assertion that also
+	// approves it for its first room).
+	if inCloudContainer() {
+		d.startTask()
 	}
 	// The machine's own chain is kept with the user's records, so that its own state
 	// and the removals its events name include its own certificates, whatever wrote
@@ -573,7 +561,7 @@ func runDaemon() {
 	go d.RunRevocations(context.Background(), revocationsURL(d.fetchDomain()), revocationsEvery)
 	// A cloud session runs the plugin its user's account last synced, so it reads the newest
 	// release's version from its domain, now and every few hours (D-395).
-	if d.isCloudSession() {
+	if d.isTask() {
 		go d.RunReleaseCheck(context.Background(), releaseDocURL(d.fetchDomain()), releaseCheckEvery)
 	}
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
@@ -1095,7 +1083,6 @@ func resolvePeer(m *Membership, arg string) (string, error) {
 }
 
 func withMembership(fn func(*Membership, *Identity)) {
-	askDaemonToTakeCloudValue()
 	id, err := LoadIdentity()
 	if err != nil {
 		log.Fatalf("identity: %v", err)
@@ -2162,7 +2149,6 @@ func runConflicts(args []string) {
 func runWhoami() {
 	// Deliberately not openLocal: who you are is answerable in no room at all,
 	// and a command that reports your identity must not fail for want of one.
-	askDaemonToTakeCloudValue()
 	id, err := LoadIdentity()
 	if err != nil {
 		log.Fatalf("identity: %v", err)
@@ -3025,8 +3011,8 @@ func failingSentence(sc SelfCheck) string {
 
 // sandboxRelaySentence says, in a cloud session, which host the sandbox has to be allowed to
 // reach for the daemon to attach to its relay, and who allows it, since a sandbox reaches only the
-// hosts its network settings name and a restart does not change them (D-288, a Cowork cloud
-// session that holds a cloud value starts the daemon as its user). Elsewhere it says nothing.
+// hosts its network settings name and a restart does not change them (D-396, every Cowork task
+// takes the cloud task's path, and cogmer has no Cowork bridge). Elsewhere it says nothing.
 func sandboxRelaySentence(e Endpoint) string {
 	if !inCloudContainer() {
 		return ""

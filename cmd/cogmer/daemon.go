@@ -154,20 +154,12 @@ type Daemon struct {
 	// user's machines, which is to end the process unless a test replaces it (D-252).
 	afterRetire func()
 
-	// cloud is a cloud session's setup and the state of its lists, nil on a machine of
-	// the user's own (D-230, a user identity is made in the daemon's page the first time the
-	// user needs one; D-216, D-245). cloudEnv says the environment holds a cloud value
-	// this daemon did not ignore as a machine of the user's own, whether or not it read, since
-	// a cloud session never takes the recovery phrase.
-	cloud    *cloudSession
-	cloudEnv bool
-	// pluginRoot is where a cloud session's daemon looks for cloud values in plugin files,
-	// empty where it does not (D-279, a cloud session's daemon reads its cloud value from the
-	// plugin files it finds, as well as from the variable). pluginMu serializes a look, and
-	// cloudLoop starts the cloud loop once. noCloudLoop stops a test starting it.
-	pluginRoot  string
-	pluginMu    sync.Mutex
-	pluginNoted string
+	// cloud is a cloud task's setup and the state of its lists, nil on a machine of the
+	// user's own (D-386, a cloud task is certified by one passkey assertion that also approves
+	// it for its first room; D-245, a cloud session takes its user's lists only from one of the
+	// user's machines). cloudLoop starts the task's loop once. noCloudLoop stops a test
+	// starting it.
+	cloud       *cloudSession
 	cloudLoop   sync.Once
 	noCloudLoop bool
 
@@ -266,7 +258,6 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	// all (D-087).
 	mux.HandleFunc("/hook/prompt", guardLocal(d.handlePrompt))
 	mux.HandleFunc("/hook/stop", guardLocal(d.handleStop))
-	mux.HandleFunc("/cloud/take", guardLocal(d.handleCloudTake))
 	mux.HandleFunc("/view/link", guardLocal(d.handleViewLink))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
 	// The newest release's version, which a cloud session's status compares with its plugin's
@@ -485,7 +476,6 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	// A new shared key is told once in each session, whatever the prompt (D-311).
 	keyNotice := d.keyNoticeForSession(host, req.SessionID)
-	d.takeNewerPluginValue()
 	req.Prompt = withoutHostReminders(req.Prompt)
 	// A prompt that is a command is answered before anything else. It is not a turn of the
 	// room, it needs no room, and it offers nothing (D-209); the host has run it already.
@@ -1068,8 +1058,9 @@ func onlyCounting(evs []Event, g *GuestList) []Event {
 // uses it (D-029, §23). Reserving first is what makes a crash between the two
 // lose a number rather than reissue one.
 func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content string, meta map[string]any) (*Event, error) {
-	// One identity for the reservation and the signature, since a cloud session's key
-	// can be replaced between two reads of d.id (D-247).
+	// One identity for the reservation and the signature, since d.id can be replaced between
+	// two reads of it, as a task's is when the user's passkey approves it (D-386, a cloud task is
+	// certified by one passkey assertion that also approves it for its first room).
 	id := d.id
 	seq, err := d.members.ReserveSequence(room.RoomID, id.PeerID)
 	if err != nil {

@@ -10,13 +10,12 @@ import (
 	"time"
 )
 
-// A cloud task with no cloud value prints a link that opens its page on the user's domain in Chrome,
+// A cloud task prints a link that opens its page on the user's domain in Chrome,
 // which reaches the task through the domain's relay and asks the user to approve it and the room its
 // create founds. One tap of the user's passkey, Chrome's own navigator.credentials.get, certifies the
 // task's key and approves the room: the task then speaks for the user, the create the user asked for
-// runs, and the user's laptop takes the task in the room it created (D-386, a cloud task with no
-// cloud value is certified by one passkey assertion that also approves it for its first room; D-388,
-// a command in a cloud task with no identity and no cloud value runs once the user approves the task
+// runs, and the user's laptop takes the task in the room it created (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room; D-388,
+// a command in a cloud task with no identity runs once the user approves the task
 // on the link it prints).
 func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	a := newMachine(t)

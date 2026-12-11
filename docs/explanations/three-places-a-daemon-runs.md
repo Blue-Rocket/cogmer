@@ -53,9 +53,7 @@ before. The operator then gives the machine a
 certificate saying it hosts that machine, which cogmer's root vouches for, and a room's
 guest list shows "hosted by" and the operator's name beside the user.
 
-A cloud session's daemon never makes an identity, and one of two things speaks for it.
-
-Most often the user approves it. A cogmer command in the session prints a link, and on the
+A cloud session's daemon never makes an identity, and the user approves it. A cogmer command in the session prints a link, and on the
 page it opens the user's passkey certifies the session's own key for three days and approves
 it for the room the command creates or joins, with one tap. When the command joins a room by
 its name and the browser remembers one of the user's machines, the page finds the room there
@@ -63,18 +61,9 @@ first, so the same tap covers it. A user with no passkey yet makes one from that
 tap that signs their first records approves the session too. The user's machines then renew
 the approval while the session runs.
 
-A session that holds no cloud value and has nobody there to tap, such as a scheduled task, is
-never approved, and shares nothing.
-
-The other way is a cloud value. The user adds a cloud environment on the machines page of
-one of their machines, signs with their passkey that they made it, and gets one value, which
-they paste into the environment or upload once as a personal plugin. The value holds a cloud
-key. The daemon makes a session key of its own and has the cloud key certify it for a day, and
-replaces it with a new key about two hours before that day ends. A user has one cloud value at
-a time, and the machine that made it keeps no copy of the key.
-
-A daemon on one of the user's own machines that finds a cloud value ignores it and stays
-the machine it is.
+A session that has nobody there to tap, such as a scheduled task, is never approved, and
+shares nothing. Nothing secret of the user's is ever put into a cloud session: the session's
+own key is the only key there, and the passkey that approved it stays on the user's devices.
 
 ## Where its state lives, and for how long
 
@@ -142,7 +131,7 @@ session's turns is replaced with "[link to this session's page]" before the turn
 room, so no colleague ever holds it.
 
 The same page is where the user approves the session, with the one tap described above,
-and where a session that speaks through a cloud value is approved for each room it joins. The
+and where the session is approved for each further room it joins. The
 page tells the user to approve only a link their own session printed. A user with no passkey
 is shown a machine cogmer hosts for them as the main button, and beneath it a smaller link to
 use a computer of their own instead, which says that no operator then holds their rooms and
@@ -183,11 +172,10 @@ in that room, and serves its page to whoever holds the link, and nothing else.
 
 ## What each refuses
 
-A cloud session's daemon never makes an identity, never adds a machine or a cloud
-environment, and never asks another machine to erase its
+A cloud session's daemon never makes an identity, never adds a machine, and never asks another machine to erase its
 keys. It signs no request to read a room through another machine, and answers none. When
 every machine of the user's refuses it, which is what happens once its approval runs out with
-no machine to renew it, or once the cloud environment is removed, its page says that its turns are not being shared, and so does the notice it gives
+no machine to renew it, or once the user removes it, its page says that its turns are not being shared, and so does the notice it gives
 the assistant at the next prompt, for the assistant to tell the user.
 
 A hosted machine runs no sessions, so it has no hooks and serves nothing on its
@@ -220,7 +208,7 @@ and the user is told so before they join and again in the session's view of the 
 
 ## What is not built yet
 
-A hosted machine does not yet join the rooms its user's sessions join by itself, a user
-who already has an identity cannot yet add a hosted machine to it, and a hosted machine's
-page cannot yet make a cloud value. No hosted machine runs for any user until the hosting
-service does, and no cloud session reaches a relay until the domain's relay runs.
+A hosted machine does not yet join the rooms its user's sessions join by itself, and a
+user who already has an identity cannot yet add a hosted machine to it. No hosted machine
+runs for any user until the hosting service does, and no cloud session reaches a relay
+until the domain's relay runs.

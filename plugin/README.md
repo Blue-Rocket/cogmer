@@ -79,7 +79,7 @@ stop.
 | `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser; given the reply to your invitation link, open its page, where your passkey confirms it |
 | `start` | open the page where your passkey makes your identity or adds this machine, which then shows each next step until a colleague has joined you; in a cloud task with no identity, print the link where your passkey approves the task |
 | `self-status` | who you are, what you send colleagues, whether they can reach you, and which versions are running |
-| `self-machines` | open the page where you rename and remove your machines and add cloud environments, or recover with your passkey |
+| `self-machines` | open the page where you rename and remove your machines, or recover with your passkey |
 | `self-name [what people should call you]` | show or set the name other people see for you |
 | `self-stop` | stop the daemon on this machine; nothing is captured or shared until a new session starts one |
 | `self-restart` | stop the daemon and start it again, without a new session |
@@ -106,25 +106,19 @@ passkey identity and no rooms. A second machine is added with your passkey: on t
 page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. Colleagues who
 verified you once see your turns from every one of your machines, each with the machine's name.
 
-## Sessions in a cloud environment
+## Sessions in the cloud
 
-A session in a cloud environment, such as Claude Code on the web, speaks as you once the
-environment holds a value made on one of your own machines. Run `/cogmer:self-machines` there,
-name the environment under "Add a cloud environment", and paste the value the page shows into the
-environment's variable `COGMER_CLOUD_KEY`. A Cowork task has no variable to set,
-so the page also offers the value as a plugin, which you upload once in Cowork under Customize,
-Plugins. The page shows the value once, and your machine keeps
-only the certificate that names the environment, so add the environment again if you lose the
-value. Whoever holds the value speaks as you in every room you are in, so paste it only into the
-environment's settings, never into a session or a chat, and remove the environment on the same
-page if it may have been exposed.
+A session in the cloud, such as Claude Code on the web or a Cowork task, speaks as you once you
+approve it with your passkey. There, `/cogmer:start`, `/cogmer:room-create` or `/cogmer:room-join`
+prints a link; open it and approve the session with one tap, once for the session and the room its
+command creates or joins. Nothing is pasted or uploaded into the session, and no secret of yours is
+placed there.
 
-The session's daemon makes a key of its own, which the key in the value vouches for a day at a
-time, and
-fetches your colleagues, rooms and machines from one of your machines every few minutes. Until
-one of them answers, the session shares nothing, and its room view says how old the lists it
-holds are. A session joins one of your rooms by name, as a second machine does, and never makes
-an identity of its own.
+The session's daemon makes a key of its own, which your passkey certifies for three days, and
+fetches your colleagues, rooms and machines from one of your machines every few minutes, which
+renew the approval while it runs, for up to 30 days. A session none of them renews for three days
+pauses its sharing until one does or you approve it again. The room view says how old the lists the
+session holds are, and the session never makes an identity of its own.
 
 ## Pairing happens in your browser, not through the model
 
@@ -195,11 +189,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
   join, that the room is an enclave. A passkey user's machine also sends the certificate cogmer's
   root signed for their domain, which carries the operator's statement of where it departs from
   cogmer's commitments, so that colleagues of other domains are shown it.
-- A cloud environment you add holds the value its page showed, which carries a private key, your
-  certificates and the addresses of your machines. A session there fetches from your machines
-  your list of colleagues with their labels, addresses and whether you verified them, your list of
-  rooms, and your machines' names and addresses, but never the shared key. Anything that runs in
-  that session, including the model's shell, can read the value and these lists.
+- A cloud session you approve holds its own key. It fetches from your machines your list of
+  colleagues with their labels, addresses and whether you verified them, your list of rooms, and
+  your machines' names and addresses, but never the shared key. Anything that runs in that session,
+  including the model's shell, can read its key and these lists.
 - A passkey identity's cloud session prints a link to a page that `cogmer.ai` serves beside the
   signing page, at `sign.cogmer.ai/sign/cloud.html`. On it you approve the session for the room with your
   passkey, and until you do, neither your colleagues' machines nor your own take part with the
@@ -214,7 +207,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - A colleague who works in a cloud session holds there their list of colleagues, you among them,
   with the label they gave you and the addresses their machines reach yours at. Anything that runs
   in that session, including its model's shell, can read the list.
-- A cloud task with no cloud value prints the same link when a command needs your identity, and you
+- A cloud task prints the same link when a command needs your identity, and you
   approve the task there with your passkey, once for the task and the room its command creates or
   joins. The page sends the task your passkey's credential identifier, and the user and machines
   this browser remembers from signing on `cogmer.ai`, and the task asks `id.cogmer.ai`'s copy of

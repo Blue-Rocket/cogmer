@@ -231,7 +231,7 @@ func recordProbeNotRun(key string, err error) {
 // probe session could use. The behavior checks are of the Claude Code on a user's own computer
 // (D-297), so a cloud container records no result and says nothing.
 func inCloudContainer() bool {
-	return os.Getenv("CLAUDE_CODE_REMOTE") == "true" || os.Getenv(cloudKeyVar) != ""
+	return os.Getenv("CLAUDE_CODE_REMOTE") == "true"
 }
 
 // runChecks is RunChecks, as a variable so a test can stand in for real Claude turns.

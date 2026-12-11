@@ -14,7 +14,6 @@ import (
 func TestHealthSaysWhatTheBehaviorCheckRecorded(t *testing.T) {
 	claudePreflightHome(t) // a Claude Code 9.9.9 on the path
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
-	t.Setenv(cloudKeyVar, "")
 	report := func() string { return checksReport(claudeHost{}) }
 
 	if got := report(); !strings.Contains(got, "has not been checked") {
@@ -69,7 +68,6 @@ func standInForTheWholeCheck(t *testing.T) {
 func TestTheWholeCheckStartsInTheBackgroundAndLaterReportsWhatItFound(t *testing.T) {
 	claudePreflightHome(t)
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
-	t.Setenv(cloudKeyVar, "")
 	standInForTheWholeCheck(t)
 
 	if got := startExtendedRun(claudeHost{}, time.Now()); !strings.Contains(got, "Started the whole check") {
@@ -94,7 +92,6 @@ func TestTheWholeCheckStartsInTheBackgroundAndLaterReportsWhatItFound(t *testing
 func TestARunThatHasNotFinishedIsLeftAloneUntilItIsTooOldToBeRunning(t *testing.T) {
 	claudePreflightHome(t)
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
-	t.Setenv(cloudKeyVar, "")
 	standInForTheWholeCheck(t)
 	now := time.Now()
 	started := func(at time.Time) {

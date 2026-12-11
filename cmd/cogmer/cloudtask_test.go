@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// A cloud task with no cloud value (D-386, a cloud task with no cloud value is certified by one
-// passkey assertion that also approves it for its first room; D-387, the user's machines renew a
+// A cloud task (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room; D-387, the user's machines renew a
 // cloud task's certificate for three days at a time, and a task none renews pauses its sharing).
 
 // taskRecord is the passkey key's certificate of the task key session until expires, for room.
@@ -44,7 +43,7 @@ func (f *taskFixture) chain(t *testing.T, expires time.Time, room string) Chain 
 // A task's certificate verifies only as the user's passkey's word on that task's key: one signed by
 // another passkey, for another key, with no signature, with only the user's presence, at another
 // origin, naming a room and a founding both, or under a scheme this build does not know is refused,
-// and a task's chain carries nothing a machine's or a cloud key's session carries (D-386, a cloud task is certified by one passkey assertion).
+// and a task's chain carries nothing a machine's carries (D-386, a cloud task is certified by one passkey assertion).
 func TestATaskCertificateVerifiesOnlyAsItsUsersPasskeysWordOnItsKey(t *testing.T) {
 	f := newTaskFixture(t)
 	until := time.Now().Add(time.Hour)
@@ -475,8 +474,7 @@ func TestAnExpiredTaskIsRenewedWhenItFetchesItsUsersLists(t *testing.T) {
 }
 
 // The user's machine takes the turns of a task the user approved for a room, which no machine
-// certificate names, as it takes a machine's, and the task takes the machine's (D-386, a cloud task
-// with no cloud value is certified by one passkey assertion that also approves it for its first
+// certificate names, as it takes a machine's, and the task takes the machine's (D-386, a cloud task is certified by one passkey assertion that also approves it for its first
 // room).
 func TestAUsersMachinePullsTheTurnsOfATaskApprovedForTheRoom(t *testing.T) {
 	a := newMachine(t)

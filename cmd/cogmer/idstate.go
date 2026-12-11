@@ -55,11 +55,6 @@ type MachineState struct {
 	// Cutoffs maps a room to the machine's last counting sequence there, and is
 	// set only for a removed machine. A room absent counts nothing.
 	Cutoffs map[string]int64
-	// SessionCutoffs maps a room and then a session key to the session's last
-	// counting sequence there, and is set only for a removed cloud key, whose
-	// sessions sign its turns (D-250, a removal of a cloud key names a cutoff for each
-	// of its session keys in each room). A session key absent counts nothing.
-	SessionCutoffs map[string]map[string]int64
 	// Retired is set for a removed machine whose every removal is a retirement, which
 	// names no cutoff, so that every event it signed counts (D-367, a machine restored
 	// from a copy taken while it ran is given a new key, and its old key is retired with
@@ -71,25 +66,15 @@ type MachineState struct {
 	Disowned bool
 }
 
-// counts reports whether the event with this sequence in room, signed by signer,
-// which is the machine itself or one of a cloud key's sessions, counts. A cloud
-// key's sessions are judged by their own cutoffs, since each numbers its own events
-// and the cloud key signs none (D-249, each key that signs in a room counts its own
-// sequence from 1).
-func (m *MachineState) counts(signer, room string, sequence int64) bool {
+// counts reports whether the machine's event with this sequence in room counts.
+func (m *MachineState) counts(room string, sequence int64) bool {
 	if !m.Current {
 		return false
 	}
 	if !m.Removed || m.Retired {
 		return true
 	}
-	var cutoff int64
-	var ok bool
-	if m.Cert.Kind == KindCloud {
-		cutoff, ok = m.SessionCutoffs[room][signer]
-	} else {
-		cutoff, ok = m.Cutoffs[room]
-	}
+	cutoff, ok := m.Cutoffs[room]
 	return ok && sequence <= cutoff
 }
 
@@ -112,8 +97,8 @@ type UserState struct {
 	Discarded   []Discarded
 	// Tasks holds each cloud task key of the user that a verified passkey certificate this
 	// machine holds or was given names, which no machine certificate does (D-386, a cloud task
-	// with no cloud value is certified by one passkey assertion that also approves it for its
-	// first room). Resolve sets none; Membership.UserState does.
+	// is certified by one passkey assertion that also approves it for its first room). Resolve
+	// sets none; Membership.UserState does.
 	Tasks map[string]bool
 	// Disowned holds each version of the winning chain whose key a later certificate
 	// on that chain disowns: the one it names and every one after it before itself
@@ -280,7 +265,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 			continue
 		}
 		m.Removed = true
-		m.Cutoffs, m.SessionCutoffs = removalCutoffs(r.Machine, s.Removals)
+		m.Cutoffs = removalCutoffs(r.Machine, s.Removals)
 		m.Retired = onlyRetired(r.Machine, s.Removals)
 	}
 
@@ -487,9 +472,9 @@ func assertionOrder(a *Assertion) string {
 // events for good: certifying a new shared key ends what the old one can do, and
 // the machine that certifies it signs again, under the new key, the removals it
 // holds (D-220, a removal names the last event of a machine that counts). A
-// machine or cloud key may remove only itself, of any version, and only once
-// certified, which is also what leaves a session key, which has no machine
-// certificate, unable to remove anything.
+// machine may remove only itself, of any version, and only once certified, which is
+// also what leaves a task's key, which has no machine certificate, unable to remove
+// anything.
 func (s *UserState) mayRemove(r Removal) error {
 	switch r.SignerLevel {
 	case LevelMaster:
@@ -518,22 +503,16 @@ func (s *UserState) mayRemove(r Removal) error {
 	return nil
 }
 
-// removalCutoffs gives each room the lowest sequence any removal of machine
-// allows there, and each session key in each room the lowest any removal allows it,
-// a room or a session a removal leaves out counting as 0, so that a cutoff only
-// moves earlier whoever signs next (D-220, a removal names the last event of a
-// machine that counts; D-250, a removal of a cloud key names a cutoff for each of
-// its session keys in each room). A removal under the machine scheme names no
-// session, and one under the cloud scheme no room, so a removal of a cloud key under
-// the machine scheme leaves every session of it counting nothing. A cutoff whose
-// lowest is 0 is left out, which reads the same as a cutoff of 0.
+// removalCutoffs gives each room the lowest sequence any removal of machine allows
+// there, a room a removal leaves out counting as 0, so that a cutoff only moves earlier
+// whoever signs next (D-220, a removal names the last event of a machine that counts).
+// A cutoff whose lowest is 0 is left out, which reads the same as a cutoff of 0.
 //
 // A retirement names no cutoff and limits nothing, so it is left out here, and a machine
 // that only retirements remove counts every event (onlyRetired).
-func removalCutoffs(machine string, removals map[[32]byte]Removal) (map[string]int64, map[string]map[string]int64) {
+func removalCutoffs(machine string, removals map[[32]byte]Removal) map[string]int64 {
 	var mine []Removal
 	rooms := map[string]bool{}
-	sessions := map[[2]string]bool{}
 	for _, r := range removals {
 		if r.Machine != machine || r.Retires() {
 			continue
@@ -541,9 +520,6 @@ func removalCutoffs(machine string, removals map[[32]byte]Removal) (map[string]i
 		mine = append(mine, r)
 		for _, c := range r.Cutoffs {
 			rooms[c.Room] = true
-		}
-		for _, c := range r.SessionCutoffs {
-			sessions[[2]string{c.Room, c.Session}] = true
 		}
 	}
 	out := map[string]int64{}
@@ -564,28 +540,7 @@ func removalCutoffs(machine string, removals map[[32]byte]Removal) (map[string]i
 			out[room] = low
 		}
 	}
-	bySession := map[string]map[string]int64{}
-	for key := range sessions {
-		low := int64(-1)
-		for _, r := range mine {
-			var seq int64
-			for _, c := range r.SessionCutoffs {
-				if c.Room == key[0] && c.Session == key[1] {
-					seq = c.Sequence
-				}
-			}
-			if low < 0 || seq < low {
-				low = seq
-			}
-		}
-		if low > 0 {
-			if bySession[key[0]] == nil {
-				bySession[key[0]] = map[string]int64{}
-			}
-			bySession[key[0]][key[1]] = low
-		}
-	}
-	return out, bySession
+	return out
 }
 
 // onlyRetired reports whether every removal of machine is a retirement, so that every
@@ -653,9 +608,9 @@ func bestHash[T any](m map[[32]byte]T, claim func([32]byte) Claim) [32]byte {
 }
 
 // Counts reports whether the event with this sequence in room, signed by signer
-// under machine, counts. Signer is machine itself for a machine's event, and the
-// session key for a cloud session's, whose machine is its cloud key. An unknown
-// machine's event does not count, since nothing yet says the user vouches for it.
+// under machine, counts. Signer is machine itself, a machine's key or a task's. An
+// unknown machine's event does not count, since nothing yet says the user vouches for
+// it, unless it is a task's the user's passkey certified.
 //
 // A machine not certified under the current shared key is suspended: none of its
 // events count until the user certifies it again, which only the user can do once
@@ -666,7 +621,7 @@ func (s *UserState) Counts(machine, signer, room string, sequence int64) bool {
 	if !ok {
 		return machine == signer && s.Tasks[signer] && s.CountsTask(signer, room, sequence)
 	}
-	return m.counts(signer, room, sequence)
+	return machine == signer && m.counts(room, sequence)
 }
 
 // List gives the certificates of the machines not removed, the list a machine

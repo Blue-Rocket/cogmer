@@ -1,0 +1,13 @@
+# D-286 — A Cowork cloud session in no room fetches and starts nothing
+
+**Date:** 2026-11-19 · **Status:** active · **Areas:** daemon, hosts
+
+**Decision.** The session-start hook ends at once, printing nothing, when `CLAUDE_CODE_ENTRYPOINT` is `remote_cowork` and no session of the sandbox is in a room. A daemon in that sandbox speaks for nobody until a command the user types asks for it, so the unpacking and the start it costs every session at its start buy the user nothing (`9c88af4`). A sandbox in which a session is in a room starts the daemon, since a task its user approved with their passkey (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room) speaks for the user, and a woken task with no daemon would share none of its turns. It is an exception to D-150 (the session-start hook starts the daemon, and never delays the session).
+
+**Rejected.**
+- *Ending the hook in every cloud session in no room, as `CLAUDE_CODE_REMOTE` marks one.* A Claude Code cloud session sets it too, and what a Claude Code cloud session needs at its start was not part of the runs that showed the idle daemon.
+- *Ending the hook in every Cowork cloud session.* A task woken in a room would then have no daemon, and would share none of its turns.
+
+**Limits.** A `/cogmer:` command typed in such a session runs through the command script once the model runs the command's line (D-291, a command gives the model its shell lines to run when the host did not run them), and the script unpacks the program and runs it as it does anywhere, so the daemon starts when the user asks for it, and the command prints the link where the user's passkey approves the task (D-388, a command in a cloud task with no identity runs once the user approves the task on the link it prints).
+
+**Revisit when** Cowork sets a different `CLAUDE_CODE_ENTRYPOINT` in its cloud sessions, so that the check matches none.

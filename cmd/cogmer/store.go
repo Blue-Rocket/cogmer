@@ -492,18 +492,6 @@ func oneLine(text string, limit int) string {
 	return text
 }
 
-// sessionStarted is the earliest timestamp this store holds of any event of the
-// agent sessions signer wrote turns for, under the same peer, as their author stated
-// it, or "" when it holds none. It is for a person telling sessions apart, never for
-// deciding what counts, since an author states its own times.
-func (s *Store) sessionStarted(signer string) string {
-	var at sql.NullString
-	_ = s.db.QueryRow(`SELECT MIN(e.timestamp) FROM events e
-		JOIN (SELECT DISTINCT peer_id, origin_session_id FROM events WHERE signer = ?) o
-		ON e.peer_id = o.peer_id AND e.origin_session_id = o.origin_session_id`, signer).Scan(&at)
-	return at.String
-}
-
 // Append durably commits a locally generated event before it is considered
 // published (§23).
 // The sequence is passed in rather than derived here, because deriving it from
@@ -708,20 +696,6 @@ func (e *Event) signerKey() string {
 		return e.Signer
 	}
 	return e.PeerID
-}
-
-// machineKey is the key the user's records certify for the event's signer: the cloud
-// key a session's certificate names for a cloud session's event, and the signer itself
-// otherwise. A session key has no machine certificate of its own, so its events stand
-// or fall with its cloud key, removed or suspended (D-216, a cloud session signs with a
-// key of its own that the user's shared key vouches for). The chain was verified when
-// the event was taken, so its session certificate names the signer's cloud key.
-func (e *Event) machineKey() string {
-	s := e.signerKey()
-	if e.SigVersion == 4 && e.Chain != nil && e.Chain.Session != nil && e.Chain.Session.Session == s {
-		return e.Chain.Machine.Machine
-	}
-	return s
 }
 
 // Conflict is a quarantined event, kept for diagnosis.

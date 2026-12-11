@@ -1,6 +1,6 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
 // '<json>', where the JSON holds records, the hash the daemon gives each, and addresses
-// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
+// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, records the page refuses to encode, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
 import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, boundToThisComputer } from "./record.js";
 
 const cases = JSON.parse(process.argv[2]);
@@ -13,6 +13,11 @@ for (const c of cases.records) {
   for (const want of c.shows || []) {
     if (!text.includes(want)) { console.log(`${c.name}: shows\n${text}\nwithout ${want}`); failed++; }
   }
+}
+for (const r of cases.unsignable || []) {
+  let encoded = true;
+  try { await recordHash(r); } catch { encoded = false; }
+  if (encoded) { console.log(`a record under scheme ${r.scheme} that no passkey signs was encoded`); failed++; }
 }
 for (const [address, handle, want] of cases.returns) {
   if (returnAllowed(address, handle, cases.site) !== want) { console.log(`return to ${address} for handle ${handle}: ${!want}, want ${want}`); failed++; }

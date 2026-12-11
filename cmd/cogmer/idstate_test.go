@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Keys here come from a name, so each test sees the same keys and the same
@@ -280,36 +279,6 @@ func TestAMachineMayNotRemoveAnotherMachine(t *testing.T) {
 	wantDiscarded(t, s, r.Hash(), "removal", "only itself")
 }
 
-func TestASessionKeyMayRemoveNothing(t *testing.T) {
-	u := newStateUser("session")
-	cloud, session := stateKeyFrom("session/cloud"), stateKeyFrom("session/session")
-	itself := mustRemove(t, session, LevelMachine, 0, u.id(), session.id)
-	itsCloud := mustRemove(t, session, LevelMachine, 0, u.id(), cloud.id)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, cloud, KindCloud, "cloud", 1)},
-		Removals: []Removal{itself, itsCloud},
-	})
-	if len(s.Removals) != 0 || s.Machines[cloud.id].Removed {
-		t.Fatalf("a session key's removal took effect: %v", s.Removals)
-	}
-	wantDiscarded(t, s, itself.Hash(), "removal", "no valid machine certificate")
-	wantDiscarded(t, s, itsCloud.Hash(), "removal", "only itself")
-}
-
-func TestACloudKeyRemovesItself(t *testing.T) {
-	u := newStateUser("cloud")
-	cloud := stateKeyFrom("cloud/cloud")
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, cloud, KindCloud, "cloud", 1)},
-		Removals: []Removal{mustRemove(t, cloud, LevelMachine, 0, u.id(), cloud.id)},
-	})
-	if !s.Machines[cloud.id].Removed {
-		t.Fatal("a cloud key that removed itself is not removed")
-	}
-}
-
 func TestTheMasterRemovesAnyMachine(t *testing.T) {
 	u := newStateUser("master")
 	m := stateKeyFrom("master/m")
@@ -574,7 +543,7 @@ func TestListGivesTheMachinesNotRemovedBySerialThenKey(t *testing.T) {
 	a, b, c, gone := stateKeyFrom("list/a"), stateKeyFrom("list/b"), stateKeyFrom("list/c"), stateKeyFrom("list/gone")
 	ca := u.certify(1, a, KindMachine, "a", 2)
 	cb := u.certify(1, b, KindMachine, "b", 1)
-	cc := u.certify(1, c, KindCloud, "c", 2)
+	cc := u.certify(1, c, KindMachine, "c", 2)
 	s := Resolve(u.id(), RecordSet{
 		Shared:   []SharedKeyCert{u.share(1)},
 		Machines: []MachineCert{ca, cc, u.certify(1, gone, KindMachine, "gone", 0), cb},
@@ -596,7 +565,6 @@ func TestListGivesTheMachinesNotRemovedBySerialThenKey(t *testing.T) {
 func TestCheckRefusesWhatTheStateKnowsBetter(t *testing.T) {
 	u := newStateUser("check")
 	m, unheard, gone := stateKeyFrom("check/m"), stateKeyFrom("check/unheard"), stateKeyFrom("check/gone")
-	cloud, session := stateKeyFrom("check/cloud"), stateKeyFrom("check/session")
 	shared := u.share(1)
 	rival := stateKeyFrom("check/shared/rival")
 	rivalCert := CertifySharedKey(u.master.priv, 1, rival.pub)
@@ -606,19 +574,14 @@ func TestCheckRefusesWhatTheStateKnowsBetter(t *testing.T) {
 	}
 	cm := CertifyMachine(winKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)
 	cg := CertifyMachine(winKey.priv, u.id(), 1, gone.pub, KindMachine, "gone", 2)
-	cc := CertifyMachine(winKey.priv, u.id(), 1, cloud.pub, KindCloud, "cloud", 3)
 	s := Resolve(u.id(), RecordSet{
 		Shared:   []SharedKeyCert{shared, rivalCert},
-		Machines: []MachineCert{cm, cg, cc},
+		Machines: []MachineCert{cm, cg},
 		Removals: []Removal{mustRemove(t, u.master, LevelMaster, 0, u.id(), gone.id)},
 	})
-	sess := CertifySession(cloud.priv, u.id(), session.pub, time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 
 	if link, err := s.Check(Chain{Shared: winner, Machine: cm}, m.id); err != nil || link.Machine != m.id {
 		t.Fatalf("a good chain: %v", err)
-	}
-	if _, err := s.Check(Chain{Shared: winner, Machine: cc, Session: &sess}, session.id); err != nil {
-		t.Fatalf("a good session chain: %v", err)
 	}
 	cu := CertifyMachine(winKey.priv, u.id(), 1, unheard.pub, KindMachine, "new", 4)
 	if _, err := s.Check(Chain{Shared: winner, Machine: cu}, unheard.id); err != nil {
@@ -674,8 +637,8 @@ func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
 			u.certify(1, m1, KindMachine, "m1", 1), u.certify(2, m1, KindMachine, "m1", 4),
 			u.certify(2, m2, KindMachine, "m2", 2), u.certify(2, m2, KindMachine, "m2 again", 2),
 			u.certify(1, m3, KindMachine, "m3", 3), u.certify(1, m3, KindMachine, "m3 renamed", 6),
-			CertifyMachine(rivalKey.priv, u.id(), 2, cloud.pub, KindCloud, "cloud", 5),
-			u.certify(2, cloud, KindCloud, "cloud", 5),
+			CertifyMachine(rivalKey.priv, u.id(), 2, cloud.pub, KindMachine, "cloud", 5),
+			u.certify(2, cloud, KindMachine, "cloud", 5),
 		},
 		Removals: []Removal{
 			mustRemove(t, u.master, LevelMaster, 0, u.id(), m2.id, RoomCutoff{"a", 3}, RoomCutoff{"b", 2}),

@@ -245,7 +245,7 @@ type box struct {
 	image     string
 	oldLogs   string // what earlier containers of this machine logged
 	running   bool
-	extraEnv  []string // set for this machine beside env's, such as a cloud value
+	extraEnv  []string // set for this machine beside env's, such as a cloud sandbox's marks
 
 	mu       sync.Mutex
 	sessions map[string]*boxSession
@@ -266,7 +266,7 @@ func (c *cluster) start(name, img string) *box {
 }
 
 // startWith is start with variables set in the daemon's environment beside the
-// machine's own, as a cloud environment sets COGMER_CLOUD_KEY.
+// machine's own, as a cloud sandbox sets CLAUDE_CODE_REMOTE.
 func (c *cluster) startWith(name, img string, extraEnv ...string) *box {
 	c.t.Helper()
 	m := &box{c: c, name: name, container: c.id + "-" + name, volume: c.id + "-" + name, sessions: map[string]*boxSession{}, extraEnv: extraEnv}

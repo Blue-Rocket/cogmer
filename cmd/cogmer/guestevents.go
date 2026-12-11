@@ -240,7 +240,7 @@ func (d *Daemon) FoundRoom(showOnly, enclave bool, custodians ...string) (Room, 
 
 // foundRoom is FoundRoom with the founding nonce given, which only a task does, with the nonce
 // its user's passkey's record names, so that the room is the one the record approves it for
-// (D-386, a cloud task with no cloud value is certified by one passkey assertion that also
+// (D-386, a cloud task is certified by one passkey assertion that also
 // approves it for its first room). A nil nonce is made at random.
 func (d *Daemon) foundRoom(showOnly, enclave bool, nonce []byte, custodians []string) (Room, error) {
 	if !d.id.HasUser() {

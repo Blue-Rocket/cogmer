@@ -253,7 +253,7 @@ func (d *Daemon) checkSelfListsRequest(req selfListsRequest, r *http.Request) er
 	// A cloud session takes the user's lists from the user's machines and gives them
 	// none, so it fetches over its own route and never exchanges here (D-245, a cloud
 	// session takes its user's lists only from one of the user's machines).
-	if req.Chain.IsSession() {
+	if req.Chain.IsTask() {
 		return errors.New("a cloud session fetches the user's lists and does not exchange them")
 	}
 	return d.checkSelfRequest(selfListsTag, req, r)
@@ -303,7 +303,7 @@ func (d *Daemon) checkSelfRequest(tag string, req selfListsRequest, r *http.Requ
 // round, and its records stay unacknowledged until it does.
 func (d *Daemon) exchangeSelfLists() {
 	// A cloud session fetches the user's lists instead (D-245).
-	if !d.id.HasUser() || d.id.Chain.IsSession() {
+	if !d.id.HasUser() || d.id.Chain.IsTask() {
 		return
 	}
 	ms, err := d.members.UserMachines(d.id.User)

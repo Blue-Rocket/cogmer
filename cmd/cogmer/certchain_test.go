@@ -225,8 +225,7 @@ func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *te
 }
 
 // A cloud task's certificate counts at a receiver for no more than the three days its user's
-// machines renew it for, whatever expiry it names (D-386, a cloud task with no cloud value is
-// certified by one passkey assertion).
+// machines renew it for, whatever expiry it names (D-386, a cloud task is certified by one passkey assertion).
 func TestALiveActRefusesATaskWhoseCertificateEndsTooFarAhead(t *testing.T) {
 	now := time.Now()
 	ok := ChainLink{Kind: KindTask, Expires: now.Add(taskCertTTL).UTC().Format(time.RFC3339)}

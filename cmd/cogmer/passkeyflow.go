@@ -241,7 +241,7 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if d.isCloudSession() {
+	if d.isTask() {
 		writeJSON(w, passkeyPage{Error: cloudNoPhrase})
 		return
 	}

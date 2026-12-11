@@ -1,6 +1,5 @@
 // What this browser remembers on the user's domain of the user's passkey and machines, so that a
-// cloud task's page can name them to the task it approves (D-386, a cloud task with no cloud value
-// is certified by one passkey assertion that also approves it for its first room). The signing
+// cloud task's page can name them to the task it approves (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room). The signing
 // page remembers each machine whose place it signs and the passkey that signed, and the cloud
 // task's page the user a passkey turned out to be. Everything kept is public: identifiers, keys
 // and a credential's identifier. A browser that keeps nothing, such as a private window, gives the

@@ -21,29 +21,22 @@ import (
 )
 
 // A cloud session's daemon serves the room to a page in the user's own browser, which dials it
-// through the relay (D-301, D-382). Each connection opens with a token that only the session's cloud
-// key, or a task's own key, can make, since the relay joins any dialer to the daemon's key.
+// through the relay (D-301, D-382). Each connection opens with a token that only the task's own key
+// can make, since the relay joins any dialer to the daemon's key.
 const (
-	// viewTokenLabel separates this token from every other value made from the cloud key.
+	// viewTokenLabel separates this token from every other value made from the task's key.
 	viewTokenLabel = "cogmer-browser-view-v1"
 )
 
-// viewToken is the token a page sends, made from the cloud key of the session, or "" while this
-// daemon holds no cloud key. The same cloud key makes the same token in every task and after every
+// viewToken is the token a page sends, made from the task's own key, which its user's passkey
+// certifies (D-386, a cloud task is certified by one passkey assertion that also approves it for its
+// first room), or "" on a daemon that is no task's. The same key makes the same token after every
 // wake, so a link a user holds stays good, and nothing is stored.
 func (d *Daemon) viewToken() string {
-	c := d.cloud
-	if c == nil {
+	if d.cloud == nil {
 		return ""
 	}
-	seed := []byte(nil)
-	if c.task {
-		// A task's token is made from its own key, which its user's passkey certifies (D-386, a cloud task is certified by one passkey assertion).
-		seed = d.id.private.Seed()
-	} else {
-		seed = c.setup.key.Seed()
-	}
-	mac := hmac.New(sha256.New, seed)
+	mac := hmac.New(sha256.New, d.id.private.Seed())
 	mac.Write([]byte(viewTokenLabel))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
@@ -78,7 +71,7 @@ func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux.HandleFunc("/signin/challenge", sessionRead(d.handleViewChallenge))
 	mux.HandleFunc("/signin", sessionAction(func(w http.ResponseWriter, r *http.Request) { d.handleViewSignIn(s, w, r) }))
 	mux.HandleFunc("/signin/key", sessionAction(func(w http.ResponseWriter, r *http.Request) { d.handleViewKey(s, w, r) }))
-	// A cloud task with no cloud value asks the page for its user's passkey's certificate, and
+	// A cloud task asks the page for its user's passkey's certificate, and
 	// takes it (D-386, a cloud task is certified by one passkey assertion). The task has no user to
 	// sign in as until it takes it.
 	// Once the task speaks for its user, the page is told what its command did only on the connection
@@ -381,7 +374,7 @@ func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {
 		d.mu.Unlock()
 		writeJSON(w, viewLink{URL: cloudPageURL(d.domain(), d.viewKey, token, req.Room), WaitsForJoin: waits})
 	default:
-		http.Error(w, "this daemon serves no page: it holds no cloud key, or it is not reachable through the relay", http.StatusServiceUnavailable)
+		http.Error(w, "this daemon serves no page: it is no cloud task's, or it is not reachable through the relay", http.StatusServiceUnavailable)
 	}
 }
 
@@ -517,9 +510,8 @@ func (d *Daemon) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 // servesView says whether this daemon serves the page's port, which a cloud session's daemon does.
 func (d *Daemon) servesView() bool { return d.inCloud() }
 
-// inCloud says whether this daemon is a cloud session's: it runs in a cloud container, or it speaks
-// as a cloud session, which a cloud host that does not set CLAUDE_CODE_REMOTE still does, since the
-// daemon drops the cloud key from its own environment once it has read it.
+// inCloud says whether this daemon is a cloud session's: it runs in a cloud container, or it is a
+// task's.
 func (d *Daemon) inCloud() bool {
 	return inCloudContainer() || d.cloud != nil
 }

@@ -130,8 +130,7 @@ const waiting = pending.get();
 // the history or copied with a room's link.
 // A sign-up begun on a page of the domain, such as a cloud task's page, carries that page's address
 // as return, which the account service passes on beside the claim, and this page sends the user back
-// there once the identity is made, where the task is approved with the new passkey (D-386, a cloud
-// task with no cloud value is certified by one passkey assertion that also approves it for its first
+// there once the identity is made, where the task is approved with the new passkey (D-386, a cloud task is certified by one passkey assertion that also approves it for its first
 // room). The address carries no token: the task's page keeps its own in the browser's storage at the
 // domain, so only a page at the domain itself is returned to.
 function returnPage(v) {

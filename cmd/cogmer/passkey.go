@@ -45,8 +45,8 @@ func IsP256ID(id string) bool { return strings.HasPrefix(id, p256Prefix) }
 
 // CheckUserID reports whether id names a key a user can be: an Ed25519 master key, or
 // the P-256 key of a passkey with its domain (D-309, a user's master key is a passkey for
-// their domain's site). A machine, a shared key, a cloud key and a session key are only
-// ever Ed25519, and are read with PublicFromPeerID.
+// their domain's site). A machine, a shared key and a task's key are only ever Ed25519, and
+// are read with PublicFromPeerID.
 func CheckUserID(id string) error {
 	if IsP256ID(id) {
 		_, _, err := UserKey(id)

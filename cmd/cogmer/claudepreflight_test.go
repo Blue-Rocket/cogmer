@@ -149,8 +149,7 @@ func TestNoUserFacingMessageSendsAUserToTheBinaryForForgetOrDoctor(t *testing.T)
 // session, so the checks neither run nor record anything there (D-297).
 func TestAClaudePreflightIsNotRunInACloudContainer(t *testing.T) {
 	for name, env := range map[string][2]string{
-		"a Claude Code cloud session":     {"CLAUDE_CODE_REMOTE", "true"},
-		"a machine holding the cloud key": {cloudKeyVar, "cogmer-cloud-v1:x"},
+		"a Claude Code cloud session": {"CLAUDE_CODE_REMOTE", "true"},
 	} {
 		claudePreflightHome(t)
 		t.Setenv(env[0], env[1])
@@ -165,7 +164,6 @@ func TestAClaudePreflightIsNotRunInACloudContainer(t *testing.T) {
 	}
 	claudePreflightHome(t)
 	t.Setenv("CLAUDE_CODE_REMOTE", "false")
-	t.Setenv(cloudKeyVar, "")
 	calls := standInForClaudeChecks(t, []Result{{B: Behavior{ID: "B01"}}}, nil)
 	EnsureVerified("room")
 	if *calls != 1 {

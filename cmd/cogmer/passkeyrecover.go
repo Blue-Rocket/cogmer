@@ -45,8 +45,7 @@ import (
 // certificate and custody record is filed with the domain's copy of chains) as machines, at most 64:
 // the directory files them only when each is of kind machine, certified by the shared key of the
 // chain version its certificate names, with a custody record saying the machine runs on a computer
-// the user controls or one their domain's operator hosts, which the user's passkey signed, and refuses a
-// filing that holds a cloud key whole. It keeps the newest certificate of each machine key, drops
+// the user controls or one their domain's operator hosts, which the user's passkey signed. It keeps the newest certificate of each machine key, drops
 // no machine a filing leaves out, and answers in a lookup every machine it holds that the shared
 // key of any version of the chain it keeps certified. A reader keeps only those the head's shared
 // key certified (machineKeys), so that a cloud task approved from a browser that never signed for
@@ -154,8 +153,8 @@ func (d *Daemon) publishChain() {
 // machine whose chain carries no custody record.
 func (d *Daemon) ownFiling() *FiledMachine {
 	c := d.id.Chain
-	// A cloud key is never filed, and the copy refuses a filing that holds one whole.
-	if c == nil || c.IsSession() || c.IsTask() || c.Custody == nil || c.Machine.Machine != d.id.PeerID || c.Machine.Kind != KindMachine ||
+	// A task is never filed.
+	if c == nil || c.IsTask() || c.Custody == nil || c.Machine.Machine != d.id.PeerID || c.Machine.Kind != KindMachine ||
 		(c.Custody.Where != CustodyControlled && c.Custody.Where != CustodyHosted) {
 		return nil
 	}
@@ -232,7 +231,7 @@ func (d *Daemon) handlePasskeyRecover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case d.isCloudSession():
+	case d.isTask():
 		writeJSON(w, passkeyPage{Error: cloudNoPhrase})
 		return
 	case d.id.HasUser():

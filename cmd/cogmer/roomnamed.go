@@ -56,7 +56,7 @@ func (d *Daemon) roomNamed(q roomNamedLine) (roomNamedAnswer, error) {
 	id := d.id
 	d.mu.Unlock()
 	switch {
-	case !id.HasUser() || !IsP256ID(id.User) || id.Passkey == "" || d.isCloudSession():
+	case !id.HasUser() || !IsP256ID(id.User) || id.Passkey == "" || d.isTask():
 		return roomNamedAnswer{}, errors.New("this machine answers no room lookup")
 	case q.Credential != id.Passkey:
 		return roomNamedAnswer{}, errors.New("the lookup names another passkey than this machine's user's")

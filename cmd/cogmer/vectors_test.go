@@ -21,10 +21,10 @@ import (
 // scheme signs changed, and the fix is a new scheme beside the old one.
 
 type frozenVectors struct {
-	SeedHex     string      `json:"seedHex"`
-	PeerID      string      `json:"peerId"`
-	Events      []wireEvent `json:"events"`
-	Offer struct {
+	SeedHex string      `json:"seedHex"`
+	PeerID  string      `json:"peerId"`
+	Events  []wireEvent `json:"events"`
+	Offer   struct {
 		RoomID, RoomName, Endpoint, Timestamp, Nonce, Signature string
 	} `json:"offer"`
 	VerifyStep struct{ Step, Payload, Signature string } `json:"verifyStep"`
@@ -139,8 +139,14 @@ func TestASyncResponseAtEveryReadableWireVersionStillDecodes(t *testing.T) {
 		if out.Protocol != ver || !speaks(out.Protocol) {
 			t.Errorf("v%d response reads as protocol %d, speaks=%v", ver, out.Protocol, speaks(out.Protocol))
 		}
-		if len(out.Events) != 2 {
-			t.Errorf("v%d response decodes to %d events, want 2", ver, len(out.Events))
+		// A version from 3 on holds a machine's event alone, since the frozen event of a cloud key's
+		// session, a format no release reads (D-438), was taken out of them.
+		want := 2
+		if ver >= 3 {
+			want = 1
+		}
+		if len(out.Events) != want {
+			t.Errorf("v%d response decodes to %d events, want %d", ver, len(out.Events), want)
 		}
 		for _, w := range out.Events {
 			e := fromWire(w)

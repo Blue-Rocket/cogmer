@@ -254,9 +254,9 @@ const trustRoom, trustRoomName = "room-trust", "quiet-orchard"
 // --- frozen v4 events ---
 
 type frozenV4 struct {
-	Keys     struct{ Master, Shared, Machine, Cloud, Session string } `json:"keys"`
-	Removal  Removal                                                  `json:"removal"`
-	EventsV4 []wireEvent                                              `json:"eventsV4"`
+	Keys     struct{ Master, Shared, Machine string } `json:"keys"`
+	Removal  Removal                                  `json:"removal"`
+	EventsV4 []wireEvent                              `json:"eventsV4"`
 }
 
 func loadV4Vectors(t *testing.T) frozenV4 {
@@ -269,14 +269,14 @@ func loadV4Vectors(t *testing.T) frozenV4 {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.EventsV4) != 2 {
+	if len(v.EventsV4) != 1 {
 		t.Fatalf("the frozen v4 events are missing: %d", len(v.EventsV4))
 	}
 	return v
 }
 
-// Two events signed under v4 from the fixed seeds, one by a machine key with a
-// removal seen and one by a cloud session's key, still verify. Signing and verifying a
+// An event signed under v4 from the fixed seeds, by a machine key with a removal seen,
+// still verifies. Signing and verifying a
 // fresh event cannot see an edit to the signing bytes; a frozen one can (D-058,
 // signature schemes are kept, never replaced).
 func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
@@ -292,9 +292,6 @@ func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
 	}
 	if s := fromWire(v.EventsV4[0]).Signer; s != v.Keys.Machine {
 		t.Errorf("the first frozen event is signed by %s, not the machine", s)
-	}
-	if s := fromWire(v.EventsV4[1]).Signer; s != v.Keys.Session {
-		t.Errorf("the second frozen event is signed by %s, not the session", s)
 	}
 
 	// The encoding the design states, written out without the code's helpers: v3's

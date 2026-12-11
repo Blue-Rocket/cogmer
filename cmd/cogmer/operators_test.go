@@ -321,15 +321,14 @@ func TestAHostedCertificateMustNameTheChainsMachineUserAndOperator(t *testing.T)
 		}
 	}
 
-	// A cloud key is never hosted.
-	cloud := stateKeyFrom("hosted-user/cloud")
-	session := stateKeyFrom("hosted-user/session")
-	sc := CertifySession(cloud.priv, f.user.id(), session.pub, now.Add(time.Hour))
-	c := Chain{Shared: f.user.share(1), Machine: f.user.certify(1, cloud, KindCloud, "cloud", 2), Session: &sc,
+	// A cloud task is never hosted.
+	task := stateKeyFrom("hosted-user/task")
+	rec := taskRecord(t, f.user.p.key, task.id, now.Add(time.Hour), "", "")
+	c := Chain{Task: &rec, TaskUser: f.user.id(),
 		Hosting: &Hosting{Operator: f.chain.Hosting.Operator,
-			Machine: CertifyHosted(f.opKey.priv, testDomain, f.user.id(), cloud.pub, "k3x9q."+testDomain)}}
-	if _, err := c.Verify(f.user.id(), session.id); err == nil {
-		t.Error("a cloud key's chain carrying hosting certificates verified")
+			Machine: CertifyHosted(f.opKey.priv, testDomain, f.user.id(), task.pub, "k3x9q."+testDomain)}}
+	if _, err := c.Verify(f.user.id(), task.id); err == nil {
+		t.Error("a task's chain carrying hosting certificates verified")
 	}
 }
 

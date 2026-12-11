@@ -50,7 +50,7 @@ const retireAskTimeout = 10 * time.Second
 // a cloud session, which holds none, cannot (D-219, a user is a master key that
 // certifies machines through a shared key).
 func (d *Daemon) handleSelfRetire(w http.ResponseWriter, r *http.Request) {
-	if !d.id.HasUser() || d.isCloudSession() {
+	if !d.id.HasUser() || d.isTask() {
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return
 	}
@@ -90,10 +90,10 @@ func (d *Daemon) handleSelfRetire(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkRetireRequest establishes that a machine of this machine's own user that holds
-// the shared key, and is not this machine, signed the request now. A cloud key alone
-// has no live chain, since only its session keys sign, and a cloud session is refused by name.
+// the shared key, and is not this machine, signed the request now. A cloud task is refused by
+// name.
 func (d *Daemon) checkRetireRequest(req selfListsRequest, r *http.Request) error {
-	if req.Chain.IsSession() {
+	if req.Chain.IsTask() {
 		return errors.New("a cloud session holds no shared key and cannot ask a machine to erase its keys")
 	}
 	if req.Signer == d.id.PeerID {
@@ -120,7 +120,7 @@ func (d *Daemon) retireSelf(askedBy string) {
 // other than the user could still use (D-252).
 func (d *Daemon) askToRetire(machine string) error {
 	id := d.id
-	if !id.HasUser() || id.Chain.IsSession() {
+	if !id.HasUser() || id.Chain.IsTask() {
 		return errors.New("this machine holds no shared key, so it cannot ask another to erase its keys")
 	}
 	addr, _ := d.members.MachineEndpoint(machine)
@@ -200,16 +200,13 @@ func (d *Daemon) handleRetireAsk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	c, err := d.removableMachine(req.Machine)
-	if err != nil {
+	if _, err := d.removableMachine(req.Machine); err != nil {
 		writeJSON(w, retireAskResponse{Error: err.Error()})
 		return
 	}
 	switch {
 	case req.Machine == d.id.PeerID:
 		writeJSON(w, retireAskResponse{Error: "that is the machine you are using, which erases its own key when it removes itself"})
-	case c.Kind == KindCloud:
-		writeJSON(w, retireAskResponse{Error: "a cloud key holds no shared key to erase"})
 	default:
 		if err := d.askToRetire(req.Machine); err != nil {
 			log.Printf("retire: %s was not asked to erase its keys: %v", PeerName(req.Machine), err)

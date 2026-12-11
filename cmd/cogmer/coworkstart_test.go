@@ -32,36 +32,26 @@ func runStartIn(t *testing.T, extra ...string) (string, string) {
 	return string(out), home
 }
 
-// syncedWith makes a folder of synced plugins holding a cloud.value in a plugin folder of
-// each given name, under one account folder.
-func syncedWith(t *testing.T, names ...string) string {
-	t.Helper()
-	root := t.TempDir()
-	for _, n := range names {
-		dir := filepath.Join(root, "account", n)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "cloud.value"), []byte("cogmer-cloud-v1:x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+// A Cowork cloud session none of whose sandbox's sessions is in a room unpacks nothing, starts
+// nothing and adds nothing to the session, since a daemon there would speak for nobody until a
+// command asks for it (D-286, a Cowork cloud session in no room fetches and starts nothing), whatever
+// its environment or its synced plugins hold. An unpack that ran would log to install.log, which the
+// harness's plugin, carrying no program, makes it do.
+func TestACoworkCloudSessionInNoRoomStartsNothing(t *testing.T) {
+	withPlugin := t.TempDir()
+	plugins := filepath.Join(withPlugin, ".claude", "plugins", "synced", "account", "cogmer-cloud-0123abcd")
+	if err := os.MkdirAll(plugins, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	return root
-}
-
-// A Cowork cloud session with no cloud value unpacks nothing, starts nothing and adds
-// nothing to the session, since a daemon there would speak for nobody (D-286). An unpack
-// that ran would log to install.log, which the harness's plugin, carrying no program,
-// makes it do.
-func TestACoworkCloudSessionWithNoCloudValueStartsNothing(t *testing.T) {
-	for name, synced := range map[string]string{
-		"no synced plugins":           filepath.Join(t.TempDir(), "absent"),
-		"no cloud plugin":             syncedWith(t, "cogmer"),
-		"a plugin of another name":    syncedWith(t, "cogmer-cloud-notdigits", "my-cogmer-cloud-0123abcd"),
-		"a folder name with a suffix": syncedWith(t, "cogmer-cloud-0123abcd-copy"),
+	if err := os.WriteFile(filepath.Join(plugins, "cloud.value"), []byte("cogmer-cloud-v1:x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, env := range map[string][]string{
+		"nothing more":                  nil,
+		"a cloud.value a plugin synced": {"HOME=" + withPlugin},
+		"a variable of that form":       {"COGMER_CLOUD_KEY=cogmer-cloud-v1:x"},
 	} {
-		out, home := runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true",
-			"COGMER_SYNCED_PLUGINS="+synced)
+		out, home := runStartIn(t, append([]string{"CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true"}, env...)...)
 		if _, err := os.Stat(filepath.Join(home, "install.log")); err == nil {
 			t.Errorf("%s: the program was unpacked", name)
 		}
@@ -71,15 +61,11 @@ func TestACoworkCloudSessionWithNoCloudValueStartsNothing(t *testing.T) {
 	}
 }
 
-// Every other session starts as it would without the check: a Cowork cloud session that
-// holds a value in either form, and a cloud session of Claude Code, whose entrypoint is
-// not Cowork's.
+// Every other session starts as it would without the check: a cloud session of Claude Code, whose
+// entrypoint is not Cowork's, and a local session.
 func TestASessionThatMayHaveAUserStartsTheDaemon(t *testing.T) {
 	for name, env := range map[string][]string{
-		"a synced cloud value":        {"CLAUDE_CODE_ENTRYPOINT=remote_cowork", "COGMER_SYNCED_PLUGINS=" + syncedWith(t, "cogmer", "cogmer-cloud-0123abcd")},
-		"a value uploaded again":      {"CLAUDE_CODE_ENTRYPOINT=remote_cowork", "COGMER_SYNCED_PLUGINS=" + syncedWith(t, "cogmer-cloud-0123abcd~g2")},
-		"the variable":                {"CLAUDE_CODE_ENTRYPOINT=remote_cowork", "COGMER_CLOUD_KEY=cogmer-cloud-v1:x", "COGMER_SYNCED_PLUGINS=" + t.TempDir()},
-		"a Claude Code cloud session": {"CLAUDE_CODE_REMOTE=true", "COGMER_SYNCED_PLUGINS=" + t.TempDir()},
+		"a Claude Code cloud session": {"CLAUDE_CODE_REMOTE=true"},
 		"a local session":             nil,
 	} {
 		out, home := runStartIn(t, env...)
@@ -92,11 +78,11 @@ func TestASessionThatMayHaveAUserStartsTheDaemon(t *testing.T) {
 	}
 }
 
-// A Cowork cloud task with no cloud value in which a session is in a room, which its user approved
-// with their passkey, starts the daemon at its start, so that a woken task shares again (D-286, a
-// Cowork cloud session with no cloud value fetches and starts nothing; D-386, a cloud task with no
-// cloud value is certified by one passkey assertion that also approves it for its first room).
-func TestACoworkTaskWithASessionInARoomStartsTheDaemonWithNoValue(t *testing.T) {
+// A Cowork cloud task in which a session is in a room, which its user approved with their passkey,
+// starts the daemon at its start, so that a woken task shares again (D-286, a Cowork cloud session in
+// no room fetches and starts nothing; D-386, a cloud task is certified by one passkey assertion that
+// also approves it for its first room).
+func TestACoworkTaskWithASessionInARoomStartsTheDaemon(t *testing.T) {
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, "bound-sessions"), 0o700); err != nil {
 		t.Fatal(err)
@@ -104,8 +90,7 @@ func TestACoworkTaskWithASessionInARoomStartsTheDaemonWithNoValue(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(home, "bound-sessions", "claude_s1"), []byte("room"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true",
-		"COGMER_SYNCED_PLUGINS="+t.TempDir(), "COGMER_HOME="+home)
+	_, _ = runStartIn(t, "CLAUDE_CODE_ENTRYPOINT=remote_cowork", "CLAUDE_CODE_REMOTE=true", "COGMER_HOME="+home)
 	if _, err := os.Stat(filepath.Join(home, "install.log")); err != nil {
 		t.Error("the program was not unpacked in a task whose session is in a room")
 	}

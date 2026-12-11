@@ -311,11 +311,7 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 		t.Fatalf("alice's hosted machine joined the enclave without saying it holds none of it:\n%s", out)
 	}
 
-	res := addCloudOn(t, alice, "alice-web")
-	if res.Error != "" || !strings.HasPrefix(res.Value, cloudValuePrefix) {
-		t.Fatalf("alice's machine added no cloud environment: %s", res.Error)
-	}
-	cloud := c.startWith("alice-web", img, cloudKeyVar+"="+res.Value, noWake)
+	cloud := startApprovedTask(t, c, alice, "alice-task", noWake)
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, room, 90*time.Second)
 	approveCloudJoin(t, c, cloud, alice.passkey, room)

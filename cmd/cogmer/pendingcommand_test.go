@@ -150,7 +150,6 @@ func TestStartWithAnIdentityOpensTheIdentityPageOnAComputer(t *testing.T) {
 	t.Setenv("COGMER_HOST", "claude")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s1")
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
-	t.Setenv(cloudKeyVar, "")
 	f := newIdentityFixture(t)
 	if err := saveSharedKey(f.shared, 1); err != nil {
 		t.Fatal(err)

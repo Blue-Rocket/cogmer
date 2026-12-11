@@ -209,7 +209,6 @@ func TestOnlyAnAuthenticatedRequestCountsAsHearingFromAColleague(t *testing.T) {
 // sandbox has to be allowed to reach and who allows it. A session on a computer says nothing of it.
 func TestACloudSessionNotAttachedToItsRelayNamesTheHostToAllow(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	t.Setenv(cloudKeyVar, "")
 	key := strings.Repeat("A", 43)
 	overlayAnswers(t, SelfCheck{Overlay: true, Error: "not registered with the relay: 403 Forbidden"}, true)
 	for _, c := range []struct {

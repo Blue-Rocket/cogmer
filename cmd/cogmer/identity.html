@@ -148,7 +148,6 @@ function afterPasskey(res){
   if(res.status === 'created'){ done('created'); return; }
   if(res.status === 'joined'){ done('joined'); return; }
   if(res.status === 'unanswered'){ unanswered(res.error); return; }
-  if(res.value){ showCloud(res); return; }
   if(res.status === 'attested'){ load(); return; }
   if(res.status === 'moving'){ load(); return; }
   load();
@@ -181,11 +180,9 @@ async function load(){
   if(/^#mode=(created|signed|identified|joined)&/.test(location.hash)){ fromSigningPage(); return; }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
-    show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It takes its
-      identity from a cloud value, in its environment's <code>COGMER_CLOUD_KEY</code> or in a <code>cloud.value</code> file
-      in a plugin you uploaded, and none was found or none reads. Add a cloud environment from
-      <code>/cogmer:self-machines</code> on one of your own machines, and paste the value it shows into this environment or
-      upload the plugin it offers.</p></div>`);
+    show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud task. It speaks for you
+      once you approve it with your passkey, on the link a cogmer command such as <code>/cogmer:start</code> prints in
+      the task.</p></div>`);
     return;
   }
   if(!state.hasUser){ passkeyForm(); return; }
@@ -443,7 +440,6 @@ function stop(msg){
 function reachText(m){
   if(m.self) return 'this machine';
   if(!m.current) return 'suspended until it is added again';
-  if(m.kind === 'cloud') return 'a cloud environment';
   if(m.reach === 'not reachable') return 'not reachable' + (m.trying ? ' (tried for ' + m.trying + ')' : '');
   return m.reach || '';
 }
@@ -452,12 +448,11 @@ function machines(msg){
   shownStep = '';
   if(state.cloud){
     show(`<p class="lead">This is a cloud session of ${esc(state.displayName)} (${esc(state.userName)}).</p>
-      <div class="card"><p style="margin:0">A cloud session takes its identity from the value in its
-      environment, and your colleagues, rooms and machines from one of your own machines. Add, rename and
-      remove machines and cloud environments on one of your own machines.</p></div>`);
+      <div class="card"><p style="margin:0">A cloud task speaks for you once you approve it with your passkey, and
+      takes your colleagues, rooms and machines from one of your own machines. Add, rename and remove machines on
+      one of your own machines.</p></div>`);
     return;
   }
-  const haveCloud = (state.machines||[]).find(m => m.kind === 'cloud' && m.current);
   const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b> <span class="hint">#${esc(m.serial)}</span></td>
       <td class="hint">${esc(reachText(m))}</td>
       <td><button data-rename="${esc(m.machine)}">Rename</button>
@@ -479,16 +474,6 @@ function machines(msg){
       passkey on the page it opens. Keep this computer on until the new one shows up in your machines above, since a
       machine of yours that is on lets the new one in.</p>
       ${state.install ? `<div class="row"><button type="button" id="copyInstall" data-copy="${esc(state.install)}">Copy install line</button></div>` : ''}</div>
-    <div class="card" id="cloud"><h2>Add a cloud environment</h2>
-      ${!state.canCertify ? `<p class="hint" style="margin:0">This machine holds no shared key, so it cannot add a cloud environment.</p>`
-      : haveCloud ? `<p class="hint" style="margin:0">You have a cloud environment, ${esc(haveCloud.name)}. Remove it above first, then add another:
-      a value left in any plugin is used until its cloud key is removed.</p>`
-      : `<p style="margin:0 0 6px">A cloud session, such as Claude Code on the web or a Cowork session, speaks as you with a key
-      of its own. Name the environment, and this page shows one value to paste into the environment's variable
-      <code>COGMER_CLOUD_KEY</code>, and a plugin to upload instead where a session has no such variable.</p>
-      <label for="cloudName">The environment's name</label>
-      <input id="cloudName" autocomplete="off">
-      <div class="row"><button class="yes" id="addCloud">Add a cloud environment</button></div>`}</div>
     <div class="card"><h2>A new shared key</h2><p class="hint" style="margin:0 0 6px">If someone other than you could still use one of your machines,
       a new shared key, certified with your passkey, vouches again for the machines you keep, and any
       machine you do not keep, such as one a thief added, stops speaking as you.</p>
@@ -502,96 +487,18 @@ function machines(msg){
   wireCustody();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
-  if(el('addCloud')) el('addCloud').onclick = addCloud;
   el('newkey').onclick = newKeyForm;
 }
 
-// --- adding a cloud environment (D-246) ---
-
-// The value holds the cloud key, so it is shown here once and goes nowhere else: this
-// machine keeps the certificate and not the key. The plugin that holds the value as a file
-// is offered with what keeping it there reveals (D-278, the machines page offers the cloud
-// value as a plugin for the user to upload once).
-async function addCloud(){
-  const name = el('cloudName').value;
-  const res = await post('/machines/cloud/add', {name}).catch(e => ({error:e.message}));
-  if(res.error){ machines(res.error); return; }
-  // A passkey user's passkey signs that they made the cloud key first, and the value comes back
-  // with the signing page's answer (D-379).
-  if(res.status === 'sign'){ afterPasskey(res); return; }
-  showCloud(res);
-}
-function showCloud(res){
-  show(`<p class="lead">Paste this value into the cloud environment's <code>COGMER_CLOUD_KEY</code>, or take it as a plugin below.</p>
-    <div class="card"><textarea id="cloudValue" rows="6" readonly spellcheck="false"></textarea>
-      <div class="row"><button class="yes" id="copy">Copy</button></div>
-      <p class="hint">This is the only time it is shown, and this machine does not keep it: it keeps only the
-      certificate that names ${esc(res.name)} as one of yours. Whoever holds the value speaks as you in every room
-      you are in, so paste it only into the environment's settings, never into a session or a chat. If it is
-      lost or exposed, remove ${esc(res.name)} from your machines and add a cloud environment again.</p></div>
-    ${res.plugin ? `<div class="card"><h2>Or a plugin, for a session that has no variable to set</h2>
-      <p style="margin:0 0 6px">Download the plugin, then upload it once under Customize, Plugins, Add, Upload plugin, as
-      your own plugin. Share it and publish it nowhere. A session started in a browser or on a phone then takes the value
-      from it while none of your machines is awake.</p>
-      <div class="row"><button class="yes" id="plugin">Download ${esc(res.pluginFile)}</button></div>
-      <p class="hint">Before you upload it, know what keeping the value there means. Anthropic stores the file, which holds
-      the relay addresses of your machines, and they hold no secret. Your organization's administrators can see that the
-      plugin exists. You can open the plugin's files in your browser, <code>cloud.value</code> among them, in every version an
-      upload over the same name keeps. Every cloud session of your account that syncs your plugins receives the value, and the other plugins you install can
-      read it there. A value left in any copy of the plugin is used until its cloud key is removed. Keep the plugin's name as it is: a session reads
-      only a plugin with that name, and a renamed one may not be read. To rotate it, remove ${esc(res.name)} here,
-      remove the plugin in your plugin settings, then upload the new one.</p></div>` : ''}
-    <div class="row"><button id="doneCloud">Done</button></div>`);
-  el('cloudValue').value = res.value;
-  el('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(el('cloudValue').value); el('copy').textContent = 'Copied'; }
-    catch(e){ el('cloudValue').select(); document.execCommand('copy'); el('copy').textContent = 'Copied'; }
-  };
-  if(el('plugin')) el('plugin').onclick = () => {
-    const bin = atob(res.plugin), bytes = new Uint8Array(bin.length);
-    for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([bytes], {type: 'application/zip'}));
-    const a = document.createElement('a');
-    a.href = url; a.download = res.pluginFile;
-    document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(url);
-    el('plugin').textContent = 'Downloaded';
-  };
-  el('doneCloud').onclick = async () => {
-    el('cloudValue').value = '';
-    res.plugin = '';
-    state = await post('/identity/state');
-    machines();
-  };
-}
-
-// --- removing a machine (D-220) or a cloud environment (D-250) ---
+// --- removing a machine (D-220) ---
 
 // The page asks first whether someone other than the user could still use the machine, since
 // that decides what removing it needs (D-251, removing a machine that someone other than the
 // user could still use always certifies a new shared key). A machine the user is using is in
-// their hands, so it is asked nothing. A cloud environment holds no shared key, so for one the
-// page keeps asking whether it was stolen, which decides only the cutoffs it proposes. The
-// cutoffs are the last turn of the machine this machine holds in each room, so none of the
-// user's own turns are marked, or none at all. A cloud environment's turns are its sessions',
-// so for one the page proposes the last turn of each session in each room.
+// their hands, so it is asked nothing. The cutoffs are the last turn of the machine this machine
+// holds in each room, so none of the user's own turns are marked, or none at all.
 function removeAsk(machine){
   const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
-  const cloud = m.kind === 'cloud';
-  if(cloud){
-    show(`<p class="lead">Was ${esc(m.name)} stolen, or the value in its settings exposed?</p>
-      <div class="card"><p style="margin:0 0 6px">Removing a cloud environment means none of its sessions speak as you any more.
-        Each session's turns up to the point you choose in each room still count; later ones are shown marked and never given to an assistant.</p>
-        <div class="row">
-          <button class="no" id="stolen">Stolen, or it may be in someone else's hands</button>
-          <button id="retired">Not stolen: I have stopped using it</button>
-          <button id="back">Back</button>
-        </div></div>`);
-    el('stolen').onclick = () => removePropose(machine, true);
-    el('retired').onclick = () => removePropose(machine, false);
-    el('back').onclick = () => machines();
-    return;
-  }
   if(m.self){
     show(`<p class="lead">Remove ${esc(m.name)}?</p>
       <div class="card"><p style="margin:0 0 6px">This is the machine you are using. Removing it means it no longer speaks as you, and it
@@ -670,7 +577,6 @@ function wireTurns(){
 async function removePropose(machine, stolen, msg, note){
   const p = await post('/machines/remove/propose', {machine, stolen}).catch(e => ({error:e.message}));
   if(p.error){ machines(p.error); return; }
-  if(p.cloud){ removeCloudPropose(machine, stolen, p, msg); return; }
   const rows = (p.rooms||[]).map((r, i) => `<tr><td>${esc(r.roomName)}</td>
       <td class="hint">its last turn here: ${esc(r.last)}</td>
       <td><input id="c${i}" type="number" min="0" max="${esc(r.last)}" value="${esc(r.proposed)}" style="width:7em"></td></tr>${turnList(r, i)}`).join('');
@@ -689,46 +595,6 @@ async function removePropose(machine, stolen, msg, note){
     const cutoffs = {};
     (p.rooms||[]).forEach((r, i) => { cutoffs[r.room] = parseInt(el('c'+i).value, 10) || 0; });
     const res = await post('/machines/remove', {machine, stolen, cutoffs}).catch(e => ({error:e.message}));
-    if(res.error){ removePropose(machine, stolen, res.error); return; }
-    state = await post('/identity/state');
-    machines();
-  };
-}
-
-// A cloud environment's sessions each number their own turns, so the page lists, room by
-// room, each session this machine holds turns of, by when it started and the name derived
-// from its key, with the last of its turns that counts.
-function startedText(at){
-  const t = new Date(at);
-  return isNaN(t) ? 'at an unknown time' : t.toLocaleString();
-}
-
-function removeCloudPropose(machine, stolen, p, msg){
-  const byRoom = [];
-  (p.sessions||[]).forEach((s, i) => {
-    let g = byRoom.find(x => x.room === s.room);
-    if(!g){ g = {room: s.room, roomName: s.roomName, rows: []}; byRoom.push(g); }
-    g.rows.push(`<tr><td>the session that started ${esc(startedText(s.started))}
-        <span class="hint">${esc(s.name)}</span></td>
-      <td class="hint">its last turn here: ${esc(s.last)}</td>
-      <td><input id="s${i}" type="number" min="0" max="${esc(s.last)}" value="${esc(s.proposed)}" style="width:7em"></td></tr>`);
-  });
-  const rooms = byRoom.map(g => `<h2>${esc(g.roomName)}</h2>
-      <table><tr><td><b>Session</b></td><td></td><td><b>Last turn that counts</b></td></tr>${g.rows.join('')}</table>`).join('');
-  show(`<p class="lead">Remove ${esc(p.name)}: the last of each session's turns that counts, room by room.</p>
-    <div class="card">
-      <p class="hint" style="margin:0 0 6px">${stolen ? 'Nothing its sessions wrote counts unless you name a turn. Name a later one only if you are sure that turn was yours.' :
-        'Each session shows the last of its turns this machine holds. You can name an earlier one; a cutoff can never be moved later. A session this machine holds no turn of counts none of its turns.'}</p>
-      ${rooms || '<p class="hint">This machine holds no turn of its sessions, so none of their turns count anywhere.</p>'}
-      <div class="row"><button class="no" id="confirm">Remove ${esc(p.name)}</button><button id="back">Back</button></div>
-      ${errorBox(msg)}</div>`);
-  el('back').onclick = () => machines();
-  el('confirm').onclick = async () => {
-    const sessionCutoffs = {};
-    (p.sessions||[]).forEach((s, i) => {
-      (sessionCutoffs[s.room] = sessionCutoffs[s.room] || {})[s.session] = parseInt(el('s'+i).value, 10) || 0;
-    });
-    const res = await post('/machines/remove', {machine, stolen, sessionCutoffs}).catch(e => ({error:e.message}));
     if(res.error){ removePropose(machine, stolen, res.error); return; }
     state = await post('/identity/state');
     machines();

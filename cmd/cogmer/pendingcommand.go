@@ -68,7 +68,7 @@ func (d *Daemon) handlePendingCommand(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if d.isCloudSession() || d.id.HasUser() {
+	if d.isTask() || d.id.HasUser() {
 		writeJSON(w, taskIntentResponse{Error: "this machine is not waiting for its identity"})
 		return
 	}

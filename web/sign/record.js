@@ -67,13 +67,6 @@ export function signingBytes(r) {
       b.num(r.cutoffs.length);
       for (const c of r.cutoffs) { b.str(c.room); b.num(c.sequence); }
       return b.done();
-    case 4:
-      b.str(NS + "/cloud-removal/v4");
-      b.num(4);
-      b.str(r.user); b.str(r.machine); b.num(r.signerLevel); b.str(r.signer); b.num(r.signerVersion);
-      b.num(r.sessionCutoffs.length);
-      for (const c of r.sessionCutoffs) { b.str(c.room); b.str(c.session); b.num(c.sequence); }
-      return b.done();
     case 5:
       // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
       b.str(NS + "/page-sign-in/v5");
@@ -82,13 +75,13 @@ export function signingBytes(r) {
       return b.done();
     case 6:
       // Where one of the user's machines runs, in the user's own word (D-373).
-      if (r.where !== "controlled" && r.where !== "hosted" && r.where !== "cloud") break;
+      if (r.where !== "controlled" && r.where !== "hosted") break;
       b.str(NS + "/machine-custody/v6");
       b.num(6);
       b.str(r.user); b.str(r.machine); b.str(r.where);
       return b.done();
     case 7:
-      // A cloud session's key taking part in one room for the user (D-381).
+      // A cloud task's key taking part in one more room for the user (D-381).
       b.str(NS + "/cloud-join/v7");
       b.num(7);
       b.str(r.user); b.str(r.session); b.str(r.room);
@@ -139,17 +132,11 @@ export async function describe(r, disowned) {
       }
       lines.push(["Keys you say you did not make", which]);
     }
-  } else if (r.scheme === 3 || r.scheme === 4) {
-    lines.push(["What", r.scheme === 3 ? "removing a machine" : "removing a cloud environment"]);
+  } else if (r.scheme === 3) {
+    lines.push(["What", "removing a machine"]);
     lines.push(["You", r.user]);
     lines.push(["Machine it removes", r.machine]);
-    const n = r.scheme === 3 ? r.cutoffs.length : r.sessionCutoffs.length;
-    lines.push(["Rooms where some of its turns still count", String(n)]);
-  } else if (r.scheme === 6 && r.where === "cloud") {
-    // The passkey's word that the user made this cloud key (D-379).
-    lines.push(["What", "a cloud environment you are adding, whose sessions speak as you"]);
-    lines.push(["You", r.user]);
-    lines.push(["Cloud key", r.machine]);
+    lines.push(["Rooms where some of its turns still count", String(r.cutoffs.length)]);
   } else if (r.scheme === 6) {
     lines.push(["What", "where one of your machines runs"]);
     lines.push(["You", r.user]);
@@ -157,10 +144,10 @@ export async function describe(r, disowned) {
     // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
     lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + String(r.user || "").split("@").pop() : "a computer you control"]);
   } else if (r.scheme === 7) {
-    lines.push(["What", "a cloud session taking part in one of your rooms, where it speaks as you"]);
+    lines.push(["What", "a cloud task taking part in one of your rooms, where it speaks as you"]);
     lines.push(["You", r.user]);
     lines.push(["Room's identifier", r.room]);
-    lines.push(["Session's key", r.session]);
+    lines.push(["Task's key", r.session]);
   } else if (r.scheme === 8) {
     lines.push(["What", "a cloud task speaking as you until " + r.expires + ", which your machines then renew"]);
     lines.push(["Task's key", r.session]);

@@ -275,7 +275,7 @@ const hostingFile = "hosting.json"
 // no such file is one its user runs, and a file that does not verify is left out, with
 // the reason, so that the machine speaks for its user as an ordinary one.
 func attachHosting(id *Identity, dir string) {
-	if !id.HasUser() || id.Chain.IsSession() {
+	if !id.HasUser() || id.Chain.IsTask() {
 		return
 	}
 	id.Chain.Hosting = nil
@@ -317,7 +317,7 @@ func (d *Daemon) reloadHosting(force bool) {
 	home := d.homeDirectory()
 	stamp := hostingStamp(home)
 	d.mu.Lock()
-	if (!force && stamp == d.hostingStamp) || !d.id.HasUser() || d.id.Chain.IsSession() {
+	if (!force && stamp == d.hostingStamp) || !d.id.HasUser() || d.id.Chain.IsTask() {
 		d.hostingStamp = stamp
 		d.mu.Unlock()
 		return

@@ -6,8 +6,8 @@
 daemon watches the session's transcript, and when the image appears it publishes a second signed event that
 carries the image's hash and points at the prompt's event. A colleague's view shows the picture under the
 prompt's turn only when the second event was written by the machine that published the prompt, or, for a
-cloud session, by the session that did (D-216, a cloud session signs with a key of its own that the user's
-shared key vouches for), and the injected context leaves it out. The hash has to be in a signed event,
+cloud task, by the task that did (D-386, a cloud task is certified by one passkey assertion that also
+approves it for its first room), and the injected context leaves it out. The hash has to be in a signed event,
 and the prompt's event is signed before the bytes exist.
 
 **Rejected.**

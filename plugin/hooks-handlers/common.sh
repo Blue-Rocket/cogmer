@@ -111,26 +111,18 @@ codex_hook_mark() {
   return 0
 }
 
-# cowork_cloud_without_value succeeds in a Cowork cloud session that holds no cloud value,
-# where a daemon would speak for nobody and could join no room, so the session-start hook
-# fetches and starts nothing (D-286). A value is the variable, or a cloud.value in a synced
-# plugin folder of the name the daemon reads one from (D-279, a cloud session's daemon reads
-# its cloud value from the plugin files it finds), and the file is never read here. Any doubt
-# fails the check, which starts the daemon. COGMER_SYNCED_PLUGINS names another folder, for a
-# test, as it does for the daemon. A task one of whose sessions is in a room, which its user
-# approved with their passkey (D-386), starts the daemon, so that a woken task shares again.
-cowork_cloud_without_value() {
-  local root f name re='^cogmer-cloud-[0-9a-f]{8}(~g[0-9]+)?$'
+# cowork_cloud_in_no_room succeeds in a Cowork cloud session none of whose sandbox's sessions is
+# in a room, where a daemon would speak for nobody until a command the user types asks for it, so
+# the session-start hook fetches and starts nothing (D-286, a Cowork cloud session in no room
+# fetches and starts nothing). Any doubt fails the check, which starts the daemon. A task one of
+# whose sessions is in a room, which its user approved with their passkey (D-386, a cloud task is
+# certified by one passkey assertion that also approves it for its first room), starts the daemon,
+# so that a woken task shares again.
+cowork_cloud_in_no_room() {
+  local f
   [ "${CLAUDE_CODE_ENTRYPOINT:-}" = remote_cowork ] || return 1
-  [ -z "${COGMER_CLOUD_KEY:-}" ] || return 1
   for f in "${COGMER_HOME:-$HOME/.cogmer}"/bound-sessions/*; do
     [ -e "$f" ] && return 1
-  done
-  root="${COGMER_SYNCED_PLUGINS:-$HOME/.claude/plugins/synced}"
-  for f in "$root"/*/cogmer-cloud-*/cloud.value; do
-    [ -e "$f" ] || continue
-    name="$(basename "$(dirname "$f")")"
-    [[ $name =~ $re ]] && return 1
   done
   return 0
 }

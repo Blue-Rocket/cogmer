@@ -587,12 +587,12 @@ no such machine's user, takes no room such a machine offers, serves such a machi
 verifies no such user, so that every colleague a passkey user meets belongs to a service cogmer
 certified.
 
-A session in a cloud environment speaks as its user as a machine does, and never makes an
+A cloud session speaks as its user as a machine does, and never makes an
 identity, because its container is not a place the user controls.
 
-A cloud session that holds no cloud value shares as its user once the user approves it with their
-passkey, on the page whose link a command that needs the user's identity prints, so that a user whose
-only Claude runs in a browser or on a phone takes part in rooms with nothing uploaded.
+A cloud session shares as its user only once the user approves it with their passkey, on the page
+whose link a command that needs the user's identity prints, so that a user whose only Claude runs in a
+browser or on a phone takes part in rooms with nothing to paste or upload into a cloud environment.
 
 One tap of the passkey approves such a session and, with it, the room the command that printed the
 link creates or joins, so that sharing a session in a room asks the user for one approval.
@@ -611,7 +611,7 @@ session once however long it runs, and a session that no machine of the user's r
 pauses its sharing, keeps capturing its turns, says so, and shares them once a machine answers or the
 user approves it again, so that a session survives the user's machines being away for a weekend.
 
-A session's approval is renewed for at most 30 days after the user approved it, so that a session key
+A session's approval is renewed for at most 30 days past the end of the approval the user gave, so that a session's key
 copied out of a sandbox stops speaking for the user within that time even if nobody removes it.
 
 The page offers a user who has no passkey yet a machine cogmer hosts as its main button, with a
@@ -620,19 +620,6 @@ holds their rooms and their sessions share only while that computer is on, and a
 sign-up it returns the user to the session, so that a user's first session can be a cloud session
 and the user is not asked to weigh two equal choices they know nothing about yet. A user who starts
 on a computer of their own is asked nothing: that computer becomes their machine.
-
-A cloud environment is added from the daemon's page, which shows the value to paste into
-the environment, and that value is never shown to an assistant, because whoever holds it
-speaks as the user in every room the user is in.
-
-A user whose identity is a passkey signs, on the signing page, that they are adding the cloud
-environment before the page shows its value, and colleagues' machines take part with the
-environment's sessions only once that signature verifies, so that nobody who holds one of the
-user's machines, an operator included, can make a cloud environment that speaks as the user.
-
-A cloud environment can take its value from a plugin the user uploads once, so that a session
-started in a browser or on a phone joins a room as its user while none of the user's machines
-is awake.
 
 A user of a cloud session reads the room in their own browser from a link that the session's room
 commands print, so that a user whose only session runs in the cloud or on a phone sees what colleagues
@@ -643,14 +630,14 @@ The link alone reads nothing: the page shows a room only once the user's passkey
 in on that browser, once in each browser, so that colleagues' turns are not readable by anyone who
 obtains a link the colleagues never see.
 
-A cloud session of a user whose identity is a passkey takes part in a room only once the user approves
-that session for that room with their passkey, on the page its link opens, which the domain their
-passkey belongs to serves and which shows the room the session asks to join, so that whoever copies the
-cloud environment's value speaks in no room the user did not approve.
+A cloud session takes part in a room only once the user approves that session for that room with
+their passkey, on the page its link opens, which the domain their passkey belongs to serves and which
+shows the room the session asks to join, so that whoever copies the session's key speaks in no room the
+user did not approve.
 
 The page where the user approves a cloud session tells them to approve only a link their own session
 printed, since cogmer never sends the link to the user, and never to approve a link someone sent them,
-so that a user is not led to approve a session someone else runs with a copy of the cloud value.
+so that a user is not led to approve a session someone else runs.
 
 A cloud session's turns reach the room with each link to the session's page replaced by "[link to this
 session's page]", in the user's own view as in every colleague's, so that a colleague who holds the
@@ -660,25 +647,10 @@ user the link to approve.
 A cloud session that waits for its user's approval says so and gives the link, so that a user does not
 believe a session shares that does not.
 
-The user approves a cloud session once for each room for as long as the session runs with the same
-cloud environment value, and the approval passes from each key the session gives up to the key that
-replaces it, so that a session that runs for days never stops sharing to wait for an approval.
+A cloud session keeps one key for as long as it runs, so that the user approves a session once for
+each room however long it runs.
 
-Only a key of the session that holds an approval passes it on, and only while that key's own
-certificate runs, so that a copy of the cloud environment's value, which can make keys of its own,
-never inherits an approval.
-
-The page says what keeping the value in a plugin reveals before it offers the plugin, so that the
-user chooses knowing that a service the user does not run holds the credential.
-
-A user has one cloud value at a time, and adding another begins by removing the current one, so
-that the value in a plugin is the value every cloud session of the user speaks with.
-
-The machine that adds a cloud environment keeps the certificate that names it and not the
-key the value holds, so that the value the user pastes is the only copy, and a machine
-taken later gives a thief no cloud environment of the user's.
-
-A session in a cloud environment learns its user's colleagues and rooms from one of the
+A cloud session learns its user's colleagues and rooms from one of the
 user's machines, and shares nothing until it reaches one, so that the user's lists are kept
 only on the user's own machines.
 
@@ -691,8 +663,8 @@ The room's view in a cloud session says which of the user's machines its lists c
 and how old they are, so that a user can tell when a colleague or a removal made since may
 not have reached it.
 
-A session in a cloud environment says, when every machine it asks refuses it, that its turns are not
-being shared, so that a user whose environment was removed does not go on believing the session shares.
+A cloud session says, when every machine it asks refuses it, that its turns are not being shared, so
+that a user who removed the session does not go on believing it shares.
 
 ## Peer names
 
@@ -1306,13 +1278,6 @@ The page that removes a machine lists the machine's newest turns in each room by
 was written and how each begins. Choosing a turn from the list names that turn as the last
 that counts, so that a user who remembers when a machine was lost need not know a turn's
 number.
-
-Removing a cloud environment marks, for each of the environment's sessions, every turn that
-session sent after the last of that session's turns the user names as counting, so that
-retiring an environment the user has stopped using withdraws nothing its sessions wrote.
-
-The page that removes a cloud environment lists its sessions by when each started, not
-only by key, so that a user can tell one session's turns from another's.
 
 A hosted machine that its operator brings back from a copy taken while it ran returns
 under a new key, and its old key is refused when it connects or syncs, with none of its
@@ -3107,8 +3072,8 @@ the check is that the key inside belongs to a machine vouched for by a user this
 machine knows, and, for a connection aimed at one named user, that the machine is that
 user's. A connection's certificate authorities, hostname and the expiry of its TLS
 certificate are never consulted, because none of them means anything here. A cloud
-session's key is vouched for only for a day, and a connection from it after that is
-refused, so a copied session key stops working on its own. A client certificate is required, not requested, because a machine
+session's key is vouched for only for three days at a time, and a connection from it after that is
+refused, so a copied session's key stops working on its own once nobody renews it. A client certificate is required, not requested, because a machine
 with nothing to pin has no business completing a handshake.
 
 So the transport's identity and the event's identity are the same machine key, vouched
@@ -3343,7 +3308,7 @@ user installs cogmer there from the same marketplace as in Claude Code, and appr
 shares with their passkey. One plugin then serves every host, so a release reaches a Cowork user
 as it reaches a Claude Code user.
 
-A Cowork task that holds no cloud value shares only once the user approves it with their passkey, so
+A Cowork task shares only once the user approves it with their passkey, so
 a task with nobody there to approve it, such as a scheduled one, shares nothing, and nothing takes
 part in a room for the user that the user did not approve for that room.
 
@@ -3455,13 +3420,12 @@ plugin a user has installed, and an unprefixed `create` or `status` would collid
 
 A user never has to start the daemon, notice that it has stopped, or know that it
 exists. The session-start hook starts it when it is not already running, so installing
-is the whole of setup. In a Cowork session that holds no cloud value and in which
+is the whole of setup. In a Cowork session in a sandbox where
 no session is in a room the hook unpacks and starts nothing, since a daemon there speaks
 for nobody until the user types a command, which starts it.
 
-A Cowork session that holds the user's cloud value starts the daemon
-as its user, as a session in a cloud environment does, so that a user who works in Cowork
-takes part in their rooms.
+A Cowork session in a sandbox where a session is in a room starts the daemon, so that a task
+the user approved shares its turns when the user returns to it.
 
 When cogmer's first install has finished, the user is told once, in one line, that cogmer is installed
 and to run the start command next, so that a user knows the install worked and what to type. After that line, a session

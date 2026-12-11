@@ -6,26 +6,19 @@ import (
 	"time"
 )
 
-// A cloud session says its turns are not being shared when every machine it asks refuses
-// it, in words that differ from the silence of machines it cannot reach (D-253, a cloud
-// session says its turns are not being shared when every machine it asks refuses it).
+// A task says its turns are not being shared when every machine it asks refuses it, in words
+// that differ from the silence of machines it cannot reach (D-253, a cloud session says its turns
+// are not being shared when every machine it asks refuses it).
 
-// cloudWithOneMachine is a user on one machine, a cloud environment added from it, and
-// a cloud session started from the environment's value.
-func cloudWithOneMachine(t *testing.T) (a, c *machine, cloudKey string) {
+// taskWithOneMachine is a user on one machine and a task its passkey approved.
+func taskWithOneMachine(t *testing.T) (a, c *machine) {
 	t.Helper()
 	a = newMachine(t)
-	p := newSoftPasskey(t)
-	makePasskeyUser(t, a, p)
-	value := addCloudEnvSigned(t, a, p, "web")
-	setup, err := parseCloudValue(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a, newCloudMachine(t, value), setup.cloud.Machine
+	newCloudUser(t, a)
+	return a, approvedTask(t, a, "")
 }
 
-// roundUntilRefused runs the cloud session's rounds until one records a refusal, up to
+// roundUntilRefused runs the task's rounds until one records a refusal, up to
 // five. Under TLS 1.3 a machine refuses the session's certificate after the session's side
 // of the handshake has finished, so the session can write its request onto a connection
 // the machine has already closed. That write fails with a broken pipe or a reset before
@@ -42,10 +35,11 @@ func roundUntilRefused(c *machine) {
 	}
 }
 
-func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.T) {
-	a, c, key := cloudWithOneMachine(t)
+func TestATaskAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.T) {
+	a, c := taskWithOneMachine(t)
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
 	a.d.exchangeSelfLists()
+	c.use(t)
 	c.d.cloudRound(time.Now())
 	if v := c.d.cloudListsView(); v == nil || v.From == "" || v.Refused {
 		t.Fatalf("a session that took its lists is reported as %+v", v)
@@ -55,12 +49,9 @@ func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.
 		t.Fatalf("a session no machine has refused was told it was: %s", got)
 	}
 
-	// The user removes the environment, and the machine that did refuses the session.
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: key, Stolen: true}, &res)
-	if res.Status != "removed" {
-		t.Fatalf("removing the cloud key: %+v", res)
-	}
+	// The user removes the task, and the machine that did refuses it.
+	removeTask(t, a, c)
+	c.use(t)
 	roundUntilRefused(c)
 
 	v := c.d.cloudListsView()
@@ -73,14 +64,14 @@ func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.
 			t.Errorf("the next prompt does not say %q: %s", want, first)
 		}
 	}
-	if strings.Contains(first, "removed or suspended") == false {
+	if strings.Contains(first, "A task the user removed") == false {
 		t.Errorf("the notice does not say what meets this refusal: %s", first)
 	}
 	if again := promptOn(t, c, "s1", "p2", "and again"); strings.Contains(again, "refused this session") {
 		t.Errorf("the session was told twice in one run of refusals: %s", again)
 	}
 	if got := c.d.cloudRefusalNotice("another-session"); got == "" {
-		t.Error("a second session in the environment was not told")
+		t.Error("a second session in the task was not told")
 	}
 
 	// A new run of refusals tells a session again.
@@ -94,8 +85,8 @@ func TestACloudSessionAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.
 }
 
 func TestMachinesThatDoNotAnswerAreNotARefusal(t *testing.T) {
-	_, c, _ := cloudWithOneMachine(t)
-	// the machines the value names are not listening
+	_, c := taskWithOneMachine(t)
+	// the machines the task knows are not listening
 	c.d.cloud.setup.machines = []cloudMachine{{Machine: testIdentity(t).PeerID, Name: "gone", Endpoint: "127.0.0.1:1"}}
 	c.d.cloudRound(time.Now())
 	v := c.d.cloudListsView()

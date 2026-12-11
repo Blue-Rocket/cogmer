@@ -75,7 +75,7 @@ func (s *standings) of(e Event) standing {
 			st = s.members.UserState(e.PeerID, e.Chain)
 			s.states[key] = st
 		}
-		ms, ok := st.Machines[e.machineKey()]
+		ms, ok := st.Machines[e.signerKey()]
 		if !ok && st.Tasks[signer] {
 			if !st.CountsTask(signer, s.room, e.PeerSequence) {
 				return standingRemovedMachine
@@ -88,7 +88,7 @@ func (s *standings) of(e Event) standing {
 		if !ok || !ms.Current {
 			return standingHidden
 		}
-		if !ms.counts(signer, s.room, e.PeerSequence) {
+		if !ms.counts(s.room, e.PeerSequence) {
 			return standingRemovedMachine
 		}
 	}

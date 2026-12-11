@@ -10,9 +10,9 @@ gain to one user does not justify what the compromise costs that user's colleagu
 thing is not yet defensible and names the part that is missing, and it does not forbid building it.
 Cogmer discloses what it does, such as sending a colleague's turn to the user's model provider by
 injecting it, and what is exposed where cogmer chooses to put a user's data or secrets, as far as
-cogmer knows it when it makes that choice, such as the plugins in a cloud sandbox that can read the
-cloud value cogmer puts there (D-278, the machines page offers the cloud value as a plugin for the
-user to upload once). Cogmer is not obliged to describe how hosts and model providers behave otherwise.
+cogmer knows it when it makes that choice, such as the model's shell in a cloud sandbox, which can read
+the key of the task cogmer runs there (D-386, a cloud task is certified by one passkey assertion that
+also approves it for its first room). Cogmer is not obliged to describe how hosts and model providers behave otherwise.
 
 **Support.**
 - A list of things not to build cannot govern a component that has to be built, so the count of

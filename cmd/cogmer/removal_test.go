@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -874,7 +873,7 @@ func TestTheStaticPageIsToldWhichTurnsAppearNowhere(t *testing.T) {
 	if nk.Suspended != 1 {
 		t.Fatalf("certifying: %+v", nk)
 	}
-	a.d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	a.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	got := viewExchange(t, a.d, a.d.viewToken(), "/snapshot?room="+room.RoomName)
 	var page struct {
 		Hidden []string `json:"hidden"`
@@ -893,7 +892,7 @@ func TestTheStaticPageIsToldWhyATurnDoesNotCount(t *testing.T) {
 	say1(t, b, room, "DESK WITHIN")
 	say1(t, b, room, "DESK PAST")
 	pullOn(t, a, b.addr)
-	a.d.cloud = &cloudSession{setup: &cloudSetup{key: ed25519.NewKeyFromSeed(bytesOf(1, ed25519.SeedSize))}}
+	a.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	var res identityResult
 	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{room.RoomID: 1}}, &res)
 	if res.Status != "removed" {

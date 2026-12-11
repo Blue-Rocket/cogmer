@@ -101,16 +101,13 @@ a machine cogmer hosts for you, and offers a computer of your own beneath it, wh
 lives and which renews your tasks' approval while they run; with a computer of your own, no
 operator holds your rooms, and your tasks share only while that computer is on. The start page,
 https://cogmer.ai/start, gives the marketplace to add on claude.ai and names in words the path to
-your account's plugin settings. A task that holds no cloud value and that nobody is there to approve, such as a
+your account's plugin settings. A task that nobody is there to approve, such as a
 scheduled one, shares nothing.
 
 cogmer runs inside the task's sandbox and speaks as you. A Cowork task loads plugins from your Claude
 account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
-`Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Then run
-`/cogmer:self-machines` on your computer, add a cloud environment, and download the plugin the page
-offers. Upload it once in Cowork under Customize, Plugins, as a personal plugin, and share or publish it
-nowhere: it holds a value that lets whoever has it speak as you, and anything that runs in the task,
-including the model's shell, can read it. The sandbox reaches only the domains your account or organization
+`Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Nothing else is uploaded:
+your passkey approves each task, and no secret of yours is placed in the task. The sandbox reaches only the domains your account or organization
 allows, so cogmer works in a Cowork task only once `*.cogmer.ai` is among them. That one entry covers
 everything a task reaches at cogmer: the relay, `id.cogmer.ai`, which serves the list of operators
 cogmer has revoked and the records from which a task you approve learns who you are and which machines
@@ -124,9 +121,8 @@ cogmer's relay, which passes the connection on to that service's relay, so the o
 task needs. A task you approve with your passkey can create a room, or join one from
 an invitation, before any of your machines answers. A join by a room's name is approved in the same tap
 when your browser has signed for one of your machines and that machine is on, and otherwise waits for
-one of your machines to send the task your rooms, then asks you to approve the room. A task that holds
-an uploaded cloud value shares nothing until one of your machines is awake to send it your colleagues
-and rooms.
+one of your machines to send the task your rooms, then asks you to approve the room. A task that none of your
+machines renews for three days pauses its sharing until you approve it again on its link.
 
 A conversation in Chat mode captures and shares nothing, since Chat mode does not run plugin hooks.
 Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a

@@ -115,7 +115,7 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 		ok   bool
 	}{
 		{"a machine on a computer its user controls", ChainLink{Kind: KindMachine, Custody: controlled}, true},
-		{"a cloud session", ChainLink{Kind: KindCloud}, true},
+		{"a cloud task", ChainLink{Kind: KindTask}, true},
 		{"a hosted machine", ChainLink{User: "p256:AAAA@acme.test", Kind: KindMachine, Custody: hosted, Hosted: &HostedLink{Domain: "acme.test"}}, false},
 		{"a machine that says nothing", ChainLink{Kind: KindMachine}, false},
 	} {

@@ -93,7 +93,7 @@ func toJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 func TestContainerAPastedImageCrossesBetweenACloudSessionAndAColleague(t *testing.T) {
 	c := newCluster(t)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
-	cloud, _ := addCloudBox(t, c, r.alice, "alice-web")
+	cloud := startApprovedTask(t, c, r.alice, "alice-task")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
 	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)
@@ -115,8 +115,7 @@ func TestContainerAPastedImageCrossesBetweenACloudSessionAndAColleague(t *testin
 func TestContainerAnImageAttachedInACloudTaskReachesAColleague(t *testing.T) {
 	c := newCluster(t)
 	r := pairedRoom(t, c, harnessImage(t, imageWork), true)
-	added := addCloudOn(t, r.alice, "alice-web")
-	cloud := c.startWith("alice-web", harnessImage(t, imageWork), cloudKeyVar+"="+added.Value, "COGMER_UPLOADS_DIR=/mnt/user-data/uploads")
+	cloud := startApprovedTask(t, c, r.alice, "alice-task", "COGMER_UPLOADS_DIR=/mnt/user-data/uploads")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, r.name, 60*time.Second)
 	approveCloudJoin(t, c, cloud, r.alice.passkey, r.name)

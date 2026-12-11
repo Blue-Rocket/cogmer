@@ -76,12 +76,9 @@ func (m *Membership) StoreChain(c Chain) error {
 			return err
 		}
 	}
-	// The key a join record names: a cloud key's session's, or a task's.
+	// The key a join record names: a task's.
 	session := ""
-	switch {
-	case c.Session != nil:
-		session = c.Session.Session
-	case c.Task != nil:
+	if c.Task != nil {
 		session = c.Task.Session
 	}
 	if c.Stamp != nil && c.Stamp.VerifyFor(user) == nil && !m.stampKeyWithdrawn(c.Stamp.KeyCert.Key) {
@@ -108,22 +105,10 @@ func (m *Membership) StoreChain(c Chain) error {
 			}
 		}
 	}
-	// An earlier key's record is kept as that key's, once it verifies for it; whether the
-	// session's key takes part under it is checkJoined's question, with the chain's handovers.
-	for _, j := range c.EarlierJoins {
-		if c.Session != nil && j.VerifyFor(user, j.Session) == nil {
-			if err := put(RecordCloudJoin, j); err != nil {
-				return err
-			}
-		}
-	}
 	if c.Task != nil && c.Task.VerifyFor(user, c.Task.Session) == nil {
 		if err := put(RecordCloudTask, storedTask{User: user, Task: *c.Task}); err != nil {
 			return err
 		}
-	}
-	if c.Session != nil {
-		return put(RecordSession, *c.Session)
 	}
 	if c.Hosting != nil {
 		return m.StoreHosting(user, *c.Hosting)
@@ -163,7 +148,7 @@ func (m *Membership) RemovalsSeen(user string) []string {
 // the root certifies an operator's domain and key for a period; D-358, the
 // root signs a numbered list of revoked operator keys), a passkey user is stamped (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service, which stamps only for a
-// domain the root certifies), and a session
+// domain the root certifies), and a task's
 // certificate has not expired (D-101, peer connections are TLS pinned
 // to a key this machine has recorded, and refuse a removed machine).
 func (m *Membership) checkLiveChain(user, signer string, c Chain, now time.Time) (ChainLink, error) {
@@ -280,8 +265,8 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	if err := d.members.checkEventCustody(ev.PeerID, link); err != nil {
 		return err
 	}
-	// A passkey user's cloud session's events count in a room only once its user's passkey has
-	// signed that the session takes part there (D-381).
+	// A cloud task's events count in a room only once its user's passkey has signed that the task
+	// takes part there (D-381).
 	if err := d.members.checkJoined(ev.PeerID, link, ev.Chain, ev.RoomID); err != nil {
 		return err
 	}
@@ -304,7 +289,7 @@ func (m *Membership) checkEventCustody(user string, link ChainLink) error {
 		return nil
 	}
 	for _, c := range m.custodyRecords(user, link.Machine) {
-		if c.Where != CustodyCloud && c.VerifyFor(user, link.Machine) == nil {
+		if c.VerifyFor(user, link.Machine) == nil {
 			return nil
 		}
 	}

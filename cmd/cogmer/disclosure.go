@@ -105,7 +105,7 @@ func keptDomainCert(dir, domain string) (OperatorCert, bool) {
 // attachDomainCert sets a passkey user's chain to carry the certificate of the user's domain
 // kept in dir, which colleagues are shown and which counts for nothing else.
 func attachDomainCert(id *Identity, dir string) {
-	if !id.HasUser() || id.Chain.IsSession() || !IsP256ID(id.User) {
+	if !id.HasUser() || id.Chain.IsTask() || !IsP256ID(id.User) {
 		return
 	}
 	_, domain, err := splitUserID(id.User)

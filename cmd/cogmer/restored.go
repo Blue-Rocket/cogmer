@@ -44,7 +44,7 @@ func awaitsCustody(id *Identity) bool {
 		return false
 	}
 	c := id.Chain
-	if c.IsSession() || c.IsTask() || c.Machine.Kind != KindMachine {
+	if c.IsTask() || c.Machine.Kind != KindMachine {
 		return false
 	}
 	return c.Custody == nil || c.Custody.Machine != id.PeerID

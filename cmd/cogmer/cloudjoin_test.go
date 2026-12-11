@@ -33,8 +33,8 @@ func testJoin(t testing.TB, key *softPasskey, user, session, room string) CloudJ
 	return j
 }
 
-// joinFixture is a passkey user's cloud session's chain, live in every way but the join records
-// it carries, and a colleague's membership that judges it.
+// joinFixture is a cloud task's chain, approved for no room and live in every way but the join
+// records it carries, and a colleague's membership that judges it.
 type joinFixture struct {
 	u       *hostedUser
 	session stateKey
@@ -45,14 +45,9 @@ type joinFixture struct {
 func newJoinFixture(t *testing.T) *joinFixture {
 	t.Helper()
 	u := &hostedUser{p: newPasskeyUser(t, "cloud-user"), t: t}
-	cloud, session := stateKeyFrom("cloud-user/cloud"), stateKeyFrom("cloud-user/session")
-	cert := CertifySession(cloud.priv, u.id(), session.pub, time.Now().Add(time.Hour))
-	cust := NewCustody(u.id(), cloud.id, CustodyCloud)
-	h := cust.Hash()
-	a := u.p.key.assert(t, h[:])
-	cust.Assertion = &a
-	chain := Chain{Shared: u.share(1), Machine: u.certify(1, cloud, KindCloud, "web", 1), Session: &cert,
-		Stamp: testStamp(t, u.id()), Custody: &cust}
+	session := stateKeyFrom("cloud-user/task")
+	rec := taskRecord(t, u.p.key, session.id, time.Now().Add(time.Hour), "", "")
+	chain := Chain{Task: &rec, TaskUser: u.id(), Stamp: testStamp(t, u.id())}
 	return &joinFixture{u: u, session: session, chain: chain, m: testMembership(t)}
 }
 
@@ -65,11 +60,11 @@ func (f *joinFixture) check(c Chain, room string) error {
 	return f.m.checkJoined(f.u.id(), link, &c, room)
 }
 
-// A passkey user's cloud session takes part in a room only with a record the user's passkey signed
-// for that session's key and that room: a chain with none, with one for another room, or with one a
-// colleague's machine keeps for another room is refused in the room, and every such refusal leaves
-// the session's events on offer (D-381).
-func TestAPasskeyUsersCloudSessionTakesPartInARoomOnlyWithItsJoinRecord(t *testing.T) {
+// A cloud task takes part in a room its certificate does not name only with a record the user's
+// passkey signed for that task's key and that room: a chain with none, with one for another room, or
+// with one a colleague's machine keeps for another room is refused in the room, and every such
+// refusal leaves the task's events on offer (D-381).
+func TestATaskTakesPartInARoomOnlyWithItsJoinRecord(t *testing.T) {
 	f := newJoinFixture(t)
 	if err := f.check(f.chain, "room-a"); !errors.Is(err, errNotJoined) || !errors.Is(err, errNotCounting) {
 		t.Fatalf("a session with no join record was not refused as one whose events stay on offer: %v", err)
@@ -100,7 +95,7 @@ func TestAPasskeyUsersCloudSessionTakesPartInARoomOnlyWithItsJoinRecord(t *testi
 	}
 }
 
-// A join record verifies only as the user's passkey's word on this session's key: one signed by
+// A join record verifies only as the user's passkey's word on this task's key: one signed by
 // another passkey, one naming another session, one under a scheme this build does not know, and one
 // in a machine's chain make the whole chain fail (D-381).
 func TestAJoinRecordVerifiesOnlyForItsUsersPasskeyAndItsSession(t *testing.T) {
@@ -145,30 +140,32 @@ func TestAJoinRecordVerifiesOnlyForItsUsersPasskeyAndItsSession(t *testing.T) {
 	}
 }
 
-// A machine refuses a passkey user's cloud session's request for a room until the chain carries the
-// session's join record for it, and then serves it, the user's own machine as a colleague's does
-// (D-381).
-func TestAMachineRefusesACloudSessionsRequestForARoomUntilItIsJoined(t *testing.T) {
-	f := newCloudTurns(t, 1)
-	setup := f.setup
+// A machine refuses a task's request for a room its certificate does not name until the chain
+// carries the task's join record for it, and then serves it, the user's own machine as a colleague's
+// does (D-381).
+func TestAMachineRefusesATasksRequestForARoomUntilItIsJoined(t *testing.T) {
+	a := newMachine(t)
+	p := newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE LAPTOP")
+	user := a.d.id.User
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	session := PeerIDFromPublic(pub)
-	cert := CertifySession(setup.key, f.user, pub, time.Now().Add(time.Hour))
-	chain := Chain{Shared: setup.shared, Machine: setup.cloud, Session: &cert, Stamp: setup.stamp, Custody: setup.custody}
+	rec := taskRecord(t, p, session, time.Now().Add(time.Hour), "", "")
+	chain := Chain{Task: &rec, TaskUser: user, Stamp: a.d.id.Chain.Stamp}
 	ask := func(c Chain) error {
-		creds, err := signRequestAs(&Identity{PeerID: session, private: priv, User: f.user, Chain: &c}, f.room.RoomID, "")
+		creds, err := signRequestAs(&Identity{PeerID: session, private: priv, User: user, Chain: &c}, room.RoomID, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f.a.d.verifyRequest(syncRequest{Protocol: wireVersion, RoomID: f.room.RoomID, PeerID: creds.PeerID,
-			Timestamp: creds.Timestamp, Nonce: creds.Nonce, Signature: creds.Signature, Signer: creds.Signer, Chain: creds.Chain}, f.room.RoomID)
+		return a.d.verifyRequest(syncRequest{Protocol: wireVersion, RoomID: room.RoomID, PeerID: creds.PeerID,
+			Timestamp: creds.Timestamp, Nonce: creds.Nonce, Signature: creds.Signature, Signer: creds.Signer, Chain: creds.Chain}, room.RoomID)
 	}
 	if err := ask(chain); err == nil || !strings.Contains(err.Error(), "has not signed") {
-		t.Fatalf("a session with no join record was served the room, or refused for another reason: %v", err)
+		t.Fatalf("a task with no join record was served the room, or refused for another reason: %v", err)
 	}
-	chain.Joins = []CloudJoin{testJoin(t, passkeyOf(f.a), f.user, session, f.room.RoomID)}
+	chain.Joins = []CloudJoin{testJoin(t, p, user, session, room.RoomID)}
 	if err := ask(chain); err != nil {
-		t.Fatalf("a session with its join record was refused: %v", err)
+		t.Fatalf("a task with its join record was refused: %v", err)
 	}
 }
 
@@ -230,14 +227,14 @@ func signInCloudPage(t *testing.T, c *machine, p *softPasskey, key pageKey, page
 	}
 }
 
-// cloudServing is a passkey user's cloud session that holds a room of its user's laptop a and serves
+// cloudServing is a task, approved for no room, that holds a room of its user's laptop a and serves
 // its page through the relay at base.
 func cloudServing(t *testing.T) (a, c *machine, p *softPasskey, room Room, base string) {
 	t.Helper()
 	a = newMachine(t)
 	p = newCloudUser(t, a)
 	room = foundAndSay(t, a, "FROM THE LAPTOP")
-	c = newCloudMachine(t, addCloudEnv(t, a, "web"))
+	c = approvedTask(t, a, "")
 	if err := c.d.members.RecordRoom(room.RoomID, room.RoomName, false); err != nil {
 		t.Fatal(err)
 	}
@@ -321,30 +318,10 @@ func TestACloudSessionTakesItsJoinRecordFromItsPage(t *testing.T) {
 	if after.WaitsForJoin || after.URL != link.URL {
 		t.Error("the link says the joined session still waits")
 	}
-
-	// A new session key takes the old key's record behind a handover the old key signs, so the user
-	// does not approve it again (D-383, a renewed cloud session key takes part in the rooms its
-	// predecessor was approved for, by a handover the predecessor signs).
-	oldKey := c.d.id.PeerID
-	if err := c.d.renewSession(time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	ch := c.d.id.Chain
-	if c.d.id.PeerID == oldKey || len(ch.Joins) != 0 || len(ch.EarlierJoins) != 1 || len(ch.Handovers) != 1 ||
-		ch.Handovers[0].From.Session != oldKey || c.d.needsJoin(room.RoomID) {
-		t.Fatalf("a renewed session key carries joins %+v, earlier joins %+v and handovers %+v", ch.Joins, ch.EarlierJoins, ch.Handovers)
-	}
-	if _, err := ch.Verify(c.d.id.User, c.d.id.PeerID); err != nil {
-		t.Errorf("the renewed session's chain does not verify: %v", err)
-	}
-	if err := c.d.refreshCloudChain(); err != nil || len(c.d.id.Chain.Handovers) != 1 || len(c.d.id.Chain.EarlierJoins) != 1 {
-		t.Errorf("carrying the session over to the cloud key's certificate dropped the handover: %v", err)
-	}
 }
 
 // A session that waits for its user's approval tells the assistant once, at a prompt in the room,
-// with the link where the user approves it, and again once its key is renewed while it still waits
-// (D-381).
+// with the link where the user approves it (D-381).
 func TestAWaitingCloudSessionIsToldOnceWhereItsUserApprovesIt(t *testing.T) {
 	c, _, room, _ := cloudPage(t)
 	c.d.mu.Lock()
@@ -356,15 +333,6 @@ func TestAWaitingCloudSessionIsToldOnceWhereItsUserApprovesIt(t *testing.T) {
 	}
 	if again != "" {
 		t.Errorf("the session was told twice: %q", again)
-	}
-	if err := c.d.renewSession(time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	c.d.mu.Lock()
-	renewed := c.d.cloudJoinNotice("s1", room)
-	c.d.mu.Unlock()
-	if renewed == "" {
-		t.Error("a session whose key was renewed was not told again")
 	}
 }
 

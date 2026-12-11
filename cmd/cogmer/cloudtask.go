@@ -17,13 +17,12 @@ import (
 	"unicode"
 )
 
-// --- a cloud task with no cloud value: its key certified by the user's passkey ---
+// --- a cloud task: its key certified by the user's passkey ---
 //
-// A cloud session that holds no cloud value is a task. Its daemon signs with its own key, which
+// Every cloud session is a task. Its daemon signs with its own key, which
 // the user's passkey certifies on the page the task's link opens, by a record that also approves
 // the task for the room the command that printed the link creates or joins, so that one tap of the
-// passkey makes the task speak for the user in that room (D-386, a cloud task with no cloud value
-// is certified by one passkey assertion that also approves it for its first room). The user's
+// passkey makes the task speak for the user in that room (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room). The user's
 // machines renew the certificate whenever the task fetches the user's lists from one of them
 // (D-387, the user's machines renew a cloud task's certificate for three days at a time, and a task
 // none renews pauses its sharing).
@@ -176,9 +175,8 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	if c.TaskUser != user {
 		return ChainLink{}, errors.New("a task's chain is for another user")
 	}
-	if c.Machine != (MachineCert{}) || c.Session != nil || c.Hosting != nil || c.Custody != nil ||
-		len(c.Handovers)+len(c.EarlierJoins) > 0 {
-		return ChainLink{}, errors.New("a task's chain carries a record only a machine or a cloud key's session carries")
+	if c.Machine != (MachineCert{}) || c.Hosting != nil || c.Custody != nil {
+		return ChainLink{}, errors.New("a task's chain carries a record only a machine carries")
 	}
 	if err := t.VerifyFor(user, signer); err != nil {
 		return ChainLink{}, err
@@ -314,26 +312,24 @@ func (d *Daemon) saveTask(st taskState) error {
 }
 
 // isTask reports whether this daemon is a cloud task's, certified or waiting to be.
-func (d *Daemon) isTask() bool { return d.cloud != nil && d.cloud.task }
+func (d *Daemon) isTask() bool { return d.cloud != nil }
 
-// startTask makes this daemon a cloud task's: in a cloud container, with no cloud value, and
+// startTask makes this daemon a cloud task's: in a cloud container, and
 // speaking for no user or for one through a task's chain. Its own key is the task's key, so the
 // link its commands print stays the same after every wake.
 func (d *Daemon) startTask() {
 	if d.id.HasUser() && !d.id.Chain.IsTask() {
 		return
 	}
-	d.cloudEnv = true
-	setup := &cloudSetup{user: d.id.User, displayName: d.id.UserDisplayName}
+	setup := &cloudSetup{user: d.id.User}
 	if d.id.HasUser() {
-		setup.stamp = d.id.Chain.Stamp
 		setup.machines = d.loadTask().Machines
 	}
-	d.cloud = &cloudSession{task: true, setup: setup, listsEvery: cloudListsEvery, retry: cloudListsRetry}
+	d.cloud = &cloudSession{setup: setup, listsEvery: cloudListsEvery, retry: cloudListsRetry}
 	if d.id.HasUser() {
 		log.Printf("cloud: this task speaks for %s with a key its passkey certified, until %s", PeerName(d.id.User), d.taskExpires())
 	} else {
-		log.Printf("cloud: this task holds no cloud value, so it waits for its user to approve it with their passkey on the link a command prints")
+		log.Printf("cloud: this task speaks for nobody yet, so it waits for its user to approve it with their passkey on the link a command prints")
 	}
 }
 
@@ -455,7 +451,7 @@ var taskLookup = func(d *Daemon, credential string) ([]filedChain, error) {
 // key the assertion verifies under. It returns the user.
 func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	if !d.isTask() {
-		return "", errors.New("only a cloud task with no cloud value takes a passkey's certificate")
+		return "", errors.New("only a cloud task takes a passkey's certificate")
 	}
 	rec := s.Record
 	d.mu.Lock()
@@ -569,7 +565,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	d.tls.reset()
 	c := d.cloud
 	c.mu.Lock()
-	c.setup.user, c.setup.stamp = user, chain.Stamp
+	c.setup.user = user
 	c.paused, c.pauseTold = false, nil
 	c.mu.Unlock()
 	d.mu.Unlock()
@@ -745,7 +741,7 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 // user approves it again (D-387, the user's machines renew a cloud task's certificate).
 func (d *Daemon) taskPausedNotice(session string) string {
 	c := d.cloud
-	if c == nil || !c.task || !d.id.HasUser() || !d.taskPaused(time.Now()) || d.viewKey == "" {
+	if c == nil || !d.id.HasUser() || !d.taskPaused(time.Now()) || d.viewKey == "" {
 		return ""
 	}
 	c.mu.Lock()
@@ -847,8 +843,7 @@ type storedTask struct {
 }
 
 // taskKeys is each task key of user that a passkey certificate this machine keeps, or extra
-// carries, verifies for (D-386, a cloud task with no cloud value is certified by one passkey
-// assertion that also approves it for its first room).
+// carries, verifies for (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room).
 func (m *Membership) taskKeys(user string, extra *Chain) map[string]bool {
 	out := map[string]bool{}
 	if extra != nil && extra.Task != nil && extra.TaskUser == user && extra.Task.VerifyFor(user, extra.Task.Session) == nil {

@@ -66,7 +66,7 @@ approve.type = 'button';
 const panelOut = element('p', 'margin:.5em 0 0;color:#a40000');
 panel.append(panelAsk, panelWhat, panelNote, approve, panelOut);
 
-// The panel that asks the user to approve a cloud task with no cloud value, which certifies the task's
+// The panel that asks the user to approve a cloud task, which certifies the task's
 // key and approves it for the room its command named with one tap (D-386), and offers a user with no
 // passkey yet the two places their identity can live.
 const taskPanel = element('section', panel.style.cssText);

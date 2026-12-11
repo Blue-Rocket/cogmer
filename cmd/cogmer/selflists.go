@@ -243,7 +243,7 @@ func (m *Membership) listCounter(user, entry string) uint64 {
 func (m *Membership) writeListChange(id *Identity, entry string, v any) error {
 	// A cloud session writes no change to the user's lists, since no machine takes one
 	// from it (D-245).
-	if !id.HasUser() || id.private == nil || id.Chain.IsSession() {
+	if !id.HasUser() || id.private == nil || id.Chain.IsTask() {
 		return nil
 	}
 	raw, err := json.Marshal(v)
@@ -624,7 +624,7 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 // machines, on which it would then depend for every exchange (D-248, a cloud session
 // asks its user's colleagues for a room at the addresses its user's lists hold).
 func (m *Membership) recordColleagueRoomMachines(id *Identity, roomID string) error {
-	if !id.HasUser() || !id.Chain.IsSession() {
+	if !id.HasUser() || !id.Chain.IsTask() {
 		return nil
 	}
 	for peer, v := range m.lists(id.User).colleagues {

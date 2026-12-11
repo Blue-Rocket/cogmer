@@ -174,7 +174,7 @@ func TestACloudSessionsDaemonSignsNoReadOfARoomHeldElsewhere(t *testing.T) {
 	if _, err := page.d.signRoomRead(ask, time.Now()); err != nil {
 		t.Fatalf("the page's machine did not sign the read before it was a cloud session's: %v", err)
 	}
-	page.d.cloudEnv = true
+	page.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	if _, err := page.d.signRoomRead(ask, time.Now()); err == nil || !strings.Contains(err.Error(), "cloud session") {
 		t.Fatalf("a cloud session's daemon answered a read of a room held elsewhere with %v", err)
 	}
@@ -194,7 +194,7 @@ func TestACloudSessionsDaemonRefusesARequestToReadItsRoom(t *testing.T) {
 	if _, err := holder.d.checkRoomRead(*q, hash, now); err != nil {
 		t.Fatalf("the machine that holds the room refused the request before it was a cloud session's: %v", err)
 	}
-	holder.d.cloudEnv = true
+	holder.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	if _, err := holder.d.checkRoomRead(*q, hash, now); err == nil || !strings.Contains(err.Error(), "cloud session") {
 		t.Fatalf("a cloud session's daemon answered a request to read its room with %v", err)
 	}
@@ -361,40 +361,4 @@ func servedElsewhere(t *testing.T) (relay, local string, room Room) {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return relay, local, room
-}
-
-// A machine of the user's own that is given a cloud value ignores it and stays wholly the machine it
-// is, so it still answers a read request for a room it holds and still signs one for its page,
-// whether or not the value reads.
-func TestAMachineGivenACloudValueStillAnswersAReadOfARoomItHolds(t *testing.T) {
-	holder, page, p := twoPasskeyMachines(t)
-	cloudPasskeys.Store(holder, p)
-	room := foundAndSay(t, holder, "SAID ON THE MACHINE THAT HOLDS THE ROOM")
-	holder.d.exchangeSelfLists()
-	page.d.exchangeSelfLists()
-	value := addCloudEnv(t, holder, "web")
-	now, hash := time.Now(), [32]byte{8}
-	ask := roomReadAsk{Room: room.RoomName, Machine: machineKeyOf(holder), Session: sessionOf(hash)}
-	q, err := page.d.signRoomRead(ask, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ name, value string }{
-		{"a value that does not read", value[:len(value)-20]},
-		{"a value that reads", value},
-	} {
-		page.use(t)
-		page.d.startCloud(c.value)
-		if _, err := page.d.signRoomRead(ask, now); err != nil {
-			t.Errorf("given %s, the page's machine signed no read: %v", c.name, err)
-		}
-		holder.use(t)
-		holder.d.startCloud(c.value)
-		if holder.d.isCloudSession() || holder.d.cloudPageOnly() {
-			t.Errorf("given %s, a machine of the user's own counts as a cloud session's", c.name)
-		}
-		if _, err := holder.d.checkRoomRead(*q, hash, now); err != nil {
-			t.Errorf("given %s, the machine that holds the room refused a read of it: %v", c.name, err)
-		}
-	}
 }

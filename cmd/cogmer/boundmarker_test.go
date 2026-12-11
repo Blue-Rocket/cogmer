@@ -213,10 +213,9 @@ func TestAStoreFromBeforeTheFilesGetsOneForEveryBoundSession(t *testing.T) {
 	}
 }
 
-// A cloud session in no room is ended in the script like any other. Its daemon takes a
-// cloud value uploaded after the session began when a command asks for the identity
-// (D-279, a cloud session's daemon reads its cloud value from the plugin files it
-// finds), not at a prompt.
+// A cloud session in no room is ended in the script like any other, so a prompt there starts
+// nothing; a command the user types starts its daemon (D-388, a command in a cloud task with no
+// identity runs once the user approves the task on the link it prints).
 func TestACloudSessionInNoRoomNeverStartsTheProgram(t *testing.T) {
 	root, home := hookHarness(t)
 	openHookMembership(t)

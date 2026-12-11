@@ -301,7 +301,7 @@ func (d *Daemon) withStamp(c *Chain) {
 // cogmer's stamp service). A cloud session or a task takes its stamp from the user's machines.
 func (d *Daemon) renewWithdrawnStamp(ctx context.Context) {
 	id := d.id
-	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.IsSession() || id.Chain.IsTask() ||
+	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.IsTask() ||
 		id.Chain.Stamp == nil || !d.members.stampKeyWithdrawn(id.Chain.Stamp.KeyCert.Key) {
 		return
 	}

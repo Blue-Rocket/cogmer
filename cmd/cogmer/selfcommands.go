@@ -36,102 +36,20 @@ func needsUserIdentity(id *Identity) bool {
 	return needsUserIdentityFor(id, taskIntent{Op: "start"})
 }
 
-// needsUserIdentityFor is needsUserIdentity for a command that a cloud task with no cloud value
-// completes once its user approves the task: such a task's command prints the link where the
-// user's passkey approves it, and the daemon runs the command once it has (D-388, a command in a
-// cloud task with no identity and no cloud value runs once the user approves the task on the link
-// it prints).
+// needsUserIdentityFor is needsUserIdentity for a command that a cloud task completes once its
+// user approves the task: such a task's command prints the link where the user's passkey approves
+// it, and the daemon runs the command once it has (D-388, a command in a cloud task with no
+// identity runs once the user approves the task on the link it prints).
 func needsUserIdentityFor(id *Identity, in taskIntent) bool {
 	if id.HasUser() || userIdentityGateOff() {
 		return false
 	}
-	if os.Getenv(cloudKeyVar) != "" || os.Getenv("CLAUDE_CODE_REMOTE") == "true" {
-		found, ok := cloudValueHere()
-		// A value named in the variable is always found, so a session that found none is a cloud
-		// container's with no value: a task.
-		if !ok {
-			askTaskApproval(os.Stdout, in)
-			return true
-		}
-		writeCloudIdentityNeeded(os.Stdout, found)
+	if inCloudContainer() {
+		askTaskApproval(os.Stdout, in)
 		return true
 	}
 	writeIdentityNeededFor(os.Stdout, in)
 	return true
-}
-
-// askDaemonToTakeCloudValue asks a cloud session's daemon to look at the plugin files
-// again before a command reads the identity, which the daemon writes when it takes a
-// value. A cloud session in no room reaches its daemon about its value only this way,
-// since its hooks end before they call (D-284, a session in no room reaches cogmer only
-// through the commands its user types), and it also takes a newer value a rotation left
-// (D-279). A daemon that does not answer within 3s leaves the identity as it was.
-func askDaemonToTakeCloudValue() {
-	if os.Getenv("CLAUDE_CODE_REMOTE") != "true" || os.Getenv(cloudKeyVar) != "" {
-		return
-	}
-	resp, err := localPost(localClient(3*time.Second), "http://"+addr()+"/cloud/take", []byte("{}"))
-	if err != nil {
-		return
-	}
-	_ = resp.Body.Close()
-}
-
-// cloudValueFound is a cloud value a cloud session's command found: where, whether it
-// reads, and why not. It holds nothing of the value.
-type cloudValueFound struct {
-	where string
-	reads bool
-	why   string
-}
-
-// cloudValueHere looks where a cloud session's daemon looks for its value: the variable,
-// and where CLAUDE_CODE_REMOTE is true the plugin files (D-279, a cloud session's daemon
-// reads its cloud value from the plugin files it finds, as well as from the variable). It
-// reports nothing found when there is none.
-func cloudValueHere() (cloudValueFound, bool) {
-	if v := os.Getenv(cloudKeyVar); v != "" {
-		_, err := parseCloudValue(v)
-		f := cloudValueFound{where: cloudKeyVar, reads: err == nil}
-		if err != nil {
-			f.why = err.Error()
-		}
-		return f, true
-	}
-	if os.Getenv("CLAUDE_CODE_REMOTE") != "true" {
-		return cloudValueFound{}, false
-	}
-	best, discarded, mixed := newestPluginValue(syncedPluginsRoot())
-	switch {
-	case mixed:
-		return cloudValueFound{where: "a plugin's " + pluginValueFile, why: "the files name more than one user"}, true
-	case best != nil:
-		return cloudValueFound{where: "a plugin's " + pluginValueFile, reads: true}, true
-	case discarded > 0:
-		return cloudValueFound{where: "a plugin's " + pluginValueFile, why: "none of the files reads as a cloud value"}, true
-	}
-	return cloudValueFound{}, false
-}
-
-// writeCloudIdentityNeeded is the gate's word in a cloud session that found a cloud value, which
-// takes its identity from the value its daemon reads (D-246, a cloud environment is added from the
-// machines page; D-279, a cloud session's daemon reads its cloud value from the plugin files it
-// finds) and has no page to make one in: whether the value reads, and what to do. A session with no
-// value prints the link that approves the task instead (D-388, a command in a cloud task with no
-// identity and no cloud value runs once the user approves the task on the link it prints). It never
-// repeats any part of the value.
-func writeCloudIdentityNeeded(w io.Writer, found cloudValueFound) {
-	switch {
-	case found.reads:
-		fmt.Fprintf(w, "Nothing was done yet: this cloud session has no cogmer identity yet. A cloud value was found in %s\n", found.where)
-		fmt.Fprintln(w, "and it reads, but the session's daemon has not taken it. The daemon takes it when it starts and")
-		fmt.Fprintln(w, "when a command like this one asks, so run this again in a moment.")
-	default:
-		fmt.Fprintf(w, "Nothing was done yet: this cloud session has no cogmer identity, because the value in %s does\n", found.where)
-		fmt.Fprintf(w, "not read (%s). Add the cloud environment again, from ", found.why)
-		fmt.Fprint(w, commandText("/cogmer:self-machines on one of your own computers,\n"))
-		fmt.Fprintln(w, "and use the new value.")
-	}
 }
 
 func writeIdentityNeeded(w io.Writer) {
@@ -254,7 +172,7 @@ func joinFromList(m *Membership, id *Identity, name string, showOnly bool) (bool
 	return true, m.JoinFromList(id, roomID, v, showOnly)
 }
 
-// askTaskApproval is a cloud task's command with no identity and no cloud value: it starts the
+// askTaskApproval is a cloud task's command with no identity: it starts the
 // task's daemon when none answers, gives the daemon the command to complete, and prints the link
 // where the user's passkey approves the task, and for a create or a join the room as well
 // (D-388, a command in a cloud task runs once the user approves it). It never waits for the user.
@@ -329,8 +247,8 @@ var startTaskDaemon = startDaemon
 
 // runStart is the one way in (D-432, every way in to cogmer leads to /cogmer:start, which opens the
 // identity page): a machine with no identity is sent to the page that makes one, a cloud task with no
-// identity and no cloud value prints the link where the user's passkey approves it (D-388, a command
-// in a cloud task runs once the user approves it), and a computer whose identity exists opens the same
+// identity prints the link where the user's passkey approves it (D-388, a command in a cloud task
+// with no identity runs once the user approves the task on the link it prints), and a computer whose identity exists opens the same
 // page, which shows the step the user is on until a colleague has joined them (D-429, with no command
 // waiting, the identity page shows the next step of making a room, inviting a colleague and letting
 // them in). A cloud container has no page of its own to show steps in, so it names the commands.

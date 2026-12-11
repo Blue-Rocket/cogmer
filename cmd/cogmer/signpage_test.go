@@ -35,7 +35,6 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	c2 := NewPasskeySharedCert(u.id(t), &c1, &h1, u.sharedKey("two").pub)
 	m := stateKeyFrom("ann/lost")
 	r3, _ := NewPasskeyRemoval(u.id(t), m.id, []RoomCutoff{{Room: "room-b", Sequence: 5}, {Room: "room-a", Sequence: 0}})
-	r4, _ := NewPasskeyCloudRemoval(u.id(t), m.id, []SessionCutoff{{Room: "room-a", Session: stateKeyFrom("s").id, Sequence: 3}})
 	signIn := PageSignIn{Scheme: pageSignInScheme, User: u.id(t), Machine: relayKey(stateKeyFrom("ann/hosted").pub),
 		Page: "https://k3x9.cogmer.ai", PageKey: "BPageKey", Challenge: "Y2hhbGxlbmdl"}
 	hx := func(h [32]byte) string { return hex.EncodeToString(h[:]) }
@@ -51,16 +50,13 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "first", Record: c1, Hash: hx(c1.Hash()), Shows: []string{"your first shared key", u.id(t), u.sharedKey("one").id}},
 			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id + ", and every key after it"}},
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
-			{Name: "cloud removal", Record: r4, Hash: hx(r4.Hash()), Shows: []string{"removing a cloud environment"}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
 			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, CustodyControlled).Hash()),
 				Shows: []string{"where one of your machines runs", m.id, "It runs on: a computer you control"}},
 			{Name: "custody, hosted", Record: NewCustody(u.id(t), m.id, CustodyHosted), Hash: hx(NewCustody(u.id(t), m.id, CustodyHosted).Hash()),
 				Shows: []string{"It runs on: a computer hosted by " + testDomain}},
-			{Name: "cloud key", Record: NewCustody(u.id(t), m.id, CustodyCloud), Hash: hx(NewCustody(u.id(t), m.id, CustodyCloud).Hash()),
-				Shows: []string{"a cloud environment you are adding", "Cloud key: " + m.id}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
-				Shows: []string{"a cloud session taking part in one of your rooms", "Room's identifier: room-a", "Session's key: " + m.id}},
+				Shows: []string{"a cloud task taking part in one of your rooms", "Room's identifier: room-a", "Task's key: " + m.id}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
 			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"},
@@ -103,6 +99,14 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{signIn, "https://other.cogmer.ai/", false},
 			{signIn, "http://127.0.0.1:4782/identity", false},
 			{c1, "http://127.0.0.1:4782/identity", true},
+		},
+		// Records no passkey signs, which the page refuses to encode: a removal of a cloud key under
+		// scheme 4 and a custody record that answers cloud, read by no release (D-438, a cloud
+		// session speaks for its user only as a task their passkey approves).
+		"unsignable": []any{
+			map[string]any{"scheme": 4, "user": u.id(t), "machine": m.id, "signerLevel": 3, "signer": u.id(t), "signerVersion": 0,
+				"sessionCutoffs": []any{map[string]any{"room": "room-a", "session": m.id, "sequence": 3}}},
+			map[string]any{"scheme": 6, "user": u.id(t), "machine": m.id, "where": "cloud"},
 		},
 		// Records the page signs for no page that sends it here, in mode=sign: a cloud session's
 		// joining and task, and a first-run record, which names only hashes (D-397).

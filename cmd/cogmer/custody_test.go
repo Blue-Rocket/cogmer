@@ -18,7 +18,7 @@ func testCustody(t testing.TB, key *softPasskey, user, machine string) *MachineC
 
 // A passkey user's machine counts for a live act only with a custody record its user's
 // passkey signed for that machine key; one signed by another user's passkey or for another
-// machine is refused, and a cloud key needs none (D-373, the user's passkey attests where
+// machine is refused, and a cloud task needs none (D-373, the user's passkey attests where
 // each of their machines runs).
 func TestAPasskeyUsersMachineCountsOnlyWithItsCustodyRecord(t *testing.T) {
 	now := time.Now()
@@ -131,44 +131,33 @@ func TestAColleaguesHostedMachineIsShownWithTheirDomain(t *testing.T) {
 	}
 }
 
-// A passkey user's cloud key counts only with a record of the cloud kind that their passkey
-// signed, and a machine never with one (D-379, a passkey user's cloud key counts only with a
-// record their passkey signs): a cloud key the shared key alone certified, as an operator that
-// holds the shared key could make, is refused by the user's own machine.
-func TestAPasskeyUsersCloudKeyCountsOnlyWithTheRecordTheirPasskeySigned(t *testing.T) {
+// A passkey user's machine counts only with a custody record their passkey signed, and a record
+// answers only that the machine runs on a computer the user controls or one their domain's operator
+// hosts (D-373, the user's passkey attests where each of their machines runs).
+func TestAPasskeyUsersMachineCountsOnlyWithACustodyRecordOfAKnownAnswer(t *testing.T) {
 	a := newMachine(t)
 	p := newSoftPasskey(t)
 	user := makePasskeyUser(t, a, p)
-	cloud := stateKeyFrom("cloud").id
-	cases := []struct {
-		kind, where string
-		ok          bool
-	}{
-		{KindCloud, CustodyCloud, true}, {KindCloud, "", false}, {KindCloud, CustodyControlled, false},
-		{KindMachine, CustodyCloud, false}, {KindMachine, CustodyControlled, true},
-	}
-	for _, c := range cases {
-		link := ChainLink{User: user, Machine: cloud, Kind: c.kind}
+	machine := stateKeyFrom("machine").id
+	for _, c := range []struct {
+		where string
+		ok    bool
+	}{{"", false}, {CustodyControlled, true}, {CustodyHosted, true}} {
+		link := ChainLink{User: user, Machine: machine, Kind: KindMachine}
 		if c.where != "" {
-			cust := NewCustody(user, cloud, c.where)
+			cust := NewCustody(user, machine, c.where)
 			link.Custody = &cust
 		}
 		if err := checkCustody(user, link); (err == nil) != c.ok {
-			t.Errorf("a %s key with a record of %q: %v", c.kind, c.where, err)
+			t.Errorf("a machine with a record of %q: %v", c.where, err)
 		}
 	}
-
-	signed := addCloudEnvSigned(t, a, p, "web")
-	if s, err := parseCloudValue(signed); err != nil || s.custody == nil || s.custody.Where != CustodyCloud {
-		t.Fatalf("the value the page shows carries no record of the cloud kind: %+v %v", s, err)
-	}
-	unsigned, _, err := a.d.addCloud("made by the shared key alone")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := newCloudMachine(t, unsigned)
-	roundUntilRefused(c)
-	if v := c.d.cloudListsView(); v == nil || !v.Refused {
-		t.Fatalf("a cloud key with no record of the passkey's took the user's lists: %+v", v)
+	cust := testCustody(t, p, user, machine)
+	cust.Where = "cloud"
+	h := cust.Hash()
+	asserted := p.assert(t, h[:])
+	cust.Assertion = &asserted
+	if err := cust.VerifyFor(user, machine); err == nil {
+		t.Error("a custody record answering cloud verified")
 	}
 }
