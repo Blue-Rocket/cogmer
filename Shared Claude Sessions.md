@@ -920,6 +920,10 @@ A user who stops is offered to make the passkey again, and the page has the brow
 stopped passkey where the browser can, or tells the user to delete it in their password settings,
 so that the browser does not offer the user that passkey again in place of one that syncs.
 
+A passkey the page makes for a user's first run that then signs nothing, because the user cancels
+the signature or it fails, is forgotten in the same way, so that a user who tries again is not left
+with an unused passkey in their password manager beside the one they go on to make.
+
 The passkey signs anything that a machine keeps as the user's only on a page that the service
 serves at one name of its own, the name `sign` under its domain, such as sign.cogmer.ai, to which
 the user's machine sends the user and which sends the user back. A signature made on any other

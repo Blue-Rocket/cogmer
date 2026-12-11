@@ -269,9 +269,12 @@ func firstRunTaskFixture() FirstRun {
 
 // The signing page asks a machine's user first whether they are new to cogmer: a new user's passkey
 // is made with no request for one first, and a passkey request or signature that is cancelled,
-// whether for a passkey the user says they have or for the one the browser remembers, brings the
-// user back to the choices, among them a new identity (D-426, the signing page asks whether the
-// user is new to cogmer before it asks for a passkey). web/sign/sign.test.mjs runs the page's own
+// whether for a passkey the user says they have, for the one the browser remembers or for one made
+// again after the warning about a passkey that cannot leave the computer, brings the user back to
+// the choices, among them a new identity (D-426, the signing page asks whether the user is new to
+// cogmer before it asks for a passkey). A hosted machine's claim, which offers no choices, goes back
+// to its start instead. The page asks the browser to forget a passkey it made that then signs
+// nothing, and forgets none when no passkey was made. web/sign/sign.test.mjs runs the page's own
 // script under node, when node is installed.
 func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	node, err := exec.LookPath("node")
@@ -281,7 +284,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 3") {
+	if err != nil || !strings.Contains(string(out), "# pass 9") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

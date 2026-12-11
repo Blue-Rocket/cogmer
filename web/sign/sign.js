@@ -159,6 +159,22 @@ async function create(name) {
     bound: boundToThisComputer(authData, transports) };
 }
 
+// forget asks the browser to forget a passkey this page made that signs nothing, where the browser
+// can, so that the user's password manager does not keep offering a passkey no domain knows. It
+// resolves whether the browser was asked.
+async function forget(id) {
+  if (typeof PublicKeyCredential === "undefined" || !PublicKeyCredential.signalUnknownCredential) return false;
+  try { await PublicKeyCredential.signalUnknownCredential({ rpId: SITE, credentialId: id }); return true; } catch { return false; }
+}
+
+// unused tells the user what to do about a passkey this page made that signs nothing, given whether
+// the browser was asked to forget it.
+function unused(forgotten) {
+  return forgotten
+    ? "Your browser was asked to remove this unused passkey. If your password settings still list it, delete it there."
+    : `Delete this unused passkey for ${SITE} in your password settings, so that your browser does not offer it again.`;
+}
+
 // keepBound warns the user, between the prompt that made the passkey and anything it signs, that a
 // passkey that cannot leave this computer leaves them unable to add another machine, which only the
 // passkey adds (D-424, the signing page warns before a first run signs with a passkey that cannot
@@ -182,13 +198,7 @@ function keepBound(id, retry) {
     go.onclick = () => { stop.hidden = true; resolve(true); };
     stop.onclick = async () => {
       stop.hidden = true;
-      let forgotten = false;
-      if (typeof PublicKeyCredential !== "undefined" && PublicKeyCredential.signalUnknownCredential) {
-        try { await PublicKeyCredential.signalUnknownCredential({ rpId: SITE, credentialId: id }); forgotten = true; } catch { forgotten = false; }
-      }
-      head("Make your passkey again", (forgotten
-        ? "Nothing was signed. Your browser was asked to remove this passkey. If your password settings still list it, delete it there."
-        : `Nothing was signed. Delete this passkey for ${SITE} in your password settings, so that your browser does not offer it again.`)
+      head("Make your passkey again", `Nothing was signed. ${unused(await forget(id))}`
         + " Then make your passkey again, and when your browser asks where to save it, choose your phone or a password manager that syncs.");
       go.className = "primary";
       go.textContent = "Make my passkey again";
@@ -245,10 +255,38 @@ async function identify() {
 // hashes). The page shows every record and computes each hash itself, so that what is shown is what
 // is signed (D-309), and the one signature waits for the user's own press, which a browser asks of
 // each use of a passkey. The page hands back the passkey, the signature and the task's hash, and keeps
-// the task's signed certificate for the task's page.
-async function createAndSign(name, templates) {
+// the task's signed certificate for the task's page. A request that is cancelled or fails throws to the
+// caller. A passkey made again after keepBound is made from a press that no caller awaits, so a failure
+// there goes to fail, the caller's handler, which puts the page back where the user can start again and
+// sets its button anew, so that no press is left waiting on a request that has ended. A passkey made
+// here that then signs nothing is forgotten, and what the error carries in unused tells the user so,
+// since choosing to make a passkey again would otherwise leave the first in the user's password
+// manager, known to no domain (D-426, the signing page asks whether the user is new to cogmer).
+async function createAndSign(name, templates, fail) {
   const { made, bound } = await create(name);
-  if (bound && !await keepBound(made.id, () => createAndSign(name, templates).catch((e) => { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }))) return;
+  if (bound && !await keepBound(made.id, () => createAndSign(name, templates, fail).catch(fail))) return;
+  let signed;
+  try {
+    signed = await signFirstRun(made, name, templates);
+  } catch (e) {
+    const forgotten = await forget(made.id);
+    if (e && typeof e === "object") e.unused = unused(forgotten);
+    throw e;
+  }
+  back(signed);
+}
+
+// didNotSign says what happened when a passkey made for a first run signs nothing, from the error
+// createAndSign throws.
+function didNotSign(e) {
+  return (e.name === "NotAllowedError"
+    ? "Your passkey did not sign, so nothing was sent."
+    : `Your passkey did not sign, so nothing was sent: ${e.name}: ${e.message}.`) + " " + e.unused;
+}
+
+// signFirstRun has the passkey just made sign the first run's records, and resolves with what the
+// page hands back, once it has kept what the task's and the invitation's pages need.
+async function signFirstRun(made, name, templates) {
   const user = userFromSPKI(unb64u(made.publicKey), SITE);
   const [cert, custody] = templates.map((t) => completeTemplate(t, user));
   if (!cert || cert.scheme !== 2 || !custody || custody.scheme !== 6) throw new Error("the page that sent you here sent no first key and no record of where the machine runs");
@@ -268,12 +306,14 @@ async function createAndSign(name, templates) {
   const records = [await describe(cert, null), await describe(custody, null)];
   if (task) records.push([...await describe(task, null), ...(kept.roomName ? [["Room’s name", kept.roomName]] : [])]);
   if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), null));
+  // The hash is computed before the button is named, so that a press of the button it names signs,
+  // and never runs what the button did before.
+  const challenge = await recordHash(fr);
   show(records);
   const count = ["", "one thing", "two things", "three things", "four things"][records.length];
   head("Sign to finish", `One tap of your passkey signs the ${count} below. Then this page sends you back to ${new URL(ret).host}.`, "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
-  const challenge = await recordHash(fr);
   const signed = await new Promise((resolve, reject) => {
     go.onclick = () => sign(challenge, made.id).then(resolve, reject);
   });
@@ -292,7 +332,7 @@ async function createAndSign(name, templates) {
     pendingAccepted.set({ record: Object.assign({}, accept, { assertion }), link: keptAccept.link, user, machines: [custody.machine] });
     pendingAccept.clear();
   }
-  back(back_);
+  return back_;
 }
 
 // askName asks a user who said they are new to cogmer for the name their colleagues will see, which
@@ -407,16 +447,13 @@ function continueWith(name, templates) {
   };
   const makeNew = () => {
     busy();
-    askName(name, async (n) => {
+    askName(name, (n) => {
       busy();
       out.textContent = "";
-      try {
-        await createAndSign(n, templates);
-      } catch (e) {
-        choose(e.name === "NotAllowedError"
-          ? "No passkey was made, or it did not sign, so nothing was sent."
-          : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
-      }
+      const fail = (e) => choose(e.unused ? didNotSign(e) : e.name === "NotAllowedError"
+        ? "No passkey was made, or it did not sign, so nothing was sent."
+        : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
+      return createAndSign(n, templates, fail).catch(fail);
     }, () => choose(""));
   };
   // choose offers the choices, with why the user is back at them, when they are.
@@ -467,12 +504,20 @@ async function main() {
       return;
     }
     if (templates) {
-      head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`);
-      go.textContent = "Make my passkey";
-      go.onclick = async () => {
-        try { await createAndSign(name, templates); } catch (e) { out.textContent = `No passkey was made, or it did not sign: ${e.name}: ${e.message}`; }
+      // start is where the page begins, and where a passkey that is not made or does not sign brings
+      // the user back, with what happened.
+      const start = (why) => {
+        show([]);
+        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first.`);
+        out.textContent = why || "";
+        go.className = "primary";
+        go.textContent = "Make my passkey";
+        go.onclick = () => createAndSign(name, templates, fail).catch(fail);
+        go.hidden = false;
+        stop.hidden = true;
       };
-      go.hidden = false;
+      const fail = (e) => start(e.unused ? didNotSign(e) : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
+      start("");
       return;
     }
     head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key.`);
