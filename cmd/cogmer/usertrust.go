@@ -191,6 +191,15 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 	if err := checkCustody(user, link); err != nil {
 		return ChainLink{}, err
 	}
+	// The stamp a chain carries is kept from the first live act that passes, a pairing's
+	// verification among them, so that the user's chains that carry none, such as a task's
+	// whose domain's copy of chains could not be read, count here afterwards (D-370, each
+	// machine keeps the stamps of the users whose chains it has verified).
+	if link.Stamped && c.Stamp != nil {
+		if err := m.HoldStamp(user, *c.Stamp); err != nil {
+			log.Printf("identity: the stamp of %.24s was not kept: %v", user, err)
+		}
+	}
 	return link, nil
 }
 

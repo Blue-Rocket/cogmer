@@ -311,7 +311,8 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 		t.Fatalf("alice's hosted machine joined the enclave without saying it holds none of it:\n%s", out)
 	}
 
-	cloud := startApprovedTask(t, c, alice, "alice-task", noWake)
+	// Her task runs the plugin her operator distributes, which names its domain as hers does.
+	cloud := startApprovedTask(t, c, alice, "alice-task", noWake, domainVar+"=acme.test")
 	cloudS := "session-cloud-1"
 	cloudJoinByName(t, cloud, cloudS, room, 90*time.Second)
 	approveCloudJoin(t, c, cloud, alice.passkey, room)
