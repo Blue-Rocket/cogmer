@@ -17,5 +17,7 @@ signature covers that address along with the request's other signed fields.
 - *Leaving the address unsigned because it forges nothing.* It lets a third party send a
   machine's polling to an address of their choosing.
 
+**Limits.** A machine learns the relay address of a passkey user's machine from a turn it stored, relayed by another machine, with no signed request (D-103, an address belongs to a machine), and that path does not meet the condition below. A relay address is the machine's key at the relay of its user's domain, both of which the turn's verified signer and author fix, so no one can redirect a machine's polling through it.
+
 **Revisit when** a machine learns another's address by a path that does not carry a signed
 request.

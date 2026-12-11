@@ -8,4 +8,6 @@
 - *Hosting only for a user with no computer of their own.* A user whose only computer is a laptop would have no machine to answer a cloud session started while the laptop is shut.
 - *Telling a user's colleagues when the user gains a hosted machine.* Colleagues are shown each guest's operator beside the guest and before they join, and the user, on 2026-12-11: "I don't agree. we are […] disclosing these things in a general way, so it doesn't break our values not to disclose the moment that something we've […] disclosed becomes more relevant".
 
+**Limits.** Showing colleagues the operator before they join a room the user is in is not built, and a hosted machine rests on D-285 (a user with no computer of their own has a machine hosted for them) and D-309 (a user's master key is a passkey for their domain's site), neither of which is built.
+
 **Revisit when** a cloud session can take the user's lists from somewhere other than one of the user's machines.
