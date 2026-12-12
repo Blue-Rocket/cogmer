@@ -29,5 +29,3 @@ only while it is.
   and a user would not know to run it.
 - *Showing only the provenance line, or only the name.* One hides the answer and the other
   repeats what the user knows.
-
-**Limits.** On the user's own computer the name is asked on the signing page of D-426 (the signing page asks whether the user is new to cogmer before it asks for a passkey), which rests on D-309 (a user's master key is a passkey for their domain's site), whose status is not built.

@@ -28,7 +28,10 @@ var uiPage []byte
 // peer name, never on the self-asserted display name (D-021) -- two peers claimed
 // the same display name during the first two-peer run.
 type uiEvent struct {
-	EventID  string `json:"eventId"`
+	EventID string `json:"eventId"`
+	// signer is the key that signed the event, the machine or the cloud task that wrote it,
+	// which alone may add images to the turn (D-214).
+	signer   string
 	PeerID   string `json:"peerId"`
 	PeerName string `json:"peerName"`
 	Display  string `json:"userDisplayName"`
@@ -269,7 +272,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			lastTurn[e.PeerID] = turnTime(t, now)
 		}
 		ue := uiEvent{
-			EventID: e.EventID, PeerID: e.PeerID,
+			EventID: e.EventID, PeerID: e.PeerID, signer: e.signerKey(),
 			Display: shownName(e.UserDisplayName), Label: shownLabel(shown, e.PeerID),
 			Verified:  e.PeerID == self || d.members.IsVerified(e.PeerID),
 			EventType: e.EventType, Content: e.Content, Clock: ts,
@@ -314,8 +317,10 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 }
 
 // mergeImageEvents puts the images of each image event into the turn it points at. Only the
-// author of a turn can add images to it: an image event from anyone else is not shown, since
-// it would put a picture under words the author wrote.
+// machine or cloud task that signed a turn can add images to it (D-214, an image a host shows
+// after the prompt is sent in a second event): an image event from anyone else, another
+// machine of the same user included, is not shown, since only the turn's signer read the
+// session's transcript, and anything else would put a picture under words it did not see.
 func mergeImageEvents(st *uiState, evs []Event) {
 	at := map[string]int{}
 	for i, e := range st.Events {
@@ -323,7 +328,7 @@ func mergeImageEvents(st *uiState, evs []Event) {
 	}
 	for _, ie := range evs {
 		i, ok := at[imageEventTarget(ie.Metadata)]
-		if !ok || st.Events[i].PeerID != ie.PeerID {
+		if !ok || st.Events[i].PeerID != ie.PeerID || st.Events[i].signer != ie.signerKey() {
 			continue
 		}
 		for _, ref := range imageRefs(ie.Metadata) {

@@ -295,10 +295,17 @@ func TestOnlyThePromptsAuthorAddsImagesToItsTurn(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"images": []imageRef{ref}, "forEvent": target})
 		return b
 	}
-	st := uiState{Events: []uiEvent{{EventID: "p1", PeerID: "author"}, {EventID: "p2", PeerID: "author"}}}
+	st := uiState{Events: []uiEvent{
+		{EventID: "p1", PeerID: "author", signer: "author"},
+		{EventID: "p2", PeerID: "author", signer: "author"},
+		{EventID: "p3", PeerID: "user", signer: "laptop"},
+		{EventID: "p4", PeerID: "user", signer: "laptop"},
+	}}
 	mergeImageEvents(&st, []Event{
 		{PeerID: "author", EventType: EventUserImage, Metadata: meta("p1")},
 		{PeerID: "somebody-else", EventType: EventUserImage, Metadata: meta("p2")}, // not the author
+		{PeerID: "user", SigVersion: 4, Signer: "laptop", EventType: EventUserImage, Metadata: meta("p3")},
+		{PeerID: "user", SigVersion: 4, Signer: "phone", EventType: EventUserImage, Metadata: meta("p4")}, // the user's other machine
 		{PeerID: "author", EventType: EventUserImage, Metadata: meta("no-such-event")},
 		{PeerID: "author", EventType: EventUserImage, Metadata: json.RawMessage(`not json`)},
 	})
@@ -307,6 +314,12 @@ func TestOnlyThePromptsAuthorAddsImagesToItsTurn(t *testing.T) {
 	}
 	if len(st.Events[1].Images) != 0 {
 		t.Errorf("an image from another peer is shown under the author's turn: %+v", st.Events[1].Images)
+	}
+	if len(st.Events[2].Images) != 1 {
+		t.Errorf("the image of the machine that signed the turn is not shown: %+v", st.Events[2].Images)
+	}
+	if len(st.Events[3].Images) != 0 {
+		t.Errorf("an image from another machine of the turn's user is shown under the turn: %+v", st.Events[3].Images)
 	}
 	for i := 0; i < 3*maxImagesPerTurn; i++ {
 		mergeImageEvents(&st, []Event{{PeerID: "author", EventType: EventUserImage, Metadata: meta("p1")}})

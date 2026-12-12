@@ -8,6 +8,6 @@
 - *Offering the two places as equal choices.* A user whose first cogmer is a cloud task knows nothing yet about where an identity lives, and is asked to weigh two choices whose difference only matters later, where leading with the one that works with nothing else of theirs lets them start, and the link says what the other changes.
 - *Making the passkey on the task's page with no machine.* The passkey would certify the task and nothing else, and the user's lists, rooms and renewals would have nowhere to live once the task ended.
 
-**Limits.** The return from a hosted sign-up rests on the account service carrying `return` into the claim link it sends the user to, which the hosting service runs, and a hosted machine rests on D-285 (a user with no computer of their own has a machine hosted for them) and the computer route on D-309 (a user's master key is a passkey for their domain's site), neither of which is built. The page's commands are those of Claude Code, and a user of Codex installs as the README says.
+**Limits.** The return from a hosted sign-up rests on the account service carrying `return` into the claim link it sends the user to, which the hosting service runs, and a hosted machine rests on D-285 (a user with no computer of their own has a machine hosted for them), which is not built. The page's commands are those of Claude Code, and a user of Codex installs as the README says.
 
 **Revisit when** users who start from a cloud task are seen choosing a computer of their own more often than a hosted machine.

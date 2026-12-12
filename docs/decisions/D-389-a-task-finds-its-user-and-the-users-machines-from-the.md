@@ -8,6 +8,6 @@
 - *Computing the user's key from the assertion's signature, which yields the two keys that could have made it.* It depends on rebuilding every byte of the signed data and choosing between the two keys, where a lookup by credential depends on a copy the domain serves for recovery.
 - *Carrying the machines' addresses in the passkey's large blob, which stores a few kilobytes with a passkey.* On 2026-11-26 the sources read said that several platform authenticators and password managers declined it or failed the write, and none said whether a blob syncs with the passkey to the user's other devices (https://www.corbado.com/blog/webauthn-l3-credential-manager-support).
 
-**Limits.** A domain whose copy is down leaves the task with only the user and the machines the browser remembers, and a browser that remembers nothing of the user, such as a private window, then names no machine, so the task speaks for the user, fetches no lists and is renewed by no machine. The copy rests on D-309 (a user's master key is a passkey for their domain's site), which is not built.
+**Limits.** A domain whose copy is down leaves the task with only the user and the machines the browser remembers, and a browser that remembers nothing of the user, such as a private window, then names no machine, so the task speaks for the user, fetches no lists and is renewed by no machine.
 
 **Revisit when** a domain's copy is found down often enough that tasks approved then go without the user's lists.

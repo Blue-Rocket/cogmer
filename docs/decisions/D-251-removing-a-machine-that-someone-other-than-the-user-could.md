@@ -9,6 +9,6 @@
 - *A plain removal that leaves the old shared key with the machine.* Whoever holds the machine can use that key to add machines of their own, so the removal would look like protection and give none.
 - *A new key that the page only suggests.* A user who is unsure would skip it, and a wrong answer costs more than a new key does.
 
-**Limits.** The new shared key rests on D-309 (a user's master key is a passkey for their domain's site), which is not built. The page takes the user's word that a machine was wiped, and a machine that acknowledges erasing its keys is trusted only as far as the program running on it.
+**Limits.** The page takes the user's word that a machine was wiped, and a machine that acknowledges erasing its keys is trusted only as far as the program running on it.
 
 **Revisit when** users are found unable to remove a machine for want of their passkey.

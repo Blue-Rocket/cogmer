@@ -300,10 +300,7 @@ tree starts it at login, by a search on 2026-12-06 for launchd, systemd and Laun
 so after a restart the page reaches nothing until the user opens a session. A laptop
 with its lid closed is usually asleep.
 
-The sign-in rests on D-309 (a user's master key is a passkey for their domain's site),
-which is not built, as the sign-in of D-422 (a cloud session's page reads nothing until
-the user's passkey signs in that browser) rests on it. The copy of chains that way 3
-reads rests on D-309 as well. A copy that withholds the computer's filing leaves way 3
+A copy that withholds the computer's filing leaves way 3
 with nothing to dial, and ways 1 and 2 still work.
 
 The domain has to serve the new page at `sign.<domain>`. The page reads `/chains/` and
