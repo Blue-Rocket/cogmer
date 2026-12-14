@@ -24,8 +24,8 @@ where a machine or a page is reached, so none of these can be an arbitrary const
 **Support.**
 - Domain separation needs stability and uniqueness and does not need meaning. A tag that
   carried the product name would have to be carried forever once real events existed,
-  because an event is immutable and cannot be re-signed. D-058 (an event verifies
-  under the scheme it was signed with), D-029 (losing a room database does not end membership).
+  because an event is immutable and cannot be re-signed. D-058 (a released signature
+  scheme is current while its records are read), D-029 (losing a room database does not end membership).
 - The event tag, the sync-request tag, the offer tag and the verification tags all begin
   with it. `cmd/cogmer/keys.go`, `cmd/cogmer/auth.go`, `cmd/cogmer/offer.go`.
 - A tag that protects a live exchange, such as a sync request or a verification, needs no

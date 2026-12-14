@@ -22,8 +22,7 @@ with the end of its key until the user renames all but one (D-315, a name the us
 **Support.**
 - A peer's identifier is the user's master key, so a user who makes a new master key
   appears to this user as a peer never seen and is refused as a stranger, and nothing
-  connects the new key to the name on the old one. D-042 (peer identity is an Ed25519 key
-  pair).
+  connects the new key to the name on the old one. D-042 (a peer's identifier is the user's master public key itself).
 - The one moment the two can be connected is when somebody records the new key under a name that is in use, which is also what a substitution looks like from the host's side, and
   without the rule it passed silently. `cmd/cogmer/membership_test.go`, `TestANameMeansOneKey`.
 - A new master key is a peer on no room's guest list, so the user invites the new one again on purpose and it inherits no rooms, while forgetting the old key leaves the old key on the guest lists it was on. D-073 (forgetting a peer changes no room's guest list).

@@ -4,7 +4,7 @@
 
 **Decision.** Each side commits to a hash of its contribution, and then both reveal.
 The string derives from the two users' identifiers, which are their master public keys
-(D-042, peer identity is an Ed25519 key pair), and both fresh nonces, and each side prints
+(D-042, a peer's identifier is the user's master public key itself), and both fresh nonces, and each side prints
 two words for the two users to compare aloud on the call they are on. Each machine proves
 its presence with its own key over a connection pinned to that key (D-101, peer connections
 are TLS pinned to a key this machine has recorded), and the machine's certificate chain

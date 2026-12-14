@@ -10,8 +10,8 @@
   `84a0751:docs/phase0a-findings.md`, D-006 (compaction resets no delivery state and re-injects
   nothing).
 - An event is signed, relayed to every machine and never edited, so an event type added for one
-  purpose is part of what every machine holds from then on. D-058 (an event is verified under
-  the scheme it was signed with), §7 (event model).
+  purpose is part of what every machine holds from then on. D-058 (a released signature scheme
+  is current while its records are read), §7 (event model).
 
 **Rejected.**
 - *Recording an event when a session is compacted, so that a room's history shows when it happened.*

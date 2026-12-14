@@ -3,10 +3,15 @@
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
 **Decision.** A pairing string carries the user's identifier and the address of one of the
-user's machines, and may end in `#<name>`, as in `ed25519:KEY@ENDPOINT#Alice`, carrying the
+user's machines, and may end in `#<name>`, as in `p256:POINT@cogmer.ai@cr://KEY#Alice`, carrying the
 name its sender chose when the user identity was made (D-230, a user identity is made in
-the daemon's page the first time the user needs one). `KEY` is the user's master public key
-(D-042, peer identity is an Ed25519 key pair). A guessed name is never carried. The receiver
+the daemon's page the first time the user needs one). `p256:POINT@cogmer.ai` is the user's
+identifier, their passkey's public key and the domain it belongs to (D-042, a peer's identifier
+is the user's master public key itself; D-368, a user's identifier names the domain their passkey
+belongs to), and `cr://KEY` is the machine's relay address (D-335, a machine's relay address is
+its machine key, and cogmer's relay serves it unless the address names another). The identifier
+holds an `@` of its own, as does the relay address of a domain other than `cogmer.ai`, so the
+address begins at the last `@` before its `://`. A guessed name is never carried. The receiver
 offers the name as the label of a colleague not yet recorded when they typed none, writing
 nothing until they give it (D-313, a colleague has a name only when the user gives one), and reduces it with `sanitizeName` before use.
 

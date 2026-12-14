@@ -32,7 +32,7 @@ Partial rewrite, once the root questions are answered:
 | D-025 (a machine knows peers, and a room admits guests) | who holds the colleague list and guest lists, question R2; the title |
 | D-027 (a sequence conflict is quarantined) | the conflict key is the machine, never the user |
 | D-029 (the sequence lives with the identity) | the sequence lives with the machine; the title, and D-220's citation of it |
-| D-042 (peer identity is an Ed25519 key pair) | its revisit condition has fired: a user's key is the master key, and a machine's key is certified to it |
+| D-042 (a peer's identifier is the user's master public key itself) | its revisit condition has fired: a user's key is the master key, and a machine's key is certified to it |
 | D-052 (verifying a peer is its own act) | the daemon dials a colleague's machines and keeps one certified to that user |
 | D-053 (`pair` is the machine-scope act) | `pair` is the act with a colleague, once per user; the title |
 | D-060 (`Store.Append` never derives a sequence) | its revisit condition, two machines under one identity, is answered by a counter per machine |

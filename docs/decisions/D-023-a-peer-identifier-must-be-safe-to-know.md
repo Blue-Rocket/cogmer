@@ -12,8 +12,7 @@ on receipt if it does not verify.
 - An identifier appears in every event its peer's machines create, in every interface and
   in every exchange between machines, so an identifier that gave its holder any power could not be
   protected. §6 (identity).
-- Peer identity is an Ed25519 key pair, and events are signed at origin. D-042 (peer
-  identity is an Ed25519 key pair) and D-152 (events are signed at origin over
+- A peer's identifier is a public key, and events are signed at origin. D-042 (a peer's identifier is the user's master public key itself) and D-152 (events are signed at origin over
   length-prefixed fields).
 
 **Rejected.**

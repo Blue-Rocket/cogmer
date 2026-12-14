@@ -1770,15 +1770,15 @@ exchange with each colleague, ever:
 Each prints their own string and sends it to the other:
 
 Alice:   /cogmer:self-status
-         → ed25519:M7Kd…4Fq2@198.51.100.7:4783#Alice
+         → p256:A2xQ…9fVk@cogmer.ai@cr://M7Kd…4Fq2#Alice
 
 David:   /cogmer:self-status
-         → ed25519:GoR7…IWPU@203.0.113.9:4783#David
+         → p256:Aw3T…kR8s@cogmer.ai@cr://GoR7…IWPU#David
 
 Then, on a call, both at the same time, each pasting the OTHER's:
 
-David:   /cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#Alice
-Alice:   /cogmer:peer-pair ed25519:GoR7…IWPU@203.0.113.9:4783#David
+David:   /cogmer:peer-pair p256:A2xQ…9fVk@cogmer.ai@cr://M7Kd…4Fq2#Alice
+Alice:   /cogmer:peer-pair p256:Aw3T…kR8s@cogmer.ai@cr://GoR7…IWPU#David
 
          → a page opens on each machine: ribcage tambourine
          → each says whether the other read the same two words
@@ -3339,7 +3339,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 → the page then shows each next step: make a room, invite a colleague, let them in
 
 # once with each colleague, on a call with them, both at the same time
-/cogmer:peer-pair ed25519:M7Kd…4Fq2@198.51.100.7:4783#David
+/cogmer:peer-pair p256:A2xQ…9fVk@cogmer.ai@cr://M7Kd…4Fq2#David
 → a page opens: ribcage tambourine   → both say yes → verified
 
 # or with no call, by links in a chat you both use

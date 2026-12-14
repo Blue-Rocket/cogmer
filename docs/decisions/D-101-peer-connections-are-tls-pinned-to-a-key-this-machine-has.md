@@ -13,7 +13,7 @@ a machine that has been removed (D-220, a removal is a notice, and each room's c
 - Room content is a person's prompts and whatever their Claude said back, so confidentiality
   is a requirement, and a signature proves authorship and does nothing to stop a third party
   reading. §25 (security).
-- A peer's identifier is an Ed25519 master key confirmed by the two-word comparison, so
+- A peer's identifier is the user's master public key confirmed by the two-word comparison, so
   there is no stranger for an authority to vouch for. The check disables the authority
   machinery and runs one of its own, whether the chain of the key in the certificate ends at a
   key known, which is stricter than the machinery it leaves out. `cmd/cogmer/peertls.go`, `pinnedVerifier`.

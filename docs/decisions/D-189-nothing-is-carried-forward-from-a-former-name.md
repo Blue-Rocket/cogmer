@@ -12,8 +12,8 @@ looked for, moved or mentioned.
 - Silently guessing a scheme would verify bytes whose provenance nobody checked, so a missing or
   unknown version is refused. `cmd/cogmer/keys_test.go`, `TestAnEventWithNoRecordedSchemeIsRefused`.
 - Schemes are still added and never edited, and the switch that makes that possible remains and is
-  tested, so what changed is that the set of schemes worth keeping is empty. D-058 (an event verifies
-  under the scheme it was signed with).
+  tested, so what changed is that the set of schemes worth keeping is empty. D-058 (a released signature
+  scheme is current while its records are read).
 
 **Rejected.**
 - *Keeping the old scheme and migrating the state directory.* Both would be work for a population of

@@ -24,7 +24,7 @@ quietly.
   evidence the prototype exists to gather, whether two people use it.
 - *Optimizing for two and revisiting later.* It sounds identical and permits the ceiling,
   and once an event format or an identity scheme has one, immutability makes it permanent. D-058
-  (an event verifies under the scheme it was signed with).
+  (a released signature scheme is current while its records are read).
 
 **Revisit when** evidence arrives that a third peer is wanted. That releases the first half of the
 rule, to build only for two, and not the second, which has no expiry.

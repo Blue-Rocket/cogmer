@@ -21,7 +21,7 @@ nothing secret is typed, spoken or sent, and guessing the name gains nothing.
 - *A join secret, kept until identity is cryptographic.* A secret has to remain secret
   in transit, is spent on each first meeting, and enrolls whoever intercepts it, while a
   public identifier is sent once per colleague and reveals nothing if intercepted.
-  Identity is cryptographic (D-042, peer identity is an Ed25519 key pair), and there is
+  Identity is cryptographic (D-042, a peer's identifier is the user's master public key itself), and there is
   no join token (D-026, there is no join token at all).
 - *Admitting on the room's name on a trusted network.* The name is guessable (D-134, a
   room's name is generated from two word lists, never chosen), and no network is safe
