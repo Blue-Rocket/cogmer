@@ -154,11 +154,14 @@ type custodyLine struct {
 // serveCustody answers a hosted page's "custody" line, which needs no sign-in, so that the user
 // signs once on the signing page whether or not this browser is signed in to the machine (D-373,
 // the user's passkey attests where each of their machines runs). With nothing after the verb it
-// gives the record to sign. With what the passkey gave, it takes the record into this machine's
-// chain. It needs no proof that the page is the user's: the record is fixed by this machine's user,
-// key and answer, it counts only with the user's passkey's assertion made at `sign.` under the
-// user's domain (D-411, a passkey's assertion counts only when made at `sign.` under the user's
-// domain), and taking it does only what the user signed. The session serves nothing else.
+// gives the record to sign, which the machine builds with the next serial of its counter and signs
+// with its own key (D-445, a machine's certificate is the custody record its user's passkey signs),
+// and keeps until the passkey signs it, so that a page that asks again is given the same record.
+// With what the passkey gave, it takes the record into this machine's chain. It needs no proof that
+// the page is the user's: the record is fixed by this machine's user, key, name and answer, it
+// counts only with the user's passkey's assertion made at `sign.` under the user's domain (D-411, a
+// passkey's assertion counts only when made at `sign.` under the user's domain), and taking it does
+// only what the user signed. The session serves nothing else.
 func (d *Daemon) serveCustody(c net.Conn, rest string) {
 	reply := func(status int, v any) {
 		body, _ := json.Marshal(v)
@@ -169,8 +172,12 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 		reply(200, custodyAsk{})
 		return
 	}
-	record := NewCustody(id.User, id.PeerID, d.custodyAnswer())
 	if rest == "" {
+		record, err := d.awaitedCustody()
+		if err != nil {
+			reply(500, passkeyPage{Error: err.Error()})
+			return
+		}
 		reply(200, custodyAsk{Needed: true, Restored: d.restoredAwaiting(), Record: &record, Credential: id.Passkey})
 		return
 	}
@@ -179,13 +186,46 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 		reply(400, passkeyPage{Error: "what the passkey gave does not read"})
 		return
 	}
+	d.flows.mu.Lock()
+	kept := d.flows.custody
+	d.flows.mu.Unlock()
+	if kept == nil {
+		reply(400, passkeyPage{Error: "this machine holds no record waiting for your passkey; ask for it again"})
+		return
+	}
+	record := *kept
 	record.Assertion = &Assertion{AuthenticatorData: l.Assertion.AuthenticatorData, ClientDataJSON: l.Assertion.ClientDataJSON, Signature: l.Assertion.Signature}
 	if err := d.setOwnCustody(record); err != nil {
 		reply(400, passkeyPage{Error: err.Error()})
 		return
 	}
+	d.flows.mu.Lock()
+	d.flows.custody = nil
+	d.flows.mu.Unlock()
 	d.custodySigned()
 	reply(200, identityResult{Status: "attested", User: id.User})
+}
+
+// awaitedCustody is the custody record a hosted page's "custody" line has the passkey sign: the
+// one this machine built for an earlier line, while it is still for this machine's key, name and
+// answer, or else a new one with the next serial.
+func (d *Daemon) awaitedCustody() (MachineCustody, error) {
+	id := d.id
+	name, where := id.ownName(), d.custodyAnswer()
+	d.flows.mu.Lock()
+	kept := d.flows.custody
+	d.flows.mu.Unlock()
+	if kept != nil && kept.User == id.User && kept.Machine == id.PeerID && kept.Name == name && kept.Where == where {
+		return *kept, nil
+	}
+	record, err := d.ownCustody(id.User, name, where)
+	if err != nil {
+		return MachineCustody{}, err
+	}
+	d.flows.mu.Lock()
+	d.flows.custody = &record
+	d.flows.mu.Unlock()
+	return record, nil
 }
 
 // retryPushesNow makes every record owed and not acknowledged due now, with no failed attempt

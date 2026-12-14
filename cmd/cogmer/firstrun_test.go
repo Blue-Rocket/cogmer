@@ -31,7 +31,7 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 	machine := stateKeyFrom("first/machine")
 	task := stateKeyFrom("first/task")
 	cert := NewPasskeySharedCert(user, nil, nil, stateKeyFrom("first/shared").pub)
-	cust := NewCustody(user, machine.id, CustodyControlled)
+	cust := NewCustody(user, machine.id, "laptop", 1, CustodyControlled).SignedBy(machine.priv)
 	rec := CloudTask{Scheme: cloudTaskScheme, Session: task.id, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
 	_, a := firstRunOf(t, p, cert, cust, &rec)
 
@@ -46,7 +46,8 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 		t.Errorf("the task's certificate did not verify through the first-run record: %v", err)
 	}
 
-	other := NewCustody(user, stateKeyFrom("first/other").id, CustodyControlled)
+	otherKey := stateKeyFrom("first/other")
+	other := NewCustody(user, otherKey.id, "other", 1, CustodyControlled).SignedBy(otherKey.priv)
 	other.Assertion = &a
 	if err := other.VerifyFor(user, other.Machine); err == nil || !strings.Contains(err.Error(), "does not name this record") {
 		t.Errorf("a custody record the first-run record does not name was taken: %v", err)
@@ -138,19 +139,97 @@ func TestTheFirstRunsOneTapAlsoApprovesTheTaskItStartedFrom(t *testing.T) {
 	}
 }
 
-// The bytes a custody record of a machine that is not hosted signs, frozen for the hosting side's
-// chain copy to file and check (D-373, the user's passkey attests where each of their machines
-// runs): the same record a hosted machine carries, with "controlled" or "hosted".
+// The bytes a custody record signs, frozen for the hosting side's chain copy to file and check
+// (D-373, the user's passkey attests where each of their machines runs; D-445, a machine's
+// certificate is the custody record its user's passkey signs): the user, the machine's key, its
+// name, its serial and "controlled" or "hosted".
 func TestTheCustodyRecordHashesAsFrozen(t *testing.T) {
 	for _, c := range []struct {
 		rec  MachineCustody
 		want string
 	}{
-		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyControlled), "71b8c215204cd808039588ac45e6b3eabb34605ffebde6bfe2ba43abbe3e70ef"},
-		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", CustodyHosted), "cc0b0cb19db17b52b1cce2bbafb8659cece1bf6172150b10c37aaf2bb64dedf4"},
+		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", "laptop", 1, CustodyControlled), "bdc622a590e87cdfb3f1d9950c7efc2e287bcf748d6343c773a1f5fe68932f28"},
+		{NewCustody("p256:AAAA@cogmer.ai", "ed25519:BBBB", "hosted", 2, CustodyHosted), "45535ee753883133a8f2c6b6fe9b2adf62c5d05b1738ca6b9b26e5ee9699bf0a"},
 	} {
 		if got := c.rec.Hash(); hex.EncodeToString(got[:]) != c.want {
 			t.Errorf("%+v hashes to %x, frozen as %s", c.rec, got, c.want)
 		}
+	}
+}
+
+// One assertion over a restore record counts for the custody record it names in its custody field,
+// and for no other record: not a custody record it does not name, not a removal and not a first
+// certificate (D-397, a first run's records are signed by one passkey assertion over a record that
+// names each of their hashes, as are a restored machine's custody record and retirement; D-367, a
+// machine restored from a copy taken while it ran is given a new key).
+func TestARestoreAssertionCountsOnlyForTheCustodyRecordItNames(t *testing.T) {
+	p := newSoftPasskey(t)
+	user := p.ID(t)
+	machine := stateKeyFrom("restore/new-key")
+	cust := NewCustody(user, machine.id, "laptop", 4, CustodyHosted).SignedBy(machine.priv)
+	rem, err := NewPasskeyRemoval(user, stateKeyFrom("restore/old-key").id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := func(r RestoreRecord) *Assertion {
+		h := r.Hash()
+		a := p.assert(t, h[:])
+		a.Restore = &r
+		return &a
+	}
+	a := over(RestoreRecord{Scheme: restoreScheme, Custody: HashString(cust.Hash()), Retires: HashString(rem.Hash())})
+	cust.Assertion = a
+	if err := cust.VerifyFor(user, machine.id); err != nil {
+		t.Fatalf("the custody record the restore record names was refused: %v", err)
+	}
+	rem.Assertion = a
+	if err := rem.Verify(); err == nil {
+		t.Error("a removal not marked as a retirement verified under a restore record")
+	}
+	first := NewPasskeySharedCert(user, nil, nil, stateKeyFrom("restore/shared").pub)
+	first.Assertion = over(RestoreRecord{Scheme: restoreScheme, Custody: HashString(first.Hash()), Retires: HashString(rem.Hash())})
+	if err := first.Verify(); err == nil {
+		t.Error("a first certificate verified under a restore record")
+	}
+	otherKey := stateKeyFrom("restore/other")
+	other := NewCustody(user, otherKey.id, "other", 1, CustodyHosted).SignedBy(otherKey.priv)
+	other.Assertion = a
+	if err := other.VerifyFor(user, otherKey.id); err == nil || !strings.Contains(err.Error(), "does not name this record") {
+		t.Errorf("a custody record the restore record does not name was taken: %v", err)
+	}
+	// A restore record changed after the passkey signed it signs nothing, and one assertion is over a
+	// first-run record or a restore record, never both.
+	changed := *a.Restore
+	changed.Retires = HashString([32]byte{7})
+	b := *a
+	b.Restore = &changed
+	cust.Assertion = &b
+	if err := cust.VerifyFor(user, machine.id); err == nil {
+		t.Error("a restore record changed after signing still counted")
+	}
+	both := *a
+	both.FirstRun = &FirstRun{Scheme: firstRunScheme, Shared: HashString(first.Hash()), Custody: HashString(cust.Hash())}
+	cust.Assertion = &both
+	if err := cust.VerifyFor(user, machine.id); err == nil {
+		t.Error("an assertion over a first-run record and a restore record both was taken")
+	}
+}
+
+// The bytes scheme 16 signs, which the signing page computes from the two records it shows: a
+// frozen record and its hash (D-397).
+func TestTheRestoreRecordHashesAsFrozen(t *testing.T) {
+	h := func(b byte) string {
+		var x [32]byte
+		for i := range x {
+			x[i] = b
+		}
+		return HashString(x)
+	}
+	r := RestoreRecord{Scheme: restoreScheme, Custody: h(1), Retires: h(2)}
+	if got := r.Hash(); hex.EncodeToString(got[:]) != "904e4be12ec295df769b26c0fae89118a00a670f50c5dbd148f6220502338739" {
+		t.Errorf("%+v hashes to %x", r, got)
+	}
+	if _, err := (RestoreRecord{Scheme: restoreScheme, Custody: h(1)}).signingBytes(); err == nil {
+		t.Error("a restore record that names no retirement was encoded")
 	}
 }

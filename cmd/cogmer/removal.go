@@ -313,7 +313,7 @@ func (d *Daemon) newKeyPreview() newKeyPreview {
 		_, counts := st.Removals[h]
 		name := ""
 		if ms, ok := st.Machines[r.Machine]; ok {
-			name = ms.Cert.Name
+			name = d.members.machineName(id.User, r.Machine, ms.Cert.Name)
 		}
 		out.Removals = append(out.Removals, heldRemoval{
 			Hash: hex.EncodeToString(h[:]), Machine: r.Machine, MachineName: name,
@@ -322,7 +322,7 @@ func (d *Daemon) newKeyPreview() newKeyPreview {
 	}
 	sort.Slice(out.Removals, func(i, j int) bool { return out.Removals[i].Hash < out.Removals[j].Hash })
 	for k, ms := range st.Machines {
-		out.Machines = append(out.Machines, keyMachine{Machine: k, Name: ms.Cert.Name, Serial: ms.Cert.Serial,
+		out.Machines = append(out.Machines, keyMachine{Machine: k, Name: d.members.machineName(id.User, k, ms.Cert.Name), Serial: ms.Cert.Serial,
 			Self: k == id.PeerID, Removed: ms.Removed, Current: ms.Current})
 	}
 	sort.Slice(out.Machines, func(i, j int) bool {

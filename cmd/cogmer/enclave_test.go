@@ -41,7 +41,7 @@ func newEnclaveFounder(t *testing.T, id *Identity, u *testUser) (*offlinePeer, R
 func hostedCustodyMachine(t *testing.T, u *testUser, name string) *Identity {
 	t.Helper()
 	id := u.machine(t, name)
-	c := NewCustody(u.id, id.PeerID, CustodyHosted)
+	c := NewCustody(u.id, id.PeerID, name, 1, CustodyHosted).SignedBy(id.private)
 	h := c.Hash()
 	a := u.passkey.key.assert(t, h[:])
 	c.Assertion = &a

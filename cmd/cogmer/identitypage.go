@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	_ "embed"
 	"encoding/json"
@@ -42,6 +43,9 @@ type selfFlows struct {
 	passkeyUser   string
 	// passkeyRecover is a recovery waiting for the passkey to say which it is.
 	passkeyRecover *pendingRecover
+	// custody is the custody record a hosted page's "custody" line was given to sign, which the
+	// line that carries the passkey's assertion signs (serveCustody).
+	custody *MachineCustody
 	// acked is, for each of the user's other machines, the hashes of the records it
 	// has acknowledged, so a record is sent to each until it has (D-222, a machine
 	// sends its list to every machine it knows until each has acknowledged). It is in
@@ -88,6 +92,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 
 func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/self/join", d.handleSelfJoin)
+	mux.HandleFunc("/self/custody", d.handleSelfCustody)
 	mux.HandleFunc("/self/lists", d.handleSelfLists)
 	mux.HandleFunc("/self/fetch", d.handleSelfFetch)
 	mux.HandleFunc("/self/retire", d.handleSelfRetire)
@@ -332,7 +337,7 @@ func (d *Daemon) machineViews() []machineView {
 	certs, current := d.members.displayCerts(id.User)
 	var out []machineView
 	for key, c := range certs {
-		v := machineView{Machine: key, Name: c.Name, Serial: c.Serial, Kind: c.Kind, Self: key == id.PeerID, Current: current[key]}
+		v := machineView{Machine: key, Name: d.members.machineName(id.User, key, c.Name), Serial: c.Serial, Kind: c.Kind, Self: key == id.PeerID, Current: current[key]}
 		if !v.Self && c.Kind == KindMachine {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
@@ -444,7 +449,7 @@ func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.Pr
 	}
 	// A turn carries the machine's name as the user gave it (D-233, every turn carries
 	// the name of the machine it came from).
-	next.MachineID = chain.Machine.Name
+	next.MachineID = chain.MachineName()
 	if err := saveIdentityIn(home, &next); err != nil {
 		return err
 	}
@@ -529,10 +534,13 @@ type renameRequest struct {
 	Name    string `json:"name"`
 }
 
-// handleMachineRename certifies a machine of the user again, under its key and the
-// current shared key, with a new name and the next serial (D-231). The renamed
-// machine takes the certificate as its own chain when it next exchanges lists with
-// this one, and its turns carry the new name from then (D-233).
+// handleMachineRename has the user's passkey sign a new custody record of one of the user's
+// machines, under its key, with the new name and the next serial of that machine's counter, which
+// that machine signs as well (D-445, a machine's certificate is the custody record its user's
+// passkey signs; D-231, a user's machines are managed from one command that opens the view). The
+// page is sent to the signing page, and once the passkey signs, the renamed machine signs the
+// record and takes it into its chain, and its turns carry the new name from then (D-233, every turn
+// carries the name of the machine it came from).
 func (d *Daemon) handleMachineRename(w http.ResponseWriter, r *http.Request) {
 	var req renameRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -541,15 +549,110 @@ func (d *Daemon) handleMachineRename(w http.ResponseWriter, r *http.Request) {
 	}
 	name := sanitizeName(req.Name)
 	if name == "" {
-		writeJSON(w, identityResult{Error: "Give the machine a name."})
+		writeJSON(w, passkeyPage{Error: "Give the machine a name."})
 		return
 	}
-	if err := d.certifyMachine(req.Machine, name); err != nil {
-		writeJSON(w, identityResult{Error: err.Error()})
+	page, err := d.startRename(req.Machine, name)
+	if err != nil {
+		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	d.refreshOwnChain()
-	writeJSON(w, identityResult{Status: "renamed"})
+	writeJSON(w, page)
+}
+
+// startRename builds the custody record that renames machine and has the act wait for the
+// passkey's signature: this machine's own record takes the next serial of its counter and its
+// signature now, and another machine's takes serial, or one more than the highest serial this
+// machine holds for it, and that machine's signature once the passkey has signed.
+func (d *Daemon) startRename(machine, name string) (passkeyPage, error) {
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) || id.Chain.IsTask() {
+		return passkeyPage{}, errors.New("Only a machine of a user whose identity is a passkey renames a machine.")
+	}
+	certs, _ := d.members.displayCerts(id.User)
+	if c, ok := certs[machine]; !ok || c.Kind != KindMachine {
+		return passkeyPage{}, errors.New("That is not one of your machines.")
+	}
+	held, ok := d.members.custodyOf(id.User, machine)
+	if !ok {
+		return passkeyPage{}, errors.New("This machine holds no record your passkey signed of where that machine runs, so it cannot rename it.")
+	}
+	var rec MachineCustody
+	if machine == id.PeerID {
+		var err error
+		if rec, err = d.ownCustody(id.User, name, held.Where); err != nil {
+			return passkeyPage{}, err
+		}
+	} else {
+		rec = NewCustody(id.User, machine, name, held.Serial+1, held.Where)
+	}
+	act := &passkeyAct{created: time.Now(), queue: []any{rec}, finish: func(signed []any) (any, error) {
+		return d.finishRename(signed[0].(MachineCustody))
+	}}
+	return d.awaitPasskey(act, id.Passkey)
+}
+
+// finishRename takes a renaming custody record the passkey signed: this machine's own into its
+// chain, and another machine's to that machine, to sign and take. A machine that has given the
+// record's serial already answers with its next, and the page is sent to have the passkey sign the
+// record again with that serial (D-445, a machine's certificate is the custody record its user's
+// passkey signs).
+func (d *Daemon) finishRename(c MachineCustody) (any, error) {
+	if c.Machine == d.id.PeerID {
+		if err := d.setOwnCustody(c); err != nil {
+			return nil, err
+		}
+		d.custodySigned()
+		return identityResult{Status: "renamed"}, nil
+	}
+	signed, err := d.askToSignCustody(c)
+	var lower errCustodySerial
+	if errors.As(err, &lower) && lower.got < lower.next {
+		again := NewCustody(c.User, c.Machine, c.Name, lower.next, c.Where)
+		act := &passkeyAct{created: time.Now(), queue: []any{again}, finish: func(signed []any) (any, error) {
+			return d.finishRename(signed[0].(MachineCustody))
+		}}
+		return d.awaitPasskey(act, d.id.Passkey)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("The machine did not take its new name: %v", err)
+	}
+	body, err := json.Marshal(signed)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := d.members.PutIdentityRecord(RecordCustody, d.id.User, body); err != nil {
+		return nil, err
+	}
+	d.notify()
+	return identityResult{Status: "renamed"}, nil
+}
+
+// custodyOf is the custody record of machine that counts among those this machine keeps for user:
+// of those that verify, the one with the highest serial, then the lowest hash (D-224, a conflict
+// between identity records goes to the higher serial, then to the lowest hash).
+func (m *Membership) custodyOf(user, machine string) (MachineCustody, bool) {
+	var best MachineCustody
+	found := false
+	for _, c := range m.custodyRecords(user, machine) {
+		if c.VerifyFor(user, machine) != nil {
+			continue
+		}
+		h, bh := c.Hash(), best.Hash()
+		if !found || c.Serial > best.Serial || (c.Serial == best.Serial && bytes.Compare(h[:], bh[:]) < 0) {
+			best, found = c, true
+		}
+	}
+	return best, found
+}
+
+// machineName is the name machine carries among user's machines: the one its custody record that
+// counts gives it, or else fallback, the name its certificate gives it.
+func (m *Membership) machineName(user, machine, fallback string) string {
+	if c, ok := m.custodyOf(user, machine); ok {
+		return c.Name
+	}
+	return fallback
 }
 
 // certifyMachine signs a certificate for one of the user's machines with this
@@ -618,7 +721,7 @@ func (d *Daemon) refreshOwnChain() {
 	defer d.mu.Unlock()
 	next := *d.id
 	next.Chain = &chain
-	next.MachineID = chain.Machine.Name
+	next.MachineID = chain.MachineName()
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
 		return
 	}

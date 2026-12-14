@@ -73,12 +73,15 @@ export function signingBytes(r) {
       b.num(5);
       b.str(r.user); b.str(r.machine); b.str(r.page); b.str(r.pageKey); b.str(r.challenge);
       return b.done();
-    case 6:
-      // Where one of the user's machines runs, in the user's own word (D-373).
+    case 14:
+      // One of the user's machines, its name, its serial and where it runs, in the user's own word,
+      // which the machine signs as well (D-373; D-445, a machine's certificate is the custody record
+      // its user's passkey signs). The machine's signature is not among the bytes.
       if (r.where !== "controlled" && r.where !== "hosted") break;
-      b.str(NS + "/machine-custody/v6");
-      b.num(6);
-      b.str(r.user); b.str(r.machine); b.str(r.where);
+      if (typeof r.name !== "string" || !r.name || !Number.isSafeInteger(r.serial) || r.serial < 1) break;
+      b.str(NS + "/machine-custody/v14");
+      b.num(14);
+      b.str(r.user || ""); b.str(r.machine); b.str(r.name); b.num(r.serial); b.str(r.where);
       return b.done();
     case 7:
       // A cloud task's key taking part in one more room for the user (D-381).
@@ -105,6 +108,14 @@ export function signingBytes(r) {
       b.str(NS + "/first-run/v9");
       b.num(9);
       b.str(hashField(r.shared)); b.str(hashField(r.custody)); b.str(hashField(r.task)); b.str(hashField(r.accepts));
+      return b.done();
+    case 16:
+      // A restore: the hashes of a restored machine's custody record and the retirement of its old
+      // key, which one assertion signs together (D-397; D-367).
+      if (!r.custody || !r.retires) break;
+      b.str(NS + "/restore/v16");
+      b.num(16);
+      b.str(hashField(r.custody)); b.str(hashField(r.retires));
       return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
@@ -137,10 +148,11 @@ export async function describe(r, disowned) {
     lines.push(["You", r.user]);
     lines.push(["Machine it removes", r.machine]);
     lines.push(["Rooms where some of its turns still count", String(r.cutoffs.length)]);
-  } else if (r.scheme === 6) {
-    lines.push(["What", "where one of your machines runs"]);
+  } else if (r.scheme === 14) {
+    lines.push(["What", "one of your machines and where it runs"]);
     lines.push(["You", r.user]);
     lines.push(["Machine", r.machine]);
+    lines.push(["Its name", r.name]);
     // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
     lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + String(r.user || "").split("@").pop() : "a computer you control"]);
   } else if (r.scheme === 7) {
@@ -158,7 +170,7 @@ export async function describe(r, disowned) {
       : "accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
-  } else if (r.scheme === 9) {
+  } else if (r.scheme === 9 || r.scheme === 16) {
     lines.push(["What", "the records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
     lines.push(["What", "signing in to your page on this browser"]);
@@ -173,15 +185,18 @@ export async function describe(r, disowned) {
 
 // signedElsewhere is why the page signs record for no page that sends it here, or "" when it may.
 // A cloud session's joining a room is signed only on that session's own page, which shows the room
-// it reads (D-382), and a first-run record only in the visit that makes the passkey, which builds
-// it from the records it shows, since the record names only hashes and shows nothing of what it
-// signs (D-397).
+// it reads (D-382), a first-run record only in the visit that makes the passkey, which builds it
+// from the records it shows, and a restore record only from the two records it names, since either
+// names only hashes and shows nothing of what it signs (D-397).
 export function signedElsewhere(record) {
   if (record.scheme === 7 || record.scheme === 8) {
     return "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
   }
   if (record.scheme === 9) {
     return "Nothing to do: the records of a first run are signed only while your passkey is made, on this page, which shows each of them.";
+  }
+  if (record.scheme === 16) {
+    return "Nothing to do: a restore is signed only from the records it names, which this page shows.";
   }
   return "";
 }
@@ -252,14 +267,18 @@ export function accountReturnAllowed(address, site) {
 }
 
 // hostedJoinTemplate is the custody record join mode is sent to have the passkey sign, once it reads
-// as one that says a machine is hosted and names no user yet, for the page to fill in the user the
-// passkey is; any other record throws, so that join mode signs nothing else.
+// as one that says a machine is hosted, with its name and the first serial of its counter, and names
+// no user yet, for the page to fill in the user the passkey is; any other record throws, so that join
+// mode signs nothing else (D-439, a user with an identity gets a hosted machine through the account
+// service). The machine's signature, when the record carries one, is kept as it is.
 export function hostedJoinTemplate(t) {
-  if (!t || typeof t !== "object" || t.scheme !== 6 || t.where !== "hosted" || typeof t.machine !== "string" || !t.machine ||
-    t.user || t.assertion) {
+  if (!t || typeof t !== "object" || t.scheme !== 14 || t.where !== "hosted" || typeof t.machine !== "string" || !t.machine ||
+    typeof t.name !== "string" || !t.name || t.serial !== 1 || t.user || t.assertion) {
     throw new Error("the page that sent you here asked to sign something other than where a new hosted machine of yours runs");
   }
-  return { scheme: 6, machine: t.machine, where: "hosted" };
+  const r = { scheme: 14, machine: t.machine, name: t.name, serial: 1, where: "hosted" };
+  if (typeof t.signature === "string") r.signature = t.signature;
+  return r;
 }
 
 // userFromSPKI is the identifier of the user whose passkey has the public key spki, a P-256 key in
@@ -277,11 +296,12 @@ export function userFromSPKI(spki, site) {
 }
 
 // completeTemplate is a record the daemon sent before the passkey was made, with the user the new
-// passkey is filled in. Only a first shared-key certificate and a custody record come this way,
-// each with no user yet, so that the page signs nothing else in the visit that makes the passkey.
+// passkey is filled in and every other field, the machine's signature among them, as it came.
+// Only a first shared-key certificate and a custody record come this way, each with no user yet, so
+// that the page signs nothing else in the visit that makes the passkey.
 export function completeTemplate(t, user) {
   const firstCert = t.scheme === 2 && t.version === 1 && !t.previous && !t.disowns;
-  if (!(firstCert || t.scheme === 6) || t.user || t.assertion) {
+  if (!(firstCert || t.scheme === 14) || t.user || t.assertion) {
     throw new Error("the page that sent you here asked to sign, with a new passkey, a record other than your first key and where this machine runs");
   }
   return Object.assign({}, t, { user });

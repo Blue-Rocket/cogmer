@@ -680,10 +680,13 @@ async function newKeyForm(msg, rm){
   };
 }
 
+// A new name is a new custody record of the machine, which the passkey signs on the signing page
+// (D-445, a machine's certificate is the custody record its user's passkey signs).
 async function rename(machine){
   const name = prompt('What should this machine be called?');
   if(!name) return;
   const res = await post('/machines/rename', {machine, name}).catch(e => ({error:e.message}));
+  if(res.status === 'sign'){ afterPasskey(res); return; }
   state = await post('/identity/state');
   machines(res.error);
 }

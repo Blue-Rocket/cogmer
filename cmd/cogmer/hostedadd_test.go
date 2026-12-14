@@ -21,7 +21,7 @@ import (
 // hands it back to the account service.
 func hostedCustody(t *testing.T, p *softPasskey, machine, where string) MachineCustody {
 	t.Helper()
-	c := NewCustody(p.ID(t), machine, where)
+	c := NewCustody(p.ID(t), machine, hostedMachineName, 1, where)
 	h := c.Hash()
 	a := p.assert(t, h[:])
 	c.Assertion = &a
@@ -74,7 +74,7 @@ func TestAHostedJoinRefusesARecordForAnotherKeyOrThatSaysControlled(t *testing.T
 	reachOnly(t, map[string]string{e.d.id.PeerID: e.addr})
 	k := newPageKey(t)
 
-	unsigned := NewCustody(p.ID(t), h.d.id.PeerID, CustodyHosted)
+	unsigned := NewCustody(p.ID(t), h.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
 	other := newPasskeyUserKey(t)
 	for name, c := range map[string]MachineCustody{
 		"another key":  hostedCustody(t, p, other, CustodyHosted),

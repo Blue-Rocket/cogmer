@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -144,15 +145,61 @@ func (d *Daemon) handleHostedJoin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, identityResult{Error: "The record your passkey signed does not say this machine is hosted, so this machine does not take it."})
 		return
 	}
-	if err := cust.VerifyFor(user, d.id.PeerID); err != nil {
+	if err := cust.verifyPasskey(user, d.id.PeerID); err != nil {
 		writeJSON(w, identityResult{Error: "The record your passkey signed is not for this machine: " + err.Error()})
+		return
+	}
+	// The machine signs a record it is handed only when its serial is the counter's next, so that
+	// no page sets a serial the machine has not reached (D-445, a machine's certificate is the
+	// custody record its user's passkey signs; D-439, a user with an identity gets a hosted machine
+	// through the account service).
+	signed, err := d.signHandedCustody(cust)
+	if err != nil {
+		writeJSON(w, identityResult{Error: err.Error()})
 		return
 	}
 	var filed []filedChain
 	if req.Credential != "" {
 		filed, _ = taskLookup(d, req.Credential)
 	}
-	writeJSON(w, d.joinUser(user, cust, hostedMachineName, req.Machines, filed))
+	writeJSON(w, d.joinUser(user, signed, signed.Name, req.Machines, filed))
+}
+
+// errCustodySerial is a custody record handed to this machine whose serial is not its counter's
+// next, with that next serial, so that the page that prepared it can have the passkey sign it again
+// with that serial.
+type errCustodySerial struct{ got, next uint64 }
+
+func (e errCustodySerial) Error() string {
+	if e.got > e.next {
+		return fmt.Sprintf("The record carries serial %d, above %d, the next this machine gives, so it does not take it.", e.got, e.next)
+	}
+	return fmt.Sprintf("The record carries serial %d, and this machine has given that serial already; it takes the record again with serial %d.", e.got, e.next)
+}
+
+// signHandedCustody signs, with this machine's key, a custody record of its key that the passkey
+// signed and a page or another of the user's machines handed it, once its serial is the next of the
+// machine's counter, which it records first with the record's hash (D-445, a machine's certificate
+// is the custody record its user's passkey signs). The record it signed last is signed again when it
+// is handed again, since that gives no serial anew.
+func (d *Daemon) signHandedCustody(c MachineCustody) (MachineCustody, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := *d.id
+	again := c.Serial == next.CustodySerial && next.HandedCustody != "" && next.HandedCustody == HashString(c.Hash())
+	if want := next.CustodySerial + 1; c.Serial != want && !again {
+		return MachineCustody{}, errCustodySerial{got: c.Serial, next: want}
+	}
+	next.CustodySerial, next.HandedCustody = c.Serial, HashString(c.Hash())
+	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
+		return MachineCustody{}, err
+	}
+	d.id = &next
+	signed := c.SignedBy(next.private)
+	if err := signed.VerifyFor(c.User, next.PeerID); err != nil {
+		return MachineCustody{}, err
+	}
+	return signed, nil
 }
 
 // machineChain is what the account service needs to have the operator certify this machine as

@@ -296,7 +296,7 @@ function didNotSign(e) {
 async function signFirstRun(made, name, templates) {
   const user = userFromSPKI(unb64u(made.publicKey), SITE);
   const [cert, custody] = templates.map((t) => completeTemplate(t, user));
-  if (!cert || cert.scheme !== 2 || !custody || custody.scheme !== 6) throw new Error("the page that sent you here sent no first key and no record of where the machine runs");
+  if (!cert || cert.scheme !== 2 || !custody || custody.scheme !== 14) throw new Error("the page that sent you here sent no first key and no record of where the machine runs");
   let task = null;
   const kept = pendingTaskRecord.get();
   if (kept && kept.record) {
@@ -597,7 +597,7 @@ async function main() {
         const s = await sign(challenge, params.get("id"));
         // A machine whose place the passkey signs is the user's, which a cloud task's page names to
         // the task it approves (D-386).
-        if (record.scheme === 6) remember(record.user, s.id, record.machine);
+        if (record.scheme === 14) remember(record.user, s.id, record.machine);
         back(s);
       } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
     };

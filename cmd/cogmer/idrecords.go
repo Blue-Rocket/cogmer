@@ -158,6 +158,16 @@ func (c Chain) UserID() string {
 	return c.Shared.User
 }
 
+// MachineName is the name the chain gives its machine: the one its custody record gives, which
+// the passkey and the machine signed (D-445, a machine's certificate is the custody record its user's
+// passkey signs), or else the one its certificate gives.
+func (c Chain) MachineName() string {
+	if c.Custody != nil && c.Custody.Machine == c.Machine.Machine && c.Custody.Name != "" {
+		return c.Custody.Name
+	}
+	return c.Machine.Name
+}
+
 // ChainLink is what a verified chain says about the key at its end.
 type ChainLink struct {
 	User          string
@@ -726,6 +736,7 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		}
 		cust := *c.Custody
 		link.Custody = &cust
+		link.Name = cust.Name
 	}
 	if c.Hosting != nil {
 		h, err := c.Hosting.Verify(user, m.Machine)

@@ -44,6 +44,10 @@ type pendingPasskeyCreate struct {
 	// passkey so that the signing page can be sent the records it signs, with only the user
 	// left for it to fill in, and make the passkey and sign them in one visit (D-309).
 	shared, machinePriv ed25519.PrivateKey
+	// serial is the serial of the machine's counter that its custody record carries, recorded
+	// before the record goes to the signing page (D-445, a machine's certificate is the custody
+	// record its user's passkey signs).
+	serial uint64
 }
 
 // startPasskeyCreate makes the first shared key and the machine's key of an identity about to
@@ -57,13 +61,17 @@ func (d *Daemon) startPasskeyCreate(pc *pendingPasskeyCreate) (passkeyPage, erro
 	}
 	// A new user takes this machine's key.
 	machinePriv := d.id.private
-	pc.created, pc.shared, pc.machinePriv = time.Now(), shared, machinePriv
+	serial, err := d.takeCustodySerial()
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	pc.created, pc.shared, pc.machinePriv, pc.serial = time.Now(), shared, machinePriv, serial
 	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
 	d.flows.mu.Lock()
 	d.flows.passkeyCreate = pc
 	d.flows.mu.Unlock()
 	return passkeyPage{Status: "create", Create: pc.display, Templates: []any{
-		NewPasskeySharedCert("", nil, nil, sharedPub), NewCustody("", machineKey, pc.where),
+		NewPasskeySharedCert("", nil, nil, sharedPub), NewCustody("", machineKey, pc.machine, serial, pc.where),
 	}}, nil
 }
 
@@ -185,7 +193,10 @@ func (d *Daemon) takeAssertion(req passkeySigned, user string) (*passkeyAct, err
 		if r.User != user {
 			return nil, errors.New("the record waiting is for another user")
 		}
-		if err := r.VerifyFor(user, r.Machine); err != nil {
+		// A record of another machine waits for that machine's own signature, which it gives once
+		// the passkey has signed (D-445, a machine's certificate is the custody record its user's
+		// passkey signs).
+		if err := r.verifyPasskey(user, r.Machine); err != nil {
 			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
 		}
 		rec = r
@@ -327,7 +338,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	cert := NewPasskeySharedCert(user, nil, nil, shared.Public().(ed25519.PublicKey))
 	credential := req.Credential
 	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
-	cust := NewCustody(user, machineKey, pc.where)
+	cust := NewCustody(user, machineKey, pc.machine, pc.serial, pc.where)
 	// The signing page made the passkey and signed both records with one assertion in the same
 	// visit, so the identity is made here once it verifies, for the user the new passkey's key is.
 	if len(req.Signed) != 1 {
@@ -336,7 +347,7 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 	}
 	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(cert.Hash()), Custody: HashString(cust.Hash()), Task: req.Task, Accepts: req.Accepts}
 	if cert, err = signedCert(cert, req.Signed[0], user, &fr); err == nil {
-		cust, err = signedCustody(cust, req.Signed[0], user, &fr)
+		cust, err = signedCustody(cust, req.Signed[0], user, &fr, machinePriv)
 	}
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
@@ -388,11 +399,18 @@ func signedCert(c SharedKeyCert, s passkeySigned, user string, fr *FirstRun) (Sh
 
 // signedCustody is the machine's custody record with the assertion the signing page gave over the
 // first-run record fr, or over the record itself when fr is nil, once the assertion verifies for
-// user and the machine.
-func signedCustody(c MachineCustody, s passkeySigned, user string, fr *FirstRun) (MachineCustody, error) {
+// user, and then with the signature of priv, the machine's key, which signs only once the passkey
+// has (D-397, a first run's records are signed by one passkey assertion over a record that names
+// each of their hashes; D-445, a machine's certificate is the custody record its user's passkey
+// signs).
+func signedCustody(c MachineCustody, s passkeySigned, user string, fr *FirstRun, priv ed25519.PrivateKey) (MachineCustody, error) {
 	c.Assertion = &Assertion{AuthenticatorData: s.AuthenticatorData, ClientDataJSON: s.ClientDataJSON, Signature: s.Signature, FirstRun: fr}
-	if err := c.VerifyFor(user, c.Machine); err != nil {
+	if err := c.verifyPasskey(user, c.Machine); err != nil {
 		return c, fmt.Errorf("The passkey's signature on where this machine runs was refused: %v.", err)
+	}
+	c = c.SignedBy(priv)
+	if err := c.VerifyFor(user, c.Machine); err != nil {
+		return c, fmt.Errorf("This machine's signature on where it runs was refused: %v.", err)
 	}
 	return c, nil
 }

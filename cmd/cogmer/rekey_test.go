@@ -329,7 +329,7 @@ func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *test
 	}
 	// A signature over another answer, as a page that put "controlled" before the user would get, is
 	// not taken.
-	wrong := NewCustody(rm.user, rm.r.New, CustodyControlled)
+	wrong := NewCustody(rm.user, rm.r.New, ask.Record.Name, ask.Record.Serial, CustodyControlled)
 	wh := wrong.Hash()
 	line, _ := json.Marshal(custodyLine{Assertion: rm.pk.assert(t, wh[:])})
 	if status, body := custodyOnPage(t, b, string(line)); status == "200" || !awaitsCustody(b.d.id) {
@@ -616,11 +616,11 @@ func TestAReKeyRefusesWhatItCannotDoAndFinishesWhatItStarted(t *testing.T) {
 // a cutoff or at another level (D-367; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func TestARetirementLeavesEveryEventCountingUnlessACutoffLimitsIt(t *testing.T) {
 	u := newTestUser(t)
-	pub, _, err := ed25519.GenerateKey(nil)
+	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain := u.chainFor(pub, "hosted")
+	chain := u.chainFor(priv, "hosted")
 	machine := PeerIDFromPublic(pub)
 	ret, err := SignRetirement(u.shared, u.version, u.id, machine)
 	if err != nil {

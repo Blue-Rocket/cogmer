@@ -51,10 +51,18 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id + ", and every key after it"}},
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
-			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, CustodyControlled).Hash()),
-				Shows: []string{"where one of your machines runs", m.id, "It runs on: a computer you control"}},
-			{Name: "custody, hosted", Record: NewCustody(u.id(t), m.id, CustodyHosted), Hash: hx(NewCustody(u.id(t), m.id, CustodyHosted).Hash()),
+			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()),
+				Shows: []string{"one of your machines and where it runs", m.id, "Its name: laptop", "It runs on: a computer you control"}},
+			{Name: "custody, hosted", Record: NewCustody(u.id(t), m.id, "hosted", 1, CustodyHosted), Hash: hx(NewCustody(u.id(t), m.id, "hosted", 1, CustodyHosted).Hash()),
 				Shows: []string{"It runs on: a computer hosted by " + testDomain}},
+			// The machine's own signature is not among the bytes, so the page hashes a record that
+			// carries it as the daemon does (D-445, a machine's certificate is the custody record its
+			// user's passkey signs).
+			{Name: "custody, signed by its machine", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).SignedBy(m.priv),
+				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Its name: laptop"}},
+			{Name: "restore", Record: RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunFixture().Shared},
+				Hash:  hx(RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunFixture().Shared}.Hash()),
+				Shows: []string{"signed together"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"a cloud task taking part in one of your rooms", "Room's identifier: room-a", "Task's key: " + m.id}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
@@ -79,7 +87,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				t.Fatal(err)
 			}
 			first := NewPasskeySharedCert("", nil, nil, u.sharedKey("one").pub)
-			custody := NewCustody("", m.id, CustodyControlled)
+			custody := NewCustody("", m.id, "laptop", 1, CustodyControlled)
 			filledFirst, filledCustody := first, custody
 			filledFirst.User, filledCustody.User = p.ID(t), p.ID(t)
 			return map[string]any{
@@ -101,17 +109,23 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{c1, "http://127.0.0.1:4782/identity", true},
 		},
 		// Records no passkey signs, which the page refuses to encode: a removal of a cloud key under
-		// scheme 4 and a custody record that answers cloud, read by no release (D-438, a cloud
-		// session speaks for its user only as a task their passkey approves).
+		// scheme 4, a custody record that answers cloud, read by no release (D-438, a cloud session
+		// speaks for its user only as a task their passkey approves), a custody record with no name
+		// or no serial, and one under scheme 6, which no release signed (D-058, a released signature
+		// scheme is current while its records are read).
 		"unsignable": []any{
 			map[string]any{"scheme": 4, "user": u.id(t), "machine": m.id, "signerLevel": 3, "signer": u.id(t), "signerVersion": 0,
 				"sessionCutoffs": []any{map[string]any{"room": "room-a", "session": m.id, "sequence": 3}}},
-			map[string]any{"scheme": 6, "user": u.id(t), "machine": m.id, "where": "cloud"},
+			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "name": "laptop", "serial": 1, "where": "cloud"},
+			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "serial": 1, "where": "controlled"},
+			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "name": "laptop", "serial": 0, "where": "controlled"},
+			map[string]any{"scheme": 6, "user": u.id(t), "machine": m.id, "where": "controlled"},
 		},
 		// Records the page signs for no page that sends it here, in mode=sign: a cloud session's
-		// joining and task, and a first-run record, which names only hashes (D-397).
+		// joining and task, a first-run record and a restore record, which name only hashes (D-397).
 		"elsewhere": [][2]any{
 			{map[string]any{"scheme": 9, "shared": hx(c1.Hash()), "custody": hx(c1.Hash())}, true},
+			{map[string]any{"scheme": restoreScheme, "custody": hx(c1.Hash()), "retires": hx(c1.Hash())}, true},
 			{map[string]any{"scheme": 7}, true},
 			{map[string]any{"scheme": 8}, true},
 			{c1, false},

@@ -126,7 +126,7 @@ func TestAJoinRecordVerifiesOnlyForItsUsersPasskeyAndItsSession(t *testing.T) {
 	// A machine's chain carries no join record, and a machine needs none.
 	laptop := stateKeyFrom("cloud-user/laptop")
 	machine := Chain{Shared: f.u.share(1), Machine: f.u.certify(1, laptop, KindMachine, "laptop", 2),
-		Stamp: testStamp(t, f.u.id()), Custody: testCustody(t, f.u.p.key, f.u.id(), laptop.id)}
+		Stamp: testStamp(t, f.u.id()), Custody: testCustody(t, f.u.p.key, f.u.id(), laptop.priv)}
 	link, err := f.m.checkLiveChain(f.u.id(), laptop.id, machine, time.Now())
 	if err != nil {
 		t.Fatal(err)

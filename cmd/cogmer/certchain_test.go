@@ -29,10 +29,7 @@ func TestAHostedMachineThatLeavesOutItsOperatorsCertificatesIsStillJudgedByThem(
 		t.Error("a hosted machine passed a live act with no operator certificates and none kept")
 	}
 	controlled := bare
-	cust := NewCustody(f.user.id(), f.machine.id, CustodyControlled)
-	h := cust.Hash()
-	a := f.user.p.key.assert(t, h[:])
-	cust.Assertion = &a
+	cust := signedTestCustody(t, f.user.p.key, NewCustody(f.user.id(), f.machine.id, "machine", 1, CustodyControlled), f.machine.priv)
 	controlled.Custody = &cust
 	if _, err := m.checkLiveChain(f.user.id(), f.machine.id, controlled, now); err != nil {
 		t.Errorf("a machine whose passkey says its user controls the computer needs an operator's certificates: %v", err)
@@ -93,13 +90,13 @@ func TestALiveActRefusesASharedKeyCertificateOffTheResolvedChain(t *testing.T) {
 	}
 	real := stateKeyFrom("orph/real")
 	realChain := Chain{Shared: c2, Machine: u.certify(t, "two", 2, real, "real", 1), Stamp: testStamp(t, id),
-		Custody: testCustody(t, u.key, id, real.id)}
+		Custody: testCustody(t, u.key, id, real.priv)}
 	if _, err := m.checkLiveChain(id, real.id, realChain, time.Now()); err != nil {
 		t.Fatalf("the real chain is refused: %v", err)
 	}
 	evil := stateKeyFrom("orph/evil")
 	ec := Chain{Shared: u.sign(t, orphanCert(t, u)), Machine: u.certify(t, "evil", 1<<40, evil, "evil", 1),
-		Stamp: testStamp(t, id), Custody: testCustody(t, u.key, id, evil.id)}
+		Stamp: testStamp(t, id), Custody: testCustody(t, u.key, id, evil.priv)}
 	if _, err := m.checkLiveChain(id, evil.id, ec, time.Now()); err == nil {
 		t.Error("a certificate whose chain leads to no certificate held passed a live act")
 	}
@@ -116,7 +113,7 @@ func TestALiveActRefusesASharedKeyCertificateOffTheResolvedChain(t *testing.T) {
 	c3 := u.cert(t, "three", &c2, nil)
 	next := stateKeyFrom("orph/next")
 	nc := Chain{Shared: c3, Machine: u.certify(t, "three", 3, next, "next", 1), Stamp: testStamp(t, id),
-		Custody: testCustody(t, u.key, id, next.id)}
+		Custody: testCustody(t, u.key, id, next.priv)}
 	if _, err := m.checkLiveChain(id, next.id, nc, time.Now()); err != nil {
 		t.Errorf("a certificate one past the head held is refused: %v", err)
 	}
@@ -134,7 +131,7 @@ func TestAFirstRunAssertionOverAnOrphanCertificateGivesNoLiveMachine(t *testing.
 	}
 	bogus := orphanCert(t, u)
 	evil := stateKeyFrom("opq/evil")
-	cust := NewCustody(id, evil.id, CustodyControlled)
+	cust := NewCustody(id, evil.id, "evil", 1, CustodyControlled).SignedBy(evil.priv)
 	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(bogus.Hash()), Custody: HashString(cust.Hash())}
 	fh := fr.Hash()
 	a := u.key.assert(t, fh[:])
@@ -174,7 +171,7 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	// A custody record named only in the shared slot, and a first certificate named only in the
 	// custody slot, are covered by neither.
 	machine := stateKeyFrom("fr/first")
-	cust := NewCustody(id, machine.id, CustodyControlled)
+	cust := NewCustody(id, machine.id, "first", 1, CustodyControlled).SignedBy(machine.priv)
 	first := NewPasskeySharedCert(id, nil, nil, u.sharedKey("one").pub)
 	cust.Assertion = firstRunOver(cust.Hash(), first.Hash())
 	if err := cust.VerifyFor(id, machine.id); err == nil {
@@ -203,8 +200,8 @@ func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *te
 	m := testMembership(t)
 	trust := pinTrust{knows: func(string) bool { return true }, live: func(string, string, Chain) error { return nil }}
 	u := newPhraseTestUser(t)
-	pub, _, _ := ed25519.GenerateKey(nil)
-	c := u.chainFor(pub, "m")
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	c := u.chainFor(priv, "m")
 	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err != nil {
 		t.Fatalf("a phrase identity's machine fails the check every live act makes, so the test shows nothing: %v", err)
 	}
@@ -215,11 +212,11 @@ func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *te
 		t.Error("a phrase identity's machine may connect")
 	}
 	p := newTestUser(t)
-	ppub, _, _ := ed25519.GenerateKey(nil)
+	ppub, ppriv, _ := ed25519.GenerateKey(nil)
 	if err := refuseColleagueWithoutPasskey(p.id); err != nil {
 		t.Errorf("a passkey user is refused: %v", err)
 	}
-	if err := pinChain(trust, "", PeerIDFromPublic(ppub), p.chainFor(ppub, "m")); err != nil {
+	if err := pinChain(trust, "", PeerIDFromPublic(ppub), p.chainFor(ppriv, "m")); err != nil {
 		t.Errorf("a passkey user's machine is refused a connection: %v", err)
 	}
 }
@@ -244,8 +241,8 @@ func TestALiveActRefusesATaskWhoseCertificateEndsTooFarAhead(t *testing.T) {
 func TestAnEventOfAMachineWithNoCustodyRecordDoesNotCount(t *testing.T) {
 	m := testMembership(t)
 	u := newPasskeyTestUser(t, "ev")
-	pub, _, _ := ed25519.GenerateKey(nil)
-	c := u.chainFor(pub, "m")
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	c := u.chainFor(priv, "m")
 	cust := c.Custody
 	c.Custody = nil
 	link, err := m.UserState(u.id, &c).CheckEvent(c, PeerIDFromPublic(pub))
@@ -283,8 +280,8 @@ func newStampKeyCert(t testing.TB, key stateKey) StampKeyCert {
 func TestAStampUnderAWithdrawnKeyCountsForNothingUntilTheUserIsStampedAgain(t *testing.T) {
 	m := testMembership(t)
 	u := newPasskeyTestUser(t, "st")
-	pub, _, _ := ed25519.GenerateKey(nil)
-	c := u.chainFor(pub, "m")
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	c := u.chainFor(priv, "m")
 	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err != nil {
 		t.Fatalf("a stamped user is refused: %v", err)
 	}
@@ -324,8 +321,8 @@ func TestAStampUnderAWithdrawnKeyCountsForNothingUntilTheUserIsStampedAgain(t *t
 func TestAUserOfARevokedOperatorCountsAgainWithAStampFromTheNextKey(t *testing.T) {
 	m := testMembership(t)
 	u := newPasskeyTestUser(t, "lapsed")
-	pub, _, _ := ed25519.GenerateKey(nil)
-	c := u.chainFor(pub, "m")
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	c := u.chainFor(priv, "m")
 	operator := stateKeyFrom("operator/test")
 	if took, err := m.HoldRevocations(signRevocations(t, testRoot(), 1, testStampKey.id, operator.id)); err != nil || !took {
 		t.Fatal(took, err)

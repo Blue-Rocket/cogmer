@@ -260,7 +260,7 @@ func TestOnlyTheUsersOwnPasskeyAddsAMachineAndARemovedKeyIsNotAddedAgain(t *test
 func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
-	cust := NewCustody(p.ID(t), b.d.id.PeerID, CustodyControlled)
+	cust := NewCustody(p.ID(t), b.d.id.PeerID, "desk", 1, CustodyControlled).SignedBy(b.d.id.private)
 	h := cust.Hash()
 	as := p.assert(t, h[:])
 	cust.Assertion = &as
@@ -283,7 +283,7 @@ func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 		}
 	}
 	// A record the passkey did not sign for this key is refused in the handshake.
-	other := NewCustody(p.ID(t), a.d.id.PeerID, CustodyControlled)
+	other := NewCustody(p.ID(t), a.d.id.PeerID, "laptop", 1, CustodyControlled).SignedBy(a.d.id.private)
 	oh := other.Hash()
 	oa := p.assert(t, oh[:])
 	other.Assertion = &oa
@@ -570,19 +570,21 @@ func TestASessionOnTheSecondMachineJoinsARoomByNameAndReceivesOnlyThatRoom(t *te
 }
 
 func TestRenamingAMachineChangesTheNameItsTurnsCarry(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, p := twoPasskeyMachines(t)
 	room := foundAndSay(t, a, "FIRST")
 	a.d.exchangeSelfLists()
 	joinByName(t, b, room.RoomName, "b-session")
 
+	var page passkeyPage
+	a.local(t, "/machines/rename", renameRequest{Machine: b.d.id.PeerID, Name: "studio"}, &page)
 	var res identityResult
-	a.local(t, "/machines/rename", renameRequest{Machine: b.d.id.PeerID, Name: "studio"}, &res)
+	a.localSign(t, p, page.Credential, page, &res)
 	if res.Status != "renamed" {
 		t.Fatalf("rename: %+v", res)
 	}
 	a.d.exchangeSelfLists()
-	if b.d.id.Chain.Machine.Name != "studio" || b.d.id.MachineID != "studio" {
-		t.Fatalf("the renamed machine carries %q and %q", b.d.id.Chain.Machine.Name, b.d.id.MachineID)
+	if b.d.id.Chain.MachineName() != "studio" || b.d.id.MachineID != "studio" {
+		t.Fatalf("the renamed machine carries %q and %q", b.d.id.Chain.MachineName(), b.d.id.MachineID)
 	}
 	say1(t, b, room, "AFTER THE RENAME")
 	b.use(t)
@@ -594,7 +596,7 @@ func TestRenamingAMachineChangesTheNameItsTurnsCarry(t *testing.T) {
 			got = &evs[i]
 		}
 	}
-	if got == nil || got.Chain == nil || got.Chain.Machine.Name != "studio" || got.MachineID != "studio" {
+	if got == nil || got.Chain == nil || got.Chain.MachineName() != "studio" || got.MachineID != "studio" {
 		t.Fatalf("the turn carries %+v", got)
 	}
 	if err := got.Verify(); err != nil {

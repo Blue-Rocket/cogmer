@@ -1026,6 +1026,9 @@ own page once. A machine added has the answer signed before it takes part. Colle
 once its answer is signed, so that nobody but the user, an operator included, can say where the
 user's machines keep what colleagues share with them.
 
+Renaming a machine takes the user's passkey, which signs the new name as it signs where the
+machine runs, so that nobody but the user can change the name the user's turns carry.
+
 A computer the user controls is any computer the user runs cogmer on themselves, whether their
 own, a server they rent or their employer's, and the user never says who holds it, so that a
 user reveals nothing about who holds the computers they run cogmer on.

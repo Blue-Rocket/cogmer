@@ -173,6 +173,9 @@ type Assertion struct {
 	// FirstRun is the record the passkey signed when it signed this record with others in a
 	// user's first run, which names this record's hash (D-397), and nil otherwise.
 	FirstRun *FirstRun `json:"firstRun,omitempty"`
+	// Restore is the record the passkey signed when it signed a restored machine's custody record
+	// with the retirement of its old key, which names this record's hash (D-397), and nil otherwise.
+	Restore *RestoreRecord `json:"restore,omitempty"`
 }
 
 // clientData is what a receiver reads of the client data. Every other member, such

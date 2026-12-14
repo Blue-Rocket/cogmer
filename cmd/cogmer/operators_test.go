@@ -127,10 +127,7 @@ func newHostedFixture(t *testing.T, from, until time.Time) *hostedFixture {
 			Machine: CertifyHosted(f.opKey.priv, testDomain, f.user.id(), f.machine.pub, "k3x9q."+testDomain)},
 		Stamp: testStamp(t, f.user.id()),
 	}
-	cust := NewCustody(f.user.id(), f.machine.id, CustodyHosted)
-	h := cust.Hash()
-	a := f.user.p.key.assert(t, h[:])
-	cust.Assertion = &a
+	cust := signedTestCustody(t, f.user.p.key, NewCustody(f.user.id(), f.machine.id, "machine", 1, CustodyHosted), f.machine.priv)
 	f.chain.Custody = &cust
 	return f
 }

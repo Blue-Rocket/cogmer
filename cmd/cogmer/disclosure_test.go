@@ -58,8 +58,8 @@ func TestAColleaguesDomainStatementIsKeptFromTheirChainAndShown(t *testing.T) {
 	t.Setenv("COGMER_DOMAIN", "viewer.test")
 	viewer := newMachine(t)
 	colleague := newPasskeyTestUser(t, "kim")
-	pub, _, _ := ed25519.GenerateKey(nil)
-	chain := colleague.chainFor(pub, "laptop")
+	_, priv, _ := ed25519.GenerateKey(nil)
+	chain := colleague.chainFor(priv, "laptop")
 
 	if got := viewer.d.disclosureOf(colleague.id); got == nil || !got.None || got.Domain != testDomain {
 		t.Fatalf("a colleague whose chain carried no certificate is shown %+v", got)

@@ -5,6 +5,8 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"os/exec"
@@ -112,23 +114,18 @@ func TestContainerAnEnclaveAdmitsControlledMachinesAndHoldsTurnsFromNewcomers(t 
 // attests where each of their machines runs).
 func signHostedCustody(t *testing.T, m *box, p *softPasskey) {
 	t.Helper()
-	raw, err := exec.Command("docker", "cp", m.container+":/h/.cogmer/identity.json", "-").Output()
-	if err != nil {
-		t.Fatalf("%s: reading identity.json: %v", m.name, err)
-	}
-	tr := tar.NewReader(bytes.NewReader(raw))
-	if _, err := tr.Next(); err != nil {
-		t.Fatalf("%s: reading identity.json: %v", m.name, err)
-	}
-	body, err := io.ReadAll(tr)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var id Identity
-	if err := json.Unmarshal(body, &id); err != nil || id.Chain == nil {
+	if err := json.Unmarshal(m.stateFile(t, "identity.json"), &id); err != nil || id.Chain == nil {
 		t.Fatalf("%s: identity.json holds no chain: %v", m.name, err)
 	}
-	c := NewCustody(id.User, id.Chain.Machine.Machine, CustodyHosted)
+	// The machine signs its own custody record as well, with the next serial of its counter (D-445,
+	// a machine's certificate is the custody record its user's passkey signs).
+	key, err := base64.RawStdEncoding.DecodeString(strings.TrimSpace(string(m.stateFile(t, "identity.key"))))
+	if err != nil || len(key) != ed25519.PrivateKeySize {
+		t.Fatalf("%s: identity.key holds no key: %v", m.name, err)
+	}
+	id.CustodySerial++
+	c := NewCustody(id.User, id.Chain.Machine.Machine, id.Chain.MachineName(), id.CustodySerial, CustodyHosted).SignedBy(ed25519.PrivateKey(key))
 	h := c.Hash()
 	a := p.assert(t, h[:])
 	c.Assertion = &a
@@ -333,4 +330,22 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 			t.Fatalf("alice's hosted machine holds the enclave's turn %q", e.Content)
 		}
 	}
+}
+
+// stateFile is the file name in m's state directory, read from its container.
+func (m *box) stateFile(t *testing.T, name string) []byte {
+	t.Helper()
+	raw, err := exec.Command("docker", "cp", m.container+":/h/.cogmer/"+name, "-").Output()
+	if err != nil {
+		t.Fatalf("%s: reading %s: %v", m.name, name, err)
+	}
+	tr := tar.NewReader(bytes.NewReader(raw))
+	if _, err := tr.Next(); err != nil {
+		t.Fatalf("%s: reading %s: %v", m.name, name, err)
+	}
+	body, err := io.ReadAll(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
 }

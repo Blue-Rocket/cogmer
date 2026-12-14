@@ -291,7 +291,7 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		if _, dom, err := splitUserID(c); err != nil || dom != d.domain() || !IsP256ID(c) {
 			continue
 		}
-		signed, err := signedCustody(NewCustody(c, machineKey, pc.where), req.passkeySigned, c, nil)
+		signed, err := signedCustody(NewCustody(c, machineKey, pc.machine, pc.serial, pc.where), req.passkeySigned, c, nil, pc.machinePriv)
 		if err == nil {
 			cust, user = signed, c
 			break

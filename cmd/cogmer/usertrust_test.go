@@ -98,12 +98,13 @@ func (u *testUser) sharedCert() SharedKeyCert {
 }
 
 // chainFor certifies a machine key under the user's current shared key.
-func (u *testUser) chainFor(pub ed25519.PublicKey, name string) Chain {
+func (u *testUser) chainFor(priv ed25519.PrivateKey, name string) Chain {
+	pub := priv.Public().(ed25519.PublicKey)
 	u.serial++
 	c := Chain{Shared: u.sharedCert(), Machine: CertifyMachine(u.shared, u.id, u.version, pub, KindMachine, name, u.serial)}
 	if u.master == nil {
 		c.Stamp = testStamp(u.t, u.id)
-		c.Custody = testCustody(u.t, u.passkey.key, u.id, PeerIDFromPublic(pub))
+		c.Custody = testCustodyNamed(u.t, u.passkey.key, u.id, priv, name)
 	}
 	return c
 }
@@ -132,7 +133,7 @@ func (u *testUser) machine(t *testing.T, name string) *Identity {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain := u.chainFor(pub, name)
+	chain := u.chainFor(priv, name)
 	id := &Identity{PeerID: PeerIDFromPublic(pub), UserDisplayName: name, private: priv, User: u.id, Chain: &chain}
 	id.PeerName = PeerName(id.PeerID)
 	return id

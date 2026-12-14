@@ -121,7 +121,7 @@ func TestAKeptClientIsMadeAgainWhenThisMachinesCertificateChanges(t *testing.T) 
 	if _, err := laptop.d.pullFrom(srv.addr); err != nil {
 		t.Fatal(err)
 	}
-	chain := ana.chainFor(laptop.d.id.private.Public().(ed25519.PublicKey), "laptop")
+	chain := ana.chainFor(laptop.d.id.private, "laptop")
 	laptop.d.id.Chain = &chain
 	laptop.d.tls.reset()
 	if _, err := laptop.d.pullFrom(srv.addr); err != nil {

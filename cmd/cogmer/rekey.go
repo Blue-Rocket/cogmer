@@ -23,8 +23,10 @@ import (
 // machine's own name and kind, and retires the old key with every event it signed still
 // counting (D-367, a machine restored from a copy taken while it ran is given a new key,
 // and its old key is retired with every event it signed still counting). A passkey user's
-// machine then waits for the passkey to sign where its new key runs (restored.go). Both records go
-// into the user's records here, and the daemon sends them to the user's other machines
+// machine then waits for the passkey to sign where its new key runs (restored.go), in a custody
+// record that takes the next serial of the counter the copied identity.json holds (D-445, a
+// machine's certificate is the custody record its user's passkey signs). The new key's
+// certificate and the retirement go into the user's records here, and the daemon sends them to the user's other machines
 // and to colleagues at its first start, as it sends any record it holds. The new key
 // numbers its own events from 1, since a count kept for another key starts again for a
 // new one (ReserveSequence).
@@ -138,7 +140,7 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	next := id
 	next.PeerID = key
 	next.Chain = &chain
-	next.MachineID = chain.Machine.Name
+	next.MachineID = chain.MachineName()
 	next.Chain.Hosting = nil
 	buf, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {

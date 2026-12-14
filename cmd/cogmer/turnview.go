@@ -153,13 +153,13 @@ func (d *Daemon) imageServedTo(store *Store, roomID, sha, asker string) (bool, e
 }
 
 // turnMachine is the name of the machine a turn came from, as its user gave it: the
-// name in the machine's certificate for an event signed for a user, and the name the
+// name in the machine's custody record, or else its certificate, for an event signed for a user, and the name the
 // event carries otherwise. It is the user's claim, and is shown and injected as a
 // field of its own, never joined to a name (D-233, every turn carries the name of the
 // machine it came from, as a field the user asserts).
 func turnMachine(e Event) string {
-	if e.SigVersion == 4 && e.Chain != nil && e.Chain.Machine.Name != "" {
-		return shownName(e.Chain.Machine.Name)
+	if e.SigVersion == 4 && e.Chain != nil && e.Chain.MachineName() != "" {
+		return shownName(e.Chain.MachineName())
 	}
 	return shownName(e.MachineID)
 }

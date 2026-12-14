@@ -84,7 +84,7 @@ func TestATaskCertificateVerifiesOnlyAsItsUsersPasskeysWordOnItsKey(t *testing.T
 		"for another user":                 {Task: good.Task, TaskUser: other.id(t)},
 		"with a machine's cert":            {Task: good.Task, TaskUser: f.u.id(), Machine: f.u.certify(1, f.task, KindMachine, "x", 1)},
 		"with a shared key and no renewal": {Task: good.Task, TaskUser: f.u.id(), Shared: f.u.share(1)},
-		"with a custody record":            {Task: good.Task, TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.id)},
+		"with a custody record":            {Task: good.Task, TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)},
 	} {
 		if _, err := bad.Verify(f.u.id(), f.task.id); err == nil {
 			t.Errorf("a task's chain %s verified", name)

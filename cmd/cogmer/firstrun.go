@@ -102,13 +102,18 @@ func (f FirstRun) named(slot firstRunSlot) string {
 }
 
 // signedOver is the hash an assertion carried by a record with hash signs: the record's own, or,
-// for an assertion over a first-run record, that record's once it names hash in slot, the field of
-// the record's kind. A record of a kind no first run signs passes slotNone, and is refused an
-// assertion over a first-run record, so that one tap in a first run signs only the records
-// the page showed for it (D-397, a first run's records are signed by one passkey assertion over a
-// record that names each of their hashes).
+// for an assertion over a first-run record or a restore record, that record's once it names hash in
+// slot, the field of the record's kind. A record of a kind no first run or restore signs passes
+// slotNone, and is refused an assertion over either, so that one tap signs only the records the page
+// showed for it (D-397, a first run's records are signed by one passkey assertion over a record that
+// names each of their hashes, as are a restored machine's custody record and retirement).
 func (a Assertion) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, error) {
-	if a.FirstRun == nil {
+	switch {
+	case a.FirstRun != nil && a.Restore != nil:
+		return [32]byte{}, errors.New("an assertion is over a first-run record or a restore record, not both")
+	case a.Restore != nil:
+		return a.Restore.signedOver(hash, slot)
+	case a.FirstRun == nil:
 		return hash, nil
 	}
 	if slot == slotNone {
@@ -121,4 +126,61 @@ func (a Assertion) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, error
 		return [32]byte{}, errors.New("the first-run record the passkey signed does not name this record in its field")
 	}
 	return a.FirstRun.Hash(), nil
+}
+
+// --- a restore's one assertion ---
+//
+// A machine restored under a new key has the passkey sign two records with one tap: the custody
+// record of its new key and the retirement of its old key, over a restore record that names the
+// hash of each (D-367, a machine restored from a copy taken while it ran is given a new key, and its
+// old key is retired with every event it signed still counting; D-397). The record is a passkey's
+// record under scheme 16 and the tag peer-room/restore/v16, whose fields after the scheme are the
+// two hashes, each as a string of 32 bytes. The custody field takes only a custody record. The
+// retirement's field takes only a removal notice marked as a retirement and signed by the passkey,
+// which this build has no record of, since its retirement is signed by the shared key
+// (SignRetirement), so no record here takes an assertion over a restore record in that field.
+
+const restoreScheme = 16
+
+// RestoreRecord names, by hash, the custody record of a restored machine's new key and the
+// retirement of its old key, which one passkey assertion signs.
+type RestoreRecord struct {
+	Scheme  int    `json:"scheme"`
+	Custody string `json:"custody"`
+	Retires string `json:"retires"`
+}
+
+func (r RestoreRecord) signingBytes() ([]byte, error) {
+	if r.Scheme != restoreScheme {
+		return nil, unknownScheme("restore record", r.Scheme)
+	}
+	var b idBytes
+	b.str(protocolNamespace + "/restore/v16")
+	b.num(restoreScheme)
+	for _, f := range []struct{ name, value string }{{"custody record", r.Custody}, {"retirement", r.Retires}} {
+		raw, err := b64Strict.DecodeString(f.value)
+		if err != nil || len(raw) != 32 {
+			return nil, fmt.Errorf("the restore record's %s is not a 32-byte hash", f.name)
+		}
+		b.str(string(raw))
+	}
+	return b, nil
+}
+
+// Hash is the challenge the passkey signs.
+func (r RestoreRecord) Hash() [32]byte { return recordHash(r.signingBytes()) }
+
+// signedOver is the restore record's hash once it names hash in slot, which is the custody
+// record's field: every other kind of record is refused.
+func (r RestoreRecord) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, error) {
+	if slot != slotCustody {
+		return [32]byte{}, errors.New("a restore's assertion signs no record of this kind")
+	}
+	if _, err := r.signingBytes(); err != nil {
+		return [32]byte{}, err
+	}
+	if r.Custody != HashString(hash) {
+		return [32]byte{}, errors.New("the restore record the passkey signed does not name this record in its field")
+	}
+	return r.Hash(), nil
 }

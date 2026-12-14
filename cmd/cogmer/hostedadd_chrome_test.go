@@ -50,14 +50,14 @@ func TestChromeAddsAHostedMachineToAnIdentityWithOneTap(t *testing.T) {
 	})
 	account.HandleFunc("POST /api/add/begin", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"sign": signBase(testDomain) + "/sign/",
-			"template": map[string]any{"scheme": custodyScheme, "machine": n.d.id.PeerID, "where": CustodyHosted}})
+			"template": map[string]any{"scheme": custodyScheme, "machine": n.d.id.PeerID, "name": hostedMachineName, "serial": 1, "where": CustodyHosted}})
 	})
 	account.HandleFunc("POST /api/add/finish", func(w http.ResponseWriter, r *http.Request) {
 		var got map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&got)
-		c := NewCustody(got["user"], n.d.id.PeerID, CustodyHosted)
+		c := NewCustody(got["user"], n.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
 		c.Assertion = &Assertion{AuthenticatorData: got["authenticatorData"], ClientDataJSON: got["clientDataJSON"], Signature: got["signature"]}
-		if err := c.VerifyFor(got["user"], n.d.id.PeerID); err != nil {
+		if err := c.verifyPasskey(got["user"], n.d.id.PeerID); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return
 		}

@@ -53,6 +53,17 @@ type Identity struct {
 	// one (D-309, a user's master key is a passkey for their domain's site), so that the
 	// signing page asks the browser for that passkey alone. It is public.
 	Passkey string `json:"passkey,omitempty"`
+	// CustodySerial is the highest serial this machine has given a custody record of its own,
+	// recorded before the machine signs the record that carries it, so that a lost room database
+	// never restarts the count (D-445, a machine's certificate is the custody record its user's
+	// passkey signs). It is public.
+	CustodySerial uint64 `json:"custodySerial,omitempty"`
+	// HandedCustody is the hash of the last custody record that a page or another machine handed this
+	// machine and that it signed, with the serial CustodySerial holds, so that it signs that record
+	// again when it is handed it again, as when a new hosted machine's page tries its join again with
+	// the record it kept (D-439, a user with an identity gets a hosted machine through the account
+	// service). It is public.
+	HandedCustody string `json:"handedCustody,omitempty"`
 }
 
 // HasUser reports whether this machine speaks for a user: identity.json holds the

@@ -18,7 +18,7 @@ func TestAPasskeyUserCountsForALiveActOnlyWithAStamp(t *testing.T) {
 	u := &hostedUser{p: newPasskeyUser(t, "stamp-user"), t: t}
 	machine := stateKeyFrom("stamp-user/machine")
 	bare := Chain{Shared: u.share(1), Machine: u.certify(1, machine, KindMachine, "laptop", 1),
-		Custody: testCustody(t, u.p.key, u.id(), machine.id)}
+		Custody: testCustody(t, u.p.key, u.id(), machine.priv)}
 	m := testMembership(t)
 	if _, err := m.checkLiveChain(u.id(), machine.id, bare, now); err == nil || !strings.Contains(err.Error(), "no stamp") {
 		t.Fatalf("a user with no stamp was accepted, or refused for another reason: %v", err)
@@ -96,7 +96,7 @@ func TestAStampedUserOutlivesTheirDomainsCertificateAndLosesOnlyTheHostedMachine
 		}
 		laptop := stateKeyFrom("hosted-user/laptop")
 		own := Chain{Shared: f.user.share(1), Machine: f.user.certify(1, laptop, KindMachine, "laptop", 2), Stamp: f.chain.Stamp,
-			Custody: testCustody(t, f.user.p.key, f.user.id(), laptop.id)}
+			Custody: testCustody(t, f.user.p.key, f.user.id(), laptop.priv)}
 		if _, err := m.checkLiveChain(f.user.id(), laptop.id, own, now); err != nil {
 			t.Errorf("%s: the user's own machine was refused: %v", c.name, err)
 		}

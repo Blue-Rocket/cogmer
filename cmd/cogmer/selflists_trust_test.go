@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"testing"
 	"time"
@@ -63,7 +62,7 @@ func TestAListChangeFromASuspendedMachineIsTakenBack(t *testing.T) {
 	// The user certifies a new shared key and only this machine again, so "old" is
 	// suspended.
 	u.rotate(t)
-	again := u.chainFor(here.private.Public().(ed25519.PublicKey), "laptop")
+	again := u.chainFor(here.private, "laptop")
 	here.Chain = &again
 	if err := m.StoreChain(again); err != nil {
 		t.Fatal(err)
@@ -140,7 +139,7 @@ func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
 		t.Fatalf("setup: label %q", m.Label(colleague))
 	}
 	u.rotate(t)
-	again := u.chainFor(here.private.Public().(ed25519.PublicKey), "laptop")
+	again := u.chainFor(here.private, "laptop")
 	here.Chain = &again
 	if err := m.StoreChain(again); err != nil {
 		t.Fatal(err)
