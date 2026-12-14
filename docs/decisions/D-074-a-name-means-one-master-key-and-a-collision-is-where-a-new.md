@@ -3,9 +3,8 @@
 **Date:** 2026-09-19 · **Status:** active · **Areas:** identity, pairing
 
 **Decision.** A name a user gives a peer belongs to one master key, which is the peer's
-identifier: a passkey's P-256 key for a user made now (D-309, a user's master key is a
-passkey for their domain's site), and an Ed25519 key for an identity made from a recovery
-phrase (D-042, peer identity is an Ed25519 key pair). `Allow` refuses a name a different key holds,
+identifier, the P-256 key of the user's passkey (D-309, a user's master key is a
+passkey for their domain's site). `Allow` refuses a name a different key holds,
 returning a `NameTakenError` that carries both keys. Its explanation says
 that a changed key is indistinguishable from somebody else's key sent in their name, so the
 user should check on a call before recording it, and that the way to record a new key is to
