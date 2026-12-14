@@ -71,8 +71,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// A command typed before the identity exists, which the daemon runs once it is made (D-394).
 	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
-	// Removing a machine (D-220, a removal names the last event of a machine that counts,
-	// room by room).
+	// Removing a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	mux.HandleFunc("/machines/retire/ask", guardLocal(d.handleRetireAsk))
 	mux.HandleFunc("/machines/remove/propose", guardLocal(d.handleRemovePropose))
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))

@@ -73,7 +73,7 @@ func (d *Daemon) signedVerifyMessage(step string, payload []byte) verifyMessage 
 
 // checkVerifyMessage checks a step's signature. The machine key signs over the user's
 // identifier, and the chain must tie that key to the user and the machine must be neither
-// removed nor suspended (D-220, a removal names the last event of a machine that counts;
+// removed nor suspended (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post;
 // D-234, a suspended machine is refused). The verification is the user's, so whichever
 // machine of theirs answers, it is the user who is verified. A step with no chain is from a
 // machine that speaks for no passkey user, and is refused (D-370, a passkey user counts only

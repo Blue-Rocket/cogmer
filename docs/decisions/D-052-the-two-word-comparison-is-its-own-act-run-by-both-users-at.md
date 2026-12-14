@@ -18,8 +18,7 @@ they trust, with no call).
   `handleVerify`, and `cmd/cogmer/sas_test.go`, `TestAnUnknownPeerCannotVerify`.
 - It is interactive and blocks on another person. `cmd/cogmer/main.go`, `runPair`.
 - Each daemon dials every address it knows for the colleague's machines and keeps one
-  whose key is certified to the user asked for (D-219, a user is a master key that
-  certifies machines through a shared key), and a reply from a machine of a different user
+  whose key is certified to the user asked for (D-219, a user is a master key that certifies each of their machines), and a reply from a machine of a different user
   is a wrong peer and not a wrong address. `cmd/cogmer/verify.go`, `RunVerification`, and
   `cmd/cogmer/verify_test.go`, `TestVerifyDialsOnlyTheNamedPeer`.
 

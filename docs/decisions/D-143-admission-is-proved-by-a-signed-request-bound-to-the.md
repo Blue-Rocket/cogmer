@@ -4,8 +4,7 @@
 
 **Decision.** A machine proves who is asking to enter a room with each request it makes,
 signed by its own key over its user's identifier, a timestamp and a nonce, and carrying
-the certificates that tie the key to the master key the identifier names (D-219, a user
-is a master key that certifies machines through a shared key; D-044, sync requests are
+the certificates that tie the key to the master key the identifier names (D-219, a user is a master key that certifies each of their machines; D-044, sync requests are
 signed). When the connection carries a client certificate, the key that signed the
 request must be the certificate's key, so that a request captured on its way to one
 machine cannot be presented to another within the timestamp's tolerance. Nothing secret

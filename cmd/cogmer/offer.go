@@ -145,8 +145,7 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The key that signed is the host machine's, which must speak for the user the offer
-	// names under its chain and be neither removed nor suspended (D-220, a removal names the
-	// last event of a machine that counts). An offer with no chain is from a machine that
+	// names under its chain and be neither removed nor suspended (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). An offer with no chain is from a machine that
 	// speaks for no passkey user, and is refused (D-370, a passkey user counts only with a
 	// stamp from cogmer's stamp service).
 	if req.Chain == nil {

@@ -489,8 +489,7 @@ func SignRetirement(signer ed25519.PrivateKey, signerVersion uint64, user, machi
 func (r Removal) Retires() bool { return r.Scheme == retirementScheme }
 
 // Again signs r's cutoffs anew with signer, under r's own scheme, for a removal
-// carried over to a new shared key (D-220, a removal names the last event of a
-// machine that counts).
+// carried over to a new shared key (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func (r Removal) Again(signer ed25519.PrivateKey, level Level, signerVersion uint64) (Removal, error) {
 	if r.isPasskey() {
 		return Removal{}, errors.New("a removal the passkey signed is the master's, and no shared key signs it again")

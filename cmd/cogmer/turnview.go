@@ -12,8 +12,7 @@ import (
 // --- how a stored turn stands for the reader, and who the room's people are ---
 //
 // A turn this machine stored can stop counting after it was stored: a removal of its
-// machine arrives with a cutoff before it (D-220, a removal names the last event of a
-// machine that counts), a revocation of its author arrives with one (D-236, a
+// machine arrives with a cutoff before it (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), a revocation of its author arrives with one (D-236, a
 // revocation names the last turn of each of the revoked user's machines that counts),
 // or the author certifies a new shared key without its machine (D-234, a machine not
 // certified under the current shared key is suspended). Each is decided again from

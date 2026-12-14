@@ -493,7 +493,7 @@ func TestARequestWhoseChainDoesNotEndAtItsSignerIsRefused(t *testing.T) {
 
 // A removed machine's turns up to its cutoff in a room count and later ones do not,
 // so a colleague holding the removal stores the first and not the rest, even relayed
-// by another machine (D-220, a removal names the last event of a machine that counts).
+// by another machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func TestARemovedMachinesEventPastItsCutoffIsNotStoredAndWithinItIs(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	relay := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)

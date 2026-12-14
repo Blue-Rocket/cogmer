@@ -154,8 +154,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 		return errors.New("the request carries no chain to a user, so it speaks for no passkey user")
 	}
 	// The machine that signed speaks for the user the request names, and only while it is
-	// neither removed nor suspended (D-044, sync requests are signed; D-220, a removal names
-	// the last event of a machine that counts; D-234, a suspended machine's sync requests are
+	// neither removed nor suspended (D-044, sync requests are signed; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a suspended machine's sync requests are
 	// refused).
 	pub, err := PublicFromPeerID(req.Signer)
 	if err != nil {

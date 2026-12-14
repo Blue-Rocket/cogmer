@@ -1,10 +1,15 @@
 # D-103 — An address belongs to a machine and is stored in one place
 
-**Date:** 2026-09-21 · **Status:** active · **Areas:** transport, admission
+**Date:** 2026-09-21 · **Status:** not built · **Areas:** transport, admission
 
 **Decision.** A machine's address is stored once, in `known_peers`. A room's sync targets are
 the machines from which a session has joined the room, this user's own machines included and
-only this machine excluded, each joined to the address recorded for it, with the exclusion of
+only this machine excluded, together with the default machine of each guest, this user included, for every ordinary room
+(D-443, the user's first machine is their default machine, which joins every ordinary room and keeps
+its turns until the user designates another) and, between the user's own machines, every machine
+of the user's that holds the room's structure (D-442, every non-cloud machine of a user holds the
+structure of the user's ordinary rooms, and a room's turns are held where a session joined it and
+on the default machine), each joined to the address recorded for it, with the exclusion of
 this machine written explicitly. A colleague's machine learns the address of a machine newly
 joined to the room from the signed address in that machine's sync requests (D-160, the address
 in a sync request is signed). A passkey user's machine whose turn this machine stores, relayed by another machine, also counts as one that joined the room, reached at the relay of its user's domain by its key until one of its sync requests gives an address (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).
@@ -38,8 +43,8 @@ in a sync request is signed). A passkey user's machine whose turn this machine s
 - *Leaving the user's own machines out of the sync targets.* A user's sessions in one room
   share context with one another as they do with a colleague's, so a turn written on one of the
   user's machines has to reach the others that joined the room.
-- *Every machine of a guest as a sync target.* A machine from which no session has joined a
-  room holds nothing of it, and asking it would send the room's identifier where nothing reads
-  it.
+- *Every machine of a colleague as a sync target.* A colleague's machine from which no session
+  has joined a room and which is not the colleague's default holds none of its turns, and asking it
+  would send the room's identifier where no turn is served.
 
 **Revisit when** an address is legitimately held for something that is not a machine.

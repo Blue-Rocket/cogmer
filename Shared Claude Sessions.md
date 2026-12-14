@@ -148,6 +148,26 @@ After they synchronize, both hold:
 A B C D E F
 ```
 
+Every machine of a user other than a cloud session holds the structure of each ordinary room
+the user is in: the room's guest list, and for every turn who wrote it, when, from which
+session, and a fingerprint of its text, without the text itself, so that any of the user's
+machines can show who is in a room and where its turns are kept, and can act on a removal
+there.
+
+A room's turns are held on the user's machines where a session joined the room and on the
+user's default machine, so that a room's conversation reaches no machine of the user's
+besides those the user brought it to and the one they made the default.
+
+A machine that holds a room's turns takes a turn only when its text matches the fingerprint
+the room's structure holds for it, so that a turn fetched later from any machine is the turn
+that was written.
+
+An enclave's structure reaches only the user's machines that the enclave admits, which pass it
+among themselves, so that an operator the enclave does not allow learns nothing of it and each
+admitted machine can act on a removal there. An enclave that the user joined only from cloud
+sessions reaches none of the user's machines when no machine of the user's that the enclave
+admits answers those sessions.
+
 ---
 
 ## 3.3 No authoritative peer
@@ -970,8 +990,7 @@ Anyone can rebuild the signing page, and the page a cloud session's link opens b
 release of cogmer and compare them with what a domain serves, so that a passkey user need not take
 their service's word for the script that chooses what their passkey signs.
 
-A user who has a passkey adds this machine with it, and one of their machines adds it. A user
-who has no machine left recovers with the passkey.
+A user who has a passkey adds this machine with it, and one of their machines gives it their lists. A user who has no machine left adds a new one with the passkey in the same way.
 
 ## Adding a machine
 
@@ -989,13 +1008,11 @@ it, continue with the passkey, and keep a machine of theirs on until the new one
 line that installs cogmer from the same place as the user's own plugin to copy, so that a user adding
 a computer has what to type there and a staging or operator's plugin installs its own release.
 
-When none of the user's machines answers, the new machine's page says so and offers to try again
-or to recover with the passkey, so that a user whose other machines are off is not left waiting
-without knowing why.
+When none of the user's machines answers, the new machine's page says so and offers to try again or to go on without them, taking the user's lists from the first of their machines to answer later, so that a user whose other machines are off is not left waiting without knowing why.
 
-A machine the user removed is never added again under its old key, and a machine left out of a
-new key returns only with the passkey's new signature, so that a machine the user gave up on does
-not come back without the user asking.
+A machine that goes on without them shows the user, in one notice, the machines it found in the user's name and asks which are still theirs, offering to remove each one the user does not claim, so that a machine added in the user's name by anyone else is brought to the user even when none of the user's machines is there to point it out.
+
+A machine the user removed is never added again under its old key, so that a machine the user gave up on does not come back without the user asking.
 
 A machine that has been added receives from the machine that added it the user's
 machines and how to reach them, the user's colleagues, their verifications and labels,
@@ -1005,8 +1022,7 @@ Every machine of a user whose identity is a passkey says where it runs, on a com
 user controls or on one the operator of the user's domain hosts, and the user's passkey signs
 the answer on the signing page, which shows it first. A new user's passkey signs the answer while making their identity, with their first
 key in one visit to the signing page, so that making an identity sends the user away from their
-own page once. A machine added has the answer signed before it takes part, and a machine
-recovered has it signed from its own page. Colleagues' machines take part with a machine only
+own page once. A machine added has the answer signed before it takes part. Colleagues' machines take part with a machine only
 once its answer is signed, so that nobody but the user, an operator included, can say where the
 user's machines keep what colleagues share with them.
 
@@ -1035,8 +1051,8 @@ machine kept it from before, so that an operator whose certificate cogmer revoke
 certificate has ended, hosts no machine its users' colleagues take part with.
 
 A user who runs cogmer on a computer of their own can add a hosted machine beside it, so
-that their cloud sessions are answered and their rooms' turns are kept while that
-computer is asleep, shut or away.
+that their cloud sessions are answered while that computer is asleep, shut or away, and,
+when they make the hosted machine their default, their rooms' turns are kept then too.
 
 The page of a user's machine offers a hosted machine with one button, in its list of the
 user's machines and beside its next steps, and one tap of the user's passkey adds the new
@@ -1060,11 +1076,21 @@ A hosted machine is one of the user's machines like any other, and answers for t
 while every other machine of theirs is off, so that a cloud session started from a phone
 finds the user's identity.
 
-A hosted machine joins every room its user's sessions join and keeps the room's turns,
-so that the user's rooms are answered while their cloud sessions idle: a turn sent from a
-cloud session reaches colleagues though the session stops before they fetch it, a
-colleague's turn waits there for the user's next session, and a new cloud session has the
-room's history while every colleague's machine is off.
+A hosted machine is the user's default when it is their first machine, so that a user
+with no computer that runs cogmer has a machine that holds every one of their rooms at all
+times.
+
+Adding a hosted machine for a user whose default is a computer of theirs offers, ticked, to
+make the hosted machine the default, so that the user chooses knowing what moves to the operator
+and what it gives them. Beneath the offer, the page says what the choice does. The default keeps
+a copy of every ordinary room the user is in, colleagues' turns included, and those copies move
+to the operator's server. The user's cloud sessions then have each room's history and
+colleagues' new turns while the computer is off. The computer then keeps only the rooms joined
+on it. Enclaves are not affected, and the default can be changed later.
+
+A user who unticks the offer keeps their computer as the default and is not offered that
+hosted machine as the default again, though their machines page lets them choose it later, so
+that a declined offer does not come back.
 
 When its operator's configuration sets how much of each room to keep, a hosted machine
 keeps of each room only its newest turns, up to that amount counting the images they
@@ -1077,7 +1103,7 @@ said they hold the earlier turns, so that a user never takes the room to begin w
 machine's turns do.
 
 Before a machine is hosted for a user, the user is told that its operator holds what
-lets it speak as them and keeps the newest turns of their rooms, up to an amount the
+lets it speak as them and keeps the newest turns of the rooms the machine holds, up to an amount the
 operator sets, and that older turns are deleted, so that the user chooses hosting knowing
 what they give the operator and what they give up.
 
@@ -1268,11 +1294,11 @@ are in, so that a name never grants or removes trust.
 A user's room list holds each room the user is a guest of, with its name, its
 identifier and which of the user's machines have joined it, and holds none of its
 guests or turns, so that a session on any of the user's machines can join the room by
-name while its conversation stays on the machines that joined it.
+name while its conversation is on the machines that joined it and on the user's default.
 
-A machine on which no session has joined a room holds none of the room's guests or
-turns, except a hosted machine, which the user brought into every room by choosing it, so
-that a room's conversation is on no machine the user has not brought into it.
+A machine on which no session has joined a room holds the room's structure and none of
+its turns, unless it is the user's default, so that a room's conversation is on no machine
+the user has not brought into it or made the default.
 
 Every page of a user's view lists every room on the user's room list, with which of the
 user's machines hold it, and shows an ordinary room the page's own machine does not hold by
@@ -1291,20 +1317,108 @@ A change made on one of a user's machines reaches the others when they next reac
 another, with nothing for the user to do, so that a user never keeps their machines in
 step by hand.
 
+## The default machine
+
+Each user has one default machine, which joins every ordinary room the user is in and keeps
+its turns, so that the user's rooms are answered while their cloud sessions idle: a turn sent
+from a cloud session reaches colleagues though the session stops before they fetch it, a
+colleague's turn waits there for the user's next session, and a new cloud session has the
+room's history while every colleague's machine is off.
+
+The default serves the user's rooms only while it is on, which for a hosted machine is all the
+time and for a computer is while it is awake, and the machines page says so when the user
+chooses a computer, so that a user knows what choosing a computer gives up.
+
+The user's first machine is the default, and the first-run pages offer no choice about it, so
+that every user has a machine that holds their rooms from their first room on.
+
+The machines page shows which machine is the default and lets the user choose another of their
+machines that is not a cloud session, and says, when they choose, that the default holds every
+ordinary room, so that a user who must keep a room off a computer does not make it the default.
+
+A newly chosen default fetches every ordinary room's turns, and the machine it replaces then
+deletes the turns of every room no session joined on it, once the new default holds them, so
+that a room is never held by none of the user's machines and never stays where the user did
+not bring it.
+
+The default never joins an enclave for being the default, and an enclave's turns are kept only
+on the machines where a session joined it, so that an enclave's guests' words reach no machine
+of a guest's beyond those the guest brought into it.
+
+An enclave that the user joins only from cloud sessions is kept by none of the user's machines
+when no machine of the user's that the enclave admits answers those sessions. The enclave's page
+then says so, so that a user knows a new session sees the enclave's earlier turns only while a
+machine of a guest's that the enclave admits is on.
+
+A machine that holds a room's structure and not its turns shows the room's name, its guests and
+whether each is verified, when each guest's machines last wrote and how many turns, every
+removal and revocation, and which machine keeps its turns, with a link to that machine's page,
+and no turn's text, so that a user can see what a room holds from any of their machines.
+
 ## Removing a machine, and recovering
 
 A user can remove any of their machines from the daemon's page on another one, and a
-machine can remove itself, so that a lost or stolen machine stops speaking as the
+machine can remove itself from its own page, each time with one tap of the user's passkey,
+so that a lost or stolen machine stops speaking as the
 user.
 
 Removing a machine marks every turn it sent after the last turn the user names as
 counting. A marked turn is shown in the room view as from a removed machine and is
 never given to an assistant, so that a thief's turns never reach a model as the user's.
+A machine removing itself, and a cloud session's page, let the user name no turn, and the
+user's machines then count the removed machine's turns up to the last one they hold, or none
+when someone other than the user could still use it, since a cloud session keeps no room's
+outline to choose from.
+
+A machine that removes itself erases its key once the removal has reached the user's service,
+every colleague it tells and each of the user's other machines it knows, or after a week of
+trying, so that nothing signs as that machine afterward.
 
 The last turn a removal lets count can only move earlier, so that whoever holds a
 removed machine, or later has the user's passkey sign, cannot make its marked turns count.
 
-The page that removes a machine lists the machine's newest turns in each room by when each
+A removal tells three kinds of recipient that the machine is removed, naming no room: the
+user's other machines, every colleague the removing machine knows, and the copy of the user's
+records that the user's service keeps. Where the machine's turns stop counting is marked in each
+room as part of that room, so that a colleague learns of no room they are not in.
+
+The page that removes the user's default first has the user choose the next default, proposing
+their hosted machine if they have one and otherwise the computer that last wrote a turn, so that
+the user's rooms are always held by one of their machines.
+
+Each of the user's machines that holds a room marks, when it learns of a removal, where the
+removed machine's turns stop counting there if no machine has marked it for that removal, and the
+earliest mark applies, so that every room a removed machine wrote in is marked whether or not the
+machine that made the removal holds it, and a removal a thief made earlier never stops
+the user's own removal from being marked.
+
+A user who chooses on the removal page where a machine's turns stop counting has their choice
+marked by the machine serving the page, and the user's other machines mark only the rooms that
+machine does not hold, so that the earliest mark does not undo a later point the user chose.
+
+An enclave is marked only by the user's machines that it admits, and until then its page on those
+machines says it is waiting for that, so that no machine has to be told which enclaves a removed
+machine wrote in.
+
+A machine that marks a room whose turns none of the user's machines holds sends the mark to the
+room's colleagues until each has it, and sends them nothing else of the room, so that a user's
+own turns from before the removal do not drop out of colleagues' context for want of a machine
+the colleagues can reach.
+
+Removing a hosted machine has its operator delete the machine, and the user's page then offers a
+hosted machine again, so that a removed hosted machine does not keep running with the user's
+rooms on it.
+
+Only the user's passkey removes a machine, so that a thief holding a stolen machine cannot remove
+the user's other machines.
+
+The page that removes the machine serving it offers no choice of where its turns stop counting,
+and every room is marked as for any removal, so that its turns are not held back for good:
+the machine being removed would mark the rooms itself after its own removal, past where its own
+turns stop counting, where the marks would not count, and no other machine would mark them.
+
+The page that removes a machine lists the machine's newest turns, in each room whose turns the
+removing machine holds, by when each
 was written and how each begins. Choosing a turn from the list names that turn as the last
 that counts, so that a user who remembers when a machine was lost need not know a turn's
 number.
@@ -1315,7 +1429,7 @@ turns marked, so that the turns it wrote after the copy, which colleagues still 
 as they did.
 
 A machine brought back under a new key takes part with no machine of the user's or of a
-colleague's until the user's passkey signs where it runs, and keeps everything it holds until
+colleague's until one tap of the user's passkey signs where it runs and the retirement of its old key, and keeps everything it holds until
 then, so that nobody who restores a machine, an operator included, can make a key speak for the
 user without the user.
 
@@ -1327,31 +1441,13 @@ so that a user whose colleagues cannot reach the machine learns why and what to 
 The line at the start of a session is shown to the user and never given the model, so that a
 session the user started for something else carries nothing of the restore in its context.
 
-A user whose machine was stolen renews, with their passkey on the signing page,
-the vouching that lets their machines speak as them. Every machine the user still has is
-vouched for again, and any machine the user does not recognize, such as one a thief
-added, stops speaking as the user, so that a theft ends without the user having to find
-every machine the thief made.
+The user's passkey vouches for each of their machines by itself, and no machine holds a key that can vouch for another, so that a stolen machine, or a hosted machine's operator, cannot add a machine that speaks as the user.
 
-Removing a machine that someone other than the user could still use, because it works, has not been wiped and is not in the user's hands, always renews the vouching, so that a removed machine's copy of the key can never add machines of its own.
+Each of the user's machines tells the user, in the room view and once in each Claude Code session, when it learns of a machine of theirs it has not been told of, with a way to remove it or to say the user added it, so that a machine a hostile page had the passkey vouch for is seen wherever the user works.
 
-The turns of a machine that is no longer vouched for appear nowhere: not in the room
-view, not in an export, and never to an assistant, so that a machine the user does not
-recognize cannot pollute the conversation. If the machine was the user's after all,
-adding it again restores its turns.
+A user who has no machine left adds a new one with their passkey, and the new machine finds them from the copy of the user's records that the user's service keeps. Colleagues recognize the user's new machine with no new comparison, so that losing every machine does not cost a user their colleagues.
 
-Each of the user's machines tells the user when the vouching is renewed, in the room view
-and once in each Claude Code session, until the user says on that machine that they made
-the renewal, so that a renewal the user did not make is seen wherever the user works. A
-machine that the renewal no longer vouches for says so in the same notice, with how to add
-it again.
-
-A user who has no machine left recovers with their passkey on a new machine, from a copy
-of their signed keys that their service keeps. Colleagues recognize the recovered user with
-no new comparison, so that losing every machine does not cost a user their colleagues.
-
-The copy the service keeps holds only what the user's passkey and the keys it certified signed,
-so that whoever keeps it can refuse a recovery and can never make a key speak for the user.
+The copy the service keeps holds the records the user's passkey signed, the certificates that the operators of the user's hosted machines signed for those machines, and cogmer's stamp on the user, and holds no key that signs for the user, so that whoever keeps it can refuse a new machine its records and can never make a key speak for the user.
 
 Each of the user's machines files with that copy its own signed key and where the user says it
 runs, so that a session the user approves from any browser, a phone's included, reaches the user's
@@ -2831,7 +2927,8 @@ seen.
 ## What a room's database holds
 
 A room's database holds the room's events, the conflicting events it has kept aside,
-and which of the room's events each session has received or been offered. It never
+and which of the room's events each session has received or been offered. On a machine that
+holds the room's structure and not its turns, it holds each turn without its text. It never
 holds this machine's own sequence position for the room, which is in the membership
 index.
 
@@ -3089,6 +3186,13 @@ a model before the removal does.
 
 Removing a machine never withdraws what a colleague's assistant has already read,
 because an assistant cannot unread a turn.
+
+A colleague learns where a removed machine's turns stop counting only in the rooms they share
+with its user, so that a removal tells no colleague of a room they are not in.
+
+A turn from a removed machine is withheld from the assistant in each room until the receiving
+machine knows where that machine's turns stop counting there, so that a turn written after a
+theft never reaches a model while the mark is on its way.
 
 ## Room content is unreadable in transit
 
@@ -3403,7 +3507,7 @@ Only the user at the machine can reach the page. The daemon serves it on loopbac
 refuses any request that changes something unless it carries the header a page from
 another origin cannot send (section 25).
 
-Making the user's identity, adding a machine and recovering happen in the daemon's
+Making the user's identity and adding a machine happen in the daemon's
 page, because each has the user's passkey sign or ends in a
 two-word comparison, and none of these may pass through the model.
 

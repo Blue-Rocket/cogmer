@@ -6,7 +6,7 @@
 conflict is the same machine and sequence number arriving with a different event
 identifier. A conflicting event is set aside with both identifiers, and `cogmer
 conflicts` shows it. Sequences, and so conflicts, are counted per machine and never per
-user (D-219, a user is a master key that certifies machines through a shared key), so
+user (D-219, a user is a master key that certifies each of their machines), so
 two machines of one user never conflict with each other.
 
 **Support.**

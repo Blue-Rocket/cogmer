@@ -14,8 +14,7 @@ the colleague. Taking somebody out of a room is a revocation. A colleague the us
 with again is known again and unverified again, as at a first meeting, and is a guest of
 every room they were never revoked from. Forgetting acts on the colleague as a user and
 covers every machine of theirs, and it never stands for removing one machine, which only
-the user whose machine it is can do (D-220, a removal names the last event of a machine
-that counts). A room's list shows a guest the user has forgotten by the name they claim with the end of their key and the derived name beside it, or by the derived name alone, once, when no claim is known, marked unverified (D-316, a colleague the user has not named is shown by their claim with the end of their key; D-317, a derived name is a fingerprint that nobody types; D-139, a name is shown as itself only for a verified peer).
+the user whose machine it is can do (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A room's list shows a guest the user has forgotten by the name they claim with the end of their key and the derived name beside it, or by the derived name alone, once, when no claim is known, marked unverified (D-316, a colleague the user has not named is shown by their claim with the end of their key; D-317, a derived name is a fingerprint that nobody types; D-139, a name is shown as itself only for a verified peer).
 
 **Support.**
 - Forgetting discards the identity itself, so a later meeting is a first meeting again,

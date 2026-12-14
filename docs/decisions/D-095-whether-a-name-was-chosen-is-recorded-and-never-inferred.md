@@ -8,7 +8,7 @@ user. The user chooses the name when the user identity is made
 (D-230, a user identity is made in the daemon's page the first time the user needs one),
 and any deliberate act of naming sets it, including naming it as the guess. A machine's
 name is a different name: the one the user gives that machine, which its certificate
-carries (D-219, a user is a master key that certifies machines through a shared key).
+carries (D-219, a user is a master key that certifies each of their machines).
 
 **Support.**
 - The name has one function, which is to be seen by other people, and a user never sees

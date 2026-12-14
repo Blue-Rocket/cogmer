@@ -11,8 +11,7 @@ import (
 // What a user's identity records add up to. Every receiver holding the same
 // records for a user computes the same state from them, whatever order they
 // arrived in, with no clock and no server, because nothing here reads anything
-// but the records (D-224, a conflict between identity records goes to the higher
-// level, then to a removal, then to the lowest hash). That is what lets records
+// but the records (D-224, a conflict between identity records goes to the higher level, then to the lowest hash). That is what lets records
 // travel from any peer in any order and still settle (D-222, a machine tells
 // every machine it knows of each machine it adds).
 //
@@ -118,8 +117,7 @@ func shortHash(h [32]byte) string { return hex.EncodeToString(h[:8]) }
 // Of several certificates for one machine, the one under the highest shared
 // version wins, then the one with the highest serial, then the lowest hash, so
 // that renaming a machine, which certifies it again under a new serial, always
-// changes its name everywhere (D-224, a conflict between identity records goes
-// to the higher level, then to a removal, then to the lowest hash, applied to
+// changes its name everywhere (D-224, a conflict between identity records goes to the higher level, then to the lowest hash, applied to
 // one machine's own certificates).
 func Resolve(user string, rs RecordSet) *UserState {
 	s := &UserState{
@@ -256,7 +254,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 	// 4. Every valid removal takes effect. A removal and the certificate it
 	// removes are not in conflict, since the removal presupposes the certificate
 	// it ends; ranking them by level would keep every machine that removed itself
-	// (D-220, a removal names the last event of a machine that counts). A removal
+	// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A removal
 	// of a machine with no certificate here stays in Removals, so the machine is
 	// removed when its certificate arrives and Resolve runs again.
 	for _, r := range s.Removals {
@@ -310,7 +308,7 @@ func (s *UserState) resolveVersions(certs []SharedKeyCert, discard func([32]byte
 		for h := range certs {
 			if h != win {
 				discard(h, "shared", fmt.Sprintf(
-					"lost to shared-key certificate %s for version %d under D-224 (a conflict goes to the higher level, then a removal, then the lowest hash)",
+					"lost to shared-key certificate %s for version %d under D-224 (a conflict between identity records goes to the higher level, then to the lowest hash)",
 					shortHash(win), v))
 			}
 		}
@@ -471,7 +469,7 @@ func assertionOrder(a *Assertion) string {
 // that a thief holding a stolen machine's old shared key cannot mark the user's
 // events for good: certifying a new shared key ends what the old one can do, and
 // the machine that certifies it signs again, under the new key, the removals it
-// holds (D-220, a removal names the last event of a machine that counts). A
+// holds (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A
 // machine may remove only itself, of any version, and only once certified, which is
 // also what leaves a task's key, which has no machine certificate, unable to remove
 // anything.
@@ -505,7 +503,7 @@ func (s *UserState) mayRemove(r Removal) error {
 
 // removalCutoffs gives each room the lowest sequence any removal of machine allows
 // there, a room a removal leaves out counting as 0, so that a cutoff only moves earlier
-// whoever signs next (D-220, a removal names the last event of a machine that counts).
+// whoever signs next (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 // A cutoff whose lowest is 0 is left out, which reads the same as a cutoff of 0.
 //
 // A retirement names no cutoff and limits nothing, so it is left out here, and a machine
@@ -547,8 +545,7 @@ func removalCutoffs(machine string, removals map[[32]byte]Removal) map[string]in
 // event it signed counts (D-367, a machine restored from a copy taken while it ran is
 // given a new key, and its old key is retired with every event it signed still
 // counting). A removal with cutoffs beside a retirement limits the machine as it would
-// alone, since a cutoff only moves earlier (D-220, a removal names the last event of a
-// machine that counts).
+// alone, since a cutoff only moves earlier (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func onlyRetired(machine string, removals map[[32]byte]Removal) bool {
 	found := false
 	for _, r := range removals {
@@ -659,8 +656,7 @@ func (s *UserState) List() []MachineCert {
 //
 // Check is for a live act: a connection, a sync request or an admission proof.
 // An event's chain goes to CheckEvent instead, since an event of a removed
-// machine still counts up to its cutoff (D-220, a removal names the last event
-// of a machine that counts).
+// machine still counts up to its cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 //
 // A machine certified only under an older version than this state's current
 // one is suspended and refused, whatever chain it presents, until the user
@@ -723,8 +719,7 @@ func (e *lacksLinksError) Error() string {
 // refuses it when its shared-key certificate lost its version, as Check does.
 // It does not refuse a removed or suspended machine, because whether such a
 // machine's event counts is Counts's question: a removed machine's events count
-// up to its cutoff (D-220, a removal names the last event of a machine that
-// counts), and a suspended machine's count for nothing until the user certifies
+// up to its cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), and a suspended machine's count for nothing until the user certifies
 // it again (D-234, a machine not certified under the current shared key is
 // suspended until it is certified again). Refusing either here would leave the
 // event with no verdict to give once the user's records change.
@@ -734,7 +729,7 @@ func (s *UserState) CheckEvent(c Chain, signer string) (ChainLink, error) {
 		return ChainLink{}, err
 	}
 	if key, ok := s.SharedKeys[c.Shared.Version]; ok && c.Shared != (SharedKeyCert{}) && key != c.Shared.SharedKey {
-		return ChainLink{}, fmt.Errorf("the chain's shared-key certificate for version %d lost to another under D-224 (a conflict goes to the higher level, then a removal, then the lowest hash)",
+		return ChainLink{}, fmt.Errorf("the chain's shared-key certificate for version %d lost to another under D-224 (a conflict between identity records goes to the higher level, then to the lowest hash)",
 			c.Shared.Version)
 	}
 	return link, nil

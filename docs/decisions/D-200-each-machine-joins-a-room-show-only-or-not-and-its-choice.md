@@ -1,10 +1,14 @@
 # D-200 — Each machine joins a room show-only or not, and its choice never changes for that room
 
-**Date:** 2026-10-12 · **Status:** active · **Areas:** rooms, commands, trust
+**Date:** 2026-10-12 · **Status:** not built · **Areas:** rooms, commands, trust
 
 **Decision.** `create` and `join` take `--show-only`. The choice belongs to each machine and is
 made when a session there first joins the room, by creating it or by joining it, and another of
-the same user's machines makes its own choice when a session there first joins. A room created
+the same user's machines makes its own choice when a session there first joins. The user's default
+machine, which joins every ordinary room with no session (D-443, the user's first machine is their
+default machine, which joins every ordinary room and keeps its turns until the user designates
+another), records no choice by joining, so a later session there still chooses, since a session
+was never told anything about a room it had not joined. A room created
 or first joined on this machine with it gives none of its conversation to this machine's Claude
 sessions: the prompt hook captures the session's prompt and offers nothing. The setting is stored
 with the room on this machine. A request for the other setting for a room recorded earlier is

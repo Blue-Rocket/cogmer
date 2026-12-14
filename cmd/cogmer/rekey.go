@@ -55,8 +55,7 @@ func runRekey(args []string) {
 // `cogmer rekey` says. It refuses while a daemon answers at the addresses this process
 // would serve, for a machine that speaks for no user, which makes a key of its own at its
 // first start, and when the directory's shared key is not the user's current one, since
-// only the current shared key certifies a machine and retires a key (D-220, a removal
-// names the last event of a machine that counts).
+// only the current shared key certifies a machine and retires a key (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if where, ok := daemonAnswers(); ok {
 		return rekeyResult{}, fmt.Errorf("a daemon answers at %s; stop it before giving its machine a new key", where)

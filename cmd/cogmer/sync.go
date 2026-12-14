@@ -815,8 +815,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// An event signed for a user is checked against what this machine holds
 		// for that user: a chain whose shared-key certificate lost is refused, and
 		// a removed machine's events past its cutoff and a suspended machine's
-		// events are not stored (D-220, a removal names the last event of a machine
-		// that counts; D-234, a machine not certified under the current shared key
+		// events are not stored (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a machine not certified under the current shared key
 		// is suspended). Neither is quarantined, and both stay on offer.
 		if ev.SigVersion == 4 {
 			if err := d.judgeEvent(&ev); errors.Is(err, errNotCounting) {

@@ -136,10 +136,10 @@ passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your netwo
 you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
 passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys,
 your passkey's credential, the certificates that name your hosted machines, and each of your
-machines' keys and names and where you said each runs, so that you can recover with the passkey
+machines' keys and names, where you said each runs and which of them you removed, so that you can recover with the passkey
 after losing every machine, so that the passkey page can send you back to a hosted machine's page
-your passkey was not made on, and so that a cloud task you approve from any browser reaches your
-machines; it can withhold that copy, and cannot forge it. Your daemon also fetches from
+your passkey was not made on, so that a cloud task you approve from any browser reaches your
+machines, and so that a hosted machine you remove is deleted; it can withhold that copy, and cannot forge it. Your daemon also fetches from
 `id.cogmer.ai` once a day the list of hosting operators cogmer has revoked, and whether cogmer
 offers hosted machines, which shows cogmer your network address and nothing else. When your daemon sends a turn or a request to a colleague's
 machine that an operator hosts, it first asks that operator's wake host, `wake.cogmer.ai` for

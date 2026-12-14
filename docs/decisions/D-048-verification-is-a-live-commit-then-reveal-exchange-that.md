@@ -8,8 +8,7 @@ The string derives from the two users' identifiers, which are their master publi
 two words for the two users to compare aloud on the call they are on. Each machine proves
 its presence with its own key over a connection pinned to that key (D-101, peer connections
 are TLS pinned to a key this machine has recorded), and the machine's certificate chain
-ties its key to the identifier the words name (D-219, a user is a master key that certifies
-machines through a shared key). A mismatch refuses, says plainly that something
+ties its key to the identifier the words name (D-219, a user is a master key that certifies each of their machines). A mismatch refuses, says plainly that something
 intercepted the exchange, and is never presented as a transient error worth repeating.
 
 **Support.**

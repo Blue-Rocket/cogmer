@@ -85,7 +85,7 @@ The page finds the user's machines in one of three ways, the cheapest first:
    credential, reads the copy under that credential, and takes the chain whose user's
    key verifies the assertion, as `userOfCredential` in `web/sign/hosting.js` does for
    the signing page. Every machine of the user files its certificate and custody record
-   there (D-402, every machine's certificate and custody record is filed with the
+   there (D-402, every machine's custody record is filed with the
    domain's copy of chains), so the page learns each machine's key, its name and whether
    it runs on a computer the user controls or is hosted.
 
@@ -175,7 +175,7 @@ What the page newly does:
 - It verifies what the copy gives before dialing: that the head of the user's chain
   certified each machine, and that the user's passkey signed each custody record, as
   `machineKeys` in `cmd/cogmer/passkeyrecover.go` does, so the copy can leave a machine
-  out and cannot add one, as D-402 (every machine's certificate and custody record is
+  out and cannot add one, as D-402 (every machine's custody record is
   filed with the domain's copy of chains) says. No page script verifies a chain of
   shared-key certificates today, so this is new JavaScript.
 - It connects, signs in and polls with the code of `web/sign/cloud.js`,
@@ -268,7 +268,7 @@ The operator of the domain learns:
   in the copy of chains.
 
 The copy already ties the credential to the computer's key, by D-402 (every machine's
-certificate and custody record is filed with the domain's copy of chains), so the
+custody record is filed with the domain's copy of chains), so the
 operator can tell when the user reads their rooms away from the computer and from which
 network address. It learns nothing of what the page reads, since that is sealed end to
 end. D-115 (a centralized component must trace to a disclosed tradeoff that benefits the
@@ -346,7 +346,7 @@ passkey sign-in instead, with a new condition to revisit, or the entry is left a
 new decision says why it does not apply. The first keeps a reader of D-301 from
 proposing the token again for a computer.
 
-D-402 (every machine's certificate and custody record is filed with the domain's copy of
+D-402 (every machine's custody record is filed with the domain's copy of
 chains) gains a use, a page finding the user's computers, which the new decision cites,
 and its entry need not change. The browser memory of D-389 (a task finds its user's
 machines from the copy of chains and what the browser remembers) gains the computers the

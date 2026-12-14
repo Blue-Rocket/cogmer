@@ -4,8 +4,8 @@
 
 **Decision.** What a user does belongs in the view, the browser page the daemon serves, and
 the terminal is an operator surface for diagnostics, the daemon's lifecycle, a machine's
-identity and testing. Creating a user, recovering a user, and adding or removing one of
-the user's machines are acts in the view. Creating a user makes a passkey on the signing
+identity and testing. Creating a user and adding or removing one of the user's machines are
+acts in the view, and a user who has lost every machine goes on by adding one there. Creating a user makes a passkey on the signing
 page, which only a browser reaches (D-309, a user's master key is a passkey for their
 domain's site).
 

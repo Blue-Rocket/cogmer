@@ -5,7 +5,7 @@
 **Decision.** A peer's identifier is the user's master public key, so knowing it grants
 nothing. An identifier is safe to know only because signatures are checked: every event is
 signed by the machine that created it, with a key whose certificates end at that master key
-(D-219, a user is a master key that certifies machines through a shared key), and rejected
+(D-219, a user is a master key that certifies each of their machines), and rejected
 on receipt if it does not verify.
 
 **Support.**

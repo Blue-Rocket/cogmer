@@ -5,10 +5,9 @@
 **Decision.** Every connection between machines is TLS with a required client certificate,
 through a relay and at a hosted machine's public name alike. Each side accepts only a machine key whose
 certificates end at a master key this machine has recorded, the user's own included (D-219,
-a user is a master key that certifies machines through a shared key): the named peer's master
+a user is a master key that certifies each of their machines): the named peer's master
 key when verifying, and any recorded peer's or the user's own when syncing. Each side refuses
-a machine that has been removed (D-220, a removal names the last event of a machine that
-counts, room by room). No setting turns the encryption off.
+a machine that has been removed (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). No setting turns the encryption off.
 
 **Support.**
 - Room content is a person's prompts and whatever their Claude said back, so confidentiality

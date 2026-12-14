@@ -149,8 +149,7 @@ func removalHashes(hexes []string) [][32]byte {
 
 // onlyIdentityKnown drops the events signed for a user whose records this machine
 // lacks, and those whose machine does not count in what it holds, which a removal
-// fetched after the event was stored can make so (D-221; D-220, a removal names the
-// last event of a machine that counts). A dropped event stays stored, is shown in the
+// fetched after the event was stored can make so (D-221; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A dropped event stays stored, is shown in the
 // view, and is marked there as not yet given to the assistant, since it was never
 // delivered. It is given at the first prompt after the records arrive, with no limit
 // on how long that takes. One resolution per signing machine, from membership.db and

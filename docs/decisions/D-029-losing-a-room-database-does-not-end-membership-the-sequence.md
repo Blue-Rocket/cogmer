@@ -5,8 +5,7 @@
 **Decision.** A machine that loses a room's database keeps its membership. Its highest
 issued sequence for each room is stored outside the room's database, in the membership
 index, with the machine's key, and each sequence number is reserved there before the event
-that uses it is published. A sequence belongs to a machine and never to a user (D-219, a
-user is a master key that certifies machines through a shared key), so each of a user's
+that uses it is published. A sequence belongs to a machine and never to a user (D-219, a user is a master key that certifies each of their machines), so each of a user's
 machines keeps its own counter and none is shared between them.
 
 **Support.**

@@ -7,8 +7,7 @@ persists, outliving every room, session and invitation, so that the machine's se
 numbers and its certificate run unbroken from one use to the next. Colleagues recognize the
 user by the master key, and never by a machine's key. The private key never leaves the
 machine that made it, and a user's machines are tied together by certificates and not by a
-shared private key (D-219, a user is a master key that certifies machines through a shared
-key). A cloud task's key is made by the task's daemon and certified by the user's passkey
+shared private key (D-219, a user is a master key that certifies each of their machines). A cloud task's key is made by the task's daemon and certified by the user's passkey
 (D-386, a cloud task is certified by one passkey assertion that also approves it for its first
 room).
 
@@ -22,7 +21,7 @@ room).
 
 **Rejected.**
 - *A key per room, session or invitation on a machine the user keeps.* Each new key would
-  start a sequence of its own and would need a new certificate from a machine that holds
-  the shared key before it could speak.
+  start a sequence of its own and would need a new custody record the user's passkey
+  signs before it could speak.
 
 **Revisit when** a machine's key has to be moved to another machine.

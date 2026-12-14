@@ -14,7 +14,7 @@ withdraws a peer's admission to one room for every guest, and forgetting a peer 
 identity, for every machine of that colleague and on every machine of the user, and changes
 no room's guest list (D-073, forgetting a peer changes no room's guest list). Forgetting
 is never how one of a colleague's machines stops counting: only that colleague removes it
-(D-220, a removal names the last event of a machine that counts).
+(D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 
 **Support.**
 - A user may know six colleagues and admit two of them to a room about customer data.

@@ -12,9 +12,8 @@ user should check on a call before recording it, and that the way to record a ne
 `forget` the old one first. When the key that holds the name was never verified, the
 explanation says so instead and offers to forget it, since nothing has passed between the
 user and it (D-054, verification gates synchronization and injection, not just a marker).
-A colleague's new machine or new shared key is no key change,
-since its certificates end at the master key the name holds (D-219, a user is a master key
-that certifies machines through a shared key), so only a new master key meets this rule.
+A colleague's new machine is no key change,
+since its certificates end at the master key the name holds (D-219, a user is a master key that certifies each of their machines), so only a new master key meets this rule.
 A derived name is a fingerprint and no name (D-317, a derived name is a fingerprint that
 nobody types), so two peers whose keys derive one name are both recorded under their own
 names. The rule holds where a person is present; a name the user gave that arrives from
@@ -45,8 +44,4 @@ without ceremony, which is the limit of self-certifying identifiers.
 
 **Revisit when** a user needs a new master key while colleagues keep the user's name and
 admissions. A user identity is created once and lives until its passkey is lost (D-309, a
-user's master key is a passkey for their domain's site), or, for an identity made from a
-recovery phrase, until its phrase is lost or stolen (D-219, a user is a master key that
-certifies machines through a shared key) or its user starts fresh with a passkey identity, which
-colleagues verify again (D-434, a user of a release before passkey identities backs up
-their state directory with a script and installs cogmer fresh).
+user's master key is a passkey for their domain's site).

@@ -613,8 +613,7 @@ func TestAReKeyRefusesWhatItCannotDoAndFinishesWhatItStarted(t *testing.T) {
 // A retirement names no cutoff and leaves every event of its machine counting, while a
 // removal with cutoffs beside it limits the machine as it would alone; a retirement
 // verifies, is signed again under a new shared key as a retirement, and is refused with
-// a cutoff or at another level (D-367; D-220, a removal names the last event of a
-// machine that counts).
+// a cutoff or at another level (D-367; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 func TestARetirementLeavesEveryEventCountingUnlessACutoffLimitsIt(t *testing.T) {
 	u := newTestUser(t)
 	pub, _, err := ed25519.GenerateKey(nil)

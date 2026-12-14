@@ -18,8 +18,7 @@ import (
 // Both acts happen in the daemon's page, where a person sees them and the model does
 // not (D-231, a user's machines are managed from one command that opens the view).
 // Removing a machine signs a removal that names, room by room, the last of the
-// machine's turns that counts (D-220, a removal names the last event of a machine
-// that counts, room by room). Certifying a new shared key takes the passkey's signature on
+// machine's turns that counts (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Certifying a new shared key takes the passkey's signature on
 // the signing page (D-309, a user's master key is a passkey for their domain's site), and
 // carries over only the removals the user confirms, so that a thief's removals signed with the old key end with it (D-220).
 // Every route here is guarded (D-087, the local API requires a header that a web page

@@ -5,8 +5,7 @@
 **Decision.** `cogmer pair <identifier>[@address] [name]` records the colleague, records a
 bootstrap address for one of the colleague's machines and runs the two-word comparison, in
 one command that both users run at once on a call. A user pairs with each colleague once,
-and a machine either of them adds later speaks under that pairing (D-219, a user is a
-master key that certifies machines through a shared key). `invite` is scoped to a room, so
+and a machine either of them adds later speaks under that pairing (D-219, a user is a master key that certifies each of their machines). `invite` is scoped to a room, so
 a pairing by the words is made before any room exists. An invitation to a
 colleague the user has not paired with carries the pairing in its link instead, and the
 colleague's reply confirms it (D-404, an invitation link and its reply verify two colleagues

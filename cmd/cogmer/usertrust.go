@@ -28,8 +28,7 @@ import (
 // UserState resolves what this machine holds for user, with the records of extra
 // added when it is given, so that a chain that came with an event or a request is
 // judged together with whatever this machine already knows of its user: a removal
-// held here still removes the machine the chain certifies (D-220, a removal names the
-// last event of a machine that counts), and a shared key newer than the chain's still
+// held here still removes the machine the chain certifies (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), and a shared key newer than the chain's still
 // suspends it (D-234, a machine not certified under the current shared key is
 // suspended).
 func (m *Membership) UserState(user string, extra *Chain) *UserState {
@@ -245,10 +244,9 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 
 // judgeEvent decides whether a v4 event that has verified counts here: its chain
 // is checked against what this machine holds for its user (D-224, a conflict between
-// identity records goes to the higher level, then a removal, then the lowest hash), and its machine must count for the
+// identity records goes to the higher level, then to the lowest hash), and its machine must count for the
 // event's room and sequence, so that a removed machine's events past its cutoff and
-// every event of a suspended machine are not stored (D-220, a removal names the last
-// event of a machine that counts; D-234, a suspended machine's turns appear nowhere). The chain's
+// every event of a suspended machine are not stored (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a suspended machine's turns appear nowhere). The chain's
 // records are kept when they are new, so that the next check has them.
 //
 // It is called with d.mu held, since it runs in the loop that writes the room.
