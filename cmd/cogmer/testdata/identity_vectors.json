@@ -21,25 +21,6 @@
     "serial": 7,
     "signature": "i3n6JejSsIjRZ_Tzk3f3j21JjMU2rJcyX79Ve1mtWOskwOzw0rX7XdlUuAmmJddK824AWP3n6nOXcao-O6dfDQ"
   },
-  "removal": {
-    "scheme": 1,
-    "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-    "machine": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
-    "signerLevel": 2,
-    "signer": "ed25519:VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
-    "signerVersion": 3,
-    "cutoffs": [
-      {
-        "room": "room-a",
-        "sequence": 5
-      },
-      {
-        "room": "room-b",
-        "sequence": 9
-      }
-    ],
-    "signature": "h_pXxzBtxCq9ylEDhfqqGi7Pscb_88Q8yFyb3P8Prro6U3jqqCft7UNbcuLZGBnbpNrMn-V7PZZST_skJM6_Aw"
-  },
   "machineChain": {
     "shared": {
       "scheme": 1,
@@ -61,7 +42,6 @@
   },
   "hashes": {
     "machine": "2d7be99d1cdc10584871bf5db494ccd6e50008211180f6134d0abd9ac708b567",
-    "removal": "28ae7a933d53ffb32f481403d4d9f28eea2c1db418f9d8e5cd07419f0a7c66c5",
     "shared": "fe6ce075b743b8cb91e27a3401a8a5b2a519f88870b900c4e2a2dcd520dc870f"
   },
   "listChange": {

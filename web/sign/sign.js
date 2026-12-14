@@ -7,7 +7,7 @@
 // service of this page's domain has the user's passkey sign that a new hosted machine of theirs
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -588,8 +588,24 @@ async function main() {
       return;
     }
     const disowned = params.get("disowned") ? decodeRecord(params.get("disowned")) : null;
-    const challenge = await recordHash(record);
-    show([await describe(record, disowned)]);
+    // A restored machine's page sends the custody record of its new key with the retirement of its
+    // old key, and the passkey signs both with one assertion over the restore record built here from
+    // the two it shows (D-397, a first run's records are signed by one passkey assertion over a
+    // record that names each of their hashes).
+    let challenge;
+    if (params.get("retires")) {
+      const retirement = decodeRecord(params.get("retires"));
+      let both;
+      try { both = await restore(record, retirement); } catch (e) {
+        head("Nothing to do here", `Nothing to do: ${e.message}.`);
+        return;
+      }
+      challenge = await recordHash(both);
+      show([await describe(record, null), await describe(retirement, null)]);
+    } else {
+      challenge = await recordHash(record);
+      show([await describe(record, disowned)]);
+    }
     head("Sign with your passkey", `${host} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
     go.textContent = "Sign with my passkey";
     go.onclick = async () => {

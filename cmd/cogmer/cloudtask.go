@@ -240,18 +240,14 @@ func (c *Chain) taskJoined(user, room string) bool {
 }
 
 // CountsTask reports whether the event with this sequence in room, signed by the task key signer,
-// counts: every one does until a removal of the key, and after it those up to its cutoff in room.
+// counts: every one does until a removal of the key, and after it those up to the room's cutoff,
+// an event the user's machines post (D-220, a removal is a notice, and each room's cutoff is an
+// event the user's machines post), of which none is posted yet, so none of them counts.
 func (s *UserState) CountsTask(signer, room string, sequence int64) bool {
 	for _, r := range s.Removals {
-		if r.Machine != signer {
-			continue
+		if r.Machine == signer {
+			return false
 		}
-		for _, c := range r.Cutoffs {
-			if c.Room == room && sequence <= c.Sequence {
-				return true
-			}
-		}
-		return false
 	}
 	return true
 }

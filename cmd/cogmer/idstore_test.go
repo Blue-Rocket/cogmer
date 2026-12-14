@@ -156,15 +156,15 @@ func TestAMembershipStoreFromBeforeTheUserIdentityMigrates(t *testing.T) {
 	}
 }
 
-// identityFixture is one user with a shared key, two machines, a removal of the second and a
-// list change, all validly signed.
+// identityFixture is one passkey user with a shared key, two machines, a removal of the second
+// and a list change, all validly signed.
 type identityFixture struct {
-	master, shared, machine, second ed25519.PrivateKey
-	user                            string
-	sharedCert                      SharedKeyCert
-	machineCert, secondCert         MachineCert
-	removal                         Removal
-	change                          ListChange
+	shared, machine, second ed25519.PrivateKey
+	user                    string
+	sharedCert              SharedKeyCert
+	machineCert, secondCert MachineCert
+	removal                 Removal
+	change                  ListChange
 }
 
 func newIdentityFixture(t *testing.T) *identityFixture {
@@ -177,16 +177,13 @@ func newIdentityFixture(t *testing.T) *identityFixture {
 		return priv
 	}
 	pub := func(k ed25519.PrivateKey) ed25519.PublicKey { return k.Public().(ed25519.PublicKey) }
-	f := &identityFixture{master: key(), shared: key(), machine: key(), second: key()}
-	f.user = PeerIDFromPublic(pub(f.master))
-	f.sharedCert = CertifySharedKey(f.master, 1, pub(f.shared))
+	u := newPasskeyUser(t, "fixture/"+randomID())
+	f := &identityFixture{shared: u.sharedKey("one").priv, machine: key(), second: key()}
+	f.user = u.id(t)
+	f.sharedCert = u.cert(t, "one", nil, nil)
 	f.machineCert = CertifyMachine(f.shared, f.user, 1, pub(f.machine), KindMachine, "laptop", 1)
 	f.secondCert = CertifyMachine(f.shared, f.user, 1, pub(f.second), KindMachine, "desktop", 2)
-	var err error
-	f.removal, err = SignRemoval(f.shared, LevelShared, 1, f.user, f.secondCert.Machine, []RoomCutoff{{Room: "room-a", Sequence: 4}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.removal = u.remove(t, f.secondCert.Machine)
 	f.change = SignListChange(f.machine, f.user, "colleague:"+testIdentity(t).PeerID, "carol", 1)
 	return f
 }
@@ -319,7 +316,7 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	if ms := s.Machines[f.machineCert.Machine]; ms == nil || !ms.Current || ms.Removed {
 		t.Errorf("the machine read back from the store is not current: %+v", ms)
 	}
-	if ms := s.Machines[f.secondCert.Machine]; ms == nil || !ms.Removed || ms.Cutoffs["room-a"] != 4 {
+	if ms := s.Machines[f.secondCert.Machine]; ms == nil || !ms.Removed {
 		t.Errorf("the removal read back from the store did not take effect: %+v", ms)
 	}
 	if merged := MergeListChanges(f.user, changes); merged[f.change.Entry].Value != "carol" {

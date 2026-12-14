@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,38 +19,41 @@ import (
 	"time"
 )
 
-// --- asking a machine the user holds to erase its keys before it is removed (D-252) ---
+// --- a removed machine erasing its key (D-252, a removed machine the user holds is asked to erase its key when it next answers) ---
 //
-// A machine removed as retired still holds the shared key unless it erased it, and
-// whoever then has the machine can use the key to add machines of their own. So the
-// machine that removes it first asks it, over its pinned connection while its
-// certificate is still valid, to erase its keys and to say that it did, and signs the
-// removal only after the answer (D-251, removing a machine that someone other than the
-// user could still use always certifies a new shared key). A removed machine is refused
-// at its connection and so is never asked after the removal (D-101, peer connections
-// are TLS pinned to a key this machine has recorded).
+// A removal goes ahead at once. When the user says the machine they removed is in their hands,
+// the machine whose page made the removal then asks the removed machine to erase its private key,
+// each time it tries the machine, until the machine acknowledges, at the intervals and for at most
+// the week of failed attempts that bound a record (D-268, a record is owed to no removed machine
+// and for no more than a week of failed attempts). The request is signed by the asking machine's
+// key and carries the notice that removes the receiver, so that only the user's passkey can have a
+// machine erase its key. Whether or when the machine answers changes neither the notice nor any
+// cutoff.
+//
+// A machine that removes itself is asked nothing: it erases its key once its notice is delivered
+// (eraseOnceDelivered).
 
-// selfRetireTag is the purpose tag of a request to erase a machine's keys, so that its
+// selfRetireTag is the purpose tag of a request to erase a machine's key, so that its
 // signature can be taken for no other request.
 const selfRetireTag = protocolNamespace + "/retire/v1"
 
-// retirePayload names the machine the request is for, which the machine that receives
-// it checks is itself, so that a request signed for one machine erases no other.
+// retirePayload names the machine the request is for, which the machine that receives it checks
+// is itself, and carries the notice that removes it.
 type retirePayload struct {
-	Machine string `json:"machine"`
+	Machine string  `json:"machine"`
+	Notice  Removal `json:"notice"`
 }
 
 type retireAnswer struct {
 	Status string `json:"status"`
 }
 
-// retireAskTimeout is how long the removing machine waits for the other to answer.
+// retireAskTimeout is how long the asking machine waits for one attempt to be answered.
 const retireAskTimeout = 10 * time.Second
 
-// handleSelfRetire answers another of the user's machines that asks this one to erase
-// its keys. Only a machine of this machine's user that holds the shared key may ask, so
-// a cloud session, which holds none, cannot (D-219, a user is a master key that
-// certifies machines through a shared key).
+// handleSelfRetire answers another of the user's machines that asks this one to erase its key.
+// It takes the request only from one of the user's machines that counts, and only with a notice
+// the user's passkey signed that removes this machine.
 func (d *Daemon) handleSelfRetire(w http.ResponseWriter, r *http.Request) {
 	if !d.id.HasUser() || d.isTask() {
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
@@ -69,11 +74,35 @@ func (d *Daemon) handleSelfRetire(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the request names another machine", http.StatusBadRequest)
 		return
 	}
+	if err := d.removesThisMachine(p.Notice); err != nil {
+		log.Printf("retire: refused a request from %s — %v", PeerName(req.Signer), err)
+		http.Error(w, "the request carries no notice that removes this machine", http.StatusBadRequest)
+		return
+	}
 	d.retireSelf(req.Signer)
 	writeJSON(w, retireAnswer{Status: "erased"})
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
+	d.endAfterErasure()
+}
+
+// removesThisMachine checks that n is a notice the passkey of this machine's user signed that
+// removes this machine. A retirement is not such a notice, since it retires a key a restored
+// machine no longer holds.
+func (d *Daemon) removesThisMachine(n Removal) error {
+	if n.User != d.id.User || n.Machine != d.id.PeerID {
+		return errors.New("the notice removes another machine")
+	}
+	if n.Retires() {
+		return errors.New("the notice is a retirement")
+	}
+	return n.Verify()
+}
+
+// endAfterErasure ends the daemon once this machine has erased its key, since the process holds
+// the key in memory until it ends.
+func (d *Daemon) endAfterErasure() {
 	if d.afterRetire != nil {
 		d.afterRetire()
 		return
@@ -82,19 +111,19 @@ func (d *Daemon) handleSelfRetire(w http.ResponseWriter, r *http.Request) {
 	if inTestBinary() {
 		return
 	}
-	// The answer is on its way, and the process holds the keys in memory until it ends.
 	go func() {
 		time.Sleep(time.Second)
 		os.Exit(0)
 	}()
 }
 
-// checkRetireRequest establishes that a machine of this machine's own user that holds
-// the shared key, and is not this machine, signed the request now. A cloud task is refused by
-// name.
+// checkRetireRequest establishes that a machine of this machine's own user that counts, and is
+// not this machine, signed the request now. A cloud session is never one of the user's machines
+// that counts (D-230, a machine of the user's own is a computer or a hosted machine and never a
+// cloud session), and is refused by name.
 func (d *Daemon) checkRetireRequest(req selfListsRequest, r *http.Request) error {
 	if req.Chain.IsTask() {
-		return errors.New("a cloud session holds no shared key and cannot ask a machine to erase its keys")
+		return errors.New("a cloud session does not ask a machine to erase its key")
 	}
 	if req.Signer == d.id.PeerID {
 		return errors.New("a machine does not ask itself")
@@ -102,9 +131,9 @@ func (d *Daemon) checkRetireRequest(req selfListsRequest, r *http.Request) error
 	return d.checkSelfRequest(selfRetireTag, req, r)
 }
 
-// retireSelf erases this machine's private keys: its own, and its copy of the shared
-// key. It keeps the rest of the state directory, which holds no key, for the user to
-// delete or keep.
+// retireSelf erases this machine's private keys, its own and its copy of the shared key, and
+// identity.json, which names its user. It keeps the rest of the state directory, its room
+// databases included, for the user to delete or keep.
 func (d *Daemon) retireSelf(askedBy string) {
 	home := d.homeDirectory()
 	for _, f := range []string{sharedKeyPathIn(home), filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
@@ -115,19 +144,43 @@ func (d *Daemon) retireSelf(askedBy string) {
 	log.Printf("retire: erased this machine's keys at the request of %s", PeerName(askedBy))
 }
 
-// askToRetire asks machine, one of the user's, to erase its keys, and returns nil only
-// when it answered that it had. A machine that does not answer is one that someone
-// other than the user could still use (D-252).
-func (d *Daemon) askToRetire(machine string) error {
+// eraseClientConfig is the client configuration that dials machine, a removed machine, to ask
+// it to erase its key. It is the one connection that accepts a removed key: this machine dials
+// it, pinned to that key alone, and the connection carries only the request and its answer
+// (D-252; D-101, peer connections are TLS pinned to a key this machine has recorded).
+func (d *Daemon) eraseClientConfig(machine string) (*tls.Config, error) {
+	cert, err := d.tls.certificate(d.id)
+	if err != nil {
+		return nil, err
+	}
+	trust := pinTrust{self: d.id.User, knows: func(k string) bool { return k == machine },
+		live: func(user, signer string, c Chain) error {
+			if signer != machine {
+				return errors.New("the machine answering is not the one asked to erase its key")
+			}
+			_, err := c.Verify(user, signer)
+			return err
+		}}
+	return &tls.Config{
+		Certificates:          []tls.Certificate{cert},
+		MinVersion:            tls.VersionTLS13,
+		InsecureSkipVerify:    true,
+		VerifyPeerCertificate: pinnedVerifier(trust, machine),
+	}, nil
+}
+
+// askToRetire asks machine, which notice removes, to erase its key, and returns nil only when it
+// answered that it had.
+func (d *Daemon) askToRetire(machine string, notice Removal) error {
 	id := d.id
 	if !id.HasUser() || id.Chain.IsTask() {
-		return errors.New("this machine holds no shared key, so it cannot ask another to erase its keys")
+		return errors.New("a cloud session does not ask a machine to erase its key")
 	}
 	addr, _ := d.members.MachineEndpoint(machine)
 	if addr == "" {
 		return errors.New("this machine does not know where it listens")
 	}
-	payload, err := json.Marshal(retirePayload{Machine: machine})
+	payload, err := json.Marshal(retirePayload{Machine: machine, Notice: notice})
 	if err != nil {
 		return err
 	}
@@ -143,7 +196,7 @@ func (d *Daemon) askToRetire(machine string) error {
 	}
 	req.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(id.private,
 		selfRequestBytes(selfRetireTag, req.User, req.Signer, req.Timestamp, req.Nonce, req.Endpoint, req.Payload)))
-	conf, err := d.clientConfig(id.User)
+	conf, err := d.eraseClientConfig(machine)
 	if err != nil {
 		return err
 	}
@@ -177,42 +230,118 @@ func (d *Daemon) askToRetire(machine string) error {
 		return err
 	}
 	if ans.Status != "erased" {
-		return fmt.Errorf("it answered %q, not that it had erased its keys", ans.Status)
+		return fmt.Errorf("it answered %q, not that it had erased its key", ans.Status)
 	}
 	return nil
 }
 
-type retireAskRequest struct {
-	Machine string `json:"machine"`
+// --- what is owed ---
+
+// eraseSchema is membership.db's record of each removed machine this machine asks to erase its
+// key, by the hex hash of the notice that removes it, kept so that a restart asks again what it
+// had not finished.
+const eraseSchema = `
+CREATE TABLE IF NOT EXISTS erase_asks (
+  machine  TEXT PRIMARY KEY,
+  notice   TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_try TEXT NOT NULL DEFAULT ''
+);`
+
+// oweErasure records that machine, which the notice whose hex hash is notice removes, is to be
+// asked to erase its key.
+func (m *Membership) oweErasure(machine, notice string) error {
+	_, err := m.db.Exec(`INSERT OR REPLACE INTO erase_asks (machine, notice) VALUES (?, ?)`, machine, notice)
+	return err
 }
 
-type retireAskResponse struct {
-	Status string `json:"status,omitempty"`
-	Error  string `json:"error,omitempty"`
+type owedErasure struct {
+	Machine, Notice string
+	Attempts        int
 }
 
-// handleRetireAsk is the page's request that the machine the user is removing erase its
-// keys first. The page treats any answer but "erased" as a machine that someone other
-// than the user could still use.
-func (d *Daemon) handleRetireAsk(w http.ResponseWriter, r *http.Request) {
-	var req retireAskRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
+// dueErasures is each request due now that has not gone the week of failed attempts.
+func (m *Membership) dueErasures(now time.Time) ([]owedErasure, error) {
+	rows, err := m.db.Query(`SELECT machine, notice, attempts FROM erase_asks
+		WHERE attempts < ? AND (next_try = '' OR next_try <= ?) ORDER BY machine`,
+		pushAttemptLimit, now.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
 	}
-	if _, err := d.removableMachine(req.Machine); err != nil {
-		writeJSON(w, retireAskResponse{Error: err.Error()})
-		return
-	}
-	switch {
-	case req.Machine == d.id.PeerID:
-		writeJSON(w, retireAskResponse{Error: "that is the machine you are using, which erases its own key when it removes itself"})
-	default:
-		if err := d.askToRetire(req.Machine); err != nil {
-			log.Printf("retire: %s was not asked to erase its keys: %v", PeerName(req.Machine), err)
-			writeJSON(w, retireAskResponse{Error: "It did not answer that it had erased its keys."})
-			return
+	defer rows.Close()
+	var out []owedErasure
+	for rows.Next() {
+		var e owedErasure
+		if err := rows.Scan(&e.Machine, &e.Notice, &e.Attempts); err != nil {
+			return nil, err
 		}
-		writeJSON(w, retireAskResponse{Status: "erased"})
+		out = append(out, e)
 	}
+	return out, rows.Err()
+}
+
+func (m *Membership) erasureDone(machine string) error {
+	_, err := m.db.Exec(`DELETE FROM erase_asks WHERE machine = ?`, machine)
+	return err
+}
+
+func (m *Membership) erasureFailed(e owedErasure, now time.Time) error {
+	_, err := m.db.Exec(`UPDATE erase_asks SET attempts = ?, next_try = ? WHERE machine = ?`,
+		e.Attempts+1, now.Add(propagationBackoff(e.Attempts+1)).UTC().Format(time.RFC3339Nano), e.Machine)
+	return err
+}
+
+// askErasures makes one pass over the requests owed, and returns how many were acknowledged.
+func (d *Daemon) askErasures(now time.Time) int {
+	due, err := d.members.dueErasures(now)
+	if err != nil {
+		return 0
+	}
+	done := 0
+	for _, e := range due {
+		var notice Removal
+		var h [32]byte
+		b, err := hex.DecodeString(e.Notice)
+		if err == nil && len(b) == 32 {
+			copy(h[:], b)
+			_, body, ok, _ := d.members.IdentityRecordByHash(h)
+			if !ok || json.Unmarshal(body, &notice) != nil {
+				err = errors.New("the notice is not held")
+			}
+		}
+		if err == nil {
+			err = d.askToRetire(e.Machine, notice)
+		}
+		if err == nil {
+			done++
+			_ = d.members.erasureDone(e.Machine)
+			log.Printf("retire: %s erased its key", PeerName(e.Machine))
+			continue
+		}
+		if e.Attempts%5 == 0 {
+			log.Printf("retire: %s has not erased its key yet (attempt %d): %v", PeerName(e.Machine), e.Attempts+1, err)
+		}
+		_ = d.members.erasureFailed(e, now)
+	}
+	return done
+}
+
+// eraseOnceDelivered erases this machine's key and ends its daemon once it has removed itself and
+// its notice is delivered: acknowledged by every colleague and each of the user's other machines
+// it is owed to, or given up on after the week of failed attempts (D-252; D-268). Until then it
+// keeps the key, which each delivery needs. It reports whether it erased the key.
+func (d *Daemon) eraseOnceDelivered() bool {
+	id := d.id
+	own := id.RemovedItself
+	if !id.HasUser() || id.Chain.IsTask() || own == "" {
+		return false
+	}
+	var owed int
+	if err := d.members.db.QueryRow(`SELECT COUNT(*) FROM identity_push WHERE hash = ? AND acked_at IS NULL AND attempts < ?`,
+		own, pushAttemptLimit).Scan(&owed); err != nil || owed > 0 {
+		return false
+	}
+	d.retireSelf("itself")
+	d.endAfterErasure()
+	return true
 }

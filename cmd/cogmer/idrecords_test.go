@@ -59,16 +59,6 @@ func (k idKeys) machineCert() MachineCert {
 	return CertifyMachine(k.shared.priv, k.master.id, 3, k.machine.pub, KindMachine, "laptop Ünïcode", 7)
 }
 
-func (k idKeys) removal(t *testing.T) Removal {
-	t.Helper()
-	r, err := SignRemoval(k.shared.priv, LevelShared, 3, k.master.id, k.machine.id,
-		[]RoomCutoff{{"room-b", 9}, {"room-a", 5}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 func (k idKeys) listChange() ListChange {
 	return SignListChange(k.machine.priv, k.master.id, "colleague:"+k.other.id, `{"label":"Ana Ünïcode","verified":true}`, 4)
 }
@@ -104,11 +94,6 @@ func TestEveryIdentityRecordVerifiesAfterAJSONRoundTrip(t *testing.T) {
 		t.Errorf("machine certificate after JSON: verify %v", got.VerifyBy(k.shared.pub))
 	}
 
-	r := k.removal(t)
-	if got := roundTrip(t, r); got.VerifyBy(k.shared.pub) != nil || got.Hash() != r.Hash() {
-		t.Errorf("removal after JSON: verify %v", got.VerifyBy(k.shared.pub))
-	}
-
 	if _, err := roundTrip(t, k.machineChain()).Verify(k.master.id, k.machine.id); err != nil {
 		t.Errorf("machine chain after JSON: %v", err)
 	}
@@ -118,7 +103,7 @@ func TestTheHashOfARecordIsItsIdentityAndDiffersByRecord(t *testing.T) {
 	k := testIDKeys(t)
 	hashes := map[[32]byte]string{}
 	for name, h := range map[string][32]byte{
-		"shared": k.sharedCert().Hash(), "machine": k.machineCert().Hash(), "removal": k.removal(t).Hash(),
+		"shared": k.sharedCert().Hash(), "machine": k.machineCert().Hash(),
 	} {
 		if h == ([32]byte{}) {
 			t.Errorf("%s hashes to zero", name)
@@ -174,36 +159,6 @@ func TestATamperedFieldOfAMachineCertFailsVerification(t *testing.T) {
 	}
 }
 
-func TestATamperedFieldOfARemovalFailsVerification(t *testing.T) {
-	k := testIDKeys(t)
-	master, err := SignRemoval(k.master.priv, LevelMaster, 0, k.master.id, k.machine.id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, tc := range map[string]struct {
-		base   Removal
-		change func(*Removal)
-		by     ed25519.PublicKey
-	}{
-		"user":           {k.removal(t), func(r *Removal) { r.User = k.other.id }, k.shared.pub},
-		"machine":        {k.removal(t), func(r *Removal) { r.Machine = k.other.id }, k.shared.pub},
-		"signer level":   {master, func(r *Removal) { r.SignerLevel = LevelMachine }, k.master.pub},
-		"signer":         {k.removal(t), func(r *Removal) { r.Signer = k.other.id }, k.other.pub},
-		"signer version": {k.removal(t), func(r *Removal) { r.SignerVersion = 4 }, k.shared.pub},
-		"cutoff room":    {k.removal(t), func(r *Removal) { r.Cutoffs[0].Room = "room-a2" }, k.shared.pub},
-		"cutoff seq":     {k.removal(t), func(r *Removal) { r.Cutoffs[1].Sequence = 10 }, k.shared.pub},
-		"cutoff dropped": {k.removal(t), func(r *Removal) { r.Cutoffs = r.Cutoffs[:1] }, k.shared.pub},
-		"cutoff added": {k.removal(t), func(r *Removal) {
-			r.Cutoffs = append(r.Cutoffs, RoomCutoff{"room-c", 1})
-		}, k.shared.pub},
-	} {
-		r := tc.base
-		r.Cutoffs = append([]RoomCutoff{}, tc.base.Cutoffs...)
-		tc.change(&r)
-		wantSignatureRefusal(t, name, r.VerifyBy(tc.by))
-	}
-}
-
 func TestARecordCheckedAgainstTheWrongKeyFails(t *testing.T) {
 	k := testIDKeys(t)
 	forged := CertifySharedKey(k.other.priv, 3, k.shared.pub)
@@ -214,26 +169,18 @@ func TestARecordCheckedAgainstTheWrongKeyFails(t *testing.T) {
 	if k.machineCert().VerifyBy(k.other.pub) == nil {
 		t.Error("a machine certificate verified against a key that did not sign it")
 	}
-	if k.removal(t).VerifyBy(k.other.pub) == nil {
-		t.Error("a removal verified against a key that did not sign it")
-	}
 }
 
 func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 	k := testIDKeys(t)
-	// Schemes 3 and 5 are known for a removal (D-330, a record the passkey signs is a
-	// WebAuthn assertion over the hash of its fields; D-367, a machine restored from a copy
-	// taken while it ran is given a new key, and its old key is retired with every event it
-	// signed still counting), so 6 is the first unknown to all. Schemes 2 and 4 of a removal,
-	// a cloud key's, are read by no release (D-438, a cloud session speaks for its user only
-	// as a task their passkey approves).
 	for _, scheme := range []int{0, 6} {
-		sc, mc, r, lc := k.sharedCert(), k.machineCert(), k.removal(t), k.listChange()
+		sc, mc, lc := k.sharedCert(), k.machineCert(), k.listChange()
+		r := Removal{User: "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj@cogmer.ai", Machine: k.machine.id}
 		sc.Scheme, mc.Scheme, r.Scheme, lc.Scheme = scheme, scheme, scheme, scheme
 		for name, err := range map[string]error{
 			"shared-key certificate": sc.Verify(),
 			"machine certificate":    mc.VerifyBy(k.shared.pub),
-			"removal":                r.VerifyBy(k.shared.pub),
+			"removal notice":         r.Verify(),
 			"list change":            lc.VerifyBy(k.machine.pub),
 		} {
 			if err == nil || !strings.Contains(err.Error(), "upgrade") || strings.Contains(err.Error(), "does not match") {
@@ -246,17 +193,6 @@ func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testi
 	}
 }
 
-func TestARemovalUnderACloudKeysSchemeIsRefused(t *testing.T) {
-	k := testIDKeys(t)
-	for _, scheme := range []int{2, 4} {
-		r := k.removal(t)
-		r.Scheme = scheme
-		if err := r.Verify(); err == nil || !strings.Contains(err.Error(), "upgrade") {
-			t.Errorf("a removal under scheme %d: got %v, want a refusal that says to upgrade", scheme, err)
-		}
-	}
-}
-
 func TestASharedVersionOfZeroIsRefused(t *testing.T) {
 	k := testIDKeys(t)
 	if err := CertifySharedKey(k.master.priv, 0, k.shared.pub).Verify(); err == nil {
@@ -264,9 +200,6 @@ func TestASharedVersionOfZeroIsRefused(t *testing.T) {
 	}
 	if err := CertifyMachine(k.shared.priv, k.master.id, 0, k.machine.pub, KindMachine, "m", 1).VerifyBy(k.shared.pub); err == nil {
 		t.Error("a machine certificate under version 0 verified")
-	}
-	if _, err := SignRemoval(k.shared.priv, LevelShared, 0, k.master.id, k.machine.id, nil); err == nil {
-		t.Error("a shared key's removal under version 0 was signed")
 	}
 }
 
@@ -284,57 +217,6 @@ func TestASharedVersionThatCannotBeIncrementedIsRefused(t *testing.T) {
 	}
 	if err := CertifySharedKey(k.master.priv, maxSharedVersion-1, k.shared.pub).Verify(); err != nil {
 		t.Errorf("the highest allowed version was refused: %v", err)
-	}
-	rs := RecordSet{Shared: []SharedKeyCert{CertifySharedKey(k.master.priv, 3, k.shared.pub),
-		CertifySharedKey(k.master.priv, ^uint64(0)-1, k.shared.pub)}}
-	if v := newKeyVersion(rs, Resolve(k.master.id, rs)); v != 4 {
-		t.Errorf("the next version is %d, want 4", v)
-	}
-}
-
-func TestSignRemovalSortsCutoffsAndRefusesARoomTwice(t *testing.T) {
-	k := testIDKeys(t)
-	r := k.removal(t)
-	if r.Cutoffs[0].Room != "room-a" || r.Cutoffs[1].Room != "room-b" {
-		t.Errorf("cutoffs are %v, want sorted by room", r.Cutoffs)
-	}
-	again, _ := SignRemoval(k.shared.priv, LevelShared, 3, k.master.id, k.machine.id,
-		[]RoomCutoff{{"room-a", 5}, {"room-b", 9}})
-	if again.Hash() != r.Hash() {
-		t.Error("one set of cutoffs given in two orders gave two hashes")
-	}
-	if _, err := SignRemoval(k.shared.priv, LevelShared, 3, k.master.id, k.machine.id,
-		[]RoomCutoff{{"room-a", 5}, {"room-a", 2}}); err == nil || !strings.Contains(err.Error(), "twice") {
-		t.Errorf("a room given twice: got %v", err)
-	}
-	for _, level := range []Level{0, 4} {
-		if _, err := SignRemoval(k.master.priv, level, 0, k.master.id, k.machine.id, nil); err == nil {
-			t.Errorf("a removal at level %d was signed", level)
-		}
-	}
-	self, err := SignRemoval(k.machine.priv, LevelMachine, 0, k.master.id, k.machine.id, nil)
-	if err != nil || self.VerifyBy(k.machine.pub) != nil {
-		t.Errorf("a self-removal naming no room: %v", err)
-	}
-}
-
-func TestAMalformedRemovalIsRefusedBeforeItsSignature(t *testing.T) {
-	k := testIDKeys(t)
-	for name, tc := range map[string]struct {
-		change func(*Removal)
-		want   string
-	}{
-		"unsorted":      {func(r *Removal) { r.Cutoffs[0], r.Cutoffs[1] = r.Cutoffs[1], r.Cutoffs[0] }, "not sorted"},
-		"room twice":    {func(r *Removal) { r.Cutoffs[1].Room = r.Cutoffs[0].Room }, "twice"},
-		"unknown level": {func(r *Removal) { r.SignerLevel = 9 }, "not a level"},
-		"no room":       {func(r *Removal) { r.Cutoffs[0].Room = "" }, "names no room"},
-		"negative":      {func(r *Removal) { r.Cutoffs[0].Sequence = -1 }, "negative"},
-	} {
-		r := k.removal(t)
-		tc.change(&r)
-		if err := r.VerifyBy(k.shared.pub); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: got %v, want an error saying %q", name, err, tc.want)
-		}
 	}
 }
 
@@ -412,7 +294,7 @@ func TestEveryBrokenLinkOfAChainIsRefusedAndNamed(t *testing.T) {
 func TestNoPrivateKeyAppearsInARecordOrAnError(t *testing.T) {
 	k := testIDKeys(t)
 	var text strings.Builder
-	for _, v := range []any{k.sharedCert(), k.machineCert(), k.removal(t), k.machineChain()} {
+	for _, v := range []any{k.sharedCert(), k.machineCert(), k.machineChain()} {
 		raw, _ := json.Marshal(v)
 		text.Write(raw)
 	}
@@ -441,7 +323,6 @@ type frozenIdentity struct {
 	} `json:"keys"`
 	Shared       SharedKeyCert     `json:"shared"`
 	Machine      MachineCert       `json:"machine"`
-	Removal      Removal           `json:"removal"`
 	MachineChain Chain             `json:"machineChain"`
 	Hashes       map[string]string `json:"hashes"`
 	ListChange   struct {
@@ -474,7 +355,6 @@ func TestFrozenIdentityRecordsStillVerifyAndHashAsTheyDid(t *testing.T) {
 	for name, err := range map[string]error{
 		"shared":  v.Shared.Verify(),
 		"machine": v.Machine.VerifyBy(k.shared.pub),
-		"removal": v.Removal.VerifyBy(k.shared.pub),
 	} {
 		if err != nil {
 			t.Errorf("frozen %s no longer verifies: %v; %s", name, err, why)
@@ -484,7 +364,7 @@ func TestFrozenIdentityRecordsStillVerifyAndHashAsTheyDid(t *testing.T) {
 		t.Errorf("frozen machine chain: %v; %s", err, why)
 	}
 	for name, h := range map[string][32]byte{
-		"shared": v.Shared.Hash(), "machine": v.Machine.Hash(), "removal": v.Removal.Hash(),
+		"shared": v.Shared.Hash(), "machine": v.Machine.Hash(),
 	} {
 		if got := hex.EncodeToString(h[:]); got != v.Hashes[name] {
 			t.Errorf("frozen %s hashes to %s, was %s; a hash is how peers name a record to one another", name, got, v.Hashes[name])
@@ -506,22 +386,6 @@ func TestFrozenHashesAreOfTheEncodingTheDesignStates(t *testing.T) {
 	str(v.Keys.Shared)
 	if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != v.Hashes["shared"] {
 		t.Error("the frozen shared-key certificate is not a hash of user, version and shared key under its tag")
-	}
-
-	b = nil
-	str("peer-room/removal/v1")
-	str(v.Keys.Master)
-	str(v.Keys.Machine)
-	num(2)
-	str(v.Keys.Shared)
-	num(3)
-	num(2)
-	str("room-a")
-	num(5)
-	str("room-b")
-	num(9)
-	if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != v.Hashes["removal"] {
-		t.Error("the frozen removal is not a hash of its fields in the order the design gives")
 	}
 }
 

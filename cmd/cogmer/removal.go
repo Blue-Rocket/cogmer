@@ -6,94 +6,37 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"sort"
+	"time"
 )
 
 // --- removing a machine, and certifying a new shared key, from the identity page ---
 //
 // Both acts happen in the daemon's page, where a person sees them and the model does
 // not (D-231, a user's machines are managed from one command that opens the view).
-// Removing a machine signs a removal that names, room by room, the last of the
-// machine's turns that counts (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Certifying a new shared key takes the passkey's signature on
-// the signing page (D-309, a user's master key is a passkey for their domain's site), and
-// carries over only the removals the user confirms, so that a thief's removals signed with the old key end with it (D-220).
-// Every route here is guarded (D-087, the local API requires a header that a web page
-// cannot send).
+// Removing a machine is a notice the user's passkey signs on the signing page, a machine's
+// removal of itself included (D-220, a removal is a notice, and each room's cutoff is an
+// event the user's machines post). Certifying a new shared key takes the passkey's signature
+// too (D-309, a user's master key is a passkey for their domain's site). Every route here is
+// guarded (D-087, the local API requires a header that a web page cannot send).
 
-// removalRoom is one room's cutoff as the page proposes it: the last of the machine's
-// turns this machine holds there, and what the page proposes, which is that turn when
-// the machine was not stolen and 0 when it was (D-220).
-type removalRoom struct {
-	Room     string `json:"room"`
-	RoomName string `json:"roomName"`
-	Last     int64  `json:"last"`
-	Proposed int64  `json:"proposed"`
-	// Turns is the newest of the machine's turns this machine holds in the room, so
-	// that a person who remembers when a machine was lost can find the last turn
-	// they trust by its time and its words, since the cutoff is a sequence number.
-	Turns []heldTurn `json:"turns,omitempty"`
-}
+// The page's three answers to whether someone other than the user could still use the machine
+// (D-220): yes or the user does not know, no because it was wiped or destroyed, and no because
+// it is in the user's hands, which also has it asked to erase its key when it next answers
+// (D-252, a removed machine the user holds is asked to erase its key when it next answers).
+const (
+	removeOthersCanUse = "others"
+	removeWiped        = "wiped"
+	removeHeld         = "held"
+)
 
-type removeProposeRequest struct {
+type removeRequest struct {
 	Machine string `json:"machine"`
-	Stolen  bool   `json:"stolen"`
-}
-
-type removeProposeResponse struct {
-	Machine string        `json:"machine,omitempty"`
-	Name    string        `json:"name,omitempty"`
-	Self    bool          `json:"self,omitempty"`
-	Stolen  bool          `json:"stolen"`
-	Rooms   []removalRoom `json:"rooms"`
-	Error   string        `json:"error,omitempty"`
-}
-
-// lastHeldTurns is, for each room this machine holds, the highest sequence of
-// machine's that its store holds. The cutoff is the removed machine's own sequence
-// in the room (D-029, the sequence lives with the machine), so the page proposes it
-// as this machine received it.
-func (d *Daemon) lastHeldTurns(machine string) []removalRoom {
-	rooms, err := d.members.Rooms()
-	if err != nil {
-		return nil
-	}
-	var out []removalRoom
-	for _, r := range rooms {
-		store, err := d.storeFor(r.RoomID)
-		if err != nil {
-			continue
-		}
-		d.mu.Lock()
-		last, err := store.HighestSequence(machine)
-		var turns []heldTurn
-		if err == nil {
-			turns = store.recentTurnsBy(machine, 30)
-		}
-		d.mu.Unlock()
-		if err != nil {
-			continue
-		}
-		out = append(out, removalRoom{Room: r.RoomID, RoomName: r.RoomName, Last: last, Turns: turns})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Room < out[j].Room })
-	return out
-}
-
-// proposeRemoval is what the page shows once the user has said whether the machine
-// was lost or stolen: not stolen, the last held turn in each room, so that none of
-// the user's own turns are marked; stolen, none of them (D-220).
-func (d *Daemon) proposeRemoval(machine string, stolen bool) []removalRoom {
-	rooms := d.lastHeldTurns(machine)
-	for i := range rooms {
-		if !stolen {
-			rooms[i].Proposed = rooms[i].Last
-		}
-	}
-	return rooms
+	// Answer is one of the three answers above. The machine the user is using is in their
+	// hands, so a removal of it takes none.
+	Answer string `json:"answer,omitempty"`
 }
 
 // removableMachine is the certificate of one of the user's machines that is not
@@ -110,146 +53,95 @@ func (d *Daemon) removableMachine(machine string) (MachineCert, error) {
 	return c, nil
 }
 
-func (d *Daemon) handleRemovePropose(w http.ResponseWriter, r *http.Request) {
-	var req removeProposeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	c, err := d.removableMachine(req.Machine)
-	if err != nil {
-		writeJSON(w, removeProposeResponse{Error: err.Error()})
-		return
-	}
-	res := removeProposeResponse{Machine: req.Machine, Name: c.Name, Self: req.Machine == d.id.PeerID, Stolen: req.Stolen}
-	res.Rooms = d.proposeRemoval(req.Machine, req.Stolen)
-	writeJSON(w, res)
-}
-
-type removeRequest struct {
-	Machine string `json:"machine"`
-	Stolen  bool   `json:"stolen"`
-	// Cutoffs maps a room to the last of the machine's turns there that counts, as
-	// the user confirmed or edited it. A room left out takes what the page proposed.
-	Cutoffs map[string]int64 `json:"cutoffs"`
-}
-
-// cutoffsFor checks the cutoffs the user confirmed against what this machine holds,
-// and returns them as a removal names them. A cutoff may be anything from 0 to the
-// last turn this machine holds of the machine there: earlier than the proposal for a
-// machine that was not stolen, or any held turn for one that was, since a point past
-// every turn held would let turns nobody here has seen count (D-220, a cutoff only
-// moves earlier). A room whose cutoff is 0 is left out, which a removal reads as 0.
-func cutoffsFor(rooms []removalRoom, chosen map[string]int64) ([]RoomCutoff, error) {
-	var out []RoomCutoff
-	for _, r := range rooms {
-		seq, ok := chosen[r.Room]
-		if !ok {
-			seq = r.Proposed
-		}
-		if seq < 0 {
-			return nil, fmt.Errorf("the cutoff for %s is below 0", r.RoomName)
-		}
-		if seq > r.Last {
-			return nil, fmt.Errorf("the cutoff for %s is past the last of the machine's turns this machine holds there, turn %d", r.RoomName, r.Last)
-		}
-		if seq > 0 {
-			out = append(out, RoomCutoff{Room: r.Room, Sequence: seq})
-		}
-	}
-	return out, nil
-}
-
-// handleRemove signs a removal of one of the user's machines with this machine's
-// current shared key and keeps it, and the identity loop pushes it to every colleague
-// and to the user's other machines until each acknowledges (D-225, a machine sends
-// each removal to every colleague it knows until each acknowledges). A machine removing
-// itself signs with the shared key when it holds the current one, and otherwise with
-// its own key, which may remove only itself; it then drops the shared key, so that a
-// machine retired from the user certifies nothing more (D-219).
+// handleRemove sends the user to the signing page with the notice that removes one of their
+// machines, and keeps it once the passkey signs it, when the identity loop sends it to every
+// colleague and to the user's other machines until each acknowledges (D-225, a machine sends
+// each removal to every colleague it knows until each acknowledges).
 func (d *Daemon) handleRemove(w http.ResponseWriter, r *http.Request) {
 	var req removeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	res, err := d.removeMachine(req)
+	page, err := d.removeMachine(req)
 	if err != nil {
-		writeJSON(w, identityResult{Error: err.Error()})
+		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	writeJSON(w, res)
+	writeJSON(w, page)
 }
 
-func (d *Daemon) removeMachine(req removeRequest) (identityResult, error) {
+// removeMachine makes the notice the page asked for and has it wait for the passkey. The
+// notice says whether someone other than the user could still use the machine, as the user
+// answered, and a machine removing itself says that nobody could, since it is the machine the
+// user is using (D-220).
+func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	id := d.id
+	if !IsP256ID(id.User) {
+		return passkeyPage{}, errors.New("only your passkey removes a machine, and this machine's user has none")
+	}
 	if _, err := d.removableMachine(req.Machine); err != nil {
-		return identityResult{}, err
-	}
-	cutoffs, err := cutoffsFor(d.proposeRemoval(req.Machine, req.Stolen), req.Cutoffs)
-	if err != nil {
-		return identityResult{}, err
-	}
-	sign := func(key ed25519.PrivateKey, level Level, version uint64) (Removal, error) {
-		return SignRemoval(key, level, version, id.User, req.Machine, cutoffs)
+		return passkeyPage{}, err
 	}
 	self := req.Machine == id.PeerID
-	home := d.homeDirectory()
-	shared, version, held, err := loadSharedKeyIn(home)
-	if err != nil {
-		return identityResult{}, err
-	}
-	// Only the current shared key removes another machine (D-220), so a machine
-	// holding an older one is told so rather than signing a removal that counts for
-	// nothing.
-	current := d.members.UserState(id.User, nil).Current
-	var rem Removal
 	switch {
-	case held && version == current:
-		rem, err = sign(shared, LevelShared, version)
 	case self:
-		rem, err = sign(id.private, LevelMachine, 0)
-	default:
-		return identityResult{}, errors.New("this machine does not hold your current shared key, so it cannot remove another machine; remove it from a machine that does")
+		req.Answer = ""
+	case req.Answer != removeOthersCanUse && req.Answer != removeWiped && req.Answer != removeHeld:
+		return passkeyPage{}, errors.New("say whether someone other than you could still use the machine")
 	}
+	notice, err := NewRemoval(id.User, req.Machine, req.Answer == removeOthersCanUse)
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	act := &passkeyAct{created: time.Now(), queue: []any{notice}, finish: func(signed []any) (any, error) {
+		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld)
+	}}
+	return d.awaitPasskey(act, id.Passkey)
+}
+
+// keepRemoval keeps a notice the passkey signed. A machine the user said is in their hands is
+// owed the request to erase its key (D-252), and a machine that removed itself erases its own
+// key once the notice is delivered (eraseOnceDelivered).
+func (d *Daemon) keepRemoval(notice Removal, held bool) (identityResult, error) {
+	raw, err := json.Marshal(notice)
 	if err != nil {
 		return identityResult{}, err
 	}
-	raw, err := json.Marshal(rem)
-	if err != nil {
+	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, notice.User, raw); err != nil {
 		return identityResult{}, err
 	}
-	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, id.User, raw); err != nil {
-		return identityResult{}, err
-	}
-	if self && held {
-		if err := os.Remove(sharedKeyPathIn(home)); err != nil && !os.IsNotExist(err) {
-			log.Printf("identity: this machine removed itself and could not drop its shared key: %v", err)
+	h := notice.Hash()
+	if notice.Machine == d.id.PeerID {
+		if err := d.markRemovedItself(hex.EncodeToString(h[:])); err != nil {
+			return identityResult{}, err
 		}
 	}
-	h := rem.Hash()
-	log.Printf("identity: removed machine %s, %d room cutoff(s), removal %.16s",
-		PeerName(req.Machine), len(cutoffs), hex.EncodeToString(h[:]))
+	if held && notice.Machine != d.id.PeerID {
+		if err := d.members.oweErasure(notice.Machine, hex.EncodeToString(h[:])); err != nil {
+			return identityResult{}, err
+		}
+	}
+	log.Printf("identity: removed machine %s, notice %.16s", PeerName(notice.Machine), hex.EncodeToString(h[:]))
 	d.notify()
+	d.inBackground(func() { d.pushIdentityRecords(time.Now()) })
 	return identityResult{Status: "removed"}, nil
 }
 
-// --- certifying a new shared key ---
-
-// heldRemoval is one removal this machine holds of its user, as the page lists it
-// before a new shared key is certified: the machine it removes, the key that signed
-// it, and whether the new key can carry it, which only a removal signed by a shared
-// key needs, since one the master signed counts under any key and one a machine
-// signed of itself counts while its certificate does.
-type heldRemoval struct {
-	Hash        string       `json:"hash"`
-	Machine     string       `json:"machine"`
-	MachineName string       `json:"machineName"`
-	SignedBy    string       `json:"signedBy"`
-	Carried     bool         `json:"carried"`
-	Counts      bool         `json:"counts"`
-	Cutoffs     []RoomCutoff `json:"cutoffs"`
+// markRemovedItself records in identity.json the notice with which this machine removed itself.
+func (d *Daemon) markRemovedItself(notice string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := *d.id
+	next.RemovedItself = notice
+	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
+		return err
+	}
+	d.id = &next
+	return nil
 }
+
+// --- certifying a new shared key ---
 
 type keyMachine struct {
 	Machine string `json:"machine"`
@@ -261,35 +153,9 @@ type keyMachine struct {
 }
 
 type newKeyPreview struct {
-	Version  uint64        `json:"version"`
-	Removals []heldRemoval `json:"removals"`
-	Machines []keyMachine  `json:"machines"`
-	Error    string        `json:"error,omitempty"`
-}
-
-// signerText says which key signed a removal, in the words the page shows.
-func signerText(r Removal) string {
-	switch r.SignerLevel {
-	case LevelMaster:
-		return "your passkey"
-	case LevelShared:
-		return fmt.Sprintf("shared key version %d", r.SignerVersion)
-	case LevelMachine:
-		return "the machine itself"
-	}
-	return "an unknown key"
-}
-
-// newKeyVersion is one above every shared-key version this machine has a record of,
-// valid or not, so a new key never reuses a version a thief may have filled.
-func newKeyVersion(rs RecordSet, st *UserState) uint64 {
-	v := st.Current + 1
-	for _, c := range rs.Shared {
-		if c.Version < maxSharedVersion && c.Version+1 > v {
-			v = c.Version + 1
-		}
-	}
-	return v
+	Version  uint64       `json:"version"`
+	Machines []keyMachine `json:"machines"`
+	Error    string       `json:"error,omitempty"`
 }
 
 func (d *Daemon) newKeyPreview() newKeyPreview {
@@ -302,25 +168,7 @@ func (d *Daemon) newKeyPreview() newKeyPreview {
 		return newKeyPreview{Error: err.Error()}
 	}
 	st := Resolve(id.User, rs)
-	out := newKeyPreview{Version: newKeyVersion(rs, st)}
-	seen := map[[32]byte]bool{}
-	for _, r := range rs.Removals {
-		h := r.Hash()
-		if seen[h] || r.User != id.User {
-			continue
-		}
-		seen[h] = true
-		_, counts := st.Removals[h]
-		name := ""
-		if ms, ok := st.Machines[r.Machine]; ok {
-			name = d.members.machineName(id.User, r.Machine, ms.Cert.Name)
-		}
-		out.Removals = append(out.Removals, heldRemoval{
-			Hash: hex.EncodeToString(h[:]), Machine: r.Machine, MachineName: name,
-			SignedBy: signerText(r), Carried: r.SignerLevel == LevelShared, Counts: counts, Cutoffs: r.Cutoffs,
-		})
-	}
-	sort.Slice(out.Removals, func(i, j int) bool { return out.Removals[i].Hash < out.Removals[j].Hash })
+	out := newKeyPreview{Version: st.Current + 1}
 	for k, ms := range st.Machines {
 		out.Machines = append(out.Machines, keyMachine{Machine: k, Name: d.members.machineName(id.User, k, ms.Cert.Name), Serial: ms.Cert.Serial,
 			Self: k == id.PeerID, Removed: ms.Removed, Current: ms.Current})
@@ -339,72 +187,31 @@ func (d *Daemon) handleNewKeyPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 type newKeyRequest struct {
-	// Keep is the hashes of the removals signed by a shared key that the user made
-	// and confirms, which are signed again under the new key.
-	Keep []string `json:"keep"`
 	// Machines is the keys of the user's machines to certify again under the new key.
 	// This machine is certified whether or not it is named.
 	Machines []string `json:"machines"`
-	// Remove is the machines to remove in the same act, each with the cutoffs the user
-	// confirmed. The master key signs each removal, so it counts under the new key and
-	// under any other, and the machine is certified again under the new key so that the
-	// turns up to its cutoff count (D-251, removing a machine that someone other than the
-	// user could still use always certifies a new shared key).
-	Remove []newKeyRemoval `json:"remove,omitempty"`
-}
-
-// newKeyRemoval is one machine removed as the new key is certified.
-type newKeyRemoval struct {
-	Machine string `json:"machine"`
-	// Cutoffs maps a room to the last of the machine's turns there that counts, as the
-	// user confirmed it. A room left out takes what the page proposed, which for a
-	// machine someone else could use is none.
-	Cutoffs map[string]int64 `json:"cutoffs"`
 }
 
 type newKeyResult struct {
 	Status    string `json:"status,omitempty"`
 	Version   uint64 `json:"version,omitempty"`
 	Machines  int    `json:"machines,omitempty"`
-	Removals  int    `json:"removals,omitempty"`
-	Removed   int    `json:"removed,omitempty"`
 	Suspended int    `json:"suspended,omitempty"`
 	Error     string `json:"error,omitempty"`
 }
 
-// pendingRecord is a record made while a new key is certified, kept once all are made.
-type pendingRecord struct {
-	kind string
-	body any
-}
-
-// pendingRemoval is a machine removed by the master as a new key is certified, with the
-// cutoffs the user confirmed.
-type pendingRemoval struct {
-	machine string
-	cutoffs []RoomCutoff
-}
-
-// newKeyPlan is a new shared key made and checked, waiting for the master to sign its
-// certificate and the removals made with it: at once for an Ed25519 master, and on the
-// signing page for a passkey (D-309, a user's master key is a passkey for their
-// domain's site).
+// newKeyPlan is a new shared key made, waiting for the passkey to sign its certificate on the
+// signing page (D-309, a user's master key is a passkey for their domain's site).
 type newKeyPlan struct {
-	rs       RecordSet
 	st       *UserState
 	version  uint64
 	shared   ed25519.PrivateKey
-	removals []pendingRemoval
-	keep     []string
 	machines []string
 }
 
-// planNewKey checks the machines to remove before any master signs, so that a request
-// that cannot be carried out is never signed, and makes the new shared key. This machine
-// is not removed here, since it takes the new key: it removes itself on its own. A cloud
-// environment is removed on its own too, since its key never held the shared key and a
-// new one gives its removal nothing (D-251).
-func (d *Daemon) planNewKey(keep, machines []string, remove []newKeyRemoval) (*newKeyPlan, error) {
+// planNewKey makes the new shared key, whose certificate follows the current one, so that its
+// version is one more.
+func (d *Daemon) planNewKey(machines []string) (*newKeyPlan, error) {
 	id := d.id
 	if !id.HasUser() {
 		return nil, errors.New("this machine speaks for no user; recover instead")
@@ -414,77 +221,25 @@ func (d *Daemon) planNewKey(keep, machines []string, remove []newKeyRemoval) (*n
 		return nil, err
 	}
 	st := Resolve(id.User, rs)
-	plan := &newKeyPlan{rs: rs, st: st, version: newKeyVersion(rs, st), keep: keep, machines: machines}
-	if IsP256ID(id.User) {
-		// A passkey's certificate follows the current one, so its version is one more.
-		plan.version = st.Current + 1
-	}
-	removing := map[string]bool{}
-	for _, r := range remove {
-		_, err := d.removableMachine(r.Machine)
-		switch {
-		case err != nil:
-			return nil, err
-		case removing[r.Machine]:
-			return nil, errors.New("a machine is named twice to be removed")
-		case r.Machine == id.PeerID:
-			return nil, errors.New("this machine takes the new key, so it cannot be removed in the same act; remove it from another of your machines")
-		}
-		cutoffs, err := cutoffsFor(d.proposeRemoval(r.Machine, true), r.Cutoffs)
-		if err != nil {
-			return nil, err
-		}
-		removing[r.Machine] = true
-		plan.removals = append(plan.removals, pendingRemoval{r.Machine, cutoffs})
-	}
 	_, shared, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		return nil, err
 	}
-	plan.shared = shared
-	return plan, nil
+	return &newKeyPlan{st: st, version: st.Current + 1, shared: shared, machines: machines}, nil
 }
 
-// finishNewKey keeps the new key's certificate and the master's removals, signs again
-// under the new key each removal the user confirmed and certifies again each machine the
-// user kept, and has this machine take the new key and its new chain.
-func (d *Daemon) finishNewKey(plan *newKeyPlan, sharedCert SharedKeyCert, masterRemovals []Removal) (newKeyResult, error) {
+// finishNewKey keeps the new key's certificate, certifies again each machine the user kept,
+// and has this machine take the new key and its new chain.
+func (d *Daemon) finishNewKey(plan *newKeyPlan, sharedCert SharedKeyCert) (newKeyResult, error) {
 	id := d.id
-	rs, st, version, shared := plan.rs, plan.st, plan.version, plan.shared
-	// The removals the user confirmed, signed again so that they count under the new
-	// key; one the user did not confirm is left to count for nothing (D-220).
-	kept := map[string]bool{}
-	for _, h := range plan.keep {
-		kept[h] = true
-	}
+	st, version, shared := plan.st, plan.version, plan.shared
 	records := []pendingRecord{{RecordShared, sharedCert}}
-	for _, rem := range masterRemovals {
-		records = append(records, pendingRecord{RecordRemoval, rem})
-	}
-	carried, done := 0, map[[32]byte]bool{}
-	for _, r := range rs.Removals {
-		h := r.Hash()
-		if done[h] || r.SignerLevel != LevelShared || !kept[hex.EncodeToString(h[:])] {
-			continue
-		}
-		done[h] = true
-		again, err := r.Again(shared, LevelShared, version)
-		if err != nil {
-			return newKeyResult{}, err
-		}
-		records = append(records, pendingRecord{RecordRemoval, again})
-		carried++
-	}
-
 	// The machines the user kept, under their own keys, names, kinds and serials. A
 	// removed machine is certified again too when kept, since a suspended machine's
-	// turns count for nothing and a removed one's count up to its cutoff.
+	// turns count for nothing.
 	want := map[string]bool{id.PeerID: true}
 	for _, m := range plan.machines {
 		want[m] = true
-	}
-	for _, r := range plan.removals {
-		want[r.machine] = true
 	}
 	var own MachineCert
 	certified, suspended := 0, 0
@@ -521,10 +276,15 @@ func (d *Daemon) finishNewKey(plan *newKeyPlan, sharedCert SharedKeyCert, master
 	if err := d.becomeUser(id.User, "", Chain{Shared: sharedCert, Machine: own}, shared, version); err != nil {
 		return newKeyResult{}, err
 	}
-	log.Printf("identity: certified shared key version %d, %d machine(s) certified again, %d removal(s) carried, %d machine(s) removed",
-		version, certified, carried, len(masterRemovals))
+	log.Printf("identity: certified shared key version %d, %d machine(s) certified again", version, certified)
 	d.notify()
-	return newKeyResult{Status: "certified", Version: version, Machines: certified, Removals: carried, Removed: len(masterRemovals), Suspended: suspended}, nil
+	return newKeyResult{Status: "certified", Version: version, Machines: certified, Suspended: suspended}, nil
+}
+
+// pendingRecord is a record made while a new key is certified, kept once all are made.
+type pendingRecord struct {
+	kind string
+	body any
 }
 
 // --- the new shared key reaching the user's other machines ---

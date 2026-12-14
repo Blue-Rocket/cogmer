@@ -151,8 +151,10 @@ type Daemon struct {
 	directory chainDirectory
 	home      string
 	advertise string
-	// afterRetire runs once this machine has erased its keys at the request of another of the
-	// user's machines, which is to end the process unless a test replaces it (D-252).
+	// afterRetire runs once this machine has erased its keys, at the request of another of the
+	// user's machines or once its removal of itself is delivered, which is to end the process
+	// unless a test replaces it (D-252, a removed machine the user holds is asked to erase its key
+	// when it next answers).
 	afterRetire func()
 
 	// cloud is a cloud task's setup and the state of its lists, nil on a machine of the

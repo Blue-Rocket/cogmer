@@ -58,6 +58,10 @@ type Identity struct {
 	// never restarts the count (D-445, a machine's certificate is the custody record its user's
 	// passkey signs). It is public.
 	CustodySerial uint64 `json:"custodySerial,omitempty"`
+	// RemovedItself is the hash, in hex, of the notice with which this machine removed itself,
+	// which it keeps its key for until the notice is delivered (D-252, a removed machine the user
+	// holds is asked to erase its key when it next answers). It is public.
+	RemovedItself string `json:"removedItself,omitempty"`
 	// HandedCustody is the hash of the last custody record that a page or another machine handed this
 	// machine and that it signed, with the serial CustodySerial holds, so that it signs that record
 	// again when it is handed it again, as when a new hosted machine's page tries its join again with

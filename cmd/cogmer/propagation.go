@@ -337,8 +337,11 @@ func (m *Membership) setIdentityScanned(room string, through int64, eventID, sto
 	return err
 }
 
-// RunIdentity fetches the records events name and pushes the records owed to
-// colleagues and to this user's other machines, on a loop of its own.
+// RunIdentity fetches the records events name, pushes the records owed to colleagues
+// and to this user's other machines and asks each removed machine owed it to erase its
+// key, on a loop of its own, which ends once this machine has removed itself and erased
+// its own key (D-252, a removed machine the user holds is asked to erase its key when it
+// next answers).
 func (d *Daemon) RunIdentity(every time.Duration) {
 	for {
 		now := time.Now()
@@ -348,6 +351,10 @@ func (d *Daemon) RunIdentity(every time.Duration) {
 		d.scanWithheld()
 		d.fetchIdentityWants(now)
 		d.pushIdentityRecords(now)
+		d.askErasures(now)
+		if d.eraseOnceDelivered() {
+			return
+		}
 		time.Sleep(every)
 	}
 }
@@ -590,15 +597,8 @@ func (d *Daemon) settleWants(user string, wants []identityWant) []identityWant {
 		} else if b, err := hex.DecodeString(w.Want); err == nil && len(b) == 32 {
 			var h [32]byte
 			copy(h[:], b)
-			_, body, held, _ := d.members.IdentityRecordByHash(h)
+			_, _, held, _ := d.members.IdentityRecordByHash(h)
 			done = held
-			// A removal signed by a shared key this machine does not hold yet is held
-			// and not valid, and the key it names is wanted next.
-			var r Removal
-			if held && json.Unmarshal(body, &r) == nil && r.SignerLevel == LevelShared && r.SignerVersion > st.Current {
-				_ = d.members.WantIdentity(user, []string{"shared:" + strconv.FormatUint(r.SignerVersion, 10)},
-					w.RoomID, w.Signer, w.Source)
-			}
 		}
 		if done {
 			_ = d.members.dropIdentityWant(user, w.Want)

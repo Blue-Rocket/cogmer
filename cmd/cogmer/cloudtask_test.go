@@ -123,12 +123,14 @@ func TestAReceiverTakesATaskInTheRoomItsCertificateApprovesWhileItRuns(t *testin
 		t.Errorf("a task whose certificate ran out was refused a renewal: %v", err)
 	}
 
-	// A task's events count until a removal of its key, and after it up to its cutoff.
+	// A task's events count until a removal of its key, and after it none counts while no room's
+	// cutoff is posted (D-220, a removal is a notice, and each room's cutoff is an event the user's
+	// machines post).
 	st := f.m.UserState(f.u.id(), &c)
 	if !st.CountsTask(f.task.id, "room-a", 9) {
 		t.Error("a task's event did not count")
 	}
-	rem, err := NewPasskeyRemoval(f.u.id(), f.task.id, []RoomCutoff{{Room: "room-a", Sequence: 3}})
+	rem, err := NewRemoval(f.u.id(), f.task.id, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +138,8 @@ func TestAReceiverTakesATaskInTheRoomItsCertificateApprovesWhileItRuns(t *testin
 	a := f.u.p.key.assert(t, h[:])
 	rem.Assertion = &a
 	st.Removals[rem.Hash()] = rem
-	if !st.CountsTask(f.task.id, "room-a", 3) || st.CountsTask(f.task.id, "room-a", 4) || st.CountsTask(f.task.id, "room-b", 1) {
-		t.Error("a removed task's events counted past its cutoff, or not up to it")
+	if st.CountsTask(f.task.id, "room-a", 1) {
+		t.Error("a removed task's event counted with no cutoff posted")
 	}
 	if _, err := st.Check(c, f.task.id); err == nil {
 		t.Error("a removed task was taken for a live act")

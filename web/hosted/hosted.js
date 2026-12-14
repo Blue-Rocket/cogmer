@@ -478,7 +478,7 @@ async function signCustody() {
     if (a.error) { say('Could not ask your machine what to sign: ' + a.error, 'custody'); return; }
     if (!a.needed) { custodyOffer = null; say('Your passkey has already signed where your machine runs.'); setTimeout(() => say(''), 5000); return; }
     custodyKept.set();
-    location.assign(signURL(signPage(a.record.user), a.record, a.credential, location.origin + '/'));
+    location.assign(signURL(signPage(a.record.user), a.record, a.credential, location.origin + '/', a.retires));
   } finally {
     custodyButton.disabled = false;
   }

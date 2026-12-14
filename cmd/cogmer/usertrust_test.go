@@ -82,6 +82,13 @@ func newPhraseTestUser(t *testing.T) *testUser {
 	return &testUser{master: p.MasterKey(), id: p.UserID(), shared: shared, version: 1}
 }
 
+// remove is the user's passkey's notice that removes machine (D-220, a removal is a notice, and
+// each room's cutoff is an event the user's machines post).
+func (u *testUser) remove(t testing.TB, machine string) Removal {
+	t.Helper()
+	return u.passkey.remove(t, machine)
+}
+
 func (u *testUser) sharedCert() SharedKeyCert {
 	if u.master != nil {
 		return CertifySharedKey(u.master, u.version, u.shared.Public().(ed25519.PublicKey))
@@ -256,7 +263,6 @@ const trustRoom, trustRoomName = "room-trust", "quiet-orchard"
 
 type frozenV4 struct {
 	Keys     struct{ Master, Shared, Machine string } `json:"keys"`
-	Removal  Removal                                  `json:"removal"`
 	EventsV4 []wireEvent                              `json:"eventsV4"`
 }
 
@@ -313,8 +319,8 @@ func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
 	str(v.Keys.Machine)
 	num(3)
 	num(1)
-	h := v.Removal.Hash()
-	str(hex.EncodeToString(h[:]))
+	// The removal seen, named by the hash the frozen event was signed with.
+	str("28ae7a933d53ffb32f481403d4d9f28eea2c1db418f9d8e5cd07419f0a7c66c5")
 	sig, _ := b64url(e.Signature)
 	pub, _ := PublicFromPeerID(v.Keys.Machine)
 	if !ed25519.Verify(pub, b, sig) {
@@ -492,10 +498,11 @@ func TestARequestWhoseChainDoesNotEndAtItsSignerIsRefused(t *testing.T) {
 	}
 }
 
-// A removed machine's turns up to its cutoff in a room count and later ones do not,
-// so a colleague holding the removal stores the first and not the rest, even relayed
-// by another machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
-func TestARemovedMachinesEventPastItsCutoffIsNotStoredAndWithinItIs(t *testing.T) {
+// A removed machine's turns count in a room only up to the room's cutoff, an event the user's
+// machines post, so a colleague holding the removal and no cutoff stores none of them, even relayed
+// by another machine (D-220, a removal is a notice, and each room's cutoff is an event the user's
+// machines post).
+func TestARemovedMachinesEventIsNotStoredWhileNoCutoffIsPosted(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	relay := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
 	stolen := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "stolen"), ana)
@@ -506,18 +513,13 @@ func TestARemovedMachinesEventPastItsCutoffIsNotStoredAndWithinItIs(t *testing.T
 	}
 	carry(t, stolen, relay, trustRoom)
 
-	removal, err := SignRemoval(ana.shared, LevelShared, ana.version, ana.id, stolen.d.id.PeerID,
-		[]RoomCutoff{{Room: trustRoom, Sequence: 2}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(removal)
+	raw, _ := json.Marshal(ana.remove(t, stolen.d.id.PeerID))
 	if _, _, err := colleague.d.members.PutIdentityRecord(RecordRemoval, ana.id, raw); err != nil {
 		t.Fatal(err)
 	}
 	colleague.d.pullFrom(relay.addr)
-	if got := contents(heldEvents(t, colleague, trustRoom)); got != "one,two" {
-		t.Errorf("the colleague holds %q; want the two turns within the cutoff", got)
+	if got := contents(heldEvents(t, colleague, trustRoom)); got != "" {
+		t.Errorf("the colleague holds %q; want none of the removed machine's turns", got)
 	}
 
 	// The removed machine is refused when it asks for itself.

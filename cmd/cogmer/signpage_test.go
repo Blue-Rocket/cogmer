@@ -34,7 +34,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	h1 := c1.Hash()
 	c2 := NewPasskeySharedCert(u.id(t), &c1, &h1, u.sharedKey("two").pub)
 	m := stateKeyFrom("ann/lost")
-	r3, _ := NewPasskeyRemoval(u.id(t), m.id, []RoomCutoff{{Room: "room-b", Sequence: 5}, {Room: "room-a", Sequence: 0}})
+	r3, _ := NewRemoval(u.id(t), m.id, true)
+	old := stateKeyFrom("ann/old")
+	ret, _ := NewRetirement(u.id(t), old.id)
+	newCustody := NewCustody(u.id(t), m.id, "server", 2, CustodyHosted).SignedBy(m.priv)
+	restored := restorePair{Custody: newCustody, Retirement: ret}.record()
 	signIn := PageSignIn{Scheme: pageSignInScheme, User: u.id(t), Machine: relayKey(stateKeyFrom("ann/hosted").pub),
 		Page: "https://k3x9.cogmer.ai", PageKey: "BPageKey", Challenge: "Y2hhbGxlbmdl"}
 	hx := func(h [32]byte) string { return hex.EncodeToString(h[:]) }
@@ -49,7 +53,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		"records": []rec{
 			{Name: "first", Record: c1, Hash: hx(c1.Hash()), Shows: []string{"your first shared key", u.id(t), u.sharedKey("one").id}},
 			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id + ", and every key after it"}},
-			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing a machine", m.id}},
+			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes"}},
+			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"retiring the old key", old.id}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
 			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()),
 				Shows: []string{"one of your machines and where it runs", m.id, "Its name: laptop", "It runs on: a computer you control"}},
@@ -111,9 +116,14 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		// Records no passkey signs, which the page refuses to encode: a removal of a cloud key under
 		// scheme 4, a custody record that answers cloud, read by no release (D-438, a cloud session
 		// speaks for its user only as a task their passkey approves), a custody record with no name
-		// or no serial, and one under scheme 6, which no release signed (D-058, a released signature
-		// scheme is current while its records are read).
+		// or no serial, one under scheme 6, which no release signed (D-058, a released signature
+		// scheme is current while its records are read), a removal under scheme 3, which named rooms'
+		// cutoffs, and a removal notice that says cutoffs were chosen and names no machine that served
+		// the page (D-220, a removal is a notice, and each room's cutoff is an event the user's
+		// machines post).
 		"unsignable": []any{
+			map[string]any{"scheme": 3, "user": u.id(t), "machine": m.id, "signerLevel": 3, "signer": u.id(t), "signerVersion": 0, "cutoffs": []any{}},
+			map[string]any{"scheme": removalScheme, "user": u.id(t), "machine": m.id, "choseCutoffs": true},
 			map[string]any{"scheme": 4, "user": u.id(t), "machine": m.id, "signerLevel": 3, "signer": u.id(t), "signerVersion": 0,
 				"sessionCutoffs": []any{map[string]any{"room": "room-a", "session": m.id, "sequence": 3}}},
 			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "name": "laptop", "serial": 1, "where": "cloud"},
@@ -127,9 +137,20 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{map[string]any{"scheme": 9, "shared": hx(c1.Hash()), "custody": hx(c1.Hash())}, true},
 			{map[string]any{"scheme": restoreScheme, "custody": hx(c1.Hash()), "retires": hx(c1.Hash())}, true},
 			{map[string]any{"scheme": 7}, true},
+			{ret, true},
+			{r3, false},
 			{map[string]any{"scheme": 8}, true},
 			{c1, false},
 			{signIn, false},
+		},
+		// A restored machine's custody record and the retirement of its old key, and the restore
+		// record's hash the page builds of them, or nil when it refuses the pair: a retirement of the
+		// same key, a removal not marked as a retirement, a retirement of another user (D-397).
+		"restores": [][3]any{
+			{newCustody, ret, hx(restored.Hash())},
+			{newCustody, func() Removal { r, _ := NewRetirement(u.id(t), m.id); return r }(), nil},
+			{newCustody, r3, nil},
+			{newCustody, func() Removal { r, _ := NewRetirement(newPasskeyUser(t, "eve").id(t), old.id); return r }(), nil},
 		},
 		// Client data, and whether the page reads it as the daemon does.
 		"clientData": clientDataCases,

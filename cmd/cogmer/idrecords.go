@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 )
 
@@ -23,17 +22,6 @@ import (
 // replaced): these records travel with events that colleagues hold and relay, and
 // none of them can be re-signed once the key that made it is gone.
 
-// Level is the rank of the key that signed a claim. A conflict between claims is
-// settled by it before anything else, so it is signed into a removal rather than
-// inferred from the key.
-type Level int
-
-const (
-	LevelMachine Level = 1 // a machine's key
-	LevelShared  Level = 2
-	LevelMaster  Level = 3
-)
-
 const KindMachine = "machine"
 
 // idRecordScheme is the scheme every record below is signed under now. A change
@@ -46,20 +34,11 @@ const idRecordScheme = 1
 // WebAuthn assertion over the hash of its fields, its scheme among them). A shared-key
 // certificate under passkeySharedScheme names the certificate before it, so that its
 // version is the length of its chain (D-310, a shared key's version is the length of the
-// chain of certificates that leads to it). The removal is the master's removal of a
-// machine, beside scheme 1, which a shared key, a machine and an Ed25519 master sign.
-// Schemes 2 and 4 of a removal are not used.
+// chain of certificates that leads to it). A removal notice is under removalScheme.
 const (
-	passkeySharedScheme  = 2
-	passkeyRemovalScheme = 3
+	passkeySharedScheme = 2
+	removalScheme       = 13
 )
-
-// retirementScheme is the removal of a machine key that a restored machine no longer
-// holds, which names no cutoff: every event the key signed goes on counting, and the key
-// may no longer connect, sync or be admitted (D-367, a machine restored from a copy taken
-// while it ran is given a new key, and its old key is retired with every event it signed
-// still counting). It stands beside schemes 1 and 3, and only a shared key signs it.
-const retirementScheme = 5
 
 type SharedKeyCert struct {
 	Scheme    int    `json:"scheme"`
@@ -88,23 +67,23 @@ type MachineCert struct {
 	Signature     string `json:"signature"`
 }
 
-type RoomCutoff struct {
-	Room     string `json:"room"`
-	Sequence int64  `json:"sequence"`
-}
-
-// Removal is a removal of a machine, under scheme 1 or the passkey's scheme 3, whose
-// cutoffs name rooms, or a retirement under scheme 5, which names none.
+// Removal is a removal notice, which the user's passkey signs under scheme 13 (D-220, a
+// removal is a notice, and each room's cutoff is an event the user's machines post). It names
+// the removed machine, whether someone other than the user could still use it, whether the
+// user chose cutoffs on the removal page and, if so, the machine that served the page, and
+// whether it retires a restored machine's old key, which leaves every event the key signed
+// counting (D-367, a machine restored from a copy taken while it ran is given a new key, and
+// its old key is retired with every event it signed still counting). It names no room and no
+// cutoff.
 type Removal struct {
-	Scheme        int          `json:"scheme"`
-	User          string       `json:"user"`
-	Machine       string       `json:"machine"`
-	SignerLevel   Level        `json:"signerLevel"`
-	Signer        string       `json:"signer"`
-	SignerVersion uint64       `json:"signerVersion"` // the shared version, when a shared key signed
-	Cutoffs       []RoomCutoff `json:"cutoffs"`
-	Signature     string       `json:"signature"`
-	Assertion     *Assertion   `json:"assertion,omitempty"`
+	Scheme       int        `json:"scheme"`
+	User         string     `json:"user"`
+	Machine      string     `json:"machine"`
+	OthersCanUse bool       `json:"othersCanUse"`
+	ChoseCutoffs bool       `json:"choseCutoffs"`
+	ServedBy     string     `json:"servedBy,omitempty"`
+	Retirement   bool       `json:"retirement"`
+	Assertion    *Assertion `json:"assertion,omitempty"`
 }
 
 // Chain is what a key sends to show that it speaks for a user.
@@ -448,239 +427,104 @@ func (c MachineCert) VerifyBy(shared ed25519.PublicKey) error {
 	return checkID(shared, msg, c.Signature, fmt.Sprintf("the shared key of version %d", c.SharedVersion))
 }
 
-// SignRemoval signs a removal of machine at the signer's level. The cutoffs are
-// sorted by room so that one set of cutoffs has one encoding and so one hash,
-// whoever signs it and in whatever order they were given.
-func SignRemoval(signer ed25519.PrivateKey, level Level, signerVersion uint64,
-	user, machine string, cutoffs []RoomCutoff) (Removal, error) {
-	sorted := append([]RoomCutoff{}, cutoffs...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Room < sorted[j].Room })
-	r := Removal{
-		Scheme:        idRecordScheme,
-		User:          user,
-		Machine:       machine,
-		SignerLevel:   level,
-		Signer:        PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
-		SignerVersion: signerVersion,
-		Cutoffs:       sorted,
-	}
-	if err := r.checkShape(); err != nil {
-		return Removal{}, err
-	}
-	msg, _ := r.signingBytes()
-	r.Signature = signID(signer, msg)
-	return r, nil
+// NewRemoval is the notice that removes machine from user's machines, with no assertion yet:
+// its Hash is the challenge the passkey signs. othersCanUse says whether someone other than
+// the user could still use the machine. No cutoff is chosen on a removal page here, so the
+// notice says so and names no machine that served one.
+func NewRemoval(user, machine string, othersCanUse bool) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse}
+	return r, r.checkShape()
 }
 
-// SignRetirement signs, with the shared key of version signerVersion, the retirement of
-// machine, a removal that names no cutoff, so that every event machine signed goes on
-// counting (D-367, a machine restored from a copy taken while it ran is given a new key,
-// and its old key is retired with every event it signed still counting).
-func SignRetirement(signer ed25519.PrivateKey, signerVersion uint64, user, machine string) (Removal, error) {
-	r := Removal{
-		Scheme:        retirementScheme,
-		User:          user,
-		Machine:       machine,
-		SignerLevel:   LevelShared,
-		Signer:        PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
-		SignerVersion: signerVersion,
-		Cutoffs:       []RoomCutoff{},
-	}
-	if err := r.checkShape(); err != nil {
-		return Removal{}, err
-	}
-	msg, _ := r.signingBytes()
-	r.Signature = signID(signer, msg)
-	return r, nil
+// NewRetirement is the notice that retires machine, a restored machine's old key, for which no
+// cutoff is posted and every event it signed counts (D-367). The operator restores a machine in
+// its own custody, so the notice says that nobody other than the user could still use it.
+func NewRetirement(user, machine string) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, Retirement: true}
+	return r, r.checkShape()
 }
 
-// Retires reports whether r is a retirement, which names no cutoff and leaves every
-// event of its machine counting.
-func (r Removal) Retires() bool { return r.Scheme == retirementScheme }
+// Retires reports whether r is a retirement, which leaves every event of its machine counting.
+func (r Removal) Retires() bool { return r.Retirement }
 
-// Again signs r's cutoffs anew with signer, under r's own scheme, for a removal
-// carried over to a new shared key (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
-func (r Removal) Again(signer ed25519.PrivateKey, level Level, signerVersion uint64) (Removal, error) {
-	if r.isPasskey() {
-		return Removal{}, errors.New("a removal the passkey signed is the master's, and no shared key signs it again")
-	}
-	if r.Retires() {
-		if level != LevelShared {
-			return Removal{}, errors.New("only a shared key signs a retirement")
-		}
-		return SignRetirement(signer, signerVersion, r.User, r.Machine)
-	}
-	return SignRemoval(signer, level, signerVersion, r.User, r.Machine, r.Cutoffs)
-}
-
-// checkShape refuses a removal whose meaning is ambiguous before its signature
-// is worth checking. Strict order by room is what makes a room given twice, with
-// two cutoffs to choose between, impossible to sign or accept.
+// checkShape refuses a notice whose meaning is ambiguous before its assertion is worth checking:
+// one that names the machine that served the page without saying the user chose cutoffs there,
+// or says so without naming it, and a retirement that says someone else could use the machine or
+// that the user chose cutoffs, since no page asks either of a retirement (D-367).
 func (r Removal) checkShape() error {
-	if r.isPasskey() {
-		if r.SignerLevel != LevelMaster || r.Signer != r.User {
-			return errors.New("a removal the passkey signs is the master's, signed by the user the removal names")
-		}
-		if _, _, err := UserKey(r.User); err != nil {
-			return fmt.Errorf("user: %w", err)
-		}
-	}
-	switch r.SignerLevel {
-	case LevelShared:
-		if r.SignerVersion == 0 {
-			return errors.New("removal signed by a shared key names shared version 0; versions start at 1")
-		}
-	case LevelMaster, LevelMachine:
-		if r.SignerVersion != 0 {
-			return fmt.Errorf("removal at level %d names shared version %d, which only a shared key's removal has",
-				r.SignerLevel, r.SignerVersion)
-		}
-	default:
-		return fmt.Errorf("removal signer level %d is not a level", r.SignerLevel)
+	if _, _, err := UserKey(r.User); err != nil {
+		return fmt.Errorf("user: %w", err)
 	}
 	if _, err := PublicFromPeerID(r.Machine); err != nil {
 		return fmt.Errorf("removed machine: %w", err)
 	}
-	if r.Retires() {
-		if r.SignerLevel != LevelShared {
-			return errors.New("a retirement is signed by a shared key, and by no other")
-		}
-		if len(r.Cutoffs) > 0 {
-			return errors.New("a retirement names a cutoff, which its scheme does not sign")
-		}
-		return nil
+	if r.ChoseCutoffs != (r.ServedBy != "") {
+		return errors.New("a removal notice names the machine that served its page exactly when the user chose cutoffs there")
 	}
-	for i, c := range r.Cutoffs {
-		if c.Room == "" {
-			return fmt.Errorf("removal cutoff %d names no room", i)
+	if r.ServedBy != "" {
+		if _, err := PublicFromPeerID(r.ServedBy); err != nil {
+			return fmt.Errorf("the machine that served the removal page: %w", err)
 		}
-		if c.Sequence < 0 {
-			return fmt.Errorf("removal cutoff for room %.12s is negative", c.Room)
-		}
-		if i > 0 && r.Cutoffs[i-1].Room >= c.Room {
-			if r.Cutoffs[i-1].Room == c.Room {
-				return fmt.Errorf("removal names room %.12s twice", c.Room)
-			}
-			return errors.New("removal cutoffs are not sorted by room")
-		}
+	}
+	if r.Retirement && (r.OthersCanUse || r.ChoseCutoffs) {
+		return errors.New("a retirement says that someone other than the user could use the machine, or that the user chose cutoffs, which no page asks of a retirement")
 	}
 	return nil
 }
 
-func (r Removal) signingBytes() ([]byte, error) {
-	switch r.Scheme {
-	case 1:
-		var b idBytes
-		b.str(protocolNamespace + "/removal/v1")
-		b.str(r.User)
-		b.str(r.Machine)
-		b.num(uint64(r.SignerLevel))
-		b.str(r.Signer)
-		b.num(r.SignerVersion)
-		b.num(uint64(len(r.Cutoffs)))
-		for _, c := range r.Cutoffs {
-			b.str(c.Room)
-			b.num(uint64(c.Sequence))
-		}
-		return b, nil
-	case passkeyRemovalScheme:
-		var b idBytes
-		b.str(protocolNamespace + "/removal/v3")
-		b.num(passkeyRemovalScheme)
-		b.str(r.User)
-		b.str(r.Machine)
-		b.num(uint64(r.SignerLevel))
-		b.str(r.Signer)
-		b.num(r.SignerVersion)
-		b.num(uint64(len(r.Cutoffs)))
-		for _, c := range r.Cutoffs {
-			b.str(c.Room)
-			b.num(uint64(c.Sequence))
-		}
-		return b, nil
-	case retirementScheme:
-		var b idBytes
-		b.str(protocolNamespace + "/retirement/v5")
-		b.num(retirementScheme)
-		b.str(r.User)
-		b.str(r.Machine)
-		b.num(uint64(r.SignerLevel))
-		b.str(r.Signer)
-		b.num(r.SignerVersion)
-		return b, nil
-	default:
-		return nil, unknownScheme("removal", r.Scheme)
+// flag is a yes or no among the bytes a record signs, as the number 1 or 0.
+func (b *idBytes) flag(v bool) {
+	if v {
+		b.num(1)
+		return
 	}
+	b.num(0)
+}
+
+func (r Removal) signingBytes() ([]byte, error) {
+	if r.Scheme != removalScheme {
+		return nil, unknownScheme("removal notice", r.Scheme)
+	}
+	var b idBytes
+	b.str(protocolNamespace + "/removal-notice/v13")
+	b.num(removalScheme)
+	b.str(r.User)
+	b.str(r.Machine)
+	b.flag(r.OthersCanUse)
+	b.flag(r.ChoseCutoffs)
+	b.str(r.ServedBy)
+	b.flag(r.Retirement)
+	return b, nil
 }
 
 func (r Removal) Hash() [32]byte { return recordHash(r.signingBytes()) }
 
-// VerifyBy checks the removal's shape and that pub, the key it names as its
-// signer, made it. Whether that key may remove this machine at the level it
-// claims depends on the user's other records, and is decided where they are.
-func (r Removal) VerifyBy(pub ed25519.PublicKey) error {
-	msg, err := r.signingBytes()
-	if err != nil {
-		return err
-	}
-	if err := r.checkShape(); err != nil {
-		return err
-	}
-	if r.isPasskey() {
-		return errors.New("a removal the passkey signs is checked against the passkey, not an Ed25519 key")
-	}
-	if r.Assertion != nil {
-		return errors.New("an Ed25519 removal carries an assertion, which only a passkey's removal has")
-	}
-	if r.Signer != PeerIDFromPublic(pub) {
-		return errors.New("removal names a signer other than the key checking it")
-	}
-	return checkID(pub, msg, r.Signature, "the signer the removal names")
-}
-
-func (r Removal) isPasskey() bool {
-	return r.Scheme == passkeyRemovalScheme
-}
-
-// Verify checks the removal's shape and that the key it names as its signer made it:
-// the user's passkey for a removal under a passkey's scheme, and an Ed25519 key for
-// any other.
+// Verify checks the notice's shape and that the passkey of the user it names signed it: over
+// its own hash, or, for a retirement, over a restore record that names it in its retirement's
+// field (D-397, a first run's records are signed by one passkey assertion over a record that
+// names each of their hashes, as are a restored machine's custody record and retirement).
 func (r Removal) Verify() error {
 	msg, err := r.signingBytes()
 	if err != nil {
 		return err
 	}
-	if !r.isPasskey() {
-		pub, err := PublicFromPeerID(r.Signer)
-		if err != nil {
-			return fmt.Errorf("signer: %w", err)
-		}
-		return r.VerifyBy(pub)
-	}
 	if err := r.checkShape(); err != nil {
 		return err
 	}
-	if r.Signature != "" {
-		return errors.New("a passkey's removal carries an Ed25519 signature")
-	}
 	if r.Assertion == nil {
-		return errors.New("a passkey's removal carries no assertion")
+		return errors.New("a removal notice carries no assertion of the user's passkey")
 	}
-	if err := r.Assertion.VerifyBy(r.User, sha256.Sum256(msg)); err != nil {
+	slot := slotNone
+	if r.Retirement {
+		if r.Assertion.Restore == nil {
+			return errors.New("a retirement counts only through a restore record, which its assertion does not carry")
+		}
+		slot = slotRetires
+	}
+	if err := r.Assertion.VerifyIn(r.User, sha256.Sum256(msg), slot); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
 	}
 	return nil
-}
-
-// NewPasskeyRemoval is the master's removal of machine, under the scheme whose cutoffs
-// name rooms, with no assertion yet: its Hash is the challenge the passkey signs. The
-// cutoffs are sorted by room, as SignRemoval sorts them.
-func NewPasskeyRemoval(user, machine string, cutoffs []RoomCutoff) (Removal, error) {
-	sorted := append([]RoomCutoff{}, cutoffs...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Room < sorted[j].Room })
-	r := Removal{Scheme: passkeyRemovalScheme, User: user, Machine: machine, SignerLevel: LevelMaster,
-		Signer: user, Cutoffs: sorted}
-	return r, r.checkShape()
 }
 
 // Verify checks that the chain ends at user's master key and that its last key

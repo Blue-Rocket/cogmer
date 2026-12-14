@@ -20,16 +20,16 @@ import (
 // for other events (D-249, each key that signs in a room counts its own sequence from 1).
 // `cogmer rekey`, run by the operator on the stopped state directory before the daemon's
 // first start, gives the machine a new key that the copied shared key certifies under the
-// machine's own name and kind, and retires the old key with every event it signed still
-// counting (D-367, a machine restored from a copy taken while it ran is given a new key,
-// and its old key is retired with every event it signed still counting). A passkey user's
-// machine then waits for the passkey to sign where its new key runs (restored.go), in a custody
-// record that takes the next serial of the counter the copied identity.json holds (D-445, a
-// machine's certificate is the custody record its user's passkey signs). The new key's
-// certificate and the retirement go into the user's records here, and the daemon sends them to the user's other machines
-// and to colleagues at its first start, as it sends any record it holds. The new key
-// numbers its own events from 1, since a count kept for another key starts again for a
-// new one (ReserveSequence).
+// machine's own name and kind (D-367, a machine restored from a copy taken while it ran is
+// given a new key, and its old key is retired with every event it signed still counting). The
+// machine then waits for the user's passkey (restored.go), whose one assertion signs the custody
+// record of the new key, with the next serial of the counter the copied identity.json holds
+// (D-445, a machine's certificate is the custody record its user's passkey signs), and the
+// retirement of the old key, which the mark of the restore names. Both exist only from that
+// signature, when the daemon sends them to the user's other machines and to colleagues as it
+// sends any record it holds (D-419, a machine given a new key after a restore waits for its
+// user's passkey to sign where it runs). The new key numbers its own events from 1, since a
+// count kept for another key starts again for a new one (ReserveSequence).
 
 // rekeyNew is the suffix of the files a re-key writes before it puts them in place, so
 // that a re-key that stopped part way is finished by the next one with the same key.
@@ -56,8 +56,9 @@ func runRekey(args []string) {
 // rekeyStateDirectory gives the machine whose state directory is dir a new key, as
 // `cogmer rekey` says. It refuses while a daemon answers at the addresses this process
 // would serve, for a machine that speaks for no user, which makes a key of its own at its
-// first start, and when the directory's shared key is not the user's current one, since
-// only the current shared key certifies a machine and retires a key (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
+// first start, for a user with no passkey, since only the passkey retires the old key, and
+// when the directory's shared key is not the user's current one, since only the current
+// shared key certifies a machine.
 func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if where, ok := daemonAnswers(); ok {
 		return rekeyResult{}, fmt.Errorf("a daemon answers at %s; stop it before giving its machine a new key", where)
@@ -85,7 +86,10 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if id.Chain.IsTask() {
 		return rekeyResult{}, errors.New("this is a cloud session, whose daemon makes a session key of its own")
 	}
-	shared, version, held, err := loadSharedKeyIn(dir)
+	if !IsP256ID(id.User) {
+		return rekeyResult{}, errors.New("this machine's user has no passkey, which alone retires the old key")
+	}
+	_, version, held, err := loadSharedKeyIn(dir)
 	if err != nil {
 		return rekeyResult{}, err
 	}
@@ -122,17 +126,6 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 			return rekeyResult{}, err
 		}
 	}
-	retire, err := SignRetirement(shared, version, id.User, old)
-	if err != nil {
-		return rekeyResult{}, err
-	}
-	body, err := json.Marshal(retire)
-	if err != nil {
-		return rekeyResult{}, err
-	}
-	if _, _, err := members.PutIdentityRecord(RecordRemoval, id.User, body); err != nil {
-		return rekeyResult{}, err
-	}
 	chain, ok := chainFromRecords(members, id.User, key)
 	if !ok {
 		return rekeyResult{}, errors.New("the new key's certificate does not make a chain that verifies")
@@ -149,14 +142,13 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if err := writeSynced(idPath+rekeyNew, buf); err != nil {
 		return rekeyResult{}, err
 	}
-	// A passkey user's machine is refused until the passkey signs where the new key runs, and the
-	// mark has its status, its page and the start of each Claude Code session say so (restored.go). A mark
-	// left by a re-key that stops before the identity file is in place says nothing, since the
-	// old chain carries its custody record.
-	if IsP256ID(id.User) {
-		if err := markRestored(dir); err != nil {
-			return rekeyResult{}, err
-		}
+	// The machine is refused until the passkey signs where the new key runs, and the mark, which
+	// names the old key for the retirement the same assertion signs, has its status, its page and
+	// the start of each Claude Code session say so (restored.go). A mark left by a re-key that
+	// stops before the identity file is in place says nothing, since the old chain carries its
+	// custody record.
+	if err := markRestored(dir, old); err != nil {
+		return rekeyResult{}, err
 	}
 	// The key goes in place first: a re-key that stops between the two renames leaves
 	// the pending identity file and no pending key, and the next re-key puts the file in
@@ -191,19 +183,16 @@ func finishRekey(idPath, keyFile string, pending []byte) (rekeyResult, error) {
 	if cur, err := os.ReadFile(idPath); err == nil {
 		_ = json.Unmarshal(cur, &prev)
 	}
-	if IsP256ID(next.User) {
-		if err := markRestored(filepath.Dir(idPath)); err != nil {
-			return rekeyResult{}, err
-		}
+	if prev.Chain == nil {
+		return rekeyResult{}, fmt.Errorf("%s names no chain, so the key to retire is not known", idPath)
+	}
+	if err := markRestored(filepath.Dir(idPath), prev.Chain.Machine.Machine); err != nil {
+		return rekeyResult{}, err
 	}
 	if err := os.Rename(idPath+rekeyNew, idPath); err != nil {
 		return rekeyResult{}, err
 	}
-	r := rekeyResult{New: next.PeerID}
-	if prev.Chain != nil {
-		r.Old = prev.Chain.Machine.Machine
-	}
-	return r, nil
+	return rekeyResult{Old: prev.Chain.Machine.Machine, New: next.PeerID}, nil
 }
 
 // pendingKey is the new key of a re-key: the one an earlier re-key wrote beside keyFile and did

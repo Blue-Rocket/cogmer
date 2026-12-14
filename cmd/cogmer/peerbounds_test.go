@@ -34,26 +34,19 @@ func TestThePushRouteKeepsOnlySignedRecordsAndABoundedNumber(t *testing.T) {
 	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
 	introduceUsers(t, a, b, trustRoom)
 
-	forged, err := SignRemoval(ben.shared, LevelShared, ben.version, ben.id, ben.machine(t, "old").PeerID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forged.Signature = forged.Signature[:len(forged.Signature)-4] + "AAAA"
+	forged := ben.remove(t, ben.machine(t, "old").PeerID)
+	forged.OthersCanUse = !forged.OthersCanUse
 	if w := pushAs(t, a.d, b.d.id, RecordRemoval, forged); w.Code != http.StatusBadRequest {
 		t.Fatalf("a removal whose signature fails was answered %d %s", w.Code, w.Body.String())
 	}
 
 	for i := 0; i < maxPushedRecords; i++ {
-		r, err := SignRemoval(ben.shared, LevelShared, ben.version, ben.id, ben.machine(t, "m").PeerID, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, _ := json.Marshal(r)
+		raw, _ := json.Marshal(ben.remove(t, ben.machine(t, "m").PeerID))
 		if _, _, err := a.d.members.PutIdentityRecord(RecordRemoval, ben.id, raw); err != nil {
 			t.Fatal(err)
 		}
 	}
-	one, _ := SignRemoval(ben.shared, LevelShared, ben.version, ben.id, ben.machine(t, "one more").PeerID, nil)
+	one := ben.remove(t, ben.machine(t, "one more").PeerID)
 	if w := pushAs(t, a.d, b.d.id, RecordRemoval, one); w.Code != http.StatusInsufficientStorage {
 		t.Fatalf("a record past the bound was answered %d %s", w.Code, w.Body.String())
 	}

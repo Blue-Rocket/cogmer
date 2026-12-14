@@ -61,14 +61,32 @@ func (u *passkeyUser) certify(t testing.TB, label string, version uint64, m stat
 	return CertifyMachine(u.sharedKey(label).priv, u.id(t), version, m.pub, KindMachine, name, serial)
 }
 
-func (u *passkeyUser) remove(t testing.TB, machine string, cutoffs ...RoomCutoff) Removal {
+// remove is the passkey's notice that removes machine.
+func (u *passkeyUser) remove(t testing.TB, machine string) Removal {
 	t.Helper()
-	r, err := NewPasskeyRemoval(u.id(t), machine, cutoffs)
+	r, err := NewRemoval(u.id(t), machine, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := r.Hash()
 	a := u.key.assert(t, h[:])
+	r.Assertion = &a
+	return r
+}
+
+// retire is the passkey's retirement of machine, signed as a restore signs it, over a restore
+// record that names it beside a custody record's hash.
+func (u *passkeyUser) retire(t testing.TB, machine string) Removal {
+	t.Helper()
+	r, err := NewRetirement(u.id(t), machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := sha256.Sum256([]byte("a custody record"))
+	rec := RestoreRecord{Scheme: restoreScheme, Custody: HashString(other), Retires: HashString(r.Hash())}
+	h := rec.Hash()
+	a := u.key.assert(t, h[:])
+	a.Restore = &rec
 	r.Assertion = &a
 	return r
 }
@@ -252,43 +270,185 @@ func TestTheChallengeAPasskeySignsIsTheRecordsHash(t *testing.T) {
 	}
 }
 
+// A removal notice the passkey signed removes the machine it names, a machine the notice's own
+// page runs on included, with no rank against the machine's certificate (D-224, a conflict between
+// identity records goes to the higher serial, then to the lowest hash), and none of the machine's
+// events counts until a room's cutoff is posted (D-220, a removal is a notice, and each room's
+// cutoff is an event the user's machines post).
 func TestThePasskeysRemovalOfAMachineTakesEffect(t *testing.T) {
 	u := newPasskeyUser(t, "ann")
 	c1 := u.cert(t, "one", nil, nil)
 	m := stateKeyFrom("ann/lost")
-	rem := u.remove(t, m.id, RoomCutoff{Room: "r", Sequence: 4})
+	cert := u.certify(t, "one", 1, m, "lost", 1)
+	rem := u.remove(t, m.id)
 	s := Resolve(u.id(t), RecordSet{
 		Shared:   []SharedKeyCert{c1},
-		Machines: []MachineCert{u.certify(t, "one", 1, m, "lost", 1)},
+		Machines: []MachineCert{cert},
 		Removals: []Removal{rem},
 	})
-	if ms := s.Machines[m.id]; ms == nil || !ms.Removed || ms.Cutoffs["r"] != 4 {
-		t.Fatalf("the passkey's removal did not remove the machine at its cutoff: %+v", ms)
+	if ms := s.Machines[m.id]; ms == nil || !ms.Removed || ms.Retired {
+		t.Fatalf("the passkey's removal did not remove the machine: %+v", ms)
+	}
+	if s.Counts(m.id, m.id, "r", 1) {
+		t.Fatal("a removed machine's event counted with no cutoff posted")
+	}
+	chain := Chain{Shared: c1, Machine: cert}
+	if _, err := s.CheckEvent(chain, m.id); err != nil {
+		t.Fatalf("a removed machine's event chain was refused, so its event would have no verdict once a cutoff arrives: %v", err)
+	}
+	if _, err := s.Check(chain, m.id); err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("a removed machine's live act was not refused: %v", err)
 	}
 	body, _ := json.Marshal(rem)
 	if err := pushedRecordSigned(RecordRemoval, body); err != nil {
 		t.Fatalf("a pushed removal the passkey signed was refused: %v", err)
 	}
-	if _, err := rem.Again(m.priv, LevelShared, 1); err == nil {
-		t.Fatal("a shared key signed the passkey's removal again")
-	}
-	if err := rem.VerifyBy(m.pub); err == nil {
-		t.Fatal("the passkey's removal verified against an Ed25519 key")
-	}
 
-	forged := rem
-	forged.Cutoffs = []RoomCutoff{{Room: "r", Sequence: 9}}
-	signedBySomeoneElse, _ := NewPasskeyRemoval(u.id(t), m.id, nil)
-	signedBySomeoneElse.Signer = newPasskeyUser(t, "eve").id(t)
-	withSig := rem
-	withSig.Signature = "AAAA"
+	changed := rem
+	changed.OthersCanUse = false
+	eve := newPasskeyUser(t, "eve")
+	byEve := eve.remove(t, m.id)
+	byEve.User = u.id(t)
+	unsigned := rem
+	unsigned.Assertion = nil
+	chose := rem
+	chose.ChoseCutoffs = true
 	for name, r := range map[string]Removal{
-		"a removal whose cutoff changed after signing":  forged,
-		"a removal signed by another passkey":           signedBySomeoneElse,
-		"a passkey's removal with an Ed25519 signature": withSig,
+		"a notice whose answer changed after signing":                 changed,
+		"a notice signed by another passkey":                          byEve,
+		"a notice with no assertion":                                  unsigned,
+		"a notice that says cutoffs were chosen and names no machine": chose,
 	} {
 		if err := r.Verify(); err == nil {
 			t.Errorf("%s verified", name)
+		}
+	}
+}
+
+// A retirement leaves every event of the key it retires counting and refuses the key for a live
+// act, and counts only when signed through a restore record (D-367, a machine restored from a
+// copy taken while it ran is given a new key, and its old key is retired with every event it
+// signed still counting; D-397). A removal beside it limits the machine as it would alone.
+func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *testing.T) {
+	u := newPasskeyUser(t, "ret")
+	c1 := u.cert(t, "one", nil, nil)
+	m := stateKeyFrom("ret/old")
+	cert := u.certify(t, "one", 1, m, "server", 1)
+	ret := u.retire(t, m.id)
+	rs := RecordSet{Shared: []SharedKeyCert{c1}, Machines: []MachineCert{cert}, Removals: []Removal{ret}}
+	s := Resolve(u.id(t), rs)
+	if ms := s.Machines[m.id]; ms == nil || !ms.Removed || !ms.Retired || !s.Counts(m.id, m.id, "r", 99) {
+		t.Fatalf("a retired key's events do not all count: %+v", ms)
+	}
+	if _, err := s.Check(Chain{Shared: c1, Machine: cert}, m.id); err == nil {
+		t.Fatal("a retired key's live act was accepted")
+	}
+	rs.Removals = append(rs.Removals, u.remove(t, m.id))
+	if s := Resolve(u.id(t), rs); s.Machines[m.id].Retired || s.Counts(m.id, m.id, "r", 1) {
+		t.Fatal("a removal beside a retirement left the machine's events counting")
+	}
+
+	alone, _ := NewRetirement(u.id(t), m.id)
+	h := alone.Hash()
+	a := u.key.assert(t, h[:])
+	alone.Assertion = &a
+	if err := alone.Verify(); err == nil {
+		t.Fatal("a retirement signed over its own hash, not through a restore record, verified")
+	}
+	plain := u.remove(t, m.id)
+	rec := RestoreRecord{Scheme: restoreScheme, Custody: HashString(sha256.Sum256([]byte("x"))), Retires: HashString(plain.Hash())}
+	rh := rec.Hash()
+	ra := u.key.assert(t, rh[:])
+	ra.Restore = &rec
+	plain.Assertion = &ra
+	if err := plain.Verify(); err == nil {
+		t.Fatal("a removal not marked as a retirement verified through a restore record")
+	}
+	if _, err := NewRemoval(u.id(t), m.id, true); err != nil {
+		t.Fatal(err)
+	}
+	if r := (Removal{Scheme: removalScheme, User: u.id(t), Machine: m.id, Retirement: true, OthersCanUse: true}); r.checkShape() == nil {
+		t.Fatal("a retirement that says someone else could use the machine has a shape")
+	}
+}
+
+func TestARemovalForAnotherUserIsRefused(t *testing.T) {
+	u, v := newPasskeyUser(t, "me"), newPasskeyUser(t, "them")
+	m := stateKeyFrom("me/m")
+	r := v.remove(t, m.id)
+	s := Resolve(u.id(t), RecordSet{
+		Shared:   []SharedKeyCert{u.cert(t, "one", nil, nil)},
+		Machines: []MachineCert{u.certify(t, "one", 1, m, "laptop", 1)},
+		Removals: []Removal{r},
+	})
+	if s.Machines[m.id].Removed {
+		t.Fatal("another user's removal took effect")
+	}
+	wantDiscarded(t, s, r.Hash(), "removal", "another user")
+}
+
+func TestARemovalUnderAnUnknownSchemeNeverEntersRemovals(t *testing.T) {
+	u := newPasskeyUser(t, "scheme")
+	m := stateKeyFrom("scheme/m")
+	r := u.remove(t, m.id)
+	r.Scheme = 99
+	s := Resolve(u.id(t), RecordSet{
+		Shared:   []SharedKeyCert{u.cert(t, "one", nil, nil)},
+		Machines: []MachineCert{u.certify(t, "one", 1, m, "laptop", 1)},
+		Removals: []Removal{r},
+	})
+	if _, ok := s.Removals[[32]byte{}]; ok || len(s.Removals) != 0 {
+		t.Fatal("a removal under an unknown scheme entered Removals")
+	}
+	if s.Machines[m.id].Removed {
+		t.Fatal("a removal under an unknown scheme took effect")
+	}
+	wantDiscarded(t, s, [32]byte{}, "removal", "upgrade")
+	if !s.Lacks(1, [][32]byte{{}}) {
+		t.Fatal("the zero hash reads as a removal this state holds")
+	}
+}
+
+func TestARemovalArrivingBeforeItsMachinesCertificateWaitsForIt(t *testing.T) {
+	u := newPasskeyUser(t, "before")
+	m := stateKeyFrom("before/m")
+	r := u.remove(t, m.id)
+	c1 := u.cert(t, "one", nil, nil)
+	cert := u.certify(t, "one", 1, m, "laptop", 1)
+	rs := RecordSet{Shared: []SharedKeyCert{c1}, Removals: []Removal{r}}
+
+	s := Resolve(u.id(t), rs)
+	if _, ok := s.Removals[r.Hash()]; !ok {
+		t.Fatal("a valid removal of a machine not yet certified was dropped")
+	}
+	if _, err := s.Check(Chain{Shared: c1, Machine: cert}, m.id); err == nil {
+		t.Fatal("the chain of a machine with a removal held was accepted")
+	}
+	rs.Machines = []MachineCert{cert}
+	if s = Resolve(u.id(t), rs); !s.Machines[m.id].Removed {
+		t.Fatalf("machine = %+v once its certificate arrived, want removed", s.Machines[m.id])
+	}
+}
+
+func TestLacksNamesAHigherVersionOrAnUnknownRemoval(t *testing.T) {
+	u := newPasskeyUser(t, "lacks")
+	m := stateKeyFrom("lacks/m")
+	r := u.remove(t, m.id)
+	c1 := u.cert(t, "one", nil, nil)
+	s := Resolve(u.id(t), RecordSet{Shared: []SharedKeyCert{c1, u.cert(t, "two", &c1, nil)}, Removals: []Removal{r}})
+	other := u.remove(t, stateKeyFrom("lacks/n").id)
+	for _, c := range []struct {
+		version  uint64
+		removals [][32]byte
+		want     bool
+	}{
+		{2, nil, false},
+		{1, [][32]byte{r.Hash()}, false},
+		{3, nil, true},
+		{2, [][32]byte{r.Hash(), other.Hash()}, true},
+	} {
+		if got := s.Lacks(c.version, c.removals); got != c.want {
+			t.Errorf("Lacks(%d, %d removals) = %v, want %v", c.version, len(c.removals), got, c.want)
 		}
 	}
 }
@@ -307,11 +467,16 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	c1 := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: 1, SharedKey: shared}
 	c2 := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: 2, SharedKey: shared,
 		Previous: HashString(c1.Hash()), Disowns: HashString(c1.Hash())}
-	r3, err := NewPasskeyRemoval(user, shared, []RoomCutoff{{Room: "b", Sequence: 5}, {Room: "a", Sequence: 0}})
+	r13, err := NewRemoval(user, shared, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string][32]byte{"c1": c1.Hash(), "c2": c2.Hash(), "r3": r3.Hash()} {
+	chose := Removal{Scheme: removalScheme, User: user, Machine: shared, ChoseCutoffs: true, ServedBy: shared}
+	retire, err := NewRetirement(user, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string][32]byte{"c1": c1.Hash(), "c2": c2.Hash(), "r13": r13.Hash(), "r13chose": chose.Hash(), "r13retire": retire.Hash()} {
 		if want := frozenPasskeyHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -319,9 +484,11 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 }
 
 var frozenPasskeyHashes = map[string]string{
-	"c1": "f12ddccbf7401b85245af3d8ed471edf4aee9fc2fad8c4b1765168d6a2ec8f6a",
-	"c2": "7651a626e0f8ec7da331d936f3c40959d6c3afc03321f4cb6a83d1f7418a9044",
-	"r3": "85137ab6aab2d6999beb72088f85531f717ee826a5e1662536f5f2a5831095e1",
+	"c1":        "f12ddccbf7401b85245af3d8ed471edf4aee9fc2fad8c4b1765168d6a2ec8f6a",
+	"c2":        "7651a626e0f8ec7da331d936f3c40959d6c3afc03321f4cb6a83d1f7418a9044",
+	"r13":       "c6800e3d66f0fa09b815384bf25367ea5d249a6afdb38bb66eddf58106725b42",
+	"r13chose":  "43b6e7066556d5ba6238c7bc6f09683c827edc099c7b57738ea333bddd39ca03",
+	"r13retire": "b910eedd22ac16da29acad25de5baa0e63c8ec8b2392ad9e4149ffccf1b9708b",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to
@@ -415,7 +582,7 @@ func TestDisowningAKeyRemovesOnlyTheMachinesItAloneCertified(t *testing.T) {
 		t.Fatalf("the disowned versions are %v, want version 2 alone", s.Disowned)
 	}
 	th := s.Machines[theirs.id]
-	if th == nil || !th.Removed || !th.Disowned || len(th.Cutoffs) != 0 {
+	if th == nil || !th.Removed || !th.Disowned {
 		t.Fatalf("the machine the disowned key alone certified is not removed from the start: %+v", th)
 	}
 	if th.counts("r", 1) {

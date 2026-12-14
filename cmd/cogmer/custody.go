@@ -241,9 +241,22 @@ func (d *Daemon) handleCustodySign(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	act := &passkeyAct{created: time.Now(), queue: []any{rec}, finish: func(signed []any) (any, error) {
-		c := signed[0].(MachineCustody)
-		if err := d.setOwnCustody(c); err != nil {
+	// A machine given a new key has the same assertion retire its old key (D-367, a machine restored
+	// from a copy taken while it ran is given a new key, and its old key is retired with every event
+	// it signed still counting; D-397).
+	var queued any = rec
+	if ret, ok := d.retirementFor(); ok {
+		queued = restorePair{Custody: rec, Retirement: ret}
+	}
+	act := &passkeyAct{created: time.Now(), queue: []any{queued}, finish: func(signed []any) (any, error) {
+		var err error
+		switch s := signed[0].(type) {
+		case restorePair:
+			err = d.keepRestore(s)
+		case MachineCustody:
+			err = d.setOwnCustody(s)
+		}
+		if err != nil {
 			return nil, err
 		}
 		d.custodySigned()

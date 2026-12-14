@@ -160,7 +160,7 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 		a.FirstRun = &fr
 		return &a
 	}
-	rem, err := NewPasskeyRemoval(id, stateKeyFrom("fr/machine").id, nil)
+	rem, err := NewRemoval(id, stateKeyFrom("fr/machine").id, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -59,15 +59,6 @@ func (u *stateUser) certify(v uint64, m stateKey, kind, name string, serial uint
 	return CertifyMachine(u.sharedKey(v).priv, u.id(), v, m.pub, kind, name, serial)
 }
 
-func mustRemove(t *testing.T, signer stateKey, level Level, version uint64, user, machine string, cutoffs ...RoomCutoff) Removal {
-	t.Helper()
-	r, err := SignRemoval(signer.priv, level, version, user, machine, cutoffs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 func hashLess(a, b [32]byte) bool { return bytes.Compare(a[:], b[:]) < 0 }
 
 func discardedFor(s *UserState, h [32]byte) (Discarded, bool) {
@@ -90,51 +81,21 @@ func wantDiscarded(t *testing.T, s *UserState, h [32]byte, kind, reason string) 
 	}
 }
 
-func TestPrevailsOrdersByLevelThenRemovalThenLowestHash(t *testing.T) {
+func TestPrevailsOrdersByTheHigherSerialThenTheLowestHash(t *testing.T) {
 	lo, hi := [32]byte{1}, [32]byte{2}
-	var claims []Claim
-	for _, l := range []Level{LevelMachine, LevelShared, LevelMaster} {
-		for _, rm := range []bool{false, true} {
-			for _, h := range [][32]byte{lo, hi} {
-				claims = append(claims, Claim{l, rm, h})
-			}
-		}
-	}
-	// rank is D-224 written out: a lower rank wins.
-	rank := func(c Claim) int {
-		r := int(LevelMaster-c.Level) * 4
-		if !c.Removal {
-			r += 2
-		}
-		if c.Hash == hi {
-			r++
-		}
-		return r
-	}
-	for _, a := range claims {
-		for _, b := range claims {
-			want := rank(a) < rank(b)
-			if got := Prevails(a, b); got != want {
-				t.Errorf("Prevails(%+v, %+v) = %v, want %v", a, b, got, want)
-			}
-		}
-	}
-
 	named := []struct {
 		what string
 		a, b Claim
 	}{
-		{"a master addition over a shared removal", Claim{LevelMaster, false, hi}, Claim{LevelShared, true, lo}},
-		{"a shared addition over a machine removal", Claim{LevelShared, false, hi}, Claim{LevelMachine, true, lo}},
-		{"a removal over an addition at one level, whatever the hash", Claim{LevelShared, true, hi}, Claim{LevelShared, false, lo}},
-		{"the lower hash at one level and kind", Claim{LevelMaster, false, lo}, Claim{LevelMaster, false, hi}},
+		{"the higher serial, whatever the hash", Claim{2, hi}, Claim{1, lo}},
+		{"the lower hash at one serial", Claim{1, lo}, Claim{1, hi}},
 	}
 	for _, n := range named {
 		if !Prevails(n.a, n.b) || Prevails(n.b, n.a) {
 			t.Errorf("want %s", n.what)
 		}
 	}
-	same := Claim{LevelShared, true, lo}
+	same := Claim{1, lo}
 	if Prevails(same, same) {
 		t.Error("a claim prevails over an identical one")
 	}
@@ -244,159 +205,6 @@ func TestTwoCertsForOneMachineWithOneSerialGoToTheLowestHash(t *testing.T) {
 	wantDiscarded(t, s, lose.Hash(), "machine", "superseded")
 }
 
-// The design's reading of D-224 (a conflict between identity records goes to
-// the higher level): a removal and the certificate it removes are not in
-// conflict, so a machine-level self-removal ends a shared-level certificate.
-func TestARemovalDoesNotConflictWithTheCertificateItRemovesSoASelfRemovalTakesEffect(t *testing.T) {
-	u := newStateUser("self")
-	m := stateKeyFrom("self/m")
-	r := mustRemove(t, m, LevelMachine, 0, u.id(), m.id, RoomCutoff{"room", 3})
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{r},
-	})
-	if !s.Machines[m.id].Removed {
-		t.Fatal("a machine that removed itself is not removed")
-	}
-	if _, ok := s.Removals[r.Hash()]; !ok {
-		t.Fatal("the self-removal is not among the valid removals")
-	}
-}
-
-func TestAMachineMayNotRemoveAnotherMachine(t *testing.T) {
-	u := newStateUser("other")
-	m1, m2 := stateKeyFrom("other/m1"), stateKeyFrom("other/m2")
-	r := mustRemove(t, m1, LevelMachine, 0, u.id(), m2.id)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m1, KindMachine, "a", 1), u.certify(1, m2, KindMachine, "b", 2)},
-		Removals: []Removal{r},
-	})
-	if s.Machines[m2.id].Removed {
-		t.Fatal("one machine removed another")
-	}
-	wantDiscarded(t, s, r.Hash(), "removal", "only itself")
-}
-
-func TestTheMasterRemovesAnyMachine(t *testing.T) {
-	u := newStateUser("master")
-	m := stateKeyFrom("master/m")
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id)},
-	})
-	if !s.Machines[m.id].Removed {
-		t.Fatal("the master's removal did not take effect")
-	}
-
-	// A key that is not the user's master cannot claim the master level.
-	thief := stateKeyFrom("master/thief")
-	forged := mustRemove(t, thief, LevelMaster, 0, u.id(), m.id)
-	s = Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{forged},
-	})
-	if s.Machines[m.id].Removed {
-		t.Fatal("a removal claiming the master level from another key took effect")
-	}
-	wantDiscarded(t, s, forged.Hash(), "removal", "master key")
-}
-
-func TestARemovalSignedByAnOlderSharedKeyDoesNotCount(t *testing.T) {
-	u := newStateUser("older")
-	m := stateKeyFrom("older/m")
-	old := mustRemove(t, u.sharedKey(1), LevelShared, 1, u.id(), m.id)
-	rs := RecordSet{Shared: []SharedKeyCert{u.share(1), u.share(2)}}
-	rs.Machines = []MachineCert{u.certify(2, m, KindMachine, "laptop", 1)}
-	rs.Removals = []Removal{old}
-	s := Resolve(u.id(), rs)
-	if s.Current != 2 || s.Machines[m.id].Removed {
-		t.Fatal("a removal signed by the shared key of an older version took effect, so a thief holding that key could mark the user's events for good")
-	}
-	wantDiscarded(t, s, old.Hash(), "removal", "only the current version")
-
-	// Before the new version is known here, the same removal is by the current key.
-	s = Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{old},
-	})
-	if !s.Machines[m.id].Removed {
-		t.Fatal("a removal by the current shared key did not take effect")
-	}
-}
-
-func TestARemovalSignedAgainUnderTheNewSharedKeyCounts(t *testing.T) {
-	u := newStateUser("carried")
-	m := stateKeyFrom("carried/m")
-	room := RoomCutoff{Room: "room-a", Sequence: 4}
-	old := mustRemove(t, u.sharedKey(1), LevelShared, 1, u.id(), m.id, room)
-	again := mustRemove(t, u.sharedKey(2), LevelShared, 2, u.id(), m.id, room)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1), u.share(2)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{old, again},
-	})
-	st := s.Machines[m.id]
-	if !st.Removed || st.Cutoffs["room-a"] != 4 {
-		t.Fatalf("a removal signed again under the new shared key did not carry its cutoff: %+v", st)
-	}
-}
-
-func TestAMachineRemovesItselfWhateverItsVersion(t *testing.T) {
-	u := newStateUser("selfold")
-	m := stateKeyFrom("selfold/m")
-	self := mustRemove(t, m, LevelMachine, 0, u.id(), m.id)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1), u.share(2)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{self},
-	})
-	if !s.Machines[m.id].Removed {
-		t.Fatal("a machine certified under an older version could not remove itself")
-	}
-}
-
-func TestARemovalSignedByALosingSharedKeyIsRefused(t *testing.T) {
-	u := newStateUser("loser")
-	a := u.share(1)
-	keyB := stateKeyFrom("loser/shared/other")
-	b := CertifySharedKey(u.master.priv, 1, keyB.pub)
-	winKey, loseKey := u.sharedKey(1), keyB
-	if hashLess(b.Hash(), a.Hash()) {
-		winKey, loseKey = keyB, u.sharedKey(1)
-	}
-	m := stateKeyFrom("loser/m")
-	r := mustRemove(t, loseKey, LevelShared, 1, u.id(), m.id)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{a, b},
-		Machines: []MachineCert{CertifyMachine(winKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)},
-		Removals: []Removal{r},
-	})
-	if s.Machines[m.id].Removed {
-		t.Fatal("a removal signed by a losing shared key took effect")
-	}
-	wantDiscarded(t, s, r.Hash(), "removal", "winning shared key of version 1")
-}
-
-func TestARemovalForAnotherUserIsRefused(t *testing.T) {
-	u, v := newStateUser("me"), newStateUser("them")
-	m := stateKeyFrom("me/m")
-	r := mustRemove(t, v.master, LevelMaster, 0, v.id(), m.id)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{r},
-	})
-	if s.Machines[m.id].Removed {
-		t.Fatal("another user's removal took effect")
-	}
-	wantDiscarded(t, s, r.Hash(), "removal", "another user")
-}
-
 func TestRecordsForAnotherUserAreDiscardedAndDuplicatesCountOnce(t *testing.T) {
 	u, v := newStateUser("mine"), newStateUser("theirs")
 	m := stateKeyFrom("mine/m")
@@ -426,128 +234,15 @@ func TestAMachineCertWithNoSharedKeyOfItsVersionIsDiscarded(t *testing.T) {
 	wantDiscarded(t, s, c.Hash(), "machine", "no valid shared-key certificate for version 2")
 }
 
-func TestARemovalUnderAnUnknownSchemeNeverEntersRemovals(t *testing.T) {
-	u := newStateUser("scheme")
-	m := stateKeyFrom("scheme/m")
-	r := mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id)
-	r.Scheme = 99
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-		Removals: []Removal{r},
-	})
-	if _, ok := s.Removals[[32]byte{}]; ok || len(s.Removals) != 0 {
-		t.Fatal("a removal under an unknown scheme entered Removals")
-	}
-	if s.Machines[m.id].Removed {
-		t.Fatal("a removal under an unknown scheme took effect")
-	}
-	wantDiscarded(t, s, [32]byte{}, "removal", "upgrade")
-	if !s.Lacks(1, [][32]byte{{}}) {
-		t.Fatal("the zero hash reads as a removal this state holds")
-	}
-}
-
-func removedState(t *testing.T, removals ...func(u *stateUser, m stateKey) Removal) (*UserState, stateKey) {
-	t.Helper()
-	u := newStateUser("cutoff")
-	m := stateKeyFrom("cutoff/m")
-	rs := RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{u.certify(1, m, KindMachine, "laptop", 1)},
-	}
-	for _, f := range removals {
-		rs.Removals = append(rs.Removals, f(u, m))
-	}
-	return Resolve(u.id(), rs), m
-}
-
-func TestTheLowestCutoffAcrossRemovalsAppliesInEachRoom(t *testing.T) {
-	s, m := removedState(t,
-		func(u *stateUser, m stateKey) Removal {
-			return mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id, RoomCutoff{"a", 5}, RoomCutoff{"b", 9})
-		},
-		func(u *stateUser, m stateKey) Removal {
-			return mustRemove(t, u.sharedKey(1), LevelShared, 1, u.id(), m.id, RoomCutoff{"a", 7}, RoomCutoff{"b", 8}, RoomCutoff{"c", 4})
-		},
-	)
-	// c is absent from the master's removal, which therefore gives it 0.
-	want := map[string]int64{"a": 5, "b": 8}
-	if got := s.Machines[m.id].Cutoffs; !reflect.DeepEqual(got, want) {
-		t.Fatalf("cutoffs = %v, want %v", got, want)
-	}
-	for _, c := range []struct {
-		room string
-		seq  int64
-		want bool
-	}{
-		{"a", 4, true}, {"a", 5, true}, {"a", 6, false},
-		{"b", 8, true}, {"b", 9, false},
-		{"c", 1, false}, {"elsewhere", 1, false},
-	} {
-		if got := s.Counts(m.id, m.id, c.room, c.seq); got != c.want {
-			t.Errorf("Counts(%s, %d) = %v, want %v", c.room, c.seq, got, c.want)
-		}
-	}
-	if s.Counts(stateKeyFrom("cutoff/unknown").id, stateKeyFrom("cutoff/unknown").id, "a", 1) {
-		t.Error("an unknown machine's event counts")
-	}
-}
-
-func TestAnUnremovedMachineCountsEverywhere(t *testing.T) {
-	s, m := removedState(t)
-	if !s.Counts(m.id, m.id, "any", 1_000_000) {
-		t.Fatal("an unremoved machine's event does not count")
-	}
-}
-
-func TestACutoffCannotMoveLater(t *testing.T) {
-	early := func(u *stateUser, m stateKey) Removal {
-		return mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id, RoomCutoff{"a", 5})
-	}
-	late := func(u *stateUser, m stateKey) Removal {
-		return mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id, RoomCutoff{"a", 9})
-	}
-	for _, order := range [][]func(*stateUser, stateKey) Removal{{early, late}, {late, early}} {
-		s, m := removedState(t, order...)
-		if got := s.Machines[m.id].Cutoffs["a"]; got != 5 {
-			t.Fatalf("cutoff = %d, want 5 whichever removal came first", got)
-		}
-	}
-}
-
-func TestARemovalArrivingBeforeItsMachinesCertificateWaitsForIt(t *testing.T) {
-	u := newStateUser("before")
-	m := stateKeyFrom("before/m")
-	r := mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id, RoomCutoff{"a", 2})
-	cert := u.certify(1, m, KindMachine, "laptop", 1)
-	rs := RecordSet{Shared: []SharedKeyCert{u.share(1)}, Removals: []Removal{r}}
-
-	s := Resolve(u.id(), rs)
-	if _, ok := s.Removals[r.Hash()]; !ok {
-		t.Fatal("a valid removal of a machine not yet certified was dropped")
-	}
-	if _, err := s.Check(Chain{Shared: u.share(1), Machine: cert}, m.id); err == nil {
-		t.Fatal("the chain of a machine with a removal held was accepted")
-	}
-
-	rs.Machines = []MachineCert{cert}
-	s = Resolve(u.id(), rs)
-	if !s.Machines[m.id].Removed || s.Machines[m.id].Cutoffs["a"] != 2 {
-		t.Fatalf("machine = %+v once its certificate arrived, want removed with cutoff 2", s.Machines[m.id])
-	}
-}
-
 func TestListGivesTheMachinesNotRemovedBySerialThenKey(t *testing.T) {
 	u := newStateUser("list")
-	a, b, c, gone := stateKeyFrom("list/a"), stateKeyFrom("list/b"), stateKeyFrom("list/c"), stateKeyFrom("list/gone")
+	a, b, c := stateKeyFrom("list/a"), stateKeyFrom("list/b"), stateKeyFrom("list/c")
 	ca := u.certify(1, a, KindMachine, "a", 2)
 	cb := u.certify(1, b, KindMachine, "b", 1)
 	cc := u.certify(1, c, KindMachine, "c", 2)
 	s := Resolve(u.id(), RecordSet{
 		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{ca, cc, u.certify(1, gone, KindMachine, "gone", 0), cb},
-		Removals: []Removal{mustRemove(t, u.master, LevelMaster, 0, u.id(), gone.id)},
+		Machines: []MachineCert{ca, cc, cb},
 	})
 	want := []MachineCert{cb, ca, cc}
 	if a.id > c.id {
@@ -564,7 +259,7 @@ func TestListGivesTheMachinesNotRemovedBySerialThenKey(t *testing.T) {
 
 func TestCheckRefusesWhatTheStateKnowsBetter(t *testing.T) {
 	u := newStateUser("check")
-	m, unheard, gone := stateKeyFrom("check/m"), stateKeyFrom("check/unheard"), stateKeyFrom("check/gone")
+	m, unheard := stateKeyFrom("check/m"), stateKeyFrom("check/unheard")
 	shared := u.share(1)
 	rival := stateKeyFrom("check/shared/rival")
 	rivalCert := CertifySharedKey(u.master.priv, 1, rival.pub)
@@ -573,11 +268,9 @@ func TestCheckRefusesWhatTheStateKnowsBetter(t *testing.T) {
 		winner, loser, winKey, loseKey = rivalCert, shared, rival, u.sharedKey(1)
 	}
 	cm := CertifyMachine(winKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)
-	cg := CertifyMachine(winKey.priv, u.id(), 1, gone.pub, KindMachine, "gone", 2)
 	s := Resolve(u.id(), RecordSet{
 		Shared:   []SharedKeyCert{shared, rivalCert},
-		Machines: []MachineCert{cm, cg},
-		Removals: []Removal{mustRemove(t, u.master, LevelMaster, 0, u.id(), gone.id)},
+		Machines: []MachineCert{cm},
 	})
 
 	if link, err := s.Check(Chain{Shared: winner, Machine: cm}, m.id); err != nil || link.Machine != m.id {
@@ -592,37 +285,12 @@ func TestCheckRefusesWhatTheStateKnowsBetter(t *testing.T) {
 	if _, err := s.Check(Chain{Shared: later, Machine: cl}, unheard.id); err != nil {
 		t.Fatalf("a chain under a version not held yet: %v", err)
 	}
-	if _, err := s.Check(Chain{Shared: winner, Machine: cg}, gone.id); err == nil || !strings.Contains(err.Error(), "removed") {
-		t.Fatalf("a removed machine's chain: %v", err)
-	}
 	cx := CertifyMachine(loseKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)
 	if _, err := s.Check(Chain{Shared: loser, Machine: cx}, m.id); err == nil || !strings.Contains(err.Error(), "lost") {
 		t.Fatalf("a chain whose shared-key certificate lost: %v", err)
 	}
 	if _, err := s.Check(Chain{Shared: winner, Machine: cm}, unheard.id); err == nil {
 		t.Fatal("a chain that does not end at the signer was accepted")
-	}
-}
-
-func TestLacksNamesAHigherVersionOrAnUnknownRemoval(t *testing.T) {
-	u := newStateUser("lacks")
-	m := stateKeyFrom("lacks/m")
-	r := mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id)
-	s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{u.share(1), u.share(2)}, Removals: []Removal{r}})
-	other := mustRemove(t, u.master, LevelMaster, 0, u.id(), stateKeyFrom("lacks/n").id)
-	for _, c := range []struct {
-		version  uint64
-		removals [][32]byte
-		want     bool
-	}{
-		{2, nil, false},
-		{1, [][32]byte{r.Hash()}, false},
-		{3, nil, true},
-		{2, [][32]byte{r.Hash(), other.Hash()}, true},
-	} {
-		if got := s.Lacks(c.version, c.removals); got != c.want {
-			t.Errorf("Lacks(%d, %d removals) = %v, want %v", c.version, len(c.removals), got, c.want)
-		}
 	}
 }
 
@@ -640,22 +308,11 @@ func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
 			CertifyMachine(rivalKey.priv, u.id(), 2, cloud.pub, KindMachine, "cloud", 5),
 			u.certify(2, cloud, KindMachine, "cloud", 5),
 		},
-		Removals: []Removal{
-			mustRemove(t, u.master, LevelMaster, 0, u.id(), m2.id, RoomCutoff{"a", 3}, RoomCutoff{"b", 2}),
-			mustRemove(t, u.sharedKey(1), LevelShared, 1, u.id(), m2.id, RoomCutoff{"a", 6}),
-			mustRemove(t, u.sharedKey(2), LevelShared, 2, u.id(), m2.id, RoomCutoff{"a", 5}),
-			mustRemove(t, m3, LevelMachine, 0, u.id(), m3.id, RoomCutoff{"a", 1}),
-			mustRemove(t, m1, LevelMachine, 0, u.id(), m3.id),
-			mustRemove(t, u.master, LevelMaster, 0, u.id(), stateKeyFrom("order/later").id),
-		},
 	}
-	odd := rs.Removals[0]
-	odd.Scheme = 7
-	rs.Removals = append(rs.Removals, odd)
 
 	want := Resolve(u.id(), rs)
-	if len(want.Discarded) < 5 || len(want.Removals) != 4 {
-		t.Fatalf("the set does not exercise what it should: %d discarded, %d removals", len(want.Discarded), len(want.Removals))
+	if len(want.Discarded) < 5 {
+		t.Fatalf("the set does not exercise what it should: %d discarded", len(want.Discarded))
 	}
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 50; i++ {
@@ -711,28 +368,6 @@ func TestAMachineNotUnderTheCurrentKeyIsSuspendedUntilCertifiedAgain(t *testing.
 	s = Resolve(u.id(), rs)
 	if !s.Counts(unknown.id, unknown.id, "room-a", 1) {
 		t.Fatal("certifying a suspended machine under the current key did not restore it")
-	}
-}
-
-func TestARemovedMachinesEventChainPassesCheckEventAndFailsCheck(t *testing.T) {
-	u := newStateUser("event")
-	m := stateKeyFrom("event/m")
-	cert := u.certify(1, m, KindMachine, "laptop", 1)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{cert},
-		Removals: []Removal{mustRemove(t, u.master, LevelMaster, 0, u.id(), m.id, RoomCutoff{"room-a", 4})},
-	})
-	chain := Chain{Shared: u.share(1), Machine: cert}
-	link, err := s.CheckEvent(chain, m.id)
-	if err != nil {
-		t.Fatalf("a removed machine's event was refused, so its events within the cutoff would be lost: %v", err)
-	}
-	if link.Machine != m.id || !s.Counts(link.Machine, link.Machine, "room-a", 4) || s.Counts(link.Machine, link.Machine, "room-a", 5) {
-		t.Fatal("the removed machine's event is not judged by its cutoff")
-	}
-	if _, err := s.Check(chain, m.id); err == nil || !strings.Contains(err.Error(), "removed") {
-		t.Fatalf("a removed machine's live act was not refused: %v", err)
 	}
 }
 

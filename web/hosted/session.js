@@ -86,9 +86,12 @@ export function signInRecord(challenge, page, pageKey) {
   };
 }
 
-// signURL sends the user to the signing page to sign the record, and back to ret.
-export function signURL(signPage, record, credential, ret) {
+// signURL sends the user to the signing page to sign the record, and back to ret. A restored
+// machine's custody record goes with retires, the retirement of its old key, which the passkey signs
+// with it in one assertion (D-397).
+export function signURL(signPage, record, credential, ret, retires) {
   const p = new URLSearchParams({ mode: 'sign', record: b64u(enc.encode(JSON.stringify(record))), return: ret });
+  if (retires) p.set('retires', b64u(enc.encode(JSON.stringify(retires))));
   if (credential) p.set('id', credential);
   return signPage + '#' + p.toString();
 }

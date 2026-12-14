@@ -60,12 +60,15 @@ export function signingBytes(r) {
       b.str(hashField(r.disowns));
       b.str(r.sharedKey);
       return b.done();
-    case 3:
-      b.str(NS + "/removal/v3");
-      b.num(3);
-      b.str(r.user); b.str(r.machine); b.num(r.signerLevel); b.str(r.signer); b.num(r.signerVersion);
-      b.num(r.cutoffs.length);
-      for (const c of r.cutoffs) { b.str(c.room); b.num(c.sequence); }
+    case 13:
+      // A removal notice: the machine it removes, whether someone other than the user could still
+      // use it, whether the user chose cutoffs and the machine that served the page, and whether it
+      // retires a restored machine's old key, each yes or no as the number 1 or 0 (D-220).
+      if (typeof r.machine !== "string" || !r.machine || !!r.choseCutoffs !== !!r.servedBy) break;
+      b.str(NS + "/removal-notice/v13");
+      b.num(13);
+      b.str(r.user); b.str(r.machine); b.num(r.othersCanUse ? 1 : 0); b.num(r.choseCutoffs ? 1 : 0);
+      b.str(r.servedBy || ""); b.num(r.retirement ? 1 : 0);
       return b.done();
     case 5:
       // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
@@ -143,11 +146,13 @@ export async function describe(r, disowned) {
       }
       lines.push(["Keys you say you did not make", which]);
     }
-  } else if (r.scheme === 3) {
-    lines.push(["What", "removing a machine"]);
+  } else if (r.scheme === 13) {
+    lines.push(["What", r.retirement
+      ? "retiring the old key of your restored machine, whose turns all still count"
+      : "removing one of your machines"]);
     lines.push(["You", r.user]);
-    lines.push(["Machine it removes", r.machine]);
-    lines.push(["Rooms where some of its turns still count", String(r.cutoffs.length)]);
+    lines.push([r.retirement ? "Old key" : "Machine it removes", r.machine]);
+    if (!r.retirement) lines.push(["Someone else could still use it", r.othersCanUse ? "yes, or you do not know" : "no"]);
   } else if (r.scheme === 14) {
     lines.push(["What", "one of your machines and where it runs"]);
     lines.push(["You", r.user]);
@@ -187,7 +192,8 @@ export async function describe(r, disowned) {
 // A cloud session's joining a room is signed only on that session's own page, which shows the room
 // it reads (D-382), a first-run record only in the visit that makes the passkey, which builds it
 // from the records it shows, and a restore record only from the two records it names, since either
-// names only hashes and shows nothing of what it signs (D-397).
+// names only hashes and shows nothing of what it signs, and a retirement only with the custody
+// record of the restored machine's new key, since it counts only through a restore record (D-397).
 export function signedElsewhere(record) {
   if (record.scheme === 7 || record.scheme === 8) {
     return "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
@@ -197,6 +203,9 @@ export function signedElsewhere(record) {
   }
   if (record.scheme === 16) {
     return "Nothing to do: a restore is signed only from the records it names, which this page shows.";
+  }
+  if (record.scheme === 13 && record.retirement) {
+    return "Nothing to do: the retirement of a restored machine's old key is signed only with the record of where its new key runs.";
   }
   return "";
 }
@@ -305,6 +314,19 @@ export function completeTemplate(t, user) {
     throw new Error("the page that sent you here asked to sign, with a new passkey, a record other than your first key and where this machine runs");
   }
   return Object.assign({}, t, { user });
+}
+
+// restore is the record one assertion signs for a restored machine, naming the hash of its new key's
+// custody record and of the retirement of its old key, once the two read as such: a custody record of
+// one key, and a removal notice marked as a retirement of another key of the same user (D-397; D-367,
+// a machine restored from a copy taken while it ran is given a new key, and its old key is retired
+// with every event it signed still counting). It throws for any other pair.
+export async function restore(custody, retirement) {
+  if (!custody || custody.scheme !== 14 || !custody.user || !retirement || retirement.scheme !== 13 || retirement.retirement !== true ||
+    retirement.othersCanUse || retirement.choseCutoffs || retirement.user !== custody.user || retirement.machine === custody.machine) {
+    throw new Error("the page that sent you here asked to sign a restore that is not a custody record and the retirement of another key");
+  }
+  return { scheme: 16, custody: b64u(await recordHash(custody)), retires: b64u(await recordHash(retirement)) };
 }
 
 // firstRun is the record one assertion signs in a user's first run, naming the hash of each record

@@ -26,6 +26,11 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 		var c MachineCustody
 		_ = json.Unmarshal(raw, &c)
 		h = c.Hash()
+		// A restored machine's custody record goes with the retirement of its old key, and the
+		// signing page has the passkey sign the restore record that names both (D-397).
+		if page.Retires != nil {
+			h = restorePair{Custody: c, Retirement: *page.Retires}.record().Hash()
+		}
 	default:
 		var r Removal
 		_ = json.Unmarshal(raw, &r)

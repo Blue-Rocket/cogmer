@@ -157,17 +157,21 @@ func TestTheCustodyRecordHashesAsFrozen(t *testing.T) {
 	}
 }
 
-// One assertion over a restore record counts for the custody record it names in its custody field,
-// and for no other record: not a custody record it does not name, not a removal and not a first
-// certificate (D-397, a first run's records are signed by one passkey assertion over a record that
+// One assertion over a restore record counts for the custody record it names in its custody field
+// and the retirement it names in its retirement's field, and for no other record: not a custody
+// record it does not name, not a removal that is not a retirement and not a first certificate (D-397, a first run's records are signed by one passkey assertion over a record that
 // names each of their hashes, as are a restored machine's custody record and retirement; D-367, a
 // machine restored from a copy taken while it ran is given a new key).
-func TestARestoreAssertionCountsOnlyForTheCustodyRecordItNames(t *testing.T) {
+func TestARestoreAssertionCountsOnlyForTheRecordsItNames(t *testing.T) {
 	p := newSoftPasskey(t)
 	user := p.ID(t)
 	machine := stateKeyFrom("restore/new-key")
 	cust := NewCustody(user, machine.id, "laptop", 4, CustodyHosted).SignedBy(machine.priv)
-	rem, err := NewPasskeyRemoval(user, stateKeyFrom("restore/old-key").id, nil)
+	ret, err := NewRetirement(user, stateKeyFrom("restore/old-key").id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rem, err := NewRemoval(user, stateKeyFrom("restore/old-key").id, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,12 +181,16 @@ func TestARestoreAssertionCountsOnlyForTheCustodyRecordItNames(t *testing.T) {
 		a.Restore = &r
 		return &a
 	}
-	a := over(RestoreRecord{Scheme: restoreScheme, Custody: HashString(cust.Hash()), Retires: HashString(rem.Hash())})
+	a := over(RestoreRecord{Scheme: restoreScheme, Custody: HashString(cust.Hash()), Retires: HashString(ret.Hash())})
 	cust.Assertion = a
 	if err := cust.VerifyFor(user, machine.id); err != nil {
 		t.Fatalf("the custody record the restore record names was refused: %v", err)
 	}
-	rem.Assertion = a
+	ret.Assertion = a
+	if err := ret.Verify(); err != nil {
+		t.Fatalf("the retirement the restore record names was refused: %v", err)
+	}
+	rem.Assertion = over(RestoreRecord{Scheme: restoreScheme, Custody: HashString(cust.Hash()), Retires: HashString(rem.Hash())})
 	if err := rem.Verify(); err == nil {
 		t.Error("a removal not marked as a retirement verified under a restore record")
 	}

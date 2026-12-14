@@ -86,12 +86,54 @@ type passkeyPage struct {
 	Create     string `json:"create,omitempty"` // the passkey's name, when one is to be made
 	// Templates are the records the passkey signs as soon as it is made, with the user for the
 	// signing page to fill in (D-309).
-	Templates []any  `json:"templates,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Templates []any `json:"templates,omitempty"`
+	// Retires is the retirement of a restored machine's old key, which the passkey signs with the
+	// custody record in Record, over the restore record the signing page builds from the two
+	// (D-397).
+	Retires *Removal `json:"retires,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// restorePair is the custody record of a restored machine's new key and the retirement of its
+// old key, which one passkey assertion signs over the restore record that names both (D-367, a
+// machine restored from a copy taken while it ran is given a new key, and its old key is retired
+// with every event it signed still counting; D-397, a first run's records are signed by one
+// passkey assertion over a record that names each of their hashes).
+type restorePair struct {
+	Custody    MachineCustody
+	Retirement Removal
+}
+
+// record is the restore record that names the pair's two hashes.
+func (p restorePair) record() RestoreRecord {
+	return RestoreRecord{Scheme: restoreScheme, Custody: HashString(p.Custody.Hash()), Retires: HashString(p.Retirement.Hash())}
+}
+
+// signed is the pair with the assertion a gave over its restore record, once the assertion
+// verifies for user over both records. The custody record carries the machine's own signature
+// already, since the machine signs it when it builds it.
+func (p restorePair) signed(a Assertion, user string) (restorePair, error) {
+	rec := p.record()
+	a.FirstRun, a.Restore = nil, &rec
+	c, r := p.Custody, p.Retirement
+	ca, ra := a, a
+	c.Assertion, r.Assertion = &ca, &ra
+	if r.User != user || c.User != user {
+		return p, errors.New("the records waiting are for another user")
+	}
+	if err := c.VerifyFor(user, c.Machine); err != nil {
+		return p, fmt.Errorf("The passkey's signature on where this machine runs was refused: %v.", err)
+	}
+	if err := r.Verify(); err != nil {
+		return p, fmt.Errorf("The passkey's signature on the retirement of this machine's old key was refused: %v.", err)
+	}
+	return restorePair{Custody: c, Retirement: r}, nil
 }
 
 func recordChallenge(rec any) (string, error) {
 	switch r := rec.(type) {
+	case restorePair:
+		return HashString(r.record().Hash()), nil
 	case SharedKeyCert:
 		return HashString(r.Hash()), nil
 	case Removal:
@@ -121,6 +163,9 @@ func (d *Daemon) awaitPasskey(act *passkeyAct, credential string) (passkeyPage, 
 	d.flows.passkey[ch] = act
 	d.flows.mu.Unlock()
 	req := passkeyPage{Status: "sign", Record: act.queue[0], Credential: credential}
+	if p, ok := act.queue[0].(restorePair); ok {
+		req.Record, req.Retires = p.Custody, &p.Retirement
+	}
 	if c, ok := act.queue[0].(SharedKeyCert); ok && c.Disowns != "" {
 		if first, ok := d.ownSharedCert(c.Disowns); ok {
 			req.Disowned = first
@@ -188,6 +233,12 @@ func (d *Daemon) takeAssertion(req passkeySigned, user string) (*passkeyAct, err
 			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
 		}
 		rec = r
+	case restorePair:
+		p, err := r.signed(*a, user)
+		if err != nil {
+			return nil, err
+		}
+		rec = p
 	case MachineCustody:
 		r.Assertion = a
 		if r.User != user {
@@ -457,8 +508,7 @@ type passkeyNewKeyRequest struct {
 }
 
 // handlePasskeyNewKey makes a new shared key for a passkey's user and sends the user to
-// sign its certificate, which follows the current one, and then each removal made in the
-// same act, one at a time.
+// sign its certificate, which follows the current one.
 func (d *Daemon) handlePasskeyNewKey(w http.ResponseWriter, r *http.Request) {
 	var req passkeyNewKeyRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
@@ -470,7 +520,7 @@ func (d *Daemon) handlePasskeyNewKey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: "This machine's user has no passkey."})
 		return
 	}
-	plan, err := d.planNewKey(req.Keep, req.Machines, req.Remove)
+	plan, err := d.planNewKey(req.Machines)
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
@@ -490,21 +540,8 @@ func (d *Daemon) handlePasskeyNewKey(w http.ResponseWriter, r *http.Request) {
 		}
 		cert.Disowns = HashString(first)
 	}
-	queue := []any{cert}
-	for _, rm := range plan.removals {
-		rem, err := NewPasskeyRemoval(id.User, rm.machine, rm.cutoffs)
-		if err != nil {
-			writeJSON(w, passkeyPage{Error: err.Error()})
-			return
-		}
-		queue = append(queue, rem)
-	}
-	act := &passkeyAct{created: time.Now(), queue: queue, finish: func(signed []any) (any, error) {
-		var removals []Removal
-		for _, s := range signed[1:] {
-			removals = append(removals, s.(Removal))
-		}
-		res, err := d.finishNewKey(plan, signed[0].(SharedKeyCert), removals)
+	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
+		res, err := d.finishNewKey(plan, signed[0].(SharedKeyCert))
 		if err == nil {
 			d.publishChain()
 		}

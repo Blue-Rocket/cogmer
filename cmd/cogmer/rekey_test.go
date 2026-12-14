@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -335,7 +334,12 @@ func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *test
 	if status, body := custodyOnPage(t, b, string(line)); status == "200" || !awaitsCustody(b.d.id) {
 		t.Fatalf("a signature over a record the machine did not offer was taken: %s %s", status, body)
 	}
-	h := ask.Record.Hash()
+	// The passkey signs the custody record and the retirement of the old key with one assertion over
+	// the restore record the signing page builds from the two (D-397).
+	if ask.Retires == nil || ask.Retires.Machine != rm.old || !ask.Retires.Retires() {
+		t.Fatalf("the page was not asked to retire the old key: %+v", ask.Retires)
+	}
+	h := restorePair{Custody: *ask.Record, Retirement: *ask.Retires}.record().Hash()
 	line, _ = json.Marshal(custodyLine{Assertion: rm.pk.assert(t, h[:])})
 	status, body = custodyOnPage(t, b, string(line))
 	var done identityResult
@@ -607,61 +611,5 @@ func TestAReKeyRefusesWhatItCannotDoAndFinishesWhatItStarted(t *testing.T) {
 	}
 	if _, err := rekeyStateDirectory(dir); err == nil || !strings.Contains(err.Error(), "no shared key") {
 		t.Errorf("a machine with no shared key: %v", err)
-	}
-}
-
-// A retirement names no cutoff and leaves every event of its machine counting, while a
-// removal with cutoffs beside it limits the machine as it would alone; a retirement
-// verifies, is signed again under a new shared key as a retirement, and is refused with
-// a cutoff or at another level (D-367; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
-func TestARetirementLeavesEveryEventCountingUnlessACutoffLimitsIt(t *testing.T) {
-	u := newTestUser(t)
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	chain := u.chainFor(priv, "hosted")
-	machine := PeerIDFromPublic(pub)
-	ret, err := SignRetirement(u.shared, u.version, u.id, machine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ret.Verify(); err != nil {
-		t.Fatalf("a retirement does not verify: %v", err)
-	}
-	rs := RecordSet{Shared: []SharedKeyCert{chain.Shared}, Machines: []MachineCert{chain.Machine}, Removals: []Removal{ret}}
-	st := Resolve(u.id, rs)
-	if ms := st.Machines[machine]; !ms.Removed || !ms.Retired || !st.Counts(machine, machine, "room", 1_000_000) {
-		t.Fatalf("a retired machine: %+v", ms)
-	}
-	if _, err := st.Check(chain, machine); err == nil {
-		t.Error("a retired key passes a live act's check")
-	}
-	cut, err := SignRemoval(u.shared, LevelShared, u.version, u.id, machine, []RoomCutoff{{Room: "room", Sequence: 2}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rs.Removals = append(rs.Removals, cut)
-	st = Resolve(u.id, rs)
-	if ms := st.Machines[machine]; ms.Retired || !st.Counts(machine, machine, "room", 2) || st.Counts(machine, machine, "room", 3) {
-		t.Fatalf("a retirement beside a cutoff of 2: %+v", ms)
-	}
-
-	again, err := ret.Again(u.shared, LevelShared, u.version)
-	if err != nil || !again.Retires() {
-		t.Fatalf("signed again: %+v %v", again, err)
-	}
-	if _, err := ret.Again(u.shared, LevelMachine, 0); err == nil {
-		t.Error("a retirement was signed again at the machine level")
-	}
-	bad := ret
-	bad.Cutoffs = []RoomCutoff{{Room: "room", Sequence: 1}}
-	if err := bad.Verify(); err == nil {
-		t.Error("a retirement with a cutoff verifies")
-	}
-	raw, _ := json.Marshal(ret)
-	var back Removal
-	if err := json.Unmarshal(raw, &back); err != nil || back.Hash() != ret.Hash() || errors.Is(back.Verify(), errors.ErrUnsupported) {
-		t.Fatalf("a retirement does not survive its encoding: %v", err)
 	}
 }

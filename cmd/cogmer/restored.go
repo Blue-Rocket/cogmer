@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,19 +23,34 @@ import (
 // the chain carries no custody record for the machine's key, the machine's status, its page and
 // the start of each Claude Code session say that it was restored, that colleagues cannot reach it until the user
 // signs, and where to sign. The machine keeps everything it holds meanwhile, and once the passkey
-// signs, the record joins its chain, is filed with the domain's copy of chains, and the machine
-// sends what it owes.
+// signs the custody record and the retirement of the old key with one assertion, the record joins
+// its chain, is filed with the domain's copy of chains, and the machine sends the retirement and
+// what else it owes.
 
-// restoredMarkFile is the mark `cogmer rekey` leaves for a passkey user's machine. It holds the time
-// of the re-key, which nothing reads; the file's presence is what counts, so that the session-start
-// hook can test for it without running the program.
+// restoredMarkFile is the mark `cogmer rekey` leaves. It holds the old key, which the retirement
+// names; the file's presence is what the session-start hook tests for, without running the
+// program.
 const restoredMarkFile = "restored"
 
 func restoredMarkPath(dir string) string { return filepath.Join(dir, restoredMarkFile) }
 
-// markRestored leaves the mark in dir.
-func markRestored(dir string) error {
-	return writeSynced(restoredMarkPath(dir), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"))
+// markRestored leaves the mark in dir, naming old, the key the re-key retires.
+func markRestored(dir, old string) error {
+	return writeSynced(restoredMarkPath(dir), []byte(old+"\n"))
+}
+
+// restoredOldKey is the old key the mark in dir names, or "" when there is no mark or it names
+// no key.
+func restoredOldKey(dir string) string {
+	raw, err := os.ReadFile(restoredMarkPath(dir))
+	if err != nil {
+		return ""
+	}
+	old := strings.TrimSpace(string(raw))
+	if _, err := PublicFromPeerID(old); err != nil {
+		return ""
+	}
+	return old
 }
 
 // awaitsCustody reports whether id is a passkey user's machine whose chain carries no custody
@@ -143,6 +159,9 @@ type custodyAsk struct {
 	Restored   bool            `json:"restored,omitempty"`
 	Record     *MachineCustody `json:"record,omitempty"`
 	Credential string          `json:"credential,omitempty"`
+	// Retires is the retirement of the old key of a machine given a new key, which the passkey
+	// signs with Record in one assertion over the restore record that names both (D-397).
+	Retires *Removal `json:"retires,omitempty"`
 }
 
 // custodyLine is a hosted page's "custody <json>" line: what the passkey gave for the record the
@@ -178,7 +197,11 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 			reply(500, passkeyPage{Error: err.Error()})
 			return
 		}
-		reply(200, custodyAsk{Needed: true, Restored: d.restoredAwaiting(), Record: &record, Credential: id.Passkey})
+		ask := custodyAsk{Needed: true, Restored: d.restoredAwaiting(), Record: &record, Credential: id.Passkey}
+		if ret, ok := d.retirementFor(); ok {
+			ask.Retires = &ret
+		}
+		reply(200, ask)
 		return
 	}
 	var l custodyLine
@@ -193,9 +216,19 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 		reply(400, passkeyPage{Error: "this machine holds no record waiting for your passkey; ask for it again"})
 		return
 	}
-	record := *kept
-	record.Assertion = &Assertion{AuthenticatorData: l.Assertion.AuthenticatorData, ClientDataJSON: l.Assertion.ClientDataJSON, Signature: l.Assertion.Signature}
-	if err := d.setOwnCustody(record); err != nil {
+	a := Assertion{AuthenticatorData: l.Assertion.AuthenticatorData, ClientDataJSON: l.Assertion.ClientDataJSON, Signature: l.Assertion.Signature}
+	var err error
+	if ret, ok := d.retirementFor(); ok {
+		var p restorePair
+		if p, err = (restorePair{Custody: *kept, Retirement: ret}).signed(a, id.User); err == nil {
+			err = d.keepRestore(p)
+		}
+	} else {
+		record := *kept
+		record.Assertion = &a
+		err = d.setOwnCustody(record)
+	}
+	if err != nil {
 		reply(400, passkeyPage{Error: err.Error()})
 		return
 	}
@@ -204,6 +237,33 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 	d.flows.mu.Unlock()
 	d.custodySigned()
 	reply(200, identityResult{Status: "attested", User: id.User})
+}
+
+// retirementFor is the retirement of the old key the mark of a restore names, which the passkey
+// signs with this machine's custody record (D-367, a machine restored from a copy taken while it
+// ran is given a new key, and its old key is retired with every event it signed still counting),
+// or false when no mark names one.
+func (d *Daemon) retirementFor() (Removal, bool) {
+	old := restoredOldKey(d.homeDirectory())
+	if old == "" || old == d.id.PeerID || !IsP256ID(d.id.User) {
+		return Removal{}, false
+	}
+	r, err := NewRetirement(d.id.User, old)
+	return r, err == nil
+}
+
+// keepRestore keeps the retirement the passkey signed and then puts the custody record into this
+// machine's chain, which ends the wait, so that the mark that names the old key stays until the
+// retirement is kept.
+func (d *Daemon) keepRestore(p restorePair) error {
+	raw, err := json.Marshal(p.Retirement)
+	if err != nil {
+		return err
+	}
+	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, d.id.User, raw); err != nil {
+		return err
+	}
+	return d.setOwnCustody(p.Custody)
 }
 
 // awaitedCustody is the custody record a hosted page's "custody" line has the passkey sign: the

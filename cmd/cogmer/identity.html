@@ -142,6 +142,7 @@ function afterPasskey(res){
   if(res.status === 'sign'){
     const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
     if(res.disowned) f.disowned = b64uText(JSON.stringify(res.disowned));
+    if(res.retires) f.retires = b64uText(JSON.stringify(res.retires));
     if(res.credential) f.id = res.credential;
     toSigningPage(f);
     return;
@@ -150,6 +151,7 @@ function afterPasskey(res){
   if(res.status === 'joined'){ done('joined'); return; }
   if(res.status === 'unanswered'){ unanswered(res.error); return; }
   if(res.status === 'attested'){ load(); return; }
+  if(res.status === 'removed'){ load(); return; }
   if(res.status === 'moving'){ load(); return; }
   load();
 }
@@ -514,142 +516,56 @@ function machines(msg){
 
 // --- removing a machine (D-220) ---
 
-// The page asks first whether someone other than the user could still use the machine, since
-// that decides what removing it needs (D-251, removing a machine that someone other than the
-// user could still use always certifies a new shared key). A machine the user is using is in
-// their hands, so it is asked nothing. The cutoffs are the last turn of the machine this machine
-// holds in each room, so none of the user's own turns are marked, or none at all.
+// Every removal is a notice the user's passkey signs on the signing page (D-220, a removal is a
+// notice, and each room's cutoff is an event the user's machines post). The page asks first whether
+// someone other than the user could still use the machine, which it could when it works or could be
+// made to work, has not been wiped and is not in the user's hands, and takes the answer as it is. A
+// machine the user says is in their hands is asked to erase its key when it next answers (D-252, a
+// removed machine the user holds is asked to erase its key when it next answers). The machine the
+// user is using is in their hands, so it is asked nothing, and erases its own key once the removal
+// has reached the machines it tells.
 function removeAsk(machine){
   const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
   if(m.self){
     show(`<p class="lead">Remove ${esc(m.name)}?</p>
-      <div class="card"><p style="margin:0 0 6px">This is the machine you are using. Removing it means it no longer speaks as you, and it
-        erases its copy of the shared key. Its turns up to the point you choose in each room still count; later ones are shown marked
-        and never given to an assistant.</p>
+      <div class="card"><p style="margin:0 0 6px">This is the machine you are using. Your passkey signs its removal, after which it no
+        longer speaks as you, and once your other machines and your colleagues have the removal it erases its key.</p>
         <div class="row"><button class="no" id="plain">Remove this machine</button><button id="back">Back</button></div></div>`);
-    el('plain').onclick = () => removePropose(machine, false);
+    el('plain').onclick = () => removeSign(machine, '');
     el('back').onclick = () => machines();
     return;
   }
   show(`<p class="lead">Could someone other than you still use ${esc(m.name)}?</p>
     <div class="card"><p style="margin:0 0 6px">It could if it works or could be made to work, it has not been wiped, and it is not in your hands.
-      Removing a machine that someone else could use certifies a new shared key at the same time, so that its copy of the old key can add nothing.</p>
+      Your passkey signs the removal, and from then on your machines and your colleagues refuse it.</p>
       <div class="row">
         <button class="no" id="could">Yes, or I do not know</button>
         <button id="wiped">No: it was wiped or destroyed</button>
-        <button id="held">No: I have it, and it is reachable</button>
+        <button id="held">No: it is in my hands</button>
         <button id="back">Back</button>
-      </div></div>`);
-  el('could').onclick = () => removeWithNewKey(machine);
-  el('wiped').onclick = () => removePropose(machine, false);
-  el('held').onclick = () => retireFirst(machine);
+      </div>
+      <p class="hint">A machine in your hands is asked to erase its key the next time it answers.</p></div>`);
+  el('could').onclick = () => removeSign(machine, 'others');
+  el('wiped').onclick = () => removeSign(machine, 'wiped');
+  el('held').onclick = () => removeSign(machine, 'held');
   el('back').onclick = () => machines();
 }
 
-// A machine in the user's hands is asked to erase its keys first (D-252, a reachable machine is
-// asked to erase its keys before it is removed). One that does not answer is one that someone
-// other than the user could still use.
-async function retireFirst(machine){
-  const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
-  show(`<p class="lead"><span class="spin"></span>Asking ${esc(m.name)} to erase its keys…</p>`);
-  const res = await post('/machines/retire/ask', {machine}).catch(e => ({error:e.message}));
-  if(res.status === 'erased'){
-    removePropose(machine, false, null, m.name + ' erased its keys, so it can be removed without a new shared key.');
-    return;
-  }
-  show(`<p class="lead">${esc(m.name)} did not answer that it had erased its keys.</p>
-    <div class="card"><p style="margin:0 0 6px">So it counts as a machine that someone other than you could still use, and removing it
-      certifies a new shared key at the same time.</p>
-      <div class="row"><button class="no" id="go">Remove it with a new shared key</button><button id="back">Back</button></div></div>`);
-  el('go').onclick = () => removeWithNewKey(machine);
-  el('back').onclick = () => machines();
+async function removeSign(machine, answer){
+  const res = await post('/machines/remove', {machine, answer}).catch(e => ({error:e.message}));
+  if(res.error){ machines(res.error); return; }
+  afterPasskey(res);
 }
 
-// Removing a machine that someone other than the user could still use: the page proposes that none of
-// its turns count, and the new shared key is certified with the passkey in the same act.
-async function removeWithNewKey(machine){
-  const p = await post('/machines/remove/propose', {machine, stolen: true}).catch(e => ({error:e.message}));
-  if(p.error){ machines(p.error); return; }
-  newKeyForm(undefined, {machine, name: p.name, rooms: p.rooms || []});
-}
+// --- certifying a new shared key (D-234) ---
 
-// The cutoff is a sequence number, which nobody remembers, so each room lists the newest of the
-// machine's turns with the time and the words of each, and a click on one makes it the last that
-// counts.
-function turnTime(at){
-  const d = new Date(at);
-  return isNaN(d) ? at : d.toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
-}
-function turnList(r, i){
-  if(!(r.turns||[]).length) return '';
-  const items = r.turns.map(t => `<tr class="turn" data-room="${i}" data-seq="${esc(t.sequence)}" style="cursor:pointer">
-      <td class="hint" style="white-space:nowrap">${esc(turnTime(t.at))}</td>
-      <td class="hint">${t.kind === 'USER_PROMPT' ? 'you' : 'assistant'}</td><td>${esc(t.text)}</td></tr>`).join('');
-  return `<tr><td colspan="3"><details><summary class="hint">Choose the last turn that counts by its time and words</summary>
-    <table>${items}</table></details></td></tr>`;
-}
-function wireTurns(){
-  document.querySelectorAll('tr.turn').forEach(tr => tr.onclick = () => {
-    el('c' + tr.dataset.room).value = tr.dataset.seq;
-    tr.closest('table').querySelectorAll('tr.turn').forEach(x => x.style.fontWeight = '');
-    tr.style.fontWeight = '700';
-  });
-}
-
-async function removePropose(machine, stolen, msg, note){
-  const p = await post('/machines/remove/propose', {machine, stolen}).catch(e => ({error:e.message}));
-  if(p.error){ machines(p.error); return; }
-  const rows = (p.rooms||[]).map((r, i) => `<tr><td>${esc(r.roomName)}</td>
-      <td class="hint">its last turn here: ${esc(r.last)}</td>
-      <td><input id="c${i}" type="number" min="0" max="${esc(r.last)}" value="${esc(r.proposed)}" style="width:7em"></td></tr>${turnList(r, i)}`).join('');
-  show(`<p class="lead">Remove ${esc(p.name)}: the last of its turns that counts, room by room.</p>
-    <div class="card">
-      ${note ? `<p class="hint" style="margin:0 0 6px">${esc(note)}</p>` : ''}
-      <p class="hint" style="margin:0 0 6px">${stolen ? 'Nothing it wrote counts unless you name a turn. Name a later one only if you are sure that turn was yours.' :
-        'Each room shows the last of its turns this machine holds. You can name an earlier one; a cutoff can never be moved later.'}</p>
-      ${rows ? `<table><tr><td><b>Room</b></td><td></td><td><b>Last turn that counts</b></td></tr>${rows}</table>` :
-        '<p class="hint">This machine holds no room, so none of its turns count anywhere.</p>'}
-      <div class="row"><button class="no" id="confirm">Remove ${esc(p.name)}</button><button id="back">Back</button></div>
-      ${errorBox(msg)}</div>`);
-  el('back').onclick = () => machines();
-  wireTurns();
-  el('confirm').onclick = async () => {
-    const cutoffs = {};
-    (p.rooms||[]).forEach((r, i) => { cutoffs[r.room] = parseInt(el('c'+i).value, 10) || 0; });
-    const res = await post('/machines/remove', {machine, stolen, cutoffs}).catch(e => ({error:e.message}));
-    if(res.error){ removePropose(machine, stolen, res.error); return; }
-    state = await post('/identity/state');
-    machines();
-  };
-}
-
-// --- certifying a new shared key (D-220, D-234) ---
-
-// The page lists every removal this machine holds, with the key that signed it, so you can
-// leave out any you did not make: only those you keep are signed again under the new key.
-async function newKeyForm(msg, rm){
+async function newKeyForm(msg){
   const p = await post('/machines/newkey/preview').catch(e => ({error:e.message}));
   if(p.error){ machines(p.error); return; }
-  const rems = (p.removals||[]).map((r, i) => `<tr><td>${r.carried ? `<input type="checkbox" id="r${i}" checked style="width:auto">` : ''}</td>
-      <td>removes <b>${esc(r.machineName || r.machine.slice(0, 20) + '…')}</b></td>
-      <td class="hint">signed by ${esc(r.signedBy)}${r.carried ? '' : '; it carries over by itself'}</td></tr>`).join('');
-  const being = m => rm && m.machine === rm.machine;
-  const ms = (p.machines||[]).map((m, i) => `<tr><td><input type="checkbox" id="m${i}" checked ${m.self || being(m) ? 'disabled' : ''} style="width:auto"></td>
+  const ms = (p.machines||[]).map((m, i) => `<tr><td><input type="checkbox" id="m${i}" checked ${m.self ? 'disabled' : ''} style="width:auto"></td>
       <td><b>${esc(m.name)}</b> <span class="hint">#${esc(m.serial)}</span></td>
-      <td class="hint">${m.self ? 'this machine' : (being(m) ? 'being removed' : (m.removed ? 'removed' : (m.current ? '' : 'suspended')))}</td></tr>`).join('');
-  const rows = rm ? (rm.rooms||[]).map((r, i) => `<tr><td>${esc(r.roomName)}</td>
-      <td class="hint">its last turn here: ${esc(r.last)}</td>
-      <td><input id="c${i}" type="number" min="0" max="${esc(r.last)}" value="${esc(r.proposed)}" style="width:7em"></td></tr>${turnList(r, i)}`).join('') : '';
-  const removal = rm ? `<div class="card"><h2>Remove ${esc(rm.name)}</h2>
-      <p class="hint" style="margin:0 0 6px">Nothing it wrote counts unless you name a turn. Name a later one only if you are sure that turn was yours.
-        A cutoff can never be moved later.</p>
-      ${rows ? `<table><tr><td><b>Room</b></td><td></td><td><b>Last turn that counts</b></td></tr>${rows}</table>` :
-        '<p class="hint">This machine holds no room, so none of its turns count anywhere.</p>'}</div>` : '';
-  show(`<p class="lead">${rm ? `Remove ${esc(rm.name)}, and certify` : 'Certify'} shared key version ${esc(p.version)}.</p>
-    ${removal}
-    <div class="card"><h2>Removals</h2>
-      <p class="hint" style="margin:0 0 6px">Untick any removal you did not make. Only the ones you keep count under the new key.</p>
-      ${rems ? `<table>${rems}</table>` : '<p class="hint">This machine holds no removal.</p>'}</div>
+      <td class="hint">${m.self ? 'this machine' : (m.removed ? 'removed' : (m.current ? '' : 'suspended'))}</td></tr>`).join('');
+  show(`<p class="lead">Certify shared key version ${esc(p.version)}.</p>
     <div class="card"><h2>Machines</h2>
       <p class="hint" style="margin:0 0 6px">Untick any machine you do not recognize. A machine left out stops speaking as you
       until you add it again, and its turns are hidden until then.</p><table>${ms}</table></div>
@@ -659,23 +575,16 @@ async function newKeyForm(msg, rm){
         `<option value="${v}">version ${v}${v === p.version - 1 ? ', the current one' : ''}</option>`).join('')}</select>
       <p class="hint">Every key after the last one you made is disowned: every machine only those keys certified is removed,
       and their turns are marked as under a key you did not make. You will sign the new key with your passkey on ${esc(state.domain)}.</p>`}
-      <div class="row"><button class="yes" id="go">${rm ? 'Remove it and certify the new key' : 'Certify the new key'}</button><button id="back">Back</button></div>
+      <div class="row"><button class="yes" id="go">Certify the new key</button><button id="back">Back</button></div>
       ${errorBox(typeof msg === 'string' ? msg : '')}</div>`);
   el('back').onclick = () => machines();
-  wireTurns();
   el('go').onclick = async () => {
-    const keep = (p.removals||[]).filter((r, i) => r.carried && el('r'+i).checked).map(r => r.hash);
     const kept = (p.machines||[]).filter((m, i) => el('m'+i).checked).map(m => m.machine);
-    const body = {keep, machines: kept};
-    if(rm){
-      const cutoffs = {};
-      (rm.rooms||[]).forEach((r, i) => { cutoffs[r.room] = parseInt(el('c'+i).value, 10) || 0; });
-      body.remove = [{machine: rm.machine, cutoffs}];
-    }
+    const body = {machines: kept};
     const last = parseInt(el('lastOwn').value, 10);
     body.disownFrom = last < p.version - 1 ? last + 1 : 0;
     const res = await post('/machines/newkey/passkey', body).catch(e => ({error:e.message}));
-    if(res.error){ newKeyForm(res.error, rm); return; }
+    if(res.error){ newKeyForm(res.error); return; }
     afterPasskey(res);
   };
 }

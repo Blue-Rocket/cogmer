@@ -47,14 +47,10 @@ func newSwitchablePeer(t *testing.T, roomID, roomName string, id *Identity, u *t
 	return &switchablePeer{offlinePeer: p, home: home, hits: hits}
 }
 
-// removalOf signs a removal of machine by the user's current shared key, naming no
-// room, and stores it on each of holders.
+// removalOf is the user's passkey's notice that removes machine, stored on each of holders.
 func removalOf(t *testing.T, u *testUser, machine string, holders ...*offlinePeer) (Removal, string) {
 	t.Helper()
-	r, err := SignRemoval(u.shared, LevelShared, u.version, u.id, machine, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := u.remove(t, machine)
 	raw, _ := json.Marshal(r)
 	for _, p := range holders {
 		if _, _, err := p.d.members.PutIdentityRecord(RecordRemoval, u.id, raw); err != nil {
@@ -703,7 +699,7 @@ func TestARevokedMachineStopsServingTheRoom(t *testing.T) {
 // (D-268, a record is owed to no removed machine and for no more than a week of failed
 // attempts).
 func TestARemovedMachineIsOwedNothingAndWhatWasOwedItIsDropped(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, p := twoPasskeyMachines(t)
 	keep := b.d.id.PeerID
 	owed := func() int {
 		var n int
@@ -716,9 +712,7 @@ func TestARemovedMachineIsOwedNothingAndWhatWasOwedItIsDropped(t *testing.T) {
 	if owed() == 0 {
 		t.Fatal("a machine that is not removed is owed nothing, so the test shows nothing")
 	}
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: keep}, &res)
-	if res.Status != "removed" {
+	if res := removeOn(t, a, p, keep, removeWiped); res.Status != "removed" {
 		t.Fatalf("removing: %+v", res)
 	}
 	if err := a.d.members.owePushes(a.d.id); err != nil {

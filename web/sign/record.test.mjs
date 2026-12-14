@@ -1,7 +1,7 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
 // '<json>', where the JSON holds records, the hash the daemon gives each, and addresses
-// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, records the page refuses to encode, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
-import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, boundToThisComputer } from "./record.js";
+// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, the custody record and retirement of restores with the restore record the daemon builds of each or none, records the page refuses to encode, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
+import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, restore, boundToThisComputer } from "./record.js";
 
 const cases = JSON.parse(process.argv[2]);
 let failed = 0;
@@ -27,6 +27,11 @@ for (const [record, address, want] of cases.signIns || []) {
 }
 for (const [record, want] of cases.elsewhere || []) {
   if ((signedElsewhere(record) !== "") !== want) { console.log(`a record under scheme ${record.scheme} is signed elsewhere: ${!want}, want ${want}`); failed++; }
+}
+for (const [custody, retirement, want] of cases.restores || []) {
+  let got = null;
+  try { got = Buffer.from(await recordHash(await restore(custody, retirement))).toString("hex"); } catch { got = null; }
+  if (got !== want) { console.log(`a restore of ${custody.machine} retiring ${retirement.machine} gives ${got}, the daemon ${want}`); failed++; }
 }
 for (const [text, want] of cases.clientData || []) {
   let got = true;

@@ -307,6 +307,9 @@ func OpenMembership() (*Membership, error) {
 	if _, err := db.Exec(propagationSchema); err != nil {
 		return nil, fmt.Errorf("init propagation: %w", err)
 	}
+	if _, err := db.Exec(eraseSchema); err != nil {
+		return nil, fmt.Errorf("init erasure requests: %w", err)
+	}
 	if err := addColumnIfMissing(db, "identity_push", "queued_at", "TEXT"); err != nil {
 		return nil, fmt.Errorf("migrate propagation: %w", err)
 	}

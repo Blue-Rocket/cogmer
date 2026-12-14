@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	_ "embed"
 	"encoding/json"
@@ -76,8 +75,6 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
 	// Removing a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
-	mux.HandleFunc("/machines/retire/ask", guardLocal(d.handleRetireAsk))
-	mux.HandleFunc("/machines/remove/propose", guardLocal(d.handleRemovePropose))
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
 	mux.HandleFunc("/machines/newkey/preview", guardLocal(d.handleNewKeyPreview))
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
@@ -638,8 +635,7 @@ func (m *Membership) custodyOf(user, machine string) (MachineCustody, bool) {
 		if c.VerifyFor(user, machine) != nil {
 			continue
 		}
-		h, bh := c.Hash(), best.Hash()
-		if !found || c.Serial > best.Serial || (c.Serial == best.Serial && bytes.Compare(h[:], bh[:]) < 0) {
+		if !found || Prevails(Claim{Serial: c.Serial, Hash: c.Hash()}, Claim{Serial: best.Serial, Hash: best.Hash()}) {
 			best, found = c, true
 		}
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -107,11 +106,27 @@ func keepAddresses(t *testing.T, ms ...*machine) {
 	}
 }
 
-// A removal is pushed to a colleague, who from then on does not count the removed
-// machine's turns past its cutoff (D-220; D-225, a machine sends each removal to every
-// colleague until each acknowledges).
-func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesLaterTurns(t *testing.T) {
-	a, b := twoMachines(t)
+// removeOn has m's page remove machine with the user's passkey p, answering whether someone
+// other than the user could still use it with answer, and gives what the page is told once the
+// passkey has signed the notice (D-220, a removal is a notice, and each room's cutoff is an event
+// the user's machines post).
+func removeOn(t *testing.T, m *machine, p *softPasskey, machine, answer string) identityResult {
+	t.Helper()
+	var page passkeyPage
+	m.local(t, "/machines/remove", removeRequest{Machine: machine, Answer: answer}, &page)
+	if page.Status != "sign" || page.Error != "" {
+		t.Fatalf("the page was not sent to the signing page to remove the machine: %+v", page)
+	}
+	var res identityResult
+	m.localSign(t, p, page.Credential, page, &res)
+	return res
+}
+
+// A removal is the passkey's notice, which is pushed to a colleague, who from then on counts
+// none of the removed machine's turns while no room's cutoff is posted (D-220; D-225, a machine
+// sends each removal to every colleague until each acknowledges).
+func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesTurns(t *testing.T) {
+	a, b, p := twoPasskeyMachines(t)
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
 	a.d.exchangeSelfLists()
 	ben := newTestUser(t)
@@ -167,10 +182,25 @@ func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesLaterTurns(
 		t.Fatalf("before the removal the colleague does not count the later turn: %v", err)
 	}
 
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{room.RoomID: 1}}, &res)
-	if res.Status != "removed" {
+	// The page refuses a removal of another machine that does not say whether someone else could
+	// use it, and signs nothing until the passkey does.
+	var refused passkeyPage
+	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID}, &refused)
+	if refused.Error == "" {
+		t.Fatalf("a removal with no answer was sent to the signing page: %+v", refused)
+	}
+	if st := a.d.members.UserState(user, nil); st.Machines[b.d.id.PeerID].Removed {
+		t.Fatal("the machine was removed before the passkey signed")
+	}
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeOthersCanUse); res.Status != "removed" {
 		t.Fatalf("removing: %+v", res)
+	}
+	var notice Removal
+	for _, r := range a.d.members.UserState(user, nil).Removals {
+		notice = r
+	}
+	if notice.Machine != b.d.id.PeerID || !notice.OthersCanUse || notice.Retires() || notice.ChoseCutoffs {
+		t.Fatalf("the notice kept says %+v", notice)
 	}
 	if err := a.d.members.SetMachineEndpoint(bp.d.id.PeerID, ben.id, bp.addr); err != nil {
 		t.Fatal(err)
@@ -178,91 +208,23 @@ func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesLaterTurns(
 	if err := a.d.members.StoreChain(*bp.d.id.Chain); err != nil {
 		t.Fatal(err)
 	}
-	if n := a.d.pushIdentityRecords(time.Now()); n == 0 {
-		t.Fatal("the removal was acknowledged by nobody")
+	// The removal's own push runs in the background and may reach the colleague or fail before its
+	// address is known, so the test waits for it, makes anything unacknowledged due, pushes again,
+	// and asks the colleague whether it holds the removal.
+	a.d.background.Wait()
+	if err := a.d.members.retryPushesNow(); err != nil {
+		t.Fatal(err)
+	}
+	a.d.pushIdentityRecords(time.Now())
+	if !bp.d.members.UserState(user, nil).Machines[b.d.id.PeerID].Removed {
+		t.Fatal("the colleague does not hold the removal")
 	}
 	if err := judge(); !errors.Is(err, errNotCounting) {
 		t.Errorf("after the removal arrived the colleague judges the later turn %v", err)
 	}
 	st := bp.d.members.UserState(user, nil)
-	if !st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, 1) || st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, 2) {
-		t.Error("the colleague does not count the turn within the cutoff and only it")
-	}
-}
-
-// Certifying a new shared key carries only the removals the user kept, certifies again
-// the machines kept and gives them the new key over the pinned connection, and leaves a
-// machine not certified again suspended (D-220, D-234, D-219).
-func TestANewSharedKeyCarriesOnlyTheConfirmedRemovalsAndSuspendsAMachineNotCertifiedAgain(t *testing.T) {
-	a, b := twoMachines(t)
-	c, e := newMachine(t), newMachine(t)
-	addMachine(t, a, c, "old")
-	addMachine(t, a, e, "strange")
-	keepAddresses(t, a, b, c, e)
-	a.d.exchangeSelfLists()
-	user := a.d.id.User
-
-	// The user removes the old machine from the page; a thief holding the shared key
-	// removes the desk.
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: c.d.id.PeerID}, &res)
-	if res.Status != "removed" {
-		t.Fatalf("removing: %+v", res)
-	}
-	shared, version, _, _ := loadSharedKeyIn(a.d.home)
-	thief, err := SignRemoval(shared, LevelShared, version, user, b.d.id.PeerID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(thief)
-	if _, _, err := a.d.members.PutIdentityRecord(RecordRemoval, user, raw); err != nil {
-		t.Fatal(err)
-	}
-
-	var pv newKeyPreview
-	a.local(t, "/machines/newkey/preview", struct{}{}, &pv)
-	th := thief.Hash()
-	var keep []string
-	signers := map[string]string{}
-	for _, r := range pv.Removals {
-		signers[r.Hash] = r.SignedBy
-		if r.Hash != hex.EncodeToString(th[:]) {
-			keep = append(keep, r.Hash)
-		}
-	}
-	if len(pv.Removals) != 2 || len(keep) != 1 || signers[keep[0]] != "shared key version 1" || pv.Version != 2 {
-		t.Fatalf("the page lists %+v", pv)
-	}
-	var nk newKeyResult
-	nk = passkeyNewKey(t, a, a.pk, newKeyRequest{Keep: keep,
-		Machines: []string{b.d.id.PeerID, c.d.id.PeerID}})
-	if nk.Status != "certified" || nk.Removals != 1 || nk.Suspended != 1 {
-		t.Fatalf("certifying: %+v", nk)
-	}
-
-	st := a.d.members.UserState(user, nil)
-	switch {
-	case st.Current != 2:
-		t.Errorf("the current version is %d", st.Current)
-	case !st.Machines[b.d.id.PeerID].Current || st.Machines[b.d.id.PeerID].Removed:
-		t.Error("the thief's removal carried over to the new key")
-	case !st.Machines[c.d.id.PeerID].Current || !st.Machines[c.d.id.PeerID].Removed:
-		t.Error("the removal the user kept did not carry over")
-	case st.Machines[e.d.id.PeerID].Current || st.Counts(e.d.id.PeerID, e.d.id.PeerID, "any", 1):
-		t.Error("the machine not certified again is not suspended")
-	}
-	if a.d.heldSharedVersion() != 2 || a.d.id.Chain.Shared.Version != 2 {
-		t.Errorf("this machine holds key %d and chain %d", a.d.heldSharedVersion(), a.d.id.Chain.Shared.Version)
-	}
-
-	// The desk is certified again and is sent the new key; the strange machine is not.
-	keepAddresses(t, a, b, c, e)
-	a.d.exchangeSelfLists()
-	if b.d.heldSharedVersion() != 2 || b.d.id.Chain.Shared.Version != 2 {
-		t.Errorf("the desk holds key %d and chain %d after the exchange", b.d.heldSharedVersion(), b.d.id.Chain.Shared.Version)
-	}
-	if e.d.heldSharedVersion() != 1 {
-		t.Errorf("the suspended machine holds key %d", e.d.heldSharedVersion())
+	if st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, 1) {
+		t.Error("the colleague counts a removed machine's turn with no cutoff posted")
 	}
 }
 
@@ -305,10 +267,10 @@ func TestASuspendedMachinesTurnAppearsInNoViewExportOrHookOutputAndReturnsWhenCe
 	}
 }
 
-// A turn stored before the removal that cuts it off is shown marked, left out of the
-// export's count, and never given to a session (D-220).
-func TestAnEventPastACutoffNeverReachesAHookAndIsMarkedInTheView(t *testing.T) {
-	a, b, _ := twoPasskeyMachines(t)
+// A removed machine's turn stored before the removal is shown marked, left out of the export's
+// count, and never given to a session while no room's cutoff is posted (D-220).
+func TestARemovedMachinesTurnNeverReachesAHookAndIsMarkedInTheView(t *testing.T) {
+	a, b, p := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "DESK WITHIN")
 	say1(t, b, room, "DESK PAST")
@@ -316,26 +278,22 @@ func TestAnEventPastACutoffNeverReachesAHookAndIsMarkedInTheView(t *testing.T) {
 	if err := a.d.members.BindSession("a-session", room.RoomID); err != nil {
 		t.Fatal(err)
 	}
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{room.RoomID: 1}}, &res)
-	if res.Status != "removed" {
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeWiped); res.Status != "removed" {
 		t.Fatalf("removing: %+v", res)
 	}
 
 	got := promptOn(t, a, "a-session", "p1", "hello")
-	if strings.Contains(got, "DESK PAST") || !strings.Contains(got, "DESK WITHIN") {
+	if strings.Contains(got, "DESK PAST") || strings.Contains(got, "DESK WITHIN") {
 		t.Errorf("the session was given: %s", got)
 	}
 	st, export := pageAndExport(t, a, room)
-	past, within := shownTurn(st, "DESK PAST"), shownTurn(st, "DESK WITHIN")
-	if past == nil || past.Marked != "from a removed machine" || past.NotInSession {
-		t.Errorf("the turn past the cutoff is shown as %+v", past)
+	for _, text := range []string{"DESK WITHIN", "DESK PAST"} {
+		if turn := shownTurn(st, text); turn == nil || turn.Marked != "from a removed machine" || turn.NotInSession {
+			t.Errorf("the removed machine's turn %q is shown as %+v", text, turn)
+		}
 	}
-	if within == nil || within.Marked != "" {
-		t.Errorf("the turn within the cutoff is shown as %+v", within)
-	}
-	// Four turns count: the founding, the laptop's, the one within and the prompt.
-	if !strings.Contains(export, "from a removed machine; it does not count") || !strings.Contains(export, "4 turns.") {
+	// Three turns count: the founding, the laptop's and the prompt.
+	if !strings.Contains(export, "from a removed machine; it does not count") || !strings.Contains(export, "3 turns.") {
 		t.Errorf("the export does not mark the turn or counts it:\n%s", export)
 	}
 }
@@ -772,90 +730,6 @@ func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAga
 	}
 }
 
-// A machine removes itself from its own page: the removal is signed and kept, the
-// machine stops holding the shared key, and its later turns stop counting (D-220).
-func TestAMachineRemovesItselfFromItsOwnPage(t *testing.T) {
-	a, b := twoMachines(t)
-	room := sharedWith(t, a, b, "FROM THE LAPTOP")
-	say1(t, b, room, "DESK BEFORE")
-	var res identityResult
-	b.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID}, &res)
-	if res.Status != "removed" {
-		t.Fatalf("removing itself: %+v", res)
-	}
-	if b.d.heldSharedVersion() != 0 {
-		t.Error("the machine that removed itself still holds the shared key")
-	}
-	st := b.d.members.UserState(b.d.id.User, nil)
-	ms := st.Machines[b.d.id.PeerID]
-	if ms == nil || !ms.Removed || ms.Cutoffs[room.RoomID] != 1 || st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, 2) {
-		t.Errorf("after removing itself the machine is %+v", ms)
-	}
-}
-
-// The cutoff is a sequence number, so the page lists the machine's newest turns in
-// each room with their time and the start of their words, and the number a click on
-// one fills in is that turn's sequence.
-func TestARemovalProposalListsTheMachinesNewestTurnsByTheirWords(t *testing.T) {
-	a, b := twoMachines(t)
-	room := sharedWith(t, a, b, "FIRST")
-	say1(t, b, room, "ONE\n   spread over   lines")
-	say1(t, b, room, strings.Repeat("LONG ", 40))
-	say1(t, b, room, "THREE")
-	pullOn(t, a, b.addr)
-
-	var p removeProposeResponse
-	a.local(t, "/machines/remove/propose", removeProposeRequest{Machine: b.d.id.PeerID}, &p)
-	if len(p.Rooms) != 1 {
-		t.Fatalf("rooms: %+v", p.Rooms)
-	}
-	turns := p.Rooms[0].Turns
-	if len(turns) != 3 || turns[0].Text != "THREE" || turns[0].Sequence != p.Rooms[0].Last {
-		t.Fatalf("the newest turn should come first and carry the last sequence, got %+v", turns)
-	}
-	if turns[2].Text != "ONE spread over lines" || turns[2].Sequence != turns[0].Sequence-2 || turns[2].At == "" {
-		t.Errorf("the oldest turn is shown on one line with its time: %+v", turns[2])
-	}
-	if got := []rune(turns[1].Text); len(got) != 101 || got[100] != '…' {
-		t.Errorf("a long turn is cut to 100 characters and says so: %q", turns[1].Text)
-	}
-	// choosing a turn from the list is a cutoff this machine takes
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID,
-		Cutoffs: map[string]int64{room.RoomID: turns[2].Sequence}}, &res)
-	if res.Status != "removed" {
-		t.Fatalf("removing at a listed turn: %+v", res)
-	}
-}
-
-func TestOnlyAMachinesPromptsAndAnswersAreListedAsTurns(t *testing.T) {
-	a, b := twoMachines(t)
-	room := sharedWith(t, a, b, "FIRST")
-	say1(t, b, room, "A PROMPT")
-	b.use(t)
-	store, err := b.d.storeFor(room.RoomID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.d.mu.Lock()
-	_, err = b.d.appendLocal(store, room, "s-b", EventUserImage, "IMAGE BYTES", nil)
-	b.d.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pullOn(t, a, b.addr)
-	var p removeProposeResponse
-	a.local(t, "/machines/remove/propose", removeProposeRequest{Machine: b.d.id.PeerID}, &p)
-	for _, turn := range p.Rooms[0].Turns {
-		if strings.Contains(turn.Text, "IMAGE") {
-			t.Errorf("an image was listed as a turn: %+v", turn)
-		}
-	}
-	if len(p.Rooms[0].Turns) != 1 {
-		t.Errorf("turns: %+v", p.Rooms[0].Turns)
-	}
-}
-
 // The static page holds turns the newest page does not carry, so the newest page names the turns that
 // appear nowhere and says why a turn does not count, and a turn the page holds follows (D-308).
 func TestTheStaticPageIsToldWhichTurnsAppearNowhere(t *testing.T) {
@@ -887,17 +761,15 @@ func TestTheStaticPageIsToldWhichTurnsAppearNowhere(t *testing.T) {
 }
 
 func TestTheStaticPageIsToldWhyATurnDoesNotCount(t *testing.T) {
-	a, b := twoMachines(t)
+	a, b, p := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
 	say1(t, b, room, "DESK WITHIN")
 	say1(t, b, room, "DESK PAST")
 	pullOn(t, a, b.addr)
-	a.d.cloud = &cloudSession{setup: &cloudSetup{}}
-	var res identityResult
-	a.local(t, "/machines/remove", removeRequest{Machine: b.d.id.PeerID, Cutoffs: map[string]int64{room.RoomID: 1}}, &res)
-	if res.Status != "removed" {
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeWiped); res.Status != "removed" {
 		t.Fatalf("removing: %+v", res)
 	}
+	a.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	st, _ := pageAndExport(t, a, room)
 	past := shownTurn(st, "DESK PAST")
 	got := viewExchange(t, a.d, a.d.viewToken(), "/snapshot?room="+room.RoomName)
@@ -905,6 +777,56 @@ func TestTheStaticPageIsToldWhyATurnDoesNotCount(t *testing.T) {
 		Marks map[string]string `json:"marks"`
 	}
 	if past == nil || len(got) != 1 || json.Unmarshal([]byte(got[0].body), &page) != nil || page.Marks[past.EventID] != "from a removed machine" {
-		t.Errorf("the page was told %+v of the turn past the cutoff", page.Marks)
+		t.Errorf("the page was told %+v of the removed machine's turn", page.Marks)
+	}
+}
+
+// A machine removes itself from its own page with the user's passkey, and its notice says that
+// nobody other than the user could still use it. It keeps its key until the notice is delivered
+// to each of the user's other machines it knows, and then erases its key and identity.json
+// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post;
+// D-252, a removed machine the user holds is asked to erase its key when it next answers).
+func TestAMachineRemovesItselfFromItsOwnPageAndErasesItsKeyOnceTheNoticeIsDelivered(t *testing.T) {
+	a, b, p := twoPasskeyMachines(t)
+	keepAddresses(t, a, b)
+	ended := false
+	b.d.afterRetire = func() { ended = true }
+	holdKeys(t, b)
+	// The user's other machine does not answer at first.
+	if err := b.d.members.SetMachineEndpoint(a.d.id.PeerID, a.d.id.User, "127.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	if res := removeOn(t, b, p, b.d.id.PeerID, removeOthersCanUse); res.Status != "removed" {
+		t.Fatalf("removing itself: %+v", res)
+	}
+	b.d.background.Wait()
+	st := b.d.members.UserState(b.d.id.User, nil)
+	var notice Removal
+	for _, r := range st.Removals {
+		notice = r
+	}
+	if notice.Machine != b.d.id.PeerID || notice.OthersCanUse {
+		t.Fatalf("a machine's removal of itself says %+v", notice)
+	}
+	// Until the user's other machine acknowledges the notice, the key stays, since each delivery
+	// needs it.
+	if b.d.pushIdentityRecords(time.Now()); b.d.eraseOnceDelivered() || !keysAt(b.d.home)["identity.key"] {
+		t.Fatal("the machine erased its key before its notice was delivered")
+	}
+	keepAddresses(t, a, b)
+	if err := b.d.members.retryPushesNow(); err != nil {
+		t.Fatal(err)
+	}
+	if n := b.d.pushIdentityRecords(time.Now()); n == 0 {
+		t.Fatal("the user's other machine did not acknowledge the notice")
+	}
+	if !a.d.members.UserState(a.d.id.User, nil).Machines[b.d.id.PeerID].Removed {
+		t.Fatal("the user's other machine does not hold the machine removed")
+	}
+	if !b.d.eraseOnceDelivered() || !ended {
+		t.Fatal("the machine kept its key once its notice was delivered")
+	}
+	if held := keysAt(b.d.home); held["identity.key"] || held["identity.json"] {
+		t.Errorf("after erasing, the state directory still holds %v", held)
 	}
 }

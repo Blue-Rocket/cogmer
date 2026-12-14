@@ -124,9 +124,7 @@ func (m *Membership) RemovalsSeen(user string) []string {
 	var out []string
 	for h, r := range st.Removals {
 		// A retirement marks none of its machine's events, so a receiver that lacks it
-		// judges every event as it would holding it, and an event names none, so that a
-		// receiver from before the retirement's scheme does not withhold the user's turns
-		// for a record it cannot read (D-367, a machine restored from a copy taken while it
+		// judges every event as it would holding it, and an event names none (D-367, a machine restored from a copy taken while it
 		// ran is given a new key, and its old key is retired with every event it signed
 		// still counting; D-221, an event whose identity version the receiver lacks is
 		// withheld from the assistant until fetched; D-239, an event a machine signs for its user names
@@ -244,7 +242,7 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 
 // judgeEvent decides whether a v4 event that has verified counts here: its chain
 // is checked against what this machine holds for its user (D-224, a conflict between
-// identity records goes to the higher level, then to the lowest hash), and its machine must count for the
+// identity records goes to the higher serial, then to the lowest hash), and its machine must count for the
 // event's room and sequence, so that a removed machine's events past its cutoff and
 // every event of a suspended machine are not stored (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a suspended machine's turns appear nowhere). The chain's
 // records are kept when they are new, so that the next check has them.
