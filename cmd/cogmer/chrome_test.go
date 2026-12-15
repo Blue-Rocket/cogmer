@@ -457,7 +457,7 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
 	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("one of your machines and where it runs")`)
+	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("This machine runs on a computer hosted by")`)
 	// One tap signs the first run's records together (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))
@@ -505,7 +505,7 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.open("https://" + chromePageHost + "/")
 	b.signInOnTheSigningPage()
 	b.waitFor("the signed-in page's rooms", signedInShowing("No rooms yet"))
-	peer := testIdentity(t).PeerID
+	peer := newTestUser(t).id
 	answer, err := eval[map[string]string](b, `window.cogmerView.post('/pair/new', {peer: `+jsString(peer)+`, name: 'Bob'})`)
 	if err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestChromeSignsInToAHostedPageAndReadsAndActsInItsSession(t *testing.T) {
 	b.open("https://" + chromePageHost + "/#" + url.Values{"r": {h.room.RoomName}}.Encode())
 	b.signInOnTheSigningPage()
 	b.waitFor("the room's turn", signedInShowing("a turn Chrome reads on the hosted page"))
-	peer := testIdentity(t).PeerID
+	peer := newTestUser(t).id
 	answer, err := eval[map[string]string](b, `window.cogmerView.post('/pair/new', {peer: `+jsString(peer)+`, name: 'Bob'})`)
 	if err != nil {
 		t.Fatal(err)
