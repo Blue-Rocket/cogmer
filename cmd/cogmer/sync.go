@@ -54,6 +54,11 @@ type syncRequest struct {
 	// holds from the start, the run the asker holds after them, so that the answer starts
 	// past it while Have still says what the asker holds from the start.
 	Skip map[string]int64 `json:"skip,omitempty"`
+	// Outlines asks for the room's turns as outlines and its structure whole, from a machine
+	// of the answering machine's own user that holds the room's structure apart from its
+	// turns (D-442, every non-cloud machine of a user holds the structure of the user's
+	// ordinary rooms).
+	Outlines bool `json:"outlines,omitempty"`
 }
 
 type syncResponse struct {
@@ -104,11 +109,15 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	room, ok := d.members.RoomByID(req.RoomID)
 	if !ok {
+		room, ok = d.members.StructureRoomByID(req.RoomID)
+	}
+	if !ok {
 		// Do not distinguish "no such room" from "not a guest": both answers are
 		// the same to anyone entitled to neither, and one of them is a disclosure.
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return
 	}
+	structure := room.heldForStructure()
 	// A machine whose user was expelled from the room serves it to nobody, since the
 	// room's other guests hold its history (D-241, an expelled user's machines stop
 	// serving the room).
@@ -124,12 +133,28 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	if err := d.verifyRequest(req, room.RoomID); err != nil {
 		log.Printf("sync: refused a request for %s — %v", room.RoomName, err)
 		var notGuest *notGuestError
-		if errors.As(err, &notGuest) {
+		if errors.As(err, &notGuest) && !structure {
 			d.refuseNonGuest(w, room, req.PeerID)
 			return
 		}
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return
+	}
+	// A machine that holds a room only for its structure answers a colleague's poll with no
+	// event, so that a colleague never takes a turn or an outline from it (D-442).
+	if structure && req.PeerID != d.ownUser() {
+		writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: []wireEvent{}})
+		return
+	}
+	// Outlines go only to a machine of this machine's own user that holds the room's structure
+	// (D-442). In an enclave, verifyRequest has already refused a machine the enclave does not
+	// admit (D-374).
+	if req.Outlines {
+		if err := d.outlineAskerRefusal(req); err != nil {
+			log.Printf("sync: refused outlines of %s — %v", room.RoomName, err)
+			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			return
+		}
 	}
 	// A guest that tells us where it listens becomes reachable, which is what
 	// makes the exchange mutual rather than one peer reading another.
@@ -152,9 +177,19 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// A machine that asked for the room and was admitted has joined it, so it is a
 	// sync target from now on, and a machine of a guest that never asked is not
 	// (D-103, a room's sync targets are the machines from which a session has joined
-	// it).
-	if err := d.members.RecordRoomMachine(room.RoomID, req.requestMachine(), req.PeerID); err != nil {
-		log.Printf("sync: could not record that %s joined %s: %v", PeerName(req.requestMachine()), room.RoomName, err)
+	// it). A machine that asks for outlines holds the room's structure, and no session there
+	// joined it, so it is recorded as a structure holder, which is asked only for the room's
+	// structure and never nudged (D-442). A machine that asks a structure holder whole is one
+	// of the user's machines that holds the room's turns, which the user's lists name.
+	switch {
+	case req.Outlines:
+		if err := d.members.RecordStructureMachine(room.RoomID, req.requestMachine(), req.PeerID); err != nil {
+			log.Printf("sync: could not record that %s holds the structure of %s: %v", PeerName(req.requestMachine()), room.RoomName, err)
+		}
+	case !structure:
+		if err := d.members.RecordRoomMachine(room.RoomID, req.requestMachine(), req.PeerID); err != nil {
+			log.Printf("sync: could not record that %s joined %s: %v", PeerName(req.requestMachine()), room.RoomName, err)
+		}
 	}
 
 	store, err := d.storeFor(room.RoomID)
@@ -179,13 +214,23 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			held[k], from[k] = v, v
 		}
 	}
-	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, held)
+	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, held, req.Outlines)
 	dropped, err := store.Dropped(room.RoomID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	d.noteDroppedHolder(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have, dropped)
+	// A machine that holds outlines holds none of the turns the page names it for.
+	if !req.Outlines {
+		d.noteDroppedHolder(store, room.RoomID, req.requestMachine(), req.PeerID, req.Have, dropped)
+	}
+	form := pageWhole
+	switch {
+	case req.Outlines:
+		form = pageOutlines
+	case structure:
+		form = pageStructure
+	}
 	// An enclave is served only by a machine it admits, and each guest is sent its turns only
 	// from their admission on, and a guest's turns past it only once the guest acknowledged
 	// them (D-374; D-376; D-377).
@@ -212,8 +257,9 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// Every answer is a page (D-366, a sync answer carries a bounded page of events).
-	evs, more, err := store.EventsPageUntil(room.RoomID, req.Have, from, until)
+	// Every answer is a page (D-366, a sync answer carries a bounded page of events). An asker
+	// that takes events whole is never sent a row this machine holds only as an outline.
+	evs, more, err := store.eventsPageAs(room.RoomID, req.Have, from, until, form)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -222,7 +268,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	// told where they end for each signer, so that it records them as deleted. The window is
 	// cut only when the page holds a turn, so that a poll with nothing to send costs nothing.
 	var outside map[string]int64
-	if req.Window > 0 && slices.ContainsFunc(evs, func(e Event) bool { return isTurnType(e.EventType) }) {
+	if req.Window > 0 && form == pageWhole && slices.ContainsFunc(evs, func(e Event) bool { return isTurnType(e.EventType) }) {
 		cuts, err := store.windowCuts(room.RoomID, req.Window)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -237,7 +283,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if outside != nil {
-			if evs, more, err = store.EventsPageUntil(room.RoomID, req.Have, from, until); err != nil {
+			if evs, more, err = store.eventsPageAs(room.RoomID, req.Have, from, until, form); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -418,7 +464,7 @@ func (d *Daemon) pullFrom(addr string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	rooms, err := d.members.Rooms()
+	rooms, err := d.heldRooms()
 	if err != nil {
 		return 0, err
 	}
@@ -472,19 +518,102 @@ func (d *Daemon) syncTargets() []string {
 	for _, a := range peerList() {
 		add(a)
 	}
-	if rooms, err := d.members.Rooms(); err == nil {
+	if rooms, err := d.heldRooms(); err == nil {
 		for _, r := range rooms {
 			// A room this machine's user was expelled from is dropped from the
 			// targets (D-241, an expelled user's machines stop asking for the room).
 			if d.expelledFrom(r.RoomID) {
 				continue
 			}
-			for _, a := range d.members.RoomPeers(r.RoomID, d.id.PeerID) {
+			for _, a := range d.roomAddresses(r) {
 				add(a)
 			}
 		}
 	}
 	return out
+}
+
+// heldRooms is every room this machine holds: those a session here created or joined, then
+// those it holds only for their structure (D-442, every non-cloud machine of a user holds the
+// structure of the user's ordinary rooms).
+func (d *Daemon) heldRooms() ([]Room, error) {
+	rooms, err := d.members.Rooms()
+	if err != nil {
+		return nil, err
+	}
+	structure, err := d.members.StructureRooms()
+	if err != nil {
+		return nil, err
+	}
+	return append(rooms, structure...), nil
+}
+
+// roomAddresses is every address a room is asked of: for a room a session here joined, the
+// machines that joined it (D-103, a room's sync targets are the machines from which a session
+// has joined it) and the user's machines that hold its structure apart from its turns, and
+// for a room held here only for its structure, the user's machines alone (structureAddresses).
+func (d *Daemon) roomAddresses(r Room) []string {
+	var out []string
+	if !r.heldForStructure() {
+		out = d.members.RoomPeers(r.RoomID, d.id.PeerID)
+	}
+	return append(out, d.structureAddresses(r)...)
+}
+
+// structureAddresses is the addresses of the machines of this machine's own user that a room
+// is asked of for its structure (D-442, every non-cloud machine of a user holds the structure
+// of the user's ordinary rooms): the machines that asked this one for its outlines, and, for a
+// room held here only for its structure, the machines the user's room list names as having
+// joined it, which hold its turns. A machine that holds a room's structure asks only the
+// user's own machines, and never a colleague's. A removed machine is not asked.
+func (d *Daemon) structureAddresses(r Room) []string {
+	if d.id == nil || !d.id.HasUser() {
+		return nil
+	}
+	me := d.id.User
+	machines := d.members.StructureMachines(r.RoomID, me)
+	if r.heldForStructure() {
+		if v, ok := d.members.roomEntryOf(me, r.RoomID); ok {
+			machines = append(machines, v.Machines...)
+		}
+	}
+	if len(machines) == 0 {
+		return nil
+	}
+	st := d.members.UserState(me, nil)
+	seen := map[string]bool{}
+	var out []string
+	for _, k := range machines {
+		if k == d.id.PeerID || seen[k] || st.Machines[k].Removed {
+			continue
+		}
+		seen[k] = true
+		if e, _ := d.members.MachineEndpoint(k); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// askedOnlyForStructure says whether addr is asked about no room for its turns: it is
+// configured for no room, and is no sync target of a room a session here joined, so that
+// every poll of it is for a room's structure, which this machine or the machine there holds
+// apart from its turns. Such an address is polled at the quiet rate whatever its rooms do,
+// since nobody waits on a room's structure (D-442).
+func (d *Daemon) askedOnlyForStructure(addr string) bool {
+	if slices.Contains(peerList(), addr) {
+		return false
+	}
+	rooms, err := d.members.Rooms()
+	if err != nil {
+		return false
+	}
+	for _, r := range rooms {
+		if !d.expelledFrom(r.RoomID) && slices.Contains(d.members.RoomPeers(r.RoomID, d.id.PeerID), addr) {
+			return false
+		}
+	}
+	return true
 }
 
 // roomTargets is the addresses this daemon tries for one room: those configured for the
@@ -515,22 +644,20 @@ func (d *Daemon) roomTargets(roomID string) []string {
 // and every room for an address configured for this machine, which names no peer. A room
 // is never pulled from an address that is not one of its guests', so a guest of one
 // room is not told about another.
+//
+// A room held here only for its structure is asked only of the user's own machines, and an
+// address configured for this machine is asked about none of them.
 func (d *Daemon) roomsToAsk(addr string, rooms []Room) []Room {
-	for _, a := range peerList() {
-		if a == addr {
-			return rooms
-		}
+	if slices.Contains(peerList(), addr) {
+		return slices.DeleteFunc(slices.Clone(rooms), Room.heldForStructure)
 	}
 	var out []Room
 	for _, r := range rooms {
 		if d.expelledFrom(r.RoomID) {
 			continue
 		}
-		for _, a := range d.members.RoomPeers(r.RoomID, d.id.PeerID) {
-			if a == addr {
-				out = append(out, r)
-				break
-			}
+		if slices.Contains(d.roomAddresses(r), addr) {
+			out = append(out, r)
 		}
 	}
 	return out
@@ -592,11 +719,20 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	if err != nil {
 		return 0, false, err
 	}
+	// A room held here only for its structure is asked for as outlines, and keeps no window,
+	// since a retention counts and deletes only turns whose text is held (D-442; D-364, a
+	// daemon keeps of each room only the newest history its operator's configuration file
+	// allows).
+	structure := room.heldForStructure()
+	window := d.retentionBytes()
+	if structure {
+		window = 0
+	}
 	body, _ := json.Marshal(syncRequest{
 		Protocol: wireVersion, RoomID: room.RoomID, Have: have,
 		PeerID: cred.PeerID, Timestamp: cred.Timestamp, Nonce: cred.Nonce, Signature: cred.Signature,
 		Endpoint: cred.Endpoint, Signer: cred.Signer, Chain: cred.Chain,
-		Window: d.retentionBytes(), Skip: skip,
+		Window: window, Skip: skip, Outlines: structure,
 	})
 	resp, err := client.Post(peerURL("/sync"), "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -663,7 +799,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	defer d.mu.Unlock()
 	// The turns outside the window this machine keeps are recorded as deleted, and a turn
 	// at or below what this machine deleted is never stored again (D-364).
-	if len(out.Outside) > 0 && d.retentionBytes() > 0 {
+	if len(out.Outside) > 0 && window > 0 {
 		if _, err := store.RecordDropped(room.RoomID, out.Outside); err != nil {
 			return 0, false, err
 		}
@@ -749,12 +885,18 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			rejected++
 			continue
 		}
-		// An outline is for a machine that holds a room's structure apart from its turns
-		// (D-442, every non-cloud machine of a user holds the structure of the user's
-		// ordinary rooms), and this machine holds every room it syncs whole, so an outline
-		// in an answer is refused: stored, it would stand in the room as a turn with no text.
-		if ev.Outline {
-			log.Printf("sync: REJECTED event %.12s from %s — it is an outline, and this machine takes events whole", ev.EventID, addr)
+		// An outline is for a room this machine holds only for its structure (D-442, every
+		// non-cloud machine of a user holds the structure of the user's ordinary rooms). In a
+		// room whose turns it holds, an outline in an answer is refused: stored, it would stand
+		// in the room as a turn with no text. In a room held for its structure, a turn whole is
+		// refused, since such a room holds no turn's text.
+		if ev.Outline && !structure {
+			log.Printf("sync: REJECTED event %.12s from %s — it is an outline, and this machine takes the room's events whole", ev.EventID, addr)
+			rejected++
+			continue
+		}
+		if structure && !ev.Outline && !isStructureEventType(ev.EventType) {
+			log.Printf("sync: REJECTED event %.12s from %s — it is a turn whole, and this machine holds only the room's structure", ev.EventID, addr)
 			rejected++
 			continue
 		}
@@ -918,10 +1060,12 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		log.Printf("sync: %d event(s) of %s from %s arrived late, the oldest written %s ago",
 			late, room.RoomName, shortEndpoint(addr), oldest.Round(time.Second))
 	}
-	if ownStored > 0 {
+	if ownStored > 0 && !structure {
 		// A turn this machine's user wrote on another of their machines reaches the
 		// room's colleagues through this one, so it nudges them as its writer did
 		// (D-306, a machine nudges the machines it shares a room with when it writes an event).
+		// A room held here only for its structure reaches no colleague through this machine,
+		// and nudges nobody (D-442).
 		go d.nudgeRoomExcept(room.RoomID, addr)
 	}
 	return stored, out.More, nil
@@ -947,7 +1091,13 @@ func (d *Daemon) refuse(store *Store, ev *Event) {
 // machine between them is off, since neither would ever send the other a request (D-103, an address
 // belongs to a machine). A cloud task's key is not one: a task reaches its user's machines, and
 // none polls it.
+//
+// A room held here only for its structure records nothing, since it is asked only of the
+// user's own machines (D-442).
 func (d *Daemon) learnRoomMachine(roomID string, ev *Event) {
+	if _, ok := d.members.RoomByID(roomID); !ok {
+		return
+	}
 	machine, user := ev.signerKey(), ev.PeerID
 	if machine == user || machine == d.id.PeerID || !IsP256ID(user) || d.members.IsRoomMachine(roomID, machine) {
 		return
@@ -972,4 +1122,31 @@ func (d *Daemon) learnRoomMachine(roomID string, ev *Event) {
 	if err := d.members.RecordRoomMachine(roomID, machine, user); err != nil {
 		log.Printf("sync: could not record that %s is in the room: %v", PeerName(machine), err)
 	}
+}
+
+// outlineAskerRefusal says why a request for a room's outlines is refused, and is nil when its
+// machine may take them: a machine of this machine's own user that is not a cloud session and
+// counts for its user, being certified by a custody record held here and not removed (D-442,
+// every non-cloud machine of a user holds the structure of the user's ordinary rooms). A
+// colleague's machine is never sent an outline, and takes the room's turns from the machines
+// that hold them. Called after verifyRequest, which has checked the chain and, in an enclave,
+// that the enclave admits the machine (D-374).
+func (d *Daemon) outlineAskerRefusal(req syncRequest) error {
+	if d.id == nil || !d.id.HasUser() || req.PeerID != d.id.User {
+		return errors.New("outlines are only for a machine of this machine's own user")
+	}
+	if req.Chain == nil {
+		return errors.New("the request carries no chain")
+	}
+	link, err := d.members.checkLiveChain(req.PeerID, req.Signer, *req.Chain, time.Now())
+	if err != nil {
+		return err
+	}
+	if link.Kind != KindMachine || link.Machine != link.Signer {
+		return errors.New("a cloud session holds no room's structure")
+	}
+	if ms, ok := d.members.UserState(req.PeerID, nil).Machines[link.Machine]; !ok || ms.Removed {
+		return errors.New("the machine does not count for its user")
+	}
+	return nil
 }

@@ -165,10 +165,23 @@ CREATE TABLE IF NOT EXISTS chosen_cutoffs (
 -- The machines from which a session has joined each room, with the user each speaks
 -- for: this machine when a session here creates or joins the room, a machine whose
 -- sync request for the room passed admission, and the inviting machine when this
--- machine joins. A room's sync targets are these machines and no other machine of a
--- guest, since a machine that never joined holds nothing of the room (D-103, a room's
--- sync targets are the machines from which a session has joined it).
+-- machine joins. A room's turns are asked of these machines and of no other machine of a
+-- guest, since a machine that never joined holds none of its turns (D-103, a room's
+-- sync targets are the machines from which a session has joined it). The user's own
+-- machines that hold only the room's structure are in room_structure_machines.
 CREATE TABLE IF NOT EXISTS room_machines (
+  room_id     TEXT NOT NULL,
+  machine_key TEXT NOT NULL,
+  user        TEXT NOT NULL,
+  PRIMARY KEY (room_id, machine_key)
+);
+-- The machines of this machine's own user that asked it for a room's outlines, and so hold
+-- the room's structure apart from its turns (D-442, every non-cloud machine of a user holds the
+-- structure of the user's ordinary rooms). They are kept apart from room_machines, whose every
+-- reader takes a machine there for one that holds the room's turns: the sync targets, the
+-- cutoffs and the page. A structure holder is asked only by the user's own machines, and only
+-- for the room's structure.
+CREATE TABLE IF NOT EXISTS room_structure_machines (
   room_id     TEXT NOT NULL,
   machine_key TEXT NOT NULL,
   user        TEXT NOT NULL,
@@ -1043,8 +1056,14 @@ func (m *Membership) Rooms() ([]Room, error) {
 // has (D-442, every non-cloud machine of a user holds the structure of the user's
 // ordinary rooms).
 func (m *Membership) StructureRooms() ([]Room, error) {
-	return m.roomsWhere(`state = 'structure'`)
+	return m.roomsWhere(`state = '` + roomStructure + `'`)
 }
+
+// roomStructure is the state of a room this machine holds only for its structure.
+const roomStructure = "structure"
+
+// heldForStructure says whether r is a room this machine holds only for its structure.
+func (r Room) heldForStructure() bool { return r.State == roomStructure }
 
 func (m *Membership) roomsWhere(cond string) ([]Room, error) {
 	rows, err := m.db.Query(`SELECT ` + roomCols + ` FROM rooms WHERE ` + cond + ` ORDER BY created_at`)
@@ -1175,6 +1194,38 @@ func (m *Membership) RecordRoomMachine(roomID, machine, user string) error {
 	_, err := m.db.Exec(`INSERT INTO room_machines (room_id, machine_key, user) VALUES (?,?,?)
 		ON CONFLICT(room_id, machine_key) DO UPDATE SET user = excluded.user`, roomID, machine, user)
 	return err
+}
+
+// RecordStructureMachine records that machine, a machine of user, asked this machine for a
+// room's outlines, so that it holds the room's structure apart from its turns (D-442, every
+// non-cloud machine of a user holds the structure of the user's ordinary rooms). It does not
+// make the machine one that joined the room (RecordRoomMachine), since no session joined there.
+func (m *Membership) RecordStructureMachine(roomID, machine, user string) error {
+	if roomID == "" || machine == "" || user == "" {
+		return errors.New("a room's structure holder needs the room, the machine and its user")
+	}
+	_, err := m.db.Exec(`INSERT INTO room_structure_machines (room_id, machine_key, user) VALUES (?,?,?)
+		ON CONFLICT(room_id, machine_key) DO UPDATE SET user = excluded.user`, roomID, machine, user)
+	return err
+}
+
+// StructureMachines lists the machines of user recorded as holding a room's structure apart
+// from its turns, by key.
+func (m *Membership) StructureMachines(roomID, user string) []string {
+	rows, err := m.db.Query(`SELECT machine_key FROM room_structure_machines WHERE room_id = ? AND user = ?
+		ORDER BY machine_key`, roomID, user)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if rows.Scan(&k) == nil {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // RoomMachines lists the machines recorded as having joined a room, by key.
@@ -1393,6 +1444,16 @@ func (m *Membership) RoomByID(roomID string) (Room, bool) {
 		return Room{}, false
 	}
 	r, err := scanRoom(m.db.QueryRow(`SELECT `+roomCols+` FROM rooms WHERE room_id = ? AND `+roomHeldForTurns, roomID))
+	return r, err == nil
+}
+
+// StructureRoomByID resolves a room this machine holds only for its structure (D-442), by
+// its identity alone, as RoomByID resolves a room held for its turns.
+func (m *Membership) StructureRoomByID(roomID string) (Room, bool) {
+	if roomID == "" {
+		return Room{}, false
+	}
+	r, err := scanRoom(m.db.QueryRow(`SELECT `+roomCols+` FROM rooms WHERE room_id = ? AND state = ?`, roomID, roomStructure))
 	return r, err == nil
 }
 

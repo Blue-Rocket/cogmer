@@ -58,8 +58,8 @@ func TestEveryOrdinaryRoomOnTheListsIsHeldAsStructureWhereNoSessionJoinedIt(t *t
 	if !slices.ContainsFunc(toJoin, func(r listedRoom) bool { return r.RoomID == room.RoomID }) {
 		t.Errorf("the room held for its structure is not among the rooms to join: %+v", toJoin)
 	}
-	if targets := b.d.syncTargets(); slices.Contains(targets, a.addr) {
-		t.Errorf("the second machine asks the first for a room no session there joined: %v", targets)
+	if !b.d.askedOnlyForStructure(a.addr) {
+		t.Errorf("the second machine asks the first for the turns of a room no session there joined")
 	}
 
 	// A session there joins it by name, and the machine then holds the room's turns.

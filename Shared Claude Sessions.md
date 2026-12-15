@@ -158,6 +158,14 @@ A room's turns are held on the user's machines where a session joined the room a
 user's default machine, so that a room's conversation reaches no machine of the user's
 besides those the user brought it to and the one they made the default.
 
+A machine that holds a room's structure and not its turns takes it only from the user's own
+machines and gives it only to them, so that a colleague receives nothing of a room from a
+machine the user did not bring it to.
+
+A room's structure reaches a machine that holds it and not its turns within a minute rather
+than at once, so that it costs the user's machines little while nobody on that machine waits
+on the room.
+
 A machine that holds a room's turns takes a turn only when its text matches the fingerprint
 the room's structure holds for it, so that a turn fetched later from any machine is the turn
 that was written.

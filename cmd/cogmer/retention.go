@@ -75,10 +75,14 @@ func (s *Store) Dropped(room string) (map[string]int64, error) {
 // signer that has one. The newest turn is always inside. A turn also counts the size of each image
 // it names that a machine stores, as its signed metadata gives it, once for the newest turn that
 // names the image, whether or not the file has arrived, so that the machine that asks and the
-// machine that answers cut the same turns, and a cut does not move as images arrive.
+// machine that answers cut the same turns, and a cut does not move as images arrive. A row that
+// holds only a turn's outline counts for nothing, since a retention bounds the text a machine
+// holds (D-442, every non-cloud machine of a user holds the structure of the user's ordinary
+// rooms).
 func (s *Store) windowCuts(room string, bound int64) (map[string]int64, error) {
 	rows, err := s.db.Query(`SELECT timestamp, `+sizeOf+`, CASE WHEN metadata LIKE '%"images"%' THEN metadata END
-		FROM events INDEXED BY idx_events_room_time WHERE room_id = ? AND event_type IN `+turnTypesSQL+` ORDER BY timestamp DESC`, room)
+		FROM events INDEXED BY idx_events_room_time WHERE room_id = ? AND event_type IN `+turnTypesSQL+`
+		AND content IS NOT NULL ORDER BY timestamp DESC`, room)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +141,9 @@ func (s *Store) windowCuts(room string, bound int64) (map[string]int64, error) {
 }
 
 // RecordDropped records that this machine holds none of each signer's turns through the
-// sequence given and never will, and deletes any it holds.
+// sequence given and never will, and deletes any it holds whole. A row that holds only a turn's
+// outline is left as it is, and a signer's mark stops below its lowest such row, so that no
+// row that lacks its text lies under a mark that says the turn will never be held (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms).
 func (s *Store) RecordDropped(room string, cuts map[string]int64) (int, error) {
 	if len(cuts) == 0 {
 		return 0, nil
@@ -149,8 +155,19 @@ func (s *Store) RecordDropped(room string, cuts map[string]int64) (int, error) {
 	defer tx.Rollback()
 	deleted := 0
 	for k, through := range cuts {
+		var outline sql.NullInt64
+		if err := tx.QueryRow(`SELECT MIN(peer_sequence) FROM events WHERE room_id = ? AND signer = ? AND content IS NULL`,
+			room, k).Scan(&outline); err != nil {
+			return 0, err
+		}
+		if outline.Valid && outline.Int64 <= through {
+			through = outline.Int64 - 1
+		}
+		if through <= 0 {
+			continue
+		}
 		res, err := tx.Exec(`DELETE FROM events WHERE room_id = ? AND signer = ? AND peer_sequence <= ?
-			AND event_type IN `+turnTypesSQL, room, k, through)
+			AND event_type IN `+turnTypesSQL+` AND content IS NOT NULL`, room, k, through)
 		if err != nil {
 			return 0, err
 		}

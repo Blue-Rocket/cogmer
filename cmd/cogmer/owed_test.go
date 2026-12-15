@@ -206,7 +206,7 @@ func TestAStoreMadeBeforeThePolledHeldTableGainsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.SetPolledHeld("room-old", "m", "u", map[string]int64{"k": 3}); err != nil {
+	if err := s.SetPolledHeld("room-old", "m", "u", map[string]int64{"k": 3}, false); err != nil {
 		t.Fatalf("the table was not added to a store made before it: %v", err)
 	}
 	if got, err := s.PolledHeld("room-old"); err != nil || len(got) != 2 {

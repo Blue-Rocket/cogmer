@@ -390,7 +390,12 @@ func (d *Daemon) servingFor(store *Store, roomID, asker string) (enclaveServing,
 		if err := rows.Scan(&signer, &peer, &seq, &meta); err != nil {
 			return out, err
 		}
-		if peer == asker {
+		// A row that holds only a turn's outline carries no metadata, so its audience is not
+		// known here, and it judges nothing: such a row reached this machine from a machine of
+		// its own user that held it for that user, and a machine of another user is sent no
+		// outline (D-442, every non-cloud machine of a user holds the structure of the user's
+		// ordinary rooms). The whole turns around it say where the asker's admission falls.
+		if peer == asker || !meta.Valid {
 			continue
 		}
 		a, _ := audienceOf(json.RawMessage(meta.String))
@@ -600,8 +605,11 @@ func (d *Daemon) inheritPending(roomID string) []string {
 	}
 	me := d.id.User
 	var meta sql.NullString
+	// The newest turn whose metadata is held: a row that holds only a turn's outline says
+	// nothing of whom it was held from (D-441, an event is signed over a digest of its text and
+	// metadata, so that its outline verifies without them).
 	_ = store.db.QueryRow(`SELECT metadata FROM events WHERE room_id = ? AND peer_id = ? AND signer <> ?
-		AND event_type IN (?, ?, ?) ORDER BY timestamp DESC LIMIT 1`,
+		AND event_type IN (?, ?, ?) AND metadata IS NOT NULL ORDER BY timestamp DESC LIMIT 1`,
 		roomID, me, d.id.PeerID, EventUserPrompt, EventAssistantMessage, EventUserImage).Scan(&meta)
 	a, ok := audienceOf(json.RawMessage(meta.String))
 	if !ok || len(a.Unacked) == 0 {

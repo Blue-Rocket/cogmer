@@ -216,9 +216,10 @@ func TestARowHeldAsAnOutlineTakesOnlyTextThatHashesToItsDigest(t *testing.T) {
 	}
 }
 
-// No machine holds a room's structure apart from its turns, so an outline in a sync answer is
-// refused, and the whole event is taken when it comes.
-func TestAnOutlineInASyncAnswerIsRefused(t *testing.T) {
+// An outline is for a room held only for its structure (D-442, every non-cloud machine of a user
+// holds the structure of the user's ordinary rooms), so an outline in an answer for a room whose
+// turns this machine holds is refused, and the whole event is taken when it comes.
+func TestAnOutlineInAnAnswerForARoomWhoseTurnsAreHeldHereIsStillRefused(t *testing.T) {
 	const room = "room-outline"
 	a := newOfflinePeer(t, room, "misty-canyon")
 	b := newOfflinePeer(t, room, "misty-canyon")

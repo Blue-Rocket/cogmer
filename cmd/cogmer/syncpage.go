@@ -52,6 +52,11 @@ type signerCursor struct {
 	// capped says the cursor stops after the sequence until (D-377).
 	capped bool
 	until  int64
+	// whole says the cursor stops at the first row that holds only an outline, for an asker
+	// that takes events whole (D-441, an event is signed over a digest of its text and
+	// metadata, so that its outline verifies without them). Sending the events past it would
+	// leave the asker a gap that every later poll asks across again.
+	whole bool
 }
 
 func (c *signerCursor) head() (*Event, error) {
@@ -78,7 +83,7 @@ func (c *signerCursor) head() (*Event, error) {
 	if len(c.buf) == 0 {
 		return nil, nil
 	}
-	if c.capped && c.buf[0].PeerSequence > c.until {
+	if c.capped && c.buf[0].PeerSequence > c.until || c.whole && c.buf[0].Outline {
 		c.buf, c.done = nil, true
 		return nil, nil
 	}
@@ -93,11 +98,47 @@ func (s *Store) EventsPage(room string, have, from map[string]int64) ([]Event, b
 	return s.EventsPageUntil(room, have, from, nil)
 }
 
+// pageForm is what of a room a page carries for its asker.
+type pageForm int
+
+const (
+	// pageWhole is every event whole, for an asker that holds the room's turns. A signer's
+	// events stop at the first this machine holds only as an outline.
+	pageWhole pageForm = iota
+	// pageOutlines is the room's structure whole and every other event as an outline, for a
+	// machine of this machine's user that holds the room's structure apart from its turns
+	// (D-442, every non-cloud machine of a user holds the structure of the user's ordinary
+	// rooms).
+	pageOutlines
+	// pageStructure is the room's structure alone, which is all a machine that holds only
+	// the structure serves an asker that takes events whole.
+	pageStructure
+)
+
 // EventsPageUntil is EventsPage with, for each signer until names, no turn past the sequence
 // it gives, as an enclave holds a guest's turns from a newcomer they have not acknowledged
 // (D-377, in an enclave a guest's turns are held from a newcomer until the guest acknowledges
 // them).
 func (s *Store) EventsPageUntil(room string, have, from, until map[string]int64) ([]Event, bool, error) {
+	return s.eventsPageAs(room, have, from, until, pageWhole)
+}
+
+// eventsPageAs is EventsPageUntil in the form the asker takes. An outline page turns every
+// event that is not of the structure into its outline, with the digest the store records for
+// it.
+func (s *Store) eventsPageAs(room string, have, from, until map[string]int64, form pageForm) ([]Event, bool, error) {
+	out, more, err := s.eventsPageOf(room, have, from, until, form)
+	if form == pageOutlines {
+		for i := range out {
+			if !isStructureEventType(out[i].EventType) {
+				out[i].Outline = true
+			}
+		}
+	}
+	return out, more, err
+}
+
+func (s *Store) eventsPageOf(room string, have, from, until map[string]int64, form pageForm) ([]Event, bool, error) {
 	signers, err := s.signers(room)
 	if err != nil {
 		return nil, false, err
@@ -131,13 +172,16 @@ func (s *Store) EventsPageUntil(room string, have, from, until map[string]int64)
 		out = append(out, guests[i])
 		size += eventSize(&guests[i])
 	}
+	if form == pageStructure {
+		return out, false, nil
+	}
 	cursors := make([]*signerCursor, 0, len(signers))
 	for _, k := range signers {
 		after := have[k]
 		if from[k] > after {
 			after = from[k]
 		}
-		c := &signerCursor{s: s, room: room, signer: k, after: after}
+		c := &signerCursor{s: s, room: room, signer: k, after: after, whole: form == pageWhole}
 		if u, ok := until[k]; ok {
 			c.capped, c.until = true, u
 		}

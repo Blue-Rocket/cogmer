@@ -10,7 +10,9 @@ its turns until the user designates another) and, between the user's own machine
 of the user's that holds the room's structure (D-442, every non-cloud machine of a user holds the
 structure of the user's ordinary rooms, and a room's turns are held where a session joined it and
 on the default machine), each joined to the address recorded for it, with the exclusion of
-this machine written explicitly. A colleague's machine learns the address of a machine newly
+this machine written explicitly. A machine that holds only a room's structure polls only the
+user's own machines for it (D-442, every non-cloud machine of a user holds the structure of
+the user's ordinary rooms). A colleague's machine learns the address of a machine newly
 joined to the room from the signed address in that machine's sync requests (D-160, the address
 in a sync request is signed). A passkey user's machine whose turn this machine stores, relayed by another machine, also counts as one that joined the room, reached at the relay of its user's domain by its key until one of its sync requests gives an address (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).
 

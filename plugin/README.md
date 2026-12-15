@@ -182,6 +182,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
   syncs with how much it keeps, and, for each machine whose turns it deleted, the last turn it
   deleted. With no file, as on a
   computer of your own, your machine keeps every turn and says nothing of it.
+- A machine of yours on which no session has joined a room asks only your other machines for the
+  room, and asks them for its guest list and an outline of each turn, without the turn's text, so
+  that they learn it holds the room only that way. It never asks a colleague's machine for such
+  a room.
 - Everything your machine sends carries the record that ties it to you, which your passkey and
   this machine both signed: your identifier, this machine's name and number, and where you said it
   runs. Your own machines also send each other those records of each of your machines, which

@@ -594,6 +594,11 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 			}
 		}
 		if m.holdsStructureOf(id, roomID, v) {
+			// An enclave's founding is recorded with the row, so that the room is known for an
+			// enclave before any of its events arrive, and is polled and served as one (D-374).
+			if err := m.RecordEnclaveFounding(roomID, v.Enclave); err != nil {
+				return err
+			}
 			return m.RecordStructure(roomID, firstNonEmpty(v.Name, roomID))
 		}
 		return nil

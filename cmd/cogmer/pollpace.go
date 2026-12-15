@@ -194,7 +194,7 @@ func (d *Daemon) paceWatch() (<-chan struct{}, uint64) {
 
 // askedRooms is the rooms addr is asked about.
 func (d *Daemon) askedRooms(addr string) ([]Room, error) {
-	rooms, err := d.members.Rooms()
+	rooms, err := d.heldRooms()
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +285,10 @@ func (s *pollState) woken() { s.empty = 0 }
 type pollFacts struct {
 	setAside bool        // another machine of the address's user nudged last and answers
 	dormant  func() bool // no room the address is asked about has stored an event lately
+	// structureOnly says the address is asked about rooms only for their structure, which
+	// nobody waits on (D-442, every non-cloud machine of a user holds the structure of the
+	// user's ordinary rooms).
+	structureOnly bool
 }
 
 // pollPacing is the interval and the caps a decision uses.
@@ -325,6 +329,9 @@ func (p pollDecision) verbose() string {
 //   - After a poll that brought nothing, the wait doubles from the interval up to
 //     quietCap, or up to dormantCap once the rooms are dormant, and a wake ends it.
 //   - However soon a wake comes, two polls are at least the interval apart.
+//   - An address asked about rooms only for their structure is polled, after a poll that
+//     answered, at quietCap, or dormantCap once its rooms are dormant, whatever the poll
+//     brought, and neither a wake nor a nudge ends the wait (D-442).
 //
 // dormant is asked only once a wait reaches the cap for rooms that are not dormant, since
 // answering it reads the room records.
@@ -338,14 +345,24 @@ func decidePoll(s pollState, f pollFacts, p pollPacing) pollDecision {
 	case pollFailedNow:
 		d.wait = backoff(p.every, s.failures-1, p.failCap, p.dormantCap, f.dormant)
 		d.nudgeable = true
-	case pollBroughtEvents:
-		d.wait = p.every
-	case pollBroughtNothing:
+	case pollBroughtEvents, pollBroughtNothing:
+		if f.structureOnly {
+			d.wait = backoff(p.every, quietSteps, p.quietCap, p.dormantCap, f.dormant)
+			return d
+		}
+		if s.last == pollBroughtEvents {
+			d.wait = p.every
+			return d
+		}
 		d.wait = backoff(p.every, s.empty, p.quietCap, p.dormantCap, f.dormant)
 		d.wakeable, d.nudgeable = true, true
 	}
 	return d
 }
+
+// quietSteps is enough doublings of any interval to reach either cap, so that backoff gives
+// the cap itself.
+const quietSteps = 64
 
 // backoff doubles every n times, up to activeCap, or up to dormantCap once dormant says
 // so.
@@ -384,7 +401,8 @@ func (d *Daemon) pacing(every time.Duration) pollPacing {
 // pollFactsFor is what is known now of addr for a loop that started at started.
 func (d *Daemon) pollFactsFor(addr string, started time.Time) pollFacts {
 	return pollFacts{
-		setAside: d.setAside(addr),
-		dormant:  func() bool { return d.addrDormant(addr, started) },
+		setAside:      d.setAside(addr),
+		dormant:       func() bool { return d.addrDormant(addr, started) },
+		structureOnly: d.askedOnlyForStructure(addr),
 	}
 }

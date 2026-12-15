@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -127,14 +128,18 @@ func (d *Daemon) writeOwedAtStop() {
 	}
 }
 
-// notePolledHeld records what a machine's poll of a room said it held, and asks for
-// the answer to be judged again when that differs from its last poll.
-func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have map[string]int64) {
+// notePolledHeld records what a machine's poll of a room said it held, and whether it asked
+// for outlines, and asks for the answer to be judged again when that differs from its last
+// poll.
+func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have map[string]int64, outlines bool) {
 	if !d.keepsOwed() || machine == "" {
 		return
 	}
 	key := roomID + "\x00" + machine
 	enc, _ := json.Marshal(have) // a map encodes with its keys in order
+	if outlines {
+		enc = append(enc, 'o')
+	}
 	o := &d.owed
 	o.mu.Lock()
 	same := bytes.Equal(o.last[key], enc)
@@ -142,7 +147,7 @@ func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have
 	if same {
 		return
 	}
-	if err := store.SetPolledHeld(roomID, machine, user, have); err != nil {
+	if err := store.SetPolledHeld(roomID, machine, user, have, outlines); err != nil {
 		log.Printf("owed: could not record what %s holds: %v", PeerName(machine), err)
 		return
 	}
@@ -163,6 +168,13 @@ func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have
 // every machine of a user that has polled the room said it held, since one machine of
 // a user holding an event passes it to the user's others. A user no longer admitted to
 // the room and a removed machine count for nothing.
+//
+// A machine that asked for a room's outlines, and every machine that polls a room this
+// machine holds only for its structure, is owed only the room's changes to the guest list and
+// its cutoffs, never a turn or its outline, so that the machines that hold a room's structure
+// never keep a hosted machine running (D-442, every non-cloud machine of a user holds the
+// structure of the user's ordinary rooms). What such a machine holds says nothing of the
+// turns a machine of the same user that holds them lacks.
 func (d *Daemon) owesAnything() bool {
 	var one int
 	err := d.members.db.QueryRow(`SELECT 1 FROM identity_push WHERE acked_at IS NULL AND attempts < ?
@@ -174,7 +186,7 @@ func (d *Daemon) owesAnything() bool {
 	if err != sql.ErrNoRows {
 		return true
 	}
-	rooms, err := d.members.Rooms()
+	rooms, err := d.heldRooms()
 	if err != nil {
 		return true
 	}
@@ -190,13 +202,50 @@ func (d *Daemon) owesAnything() bool {
 		if err != nil {
 			return true
 		}
+		if !r.heldForStructure() {
+			whole := slices.DeleteFunc(slices.Clone(held), func(h polledHeld) bool { return h.Outlines })
+			for _, have := range d.heldByUser(r.RoomID, whole) {
+				if owes, err := d.lacksNext(store, r.RoomID, have); err != nil || owes {
+					return true
+				}
+			}
+		}
 		for _, have := range d.heldByUser(r.RoomID, held) {
-			if owes, err := d.lacksNext(store, r.RoomID, have); err != nil || owes {
+			if owes, err := d.lacksStructure(store, r.RoomID, have); err != nil || owes {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// lacksStructure says whether this machine holds and serves, for any signer, a change to the
+// guest list or a cutoff past what have says is held, and every event of the signer between
+// them, which a poll then brings: whole, or as outlines to a machine that holds the room's
+// structure.
+func (d *Daemon) lacksStructure(store *Store, roomID string, have map[string]int64) (bool, error) {
+	evs, err := store.EventsSince(roomID, have)
+	if err != nil {
+		return false, err
+	}
+	runs := map[string]int64{}
+	for _, e := range d.onlyServed(roomID, evs) {
+		if !isStructureEventType(e.EventType) {
+			continue
+		}
+		k := e.signerKey()
+		run, ok := runs[k]
+		if !ok {
+			if run, err = store.runFrom(roomID, k, have[k]); err != nil {
+				return false, err
+			}
+			runs[k] = run
+		}
+		if e.PeerSequence <= run {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // heldByUser joins what the machines of each user said they held, signer by signer,
@@ -237,6 +286,10 @@ func (d *Daemon) lacksNext(store *Store, roomID string, have map[string]int64) (
 		return false, err
 	}
 	for _, e := range d.onlyServed(roomID, evs) {
+		// A row held only as an outline is served to no machine that takes events whole.
+		if e.Outline {
+			continue
+		}
 		if e.PeerSequence == have[e.signerKey()]+1 {
 			return true, nil
 		}
@@ -247,10 +300,13 @@ func (d *Daemon) lacksNext(store *Store, roomID string, have map[string]int64) (
 type polledHeld struct {
 	Machine, User, Signer string
 	Through               int64
+	// Outlines says the machine asked for the room's outlines.
+	Outlines bool
 }
 
-// SetPolledHeld replaces what a machine's last poll of a room said it held.
-func (s *Store) SetPolledHeld(roomID, machine, user string, have map[string]int64) error {
+// SetPolledHeld replaces what a machine's last poll of a room said it held, and whether it
+// asked for outlines.
+func (s *Store) SetPolledHeld(roomID, machine, user string, have map[string]int64, outlines bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -265,8 +321,8 @@ func (s *Store) SetPolledHeld(roomID, machine, user string, have map[string]int6
 	}
 	sort.Strings(signers)
 	for _, k := range append([]string{""}, signers...) {
-		if _, err := tx.Exec(`INSERT INTO polled_held (room_id, machine, user, signer, through) VALUES (?,?,?,?,?)`,
-			roomID, machine, user, k, have[k]); err != nil {
+		if _, err := tx.Exec(`INSERT INTO polled_held (room_id, machine, user, signer, through, outlines) VALUES (?,?,?,?,?,?)`,
+			roomID, machine, user, k, have[k], boolInt(outlines)); err != nil {
 			return err
 		}
 	}
@@ -275,7 +331,7 @@ func (s *Store) SetPolledHeld(roomID, machine, user string, have map[string]int6
 
 // PolledHeld is every row of what machines' last polls of a room said they held.
 func (s *Store) PolledHeld(roomID string) ([]polledHeld, error) {
-	rows, err := s.db.Query(`SELECT machine, user, signer, through FROM polled_held WHERE room_id = ?`, roomID)
+	rows, err := s.db.Query(`SELECT machine, user, signer, through, outlines FROM polled_held WHERE room_id = ?`, roomID)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +339,7 @@ func (s *Store) PolledHeld(roomID string) ([]polledHeld, error) {
 	var out []polledHeld
 	for rows.Next() {
 		var h polledHeld
-		if err := rows.Scan(&h.Machine, &h.User, &h.Signer, &h.Through); err != nil {
+		if err := rows.Scan(&h.Machine, &h.User, &h.Signer, &h.Through, &h.Outlines); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

@@ -255,7 +255,7 @@ func TestEveryFetchInThePluginScriptsIsAccountedFor(t *testing.T) {
 // about this one, so it has to be looked at.
 func TestWhatAPeerReceivesIsTheseFieldsAndNoOthers(t *testing.T) {
 	want := map[string][]string{
-		"syncRequest":   {"Protocol", "RoomID", "Have", "PeerID", "Timestamp", "Nonce", "Signature", "Endpoint", "Signer", "Chain", "Window", "Skip"},
+		"syncRequest":   {"Protocol", "RoomID", "Have", "PeerID", "Timestamp", "Nonce", "Signature", "Endpoint", "Signer", "Chain", "Window", "Skip", "Outlines"},
 		"syncResponse":  {"Protocol", "RoomID", "Events", "More", "Dropped", "Outside", "Before"},
 		"wireEvent":     {"EventID", "PeerID", "PeerSequence", "RoomID", "Timestamp", "UserID", "UserDisplayName", "MachineID", "OriginSessionID", "EventType", "Content", "Metadata", "Signature", "SigVersion", "Signer", "RemovalsSeen", "Chain", "Digest"},
 		"offerRequest":  {"Protocol", "PeerID", "RoomID", "RoomName", "Endpoint", "Timestamp", "Nonce", "Signature", "Signer", "Chain", "Enclave"},

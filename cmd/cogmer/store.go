@@ -166,13 +166,17 @@ CREATE TABLE IF NOT EXISTS held_runs (
 -- judges from it whether any machine lacks an event it holds (D-351, a hosted machine
 -- keeps a file that says whether any machine lacks what it holds). A row whose signer
 -- is empty says that the machine polled, which a poll that holds nothing shows by no
--- other row. A store made before this table gains it when it opens, empty.
+-- other row. A store made before this table gains it when it opens, empty. outlines is 1
+-- for a machine that asked for the room's outlines, which is owed only the room's structure:
+-- its changes to the guest list and its cutoffs (D-442, every non-cloud machine of a user
+-- holds the structure of the user's ordinary rooms).
 CREATE TABLE IF NOT EXISTS polled_held (
-  room_id TEXT NOT NULL,
-  machine TEXT NOT NULL,
-  user    TEXT NOT NULL,
-  signer  TEXT NOT NULL,
-  through INTEGER NOT NULL,
+  room_id  TEXT NOT NULL,
+  machine  TEXT NOT NULL,
+  user     TEXT NOT NULL,
+  signer   TEXT NOT NULL,
+  through  INTEGER NOT NULL,
+  outlines INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (room_id, machine, signer)
 );
 
@@ -279,6 +283,9 @@ func OpenStore(room string) (*Store, error) {
 	}
 	if _, err := db.Exec(retentionSchema); err != nil {
 		return nil, fmt.Errorf("init retention: %w", err)
+	}
+	if err := addColumnIfMissing(db, "polled_held", "outlines", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return nil, fmt.Errorf("init what polls held: %w", err)
 	}
 	if _, err := db.Exec(storeIdentitySchema); err != nil {
 		return nil, fmt.Errorf("init the database's identifier: %w", err)
