@@ -11,13 +11,13 @@ import "testing"
 // test that only checked for Alice would pass unchanged if the sweep came back.
 func TestVerifyDialsOnlyTheNamedPeer(t *testing.T) {
 	m := testMembership(t)
-	alice, bob := testIdentity(t), testIdentity(t)
-	if alice.PeerID == bob.PeerID {
+	alice, bob := testMachine(t), testMachine(t)
+	if alice.Peer() == bob.Peer() {
 		t.Fatal("two identities collided; the rest of this test proves nothing")
 	}
 	for _, p := range []struct{ id, name, addr string }{
-		{alice.PeerID, "alice", "alice.example:4783"},
-		{bob.PeerID, "bob", "bob.example:4783"},
+		{alice.Peer(), "alice", "alice.example:4783"},
+		{bob.Peer(), "bob", "bob.example:4783"},
 	} {
 		if err := m.Allow(p.id, p.name); err != nil {
 			t.Fatal(err)
@@ -26,9 +26,9 @@ func TestVerifyDialsOnlyTheNamedPeer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d := &Daemon{id: testIdentity(t), members: m}
+	d := &Daemon{id: testMachine(t), members: m}
 
-	got := d.verifyTargets(alice.PeerID)
+	got := d.verifyTargets(alice.Peer())
 	for _, a := range got {
 		if a == "bob.example:4783" {
 			t.Fatalf("verifying alice dialled bob: %v", got)
@@ -44,14 +44,14 @@ func TestVerifyDialsOnlyTheNamedPeer(t *testing.T) {
 // does not.
 func TestVerifyKeepsUnattributedConfiguredAddresses(t *testing.T) {
 	m := testMembership(t)
-	alice := testIdentity(t)
-	if err := m.Allow(alice.PeerID, "alice"); err != nil {
+	alice := testMachine(t)
+	if err := m.Allow(alice.Peer(), "alice"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("COGMER_PEERS", "configured.example:4783")
-	d := &Daemon{id: testIdentity(t), members: m}
+	d := &Daemon{id: testMachine(t), members: m}
 
-	got := d.verifyTargets(alice.PeerID)
+	got := d.verifyTargets(alice.Peer())
 	if len(got) != 1 || got[0] != "configured.example:4783" {
 		t.Fatalf("want the configured address when the peer has none, got %v", got)
 	}

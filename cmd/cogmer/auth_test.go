@@ -53,7 +53,7 @@ func resign(id *Identity, req *syncRequest) {
 // user counts only with a stamp from cogmer's stamp service).
 func TestARequestWithNoChainIsRefused(t *testing.T) {
 	d, room := testDaemon(t)
-	bare := testIdentity(t)
+	bare := bareMachine(t)
 	for _, f := range []func(string) error{
 		func(p string) error { return d.members.Allow(p, "bare") },
 		func(p string) error { return d.members.Invite(room.RoomID, p) },
@@ -254,17 +254,17 @@ func TestAnUnverifiedGuestIsRefused(t *testing.T) {
 // trusting that nothing unverified was ever stored.
 func TestUnverifiedEventsAreNotInjected(t *testing.T) {
 	d, _, _ := authDaemon(t)
-	stranger, known := testIdentity(t), testIdentity(t)
-	if err := d.members.Allow(known.PeerID, "known"); err != nil {
+	stranger, known := testMachine(t), testMachine(t)
+	if err := d.members.Allow(known.Peer(), "known"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.members.MarkVerified(known.PeerID); err != nil {
+	if err := d.members.MarkVerified(known.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
 	evs := []Event{
-		{PeerID: stranger.PeerID, Content: "from an unverified peer"},
-		{PeerID: known.PeerID, Content: "from a verified peer"},
+		{PeerID: stranger.Peer(), Content: "from an unverified peer"},
+		{PeerID: known.Peer(), Content: "from a verified peer"},
 		{PeerID: d.id.PeerID, Content: "my own turn"},
 	}
 	got := onlyVerified(evs, d.id.PeerID, d.members.IsVerified)
@@ -272,7 +272,7 @@ func TestUnverifiedEventsAreNotInjected(t *testing.T) {
 		t.Fatalf("kept %d events, want 2", len(got))
 	}
 	for _, e := range got {
-		if e.PeerID == stranger.PeerID {
+		if e.PeerID == stranger.Peer() {
 			t.Error("an unverified peer's turn was offered for injection")
 		}
 	}

@@ -10,7 +10,7 @@ import (
 
 func TestRenamingAColleagueChangesTheLabelOnEveryMachineAndNothingElse(t *testing.T) {
 	a, b := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestRenamingAColleagueChangesTheLabelOnEveryMachineAndNothingElse(t *testin
 // colleague has is refused and the colleague keeps the name they had.
 func TestRenamingToANameAnotherColleagueHasIsRefused(t *testing.T) {
 	a, _ := twoMachines(t)
-	carol, dave := testIdentity(t).PeerID, testIdentity(t).PeerID
+	carol, dave := testUserID(t), testUserID(t)
 	for peer, name := range map[string]string{carol: "carol", dave: "dave"} {
 		if err := a.d.members.Allow(peer, name); err != nil {
 			t.Fatal(err)
@@ -83,11 +83,11 @@ func TestRenamingToANameAnotherColleagueHasIsRefused(t *testing.T) {
 
 func TestRenamingNobodyKnownOrToNothingSaysSo(t *testing.T) {
 	a, _ := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
-	stranger := testIdentity(t).PeerID
+	stranger := testUserID(t)
 	for _, who := range []string{"nobody", stranger} {
 		if _, err := renamePeer(a.d.members, a.d.id, who, "x"); err == nil || !strings.Contains(err.Error(), "no peer you call") {
 			t.Errorf("renaming %q gave %v", who, err)
@@ -113,7 +113,7 @@ func TestRenamingNobodyKnownOrToNothingSaysSo(t *testing.T) {
 // is told.
 func TestARenameThatCannotBeKeptWholeSaysWhatWasKept(t *testing.T) {
 	a, _ := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +127,8 @@ func TestARenameThatCannotBeKeptWholeSaysWhatWasKept(t *testing.T) {
 // rename by that form, and the rename ends the stand-in (D-257, D-315).
 func TestRenamingAColleagueShownWithTheEndOfTheirKey(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	id := testMachine(t)
+	sam, other := testUserID(t), testUserID(t)
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}

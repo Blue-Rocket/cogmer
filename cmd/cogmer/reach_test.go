@@ -81,13 +81,13 @@ func TestTheGuestListSaysWhoCannotBeReachedAndWhatThatMeans(t *testing.T) {
 // The daemon keeps what it knows per address, and a person is a name.
 func TestAColleagueIsNamedAndTimedWhileUnreachable(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "vivid-gannet"); err != nil {
+	peer := testMachine(t)
+	if err := d.members.Allow(peer.Peer(), "vivid-gannet"); err != nil {
 		t.Fatal(err)
 	}
 	const addr = "127.0.0.1:59999"
-	shareARoom(t, d, peer.PeerID)
-	if err := d.members.SetPeerEndpoint(peer.PeerID, addr); err != nil {
+	shareARoom(t, d, peer.Peer())
+	if err := d.members.SetPeerEndpoint(peer.Peer(), addr); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,7 +98,7 @@ func TestAColleagueIsNamedAndTimedWhileUnreachable(t *testing.T) {
 
 	var got *uiPeer
 	for _, p := range d.peerStatus() {
-		if p.PeerID == peer.PeerID {
+		if p.PeerID == peer.Peer() {
 			p := p
 			got = &p
 		}
@@ -127,7 +127,7 @@ func TestAColleagueIsNamedAndTimedWhileUnreachable(t *testing.T) {
 	d.peerSeen[addr].downSince = time.Now()
 	d.peerMu.Unlock()
 	for _, p := range d.peerStatus() {
-		if p.PeerID == peer.PeerID && (!p.Online || p.Trying != "") {
+		if p.PeerID == peer.Peer() && (!p.Online || p.Trying != "") {
 			t.Errorf("one failed poll after an answer five seconds ago reads as an outage: %+v", p)
 		}
 	}
@@ -135,7 +135,7 @@ func TestAColleagueIsNamedAndTimedWhileUnreachable(t *testing.T) {
 	// And it stops being said when they answer.
 	d.markPeerSeen(addr)
 	for _, p := range d.peerStatus() {
-		if p.PeerID == peer.PeerID && (!p.Online || p.Trying != "" || p.Error != "") {
+		if p.PeerID == peer.Peer() && (!p.Online || p.Trying != "" || p.Error != "") {
 			t.Errorf("a colleague who answered is still described as unreachable: %+v", p)
 		}
 	}
@@ -167,18 +167,18 @@ func TestNoReachLineTalksOfTheDaemonsLifecycleOrCallsAColleagueNeverReached(t *t
 // failures have lasted a while.
 func TestAFailureOnlyJustBegunIsNotAnOutage(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "gareth"); err != nil {
+	peer := testMachine(t)
+	if err := d.members.Allow(peer.Peer(), "gareth"); err != nil {
 		t.Fatal(err)
 	}
 	const addr = "127.0.0.1:59998"
-	shareARoom(t, d, peer.PeerID)
-	if err := d.members.SetPeerEndpoint(peer.PeerID, addr); err != nil {
+	shareARoom(t, d, peer.Peer())
+	if err := d.members.SetPeerEndpoint(peer.Peer(), addr); err != nil {
 		t.Fatal(err)
 	}
 	status := func() uiPeer {
 		for _, p := range d.peerStatus() {
-			if p.PeerID == peer.PeerID {
+			if p.PeerID == peer.Peer() {
 				return p
 			}
 		}

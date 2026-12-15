@@ -21,7 +21,7 @@ func insertNamedEvent(t *testing.T, s *Store, peer string, seq int, ts, name str
 // list says what the latest event in any room carried.
 func TestReportedNamesTakeTheLatestFromAnyRoom(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	peer, quiet, absent := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	peer, quiet, absent := testUserID(t), testUserID(t), testUserID(t)
 
 	a, err := OpenStore("room-a")
 	if err != nil {
@@ -59,7 +59,7 @@ func TestReportedNamesTakeTheLatestFromAnyRoom(t *testing.T) {
 // anything.
 func TestAReportedNameIsReducedBeforeItIsShown(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 	s, err := OpenStore("room-a")
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestAReportedNameIsReducedBeforeItIsShown(t *testing.T) {
 // Each of the three names is said to be what it is, so a reader never has to know which
 // column is which, and the entry says where the colleague came from.
 func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
-	key := testIdentity(t).PeerID
+	key := testUserID(t)
 	derived := PeerName(key)
 
 	labelled := formatPeer(KnownPeer{PeerID: key, Name: "alice", VerifiedAt: "2026-10-12T09:00:00Z", Origin: "your pairing with them"}, "Arielle", "")

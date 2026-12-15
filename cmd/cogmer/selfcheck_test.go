@@ -69,17 +69,17 @@ func TestARelayAddressIsReachableOnlyWhenTheDaemonCanBeReachedThroughItsRelay(t 
 
 func TestNoStringIsPrintedForARelayAddressNobodyCanReach(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	id := testIdentity(t)
+	id := testMachine(t)
 	overlayAnswers(t, SelfCheck{Overlay: true}, true)
 	var out bytes.Buffer
 	writePairingInvitation(&out, id, "cr://"+strings.Repeat("A", 43))
-	if strings.Contains(out.String(), id.PeerID) || !strings.Contains(out.String(), "no string to send yet") {
+	if strings.Contains(out.String(), id.Peer()) || !strings.Contains(out.String(), "no string to send yet") {
 		t.Errorf("a string was printed for a daemon that is not attached to a relay:\n%s", out.String())
 	}
 	overlayAnswers(t, healthyOverlay, true)
 	out.Reset()
 	writePairingInvitation(&out, id, "cr://"+strings.Repeat("A", 43))
-	if !strings.Contains(out.String(), id.PeerID) || !strings.Contains(out.String(), "Checked just now") {
+	if !strings.Contains(out.String(), id.Peer()) || !strings.Contains(out.String(), "Checked just now") {
 		t.Errorf("a reachable string is not printed with the check:\n%s", out.String())
 	}
 }
@@ -132,17 +132,17 @@ func TestTheDaemonKeepsAPassAndAsksAgainAfterAFailure(t *testing.T) {
 // which tells a person where to look when this machine cannot reach them.
 func TestAColleagueWhoReachedUsIsSaidToHaveDone(t *testing.T) {
 	d, _, _ := authDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "vivid-gannet"); err != nil {
+	peer := testMachine(t)
+	if err := d.members.Allow(peer.Peer(), "vivid-gannet"); err != nil {
 		t.Fatal(err)
 	}
-	shareARoom(t, d, peer.PeerID)
-	if err := d.members.SetPeerEndpoint(peer.PeerID, "127.0.0.1:59998"); err != nil {
+	shareARoom(t, d, peer.Peer())
+	if err := d.members.SetPeerEndpoint(peer.Peer(), "127.0.0.1:59998"); err != nil {
 		t.Fatal(err)
 	}
 	find := func() *uiPeer {
 		for _, p := range d.peerStatus() {
-			if p.PeerID == peer.PeerID {
+			if p.PeerID == peer.Peer() {
 				p := p
 				return &p
 			}
@@ -152,9 +152,9 @@ func TestAColleagueWhoReachedUsIsSaidToHaveDone(t *testing.T) {
 	if p := find(); p == nil || p.HeardFrom != "" {
 		t.Fatalf("a colleague who has not made a request is described as having: %+v", p)
 	}
-	d.markPeerHeardFrom(peer.PeerID)
+	d.markPeerHeardFrom(peer.Peer())
 	d.peerMu.Lock()
-	d.heard[peer.PeerID] = time.Now().Add(-3 * time.Minute)
+	d.heard[peer.Peer()] = time.Now().Add(-3 * time.Minute)
 	d.peerMu.Unlock()
 	if p := find(); p == nil || p.HeardFrom != "3m" {
 		t.Fatalf("a request three minutes ago reads as %+v", p)

@@ -317,7 +317,7 @@ func TestTheMachineAtAnAddressIsFoundFromTheRecords(t *testing.T) {
 	if got := m.MachineAt("tc://nobody"); got != "" {
 		t.Errorf("an address nobody holds names %q", got)
 	}
-	user, machine := testIdentity(t).PeerID, testIdentity(t).PeerID
+	user, machine := testUserID(t), testMachine(t).PeerID
 	if err := m.SetMachineEndpoint(user, user, "tc://x"); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ func twoKeysDerivingOneName(t *testing.T) (string, string) {
 	t.Helper()
 	seen := map[string]string{}
 	for i := 0; i < 20000; i++ {
-		p := testIdentity(t).PeerID
+		p := testUserID(t)
 		if q, ok := seen[PeerName(p)]; ok {
 			return q, p
 		}
@@ -54,7 +54,7 @@ func TestColleaguesWhoseKeysDeriveOneNameAreBothRecorded(t *testing.T) {
 func TestADerivedNameTypedIntoACommandResolvesNothing(t *testing.T) {
 	m := testMembership(t)
 	a, b := twoKeysDerivingOneName(t)
-	c := testIdentity(t).PeerID
+	c := testUserID(t)
 	for p, name := range map[string]string{a: "alice", b: "bob", c: "carol"} {
 		if err := m.Allow(p, name); err != nil {
 			t.Fatal(err)
@@ -109,7 +109,7 @@ func TestADerivedNameStoredBeforeIsCleared(t *testing.T) {
 // name (D-313).
 func TestAnEmptyCopiedLabelLeavesTheName(t *testing.T) {
 	m := testMembership(t)
-	a := testIdentity(t).PeerID
+	a := testUserID(t)
 	if err := m.Allow(a, "alice"); err != nil {
 		t.Fatal(err)
 	}

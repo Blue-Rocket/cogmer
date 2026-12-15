@@ -65,7 +65,7 @@ func TestAMembershipStoreFromBeforeTheUserIdentityMigrates(t *testing.T) {
 	if err := os.MkdirAll(homeDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	alice, bob := testIdentity(t).PeerID, testIdentity(t).PeerID
+	alice, bob := testUserID(t), testUserID(t)
 	old, err := sql.Open("sqlite", filepath.Join(homeDir(), "membership.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func newIdentityFixture(t *testing.T) *identityFixture {
 	f.custody = *testCustodyNamed(t, u.key, f.user, f.machine, "laptop")
 	f.secondCustody = *testCustodyNamed(t, u.key, f.user, f.second, "desktop")
 	f.removal = u.remove(t, f.secondCustody.Machine)
-	f.change = SignListChange(f.machine, f.user, "colleague:"+testIdentity(t).PeerID, "carol", 1)
+	f.change = SignListChange(f.machine, f.user, "colleague:"+testUserID(t), "carol", 1)
 	return f
 }
 
@@ -349,7 +349,7 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 // was recorded for.
 func TestAMachinesAddressIsKeptPerMachine(t *testing.T) {
 	m := testMembership(t)
-	user, laptop, desktop := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	user, laptop, desktop := testUserID(t), testMachine(t).PeerID, testMachine(t).PeerID
 	if err := m.SetMachineEndpoint(laptop, user, "laptop.example:7777"); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func TestAMachinesAddressIsKeptPerMachine(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("the user's machines: %+v %v", got, err)
 	}
-	if err := m.SetMachineEndpoint(laptop, testIdentity(t).PeerID, "elsewhere:1"); err == nil {
+	if err := m.SetMachineEndpoint(laptop, testUserID(t), "elsewhere:1"); err == nil {
 		t.Error("a machine's address was accepted under another user")
 	}
 	if e, _ := m.MachineEndpoint(laptop); e != "laptop.example:9999" {
