@@ -1461,6 +1461,9 @@ colleague's until one tap of the user's passkey signs where it runs and the reti
 then, so that nobody who restores a machine, an operator included, can make a key speak for the
 user without the user.
 
+A machine brought back under a new key that was the user's default is the default again once the
+passkey signs, so that restoring a machine does not move the user's rooms to another machine.
+
 A machine brought back under a new key says so, with where to sign, in its status, on its page
 and in a line at the start of each Claude Code session on it, and the operator of a hosted
 machine also emails the user a link to the machine's page, where one tap of the passkey signs,

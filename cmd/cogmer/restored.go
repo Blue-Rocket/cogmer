@@ -139,6 +139,11 @@ func (d *Daemon) custodySigned() {
 		if err := d.members.retryPushesNow(); err != nil {
 			log.Printf("identity: the records owed were not made due: %v", err)
 		}
+		// The retirement of the old key stops a designation of it counting, so the new key takes
+		// that designation over at once, before the user's other machines settle on another
+		// default (carryDefault; D-443, the user's first machine is their default machine until
+		// the user designates another).
+		d.settleDefault()
 	}
 	d.inBackground(func() {
 		d.publishChain()

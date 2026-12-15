@@ -555,7 +555,8 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 // with no session here (D-443, the user's first machine is their default machine until the user
 // designates another). An enclave is left as it is, since the default joins no enclave for being
 // the default (D-374, an enclave is a room type fixed at creation). A machine that stops being the
-// default keeps the rooms it kept.
+// default keeps each room it kept until the new default's poll says it holds the room's turns, and
+// then holds the room only for its structure (handOverIfHeld).
 func (m *Membership) keepAsDefault(id *Identity) error {
 	if !id.HasUser() || id.Chain.IsTask() || inCloudContainer() || m.defaultMachine(id.User) != id.PeerID {
 		return nil
@@ -919,14 +920,22 @@ func (c ListChange) designatesItsSigner() bool {
 // record, so no designation of one counts (D-230, a cloud task or a cloud session is never a
 // machine of the user's own).
 func (m *Membership) defaultDesignation(user string) (ListChange, string, bool) {
+	return m.defaultDesignationCounting(user, nil)
+}
+
+// defaultDesignationCounting is defaultDesignation with the keys in also counted as machines of
+// the user's that count, whatever removes them, so that a restored machine finds the designation
+// that named its retired key (carryDefault).
+func (m *Membership) defaultDesignationCounting(user string, also map[string]bool) (ListChange, string, bool) {
 	rs, changes, err := m.IdentityRecords(user)
 	if err != nil {
 		return ListChange{}, "", false
 	}
 	st := Resolve(user, rs)
+	counts := func(k string) bool { return st.Current(k) || also[k] }
 	var named []ListChange
 	for _, c := range changes {
-		if c.Entry == entryDefault && st.Current(c.Signer) && st.Current(c.designee()) {
+		if c.Entry == entryDefault && counts(c.Signer) && counts(c.designee()) {
 			named = append(named, c)
 		}
 	}
@@ -967,14 +976,58 @@ func (m *Membership) settleDefault(id *Identity) error {
 	if err != nil {
 		return err
 	}
-	if !Resolve(id.User, rs).Current(id.PeerID) {
+	st := Resolve(id.User, rs)
+	if !st.Current(id.PeerID) {
 		return nil
+	}
+	if err := m.carryDefault(id, st, changes); err != nil {
+		return err
+	}
+	if _, changes, err = m.IdentityRecords(id.User); err != nil {
+		return err
 	}
 	c, k, ok := m.defaultDesignation(id.User)
 	switch {
 	case !ok:
 		return m.writeListChangeAt(id, entryDefault, id.PeerID, 0)
 	case k != id.PeerID || c.Counter == 0 || c.Signer == id.PeerID:
+		return nil
+	}
+	for _, o := range changes {
+		if o.Entry == entryDefault && o.Signer == id.PeerID && o.Counter == c.Counter && o.designee() == id.PeerID {
+			return nil
+		}
+	}
+	return m.writeListChangeAt(id, entryDefault, id.PeerID, c.Counter)
+}
+
+// carryDefault has a machine restored with a new key take over the designation that named its old
+// key, at that designation's counter, so that the default does not move to another machine when
+// the retirement of the old key makes the designation stop counting (D-367, a machine restored
+// from a copy taken while it ran is given a new key, and its old key is retired with every event
+// it signed still counting; D-443, the user's first machine is their default machine until the
+// user designates another). The old keys are the retired machines whose custody record gives this
+// machine's name with a lower serial, since a re-key certifies the new key under the machine's
+// name and the next serial of its counter (D-419, a machine given a new key after a restore waits
+// for its user's passkey to sign where it runs). The designation is the one that settles when
+// those keys count; a designation the user makes later, one higher, still outranks the one this
+// machine signs, as it outranks a default's own copy of its designation.
+func (m *Membership) carryDefault(id *Identity, st *UserState, changes []ListChange) error {
+	mine, ok := st.Machines[id.PeerID]
+	if !ok {
+		return nil
+	}
+	old := map[string]bool{}
+	for k, ms := range st.Machines {
+		if k != id.PeerID && ms.Retired && ms.Custody.Name == mine.Custody.Name && ms.Custody.Serial < mine.Custody.Serial {
+			old[k] = true
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	c, k, ok := m.defaultDesignationCounting(id.User, old)
+	if !ok || !old[k] {
 		return nil
 	}
 	for _, o := range changes {

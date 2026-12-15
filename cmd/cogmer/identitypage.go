@@ -78,6 +78,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// A command typed before the identity exists, which the daemon runs once it is made (D-394).
 	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
+	mux.HandleFunc("/machines/default", guardLocal(d.handleDesignateDefault))
 	// Removing a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
 	mux.HandleFunc("/machines/remove/propose", guardLocal(d.handleRemovePropose))
@@ -122,6 +123,10 @@ type machineView struct {
 	// Default is true for the user's default machine (D-443, the user's first machine is their
 	// default machine until the user designates another).
 	Default bool `json:"default,omitempty"`
+	// Hosted is true for a machine whose custody record says it is hosted, which serves the user's
+	// rooms while every computer of theirs is off, and false for a computer, which serves them only
+	// while it is awake (D-443).
+	Hosted bool `json:"hosted,omitempty"`
 	// Reach is "reachable", "not reachable", "not tried" or "checking", as this
 	// machine last found it.
 	Reach  string `json:"reach,omitempty"`
@@ -324,7 +329,8 @@ func (d *Daemon) machineViews() []machineView {
 	var out []machineView
 	def := d.members.defaultMachine(id.User)
 	for key, c := range d.members.countingMachines(id.User) {
-		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID, Default: key == def}
+		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID, Default: key == def,
+			Hosted: c.Where == CustodyHosted || (key == id.PeerID && id.Chain != nil && id.Chain.Hosting != nil)}
 		if !v.Self {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
@@ -343,6 +349,47 @@ func (d *Daemon) machineViews() []machineView {
 	}
 	sortMachineViews(out)
 	return out
+}
+
+// designateRequest names the machine the user chose as their default.
+type designateRequest struct {
+	Machine string `json:"machine"`
+}
+
+// handleDesignateDefault records the machine the user chose on the machines page as their default,
+// as an entry of the user's lists one more than the highest counter seen for it, so that it
+// outranks every designation this machine holds (D-443, the user's first machine is their default
+// machine until the user designates another; D-228, a user's colleagues, verifications, labels and
+// rooms belong to the user). Any machine of the user's that counts can be chosen, a hosted machine
+// the user declined as the default when it was added among them, and a cloud session, which is
+// none of the user's machines, cannot (D-230, a cloud task or a cloud session is never a machine of
+// the user's own). The user's other machines take the designation at the next exchange of the
+// lists, which this machine starts at once.
+func (d *Daemon) handleDesignateDefault(w http.ResponseWriter, r *http.Request) {
+	var req designateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id := d.id
+	if !id.HasUser() || d.isTask() || id.Chain.IsTask() {
+		writeJSON(w, identityResult{Error: "A cloud session chooses no default machine. Choose it on one of your own machines."})
+		return
+	}
+	if _, ok := d.members.countingMachines(id.User)[req.Machine]; !ok {
+		writeJSON(w, identityResult{Error: "That is not one of your machines."})
+		return
+	}
+	if d.members.defaultMachine(id.User) != req.Machine {
+		if err := d.members.designateDefault(id, req.Machine); err != nil {
+			writeJSON(w, identityResult{Error: err.Error()})
+			return
+		}
+		d.settleDefault()
+		d.notify()
+		d.inBackground(d.exchangeSelfLists)
+	}
+	writeJSON(w, identityResult{Status: "designated"})
 }
 
 // countingMachines is, for each machine of user that counts, its custody record that prevails,

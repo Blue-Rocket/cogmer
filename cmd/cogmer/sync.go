@@ -79,6 +79,11 @@ type syncResponse struct {
 	// never asks for again (D-376, a newcomer to an enclave receives its turns only from their
 	// admission on).
 	Before map[string]int64 `json:"before,omitempty"`
+	// HoldsNoTurns says that the answering machine holds the room only for its structure, so that
+	// a colleague's machine stops asking it for the room's turns (D-442, every non-cloud machine of
+	// a user holds the structure of the user's ordinary rooms; D-103, a room's sync targets are the
+	// machines from which a session has joined it and the default machine of each guest).
+	HoldsNoTurns bool `json:"holdsNoTurns,omitempty"`
 }
 
 // handleSync answers with what the caller is missing. It is a pull: a peer asks,
@@ -141,9 +146,12 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A machine that holds a room only for its structure answers a colleague's poll with no
-	// event, so that a colleague never takes a turn or an outline from it (D-442).
+	// event, so that a colleague never takes a turn or an outline from it, and says that it holds
+	// none of the room's turns, so that the colleague's machine stops asking it, as it asks an old
+	// default that handed the room over (D-442; D-443, the user's first machine is their default
+	// machine until the user designates another).
 	if structure && req.PeerID != d.ownUser() {
-		writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: []wireEvent{}})
+		writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: []wireEvent{}, HoldsNoTurns: true})
 		return
 	}
 	// Outlines go only to a machine of this machine's own user that holds the room's structure
@@ -214,7 +222,18 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			held[k], from[k] = v, v
 		}
 	}
-	d.notePolledHeld(store, room.RoomID, req.requestMachine(), req.PeerID, held, req.Outlines)
+	d.notePolledHeld(store, room, req.requestMachine(), req.PeerID, held, req.Outlines)
+	// A room this machine kept as the default is held here only for its structure once the new
+	// default's poll says it holds every turn here (D-443, the user's first machine is their
+	// default machine until the user designates another). This answer is then the structure's.
+	if room.kept() && req.PeerID == d.ownUser() {
+		if have, outlines, ok := d.defaultHeld(store, room.RoomID); ok {
+			d.handOverIfHeld(store, room, req.requestMachine(), req.PeerID, have, outlines)
+		}
+		if r, ok := d.members.StructureRoomByID(room.RoomID); ok {
+			room, structure = r, true
+		}
+	}
 	dropped, err := store.Dropped(room.RoomID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -806,6 +825,14 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	d.markPeerSeen(addr)
 	d.noteRoomAnswered(room.RoomID)
 	d.notePeerDropped(addr, room.RoomID, out.Dropped)
+	// A colleague's machine that holds the room only for its structure is no sync target for its
+	// turns, and is asked again only once its own request for the room's turns records it (D-103).
+	if out.HoldsNoTurns {
+		if err := d.members.ForgetColleagueRoomMachineAt(room.RoomID, addr, d.ownUser()); err != nil {
+			log.Printf("sync: could not stop asking %s for %s: %v", addr, room.RoomName, err)
+		}
+		return 0, false, nil
+	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -130,11 +130,18 @@ func (d *Daemon) writeOwedAtStop() {
 
 // notePolledHeld records what a machine's poll of a room said it held, and whether it asked
 // for outlines, and asks for the answer to be judged again when that differs from its last
-// poll.
-func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have map[string]int64, outlines bool) {
-	if !d.keepsOwed() || machine == "" {
+// poll. A machine that is not hosted records it only in a room it keeps as the default with no
+// session, and only for the user's default machine, whose polls say when the room is held there
+// (handOverIfHeld; D-443, the user's first machine is their default machine until the user
+// designates another).
+func (d *Daemon) notePolledHeld(store *Store, room Room, machine, user string, have map[string]int64, outlines bool) {
+	if machine == "" {
 		return
 	}
+	if !d.keepsOwed() && (!room.kept() || d.id == nil || !d.id.HasUser() || user != d.id.User || machine != d.members.defaultMachine(user)) {
+		return
+	}
+	roomID := room.RoomID
 	key := roomID + "\x00" + machine
 	enc, _ := json.Marshal(have) // a map encodes with its keys in order
 	if outlines {
@@ -158,6 +165,31 @@ func (d *Daemon) notePolledHeld(store *Store, roomID, machine, user string, have
 	o.last[key] = enc
 	o.mu.Unlock()
 	d.owedChanged()
+}
+
+// defaultHeld is what the user's default machine's last poll of a room said it held, and whether
+// it asked for outlines, as notePolledHeld recorded it, and false when it recorded no poll of the
+// default's.
+func (d *Daemon) defaultHeld(store *Store, roomID string) (map[string]int64, bool, bool) {
+	if d.id == nil || !d.id.HasUser() {
+		return nil, false, false
+	}
+	def := d.members.defaultMachine(d.id.User)
+	rows, err := store.PolledHeld(roomID)
+	if def == "" || err != nil {
+		return nil, false, false
+	}
+	have, outlines, found := map[string]int64{}, false, false
+	for _, h := range rows {
+		if h.Machine != def || h.User != d.id.User {
+			continue
+		}
+		found, outlines = true, h.Outlines
+		if h.Signer != "" {
+			have[h.Signer] = h.Through
+		}
+	}
+	return have, outlines, found
 }
 
 // owesAnything says whether any machine lacks something this machine holds. A record

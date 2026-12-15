@@ -174,9 +174,12 @@ CREATE TABLE IF NOT EXISTS held_outline_runs (
 );
 
 -- For each machine that polled the room, the sequence of each signer up to which its
--- last poll said it held the signer's events, kept only on a hosted machine, which
+-- last poll said it held the signer's events, kept on a hosted machine, which
 -- judges from it whether any machine lacks an event it holds (D-351, a hosted machine
--- keeps a file that says whether any machine lacks what it holds). A row whose signer
+-- keeps a file that says whether any machine lacks what it holds), and on any machine for
+-- the user's default machine, whose poll says when a room this machine kept as the default
+-- is held there (D-443, the user's first machine is their default machine until the user
+-- designates another). A row whose signer
 -- is empty says that the machine polled, which a poll that holds nothing shows by no
 -- other row. A store made before this table gains it when it opens, empty. outlines is 1
 -- for a machine that asked for the room's outlines, which is owed only the room's structure:

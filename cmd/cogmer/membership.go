@@ -1221,6 +1221,20 @@ func (m *Membership) RecordRoomMachine(roomID, machine, user string) error {
 	return err
 }
 
+// ForgetColleagueRoomMachineAt deletes the record that a colleague's machine listening at addr
+// holds a room's turns, once it answers that it holds only the room's structure, so that the room
+// is not asked of it again. own is this machine's user, whose machines are left as they are, since
+// the user's machines that hold a room's turns ask a structure holder for the room's structure
+// (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms). The
+// machine is recorded again when its own request for the room's turns is admitted (D-103, a room's
+// sync targets are the machines from which a session has joined it and the default machine of each
+// guest).
+func (m *Membership) ForgetColleagueRoomMachineAt(roomID, addr, own string) error {
+	_, err := m.db.Exec(`DELETE FROM room_machines WHERE room_id = ? AND user <> ? AND machine_key IN
+		(SELECT machine_key FROM machines WHERE endpoint = ? AND user <> ?)`, roomID, own, addr, own)
+	return err
+}
+
 // RecordStructureMachine records that machine, a machine of user, asked this machine for a
 // room's outlines, so that it holds the room's structure apart from its turns (D-442, every
 // non-cloud machine of a user holds the structure of the user's ordinary rooms). It does not

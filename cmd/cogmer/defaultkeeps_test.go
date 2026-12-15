@@ -292,9 +292,9 @@ func TestASessionJoiningAKeptRoomMakesItsShowOnlyChoice(t *testing.T) {
 }
 
 // When the user's lists come to name another default, the old one goes on keeping the rooms it
-// kept and the new one keeps those it held only for their structure, until the hand-over between
-// defaults is written (D-443, the user's first machine is their default machine until the user
-// designates another).
+// kept, and serving them, until the new one, which keeps those it held only for their structure,
+// has fetched their turns, and then holds them only for their structure (D-443, the user's first
+// machine is their default machine until the user designates another).
 func TestAnOldDefaultKeepsItsRoomsWhenTheListsNameAnother(t *testing.T) {
 	a, b, c, room := structureHolder(t, "FROM THE DESK")
 	for i := 0; i < 2; i++ {
@@ -311,7 +311,12 @@ func TestAnOldDefaultKeepsItsRoomsWhenTheListsNameAnother(t *testing.T) {
 		t.Fatalf("the default is %q, not the designated machine", got)
 	}
 	if !keptOn(t, a, room.RoomID) || !holds(t, a, room, "FROM THE DESK") {
-		t.Error("the old default gave up the room's turns with no hand-over")
+		t.Error("the old default gave up the room's turns before the new default held them")
+	}
+	// A poll by a machine that is not the default hands nothing over.
+	pullOn(t, b, a.addr)
+	if !keptOn(t, a, room.RoomID) || !holds(t, a, room, "FROM THE DESK") {
+		t.Error("the old default gave up the room's turns on a poll by a machine that is not the default")
 	}
 	if !keptOn(t, c, room.RoomID) {
 		t.Fatal("the new default does not keep the room")
@@ -321,5 +326,8 @@ func TestAnOldDefaultKeepsItsRoomsWhenTheListsNameAnother(t *testing.T) {
 	}
 	if !holds(t, c, room, "FROM THE DESK") {
 		t.Error("the new default did not fetch the room's turns")
+	}
+	if keptOn(t, a, room.RoomID) || holds(t, a, room, "FROM THE DESK") {
+		t.Error("the old default still keeps the room's turns once the new default holds them")
 	}
 }

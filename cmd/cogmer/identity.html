@@ -478,7 +478,8 @@ function machines(msg){
   }
   const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b>${m.default ? ' <span class="hint">default machine</span>' : ''}</td>
       <td class="hint">${esc(reachText(m))}</td>
-      <td><button data-rename="${esc(m.machine)}">Rename</button>
+      <td>${m.default ? '' : `<button data-default="${esc(m.machine)}">Make default</button>
+          `}<button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
     ${pendingCard()}
@@ -500,8 +501,37 @@ function machines(msg){
     catch(e){ b.textContent = 'Select the line below to copy it'; if(!el('installLine')) b.insertAdjacentHTML('afterend', `<code class="fp" id="installLine">${esc(b.dataset.copy)}</code>`); }
   };
   wireCustody();
+  document.querySelectorAll('[data-default]').forEach(b => b.onclick = () => chooseDefault(b.dataset.default));
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
+}
+
+// --- choosing the default machine (D-443) ---
+
+// The default machine keeps every ordinary room the user is in, so the page says so before the user
+// chooses one, and says for a computer that it serves the rooms only while it is awake (D-443, the
+// user's first machine is their default machine until the user designates another). The machine
+// that was the default keeps the rooms a session joined on it and gives up the others once the new
+// one holds them. Any of the user's machines can be chosen, a hosted machine the user declined as
+// the default when it was added among them.
+function chooseDefault(machine){
+  const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
+  const was = (state.machines||[]).find(x => x.default);
+  show(`<p class="lead">Make ${esc(m.name)} your default machine?</p>
+    <div class="card"><p style="margin:0 0 6px">Your default machine keeps a copy of every ordinary room you are in, your
+      colleagues' turns included, so that your cloud sessions have each room's history and your colleagues' new turns
+      while your other machines are off. Enclaves are not affected.</p>
+      ${m.hosted ? '' : `<p style="margin:0 0 6px">${esc(m.name)} is a computer, so it serves your rooms only while it is
+      awake. A cloud session that starts while it sleeps has no history of a room from your own machines.</p>`}
+      ${was ? `<p style="margin:0 0 6px">${esc(was.name)} then keeps only the rooms a session joined on it, once
+      ${esc(m.name)} holds the others.</p>` : ''}
+      <div class="row"><button id="makeDefault">Make ${esc(m.name)} the default</button><button id="back">Back</button></div></div>`);
+  el('makeDefault').onclick = async () => {
+    const res = await post('/machines/default', {machine}).catch(e => ({error:e.message}));
+    if(!res.error) state = await post('/identity/state').catch(() => state);
+    machines(res.error);
+  };
+  el('back').onclick = () => machines();
 }
 
 // --- removing a machine (D-220) ---
