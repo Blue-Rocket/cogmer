@@ -338,6 +338,8 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 	// Identity records, fetched by hash and pushed until acknowledged (D-221, D-225).
 	mux.HandleFunc("/identity/fetch", d.handleIdentityFetch)
 	mux.HandleFunc("/identity/push", d.handleIdentityPush)
+	// A cutoff pushed by a guest's machine that holds only the room's structure (D-444).
+	mux.HandleFunc("/room/cutoff", d.handleRoomCutoff)
 	d.selfPeerRoutes(mux)
 	// A machine joining this machine's user, which presents a custody record in place of a
 	// chain, reaches the route that adds it and no other (D-398, a machine is added with the

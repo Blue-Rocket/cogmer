@@ -186,7 +186,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   room, and asks them for its guest list and an outline of each turn, without the turn's text, so
   that they learn it holds the room only that way. It never asks a colleague's machine for such
   a room, and answers a colleague's machine that asks for it with no turn and a statement that it
-  holds none of the room's turns, so that the colleague's machine stops asking it.
+  holds none of the room's turns, so that the colleague's machine stops asking it. When it marks
+  where a removed machine's turns stop counting in a room none of your machines keeps the turns
+  of, it sends that mark to the room's colleagues, and nothing else of the room.
 - Everything your machine sends carries the record that ties it to you, which your passkey and
   this machine both signed: your identifier, this machine's name and number, and where you said it
   runs. Your own machines also send each other those records of each of your machines, which

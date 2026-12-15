@@ -278,21 +278,26 @@ func (d *Daemon) holdsStructure(machine, room string) bool {
 }
 
 // postCutoff writes a cutoff as the room's next event from this machine and caches the room's
-// cutoffs, so that the next judgement of the removed key's events reads it.
+// cutoffs, so that the next judgement of the removed key's events reads it, and owes it to the
+// room's colleagues when no machine of the user's keeps the room's turns (oweCutoff).
 func (d *Daemon) postCutoff(store *Store, room Room, notice [32]byte, machine string, last int64) error {
 	raw, err := json.Marshal(cutoffContent{Format: cutoffFormat, Notice: hex.EncodeToString(notice[:]), Machine: machine, Last: last})
 	if err != nil {
 		return err
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	if _, err := d.appendLocal(store, room, "", EventMachineCutoff, string(raw), nil); err != nil {
-		return err
+	ev, err := d.appendLocal(store, room, "", EventMachineCutoff, string(raw), nil)
+	if err == nil {
+		err = d.refreshCutoffs(store, room.RoomID)
 	}
-	if err := d.refreshCutoffs(store, room.RoomID); err != nil {
+	d.mu.Unlock()
+	if err != nil {
 		return err
 	}
 	log.Printf("identity: posted the cutoff of %s in %s, after its turn %d", PeerName(machine), room.RoomName, last)
+	// Colleagues never poll a machine that holds only a room's structure, so in a room none of the
+	// user's machines keeps the turns of, the cutoff is sent to them (D-444).
+	d.oweCutoff(room, ev, machine)
 	d.notify()
 	return nil
 }

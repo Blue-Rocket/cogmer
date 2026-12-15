@@ -949,31 +949,19 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		}
 
 		// A change to the guest list or a cutoff holds no conversation, so it is stored
-		// whenever it verifies and its machine counts for its user, whoever its author is
-		// to this machine: every guest computes the list and the cutoffs from the same
-		// events, and ResolveGuests and the user's records decide which of them count
-		// (D-235, a room's one guest list; D-220, a removal is a notice, and each room's
-		// cutoff is an event the user's machines post).
-		// Only a machine that speaks for a user writes one, so one under an older
-		// scheme, or whose content does not read as its kind, is refused.
+		// whenever it verifies and its machine counts for its user (takeStructureEvent).
 		if structureChange {
-			if !validStructureEvent(ev) {
-				log.Printf("sync: REJECTED event %.12s from %s — a change to the room's structure that is not one signed for a user", ev.EventID, addr)
-				rejected++
-				continue
-			}
-			if err := d.judgeEvent(&ev); errors.Is(err, errNotCounting) {
-				notCounting++
-				d.refuse(store, &ev)
-				continue
-			} else if err != nil {
-				log.Printf("sync: REJECTED event %.12s from %s — %v", ev.EventID, addr, err)
-				rejected++
-				continue
-			}
-			res, err := store.Insert(&ev)
+			res, refused, err := d.takeStructureEvent(store, &ev)
 			if err != nil {
 				return stored, false, err
+			}
+			if errors.Is(refused, errNotCounting) {
+				notCounting++
+				continue
+			} else if refused != nil {
+				log.Printf("sync: REJECTED event %.12s from %s — %v", ev.EventID, addr, refused)
+				rejected++
+				continue
 			}
 			switch res {
 			case InsertStored:
@@ -1108,6 +1096,33 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		go d.nudgeRoomExcept(room.RoomID, addr)
 	}
 	return stored, out.More, nil
+}
+
+// errNotStructure refuses an event of a structure type that does not read as its kind.
+var errNotStructure = errors.New("a change to the room's structure that is not one signed for a user")
+
+// takeStructureEvent stores a change to the guest list or a cutoff, an event that verified and is
+// signed for the room it is stored in, whenever its content reads as its kind and its machine
+// counts for its user, whoever its author is to this machine: every guest computes the list and
+// the cutoffs from the same events, and ResolveGuests and the user's records decide which of them
+// count (D-235, a room's one guest list; D-220, a removal is a notice, and each room's cutoff is an
+// event the user's machines post). Only a machine that speaks for a user writes one, so one under
+// an older scheme, or whose content does not read as its kind, is refused. refused says why the
+// event was not taken, errNotCounting for a machine past its cutoff or not yet certified here,
+// whose sequence is then recorded as refused, and err is a failure of the store. The caller
+// computes the room's list and cutoffs again from what was stored. Called with d.mu held.
+func (d *Daemon) takeStructureEvent(store *Store, ev *Event) (res InsertResult, refused, err error) {
+	if !validStructureEvent(*ev) {
+		return 0, errNotStructure, nil
+	}
+	if err := d.judgeEvent(ev); errors.Is(err, errNotCounting) {
+		d.refuse(store, ev)
+		return 0, err, nil
+	} else if err != nil {
+		return 0, err, nil
+	}
+	res, err = store.Insert(ev)
+	return res, nil, err
 }
 
 // refuse records that this machine refused an event whose machine is past a cutoff
