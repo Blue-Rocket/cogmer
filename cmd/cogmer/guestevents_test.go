@@ -26,7 +26,10 @@ func newFounder(t *testing.T, id *Identity, u *testUser, rooms int) (*offlinePee
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.Close() })
-	d := &Daemon{id: id, members: m, stores: map[string]*Store{}}
+	// The daemon keeps the state directory it was made in from the start, so that a hosted
+	// machine's owed file, written half a second after the first event it stores, is never
+	// written to the home of whichever test runs next.
+	d := &Daemon{id: id, members: m, stores: map[string]*Store{}, home: homeDir()}
 	d.askRooms = func(_ string, rooms []Room) []Room { return rooms }
 	t.Cleanup(d.closeStores)
 	var out []Room

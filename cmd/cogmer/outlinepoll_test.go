@@ -360,7 +360,6 @@ func TestAnOutlineOwedToAStructureHolderDoesNotKeepAHostedMachineOwing(t *testin
 	op := newTestOperator(t)
 	ana := newPasskeyTestUser(t, "ana")
 	h, rooms := newFounder(t, op.hostedMachine(t, ana, "hosted", "0wed."+testDomain), ana, 1)
-	h.d.home = t.TempDir()
 	room := rooms[0]
 	if !h.d.keepsOwed() {
 		t.Fatal("the hosted machine keeps no file, so this test shows nothing")
