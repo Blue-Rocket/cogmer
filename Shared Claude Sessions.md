@@ -1420,11 +1420,11 @@ and every room is marked as for any removal, so that its turns are not held back
 the machine being removed would mark the rooms itself after its own removal, past where its own
 turns stop counting, where the marks would not count, and no other machine would mark them.
 
-The page that removes a machine lists the machine's newest turns, in each room whose turns the
-removing machine holds, by when each
-was written and how each begins. Choosing a turn from the list names that turn as the last
-that counts, so that a user who remembers when a machine was lost need not know a turn's
-number.
+The page that removes a machine says, in each room whose turns the removing machine holds, which
+of the machine's turns is the last that counts, by when it was written and how it begins, and how
+many of its later turns will not count, or that none of its turns count, and lists the machine's
+newest turns there the same way. Choosing a turn from the list names that turn as the last that
+counts, so that a user who remembers when a machine was lost need not know a turn's number.
 
 A hosted machine that its operator brings back from a copy taken while it ran returns
 under a new key, and its old key is refused when it connects or syncs, with none of its

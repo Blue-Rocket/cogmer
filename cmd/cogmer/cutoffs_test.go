@@ -4,6 +4,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -314,5 +317,145 @@ func TestCutoffsChosenOnTheRemovalPageArePostedByThePagesMachineAlone(t *testing
 	st := c.d.members.UserState(c.d.id.User, nil)
 	if !st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, chosen) || st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, last) {
 		t.Fatal("the other machine does not count the removed machine's turns up to the chosen cutoff")
+	}
+}
+
+// removalPageRunner runs the identity page's script under node with a daemon whose removal route
+// proposes the cutoffs in the file given, opens the cutoff step for the answer given, runs the steps
+// given, each a room's index and the turn picked there or "confirm", and prints, as JSON, what the
+// step shows at the start, what each room's sentence says after each pick, and the cutoffs that the
+// removal was sent with.
+const removalPageRunner = `const fs = require('fs'), vm = require('vm');
+const [page, proposalFile, answer, steps] = process.argv.slice(2);
+const html = fs.readFileSync(page, 'utf8');
+const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
+const proposal = JSON.parse(fs.readFileSync(proposalFile, 'utf8'));
+const els = {};
+const text = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+globalThis.document = {
+  getElementById: (id) => (els[id] ??= { id, innerHTML: '', onclick: null, value: '' }),
+  createElement: () => { const o = { innerHTML: '' }; Object.defineProperty(o, 'textContent', { set(v) { o.innerHTML = text(v); } }); return o; },
+  querySelectorAll: () => [],
+};
+globalThis.location = { hash: '#machines', pathname: '/identity', origin: 'http://127.0.0.1:4782' };
+globalThis.history = { replaceState() {} };
+const sent = [];
+globalThis.fetch = async (path, opts) => {
+  const body = opts && opts.body ? JSON.parse(opts.body) : {};
+  if (path === '/machines/remove/propose') return { ok: true, json: async () => proposal };
+  if (path === '/machines/remove') { sent.push(body); return { ok: true, json: async () => ({ error: 'stopped by the test' }) }; }
+  return { ok: true, json: async () => ({ hasUser: true, passkey: true, machines: [] }), text: async () => '' };
+};
+vm.runInThisContext(script);
+(async () => {
+  await new Promise(r => setTimeout(r, 10));
+  await removePropose('desk', answer);
+  const out = { shown: els.stage.innerHTML, said: [], sent };
+  for (const step of JSON.parse(steps)) {
+    if (step === 'confirm') { els.confirm.onclick(); await new Promise(r => setTimeout(r, 10)); continue; }
+    pickCutoff(step[0], step[1]);
+    out.said.push(els['say' + step[0]].innerHTML);
+  }
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
+})();
+`
+
+type removalPageRun struct {
+	Shown string          `json:"shown"`
+	Said  []string        `json:"said"`
+	Sent  []removeRequest `json:"sent"`
+}
+
+// runRemovalPage runs the removal page's cutoff step under node for proposal and answer, taking
+// steps in order, or skips without node.
+func runRemovalPage(t *testing.T, proposal removeProposeResponse, answer string, steps ...any) removalPageRun {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed, so the identity page's script cannot run here")
+	}
+	dir := t.TempDir()
+	rawProposal, _ := json.Marshal(proposal)
+	rawSteps, _ := json.Marshal(steps)
+	page, proposalFile, runner := filepath.Join(dir, "identity.html"), filepath.Join(dir, "proposal.json"), filepath.Join(dir, "run.cjs")
+	for f, b := range map[string]string{page: identityPageSrc, proposalFile: string(rawProposal), runner: removalPageRunner} {
+		if err := os.WriteFile(f, []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(node, runner, page, proposalFile, answer, string(rawSteps))
+	cmd.Env = append(os.Environ(), "TZ=UTC")
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, raw)
+	}
+	var run removalPageRun
+	if err := json.Unmarshal(raw, &run); err != nil {
+		t.Fatalf("the runner printed %s: %v", raw, err)
+	}
+	run.Shown = strings.Join(strings.Fields(run.Shown), " ")
+	return run
+}
+
+// The removal page presents each room's cutoff as a turn: the room's name, the turn its turns count
+// up to by when it was written and how it begins, and how many of the machine's later turns will not
+// count, or that none of its turns count. The machine's newest turns are listed open under it, with
+// the proposed turn picked and none of them as the earliest choice, each prompt labelled as the
+// removed machine's and each reply as the assistant's. Picking a turn moves the cutoff and the
+// sentence, and the removal is sent with the cutoffs picked, or with none when the user picked the
+// proposals (D-220, a removal is a notice, and each room's cutoff is an event the user's machines
+// post). The proposal here names a sequence past the newest turn, as when the machine's last event
+// held is a change to the guest list, and picking that turn again keeps the proposal.
+func TestTheRemovalPageGivesEachRoomsCutoffAsATurnAndMovesItWhenOneIsPickedInNode(t *testing.T) {
+	turns := []heldTurn{
+		{Sequence: 10, At: "2026-12-14T15:12:00Z", Kind: EventUserPrompt, Text: "can you check the migration before we ship the release candidate tonight"},
+		{Sequence: 9, At: "2026-12-14T15:10:00Z", Kind: EventAssistantMessage, Text: "the tests pass"},
+		{Sequence: 8, At: "2026-12-14T15:09:00Z", Kind: EventUserPrompt, Text: "run the tests"},
+		{Sequence: 5, At: "2026-12-13T09:00:00Z", Kind: EventAssistantMessage, Text: "done <b>here</b>"},
+	}
+	proposal := removeProposeResponse{Name: "desk", Rooms: []removalRoom{{Room: "r1", RoomName: "design", Last: 12, Proposed: 12, Turns: turns}}}
+
+	run := runRemovalPage(t, proposal, removeWiped, []any{0, 8}, []any{0, 5}, []any{0, 0}, []any{0, 12}, "confirm", []any{0, 9}, "confirm")
+	for _, want := range []string{
+		"<b>design</b> — <span id=\"say0\">counts up to <i>Dec 14, 3:12 PM: 'can you check the migration before we…'</i>.</span>",
+		`<input type="radio" name="cut0" data-room="0" value="12" checked><span><span class="hint">Dec 14, 3:12 PM · prompt</span> can you check the migration`,
+		`value="9"><span><span class="hint">Dec 14, 3:10 PM · assistant</span> the tests pass</span>`,
+		`value="0"><span>None of its turns</span>`,
+		"done &lt;b&gt;here&lt;/b&gt;",
+	} {
+		if !strings.Contains(run.Shown, want) {
+			t.Errorf("the cutoff step does not show %q:\n%s", want, run.Shown)
+		}
+	}
+	for _, gone := range []string{`type="number"`, "<details", ">you<"} {
+		if strings.Contains(run.Shown, gone) {
+			t.Errorf("the cutoff step shows %q:\n%s", gone, run.Shown)
+		}
+	}
+	wantSaid := []string{
+		"counts up to <i>Dec 14, 3:09 PM: 'run the tests'</i>. 2 later turns won't count.",
+		"counts up to <i>Dec 13, 9:00 AM: 'done &lt;b&gt;here&lt;/b&gt;'</i>. 3 later turns won't count.",
+		"none of its turns count.",
+		"counts up to <i>Dec 14, 3:12 PM: 'can you check the migration before we…'</i>.",
+		"counts up to <i>Dec 14, 3:10 PM: 'the tests pass'</i>. 1 later turn won't count.",
+	}
+	if strings.Join(run.Said, "\n") != strings.Join(wantSaid, "\n") {
+		t.Errorf("picking turns says\n%s\nnot\n%s", strings.Join(run.Said, "\n"), strings.Join(wantSaid, "\n"))
+	}
+	if len(run.Sent) != 2 || run.Sent[0].Cutoffs != nil || run.Sent[1].Cutoffs["r1"] != 9 || run.Sent[1].Answer != removeWiped {
+		t.Errorf("the removal was sent as %+v, not first with the proposals and then with turn 9", run.Sent)
+	}
+
+	proposal.Rooms[0].Proposed = 0
+	others := runRemovalPage(t, proposal, removeOthersCanUse, []any{0, 10}, "confirm")
+	if !strings.Contains(others.Shown, `<b>design</b> — <span id="say0">none of its turns count.</span>`) ||
+		!strings.Contains(others.Shown, `value="0" checked><span>None of its turns</span>`) {
+		t.Errorf("for a machine someone else could use, the cutoff step shows:\n%s", others.Shown)
+	}
+	if len(others.Said) != 1 || others.Said[0] != "counts up to <i>Dec 14, 3:12 PM: 'can you check the migration before we…'</i>." {
+		t.Errorf("picking the newest turn says %q", others.Said)
+	}
+	if len(others.Sent) != 1 || others.Sent[0].Cutoffs["r1"] != 10 {
+		t.Errorf("the removal was sent as %+v, not with turn 10", others.Sent)
 	}
 }
