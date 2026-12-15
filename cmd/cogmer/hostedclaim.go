@@ -117,6 +117,11 @@ type hostedJoinRequest struct {
 	User       string         `json:"user"`
 	Credential string         `json:"credential"`
 	Machines   []string       `json:"machines,omitempty"`
+	// Default is the box the account service's add page showed, ticked or not, when the user's
+	// default machine is not hosted, and is absent when the page showed none (D-439, a user with an
+	// identity gets a hosted machine through the account service, whose add page offers it as the
+	// default).
+	Default *bool `json:"default,omitempty"`
 }
 
 // hostedMachineName is the name a hosted machine carries among its user's machines, as when its
@@ -169,7 +174,39 @@ func (d *Daemon) handleHostedJoin(w http.ResponseWriter, r *http.Request) {
 	if req.Credential != "" {
 		filed, _ = taskLookup(d, req.Credential)
 	}
-	writeJSON(w, d.joinUser(user, signed, signed.Name, req.Machines, filed))
+	res := d.joinUser(user, signed, signed.Name, req.Machines, filed)
+	if res.Status == "joined" {
+		d.recordDefaultBox(req.Default)
+	}
+	writeJSON(w, res)
+}
+
+// recordDefaultBox records in the user's lists, once this machine has joined the identity, the box
+// the add page showed: ticked, as a designation of this machine as the default one above the highest
+// seen, and unticked, as the user declining it, so that no page proposes it as the default again,
+// though the machines page still lets the user designate it (D-439, a user with an identity gets a
+// hosted machine through the account service, whose add page offers it as the default; D-443, the
+// user's first machine is their default machine until the user designates another; D-228, a user's
+// colleagues, verifications, labels and rooms belong to the user). A page that showed no box records
+// nothing.
+func (d *Daemon) recordDefaultBox(ticked *bool) {
+	if ticked == nil {
+		return
+	}
+	id := d.id
+	var err error
+	if *ticked {
+		err = d.members.designateDefault(id, id.PeerID)
+	} else {
+		err = d.members.writeListChange(id, entryDeclinedDefault+id.PeerID, true)
+	}
+	if err != nil {
+		log.Printf("add: the box the add page showed was not recorded: %v", err)
+		return
+	}
+	d.settleDefault()
+	d.notify()
+	d.inBackground(d.exchangeSelfLists)
 }
 
 // errCustodySerial is a custody record handed to this machine whose serial is not its counter's
