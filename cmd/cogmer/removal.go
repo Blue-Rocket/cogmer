@@ -383,9 +383,11 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 // keepRemoval keeps a notice the passkey signed, with the cutoffs the user chose for it room by
 // room, which this machine posts in the rooms it holds, and otherwise posts the cutoffs this
 // machine owes for it as for any notice (D-444, each machine of the user that finds no cutoff
-// following from a removal notice in a room whose structure it holds posts one). A machine the user
-// said is in their hands is owed the request to erase its key (D-252), and a machine that removed
-// itself erases its own key once the notice is delivered (eraseOnceDelivered).
+// following from a removal notice in a room whose structure it holds posts one). The notice is owed
+// to the domain's copy of chains (D-402, every machine's custody record is filed with the domain's
+// copy of chains). A machine the user said is in their hands is owed the request to erase its key
+// (D-252), and a machine that removed itself erases its own key once the notice is filed and
+// delivered (eraseOnceDelivered).
 func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64) (identityResult, error) {
 	raw, err := json.Marshal(notice)
 	if err != nil {
@@ -398,6 +400,9 @@ func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64)
 		}
 	}
 	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, notice.User, raw); err != nil {
+		return identityResult{}, err
+	}
+	if err := d.oweFiling(h); err != nil {
 		return identityResult{}, err
 	}
 	if notice.Machine == d.id.PeerID {

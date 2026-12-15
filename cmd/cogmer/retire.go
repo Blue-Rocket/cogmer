@@ -30,8 +30,8 @@ import (
 // machine erase its key. Whether or when the machine answers changes neither the notice nor any
 // cutoff.
 //
-// A machine that removes itself is asked nothing: it erases its key once its notice is delivered
-// (eraseOnceDelivered).
+// A machine that removes itself is asked nothing: it erases its key once its notice is filed with
+// the domain's copy of chains and delivered (eraseOnceDelivered).
 
 // selfRetireTag is the purpose tag of a request to erase a machine's key, so that its
 // signature can be taken for no other request.
@@ -326,9 +326,13 @@ func (d *Daemon) askErasures(now time.Time) int {
 }
 
 // eraseOnceDelivered erases this machine's key and ends its daemon once it has removed itself and
-// its notice is delivered: acknowledged by every colleague and each of the user's other machines
-// it is owed to, or given up on after the week of failed attempts (D-252; D-268). Until then it
-// keeps the key, which each delivery needs. It reports whether it erased the key.
+// its notice is filed and delivered: taken by the domain's copy of chains (D-402, every machine's
+// custody record is filed with the domain's copy of chains) and acknowledged by every colleague and
+// each of the user's other machines it is owed to, or given up on for any of them after the week of
+// failed attempts (D-252, a removed machine the user holds is asked to erase its key when it next
+// answers; D-268, a record is owed to no removed machine and for no more than a week of failed
+// attempts). Each of those is a row of identity_push for the notice. Until then it keeps the key,
+// which each delivery to a machine needs. It reports whether it erased the key.
 func (d *Daemon) eraseOnceDelivered() bool {
 	id := d.id
 	own := id.RemovedItself

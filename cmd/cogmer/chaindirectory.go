@@ -17,7 +17,8 @@ import (
 // is a passkey for their domain's site), reached over HTTPS. A machine files with
 // POST /chains/<credential> and a body of the user, the certificates of the machine when an
 // operator hosts it, the user's stamp and the machine's own custody record (D-402, every machine's
-// custody record is filed with the domain's copy of chains), and a lookup is
+// custody record is filed with the domain's copy of chains), or of the user and the removal
+// notices the machine made, retirements included, and a lookup is
 // GET /chains/<credential>, which answers every user filed under the credential as filedChain
 // encodes it, or 404 when there is none. The copy answers a refusal with {"error": <why>}.
 
@@ -50,6 +51,10 @@ type publishBody struct {
 	Hosting  []Hosting      `json:"hosting,omitempty"`
 	Stamp    *UserStamp     `json:"stamp,omitempty"`
 	Machines []FiledMachine `json:"machines,omitempty"`
+	// Removals are removal notices this machine made, each of which the copy files only when it
+	// verifies under the user's key, and leaves the machine it removes out of every lookup after
+	// (D-402).
+	Removals []Removal `json:"removals,omitempty"`
 }
 
 func (h *httpDirectory) address(credential string) string {
@@ -68,8 +73,8 @@ func copyRefusal(resp *http.Response) error {
 	return fmt.Errorf("the copy at %s answered %d", resp.Request.URL.Host, resp.StatusCode)
 }
 
-func (h *httpDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
-	pb := publishBody{User: user, Hosting: hosting, Stamp: stamp}
+func (h *httpDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine, removals []Removal) error {
+	pb := publishBody{User: user, Hosting: hosting, Stamp: stamp, Removals: removals}
 	if machine != nil {
 		pb.Machines = []FiledMachine{*machine}
 	}

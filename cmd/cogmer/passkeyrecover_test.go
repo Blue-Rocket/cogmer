@@ -12,16 +12,41 @@ import (
 // keeping the highest serial of each machine and dropping none a filing leaves out, a hosted
 // machine's certificates only when they verify and name that user, keeping the latest of each
 // hosted machine, and a stamp only when it stamps the user, keeping one held when a filing has
-// none, as the copy does (D-402, every machine's custody record is filed with the domain's copy of
-// chains).
+// none, and a removal notice, a retirement included, only when it verifies under the user's key,
+// leaving the machine it removes out of every lookup after, as the copy does (D-402, every
+// machine's custody record is filed with the domain's copy of chains). down makes it refuse every
+// filing, as a copy that cannot be reached does, and tries counts every filing sent to it.
 type fakeDirectory struct {
-	mu    sync.Mutex
-	filed map[string][]filedChain // by credential
+	mu       sync.Mutex
+	filed    map[string][]filedChain // by credential
+	removals map[string][]Removal    // by user
+	down     bool
+	tries    int
 }
 
-func newFakeDirectory() *fakeDirectory { return &fakeDirectory{filed: map[string][]filedChain{}} }
+func newFakeDirectory() *fakeDirectory {
+	return &fakeDirectory{filed: map[string][]filedChain{}, removals: map[string][]Removal{}}
+}
 
-func (f *fakeDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
+func (f *fakeDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine, removals []Removal) error {
+	f.mu.Lock()
+	f.tries++
+	down := f.down
+	f.mu.Unlock()
+	if down {
+		return errors.New("the copy cannot be reached")
+	}
+	for _, n := range removals {
+		if n.User != user || n.Verify() != nil {
+			return errors.New("the removal notice does not verify under the user's key")
+		}
+	}
+	if machine == nil && len(removals) > 0 {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.removals[user] = append(f.removals[user], removals...)
+		return nil
+	}
 	// A record signed with its user left empty is filed under the user whose passkey signed it
 	// (D-373, the user's passkey attests where each of their machines runs).
 	if machine == nil || (machine.Custody.User != "" && machine.Custody.User != user) || machine.Custody.VerifyFor(user, machine.Custody.Machine) != nil {
@@ -38,6 +63,7 @@ func (f *fakeDirectory) Publish(user, credential string, hosting []Hosting, stam
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.removals[user] = append(f.removals[user], removals...)
 	for i, c := range f.filed[credential] {
 		if c.User == user {
 			f.filed[credential][i].Hosting = withHosted(c.Hosting, hosted)
@@ -92,7 +118,43 @@ func (f *fakeDirectory) Lookup(credential string) ([]filedChain, error) {
 	if len(f.filed[credential]) == 0 {
 		return nil, errors.New("no such passkey")
 	}
-	return f.filed[credential], nil
+	var out []filedChain
+	for _, c := range f.filed[credential] {
+		removed := map[string]bool{}
+		for _, n := range f.removals[c.User] {
+			removed[n.Machine] = true
+		}
+		kept := c
+		kept.Machines = nil
+		for _, m := range c.Machines {
+			if !removed[m.Custody.Machine] {
+				kept.Machines = append(kept.Machines, m)
+			}
+		}
+		out = append(out, kept)
+	}
+	return out, nil
+}
+
+// filedRemovals is each removal notice the copy files for user.
+func (f *fakeDirectory) filedRemovals(user string) []Removal {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Removal(nil), f.removals[user]...)
+}
+
+// sent is how many filings were sent to the copy, taken or refused.
+func (f *fakeDirectory) sent() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tries
+}
+
+// setDown makes the copy refuse every filing, or take them again.
+func (f *fakeDirectory) setDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
 }
 
 // A machine whose custody record the user's passkey signed, which none of the user's machines
