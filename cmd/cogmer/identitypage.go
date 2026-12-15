@@ -96,6 +96,7 @@ func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/self/lists", d.handleSelfLists)
 	mux.HandleFunc("/self/fetch", d.handleSelfFetch)
 	mux.HandleFunc("/self/retire", d.handleSelfRetire)
+	mux.HandleFunc("/self/erase", d.handleEraseHandOff)
 }
 
 func (d *Daemon) handleIdentityPage(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +170,10 @@ type identityState struct {
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
-	// Cloud is true in a cloud session, whose page adds, removes and certifies nothing.
+	// Cloud is true in a cloud session, whose page lists the user's machines and removes them, and
+	// adds, renames, certifies and makes the default none of them (D-230, a cloud task or a cloud
+	// session is never a machine of the user's own; D-220, a removal is a notice, and each room's
+	// cutoff is an event the user's machines post).
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
 	// NeedsCustody is true for a passkey user's machine whose chain carries no custody

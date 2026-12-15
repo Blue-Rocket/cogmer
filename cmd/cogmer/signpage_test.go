@@ -32,6 +32,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	u := newPasskeyUser(t, "ann")
 	m := stateKeyFrom("ann/lost")
 	r3, _ := NewRemoval(u.id(t), m.id, true)
+	spare := stateKeyFrom("ann/spare")
+	rNext, _ := NewChosenRemoval(u.id(t), m.id, false, "", spare.id)
 	old := stateKeyFrom("ann/old")
 	ret, _ := NewRetirement(u.id(t), old.id)
 	newCustody := NewCustody(u.id(t), m.id, "server", 2, CustodyHosted).SignedBy(m.priv)
@@ -48,6 +50,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	cases := map[string]any{
 		"records": []rec{
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes"}},
+			{Name: "removal of the default", Record: rNext, Hash: hx(rNext.Hash()), Shows: []string{"removing one of your machines", "Your default machine from now on: " + spare.id}},
 			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"retiring the old key", old.id}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
 			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()),

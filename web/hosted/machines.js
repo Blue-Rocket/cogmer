@@ -141,7 +141,8 @@ export function openMachines(api, signed) {
 
   // Every removal is a notice the user's passkey signs on the signing page (D-220, a removal is a
   // notice, and each room's cutoff is an event the user's machines post). Removing the default first
-  // asks which machine becomes the default (D-443). The card then asks whether someone other than the
+  // asks which machine becomes the default, which the notice names, and is refused while no other
+  // machine could be (D-443). The card then asks whether someone other than the
   // user could still use the machine, except of this page's own machine, which is in the user's
   // hands, and offers a choice of cutoffs in the rooms the machine proposes, which it proposes none of
   // for its own removal.
@@ -154,12 +155,6 @@ export function openMachines(api, signed) {
     if (p.error) { list(p.error); return; }
     if (!p.asksNextDefault) { removeQuestion(machine); return; }
     const choices = p.nextDefaults || [];
-    if (!choices.length) {
-      show(`Remove ${p.name}, your default machine?`,
-        el('p', 'You have no other machine to make your default, so you will have no default machine until you add one. Your cloud sessions then have a room\'s history only from your colleagues\' machines.', P),
-        button('Continue', () => removeQuestion(machine)), button('Back', () => list()));
-      return;
-    }
     const radios = choices.map((c) => {
       const label = el('label', undefined, 'display:block;margin:4px 0');
       const r = el('input');

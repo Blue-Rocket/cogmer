@@ -40,7 +40,9 @@ const removalScheme = 13
 // Removal is a removal notice, which the user's passkey signs under scheme 13 (D-220, a
 // removal is a notice, and each room's cutoff is an event the user's machines post). It names
 // the removed machine, whether someone other than the user could still use it, whether the
-// user chose cutoffs on the removal page and, if so, the machine that served the page, and
+// user chose cutoffs on the removal page and, if so, the machine that served the page, the
+// machine the user chose as their next default when the removed machine is their default (D-443,
+// the user's first machine is their default machine until the user designates another), and
 // whether it retires a restored machine's old key, which leaves every event the key signed
 // counting (D-367, a machine restored from a copy taken while it ran is given a new key, and
 // its old key is retired with every event it signed still counting). It names no room and no
@@ -52,6 +54,7 @@ type Removal struct {
 	OthersCanUse bool       `json:"othersCanUse"`
 	ChoseCutoffs bool       `json:"choseCutoffs"`
 	ServedBy     string     `json:"servedBy,omitempty"`
+	NextDefault  string     `json:"nextDefault,omitempty"`
 	Retirement   bool       `json:"retirement"`
 	Assertion    *Assertion `json:"assertion,omitempty"`
 }
@@ -223,13 +226,15 @@ func NewRemoval(user, machine string, othersCanUse bool) (Removal, error) {
 	return r, r.checkShape()
 }
 
-// NewChosenRemoval is NewRemoval for a page that offers a choice of cutoffs: servedBy, when it is
-// not empty, is the machine that served the page, where the user chose cutoffs room by room, which
-// that machine alone posts in the rooms it holds (D-444, each machine of the user that finds no
-// cutoff following from a removal notice in a room whose structure it holds posts one).
-func NewChosenRemoval(user, machine string, othersCanUse bool, servedBy string) (Removal, error) {
+// NewChosenRemoval is NewRemoval as a removal page makes it: servedBy, when it is not empty, is the
+// machine that served the page, where the user chose cutoffs room by room, which that machine alone
+// posts in the rooms it holds (D-444, each machine of the user that finds no cutoff following from a
+// removal notice in a room whose structure it holds posts one), and nextDefault, when it is not
+// empty, is the machine the user chose to become their default in place of the removed one (D-443,
+// the user's first machine is their default machine until the user designates another).
+func NewChosenRemoval(user, machine string, othersCanUse bool, servedBy, nextDefault string) (Removal, error) {
 	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse,
-		ChoseCutoffs: servedBy != "", ServedBy: servedBy}
+		ChoseCutoffs: servedBy != "", ServedBy: servedBy, NextDefault: nextDefault}
 	return r, r.checkShape()
 }
 
@@ -246,8 +251,9 @@ func (r Removal) Retires() bool { return r.Retirement }
 
 // checkShape refuses a notice whose meaning is ambiguous before its assertion is worth checking:
 // one that names the machine that served the page without saying the user chose cutoffs there,
-// or says so without naming it, and a retirement that says someone else could use the machine or
-// that the user chose cutoffs, since no page asks either of a retirement (D-367).
+// or says so without naming it, one whose next default is no machine key or is the machine it
+// removes, and a retirement that says someone else could use the machine, that the user chose
+// cutoffs or that names a next default, since no page asks any of them of a retirement (D-367).
 func (r Removal) checkShape() error {
 	if _, _, err := UserKey(r.User); err != nil {
 		return fmt.Errorf("user: %w", err)
@@ -263,8 +269,16 @@ func (r Removal) checkShape() error {
 			return fmt.Errorf("the machine that served the removal page: %w", err)
 		}
 	}
-	if r.Retirement && (r.OthersCanUse || r.ChoseCutoffs) {
-		return errors.New("a retirement says that someone other than the user could use the machine, or that the user chose cutoffs, which no page asks of a retirement")
+	if r.NextDefault != "" {
+		if _, err := PublicFromPeerID(r.NextDefault); err != nil {
+			return fmt.Errorf("the next default machine: %w", err)
+		}
+		if r.NextDefault == r.Machine {
+			return errors.New("a removal notice names the machine it removes as the next default")
+		}
+	}
+	if r.Retirement && (r.OthersCanUse || r.ChoseCutoffs || r.NextDefault != "") {
+		return errors.New("a retirement says that someone other than the user could use the machine, that the user chose cutoffs, or names a next default, which no page asks of a retirement")
 	}
 	return nil
 }
@@ -290,6 +304,7 @@ func (r Removal) signingBytes() ([]byte, error) {
 	b.flag(r.OthersCanUse)
 	b.flag(r.ChoseCutoffs)
 	b.str(r.ServedBy)
+	b.str(r.NextDefault)
 	b.flag(r.Retirement)
 	return b, nil
 }

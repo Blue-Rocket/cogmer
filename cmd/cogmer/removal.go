@@ -45,7 +45,7 @@ type removeRequest struct {
 	// the user's machines post).
 	Cutoffs map[string]int64 `json:"cutoffs,omitempty"`
 	// NextDefault is the machine the user chose to become their default when the machine being
-	// removed is the default, which the page records as a designation before it makes the removal
+	// removed is the default, which the notice names for the passkey to sign with the rest of it
 	// (D-443, the user's first machine is their default machine until the user designates another).
 	NextDefault string `json:"nextDefault,omitempty"`
 }
@@ -81,9 +81,9 @@ type removeProposeResponse struct {
 	// serving it, and a cloud session's (D-444).
 	Rooms []removalRoom `json:"rooms"`
 	// AsksNextDefault is true when the machine being removed is the user's default, so that the
-	// page first asks which of NextDefaults becomes the default, proposing NextDefault, or says
-	// when NextDefaults is empty that the user will have no default until they add a machine
-	// (D-443, the user's first machine is their default machine until the user designates another).
+	// page first asks which of NextDefaults becomes the default, proposing NextDefault. When none of
+	// the user's other machines could be the default, Error says to add one first (D-443, the user's
+	// first machine is their default machine until the user designates another).
 	AsksNextDefault bool                `json:"asksNextDefault,omitempty"`
 	NextDefaults    []nextDefaultChoice `json:"nextDefaults,omitempty"`
 	NextDefault     string              `json:"nextDefault,omitempty"`
@@ -91,13 +91,12 @@ type removeProposeResponse struct {
 }
 
 // asksNextDefault reports whether this machine's removal page asks for the next default before a
-// removal of machine: when machine is the user's settled default, and not on a cloud session,
-// which chooses no default (D-443, the user's first machine is their default machine until the
-// user designates another; D-230, a cloud task or a cloud session is never a machine of the user's
-// own).
+// removal of machine: when machine is the user's settled default, on every removal page, a cloud
+// session's included, since a removal of the default names the next default in its notice (D-443,
+// the user's first machine is their default machine until the user designates another).
 func (d *Daemon) asksNextDefault(machine string) bool {
 	id := d.id
-	return id.HasUser() && d.cloud == nil && id.Chain != nil && id.Chain.Task == nil && d.members.defaultMachine(id.User) == machine
+	return id.HasUser() && d.members.defaultMachine(id.User) == machine
 }
 
 // nextDefaultChoices is each of the user's machines that counts other than machine, the one being
@@ -187,16 +186,21 @@ func (s *Store) lastTurnsIn(room string) map[string]time.Time {
 	return out
 }
 
+// errNoNextDefault refuses a removal of the default while none of the user's other machines that
+// counts could take its place, so that the user always has a default. The user, on 2026-12-15: "no,
+// they should add a new machine" (D-443, the user's first machine is their default machine until
+// the user designates another).
+var errNoNextDefault = errors.New("This is your default machine, and you have no other machine to make your default. Add a machine first, then remove this one.")
+
 // chosenNextDefault checks the next default the user chose against the page's choices: a removal
-// of the default names one of them when there are any, and none when the user has no other machine
-// that could be the default, who then has no default until they add one (D-443).
+// of the default names one of them, and is refused when there are none (D-443).
 func (d *Daemon) chosenNextDefault(machine, chosen string) (string, error) {
 	if !d.asksNextDefault(machine) {
 		return "", nil
 	}
 	choices, _ := d.nextDefaultChoices(machine)
 	if len(choices) == 0 {
-		return "", nil
+		return "", errNoNextDefault
 	}
 	for _, c := range choices {
 		if c.Machine == chosen {
@@ -272,6 +276,10 @@ func (d *Daemon) handleRemovePropose(w http.ResponseWriter, r *http.Request) {
 	if d.asksNextDefault(req.Machine) {
 		res.AsksNextDefault = true
 		res.NextDefaults, res.NextDefault = d.nextDefaultChoices(req.Machine)
+		if len(res.NextDefaults) == 0 {
+			writeJSON(w, removeProposeResponse{Error: errNoNextDefault.Error()})
+			return
+		}
 	}
 	writeJSON(w, res)
 }
@@ -334,7 +342,8 @@ func (d *Daemon) handleRemove(w http.ResponseWriter, r *http.Request) {
 // removeMachine makes the notice the page asked for and has it wait for the passkey. The
 // notice says whether someone other than the user could still use the machine, as the user
 // answered, and a machine removing itself says that nobody could, since it is the machine the
-// user is using (D-220).
+// user is using (D-220). A notice removing the default names the next default the user chose, which
+// every machine that takes the notice settles the default on (D-443).
 func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	id := d.id
 	if !IsP256ID(id.User) {
@@ -365,16 +374,11 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	} else {
 		chosen = nil
 	}
-	notice, err := NewChosenRemoval(id.User, req.Machine, othersCanUse, servedBy)
+	notice, err := NewChosenRemoval(id.User, req.Machine, othersCanUse, servedBy, next)
 	if err != nil {
 		return passkeyPage{}, err
 	}
 	act := &passkeyAct{created: time.Now(), queue: []any{notice}, finish: func(signed []any) (any, error) {
-		if next != "" {
-			if err := d.designateNextDefault(next); err != nil {
-				return identityResult{}, err
-			}
-		}
 		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld, chosen)
 	}}
 	return d.awaitPasskey(act, id.Passkey)
@@ -386,8 +390,10 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 // following from a removal notice in a room whose structure it holds posts one). The notice is owed
 // to the domain's copy of chains (D-402, every machine's custody record is filed with the domain's
 // copy of chains). A machine the user said is in their hands is owed the request to erase its key
-// (D-252), and a machine that removed itself erases its own key once the notice is filed and
-// delivered (eraseOnceDelivered).
+// (D-252), which a cloud session hands to the user's default machine to make (handOffErasure), and
+// a machine that removed itself erases its own key once the notice is filed and delivered
+// (eraseOnceDelivered). A notice naming a next default settles the default here at once, and
+// reaches the user's other machines with the notice (D-443).
 func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64) (identityResult, error) {
 	raw, err := json.Marshal(notice)
 	if err != nil {
@@ -416,24 +422,13 @@ func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64)
 		}
 	}
 	log.Printf("identity: removed machine %s, notice %.16s", PeerName(notice.Machine), hex.EncodeToString(h[:]))
+	if notice.NextDefault != "" {
+		d.settleDefault()
+	}
 	d.postCutoffs()
 	d.notify()
 	d.inBackground(func() { d.pushIdentityRecords(time.Now()) })
 	return identityResult{Status: "removed"}, nil
-}
-
-// designateNextDefault records the next default the user chose on the removal page as a
-// designation, as the machines page does, before the removal is kept, so that the designation
-// reaches the user's other machines no later than the notice (D-443, the user's first machine is
-// their default machine until the user designates another). The user's other machines take it at
-// the next exchange of the lists, which this machine starts at once.
-func (d *Daemon) designateNextDefault(machine string) error {
-	if err := d.members.designateDefault(d.id, machine); err != nil {
-		return err
-	}
-	d.settleDefault()
-	d.inBackground(d.exchangeSelfLists)
-	return nil
 }
 
 // markRemovedItself records in identity.json the notice with which this machine removed itself.

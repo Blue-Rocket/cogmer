@@ -22,7 +22,7 @@ import (
 // user could still use it and naming the machine that served a page where the user chose cutoffs.
 func (u *passkeyUser) removeChosen(t testing.TB, machine string, othersCanUse bool, servedBy string) Removal {
 	t.Helper()
-	r, err := NewChosenRemoval(u.id(t), machine, othersCanUse, servedBy)
+	r, err := NewChosenRemoval(u.id(t), machine, othersCanUse, servedBy, "")
 	if err != nil {
 		t.Fatal(err)
 	}

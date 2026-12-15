@@ -32,6 +32,12 @@ import (
 //
 // A machine that removes itself is asked nothing: it erases its key once its notice is filed with
 // the domain's copy of chains and delivered (eraseOnceDelivered).
+//
+// A cloud session whose page made the removal is never one of the user's machines that counts, so a
+// removed machine would refuse its request. It hands the notice and the user's answer to the user's
+// default machine instead, which asks in its place (handOffErasure; D-443, the user's first machine
+// is their default machine until the user designates another; D-230, a machine of the user's own is
+// a computer or a hosted machine and never a cloud session).
 
 // selfRetireTag is the purpose tag of a request to erase a machine's key, so that its
 // signature can be taken for no other request.
@@ -290,7 +296,9 @@ func (m *Membership) erasureFailed(e owedErasure, now time.Time) error {
 	return err
 }
 
-// askErasures makes one pass over the requests owed, and returns how many were acknowledged.
+// askErasures makes one pass over the requests owed, and returns how many were acknowledged. A
+// cloud session hands each to the user's default machine, which acknowledges once it owes the
+// request itself.
 func (d *Daemon) askErasures(now time.Time) int {
 	due, err := d.members.dueErasures(now)
 	if err != nil {
@@ -309,12 +317,20 @@ func (d *Daemon) askErasures(now time.Time) int {
 			}
 		}
 		if err == nil {
-			err = d.askToRetire(e.Machine, notice)
+			if d.id.Chain.IsTask() {
+				err = d.handOffErasure(notice)
+			} else {
+				err = d.askToRetire(e.Machine, notice)
+			}
 		}
 		if err == nil {
 			done++
 			_ = d.members.erasureDone(e.Machine)
-			log.Printf("retire: %s erased its key", PeerName(e.Machine))
+			if d.id.Chain.IsTask() {
+				log.Printf("retire: the default machine asks %s to erase its key", PeerName(e.Machine))
+			} else {
+				log.Printf("retire: %s erased its key", PeerName(e.Machine))
+			}
 			continue
 		}
 		if e.Attempts%5 == 0 {
@@ -323,6 +339,170 @@ func (d *Daemon) askErasures(now time.Time) int {
 		_ = d.members.erasureFailed(e, now)
 	}
 	return done
+}
+
+// --- a cloud session's hand-off to the default machine ---
+
+// eraseHandOffTag is the purpose tag of a cloud session's hand-off of an erasure to the user's
+// default machine, so that its signature can be taken for no other request.
+const eraseHandOffTag = protocolNamespace + "/erase-handoff/v1"
+
+// eraseHandOff carries the notice the cloud session's page made and the user's answer that the
+// machine is in their hands, which the notice does not record, since it says the same of a machine
+// that was wiped (D-220, a removal is a notice, and each room's cutoff is an event the user's
+// machines post).
+type eraseHandOff struct {
+	Notice Removal `json:"notice"`
+	Answer string  `json:"answer"`
+}
+
+// handOffErasure sends the user's default machine the notice that removes a machine the user said
+// is in their hands, signed by this cloud session's key, waking the default first when it is hosted
+// (D-350, a sender wakes a hosted machine before a request that must reach it, and never before a
+// poll), and returns nil once the default answers that it owes the request.
+func (d *Daemon) handOffErasure(notice Removal) error {
+	id := d.id
+	if !id.HasUser() || !id.Chain.IsTask() {
+		return errors.New("only a cloud session hands an erasure to the default machine")
+	}
+	def := d.members.defaultMachine(id.User)
+	if def == "" {
+		return errors.New("this session knows no default machine of its user")
+	}
+	addr, _ := d.members.MachineEndpoint(def)
+	if addr == "" {
+		return errors.New("this session does not know where the default machine listens")
+	}
+	payload, err := json.Marshal(eraseHandOff{Notice: notice, Answer: removeHeld})
+	if err != nil {
+		return err
+	}
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return err
+	}
+	chain := *id.Chain
+	req := selfListsRequest{
+		User: id.User, Signer: id.PeerID, Chain: &chain,
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano), Nonce: base64.RawURLEncoding.EncodeToString(raw),
+		Endpoint: d.advertised(), Payload: payload,
+	}
+	req.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(id.private,
+		selfRequestBytes(eraseHandOffTag, req.User, req.Signer, req.Timestamp, req.Nonce, req.Endpoint, req.Payload)))
+	conf, err := d.clientConfig(id.User)
+	if err != nil {
+		return err
+	}
+	timeout := d.wakeFor(addr, retireAskTimeout)
+	client, err := clientFor(addr, timeout, conf)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	var resp *http.Response
+	err = whileStarting(timeout != retireAskTimeout, func() error {
+		var perr error
+		resp, perr = client.Post(peerURL("/self/erase"), "application/json", bytes.NewReader(body))
+		return perr
+	})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		text, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(text)))
+	}
+	var ans retireAnswer
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<10)).Decode(&ans); err != nil {
+		return err
+	}
+	if ans.Status != "owed" {
+		return fmt.Errorf("the default machine answered %q, not that it would ask", ans.Status)
+	}
+	return nil
+}
+
+// handleEraseHandOff takes a cloud session's hand-off of an erasure: only from a task key of this
+// machine's own user that counts, with a notice the user's passkey signed that is not a retirement,
+// says that nobody other than the user could use the machine, and names a machine other than this
+// one and other than the default, unless it also names the next default, and with the user's answer that the machine is in their hands. This machine
+// keeps the notice, owes the request as for a removal its own page made, and asks at once (D-252, a
+// removed machine the user holds is asked to erase its key when it next answers).
+func (d *Daemon) handleEraseHandOff(w http.ResponseWriter, r *http.Request) {
+	id := d.id
+	if !id.HasUser() || d.isTask() || id.Chain.IsTask() {
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return
+	}
+	var req selfListsRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := d.checkEraseHandOff(req, r); err != nil {
+		log.Printf("retire: refused a hand-off from %s — %v", PeerName(req.Signer), err)
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return
+	}
+	var p eraseHandOff
+	if json.Unmarshal(req.Payload, &p) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	n := p.Notice
+	err := func() error {
+		switch {
+		case p.Answer != removeHeld:
+			return errors.New("the user did not say the machine is in their hands")
+		case n.User != id.User:
+			return errors.New("the notice is of another user")
+		case n.Retires():
+			return errors.New("the notice is a retirement")
+		case n.OthersCanUse:
+			return errors.New("the notice says someone other than the user could use the machine")
+		case n.Machine == id.PeerID:
+			return errors.New("the notice removes this machine")
+		case n.Machine == d.members.defaultMachine(id.User) && n.NextDefault == "":
+			// A notice that removes the default names the machine that takes its place, which
+			// is the default the session hands the erasure to (D-443).
+			return errors.New("the notice removes the default machine and names none in its place")
+		}
+		return n.Verify()
+	}()
+	if err == nil {
+		var raw []byte
+		if raw, err = json.Marshal(n); err == nil {
+			_, _, err = d.members.PutIdentityRecord(RecordRemoval, id.User, raw)
+		}
+	}
+	if err != nil {
+		log.Printf("retire: refused a hand-off from %s — %v", PeerName(req.Signer), err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	h := n.Hash()
+	if err := d.members.oweErasure(n.Machine, hex.EncodeToString(h[:])); err != nil {
+		http.Error(w, "the request could not be recorded", http.StatusInternalServerError)
+		return
+	}
+	log.Printf("retire: %s handed over asking %s to erase its key", PeerName(req.Signer), PeerName(n.Machine))
+	d.settleDefault()
+	d.inBackground(func() { d.askErasures(time.Now()) })
+	writeJSON(w, retireAnswer{Status: "owed"})
+}
+
+// checkEraseHandOff establishes that a cloud task of this machine's own user that counts signed
+// the hand-off now. A machine of the user's asks a removed machine itself, so only a task hands
+// an erasure over.
+func (d *Daemon) checkEraseHandOff(req selfListsRequest, r *http.Request) error {
+	if req.Chain == nil || !req.Chain.IsTask() {
+		return errors.New("only a cloud session hands an erasure to the default machine")
+	}
+	return d.checkSelfRequest(eraseHandOffTag, req, r)
 }
 
 // eraseOnceDelivered erases this machine's key and ends its daemon once it has removed itself and
