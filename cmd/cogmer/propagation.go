@@ -50,7 +50,10 @@ CREATE TABLE IF NOT EXISTS identity_wants (
 );
 -- A record owed to a target until the target acknowledges it. target is a colleague's
 -- user identifier, for whom one machine acknowledging counts, or one of this user's
--- own machines, each of which must (D-225).
+-- own machines, each of which must (D-225). A removal notice is owed by its hash, and a
+-- cutoff of kind cutoff by its event identifier, with the room it is an event of in
+-- room_id, which is empty for a notice (D-444, each machine of the user that finds no
+-- cutoff following from a removal notice in a room whose structure it holds posts one).
 CREATE TABLE IF NOT EXISTS identity_push (
   hash        TEXT NOT NULL,
   kind        TEXT NOT NULL,
@@ -59,6 +62,7 @@ CREATE TABLE IF NOT EXISTS identity_push (
   attempts    INTEGER NOT NULL DEFAULT 0,
   next_try    TEXT NOT NULL DEFAULT '',
   acked_at    TEXT,
+  room_id     TEXT NOT NULL DEFAULT '',
   -- When the row was first owed, after which a hosted machine counts it as owed for a
   -- week at most (D-351, a hosted machine keeps a file that says whether any machine
   -- lacks what it holds). Set by stampQueued, and added to a table made before it.
@@ -799,7 +803,9 @@ func (m *Membership) stampQueued(now time.Time) error {
 // own user, that every colleague who speaks for a user, and each of this user's other
 // machines, is owed it. It is run before each pass, so a record from any path, a
 // colleague paired later and a machine added later are all owed what they lack, and
-// a row once acknowledged stays so and is not sent again.
+// a row once acknowledged stays so and is not sent again. The cutoffs owed to colleagues
+// (oweCutoff) are owed to users, so the deletion of what a removed machine was owed leaves
+// them.
 func (m *Membership) owePushes(id *Identity) error {
 	if !id.HasUser() {
 		return nil
@@ -832,11 +838,13 @@ func (m *Membership) owePushes(id *Identity) error {
 
 type owedPush struct {
 	Hash, Kind, Target, TargetKind string
-	Attempts                       int
+	// RoomID is the room a cutoff is an event of, and empty for a removal notice.
+	RoomID   string
+	Attempts int
 }
 
 func (m *Membership) duePushes(now time.Time) ([]owedPush, error) {
-	rows, err := m.db.Query(`SELECT hash, kind, target, target_kind, attempts FROM identity_push
+	rows, err := m.db.Query(`SELECT hash, kind, target, target_kind, room_id, attempts FROM identity_push
 		WHERE acked_at IS NULL AND attempts < ? AND (next_try = '' OR next_try <= ?) ORDER BY target, hash`,
 		pushAttemptLimit, now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -846,7 +854,7 @@ func (m *Membership) duePushes(now time.Time) ([]owedPush, error) {
 	var out []owedPush
 	for rows.Next() {
 		var p owedPush
-		if err := rows.Scan(&p.Hash, &p.Kind, &p.Target, &p.TargetKind, &p.Attempts); err != nil {
+		if err := rows.Scan(&p.Hash, &p.Kind, &p.Target, &p.TargetKind, &p.RoomID, &p.Attempts); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -918,8 +926,12 @@ func (d *Daemon) pushIdentityRecords(now time.Time) int {
 	return acked
 }
 
-// pushOne sends one record to its target's machines in turn until one acknowledges it.
+// pushOne sends one record to its target's machines in turn until one acknowledges it: a
+// cutoff to the colleague's machines in its room, and a removal notice to the identity route.
 func (d *Daemon) pushOne(p owedPush) bool {
+	if p.Kind == pushKindCutoff {
+		return d.pushCutoff(p)
+	}
 	var h [32]byte
 	b, err := hex.DecodeString(p.Hash)
 	if err != nil || len(b) != 32 {

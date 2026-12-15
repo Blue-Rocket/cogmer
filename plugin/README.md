@@ -185,7 +185,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - A machine of yours on which no session has joined a room asks only your other machines for the
   room, and asks them for its guest list and an outline of each turn, without the turn's text, so
   that they learn it holds the room only that way. It never asks a colleague's machine for such
-  a room.
+  a room. When it marks where a removed machine's turns stop counting in a room none of your
+  machines keeps the turns of, it sends that mark to the room's colleagues, and nothing else of the
+  room.
 - Everything your machine sends carries the record that ties it to you, which your passkey and
   this machine both signed: your identifier, this machine's name and number, and where you said it
   runs. Your own machines also send each other those records of each of your machines, which
