@@ -459,3 +459,30 @@ func TestTheRemovalPageGivesEachRoomsCutoffAsATurnAndMovesItWhenOneIsPickedInNod
 		t.Errorf("the removal was sent as %+v, not with turn 10", others.Sent)
 	}
 }
+
+// A turn the page's machine holds only as its outline, as in a room it holds only for its structure,
+// is listed and named by its time, with "text not yet on this machine" in place of its words (D-442,
+// every non-cloud machine of a user holds the structure of the user's ordinary rooms).
+func TestTheRemovalPageNamesATurnHeldAsAnOutlineByItsTimeInNode(t *testing.T) {
+	turns := []heldTurn{
+		{Sequence: 7, At: "2026-12-14T15:12:00Z", Kind: EventUserPrompt, Outline: true},
+		{Sequence: 6, At: "2026-12-14T15:10:00Z", Kind: EventAssistantMessage, Text: "the tests pass"},
+	}
+	proposal := removeProposeResponse{Name: "desk", Rooms: []removalRoom{{Room: "r1", RoomName: "design", Last: 7, Proposed: 7, Turns: turns}}}
+	run := runRemovalPage(t, proposal, removeWiped, []any{0, 6}, []any{0, 7})
+	for _, want := range []string{
+		"<b>design</b> — <span id=\"say0\">counts up to <i>Dec 14, 3:12 PM: text not yet on this machine</i>.</span>",
+		`value="7" checked><span><span class="hint">Dec 14, 3:12 PM · prompt</span> <i>text not yet on this machine</i></span>`,
+	} {
+		if !strings.Contains(run.Shown, want) {
+			t.Errorf("the cutoff step does not show %q:\n%s", want, run.Shown)
+		}
+	}
+	wantSaid := []string{
+		"counts up to <i>Dec 14, 3:10 PM: 'the tests pass'</i>. 1 later turn won't count.",
+		"counts up to <i>Dec 14, 3:12 PM: text not yet on this machine</i>.",
+	}
+	if strings.Join(run.Said, "\n") != strings.Join(wantSaid, "\n") {
+		t.Errorf("picking turns says\n%s\nnot\n%s", strings.Join(run.Said, "\n"), strings.Join(wantSaid, "\n"))
+	}
+}

@@ -323,15 +323,17 @@ func (p pollDecision) verbose() string {
 //   - The first poll is at once.
 //   - After a failure, the wait doubles from the interval up to failCap, or up to
 //     dormantCap once the address's rooms are dormant. A nudge from the address ends it,
-//     since the nudge shows the machine there is running, and a wake of its rooms does
-//     not.
+//     since the nudge shows the machine there is running, unless the address is asked
+//     about rooms only for their structure, and a wake of its rooms does not.
 //   - After a poll that brought events, the wait is the interval.
 //   - After a poll that brought nothing, the wait doubles from the interval up to
 //     quietCap, or up to dormantCap once the rooms are dormant, and a wake ends it.
 //   - However soon a wake comes, two polls are at least the interval apart.
 //   - An address asked about rooms only for their structure is polled, after a poll that
 //     answered, at quietCap, or dormantCap once its rooms are dormant, whatever the poll
-//     brought, and neither a wake nor a nudge ends the wait (D-442).
+//     brought, and neither a wake nor a nudge ends the wait, after a failure either (D-442,
+//     every non-cloud machine of a user holds the structure of the user's ordinary rooms,
+//     and a nudge does not shorten the wait on such an address).
 //
 // dormant is asked only once a wait reaches the cap for rooms that are not dormant, since
 // answering it reads the room records.
@@ -344,7 +346,7 @@ func decidePoll(s pollState, f pollFacts, p pollPacing) pollDecision {
 	case notPolled:
 	case pollFailedNow:
 		d.wait = backoff(p.every, s.failures-1, p.failCap, p.dormantCap, f.dormant)
-		d.nudgeable = true
+		d.nudgeable = !f.structureOnly
 	case pollBroughtEvents, pollBroughtNothing:
 		if f.structureOnly {
 			d.wait = backoff(p.every, quietSteps, p.quietCap, p.dormantCap, f.dormant)

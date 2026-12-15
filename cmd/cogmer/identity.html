@@ -553,8 +553,12 @@ function removeAsk(machine){
 // is labelled as the removed machine's, not the user's, since whoever wrote it may not be the user.
 // Taking the proposals lets every machine of the user's mark the rooms, and changing one has this
 // machine alone mark the rooms it holds (D-444, each machine of the user that finds no cutoff
-// following from a removal notice in a room whose structure it holds posts one).
+// following from a removal notice in a room whose structure it holds posts one). A turn this machine
+// holds only as its outline, as in a room it holds only for its structure, is named by its time and
+// says that its text is not yet on this machine (D-442, every non-cloud machine of a user holds the
+// structure of the user's ordinary rooms).
 let cutoffRooms = [], cutoffPicked = [];
+const notYetHere = 'text not yet on this machine';
 function turnTime(at){
   const d = new Date(at);
   return isNaN(d) ? at : d.toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
@@ -577,7 +581,8 @@ function cutoffSentence(r, seq){
   if(k < 0) return seq > 0 ? 'none of its turns are held here.' : 'none of its turns count.';
   const t = r.turns[k];
   const later = k ? ` ${k} later turn${k === 1 ? '' : 's'} won't count.` : '';
-  return `counts up to <i>${esc(turnTime(t.at))}: '${esc(turnWords(t.text))}'</i>.${later}`;
+  const words = t.outline ? notYetHere : `'${esc(turnWords(t.text))}'`;
+  return `counts up to <i>${esc(turnTime(t.at))}: ${words}</i>.${later}`;
 }
 function cutoffChoice(i, value, picked, label){
   return `<label class="turn"><input type="radio" name="cut${i}" data-room="${i}" value="${value}"${picked ? ' checked' : ''}><span>${label}</span></label>`;
@@ -585,7 +590,7 @@ function cutoffChoice(i, value, picked, label){
 function cutoffChoices(r, i, seq){
   const at = shownTurn(r, seq);
   const turns = (r.turns||[]).map((t, k) => cutoffChoice(i, turnValue(r, k), k === at,
-    `<span class="hint">${esc(turnTime(t.at))} · ${t.kind === 'USER_PROMPT' ? 'prompt' : 'assistant'}</span> ${esc(t.text)}`));
+    `<span class="hint">${esc(turnTime(t.at))} · ${t.kind === 'USER_PROMPT' ? 'prompt' : 'assistant'}</span> ${t.outline ? `<i>${notYetHere}</i>` : esc(t.text)}`));
   return `<div class="turns">${turns.join('')}${cutoffChoice(i, 0, seq <= 0, 'None of its turns')}</div>`;
 }
 function pickCutoff(i, seq){

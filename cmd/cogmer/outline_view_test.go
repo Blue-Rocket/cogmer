@@ -86,9 +86,11 @@ func TestTheViewShowsAnOutlineRowAsATurnNotYetFetched(t *testing.T) {
 	}
 }
 
-// The export and the removal page's list of a machine's turns show text, so each leaves out a turn
-// held only as its outline, and the export says how many it left out.
-func TestTheExportAndTheRemovalPageLeaveOutAnOutlineRow(t *testing.T) {
+// The export shows text, so it leaves out a turn held only as its outline and says how many it left
+// out, and the removal page's list of a machine's turns lists it by its time, marked as an outline
+// with no text, so that a cutoff can still name it (D-442, every non-cloud machine of a user holds
+// the structure of the user's ordinary rooms).
+func TestTheExportLeavesOutAnOutlineRowAndTheRemovalPageListsItWithoutText(t *testing.T) {
 	d, room := testDaemon(t)
 	store, err := d.storeFor(room.RoomID)
 	if err != nil {
@@ -106,7 +108,8 @@ func TestTheExportAndTheRemovalPageLeaveOutAnOutlineRow(t *testing.T) {
 	}
 
 	turns := store.recentTurnsBy(room.RoomID, outline.signerKey(), 30)
-	if len(turns) != 1 || turns[0].Sequence != whole.PeerSequence {
-		t.Errorf("the removal page lists %+v, want only the turn whose text is here", turns)
+	if len(turns) != 2 || turns[0].Sequence != outline.PeerSequence || !turns[0].Outline || turns[0].Text != "" || turns[0].At != outline.Timestamp ||
+		turns[1].Sequence != whole.PeerSequence || turns[1].Outline || turns[1].Text != whole.Content {
+		t.Errorf("the removal page lists %+v, want the outline by its time with no text, then the turn whose text is here", turns)
 	}
 }

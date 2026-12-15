@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -75,14 +76,17 @@ func (d *Daemon) offersCutoffs(machine string) bool {
 	return machine != d.id.PeerID && d.cloud == nil && d.id.Chain != nil && d.id.Chain.Task == nil
 }
 
-// proposeRemoval is, for each room this machine holds where machine signed a turn, the last of
-// its turns held there, the proposal for its cutoff and its newest turns, when the page offers a
-// choice of cutoffs.
+// proposeRemoval is, for each room whose structure this machine holds where machine signed an
+// event, the last of its turns held there, whole or as an outline, the proposal for its cutoff and
+// its newest turns, when the page offers a choice of cutoffs. A room held only for its structure is
+// among them, since this machine posts the cutoff the user chooses in every room whose structure it
+// holds (D-444, each machine of the user that finds no cutoff following from a removal notice in a
+// room whose structure it holds posts one).
 func (d *Daemon) proposeRemoval(machine string, othersCanUse bool) []removalRoom {
 	if !d.offersCutoffs(machine) {
 		return nil
 	}
-	rooms, err := d.members.Rooms()
+	rooms, err := d.heldRooms()
 	if err != nil {
 		return nil
 	}
@@ -273,21 +277,27 @@ func (d *Daemon) markRemovedItself(notice string) error {
 
 // heldTurn is one turn of a machine as this machine holds it, shown to a person who is choosing
 // the last of the machine's turns that counts: its sequence, which is the number a cutoff names,
-// when its author stated it was written, and the start of its text.
+// when its author stated it was written, and the start of its text, or that its text has not
+// reached this machine.
 type heldTurn struct {
 	Sequence int64  `json:"sequence"`
 	At       string `json:"at"`
 	Kind     string `json:"kind"`
 	Text     string `json:"text"`
+	// Outline says this machine holds only the turn's outline, so the page shows the turn by its
+	// time and says its text is not yet here (D-441, an event is signed over a digest of its text
+	// and metadata, so that its outline verifies without them).
+	Outline bool `json:"outline,omitempty"`
 }
 
 // recentTurnsBy is the newest n turns of signer this store holds in room, a prompt or an answer,
-// newest first, each with the first 100 characters of its text on one line. A row that holds only
-// a turn's outline has no text to show, and is left out (D-441, an event is signed over a digest of
-// its text and metadata, so that its outline verifies without them).
+// newest first, each with the first 100 characters of its text on one line, or, for a row that
+// holds only the turn's outline, with no text and marked as an outline, so that a machine that
+// holds a room only for its structure still lists the turns a cutoff can name (D-442, every
+// non-cloud machine of a user holds the structure of the user's ordinary rooms).
 func (s *Store) recentTurnsBy(room, signer string, n int) []heldTurn {
 	rows, err := s.db.Query(`SELECT peer_sequence, timestamp, event_type, content FROM events
-		WHERE room_id = ? AND signer = ? AND event_type IN (?, ?) AND content IS NOT NULL ORDER BY peer_sequence DESC LIMIT ?`,
+		WHERE room_id = ? AND signer = ? AND event_type IN (?, ?) ORDER BY peer_sequence DESC LIMIT ?`,
 		room, signer, EventUserPrompt, EventAssistantMessage, n)
 	if err != nil {
 		return nil
@@ -296,10 +306,11 @@ func (s *Store) recentTurnsBy(room, signer string, n int) []heldTurn {
 	var out []heldTurn
 	for rows.Next() {
 		var t heldTurn
-		if err := rows.Scan(&t.Sequence, &t.At, &t.Kind, &t.Text); err != nil {
+		var text sql.NullString
+		if err := rows.Scan(&t.Sequence, &t.At, &t.Kind, &text); err != nil {
 			return out
 		}
-		t.Text = oneLine(t.Text, 100)
+		t.Text, t.Outline = oneLine(text.String, 100), !text.Valid
 		out = append(out, t)
 	}
 	return out

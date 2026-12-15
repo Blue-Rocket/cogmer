@@ -20,14 +20,14 @@ import (
 // signed for the user by one of the user's machines, synchronized and relayed like a change to the
 // guest list, and never given to an assistant.
 //
-// Each of the user's machines that is not a cloud session and holds a room posts a cutoff for each
-// notice that is not a retirement, in each room it holds where the removed key signed an event and
+// Each of the user's machines that is not a cloud session posts a cutoff for each notice that is
+// not a retirement, in each room whose structure it holds where the removed key signed an event and
 // no cutoff following from that notice counts yet, with no machine told to post it (D-444, each
 // machine of the user that finds no cutoff following from a removal notice in a room whose
-// structure it holds posts one). A machine holds a room here when the room is in its membership and
-// it keeps the room's events; once a machine can hold a room's structure without its turns (D-442,
-// every non-cloud machine of a user holds the structure of the user's ordinary rooms), the rooms
-// whose structure it holds are the ones it checks.
+// structure it holds posts one). A machine holds a room's structure when a session there joined the
+// room or it holds the room only for its structure (D-442, every non-cloud machine of a user holds
+// the structure of the user's ordinary rooms), and in a room it holds only for its structure the
+// cutoff counts the removed key's turns it holds as outlines.
 
 // EventMachineCutoff is a removed key's cutoff in a room.
 const EventMachineCutoff = "MACHINE_CUTOFF"
@@ -194,7 +194,7 @@ func (d *Daemon) postCutoffs() int {
 		a, b := notices[i].Hash(), notices[j].Hash()
 		return bytes.Compare(a[:], b[:]) < 0
 	})
-	rooms, err := d.members.Rooms()
+	rooms, err := d.heldRooms()
 	if err != nil {
 		return 0
 	}
@@ -226,12 +226,14 @@ func (d *Daemon) postCutoffs() int {
 }
 
 // cutoffOwed decides what this machine posts in room for notice n, whose hash is h: the cutoff to
-// post, and whether to post it. A room holding
-// a cutoff following from n that counts is owed none. A notice whose user chose cutoffs on the
-// removal page has them posted by the machine that served the page in the rooms it holds, so the
-// user's other machines post none in a room that machine holds (D-444). Otherwise the cutoff is
-// none of the key's turns when the notice says someone other than the user could still use the
-// machine, and the last of its turns this machine holds when not (D-220).
+// post, and whether to post it. A room holding a cutoff following from n that counts is owed none.
+// A notice whose user chose cutoffs on the removal page has them posted by the machine that served
+// the page in every room whose structure it holds, so the user's other machines post none in such
+// a room (D-444, each machine of the user that finds no cutoff following from a removal notice in
+// a room whose structure it holds posts one). Otherwise the cutoff is none of the key's turns when
+// the notice says someone other than the user could still use the machine, and the last of its
+// turns this machine holds, whole or as an outline, when not (D-220, a removal is a notice, and
+// each room's cutoff is an event the user's machines post).
 func (d *Daemon) cutoffOwed(store *Store, room string, st *UserState, n Removal, h [32]byte) (last int64, post bool) {
 	if st.hasCutoff(room, h) {
 		return 0, false
@@ -241,7 +243,7 @@ func (d *Daemon) cutoffOwed(store *Store, room string, st *UserState, n Removal,
 			if chosen, ok := d.members.chosenCutoff(h, room); ok {
 				return chosen, true
 			}
-		} else if d.members.IsRoomMachine(room, n.ServedBy) {
+		} else if d.holdsStructure(n.ServedBy, room) {
 			return 0, false
 		}
 	}
@@ -253,6 +255,26 @@ func (d *Daemon) cutoffOwed(store *Store, room string, st *UserState, n Removal,
 		return 0, false
 	}
 	return last, true
+}
+
+// holdsStructure reports whether machine, another machine of this machine's user, holds room's
+// structure: whether it counts for the user, which a cloud session never does, and, for an enclave,
+// whether the enclave admits it by its custody record (D-442, every non-cloud machine of a user
+// holds the structure of the user's ordinary rooms, and an enclave's reaches only the machines it
+// admits; D-374, an enclave is a room type fixed at creation, which admits only machines on
+// computers their users control or hosted by operators it allows). It holds an ordinary room's
+// structure whether or not a session there joined the room.
+func (d *Daemon) holdsStructure(machine, room string) bool {
+	user := d.id.User
+	c, ok := d.members.countingMachines(user)[machine]
+	if !ok {
+		return false
+	}
+	if !d.members.IsEnclave(room) {
+		return true
+	}
+	link := d.members.withStoredHosting(user, ChainLink{User: user, Kind: KindMachine, Machine: machine, Custody: &c})
+	return admitsToEnclave(link, d.members.EnclaveCustodians(room)) == nil
 }
 
 // postCutoff writes a cutoff as the room's next event from this machine and caches the room's

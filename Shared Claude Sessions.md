@@ -1407,15 +1407,16 @@ The page that removes the user's default first has the user choose the next defa
 their hosted machine if they have one and otherwise the computer that last wrote a turn, so that
 the user's rooms are always held by one of their machines.
 
-Each of the user's machines that holds a room marks, when it learns of a removal, where the
-removed machine's turns stop counting there if no machine has marked it for that removal, and the
+Each of the user's machines that holds a room's structure marks, when it learns of a removal, where
+the removed machine's turns stop counting there if no machine has marked it for that removal, and the
 earliest mark applies, so that every room a removed machine wrote in is marked whether or not the
 machine that made the removal holds it, and a removal a thief made earlier never stops
 the user's own removal from being marked.
 
 A user who chooses on the removal page where a machine's turns stop counting has their choice
-marked by the machine serving the page, and the user's other machines mark only the rooms that
-machine does not hold, so that the earliest mark does not undo a later point the user chose.
+marked by the machine serving the page, and the user's other machines mark only the rooms whose
+structure that machine does not hold, so that the earliest mark does not undo a later point the
+user chose.
 
 An enclave is marked only by the user's machines that it admits, and until then its page on those
 machines says it is waiting for that, so that no machine has to be told which enclaves a removed
@@ -1438,11 +1439,17 @@ and every room is marked as for any removal, so that its turns are not held back
 the machine being removed would mark the rooms itself after its own removal, past where its own
 turns stop counting, where the marks would not count, and no other machine would mark them.
 
-The page that removes a machine says, in each room whose turns the removing machine holds, which
-of the machine's turns is the last that counts, by when it was written and how it begins, and how
-many of its later turns will not count, or that none of its turns count, and lists the machine's
-newest turns there the same way. Choosing a turn from the list names that turn as the last that
-counts, so that a user who remembers when a machine was lost need not know a turn's number.
+The page that removes a machine says, in each room whose structure the removing machine holds,
+which of the machine's turns is the last that counts, by when it was written and how it begins, and
+how many of its later turns will not count, or that none of its turns count, and lists the
+machine's newest turns there the same way. Choosing a turn from the list names that turn as the
+last that counts, so that a user who remembers when a machine was lost need not know a turn's
+number.
+
+A turn whose text is not on the removing machine, as in a room that machine holds only for its
+structure, is named on the removal page by when it was written and as text not yet on this
+machine, so that the user can still choose where the removed machine's turns stop counting in
+that room.
 
 A hosted machine that its operator brings back from a copy taken while it ran returns
 under a new key, and its old key is refused when it connects or syncs, with none of its

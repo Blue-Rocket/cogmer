@@ -249,6 +249,10 @@ func TestAStructureOnlyRoomIsPolledAtTheQuietRateAndNeverNudged(t *testing.T) {
 	if d := pace(b, a.addr); d.wait != quietPollCap || d.wakeable || d.nudgeable {
 		t.Errorf("the structure holder polls the machine that holds the turns as %s", d.verbose())
 	}
+	// After a failed poll, a nudge does not end the wait either.
+	if d := decidePoll(pollState{started: time.Now(), last: pollFailedNow, failures: 1}, b.d.pollFactsFor(a.addr, time.Now()), b.d.pacing(time.Second)); d.wakeable || d.nudgeable {
+		t.Errorf("after a failed poll, the structure holder polls the machine that holds the turns as %s", d.verbose())
+	}
 
 	// The machine that holds the turns asks the structure holder for the room's structure at the
 	// quiet rate, and never nudges it when a session there writes.

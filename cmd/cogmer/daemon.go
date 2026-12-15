@@ -1104,11 +1104,18 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 	}
 	ev, err := store.AppendAs(seq, id, removals, room.RoomID, sessionID, kind, content, meta)
 	if err == nil {
-		d.roomStored(room.RoomID, true)
+		// A room held here only for its structure, where this machine writes only a cutoff, wakes
+		// no address and nudges nobody, since nobody waits on it (D-442, every non-cloud machine of
+		// a user holds the structure of the user's ordinary rooms, and a machine that holds only the
+		// structure sends no nudge for the room).
+		structure := room.heldForStructure()
+		d.roomStored(room.RoomID, !structure)
 		// The room's other machines poll this one now (D-306, a machine nudges the machines it
 		// shares a room with when it writes an event). Choosing whom to nudge is quick, and each
 		// nudge is sent from a goroutine of its own, so the background work is short.
-		d.inBackground(func() { d.nudgeRoom(room.RoomID) })
+		if !structure {
+			d.inBackground(func() { d.nudgeRoom(room.RoomID) })
+		}
 	}
 	return ev, err
 }
