@@ -444,7 +444,9 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     const changes=el('ul');
     (s.changes||[]).forEach(c=>changes.append(el('li',c.at+' \u2014 '+c.by+' '+c.text)));
     if(!(s.changes||[]).length) changes.append(el('li','none','none'));
-    structureEl.replaceChildren(where,el('h2','Guests'),guests,el('h2','Removals and revocations'),changes);
+    const parts=[where];
+    if(s.waits) parts.push(el('p',s.waits));
+    structureEl.replaceChildren(...parts,el('h2','Guests'),guests,el('h2','Removals and revocations'),changes);
     structureEl.hidden=false;
   }
 

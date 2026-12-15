@@ -493,18 +493,28 @@ const enclaveNote = "\nThis room is an enclave, which is fixed for it. Its turns
 	"turns reach them once each guest acknowledges them.\n"
 
 // enclaveViewNote is what the view says about an enclave on this machine: why the machine holds
-// none of it, or, in a cloud session of a user with a hosted machine the enclave does not allow,
-// that the machine keeps no copy of the enclave and where the user's cloud sessions get its
-// history (D-371, a hosted user's cloud session in an enclave syncs with the machines the
-// enclave admits).
+// none of it; on a machine of the user's that holds it, which removed machines it waits for a
+// cutoff for (D-444, each machine of the user that finds no cutoff following from a removal notice
+// in a room whose structure it holds posts one); and in a cloud session, that none of the user's
+// machines keeps the enclave when none holds its structure (D-442, every non-cloud machine of a
+// user holds the structure of the user's ordinary rooms, and an enclave the user joined only from
+// cloud sessions reaches none of them), or else that each hosted machine of the user's the enclave
+// does not allow keeps no copy, with where the user's cloud sessions get its history (D-371, a
+// hosted user's cloud session in an enclave syncs with the machines the enclave admits).
 func (d *Daemon) enclaveViewNote(roomID string) string {
-	if why := d.enclaveRefusal(d.members.EnclaveCustodians(roomID)); why != "" {
+	allowed := d.members.EnclaveCustodians(roomID)
+	if why := d.enclaveRefusal(allowed); why != "" {
 		return why
 	}
-	if d.cloud == nil || !d.id.HasUser() {
+	if d.cloud == nil {
+		return d.cutoffWaitNote(roomID)
+	}
+	if !d.id.HasUser() {
 		return ""
 	}
-	allowed := d.members.EnclaveCustodians(roomID)
+	if d.noMachineKeepsEnclave(roomID) {
+		return noMachineKeepsText
+	}
 	hosted := hostedOutsideEnclave(d.members.HostedMachines(d.id.User), allowed)
 	if len(hosted) == 0 {
 		return ""
@@ -514,6 +524,71 @@ func (d *Daemon) enclaveViewNote(roomID string) string {
 		verb = "keep"
 	}
 	return "Your " + joinHosted(hosted) + ", " + verb + " no copy of this enclave. " + enclaveHistoryText(allowed)
+}
+
+// noMachineKeepsText is what a cloud session's page of an enclave says when none of the user's
+// machines keeps the enclave.
+const noMachineKeepsText = "None of your machines keeps a copy of this enclave, so your cloud sessions get its history only from your colleagues' machines, and a new session sees earlier turns only while one of those is on."
+
+// noMachineKeepsEnclave reports, in a cloud session, whether none of the user's machines holds the
+// enclave's structure: whether the user's room list names the enclave and names no machine of the
+// user's that the enclave admits as having joined it. Only those machines hold an enclave's
+// structure, which they pass among themselves, so an enclave joined only from cloud sessions
+// reaches none of them (D-442, every non-cloud machine of a user holds the structure of the user's
+// ordinary rooms; D-450, the machine that answers a cloud task's fetch of the user's lists writes
+// the task's rooms onto them). A room the list does not name yet is not judged.
+func (d *Daemon) noMachineKeepsEnclave(roomID string) bool {
+	v, ok := d.members.roomEntryOf(d.id.User, roomID)
+	if !ok {
+		return false
+	}
+	return !slices.ContainsFunc(v.Machines, func(m string) bool { return d.holdsStructure(m, roomID) })
+}
+
+// cutoffWaitNote is what an enclave's page on a machine of the user's that holds it says while the
+// enclave waits for a cutoff: each machine of the user's that a removal notice which is not a
+// retirement removed, that signed an event the enclave holds here, and for which the enclave holds
+// no cutoff following from that notice. Only the user's machines the enclave admits post its
+// cutoffs, so the page says what it waits for until one arrives (D-444, each machine of the user
+// that finds no cutoff following from a removal notice in a room whose structure it holds posts
+// one). A cloud session holds no structure and posts none, so its page says nothing of it, and a
+// colleague's page marks each such turn instead, as not given to an assistant until a cutoff comes
+// (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until
+// fetched). It is empty when the enclave waits for none.
+func (d *Daemon) cutoffWaitNote(roomID string) string {
+	if d.cloud != nil || !d.id.HasUser() {
+		return ""
+	}
+	store, err := d.storeFor(roomID)
+	if err != nil {
+		return ""
+	}
+	st := d.members.UserState(d.id.User, nil)
+	seen := map[string]bool{}
+	var names []string
+	for _, n := range st.Removals {
+		if n.Retires() || seen[n.Machine] || st.hasCutoff(roomID, n.Hash()) {
+			continue
+		}
+		if signed, err := store.signedIn(roomID, n.Machine); err != nil || !signed {
+			continue
+		}
+		seen[n.Machine] = true
+		name := PeerName(n.Machine)
+		if ms, ok := st.Machines[n.Machine]; ok && ms.Custody.Name != "" {
+			name = ms.Custody.Name
+		}
+		names = append(names, "‘"+name+"’")
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "This enclave waits for a cutoff for the removed machine " + names[0] + "."
+	}
+	sort.Strings(names)
+	return "This enclave waits for a cutoff for each of the removed machines " +
+		strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + "."
 }
 
 // offerEnclaveNote is what a user is told, before joining, of an offered room the offer
