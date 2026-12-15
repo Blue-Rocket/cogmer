@@ -32,6 +32,19 @@ export function reachText(m) {
   return m.reach || '';
 }
 
+// renameNote is how the card says that a rename of m was sent and m has not confirmed it, which
+// the machine sends again until m answers or the user's records show the new name (D-447, a machine
+// renamed from another machine's page signs its new custody record at that machine's signed
+// request).
+export function renameNote(m) {
+  return m.renaming ? 'renaming to ' + m.renaming + ', not confirmed yet' : '';
+}
+
+// doneText is what the card says once an act ends, by the machine's answer.
+export function doneText(res) {
+  return { renamed: 'Renamed.', unconfirmed: 'Rename sent, not confirmed yet.', removed: 'Removed.' }[res.status] || '';
+}
+
 // shownTurn is the index of the listed turn that a cutoff at seq names, the newest at or before it,
 // or -1 when it names none of them. turnValue is the cutoff that picking listed turn k sets: the
 // proposal for the turn the proposal names, so that picking that turn again changes nothing.
@@ -76,7 +89,7 @@ export function openMachines(api, signed) {
   function sign(res, onError) {
     if (res.status === 'sign') { api.toSigningPage(res); return; }
     if (res.error) { onError(res.error); return; }
-    list(res.status === 'renamed' ? 'Renamed.' : res.status === 'removed' ? 'Removed.' : '');
+    list(doneText(res));
   }
 
   async function list(msg) {
@@ -96,11 +109,12 @@ export function openMachines(api, signed) {
       if (m.default) head.append(el('span', ' default machine', DIM));
       head.append(el('span', ' · ' + (m.hosted ? 'hosted' : 'computer') + (reachText(m) ? ' · ' + reachText(m) : ''), DIM));
       row.append(head);
+      if (m.renaming) row.append(el('p', renameNote(m), DIM + ';margin:0'));
       if (!m.default) row.append(button('Make default', () => chooseDefault(m.machine)));
       row.append(button('Rename', () => rename(m.machine)), button('Remove', () => removeAsk(m.machine)));
       return row;
     });
-    const ok = msg === 'Renamed.' || msg === 'Removed.';
+    const ok = ['renamed', 'unconfirmed', 'removed'].some((status) => msg && doneText({ status }) === msg);
     show('Your machines',
       el('p', `Your machines, as ${state.displayName || ''} (${state.userName || ''}). Renaming or removing one takes your passkey, on the signing page of your domain.`, P),
       ...rows, ...(ok ? [el('p', msg, 'margin:8px 0 0')] : errorLine(msg)));

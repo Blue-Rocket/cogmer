@@ -467,6 +467,13 @@ function reachText(m){
   return m.reach || '';
 }
 
+// renameNote says that a rename of m was sent and m has not confirmed it, which this machine sends
+// again until m answers or the user's records show the new name (D-447, a machine renamed from
+// another machine's page signs its new custody record at that machine's signed request).
+function renameNote(m){
+  return m.renaming ? ` <span class="hint">renaming to ${esc(m.renaming)}, not confirmed yet</span>` : '';
+}
+
 function machines(msg){
   shownStep = '';
   if(state.cloud){
@@ -476,7 +483,7 @@ function machines(msg){
       one of your own machines.</p></div>`);
     return;
   }
-  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b>${m.default ? ' <span class="hint">default machine</span>' : ''}</td>
+  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b>${m.default ? ' <span class="hint">default machine</span>' : ''}${renameNote(m)}</td>
       <td class="hint">${esc(reachText(m))}</td>
       <td>${m.default ? '' : `<button data-default="${esc(m.machine)}">Make default</button>
           `}<button data-rename="${esc(m.machine)}">Rename</button>

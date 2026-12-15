@@ -1046,6 +1046,11 @@ user's machines keep what colleagues share with them.
 Renaming a machine takes the user's passkey, which signs the new name as it signs where the
 machine runs, so that nobody but the user can change the name the user's turns carry.
 
+A rename the renamed machine has not confirmed is shown as not confirmed yet, beside the
+machine's old name, and is sent again until the machine confirms it or the new name reaches the
+page, so that a machine that was off or an answer lost on the way does not cost the user a
+second signature.
+
 A computer the user controls is any computer the user runs cogmer on themselves, whether their
 own, a server they rent or their employer's, and the user never says who holds it, so that a
 user reveals nothing about who holds the computers they run cogmer on.

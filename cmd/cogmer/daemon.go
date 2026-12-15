@@ -113,6 +113,10 @@ type Daemon struct {
 	// hold up a replacement for a network call.
 	background sync.WaitGroup
 
+	// renames is each rename of another of the user's machines that got no answer, sent again at
+	// each exchange of the user's records until it is confirmed.
+	renames unconfirmedRenames
+
 	// The prompts that were commands (D-209).
 	commandPrompts commandPrompts
 	// roomLookups counts the room lookups this machine answered (D-403).

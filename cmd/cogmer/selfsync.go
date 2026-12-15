@@ -326,6 +326,11 @@ func (d *Daemon) exchangeSelfLists() {
 		}
 		d.markPeerSeen(m.Endpoint)
 	}
+	// A rename that got no answer is sent again once the exchange has had the chance to bring the
+	// renamed machine's record, which settles it (D-447, a machine renamed from another machine's
+	// page signs its new custody record at that machine's signed request). It is sent apart from
+	// the exchange, since waking a hosted machine can hold a request for a minute.
+	d.inBackground(d.resendRenames)
 }
 
 // exchangeWith sends one machine the records it has not acknowledged, and keeps what
