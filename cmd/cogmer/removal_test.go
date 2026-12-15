@@ -116,10 +116,12 @@ func removeOn(t *testing.T, m *machine, p *softPasskey, machine, answer string) 
 	return res
 }
 
-// A removal is the passkey's notice, which is pushed to a colleague, who from then on counts
-// none of the removed machine's turns while no room's cutoff is posted (D-220; D-225, a machine
-// sends each removal to every colleague until each acknowledges).
-func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesTurns(t *testing.T) {
+// A removal is the passkey's notice, which is pushed to a colleague, who from then on stores the
+// removed machine's turns and counts none of them until the room's cutoff arrives, and then refuses
+// those past it (D-220; D-221, an event whose removal notices the receiver lacks is withheld from
+// the assistant until fetched; D-225, a machine sends each removal to every colleague until each
+// acknowledges).
+func TestARemovalIsPushedAndAColleagueHoldsTheRemovedMachinesTurnsUntilTheRoomsCutoff(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
 	a.d.exchangeSelfLists()
@@ -213,12 +215,20 @@ func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesTurns(t *te
 	if !bp.d.members.UserState(user, nil).Machines[b.d.id.PeerID].Removed {
 		t.Fatal("the colleague does not hold the removal")
 	}
-	if err := judge(); !errors.Is(err, errNotCounting) {
-		t.Errorf("after the removal arrived the colleague judges the later turn %v", err)
+	if err := judge(); err != nil {
+		t.Errorf("before the room's cutoff arrived the colleague does not store the later turn: %v", err)
 	}
 	st := bp.d.members.UserState(user, nil)
 	if st.Counts(b.d.id.PeerID, b.d.id.PeerID, room.RoomID, 1) {
-		t.Error("the colleague counts a removed machine's turn with no cutoff posted")
+		t.Error("the colleague counts a removed machine's turn with no cutoff in the room")
+	}
+	// The removing machine posted the room's cutoff, none of the machine's turns, since someone
+	// else could still use it, and the colleague takes it with the room's events.
+	if _, err := bp.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	if err := judge(); !errors.Is(err, errNotCounting) {
+		t.Errorf("after the room's cutoff arrived the colleague judges the later turn %v", err)
 	}
 }
 
@@ -280,8 +290,9 @@ func TestATurnOfAMachineNoRecordCertifiesAppearsNowhereAndReturnsWithTheRecord(t
 	}
 }
 
-// A removed machine's turn stored before the removal is shown marked, left out of the export's
-// count, and never given to a session while no room's cutoff is posted (D-220).
+// A removed machine's turn stored before the removal of a machine someone else could still use is
+// past the room's cutoff, which marks none of its turns as counting, so it is shown marked, left out
+// of the export's count, and never given to a session (D-220).
 func TestARemovedMachinesTurnNeverReachesAHookAndIsMarkedInTheView(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
@@ -291,7 +302,7 @@ func TestARemovedMachinesTurnNeverReachesAHookAndIsMarkedInTheView(t *testing.T)
 	if err := a.d.members.BindSession("a-session", room.RoomID); err != nil {
 		t.Fatal(err)
 	}
-	if res := removeOn(t, a, p, b.d.id.PeerID, removeWiped); res.Status != "removed" {
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeOthersCanUse); res.Status != "removed" {
 		t.Fatalf("removing: %+v", res)
 	}
 
@@ -305,8 +316,8 @@ func TestARemovedMachinesTurnNeverReachesAHookAndIsMarkedInTheView(t *testing.T)
 			t.Errorf("the removed machine's turn %q is shown as %+v", text, turn)
 		}
 	}
-	// Three turns count: the founding, the laptop's and the prompt.
-	if !strings.Contains(export, "from a removed machine; it does not count") || !strings.Contains(export, "3 turns.") {
+	// Four count: the founding, the laptop's turn, the cutoff and the prompt.
+	if !strings.Contains(export, "from a removed machine; it does not count") || !strings.Contains(export, "4 turns.") {
 		t.Errorf("the export does not mark the turn or counts it:\n%s", export)
 	}
 }
@@ -774,7 +785,7 @@ func TestTheStaticPageIsToldWhyATurnDoesNotCount(t *testing.T) {
 	say1(t, b, room, "DESK WITHIN")
 	say1(t, b, room, "DESK PAST")
 	pullOn(t, a, b.addr)
-	if res := removeOn(t, a, p, b.d.id.PeerID, removeWiped); res.Status != "removed" {
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeOthersCanUse); res.Status != "removed" {
 		t.Fatalf("removing: %+v", res)
 	}
 	a.d.cloud = &cloudSession{setup: &cloudSetup{}}

@@ -137,6 +137,31 @@ CREATE TABLE IF NOT EXISTS room_guest_cutoffs (
   sequence    INTEGER NOT NULL,
   PRIMARY KEY (room_id, user, machine_key)
 );
+-- A cache of the cutoffs each room's events hold, one row for each cutoff event, with the
+-- user whose machine posted it and the removed key it names (D-220, a removal is a notice,
+-- and each room's cutoff is an event the user's machines post). Like the guest list's cache,
+-- it is never authoritative and is rebuilt from the room's events whenever they change.
+CREATE TABLE IF NOT EXISTS machine_cutoffs (
+  room_id         TEXT NOT NULL,
+  user            TEXT NOT NULL,
+  machine_key     TEXT NOT NULL,
+  notice          TEXT NOT NULL,
+  last            INTEGER NOT NULL,
+  poster          TEXT NOT NULL,
+  poster_sequence INTEGER NOT NULL,
+  PRIMARY KEY (room_id, poster, poster_sequence)
+);
+CREATE INDEX IF NOT EXISTS machine_cutoffs_user ON machine_cutoffs (user);
+-- The cutoffs the user chose room by room on this machine's removal page, by the hash of the
+-- notice that says so, kept before the notice so that this machine posts them however long the
+-- posting waits (D-444, a notice whose user chose cutoffs has them posted by the machine that
+-- served the page).
+CREATE TABLE IF NOT EXISTS chosen_cutoffs (
+  notice  TEXT NOT NULL,
+  room_id TEXT NOT NULL,
+  last    INTEGER NOT NULL,
+  PRIMARY KEY (notice, room_id)
+);
 -- The machines from which a session has joined each room, with the user each speaks
 -- for: this machine when a session here creates or joins the room, a machine whose
 -- sync request for the room passed admission, and the inviting machine when this
@@ -1991,6 +2016,75 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// CacheCutoffs replaces the cached cutoffs of room with cs, in one transaction so that a reader
+// never sees half of one set and half of another.
+func (m *Membership) CacheCutoffs(room string, cs []heldCutoff) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM machine_cutoffs WHERE room_id = ?`, room); err != nil {
+		return err
+	}
+	for _, c := range cs {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO machine_cutoffs (room_id, user, machine_key, notice, last, poster, poster_sequence)
+			VALUES (?,?,?,?,?,?,?)`, room, c.User, c.Machine, hex.EncodeToString(c.Notice[:]), c.Last, c.Poster, c.PosterSeq); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// cutoffsOf is every cached cutoff of user's keys, in every room.
+func (m *Membership) cutoffsOf(user string) []RoomCutoff {
+	rows, err := m.db.Query(`SELECT room_id, machine_key, notice, last, poster, poster_sequence FROM machine_cutoffs
+		WHERE user = ? ORDER BY room_id, poster, poster_sequence`, user)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []RoomCutoff
+	for rows.Next() {
+		var c RoomCutoff
+		var notice string
+		if err := rows.Scan(&c.Room, &c.Machine, &notice, &c.Last, &c.Poster, &c.PosterSeq); err != nil {
+			return out
+		}
+		if b, err := hex.DecodeString(notice); err == nil && len(b) == 32 {
+			copy(c.Notice[:], b)
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// keepChosenCutoffs records the cutoffs the user chose on this machine's removal page for the
+// notice whose hash is notice, before the notice is kept.
+func (m *Membership) keepChosenCutoffs(notice [32]byte, chosen map[string]int64) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for room, last := range chosen {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO chosen_cutoffs (notice, room_id, last) VALUES (?,?,?)`,
+			hex.EncodeToString(notice[:]), room, last); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// chosenCutoff is the cutoff the user chose in room for the notice whose hash is notice, on this
+// machine's removal page.
+func (m *Membership) chosenCutoff(notice [32]byte, room string) (int64, bool) {
+	var last int64
+	err := m.db.QueryRow(`SELECT last FROM chosen_cutoffs WHERE notice = ? AND room_id = ?`,
+		hex.EncodeToString(notice[:]), room).Scan(&last)
+	return last, err == nil
 }
 
 // IsEnclave reports whether room's founding made it an enclave, as the room's events or an

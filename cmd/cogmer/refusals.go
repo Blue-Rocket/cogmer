@@ -79,7 +79,7 @@ func (s *Store) ClearRefusal(signer string, sequence int64) error {
 	return err
 }
 
-// reviewRefusals clears every refusal of a room whose event would count now, by the
+// reviewRefusals clears every refusal of a room whose event would be stored now, by the
 // room's guest list and by what this machine holds for the event's user, so that an
 // invitation that lifted a revocation, or a machine certified again, brings the
 // events by the next sync (D-236, a later invitation that lifts the revocation lets
@@ -102,7 +102,8 @@ func (d *Daemon) reviewRefusals(store *Store, roomID string) {
 				st = d.members.UserState(r.User, nil)
 				states[r.User] = st
 			}
-			counts = st.Counts(r.Signer, r.Signer, roomID, r.Sequence)
+			_, known := st.Machines[r.Signer]
+			counts = (known || st.Tasks[r.Signer]) && !st.PastCutoff(r.Signer, roomID, r.Sequence)
 		}
 		if !counts {
 			continue

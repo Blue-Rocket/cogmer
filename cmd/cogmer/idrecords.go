@@ -216,10 +216,20 @@ func HashString(h [32]byte) string { return b64Strict.EncodeToString(h[:]) }
 
 // NewRemoval is the notice that removes machine from user's machines, with no assertion yet:
 // its Hash is the challenge the passkey signs. othersCanUse says whether someone other than
-// the user could still use the machine. No cutoff is chosen on a removal page here, so the
-// notice says so and names no machine that served one.
+// the user could still use the machine. The notice says that the user chose no cutoffs and names
+// no machine that served the page.
 func NewRemoval(user, machine string, othersCanUse bool) (Removal, error) {
 	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse}
+	return r, r.checkShape()
+}
+
+// NewChosenRemoval is NewRemoval for a page that offers a choice of cutoffs: servedBy, when it is
+// not empty, is the machine that served the page, where the user chose cutoffs room by room, which
+// that machine alone posts in the rooms it holds (D-444, each machine of the user that finds no
+// cutoff following from a removal notice in a room whose structure it holds posts one).
+func NewChosenRemoval(user, machine string, othersCanUse bool, servedBy string) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse,
+		ChoseCutoffs: servedBy != "", ServedBy: servedBy}
 	return r, r.checkShape()
 }
 

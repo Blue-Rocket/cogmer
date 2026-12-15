@@ -298,10 +298,12 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// turn is never given, so it is not waiting for a session.
 		fromHere := ue.Mine && e.signerKey() == d.id.PeerID
 		ue.NotInSession = !fromHere && !cur.ShowOnly && !delivered[e.EventID] && ue.Marked == ""
-		// A change to the guest list is shown as the membership change it is, and is
-		// never given to an assistant, so it is never waiting for one (D-235).
-		if isGuestEventType(e.EventType) {
-			ue.Content = guestChangeText(e, d.members.ShownAs)
+		// A change to the guest list is shown as the membership change it is, and a cutoff as
+		// the turns it marks, and neither is ever given to an assistant, so neither is waiting
+		// for one (D-235; D-220, a removal is a notice, and each room's cutoff is an event the
+		// user's machines post).
+		if isStructureEventType(e.EventType) {
+			ue.Content = d.structureText(e)
 			ue.NotInSession = false
 		}
 		ue.key = orderKey(e)

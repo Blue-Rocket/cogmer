@@ -504,14 +504,15 @@ function machines(msg){
 // made to work, has not been wiped and is not in the user's hands, and takes the answer as it is. A
 // machine the user says is in their hands is asked to erase its key when it next answers (D-252, a
 // removed machine the user holds is asked to erase its key when it next answers). The machine the
-// user is using is in their hands, so it is asked nothing, and erases its own key once the removal
-// has reached the machines it tells.
+// user is using is in their hands, so it is asked nothing, offers no choice of where its turns stop
+// counting, and erases its own key once the removal has reached the machines it tells.
 function removeAsk(machine){
   const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
   if(m.self){
     show(`<p class="lead">Remove ${esc(m.name)}?</p>
       <div class="card"><p style="margin:0 0 6px">This is the machine you are using. Your passkey signs its removal, after which it no
-        longer speaks as you, and once your other machines and your colleagues have the removal it erases its key.</p>
+        longer speaks as you, and once your other machines and your colleagues have the removal it erases its key. Your other
+        machines mark where its turns stop counting in each room they hold: after the last of its turns they hold.</p>
         <div class="row"><button class="no" id="plain">Remove this machine</button><button id="back">Back</button></div></div>`);
     el('plain').onclick = () => removeSign(machine, '');
     el('back').onclick = () => machines();
@@ -527,15 +528,72 @@ function removeAsk(machine){
         <button id="back">Back</button>
       </div>
       <p class="hint">A machine in your hands is asked to erase its key the next time it answers.</p></div>`);
-  el('could').onclick = () => removeSign(machine, 'others');
-  el('wiped').onclick = () => removeSign(machine, 'wiped');
-  el('held').onclick = () => removeSign(machine, 'held');
+  el('could').onclick = () => removePropose(machine, 'others');
+  el('wiped').onclick = () => removePropose(machine, 'wiped');
+  el('held').onclick = () => removePropose(machine, 'held');
   el('back').onclick = () => machines();
 }
 
-async function removeSign(machine, answer){
-  const res = await post('/machines/remove', {machine, answer}).catch(e => ({error:e.message}));
-  if(res.error){ machines(res.error); return; }
+// Each room this machine holds where the machine wrote shows where its turns stop counting as the
+// page proposes it: after the last of its turns held here, or none of them when someone other than
+// the user could still use it (D-220). The cutoff is a sequence number, which nobody remembers, so
+// each room lists the newest of the machine's turns with the time and the words of each, and a
+// click on one makes it the last that counts. Taking the proposals lets every machine of the
+// user's mark the rooms; changing one has this machine alone mark the rooms it holds (D-444, each
+// machine of the user that finds no cutoff following from a removal notice in a room whose
+// structure it holds posts one).
+function turnTime(at){
+  const d = new Date(at);
+  return isNaN(d) ? at : d.toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+}
+function turnList(r, i){
+  if(!(r.turns||[]).length) return '';
+  const items = r.turns.map(t => `<tr class="turn" data-room="${i}" data-seq="${esc(t.sequence)}" style="cursor:pointer">
+      <td class="hint" style="white-space:nowrap">${esc(turnTime(t.at))}</td>
+      <td class="hint">${t.kind === 'USER_PROMPT' ? 'you' : 'assistant'}</td><td>${esc(t.text)}</td></tr>`).join('');
+  return `<tr><td colspan="3"><details><summary class="hint">Choose the last turn that counts by its time and words</summary>
+    <table>${items}</table></details></td></tr>`;
+}
+async function removePropose(machine, answer, msg){
+  const p = await post('/machines/remove/propose', {machine, answer}).catch(e => ({error:e.message}));
+  if(p.error){ machines(p.error); return; }
+  const rooms = p.rooms || [];
+  if(!rooms.length){ removeSign(machine, answer); return; }
+  const others = answer === 'others';
+  const rows = rooms.map((r, i) => `<tr><td>${esc(r.roomName)}</td>
+      <td class="hint">its last turn here: ${esc(r.last)}</td>
+      <td><input id="c${i}" type="number" min="0" max="${esc(r.last)}" value="${esc(r.proposed)}" style="width:7em"></td></tr>${turnList(r, i)}`).join('');
+  show(`<p class="lead">Remove ${esc(p.name)}: the last of its turns that counts, room by room.</p>
+    <div class="card">
+      <p class="hint" style="margin:0 0 6px">${others ? 'Nothing it wrote counts unless you name a turn. Name a later one only if you are sure that turn was yours.' :
+        'Each room shows the last of its turns this machine holds. You can name an earlier one; a cutoff can never be moved later.'}
+        If you change none, each of your machines marks the rooms it holds this way.</p>
+      <table><tr><td><b>Room</b></td><td></td><td><b>Last turn that counts</b></td></tr>${rows}</table>
+      <div class="row"><button class="no" id="confirm">Remove ${esc(p.name)}</button><button id="back">Back</button></div>
+      ${errorBox(msg)}</div>`);
+  el('back').onclick = () => machines();
+  document.querySelectorAll('tr.turn').forEach(tr => tr.onclick = () => {
+    el('c' + tr.dataset.room).value = tr.dataset.seq;
+    tr.closest('table').querySelectorAll('tr.turn').forEach(x => x.style.fontWeight = '');
+    tr.style.fontWeight = '700';
+  });
+  el('confirm').onclick = () => {
+    const cutoffs = {};
+    let changed = false;
+    rooms.forEach((r, i) => {
+      const v = parseInt(el('c'+i).value, 10) || 0;
+      cutoffs[r.room] = v;
+      changed = changed || v !== r.proposed;
+    });
+    removeSign(machine, answer, changed ? cutoffs : null, msg => removePropose(machine, answer, msg));
+  };
+}
+
+async function removeSign(machine, answer, cutoffs, onError){
+  const body = {machine, answer};
+  if(cutoffs) body.cutoffs = cutoffs;
+  const res = await post('/machines/remove', body).catch(e => ({error:e.message}));
+  if(res.error){ onError ? onError(res.error) : machines(res.error); return; }
   afterPasskey(res);
 }
 

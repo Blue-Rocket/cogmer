@@ -32,6 +32,7 @@ import (
 func (m *Membership) UserState(user string, extra *Chain) *UserState {
 	st := m.userState(user, extra)
 	st.Tasks = m.taskKeys(user, extra)
+	st.Cutoffs = m.cutoffsOf(user)
 	return st
 }
 
@@ -215,12 +216,15 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 	return link, nil
 }
 
-// judgeEvent decides whether a v4 event that has verified counts here: its chain
+// judgeEvent decides whether a v4 event that has verified is stored here: its chain
 // is checked against what this machine holds for its user (D-224, a conflict between
-// identity records goes to the higher serial, then to the lowest hash), and its machine must count for the
-// event's room and sequence, so that a removed machine's events past its cutoff are not stored
-// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). The
-// chain's records are kept when they are new, so that the next check has them.
+// identity records goes to the higher serial, then to the lowest hash), and an event past a
+// cutoff of its key that counts in the event's room is not stored (D-220, a removal is a notice,
+// and each room's cutoff is an event the user's machines post). A removed key's event that awaits
+// a cutoff is stored, shown and held from every assistant until the cutoff arrives (D-221, an event
+// whose removal notices the receiver lacks is withheld from the assistant until fetched), so that a
+// machine of the user's that posts the cutoff holds the turns it names. The chain's records are kept
+// when they are new, so that the next check has them.
 //
 // It is called with d.mu held, since it runs in the loop that writes the room.
 func (d *Daemon) judgeEvent(ev *Event) error {
@@ -235,11 +239,12 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	if err := d.members.StoreChain(*ev.Chain); err != nil {
 		return fmt.Errorf("keeping the chain: %w", err)
 	}
-	if link.Kind == KindTask {
-		if !st.CountsTask(link.Signer, ev.RoomID, ev.PeerSequence) {
+	if link.Kind != KindTask {
+		if _, ok := st.Machines[link.Machine]; !ok || link.Machine != link.Signer {
 			return errNotCounting
 		}
-	} else if !st.Counts(link.Machine, link.Signer, ev.RoomID, ev.PeerSequence) {
+	}
+	if st.PastCutoff(link.Signer, ev.RoomID, ev.PeerSequence) {
 		return errNotCounting
 	}
 	// A cloud task's events count in a room only once its user's passkey has signed that the task

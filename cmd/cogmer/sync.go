@@ -689,18 +689,20 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			oldest = max(oldest, age)
 		}
 	}
-	// Changes to the guest list are taken first and the list computed again from
-	// them before any other event is judged, so that a turn arriving with the
-	// invitation that admits its author is stored in the same poll (D-235, a room's
-	// one guest list decides whose events count).
+	// The room's structure, changes to the guest list and cutoffs, is taken first and
+	// the list and the cutoffs computed again from it before any other event is judged,
+	// so that a turn arriving with the invitation that admits its author, or with the
+	// cutoff that lets it count, is judged by them in the same poll (D-235, a room's one
+	// guest list decides whose events count; D-220, a removal is a notice, and each
+	// room's cutoff is an event the user's machines post).
 	events := make([]Event, 0, len(out.Events))
 	for i := range out.Events {
 		events = append(events, fromWire(out.Events[i]))
 	}
 	sort.SliceStable(events, func(i, j int) bool {
-		return isGuestEventType(events[i].EventType) && !isGuestEventType(events[j].EventType)
+		return isStructureEventType(events[i].EventType) && !isStructureEventType(events[j].EventType)
 	})
-	guestStored, listRead := false, false
+	guestStored, cutoffStored, listRead := false, false, false
 	var list *GuestList
 	readList := func() {
 		if listRead {
@@ -716,6 +718,11 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			// (D-236).
 			d.reviewRefusals(store, room.RoomID)
 		}
+		if cutoffStored {
+			if err := d.refreshCutoffs(store, room.RoomID); err != nil {
+				log.Printf("sync: could not cache the cutoffs of %s: %v", room.RoomName, err)
+			}
+		}
 		list = d.guestList(room.RoomID)
 	}
 	defer readList()
@@ -724,8 +731,8 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		if isTurnType(ev.EventType) && ev.PeerSequence <= ownDropped[ev.signerKey()] {
 			continue
 		}
-		guestChange := isGuestEventType(ev.EventType)
-		if !guestChange {
+		structureChange := isStructureEventType(ev.EventType)
+		if !structureChange {
 			readList()
 		}
 
@@ -751,15 +758,17 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			continue
 		}
 
-		// A change to the guest list holds no conversation, so it is stored whenever it
-		// verifies and its machine counts for its user, whoever its author is to this
-		// machine: every guest computes the list from the same events, and
-		// ResolveGuests decides which of them count (D-235, a room's one guest list).
+		// A change to the guest list or a cutoff holds no conversation, so it is stored
+		// whenever it verifies and its machine counts for its user, whoever its author is
+		// to this machine: every guest computes the list and the cutoffs from the same
+		// events, and ResolveGuests and the user's records decide which of them count
+		// (D-235, a room's one guest list; D-220, a removal is a notice, and each room's
+		// cutoff is an event the user's machines post).
 		// Only a machine that speaks for a user writes one, so one under an older
 		// scheme, or whose content does not read as its kind, is refused.
-		if guestChange {
-			if _, ok := guestEventFrom(ev); !ok {
-				log.Printf("sync: REJECTED event %.12s from %s — a guest-list change that is not one signed for a user", ev.EventID, addr)
+		if structureChange {
+			if !validStructureEvent(ev) {
+				log.Printf("sync: REJECTED event %.12s from %s — a change to the room's structure that is not one signed for a user", ev.EventID, addr)
 				rejected++
 				continue
 			}
@@ -779,7 +788,11 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			switch res {
 			case InsertStored:
 				stored++
-				guestStored = true
+				if ev.EventType == EventMachineCutoff {
+					cutoffStored = true
+				} else {
+					guestStored = true
+				}
 				noteAge(&ev)
 				if ev.PeerID == d.ownUser() {
 					ownStored++

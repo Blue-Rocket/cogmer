@@ -4,8 +4,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -34,6 +37,117 @@ type removeRequest struct {
 	// Answer is one of the three answers above. The machine the user is using is in their
 	// hands, so a removal of it takes none.
 	Answer string `json:"answer,omitempty"`
+	// Cutoffs maps a room to the last of the machine's turns there that counts, as the user
+	// left or changed the page's proposal. A room left out takes the proposal. A removal whose
+	// cutoffs all equal the proposals takes the proposals, which every machine of the user's
+	// posts as for any notice (D-220, a removal is a notice, and each room's cutoff is an event
+	// the user's machines post).
+	Cutoffs map[string]int64 `json:"cutoffs,omitempty"`
+}
+
+// removalRoom is one room's cutoff as the removal page proposes it: the last of the machine's
+// turns this machine holds there, and the proposal, which is that turn when nobody other than the
+// user could still use the machine and 0 when someone could (D-220).
+type removalRoom struct {
+	Room     string `json:"room"`
+	RoomName string `json:"roomName"`
+	Last     int64  `json:"last"`
+	Proposed int64  `json:"proposed"`
+	// Turns is the newest of the machine's turns this machine holds in the room, so that a
+	// person who remembers when a machine was lost can find the last turn they trust by its time
+	// and its words, since the cutoff is a sequence number.
+	Turns []heldTurn `json:"turns,omitempty"`
+}
+
+type removeProposeResponse struct {
+	Name string `json:"name,omitempty"`
+	// Rooms is empty for a page that offers no choice of cutoffs: one removing the machine
+	// serving it, and a cloud session's (D-444).
+	Rooms []removalRoom `json:"rooms"`
+	Error string        `json:"error,omitempty"`
+}
+
+// offersCutoffs reports whether this machine's removal page offers a choice of cutoffs for a
+// removal of machine: not when machine is this one, since it would post them after its own
+// removal, past where its own turns stop counting, and not on a cloud session, which holds no
+// room's structure (D-444).
+func (d *Daemon) offersCutoffs(machine string) bool {
+	return machine != d.id.PeerID && d.cloud == nil && d.id.Chain != nil && d.id.Chain.Task == nil
+}
+
+// proposeRemoval is, for each room this machine holds where machine signed a turn, the last of
+// its turns held there, the proposal for its cutoff and its newest turns, when the page offers a
+// choice of cutoffs.
+func (d *Daemon) proposeRemoval(machine string, othersCanUse bool) []removalRoom {
+	if !d.offersCutoffs(machine) {
+		return nil
+	}
+	rooms, err := d.members.Rooms()
+	if err != nil {
+		return nil
+	}
+	var out []removalRoom
+	for _, r := range rooms {
+		store, err := d.storeFor(r.RoomID)
+		if err != nil {
+			continue
+		}
+		signed, err := store.signedIn(r.RoomID, machine)
+		if err != nil || !signed {
+			continue
+		}
+		last, err := store.lastOf(r.RoomID, machine)
+		if err != nil {
+			continue
+		}
+		rr := removalRoom{Room: r.RoomID, RoomName: r.RoomName, Last: last, Turns: store.recentTurnsBy(r.RoomID, machine, 30)}
+		if !othersCanUse {
+			rr.Proposed = last
+		}
+		out = append(out, rr)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RoomName+out[i].Room < out[j].RoomName+out[j].Room })
+	return out
+}
+
+// handleRemovePropose answers the page with each room's proposal once the user has said whether
+// someone other than them could still use the machine.
+func (d *Daemon) handleRemovePropose(w http.ResponseWriter, r *http.Request) {
+	var req removeRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	c, err := d.removableMachine(req.Machine)
+	if err != nil {
+		writeJSON(w, removeProposeResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, removeProposeResponse{Name: c.Name, Rooms: d.proposeRemoval(req.Machine, req.Answer == removeOthersCanUse)})
+}
+
+// chosenCutoffs checks the cutoffs the user sent against the proposals, and returns every room's
+// cutoff and whether the user chose any that differs from its proposal. A cutoff may be anything
+// from 0 to the last of the machine's turns this machine holds there, since a point past every turn
+// held would let turns nobody here has seen count (D-220, a cutoff only moves earlier).
+func chosenCutoffs(rooms []removalRoom, sent map[string]int64) (map[string]int64, bool, error) {
+	out := map[string]int64{}
+	chose := false
+	for _, r := range rooms {
+		seq, ok := sent[r.Room]
+		if !ok {
+			seq = r.Proposed
+		}
+		if seq < 0 {
+			return nil, false, fmt.Errorf("the last turn that counts in %s is below 0", r.RoomName)
+		}
+		if seq > r.Last {
+			return nil, false, fmt.Errorf("the last turn that counts in %s is past the last of the machine's turns this machine holds there, turn %d", r.RoomName, r.Last)
+		}
+		chose = chose || seq != r.Proposed
+		out[r.Room] = seq
+	}
+	return out, chose, nil
 }
 
 // removableMachine is the custody record of one of the user's machines that is not removed
@@ -86,28 +200,47 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	case req.Answer != removeOthersCanUse && req.Answer != removeWiped && req.Answer != removeHeld:
 		return passkeyPage{}, errors.New("say whether someone other than you could still use the machine")
 	}
-	notice, err := NewRemoval(id.User, req.Machine, req.Answer == removeOthersCanUse)
+	othersCanUse := req.Answer == removeOthersCanUse
+	chosen, chose, err := chosenCutoffs(d.proposeRemoval(req.Machine, othersCanUse), req.Cutoffs)
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	servedBy := ""
+	if chose {
+		servedBy = id.PeerID
+	} else {
+		chosen = nil
+	}
+	notice, err := NewChosenRemoval(id.User, req.Machine, othersCanUse, servedBy)
 	if err != nil {
 		return passkeyPage{}, err
 	}
 	act := &passkeyAct{created: time.Now(), queue: []any{notice}, finish: func(signed []any) (any, error) {
-		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld)
+		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld, chosen)
 	}}
 	return d.awaitPasskey(act, id.Passkey)
 }
 
-// keepRemoval keeps a notice the passkey signed. A machine the user said is in their hands is
-// owed the request to erase its key (D-252), and a machine that removed itself erases its own
-// key once the notice is delivered (eraseOnceDelivered).
-func (d *Daemon) keepRemoval(notice Removal, held bool) (identityResult, error) {
+// keepRemoval keeps a notice the passkey signed, with the cutoffs the user chose for it room by
+// room, which this machine posts in the rooms it holds, and otherwise posts the cutoffs this
+// machine owes for it as for any notice (D-444, each machine of the user that finds no cutoff
+// following from a removal notice in a room whose structure it holds posts one). A machine the user
+// said is in their hands is owed the request to erase its key (D-252), and a machine that removed
+// itself erases its own key once the notice is delivered (eraseOnceDelivered).
+func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64) (identityResult, error) {
 	raw, err := json.Marshal(notice)
 	if err != nil {
 		return identityResult{}, err
 	}
+	h := notice.Hash()
+	if len(chosen) > 0 {
+		if err := d.members.keepChosenCutoffs(h, chosen); err != nil {
+			return identityResult{}, err
+		}
+	}
 	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, notice.User, raw); err != nil {
 		return identityResult{}, err
 	}
-	h := notice.Hash()
 	if notice.Machine == d.id.PeerID {
 		if err := d.markRemovedItself(hex.EncodeToString(h[:])); err != nil {
 			return identityResult{}, err
@@ -119,6 +252,7 @@ func (d *Daemon) keepRemoval(notice Removal, held bool) (identityResult, error) 
 		}
 	}
 	log.Printf("identity: removed machine %s, notice %.16s", PeerName(notice.Machine), hex.EncodeToString(h[:]))
+	d.postCutoffs()
 	d.notify()
 	d.inBackground(func() { d.pushIdentityRecords(time.Now()) })
 	return identityResult{Status: "removed"}, nil
@@ -135,4 +269,46 @@ func (d *Daemon) markRemovedItself(notice string) error {
 	}
 	d.id = &next
 	return nil
+}
+
+// heldTurn is one turn of a machine as this machine holds it, shown to a person who is choosing
+// the last of the machine's turns that counts: its sequence, which is the number a cutoff names,
+// when its author stated it was written, and the start of its text.
+type heldTurn struct {
+	Sequence int64  `json:"sequence"`
+	At       string `json:"at"`
+	Kind     string `json:"kind"`
+	Text     string `json:"text"`
+}
+
+// recentTurnsBy is the newest n turns of signer this store holds in room, a prompt or an answer,
+// newest first, each with the first 100 characters of its text on one line.
+func (s *Store) recentTurnsBy(room, signer string, n int) []heldTurn {
+	rows, err := s.db.Query(`SELECT peer_sequence, timestamp, event_type, COALESCE(content, '') FROM events
+		WHERE room_id = ? AND signer = ? AND event_type IN (?, ?) ORDER BY peer_sequence DESC LIMIT ?`,
+		room, signer, EventUserPrompt, EventAssistantMessage, n)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []heldTurn
+	for rows.Next() {
+		var t heldTurn
+		if err := rows.Scan(&t.Sequence, &t.At, &t.Kind, &t.Text); err != nil {
+			return out
+		}
+		t.Text = oneLine(t.Text, 100)
+		out = append(out, t)
+	}
+	return out
+}
+
+// oneLine is the start of text on one line: whitespace runs become single spaces and the result
+// is at most limit characters, ending in an ellipsis when it was cut.
+func oneLine(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > limit {
+		return string(r[:limit]) + "…"
+	}
+	return text
 }

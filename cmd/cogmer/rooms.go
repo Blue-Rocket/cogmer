@@ -131,7 +131,7 @@ func summarize(r Room, st uiState) roomSummary {
 	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Removed: st.Removed != nil}
 	var last time.Time
 	for _, e := range st.Events {
-		if isGuestEventType(e.EventType) || e.Marked != "" {
+		if isStructureEventType(e.EventType) || e.Marked != "" {
 			continue
 		}
 		if !e.Mine {

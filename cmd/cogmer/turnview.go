@@ -29,6 +29,11 @@ const (
 	// standingRemovedGuest is a turn past its author's revocation cutoff, stored before
 	// the revocation arrived, shown marked and never given to an assistant (D-236).
 	standingRemovedGuest
+	// standingAwaitingCutoff is a turn of a removed machine in a room where some notice that
+	// removes it has no cutoff yet, shown as not yet given to an assistant and given none until
+	// the cutoff arrives (D-221, an event whose removal notices the receiver lacks is withheld
+	// from the assistant until fetched).
+	standingAwaitingCutoff
 	// standingHidden is a turn of a machine of which this machine holds no custody record,
 	// which appears nowhere until the record arrives (D-445, a machine's certificate is the
 	// custody record its user's passkey signs, and a user has no shared key).
@@ -42,6 +47,8 @@ func (s standing) markText() string {
 		return "from a removed machine"
 	case standingRemovedGuest:
 		return "from a removed guest"
+	case standingAwaitingCutoff:
+		return "from a removed machine, not given to an assistant until the room says where its turns stop counting"
 	}
 	return ""
 }
@@ -73,21 +80,17 @@ func (s *standings) of(e Event) standing {
 			st = s.members.UserState(e.PeerID, e.Chain)
 			s.states[key] = st
 		}
-		ms, ok := st.Machines[e.signerKey()]
-		if !ok && (st.Tasks[signer] || signer == s.self) {
-			if !st.CountsTask(signer, s.room, e.PeerSequence) {
-				return standingRemovedMachine
-			}
-			ok, ms = true, &MachineState{}
-		}
-		if !ok {
+		if _, ok := st.Machines[signer]; !ok && !st.Tasks[signer] && signer != s.self {
 			return standingHidden
 		}
-		if !ms.counts(s.room, e.PeerSequence) {
+		switch st.keyStanding(signer, s.room, e.PeerSequence) {
+		case keyPastCutoff:
 			return standingRemovedMachine
+		case keyAwaitingCutoff:
+			return standingAwaitingCutoff
 		}
 	}
-	if s.list != nil && !isGuestEventType(e.EventType) && !s.list.Counts(e.PeerID, signer, e.PeerSequence) {
+	if s.list != nil && !isStructureEventType(e.EventType) && !s.list.Counts(e.PeerID, signer, e.PeerSequence) {
 		return standingRemovedGuest
 	}
 	return standingCounts

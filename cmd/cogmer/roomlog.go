@@ -41,7 +41,7 @@ func formatRoomLog(room Room, evs []Event, judge func(Event) standing, fence str
 	strip := func(s string) string { return strings.ReplaceAll(s, fence, "") }
 	var turns []roomLogTurn
 	for _, e := range evs {
-		if isGuestEventType(e.EventType) || e.EventType == EventUserImage {
+		if isStructureEventType(e.EventType) || e.EventType == EventUserImage {
 			continue
 		}
 		st := judge(e)

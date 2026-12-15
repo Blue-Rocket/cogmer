@@ -1,6 +1,6 @@
 # D-221 — An event whose removal notices the receiver lacks is withheld from the assistant until fetched
 
-**Date:** 2026-10-18 · **Status:** not built · **Areas:** identity, sync, capture
+**Date:** 2026-10-18 · **Status:** active · **Areas:** identity, sync, capture
 
 **Decision.** Each event carries, as signed fields of its own (D-239, an event a machine signs for its user names the user, the signing key and the removals seen, all as signed fields), the removal notices the sender has seen (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A receiver that lacks those notices fetches them from any machine, because the user's passkey signed them and the receiver can check the signatures. Until the receiver has those notices, the receiver shows the event in the room view and withholds it from the assistant, under the tag and notice of a turn not yet given to the assistant. For each of those notices that removes the event's signer and is not a retirement, the receiver also withholds the event until a cutoff in the room following from that notice arrives (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one). A cutoff following from an earlier notice, one signed by mistake among them, therefore never releases the turns. An assistant cannot unread a forged turn, so the hold is on delivery to the assistant.
 

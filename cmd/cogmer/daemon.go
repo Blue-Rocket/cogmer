@@ -222,6 +222,11 @@ type Daemon struct {
 	peerMu   sync.Mutex
 	replay   replayGuard
 	mu       sync.Mutex // serializes sequence allocation + append
+
+	// cutoffMu serializes the passes that post removed machines' cutoffs, so that two passes do
+	// not both post one for a notice in a room (D-444, each machine of the user that finds no
+	// cutoff following from a removal notice in a room whose structure it holds posts one).
+	cutoffMu sync.Mutex
 }
 
 type promptReq struct {
@@ -448,6 +453,12 @@ func (d *Daemon) storeFor(roomID string) (*Store, error) {
 				log.Printf("guests: could not cache the list of %s: %v", roomID, err)
 			}
 		}
+	}
+	// The cached cutoffs are never authoritative either, and are computed again from the room's
+	// events as the store opens (D-220, a removal is a notice, and each room's cutoff is an event
+	// the user's machines post).
+	if err := d.refreshCutoffs(s, roomID); err != nil {
+		log.Printf("identity: could not cache the cutoffs of %s: %v", roomID, err)
 	}
 	return s, nil
 }
@@ -1046,13 +1057,15 @@ func onlyVerified(evs []Event, self string, verified func(string) bool) []Event 
 }
 
 // onlyCounting drops events whose author does not count on a room's guest list at
-// their machine's sequence, and changes to the list itself, which are never a turn
-// given to an assistant (D-235, a room's one guest list decides whose events count).
+// their machine's sequence, and the room's structure, changes to the list and cutoffs,
+// which are never a turn given to an assistant (D-235, a room's one guest list decides
+// whose events count; D-220, a removal is a notice, and each room's cutoff is an event
+// the user's machines post).
 // A nil list is a room whose list is room_guests, and drops only the changes.
 func onlyCounting(evs []Event, g *GuestList) []Event {
 	out := evs[:0:0]
 	for _, e := range evs {
-		if isGuestEventType(e.EventType) {
+		if isStructureEventType(e.EventType) {
 			continue
 		}
 		if g != nil && !g.Counts(e.PeerID, e.signerKey(), e.PeerSequence) {

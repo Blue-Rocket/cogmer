@@ -432,10 +432,11 @@ func TestARequestWhoseChainDoesNotEndAtItsSignerIsRefused(t *testing.T) {
 }
 
 // A removed machine's turns count in a room only up to the room's cutoff, an event the user's
-// machines post, so a colleague holding the removal and no cutoff stores none of them, even relayed
-// by another machine (D-220, a removal is a notice, and each room's cutoff is an event the user's
-// machines post).
-func TestARemovedMachinesEventIsNotStoredWhileNoCutoffIsPosted(t *testing.T) {
+// machines post, so a colleague holding the removal and no cutoff stores them, even relayed by
+// another machine, and counts none of them until the cutoff arrives (D-220, a removal is a notice,
+// and each room's cutoff is an event the user's machines post; D-221, an event whose removal notices
+// the receiver lacks is withheld from the assistant until fetched).
+func TestARemovedMachinesEventIsHeldWhileNoCutoffIsPosted(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	relay := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
 	stolen := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "stolen"))
@@ -451,8 +452,12 @@ func TestARemovedMachinesEventIsNotStoredWhileNoCutoffIsPosted(t *testing.T) {
 		t.Fatal(err)
 	}
 	colleague.d.pullFrom(relay.addr)
-	if got := contents(heldEvents(t, colleague, trustRoom)); got != "" {
-		t.Errorf("the colleague holds %q; want none of the removed machine's turns", got)
+	held := heldEvents(t, colleague, trustRoom)
+	if got := contents(held); got != "one,three,two" {
+		t.Errorf("the colleague holds %q; want the removed machine's turns held for a cutoff", got)
+	}
+	if out := colleague.d.onlyIdentityKnown(held, trustRoom); len(out) != 0 {
+		t.Errorf("%d of the removed machine's turns would be given to an assistant with no cutoff", len(out))
 	}
 
 	// The removed machine is refused when it asks for itself.

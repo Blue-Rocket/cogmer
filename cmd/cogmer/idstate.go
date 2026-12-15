@@ -56,14 +56,6 @@ type MachineState struct {
 	Retired bool
 }
 
-// counts reports whether the machine's event with this sequence in room counts. A removed
-// machine's events count only up to a room's cutoff, an event the user's machines post (D-220,
-// a removal is a notice, and each room's cutoff is an event the user's machines post), and no
-// cutoff is posted yet, so none of them counts, unless only retirements removed it.
-func (m *MachineState) counts(room string, sequence int64) bool {
-	return !m.Removed || m.Retired
-}
-
 // Discarded is a record that failed a check or lost a conflict, kept with its
 // reason so that the room page can show it and a test can name it.
 type Discarded struct {
@@ -84,6 +76,108 @@ type UserState struct {
 	// machine holds or was given names (D-386, a cloud task is certified by one passkey assertion
 	// that also approves it for its first room). Resolve sets none; Membership.UserState does.
 	Tasks map[string]bool
+	// Cutoffs is every cutoff of one of the user's removed keys that this machine holds in any
+	// room, as the rooms' events posted them (D-220, a removal is a notice, and each room's cutoff
+	// is an event the user's machines post). Resolve sets none; Membership.UserState does.
+	Cutoffs []RoomCutoff
+}
+
+// RoomCutoff is a cutoff event as a receiver judges it: in Room, the last of Machine's sequences
+// that counts under the removal notice whose hash is Notice, posted by the key Poster as its event
+// PosterSeq of the room.
+type RoomCutoff struct {
+	Room      string
+	Machine   string
+	Notice    [32]byte
+	Last      int64
+	Poster    string
+	PosterSeq int64
+}
+
+// keyStanding is how an event of one of the user's keys stands under the user's removal notices
+// and the room's cutoffs.
+type keyStanding int
+
+const (
+	// keyCounts is an event of a key no notice removes, of a key only retirements remove, or of
+	// a removed key at or before every cutoff that counts, once each notice that removes it has
+	// a cutoff in the room.
+	keyCounts keyStanding = iota
+	// keyAwaitingCutoff is an event of a removed key at or before every cutoff that counts in
+	// the room while some notice that removes the key has none there, which is held from every
+	// assistant until one arrives (D-221, an event whose removal notices the receiver lacks is
+	// withheld from the assistant until fetched).
+	keyAwaitingCutoff
+	// keyPastCutoff is an event past a cutoff that counts, which never counts, since a cutoff
+	// only moves earlier (D-220).
+	keyPastCutoff
+)
+
+// keyStanding is how the event with this sequence in room, signed by key, stands. Of the cutoffs
+// for key in room, each of which follows from a notice that removes key and is not a retirement,
+// the lowest applies, and a cutoff counts as any event does: when its poster, one of the user's
+// machines, counts at the cutoff's own sequence, so that a cutoff posted before its poster's
+// later removal still counts and one posted after it counts only within the poster's own cutoff
+// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post;
+// D-444, each machine of the user that finds no cutoff following from a removal notice in a room
+// whose structure it holds posts one). A retirement holds nothing back (D-367, a machine restored
+// from a copy taken while it ran is given a new key, and its old key is retired with every event
+// it signed still counting).
+func (s *UserState) keyStanding(key, room string, sequence int64) keyStanding {
+	return s.standingOf(key, room, sequence, map[string]bool{})
+}
+
+// standingOf is keyStanding with the keys whose standing is being decided further up, so that a
+// cutoff whose poster's own standing depends on it, such as a removed machine's cutoff of itself,
+// counts for nothing.
+func (s *UserState) standingOf(key, room string, sequence int64, deciding map[string]bool) keyStanding {
+	var notices [][32]byte
+	for h, r := range s.Removals {
+		if r.Machine == key && !r.Retires() {
+			notices = append(notices, h)
+		}
+	}
+	if len(notices) == 0 {
+		return keyCounts
+	}
+	deciding[key] = true
+	defer delete(deciding, key)
+	covered := map[[32]byte]bool{}
+	lowest, found := int64(0), false
+	for _, c := range s.Cutoffs {
+		if c.Room != room || c.Machine != key {
+			continue
+		}
+		if r, ok := s.Removals[c.Notice]; !ok || r.Machine != key || r.Retires() {
+			continue
+		}
+		if _, ok := s.Machines[c.Poster]; !ok || deciding[c.Poster] {
+			continue
+		}
+		if s.standingOf(c.Poster, room, c.PosterSeq, deciding) != keyCounts {
+			continue
+		}
+		covered[c.Notice] = true
+		if !found || c.Last < lowest {
+			lowest, found = c.Last, true
+		}
+	}
+	if found && sequence > lowest {
+		return keyPastCutoff
+	}
+	for _, h := range notices {
+		if !covered[h] {
+			return keyAwaitingCutoff
+		}
+	}
+	return keyCounts
+}
+
+// PastCutoff reports whether the event with this sequence in room, signed by key, is past a
+// cutoff that counts, which no later record can make count. An event that is not is stored, and
+// one awaiting a cutoff is shown and held from every assistant until the cutoff arrives (D-221).
+func (s *UserState) PastCutoff(key, room string, sequence int64) bool {
+	return s.keyStanding(key, room, sequence) == keyPastCutoff
 }
 
 // shortHash names a record in a reason. Eight bytes tell records apart for a
@@ -242,11 +336,10 @@ func bestHash[T any](m map[[32]byte]T, claim func([32]byte) Claim) [32]byte {
 // unknown machine's event does not count, since nothing yet says the user vouches for
 // it, unless it is a task's the user's passkey certified.
 func (s *UserState) Counts(machine, signer, room string, sequence int64) bool {
-	m, ok := s.Machines[machine]
-	if !ok {
+	if _, ok := s.Machines[machine]; !ok {
 		return machine == signer && s.Tasks[signer] && s.CountsTask(signer, room, sequence)
 	}
-	return machine == signer && m.counts(room, sequence)
+	return machine == signer && s.keyStanding(machine, room, sequence) == keyCounts
 }
 
 // Current reports whether machine is one of the user's machines that counts now: a custody record

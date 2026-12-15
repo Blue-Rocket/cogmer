@@ -80,6 +80,7 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
 	// Removing a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
+	mux.HandleFunc("/machines/remove/propose", guardLocal(d.handleRemovePropose))
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
 	mux.HandleFunc("/identity/custody", guardLocal(d.handleCustodySign))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))

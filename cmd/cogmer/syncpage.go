@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"sort"
 )
 
@@ -32,9 +31,6 @@ var syncAnswerLimit int64 = 32 << 20
 // page is cut, so that a page never reads more of a signer than it can send.
 const pageChunk = 64
 
-// guestTypesSQL is the event types that change a room's guest list.
-var guestTypesSQL = fmt.Sprintf("('%s','%s','%s')", GuestInvite, GuestRevoke, GuestAck)
-
 // eventSize is what an event counts for against a page's bytes: its text, its metadata
 // and its certificate chain, which are what grow with a turn.
 func eventSize(e *Event) int {
@@ -61,7 +57,7 @@ type signerCursor struct {
 func (c *signerCursor) head() (*Event, error) {
 	if len(c.buf) == 0 && !c.done {
 		rows, err := c.s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND signer = ?
-			AND peer_sequence > ? AND event_type NOT IN `+guestTypesSQL+`
+			AND peer_sequence > ? AND event_type NOT IN `+structureTypesSQL+`
 			ORDER BY peer_sequence LIMIT ?`,
 			c.room, c.signer, c.after, pageChunk)
 		if err != nil {
@@ -109,16 +105,17 @@ func (s *Store) EventsPageUntil(room string, have, from, until map[string]int64)
 	var out []Event
 	size := 0
 	full := func() bool { return len(out) >= syncPageEvents || size >= syncPageBytes }
-	// The guest list's changes are few and small, and every one after what the asker holds
-	// is sent whatever the page's bounds (D-364, a daemon keeps of each room only the newest
-	// history its operator's configuration file allows). A page
+	// The room's structure, its guest list's changes and its cutoffs, is a few small events,
+	// and every one after what the asker holds is sent whatever the page's bounds (D-364, a
+	// daemon keeps of each room only the newest history its operator's configuration file
+	// allows). A page
 	// that stopped among them could hold the same ones at every poll while the asker's run of
 	// their signer waits on a turn. Each signer's are read through the index on the signer
 	// and sequence.
 	var guests []Event
 	for _, k := range signers {
 		rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND signer = ?
-			AND peer_sequence > ? AND event_type IN `+guestTypesSQL+` ORDER BY peer_sequence`,
+			AND peer_sequence > ? AND event_type IN `+structureTypesSQL+` ORDER BY peer_sequence`,
 			room, k, have[k])
 		if err != nil {
 			return nil, false, err
