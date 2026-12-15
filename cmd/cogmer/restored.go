@@ -60,7 +60,7 @@ func awaitsCustody(id *Identity) bool {
 		return false
 	}
 	c := id.Chain
-	if c.IsTask() || c.Machine.Kind != KindMachine {
+	if c.IsTask() {
 		return false
 	}
 	return c.Custody == nil || c.Custody.Machine != id.PeerID
@@ -201,6 +201,11 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 		if ret, ok := d.retirementFor(); ok {
 			ask.Retires = &ret
 		}
+		// The assertion is checked against the retirement given here, so that an entry of the old
+		// key's arriving meanwhile, which would change the machines it names, does not refuse it.
+		d.flows.mu.Lock()
+		d.flows.retires = ask.Retires
+		d.flows.mu.Unlock()
 		reply(200, ask)
 		return
 	}
@@ -210,7 +215,7 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 		return
 	}
 	d.flows.mu.Lock()
-	kept := d.flows.custody
+	kept, keptRetires := d.flows.custody, d.flows.retires
 	d.flows.mu.Unlock()
 	if kept == nil {
 		reply(400, passkeyPage{Error: "this machine holds no record waiting for your passkey; ask for it again"})
@@ -218,9 +223,11 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 	}
 	a := Assertion{AuthenticatorData: l.Assertion.AuthenticatorData, ClientDataJSON: l.Assertion.ClientDataJSON, Signature: l.Assertion.Signature}
 	var err error
-	if ret, ok := d.retirementFor(); ok {
+	if _, ok := d.retirementFor(); ok && keptRetires == nil {
+		err = errors.New("this machine holds no retirement waiting for your passkey; ask for it again")
+	} else if ok {
 		var p restorePair
-		if p, err = (restorePair{Custody: *kept, Retirement: ret}).signed(a, id.User); err == nil {
+		if p, err = (restorePair{Custody: *kept, Retirement: *keptRetires}).signed(a, id.User); err == nil {
 			err = d.keepRestore(p)
 		}
 	} else {
@@ -233,7 +240,7 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 		return
 	}
 	d.flows.mu.Lock()
-	d.flows.custody = nil
+	d.flows.custody, d.flows.retires = nil, nil
 	d.flows.mu.Unlock()
 	d.custodySigned()
 	reply(200, identityResult{Status: "attested", User: id.User})
@@ -242,13 +249,16 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 // retirementFor is the retirement of the old key the mark of a restore names, which the passkey
 // signs with this machine's custody record (D-367, a machine restored from a copy taken while it
 // ran is given a new key, and its old key is retired with every event it signed still counting),
-// or false when no mark names one.
+// or false when no mark names one. It names the machines the old key had put on the user's
+// machine list, as the list the old key took held them, so that they stay on every list (D-222, a
+// machine tells every machine it knows of each machine it adds, until each has acknowledged).
 func (d *Daemon) retirementFor() (Removal, bool) {
 	old := restoredOldKey(d.homeDirectory())
 	if old == "" || old == d.id.PeerID || !IsP256ID(d.id.User) {
 		return Removal{}, false
 	}
-	r, err := NewRetirement(d.id.User, old)
+	added := d.members.UserState(d.id.User, nil).AddedBy(old, old)
+	r, err := NewRetirement(d.id.User, old, added)
 	return r, err == nil
 }
 

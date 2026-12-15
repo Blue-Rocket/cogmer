@@ -7,16 +7,15 @@ import (
 	"fmt"
 	"log"
 	"sort"
-	"strconv"
 	"time"
 )
 
 // --- trusting a machine because its chain ends at a user this machine knows ---
 //
-// A colleague is a user, and a user is a master key that certifies machines through
-// a shared key (D-219, a user is a master key that certifies machines through a
-// shared key), so a colleague verified once is verified for every machine of
-// theirs. Each check below takes the key that signed something, the chain that came
+// A colleague is a user, and a user is a passkey that certifies each of their machines by its
+// custody record (D-219, a user is a master key that certifies each of their machines; D-445, a
+// machine's certificate is the custody record its user's passkey signs, and a user has no shared
+// key), so a colleague verified once is verified for every machine of theirs. Each check below takes the key that signed something, the chain that came
 // with it, and this machine's records of the user the chain ends at, and answers the
 // one question the caller asks: whether the key speaks for that user now.
 //
@@ -28,9 +27,8 @@ import (
 // UserState resolves what this machine holds for user, with the records of extra
 // added when it is given, so that a chain that came with an event or a request is
 // judged together with whatever this machine already knows of its user: a removal
-// held here still removes the machine the chain certifies (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), and a shared key newer than the chain's still
-// suspends it (D-234, a machine not certified under the current shared key is
-// suspended).
+// held here still removes the machine the chain certifies (D-220, a removal is a notice, and each
+// room's cutoff is an event the user's machines post).
 func (m *Membership) UserState(user string, extra *Chain) *UserState {
 	st := m.userState(user, extra)
 	st.Tasks = m.taskKeys(user, extra)
@@ -39,15 +37,8 @@ func (m *Membership) UserState(user string, extra *Chain) *UserState {
 
 func (m *Membership) userState(user string, extra *Chain) *UserState {
 	rs, _, _ := m.IdentityRecords(user)
-	if extra != nil {
-		// A task's chain carries no machine certificate, and a shared-key certificate only
-		// with a renewal.
-		if extra.Shared != (SharedKeyCert{}) {
-			rs.Shared = append(rs.Shared, extra.Shared)
-		}
-		if extra.Machine != (MachineCert{}) {
-			rs.Machines = append(rs.Machines, extra.Machine)
-		}
+	if extra != nil && extra.Custody != nil {
+		rs.Custody = append(rs.Custody, *extra.Custody)
 	}
 	return Resolve(user, rs)
 }
@@ -64,16 +55,6 @@ func (m *Membership) StoreChain(c Chain) error {
 		}
 		_, _, err = m.PutIdentityRecord(kind, user, raw)
 		return err
-	}
-	if c.Shared != (SharedKeyCert{}) {
-		if err := put(RecordShared, c.Shared); err != nil {
-			return err
-		}
-	}
-	if c.Machine != (MachineCert{}) {
-		if err := put(RecordMachine, c.Machine); err != nil {
-			return err
-		}
 	}
 	// The key a join record names: a task's.
 	session := ""
@@ -92,7 +73,7 @@ func (m *Membership) StoreChain(c Chain) error {
 			}
 		}
 	}
-	if c.Custody != nil && c.Custody.VerifyFor(user, c.Machine.Machine) == nil {
+	if c.Custody != nil && c.Custody.VerifyFor(user, c.Custody.Machine) == nil {
 		if err := put(RecordCustody, *c.Custody); err != nil {
 			return err
 		}
@@ -102,6 +83,12 @@ func (m *Membership) StoreChain(c Chain) error {
 			if err := put(RecordCloudJoin, j); err != nil {
 				return err
 			}
+		}
+	}
+	// A renewal's machine is one of the user's, which its custody record certifies.
+	if r := c.Renewal; r != nil && r.Custody.VerifyFor(user, r.Machine) == nil {
+		if err := put(RecordCustody, r.Custody); err != nil {
+			return err
 		}
 	}
 	if c.Task != nil && c.Task.VerifyFor(user, c.Task.Session) == nil {
@@ -117,8 +104,7 @@ func (m *Membership) StoreChain(c Chain) error {
 
 // RemovalsSeen is the hex hashes of every valid removal this machine holds for
 // user, sorted, which a v4 event names so that a receiver lacking one knows to fetch
-// it (D-221, an event whose identity version the receiver lacks is withheld until
-// fetched).
+// it (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched).
 func (m *Membership) RemovalsSeen(user string) []string {
 	st := m.UserState(user, nil)
 	var out []string
@@ -126,9 +112,8 @@ func (m *Membership) RemovalsSeen(user string) []string {
 		// A retirement marks none of its machine's events, so a receiver that lacks it
 		// judges every event as it would holding it, and an event names none (D-367, a machine restored from a copy taken while it
 		// ran is given a new key, and its old key is retired with every event it signed
-		// still counting; D-221, an event whose identity version the receiver lacks is
-		// withheld from the assistant until fetched; D-239, an event a machine signs for its user names
-		// the user, the signing key, the shared-key version and the removals seen).
+		// still counting; D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched; D-239, an event a machine signs for its user names the user, the
+		// signing key and the removals seen).
 		if r.Retires() {
 			continue
 		}
@@ -140,7 +125,7 @@ func (m *Membership) RemovalsSeen(user string) []string {
 
 // checkLiveChain is the check for a live act, which is a connection, a sync request
 // or a verification step: the chain verifies to user and ends at signer, and the
-// machine is neither removed nor suspended in what this machine holds for the user,
+// machine is not removed in what this machine holds for the user,
 // a hosted machine's operator certificate is current and its key not revoked (D-356,
 // the root certifies an operator's domain and key for a period; D-358, the
 // root signs a numbered list of revoked operator keys), a passkey user is stamped (D-370, a
@@ -162,13 +147,6 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 	}
 	link, err := m.UserState(user, &c).Check(c, signer)
 	if err != nil {
-		// A certificate whose chain this machine cannot follow back counts once the links before it
-		// are fetched (D-310, a shared key's version is the length of the chain of certificates
-		// that leads to it).
-		var lacks *lacksLinksError
-		if errors.As(err, &lacks) {
-			_ = m.WantIdentity(user, []string{"shared:" + strconv.FormatUint(lacks.version, 10)}, "", signer, "")
-		}
 		return ChainLink{}, err
 	}
 	if link, err = m.withHostingFor(user, link, now); err != nil {
@@ -183,9 +161,6 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 		return ChainLink{}, err
 	}
 	if err := m.checkStamped(user, link); err != nil {
-		return ChainLink{}, err
-	}
-	if err := checkCustody(user, link); err != nil {
 		return ChainLink{}, err
 	}
 	// The stamp a chain carries is kept from the first live act that passes, a pairing's
@@ -243,9 +218,9 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 // judgeEvent decides whether a v4 event that has verified counts here: its chain
 // is checked against what this machine holds for its user (D-224, a conflict between
 // identity records goes to the higher serial, then to the lowest hash), and its machine must count for the
-// event's room and sequence, so that a removed machine's events past its cutoff and
-// every event of a suspended machine are not stored (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a suspended machine's turns appear nowhere). The chain's
-// records are kept when they are new, so that the next check has them.
+// event's room and sequence, so that a removed machine's events past its cutoff are not stored
+// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). The
+// chain's records are kept when they are new, so that the next check has them.
 //
 // It is called with d.mu held, since it runs in the loop that writes the room.
 func (d *Daemon) judgeEvent(ev *Event) error {
@@ -267,9 +242,6 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	} else if !st.Counts(link.Machine, link.Signer, ev.RoomID, ev.PeerSequence) {
 		return errNotCounting
 	}
-	if err := d.members.checkEventCustody(ev.PeerID, link); err != nil {
-		return err
-	}
 	// A cloud task's events count in a room only once its user's passkey has signed that the task
 	// takes part there (D-381).
 	if err := d.members.checkJoined(ev.PeerID, link, ev.Chain, ev.RoomID); err != nil {
@@ -284,42 +256,10 @@ func (d *Daemon) judgeEvent(ev *Event) error {
 	return nil
 }
 
-// checkEventCustody refuses an event of a passkey user's machine when neither its chain nor this
-// machine holds a custody record of that machine that the user's passkey signed, so that a machine
-// the holder of the user's shared key made and the user never saw adds nothing to a room (D-373,
-// the user's passkey attests where each of their machines runs). The event is not stored and stays
-// on offer, as one whose machine does not count is, so it arrives once the record does.
-func (m *Membership) checkEventCustody(user string, link ChainLink) error {
-	if !IsP256ID(user) || link.Kind != KindMachine || link.Custody != nil {
-		return nil
-	}
-	for _, c := range m.custodyRecords(user, link.Machine) {
-		if c.VerifyFor(user, link.Machine) == nil {
-			return nil
-		}
-	}
-	return errNoCustody
-}
-
-// errNoCustody is an event of a passkey user's machine of which no custody record is held.
-var errNoCustody = noCustodyError{}
-
-type noCustodyError struct{}
-
-func (noCustodyError) Error() string {
-	return "no record signed by its user's passkey says where the machine that signed it runs"
-}
-
-// Is makes an event refused for want of a custody record one that does not count, which sync
-// leaves on offer.
-func (noCustodyError) Is(target error) bool { return target == errNotCounting }
-
-// errNotCounting is an event whose machine is removed past its cutoff in the
-// event's room, or suspended. Such an event is not stored, and not stored is all it
-// needs: sync is a pull, so it is never marked held and stays on offer, and a
-// suspension lifted later brings it on the next poll (D-234, a suspended machine is
-// lifted by certifying it again).
-var errNotCounting = errors.New("the machine that signed it is removed past its cutoff or suspended")
+// errNotCounting is an event whose machine is removed past its cutoff in the event's room. Such
+// an event is not stored, and not stored is all it needs: sync is a pull, so it is never marked held
+// and stays on offer.
+var errNotCounting = errors.New("the machine that signed it is removed past its cutoff")
 
 // isSelf reports whether an identifier is this machine's own peer: its user, when it
 // has one, or its own key. A user's own events from another of the user's machines

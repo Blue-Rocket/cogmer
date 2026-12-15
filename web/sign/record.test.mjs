@@ -8,7 +8,7 @@ let failed = 0;
 for (const c of cases.records) {
   const got = Buffer.from(await recordHash(c.record)).toString("hex");
   if (got !== c.hash) { console.log(`${c.name}: hashes to ${got}, the daemon to ${c.hash}`); failed++; }
-  const lines = await describe(c.record, c.disowned || null);
+  const lines = await describe(c.record);
   const text = lines.map(([k, v]) => `${k}: ${v}`).join("\n");
   for (const want of c.shows || []) {
     if (!text.includes(want)) { console.log(`${c.name}: shows\n${text}\nwithout ${want}`); failed++; }

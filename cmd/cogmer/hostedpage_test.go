@@ -50,10 +50,8 @@ func newHostedMachine(t *testing.T) *hostedMachine {
 	// The machine speaks for a passkey user through a chain the passkey certified, as a hosted
 	// machine does (D-309).
 	u := newPasskeyUser(t, "hosted-"+t.Name())
-	pub := d.id.private.Public().(ed25519.PublicKey)
 	d.id.User = u.id(t)
-	d.id.Chain = &Chain{Shared: u.cert(t, "one", nil, nil), Machine: u.certify(t, "one", 1, stateKey{d.id.private, pub, d.id.PeerID}, "hosted", 1),
-		Stamp: testStamp(t, u.id(t)), Custody: testCustody(t, u.key, u.id(t), d.id.private)}
+	d.id.Chain = &Chain{Stamp: testStamp(t, u.id(t)), Custody: testCustodyNamed(t, u.key, u.id(t), d.id.private, "hosted")}
 	d.id.Passkey = "Y3JlZGVudGlhbA"
 	p := u.key
 	d.pageStatic = x25519FromEd25519(d.id.private)
@@ -531,25 +529,24 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 			return
 		}
 		var req struct {
-			Claim       string          `json:"claim"`
-			Chain       Chain           `json:"chain"`
-			SharedChain []SharedKeyCert `json:"sharedChain"`
-			Credential  string          `json:"credential"`
-			Assertion   Assertion       `json:"assertion"`
+			Claim      string          `json:"claim"`
+			Chain      Chain           `json:"chain"`
+			Custody    *MachineCustody `json:"custody"`
+			Credential string          `json:"credential"`
+			Assertion  Assertion       `json:"assertion"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		_, err := req.Chain.Verify(req.Chain.Shared.User, fresh.d.id.PeerID)
-		n := len(req.SharedChain)
+		_, err := req.Chain.Verify(req.Chain.UserID(), fresh.d.id.PeerID)
 		switch {
 		case err != nil:
 			refuse(http.StatusForbidden, err.Error())
-		case n == 0 || req.SharedChain[0].Version != 1 || req.SharedChain[n-1].Hash() != req.Chain.Shared.Hash() || req.Credential != fresh.d.id.Passkey:
-			refuse(http.StatusForbidden, "the shared chain or the credential is not the machine's")
+		case req.Custody == nil || req.Custody.VerifyFor(req.Chain.UserID(), fresh.d.id.PeerID) != nil || req.Credential != fresh.d.id.Passkey:
+			refuse(http.StatusForbidden, "the custody record or the credential is not the machine's")
 		case r.URL.Path == "/api/claim":
 			claims = append(claims, req.Claim)
 			_ = json.NewEncoder(w).Encode(map[string]string{"status": "claimed"})
 		case r.URL.Path == "/api/claim/passkey":
-			pub, _, err := UserKey(req.Chain.Shared.User)
+			pub, _, err := UserKey(req.Chain.UserID())
 			if err == nil {
 				err = req.Assertion.verifyFor(relyingParty{site: testDomain, origin: freshPage}, pub, challenge)
 			}
@@ -558,7 +555,7 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 				refuse(http.StatusForbidden, "only the machine's own page finishes a claim")
 			case err != nil:
 				refuse(http.StatusForbidden, "the assertion: "+err.Error())
-			case req.Assertion.VerifyBy(req.Chain.Shared.User, challenge) == nil:
+			case req.Assertion.VerifyBy(req.Chain.UserID(), challenge) == nil:
 				refuse(http.StatusInternalServerError, "an assertion made on the page counted as a record of the user's")
 			default:
 				finished = append(finished, req.Credential)

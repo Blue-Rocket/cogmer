@@ -2,11 +2,9 @@ package main
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/x509"
 	"database/sql"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -17,25 +15,21 @@ import (
 	"testing"
 )
 
-// The trust slice of the user identity: a machine speaks for its user, and a
-// colleague who verified the user once trusts every machine of theirs (D-219, a user
-// is a master key that certifies machines through a shared key).
+// The trust slice of the user identity: a machine speaks for its user, and a colleague who
+// verified the user once trusts every machine of theirs (D-219, a user is a master key that
+// certifies each of their machines).
 
 // testUser is a user made as the identity page makes one: a passkey of the test domain as the
-// master key, a shared key under version 1, and a certificate for each machine the user adds. A
-// user made with newPhraseTestUser has a master key derived from a recovery phrase instead, as an
-// identity of a release before this one has, which this release refuses as a colleague (D-372, a state directory from a release
-// before passkey identities is never run by the general release).
+// master key, and a custody record for each machine the user adds. A user made with
+// newPhraseTestUser has a master key derived from a recovery phrase instead, as an identity of a
+// release before this one has, which this release refuses (D-372, a state directory from a release
+// before passkey identities is never run by the general release), and whose machines carry no
+// record a passkey signed.
 type testUser struct {
-	master  ed25519.PrivateKey
-	id      string
-	shared  ed25519.PrivateKey
-	version uint64
-	serial  uint64
-	// passkey is the user's master key, unless master is set, and certs holds each shared-key
-	// certificate it signed, in order.
+	master ed25519.PrivateKey
+	id     string
+	// passkey is the user's master key, unless master is set.
 	passkey *passkeyUser
-	certs   []SharedKeyCert
 	t       testing.TB
 }
 
@@ -43,11 +37,7 @@ type testUser struct {
 // the same on every run.
 func newPasskeyTestUser(t *testing.T, name string) *testUser {
 	t.Helper()
-	_, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &testUser{passkey: newPasskeyUser(t, name), shared: shared, version: 1, t: t}
+	u := &testUser{passkey: newPasskeyUser(t, name), t: t}
 	u.id = u.passkey.id(t)
 	return u
 }
@@ -75,11 +65,7 @@ func newPhraseTestUser(t *testing.T) *testUser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &testUser{master: p.MasterKey(), id: p.UserID(), shared: shared, version: 1}
+	return &testUser{master: p.MasterKey(), id: p.UserID(), t: t}
 }
 
 // remove is the user's passkey's notice that removes machine (D-220, a removal is a notice, and
@@ -89,47 +75,13 @@ func (u *testUser) remove(t testing.TB, machine string) Removal {
 	return u.passkey.remove(t, machine)
 }
 
-func (u *testUser) sharedCert() SharedKeyCert {
-	if u.master != nil {
-		return CertifySharedKey(u.master, u.version, u.shared.Public().(ed25519.PublicKey))
-	}
-	for uint64(len(u.certs)) < u.version {
-		var previous *SharedKeyCert
-		if n := len(u.certs); n > 0 {
-			previous = &u.certs[n-1]
-		}
-		c := NewPasskeySharedCert(u.id, previous, nil, u.shared.Public().(ed25519.PublicKey))
-		u.certs = append(u.certs, u.passkey.sign(u.t, c))
-	}
-	return u.certs[u.version-1]
-}
-
-// chainFor certifies a machine key under the user's current shared key.
+// chainFor is the chain of a machine key named name: its custody record, which the user's passkey
+// and the machine signed, and the user's stamp. A phrase user's machine carries neither.
 func (u *testUser) chainFor(priv ed25519.PrivateKey, name string) Chain {
-	pub := priv.Public().(ed25519.PublicKey)
-	u.serial++
-	c := Chain{Shared: u.sharedCert(), Machine: CertifyMachine(u.shared, u.id, u.version, pub, KindMachine, name, u.serial)}
-	if u.master == nil {
-		c.Stamp = testStamp(u.t, u.id)
-		c.Custody = testCustodyNamed(u.t, u.passkey.key, u.id, priv, name)
+	if u.master != nil {
+		return Chain{}
 	}
-	return c
-}
-
-// fileCerts stores on p every shared-key certificate the user's passkey has signed, as a
-// colleague's machine takes them from the copy of the user's chain at the user's domain, so that
-// a certificate after the first leads back to the passkey there.
-func (u *testUser) fileCerts(t *testing.T, p *offlinePeer, through uint64) {
-	t.Helper()
-	for _, c := range u.certs[:through] {
-		raw, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := p.d.members.PutIdentityRecord(RecordShared, u.id, raw); err != nil {
-			t.Fatal(err)
-		}
-	}
+	return Chain{Stamp: testStamp(u.t, u.id), Custody: testCustodyNamed(u.t, u.passkey.key, u.id, priv, name)}
 }
 
 // machine makes one machine of the user: a key of its own and an identity holding the
@@ -146,19 +98,8 @@ func (u *testUser) machine(t *testing.T, name string) *Identity {
 	return id
 }
 
-// rotate has the master certify a new shared key, as after a lost machine (D-234, a machine not certified under the current shared key is suspended).
-func (u *testUser) rotate(t *testing.T) {
-	t.Helper()
-	_, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.shared, u.version = shared, u.version+1
-}
-
-// newUserPeer is newOfflinePeer for a given identity, with the shared key written to
-// shared.key when the identity has a user, as on a machine the user added.
-func newUserPeer(t *testing.T, roomID, roomName string, id *Identity, shared *testUser) *offlinePeer {
+// newUserPeer is newOfflinePeer for a given identity.
+func newUserPeer(t *testing.T, roomID, roomName string, id *Identity) *offlinePeer {
 	t.Helper()
 	setHome(t, t.TempDir())
 	if err := recordEndpoint(sharedTestAddress); err != nil {
@@ -175,11 +116,6 @@ func newUserPeer(t *testing.T, roomID, roomName string, id *Identity, shared *te
 	store, err := OpenStore(roomID)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if shared != nil {
-		if err := saveSharedKey(shared.shared, shared.version); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := m.Invite(roomID, id.Peer()); err != nil {
 		t.Fatal(err)
@@ -262,8 +198,8 @@ const trustRoom, trustRoomName = "room-trust", "quiet-orchard"
 // --- frozen v4 events ---
 
 type frozenV4 struct {
-	Keys     struct{ Master, Shared, Machine string } `json:"keys"`
-	EventsV4 []wireEvent                              `json:"eventsV4"`
+	Keys     struct{ User, Machine string } `json:"keys"`
+	EventsV4 []wireEvent                    `json:"eventsV4"`
 }
 
 func loadV4Vectors(t *testing.T) frozenV4 {
@@ -290,7 +226,7 @@ func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
 	v := loadV4Vectors(t)
 	for _, w := range v.EventsV4 {
 		e := fromWire(w)
-		if e.SigVersion != 4 || e.PeerID != v.Keys.Master {
+		if e.SigVersion != 4 || e.PeerID != v.Keys.User {
 			t.Fatalf("frozen event %s is not a v4 event for the frozen user", e.EventID)
 		}
 		if err := e.Verify(); err != nil {
@@ -302,7 +238,7 @@ func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
 	}
 
 	// The encoding the design states, written out without the code's helpers: v3's
-	// fields under the v4 tag, then the signer, the version and the removals seen.
+	// fields under the v4 tag, then the signer and the removals seen.
 	e := fromWire(v.EventsV4[0])
 	var b []byte
 	str := func(s string) { b = append(binary.BigEndian.AppendUint32(b, uint32(len(s))), s...) }
@@ -317,7 +253,6 @@ func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
 		str(f)
 	}
 	str(v.Keys.Machine)
-	num(3)
 	num(1)
 	// The removal seen, named by the hash the frozen event was signed with.
 	str("28ae7a933d53ffb32f481403d4d9f28eea2c1db418f9d8e5cd07419f0a7c66c5")
@@ -334,16 +269,15 @@ func TestAChangeToAFrozenV4EventFailsVerification(t *testing.T) {
 	v := loadV4Vectors(t)
 	k := testIDKeys(t)
 	for name, alter := range map[string]func(*Event){
-		"content":          func(e *Event) { e.Content += "x" },
-		"signer":           func(e *Event) { e.Signer = k.other.id },
-		"identity version": func(e *Event) { e.IdentityVersion++ },
-		"removals seen":    func(e *Event) { e.RemovalsSeen = nil },
-		"no chain":         func(e *Event) { e.Chain = nil },
-		"another user":     func(e *Event) { e.PeerID = k.other.id },
+		"content":       func(e *Event) { e.Content += "x" },
+		"signer":        func(e *Event) { e.Signer = k.other.id },
+		"removals seen": func(e *Event) { e.RemovalsSeen = nil },
+		"no chain":      func(e *Event) { e.Chain = nil },
+		"another user":  func(e *Event) { e.PeerID = k.other.id },
 		"chain of another machine": func(e *Event) {
-			c := *e.Chain
-			c.Machine = CertifyMachine(k.shared.priv, k.master.id, 3, k.other.pub, KindMachine, "m", 1)
-			e.Chain = &c
+			u := newPasskeyUser(t, "frozen-v4")
+			c := signedTestCustody(t, u.key, NewCustody(u.id(t), k.other.id, "m", 1, CustodyControlled), k.other.priv)
+			e.Chain = &Chain{Custody: &c}
 		},
 	} {
 		e := fromWire(v.EventsV4[0])
@@ -368,13 +302,13 @@ func TestAChangeToAFrozenV4EventFailsVerification(t *testing.T) {
 // user's, with no verification of the new machine.
 func TestAMachineTheUserAddedLaterSyncsWithAColleagueWhoVerifiedOnlyTheFirst(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	first := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	first := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, first, colleague, trustRoom)
 	first.say(t, trustRoom, "s1", EventUserPrompt, "from the first machine")
 	settle(t, first, colleague, Room{RoomID: trustRoom})
 
-	added := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"), ana)
+	added := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"))
 	// The user's colleagues and verifications are the user's and are copied to every
 	// machine the user adds (D-228, a user's colleagues, verifications, labels and
 	// rooms belong to the user), which a later slice builds. Recorded here as that
@@ -426,8 +360,8 @@ func TestAMachineTheUserAddedLaterSyncsWithAColleagueWhoVerifiedOnlyTheFirst(t *
 // stored and its requests are not served, though the key is recorded.
 func TestAChainToAnUnverifiedMasterIsRefused(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	for _, pair := range []struct{ from, to *offlinePeer }{{a, b}, {b, a}} {
 		if err := pair.from.d.members.Allow(pair.to.d.id.Peer(), ""); err != nil {
 			t.Fatal(err)
@@ -470,8 +404,8 @@ func TestAChainToAnUnverifiedMasterIsRefused(t *testing.T) {
 // with a chain that ends at another machine, is refused.
 func TestARequestWhoseChainDoesNotEndAtItsSignerIsRefused(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, a, b, trustRoom)
 	other := ana.machine(t, "other")
 	for name, alter := range map[string]func(*syncRequest){
@@ -504,9 +438,9 @@ func TestARequestWhoseChainDoesNotEndAtItsSignerIsRefused(t *testing.T) {
 // machines post).
 func TestARemovedMachinesEventIsNotStoredWhileNoCutoffIsPosted(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	relay := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	stolen := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "stolen"), ana)
-	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	relay := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	stolen := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "stolen"))
+	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, relay, colleague, trustRoom)
 	for _, s := range []string{"one", "two", "three"} {
 		stolen.say(t, trustRoom, "s", EventUserPrompt, s)
@@ -528,45 +462,6 @@ func TestARemovedMachinesEventIsNotStoredWhileNoCutoffIsPosted(t *testing.T) {
 		Signature: cred.Signature, Signer: cred.Signer, Chain: cred.Chain}
 	if err := colleague.d.verifyRequest(req, trustRoom); err == nil || !strings.Contains(err.Error(), "removed") {
 		t.Errorf("a removed machine's request was not refused for its removal: %v", err)
-	}
-}
-
-// After the user certifies a new shared key, a machine not certified under it is
-// suspended: its turns are not stored, even relayed, and its own requests are refused
-// (D-234, a machine not certified under the current shared key is suspended).
-func TestASuspendedMachinesEventIsNotStoredAndItsSyncRequestIsRefused(t *testing.T) {
-	ana, ben := newTestUser(t), newTestUser(t)
-	oldID := ana.machine(t, "old")
-	ana.rotate(t)
-	keptID := ana.machine(t, "kept")
-	kept := newUserPeer(t, trustRoom, trustRoomName, keptID, ana)
-	old := newUserPeer(t, trustRoom, trustRoomName, oldID, nil)
-	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
-	introduceUsers(t, kept, colleague, trustRoom)
-	ana.fileCerts(t, kept, 2)
-	ana.fileCerts(t, colleague, 2)
-
-	old.say(t, trustRoom, "s", EventUserPrompt, "from the suspended machine")
-	kept.say(t, trustRoom, "s", EventUserPrompt, "from the kept machine")
-	carry(t, old, kept, trustRoom)
-
-	// The kept machine asks first, which tells the colleague of shared key 2.
-	if _, err := kept.d.pullFrom(colleague.addr); err != nil {
-		t.Fatal(err)
-	}
-	colleague.d.pullFrom(kept.addr)
-	if got := contents(heldEvents(t, colleague, trustRoom)); got != "from the kept machine" {
-		t.Errorf("the colleague holds %q; want the kept machine's turn alone", got)
-	}
-
-	cred, _ := signRequestAs(old.d.id, trustRoom, "")
-	req := syncRequest{RoomID: trustRoom, PeerID: cred.PeerID, Timestamp: cred.Timestamp, Nonce: cred.Nonce,
-		Signature: cred.Signature, Signer: cred.Signer, Chain: cred.Chain}
-	if err := colleague.d.verifyRequest(req, trustRoom); err == nil || !strings.Contains(err.Error(), "suspended") {
-		t.Errorf("a suspended machine's request was not refused for its suspension: %v", err)
-	}
-	if _, err := colleague.d.pullFrom(old.addr); err == nil {
-		t.Error("the colleague completed a connection to a suspended machine")
 	}
 }
 
@@ -648,8 +543,8 @@ func TestACertificateCarriesItsMachinesChain(t *testing.T) {
 // them adds later (D-048, verification is a live commit-then-reveal exchange; D-052, the two-word comparison is its own act, run by both users at once).
 func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachine(t *testing.T) {
 	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 
 	// What each sends the other is the user's identifier and this machine's address.
 	peer, addr, _ := parsePairing(pairingString(a.d.id.Peer(), a.addr, ""))
@@ -705,7 +600,7 @@ func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachi
 		}
 	}
 
-	third := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"), ana)
+	third := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"))
 	copyColleague(t, third, b, trustRoom)
 	third.say(t, trustRoom, "s", EventUserPrompt, "from the third machine")
 	if n, err := b.d.pullFrom(third.addr); err != nil || n != 1 {
@@ -749,8 +644,8 @@ func TestAVerificationStepMustBeSignedByAMachineOfTheUserItNames(t *testing.T) {
 func TestAUsersOwnSecondMachineIsASyncTargetAndItsEventsAreTheUsersOwn(t *testing.T) {
 	t.Setenv("COGMER_PEERS", "")
 	ana := newTestUser(t)
-	one := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	two := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"), ana)
+	one := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	two := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"))
 	if err := one.d.members.RecordMachineAddress(two.d.id.PeerID, ana.id, two.addr); err != nil {
 		t.Fatal(err)
 	}
@@ -931,28 +826,5 @@ func TestARoomFromBeforeV4HoldsTwoMachinesOfOneUserAtOneSequence(t *testing.T) {
 	dup.EventID = "another"
 	if res, err := s.Insert(&dup); err != nil || res != InsertConflict {
 		t.Errorf("one signer's sequence twice is %v, %v; want a conflict", res, err)
-	}
-}
-
-// The shared key a user identity is made with is kept in shared.key and never in
-// identity.json, which whoami prints (D-153, the private key is kept in a file of
-// its own).
-func TestTheTestUserKeepsItsSharedKeyApart(t *testing.T) {
-	ana := newTestUser(t)
-	p := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	key, version, ok, err := loadSharedKey()
-	if err != nil || !ok || version != ana.version || !key.Equal(ana.shared) {
-		t.Fatalf("shared.key holds %v %v %v", version, ok, err)
-	}
-	raw, _ := json.Marshal(p.d.id)
-	seed := ana.shared.Seed()
-	sum := sha256.Sum256(seed)
-	for _, enc := range []string{hex.EncodeToString(seed), hex.EncodeToString(sum[:])} {
-		if strings.Contains(string(raw), enc) {
-			t.Error("identity.json would hold the shared key")
-		}
-	}
-	if !strings.Contains(string(raw), ana.id) || !strings.Contains(string(raw), `"chain"`) {
-		t.Error("identity.json does not hold the user and the chain")
 	}
 }

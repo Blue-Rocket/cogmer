@@ -8,6 +8,4 @@
 - *A new connection for each poll.* The handshake was about half of a poll's CPU and three quarters of its bytes, and each connection was left idle for 30 seconds before it closed, about 59 open sockets for each address. Keeping the connection took a daemon with three colleague addresses from 168.8 to 89.8 CPU seconds an hour (`42515e5`).
 - *Dropping kept connections when a count of changes to the records moves.* Every change that bears on whom this machine accepts would have to move the count, and one that does not leaves a connection open to a machine the records refuse. Checking the other side's certificate before each poll asks the records themselves.
 
-**Limits.** A handshake that refuses a machine by a removal notice the passkey signed, and none by a shared key, waits on D-220 (a removal is a notice, and each room's cutoff is an event the user's machines post) and D-445 (a machine's certificate is the custody record its user's passkey signs, and a user has no shared key), which are not built.
-
 **Revisit when** a request other than a poll is made often enough that its handshake costs as much as a poll's did.

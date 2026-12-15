@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -39,24 +40,22 @@ func Prevails(a, b Claim) bool {
 
 // RecordSet is every identity record a receiver holds for one user.
 type RecordSet struct {
-	Shared   []SharedKeyCert `json:"shared"`
-	Machines []MachineCert   `json:"machines"`
-	Removals []Removal       `json:"removals"`
+	Custody  []MachineCustody `json:"custody"`
+	Entries  []MachineEntry   `json:"entries"`
+	Removals []Removal        `json:"removals"`
 }
 
 type MachineState struct {
-	Cert    MachineCert
-	Current bool // certified under the user's current shared version
+	// Custody is the machine's custody record that prevails among those that verify: the highest
+	// serial, then the lowest hash (D-224, a conflict between identity records goes to the higher
+	// serial, then to the lowest hash).
+	Custody MachineCustody
 	Removed bool
 	// Retired is set for a removed machine whose every removal is a retirement, so that
 	// every event it signed counts (D-367, a machine restored from a copy taken while it ran
 	// is given a new key, and its old key is retired with every event it signed still
 	// counting).
 	Retired bool
-	// Disowned is set for a machine whose every certificate is under a shared key the
-	// user disowned, which is removed from the start (D-314, a user can disown a
-	// shared key they did not make, and its machines are removed from the start).
-	Disowned bool
 }
 
 // counts reports whether the machine's event with this sequence in room counts. A removed
@@ -64,9 +63,6 @@ type MachineState struct {
 // a removal is a notice, and each room's cutoff is an event the user's machines post), and no
 // cutoff is posted yet, so none of them counts, unless only retirements removed it.
 func (m *MachineState) counts(room string, sequence int64) bool {
-	if !m.Current {
-		return false
-	}
 	return !m.Removed || m.Retired
 }
 
@@ -74,157 +70,81 @@ func (m *MachineState) counts(room string, sequence int64) bool {
 // reason so that the room page can show it and a test can name it.
 type Discarded struct {
 	Hash   [32]byte
-	Kind   string // "shared", "machine" or "removal"
+	Kind   string // "custody", "entry" or "removal"
 	Reason string
 }
 
 type UserState struct {
-	User       string
-	Current    uint64            // 0 when no shared-key certificate is valid
-	SharedKeys map[uint64]string // the winning shared key of each version
-	// SharedCerts is the hash of the winning certificate of each version.
-	SharedCerts map[uint64][32]byte
-	Machines    map[string]*MachineState
-	Removals    map[[32]byte]Removal // every valid removal, by hash
-	Discarded   []Discarded
+	User string
+	// Machines holds each machine of the user that a custody record verifies for (D-445, a
+	// machine's certificate is the custody record its user's passkey signs, and a user has no
+	// shared key).
+	Machines map[string]*MachineState
+	Removals map[[32]byte]Removal // every valid removal, by hash
+	// Entries is every entry of the user's machine list whose signature verifies, by hash, whoever
+	// signed it; Listed decides which of them a machine takes (D-222, a machine tells every
+	// machine it knows of each machine it adds, until each has acknowledged).
+	Entries   map[[32]byte]MachineEntry
+	Discarded []Discarded
 	// Tasks holds each cloud task key of the user that a verified passkey certificate this
-	// machine holds or was given names, which no machine certificate does (D-386, a cloud task
-	// is certified by one passkey assertion that also approves it for its first room). Resolve
-	// sets none; Membership.UserState does.
+	// machine holds or was given names (D-386, a cloud task is certified by one passkey assertion
+	// that also approves it for its first room). Resolve sets none; Membership.UserState does.
 	Tasks map[string]bool
-	// Disowned holds each version of the winning chain whose key a later certificate
-	// on that chain disowns: the one it names and every one after it before itself
-	// (D-314).
-	Disowned map[uint64]bool
 }
 
 // shortHash names a record in a reason. Eight bytes tell records apart for a
 // person reading the room page; the full hash is in Discarded.Hash.
 func shortHash(h [32]byte) string { return hex.EncodeToString(h[:8]) }
 
-// Resolve computes the state of user's identity from rs. A record that does not
-// verify yet may verify once another arrives, such as a machine certificate
-// whose shared-key certificate is still in transit, so the caller reruns Resolve
-// over the whole set whenever it grows rather than carrying a verdict forward.
+// Resolve computes the state of user's identity from rs. The caller reruns Resolve over the whole
+// set whenever it grows rather than carrying a verdict forward, since a removal can arrive before
+// the custody record of the machine it removes.
 //
-// Of several certificates for one machine, the one under the highest shared
-// version wins, then the one with the highest serial, then the lowest hash, so
-// that renaming a machine, which certifies it again under a new serial, always
-// changes its name everywhere (D-224, a conflict between identity records goes to the higher serial, then to the lowest hash, applied to
-// one machine's own certificates).
+// Of several custody records of one machine, the highest serial wins, then the lowest hash, so
+// that renaming a machine, which the machine signs with its next serial, always changes its name
+// everywhere (D-224, a conflict between identity records goes to the higher serial, then to the
+// lowest hash). Custody records of different machines never compete.
 func Resolve(user string, rs RecordSet) *UserState {
 	s := &UserState{
-		User:        user,
-		SharedKeys:  map[uint64]string{},
-		SharedCerts: map[uint64][32]byte{},
-		Machines:    map[string]*MachineState{},
-		Removals:    map[[32]byte]Removal{},
-		Disowned:    map[uint64]bool{},
+		User:     user,
+		Machines: map[string]*MachineState{},
+		Removals: map[[32]byte]Removal{},
+		Entries:  map[[32]byte]MachineEntry{},
 	}
 	discard := func(h [32]byte, kind, reason string) {
 		s.Discarded = append(s.Discarded, Discarded{Hash: h, Kind: kind, Reason: reason})
 	}
 
-	// 1. Shared-key certificates. An Ed25519 master chooses each version, and two
-	// for one version with different keys are both from the master, so D-224 comes
-	// down to the lowest hash. A passkey's certificates form a chain, whose longest
-	// valid branch wins (D-310, a shared key's version is the length of the chain of
-	// certificates that leads to it).
-	if IsP256ID(user) {
-		s.resolveChain(rs.Shared, discard)
-	} else {
-		s.resolveVersions(rs.Shared, discard)
-	}
-
-	// 2. Machine certificates, each checked against the winning shared key of
-	// its version, so one signed by a key that lost in step 1 fails here.
-	certsByMachine := map[string]map[[32]byte]MachineCert{}
-	for _, c := range rs.Machines {
+	// 1. Custody records, each checked against the user's passkey and the machine it names.
+	byMachine := map[string]map[[32]byte]MachineCustody{}
+	for _, c := range rs.Custody {
+		h := c.Hash()
 		if c.User != user {
-			discard(c.Hash(), "machine", "certificate is for another user")
+			discard(h, "custody", "the custody record is for another user")
 			continue
 		}
-		key, ok := s.SharedKeys[c.SharedVersion]
-		if !ok {
-			discard(c.Hash(), "machine", fmt.Sprintf("no valid shared-key certificate for version %d", c.SharedVersion))
+		if err := c.VerifyFor(user, c.Machine); err != nil {
+			discard(h, "custody", err.Error())
 			continue
 		}
-		pub, _ := PublicFromPeerID(key) // a winning key has verified, so it parses
-		if err := c.VerifyBy(pub); err != nil {
-			discard(c.Hash(), "machine", fmt.Sprintf("not signed by the winning shared key of version %d: %v",
-				c.SharedVersion, err))
-			continue
+		if byMachine[c.Machine] == nil {
+			byMachine[c.Machine] = map[[32]byte]MachineCustody{}
 		}
-		if certsByMachine[c.Machine] == nil {
-			certsByMachine[c.Machine] = map[[32]byte]MachineCert{}
-		}
-		keepLeastSigned(certsByMachine[c.Machine], c.Hash(), c, func(c MachineCert) string { return c.Signature })
+		keepLeastSigned(byMachine[c.Machine], h, c, func(c MachineCustody) string {
+			return c.Signature + "." + assertionOrder(c.Assertion)
+		})
 	}
-	for machine, certs := range certsByMachine {
-		// A machine certified under a key the user did not disown, before the first
-		// disowned key that certified it, is the user's, since only a key the user holds
-		// signs such a certificate, so a disowned key's certificates of it are set aside
-		// and remove nothing; this keeps a hostile key that certified the user's own
-		// machines from having them removed when the user disowns it. Any other machine
-		// a disowned key certified is removed from the start, and a later certificate of
-		// it restores nothing, as no later certificate restores a removed machine
-		// (D-314; D-224, a conflict between identity records goes to the higher serial, then to the lowest hash).
-		var first uint64
-		own := map[[32]byte]MachineCert{}
-		for h, c := range certs {
-			if s.Disowned[c.SharedVersion] {
-				if first == 0 || c.SharedVersion < first {
-					first = c.SharedVersion
-				}
-				continue
-			}
-			own[h] = c
-		}
-		disowned := first > 0
-		for _, c := range own {
-			if first > 0 && c.SharedVersion < first {
-				disowned = false
-			}
-		}
-		if first > 0 && !disowned {
-			for h := range certs {
-				if _, ok := own[h]; !ok {
-					discard(h, "machine", fmt.Sprintf("certified under the shared key of version %d, which the user disowned", certs[h].SharedVersion))
-				}
-			}
-			certs = own
-		}
-		// The highest version is the user's latest word on the machine. Under one
-		// version every certificate is a shared-level addition of the same
-		// machine, so they are not rivals as D-224 means them but successive
-		// words on one machine: a rename certifies the machine again with a new,
-		// higher serial, and the highest serial wins so that a rename always takes
-		// effect. Only between equal serials does D-224's lowest hash decide.
-		var win [32]byte
-		found := false
-		for h, c := range certs {
-			if !found {
-				win, found = h, true
-				continue
-			}
-			if certSupersedes(c, h, certs[win], win) {
-				win = h
-			}
-		}
-		cert := certs[win]
-		ms := &MachineState{Cert: cert, Current: cert.SharedVersion == s.Current}
-		if disowned {
-			ms.Removed, ms.Disowned = true, true
-		}
-		s.Machines[machine] = ms
-		for h := range certs {
+	for machine, recs := range byMachine {
+		win := bestHash(recs, func(h [32]byte) Claim { return Claim{Serial: recs[h].Serial} })
+		s.Machines[machine] = &MachineState{Custody: recs[win]}
+		for h := range recs {
 			if h != win {
-				discard(h, "machine", fmt.Sprintf("superseded by certificate %s for the same machine", shortHash(win)))
+				discard(h, "custody", fmt.Sprintf("superseded by custody record %s of the same machine", shortHash(win)))
 			}
 		}
 	}
 
-	// 3. Removal notices. Each is the user's passkey's word, so one that verifies under
+	// 2. Removal notices. Each is the user's passkey's word, so one that verifies under
 	// the user's key counts, whatever machine it names.
 	for _, r := range rs.Removals {
 		h := r.Hash()
@@ -239,12 +159,24 @@ func Resolve(user string, rs RecordSet) *UserState {
 		s.Removals[h] = r
 	}
 
-	// 4. Every valid removal takes effect. A removal and the certificate it
-	// removes are not in conflict, since the removal presupposes the certificate
-	// it ends (D-224, a conflict between identity records goes to the higher serial,
-	// then to the lowest hash). A removal of a machine with no certificate here stays
-	// in Removals, so the machine is removed when its certificate arrives and Resolve
-	// runs again.
+	// 3. Entries of the machine list, each signed by the machine that put it there.
+	for _, e := range rs.Entries {
+		h := e.Hash()
+		if e.User != user {
+			discard(h, "entry", "the list entry is for another user")
+			continue
+		}
+		if err := e.Verify(); err != nil {
+			discard(h, "entry", err.Error())
+			continue
+		}
+		keepLeastSigned(s.Entries, h, e, func(e MachineEntry) string { return e.Signature })
+	}
+
+	// 4. Every valid removal takes effect. A removal and the custody record it ends are not in
+	// conflict, since the removal presupposes the record (D-224, a conflict between identity records goes to the higher serial, then to the lowest hash). A removal of a machine with no
+	// custody record here stays in Removals, so the machine is removed when its record arrives
+	// and Resolve runs again.
 	for _, r := range s.Removals {
 		m, ok := s.Machines[r.Machine]
 		if !ok || m.Removed {
@@ -267,182 +199,8 @@ func Resolve(user string, rs RecordSet) *UserState {
 	return s
 }
 
-// resolveVersions settles an Ed25519 master's shared-key certificates, each of which
-// names its own version: of two for one version, the lowest hash wins.
-func (s *UserState) resolveVersions(certs []SharedKeyCert, discard func([32]byte, string, string)) {
-	sharedByVersion := map[uint64]map[[32]byte]SharedKeyCert{}
-	for _, c := range certs {
-		if c.User != s.User {
-			discard(c.Hash(), "shared", "certificate is for another user")
-			continue
-		}
-		if err := c.Verify(); err != nil {
-			discard(c.Hash(), "shared", err.Error())
-			continue
-		}
-		if sharedByVersion[c.Version] == nil {
-			sharedByVersion[c.Version] = map[[32]byte]SharedKeyCert{}
-		}
-		keepLeastSigned(sharedByVersion[c.Version], c.Hash(), c, func(c SharedKeyCert) string { return c.Signature })
-	}
-	for v, certs := range sharedByVersion {
-		win := bestHash(certs, func([32]byte) Claim { return Claim{} })
-		s.SharedKeys[v] = certs[win].SharedKey
-		s.SharedCerts[v] = win
-		if v > s.Current {
-			s.Current = v
-		}
-		for h := range certs {
-			if h != win {
-				discard(h, "shared", fmt.Sprintf(
-					"lost to shared-key certificate %s for version %d under D-224 (a conflict between identity records goes to the higher serial, then to the lowest hash)",
-					shortHash(win), v))
-			}
-		}
-	}
-}
-
-// resolveChain settles a passkey's shared-key certificates. A certificate counts only
-// when every certificate before it is held and counts, and its version is one more
-// than the one it names, so a version is the length of a chain and no signer chooses
-// it, and one it disowns is before it in its chain. Of the certificates that count,
-// the one with the highest version wins, then the lowest hash, and the certificates
-// that lead to it are the shared keys of each version. A certificate whose chain does
-// not lead to the winner is discarded, and so is every machine certificate under it,
-// since step 2 checks each against the key of its version on the winning chain.
-func (s *UserState) resolveChain(certs []SharedKeyCert, discard func([32]byte, string, string)) {
-	byHash := map[[32]byte]SharedKeyCert{}
-	for _, c := range certs {
-		if c.User != s.User {
-			discard(c.Hash(), "shared", "certificate is for another user")
-			continue
-		}
-		if c.Scheme != passkeySharedScheme {
-			discard(c.Hash(), "shared", "a passkey's user has only certificates its passkey signs")
-			continue
-		}
-		if err := c.Verify(); err != nil {
-			discard(c.Hash(), "shared", err.Error())
-			continue
-		}
-		keepLeastSigned(byHash, c.Hash(), c, func(c SharedKeyCert) string { return assertionOrder(c.Assertion) })
-	}
-	// counts gives each certificate's verdict, following the chain back. A chain
-	// cannot loop, since each link's version is one below the version of the link
-	// after it, and a loop would need a link of a version above its own.
-	verdict := map[[32]byte]string{}
-	var counts func(h [32]byte) string
-	counts = func(h [32]byte) string {
-		if v, ok := verdict[h]; ok {
-			return v
-		}
-		c := byHash[h]
-		reason := ""
-		if c.Previous != "" {
-			prev := namedHash(c.Previous)
-			p, held := byHash[prev]
-			switch {
-			case !held:
-				reason = fmt.Sprintf("the certificate before it, %s, is not held", shortHash(prev))
-			case p.Version+1 != c.Version:
-				reason = fmt.Sprintf("its version %d is not one more than %d, the version of the certificate before it",
-					c.Version, p.Version)
-			default:
-				if r := counts(prev); r != "" {
-					reason = fmt.Sprintf("the certificate before it does not count: %s", r)
-				}
-			}
-		}
-		if reason == "" && c.Disowns != "" && !s.disownsBefore(byHash, c) {
-			reason = "the certificate it disowns is not before it in its chain"
-		}
-		verdict[h] = reason
-		return reason
-	}
-	valid := map[[32]byte]SharedKeyCert{}
-	for h, c := range byHash {
-		if r := counts(h); r != "" {
-			discard(h, "shared", r)
-			continue
-		}
-		valid[h] = c
-	}
-	if len(valid) == 0 {
-		return
-	}
-	var tip [32]byte
-	found := false
-	for h, c := range valid {
-		if !found {
-			tip, found = h, true
-			continue
-		}
-		t := valid[tip]
-		if c.Version > t.Version || c.Version == t.Version &&
-			Prevails(Claim{Hash: h}, Claim{Hash: tip}) {
-			tip = h
-		}
-	}
-	s.Current = valid[tip].Version
-	onChain := map[[32]byte]bool{}
-	var disowning []SharedKeyCert
-	for h := tip; ; {
-		c := valid[h]
-		onChain[h] = true
-		s.SharedKeys[c.Version] = c.SharedKey
-		s.SharedCerts[c.Version] = h
-		if c.Disowns != "" {
-			disowning = append(disowning, c)
-		}
-		if c.Previous == "" {
-			break
-		}
-		h = namedHash(c.Previous)
-	}
-	for _, c := range disowning {
-		// A certificate disowns the one it names and every one after it before itself,
-		// all of which are on its own chain, which is this one, so that a user who finds
-		// several keys they did not make in a row disowns them all at once (D-314).
-		first := valid[namedHash(c.Disowns)].Version
-		for v := first; v < c.Version; v++ {
-			s.Disowned[v] = true
-		}
-	}
-	for h, c := range valid {
-		if !onChain[h] {
-			discard(h, "shared", fmt.Sprintf(
-				"its chain, of length %d, does not lead to the winning certificate %s, of length %d, under D-310 (the longest chain wins, then the lowest hash)",
-				c.Version, shortHash(tip), s.Current))
-		}
-	}
-}
-
-// disownsBefore reports whether the certificate c disowns is one before it in its own
-// chain, which byHash holds once c's chain counts.
-func (s *UserState) disownsBefore(byHash map[[32]byte]SharedKeyCert, c SharedKeyCert) bool {
-	for cur := c.Previous; cur != ""; {
-		if cur == c.Disowns {
-			return true
-		}
-		p, ok := byHash[namedHash(cur)]
-		if !ok {
-			return false
-		}
-		cur = p.Previous
-	}
-	return false
-}
-
-// namedHash reads a hash a certificate names, which its Verify has checked.
-func namedHash(s string) [32]byte {
-	var h [32]byte
-	raw, _ := b64Strict.DecodeString(s)
-	copy(h[:], raw)
-	return h
-}
-
 // assertionOrder writes an assertion as one string, so that of two copies of one
-// certificate whose assertions differ the lesser is kept, whichever came first.
+// record whose assertions differ the lesser is kept, whichever came first.
 func assertionOrder(a *Assertion) string {
 	if a == nil {
 		return ""
@@ -468,20 +226,6 @@ func onlyRetired(machine string, removals map[[32]byte]Removal) bool {
 		found = true
 	}
 	return found
-}
-
-// certSupersedes reports whether machine certificate a, with hash ha, is the
-// user's later word on its machine than b: the higher shared version, then the
-// higher serial, which a rename takes, then the lower hash. It is a total order
-// on distinct hashes, so Resolve's choice does not depend on map order.
-func certSupersedes(a MachineCert, ha [32]byte, b MachineCert, hb [32]byte) bool {
-	if a.SharedVersion != b.SharedVersion {
-		return a.SharedVersion > b.SharedVersion
-	}
-	if a.Serial != b.Serial {
-		return a.Serial > b.Serial
-	}
-	return Prevails(Claim{Hash: ha}, Claim{Hash: hb})
 }
 
 // keepLeastSigned stores a verified record under its hash. Two copies with one
@@ -518,11 +262,6 @@ func bestHash[T any](m map[[32]byte]T, claim func([32]byte) Claim) [32]byte {
 // under machine, counts. Signer is machine itself, a machine's key or a task's. An
 // unknown machine's event does not count, since nothing yet says the user vouches for
 // it, unless it is a task's the user's passkey certified.
-//
-// A machine not certified under the current shared key is suspended: none of its
-// events count until the user certifies it again, which only the user can do once
-// a new key exists, so a machine a thief added with the old key stays out of every
-// transcript for good.
 func (s *UserState) Counts(machine, signer, room string, sequence int64) bool {
 	m, ok := s.Machines[machine]
 	if !ok {
@@ -531,45 +270,101 @@ func (s *UserState) Counts(machine, signer, room string, sequence int64) bool {
 	return machine == signer && m.counts(room, sequence)
 }
 
-// List gives the certificates of the machines not removed, the list a machine
-// sends the user's other machines (D-222, a machine tells every machine it knows
-// of each machine it adds). It is sorted by serial, the number shown beside a
-// machine's name, then by key, since two machines can share a serial.
-func (s *UserState) List() []MachineCert {
-	var out []MachineCert
-	for _, m := range s.Machines {
-		if !m.Removed {
-			out = append(out, m.Cert)
+// Current reports whether machine is one of the user's machines that counts now: a custody record
+// of it verifies and no removal notice names it (D-445, a machine's certificate is the custody
+// record its user's passkey signs, and a user has no shared key).
+func (s *UserState) Current(machine string) bool {
+	m, ok := s.Machines[machine]
+	return ok && !m.Removed
+}
+
+// Listed is the user's machine list as the machine self takes it: itself, and each machine an
+// entry puts on the list whose signer it lists, so that an exchange of lists puts on it no machine
+// that no add of a machine on it put there (D-222, a machine tells every machine it knows of each
+// machine it adds, until each has acknowledged). A machine is on the list only while a custody
+// record of it verifies and no removal names it, and an entry whose signer is not yet listed waits
+// until the signer is. An entry a removed machine signed counts only for a machine that every
+// removal notice of the signer names among the machines it added, so that a machine the removed
+// machine put on the list while it counted stays there, and whoever holds it after its removal puts
+// none there.
+func (s *UserState) Listed(self string) map[string]bool {
+	reached := map[string]bool{}
+	if _, ok := s.Machines[self]; ok {
+		reached[self] = true
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, e := range s.Entries {
+			if reached[e.Signer] && !reached[e.Machine] && s.entryCounts(e) {
+				if _, ok := s.Machines[e.Machine]; ok {
+					reached[e.Machine], grew = true, true
+				}
+			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Serial != out[j].Serial {
-			return out[i].Serial < out[j].Serial
+	out := map[string]bool{}
+	for m := range reached {
+		if s.Current(m) {
+			out[m] = true
 		}
-		return out[i].Machine < out[j].Machine
-	})
+	}
 	return out
 }
 
-// Check verifies a chain that came with something signer signed, and refuses it
-// when this state knows better: its shared-key certificate lost its version, or
-// its machine has been removed. A passkey's chain is accepted only when its
-// shared-key certificate is on the chain this state resolves, so a certificate
-// one past the head held counts at once, and one further ahead waits for the
-// certificates before it, which the caller asks for (D-310, a shared key's version
-// is the length of the chain of certificates that leads to it). A chain for a
-// machine this state has not heard of is accepted, because the chain carries its
-// own proof. A removal held for a machine whose certificate is not
-// in the state still refuses the chain, since adding the chain's certificate to
+// entryCounts reports whether entry e counts towards the list: always while no removal notice
+// names its signer, and once one does, only when every notice that removes the signer names the
+// machine e lists among the machines the signer added (D-222).
+func (s *UserState) entryCounts(e MachineEntry) bool {
+	for _, r := range s.Removals {
+		if r.Machine == e.Signer && !slices.Contains(r.Added, e.Machine) {
+			return false
+		}
+	}
+	return true
+}
+
+// AddedBy is what a notice removing machine names among the machines it added, sorted. For a machine
+// a notice held here removes, it is the machines every such notice names, so that a second notice
+// drops none that the first kept. Otherwise it is each machine that an entry machine signed puts on
+// the list, other than machine itself, when machine is on the list self takes, and none when it is
+// not, since its entries put nothing on that list (D-222).
+func (s *UserState) AddedBy(machine, self string) []string {
+	var common []string
+	removed := false
+	for _, r := range s.Removals {
+		if r.Machine != machine {
+			continue
+		}
+		if !removed {
+			common, removed = slices.Clone(r.Added), true
+			continue
+		}
+		common = slices.DeleteFunc(common, func(k string) bool { return !slices.Contains(r.Added, k) })
+	}
+	if removed {
+		return sortedKeys(common)
+	}
+	if !s.Listed(self)[machine] {
+		return nil
+	}
+	var out []string
+	for _, e := range s.Entries {
+		if e.Signer == machine && e.Machine != machine {
+			out = append(out, e.Machine)
+		}
+	}
+	return sortedKeys(out)
+}
+
+// Check verifies a chain that came with something signer signed, and refuses it when this state
+// knows better: its machine has been removed. A chain for a machine this state has not heard of is
+// accepted, because its custody record carries its own proof. A removal held for a machine whose
+// custody record is not in the state still refuses the chain, since adding the chain's record to
 // the records would make the machine removed.
 //
 // Check is for a live act: a connection, a sync request or an admission proof.
 // An event's chain goes to CheckEvent instead, since an event of a removed
 // machine still counts up to its cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
-//
-// A machine certified only under an older version than this state's current
-// one is suspended and refused, whatever chain it presents, until the user
-// certifies it under the current key.
 //
 // Check reads no clock: a live act also calls LiveAt on the link.
 func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
@@ -577,37 +372,17 @@ func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
 	if err != nil {
 		return ChainLink{}, err
 	}
-	// A passkey's certificate counts only on the chain this state resolves, which holds the
-	// chain's own certificate, so one whose chain does not lead back to the passkey, at whatever
-	// version, waits for the links before it (D-310, a shared key's version is the length of the
-	// chain of certificates that leads to it).
-	if c.Shared != (SharedKeyCert{}) && c.Shared.Scheme == passkeySharedScheme && s.SharedKeys[c.Shared.Version] != c.Shared.SharedKey {
-		return ChainLink{}, &lacksLinksError{version: c.Shared.Version}
-	}
-	// A task's key is the passkey's to certify, and no shared key suspends it; a renewal under a
-	// shared key the user has since replaced extends nothing.
-	if link.Kind == KindTask {
-		if link.SharedVersion != 0 && link.SharedVersion < s.Current {
-			link.Expires = link.TaskExpires
-		}
+	// A renewal from a machine the user has removed extends nothing (D-387, the user's machines
+	// renew a cloud task's certificate for three days at a time).
+	if link.Kind == KindTask && link.RenewedBy != "" {
 		for _, r := range s.Removals {
-			if r.Machine == link.Machine {
-				return ChainLink{}, fmt.Errorf("task %.24s has been removed", link.Machine)
+			if r.Machine == link.RenewedBy {
+				link.Expires = link.TaskExpires
+				break
 			}
 		}
-		return link, nil
 	}
-	if m, ok := s.Machines[link.Machine]; ok && m.Disowned {
-		return ChainLink{}, fmt.Errorf("machine %.24s was certified only under a shared key its user disowned", link.Machine)
-	}
-	if link.SharedVersion < s.Current {
-		if m, ok := s.Machines[link.Machine]; !ok || !m.Current {
-			return ChainLink{}, fmt.Errorf("machine %.24s is not certified under the current shared key, version %d, so it is suspended",
-				link.Machine, s.Current)
-		}
-	}
-	// Every removed machine has a removal here, so this also covers
-	// MachineState.Removed.
+	// Every removed machine has a removal here, so this also covers MachineState.Removed.
 	for _, r := range s.Removals {
 		if r.Machine == link.Machine {
 			return ChainLink{}, fmt.Errorf("machine %.24s has been removed", link.Machine)
@@ -616,33 +391,39 @@ func (s *UserState) Check(c Chain, signer string) (ChainLink, error) {
 	return link, nil
 }
 
-// lacksLinksError is a live act whose shared-key certificate this state cannot follow back to
-// the user's passkey, which counts once the certificates before it are held.
-type lacksLinksError struct{ version uint64 }
-
-func (e *lacksLinksError) Error() string {
-	return fmt.Sprintf("this machine lacks the certificates before shared-key version %d, and asks for them", e.version)
-}
-
-// CheckEvent verifies the chain that came with an event signer signed, and
-// refuses it when its shared-key certificate lost its version, as Check does.
-// It does not refuse a removed or suspended machine, because whether such a
-// machine's event counts is Counts's question: a removed machine's events count
-// up to its cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), and a suspended machine's count for nothing until the user certifies
-// it again (D-234, a machine not certified under the current shared key is
-// suspended until it is certified again). Refusing either here would leave the
-// event with no verdict to give once the user's records change.
+// CheckEvent verifies the chain that came with an event signer signed. A machine's chain that
+// carries no custody record is judged with the one this state holds for signer, and refused with
+// errNoCustody when it holds none, so that the event stays on offer until the record arrives (D-419,
+// a machine given a new key after a restore waits for its user's passkey to sign where it runs). It
+// does not refuse a removed machine, because whether such a machine's event counts is Counts's
+// question: a removed machine's events count up to its cutoff (D-220, a removal is a notice, and
+// each room's cutoff is an event the user's machines post). Refusing it here would leave the event
+// with no verdict to give once the user's records change.
 func (s *UserState) CheckEvent(c Chain, signer string) (ChainLink, error) {
-	link, err := c.Verify(s.User, signer)
-	if err != nil {
-		return ChainLink{}, err
+	if c.Custody == nil && !c.IsTask() {
+		m, ok := s.Machines[signer]
+		if !ok {
+			return ChainLink{}, errNoCustody
+		}
+		held := m.Custody
+		c.Custody = &held
 	}
-	if key, ok := s.SharedKeys[c.Shared.Version]; ok && c.Shared != (SharedKeyCert{}) && key != c.Shared.SharedKey {
-		return ChainLink{}, fmt.Errorf("the chain's shared-key certificate for version %d lost to another under D-224 (a conflict between identity records goes to the higher serial, then to the lowest hash)",
-			c.Shared.Version)
-	}
-	return link, nil
+	return c.Verify(s.User, signer)
 }
+
+// errNoCustody is an event of a machine whose chain carries no custody record and of which the
+// receiver holds none.
+var errNoCustody = noCustodyError{}
+
+type noCustodyError struct{}
+
+func (noCustodyError) Error() string {
+	return "no custody record that the user's passkey signed certifies the machine that signed it"
+}
+
+// Is makes an event refused for want of a custody record one that does not count, which sync
+// leaves on offer.
+func (noCustodyError) Is(target error) bool { return target == errNotCounting }
 
 // MergeListChanges settles each entry of user's copied lists on one change:
 // the highest counter, then the lowest hash, so every machine holding the same
@@ -699,14 +480,10 @@ func MergeListChanges(user string, changes []ListChange) map[string]ListChange {
 // is refused rather than allowed to hold its entry forever.
 const maxListCounter = uint64(1) << 62
 
-// Lacks reports whether an event naming this shared version and these removals
-// names records this state does not hold, which is the test for withholding it
-// from the assistant until they are fetched (D-221, an event whose identity
-// version the receiver lacks is withheld until fetched).
-func (s *UserState) Lacks(version uint64, removals [][32]byte) bool {
-	if version > s.Current {
-		return true
-	}
+// Lacks reports whether an event naming these removals names one this state does not hold, which
+// is the test for withholding it from the assistant until they are fetched (D-221, an event whose
+// removal notices the receiver lacks is withheld from the assistant until fetched).
+func (s *UserState) Lacks(removals [][32]byte) bool {
 	for _, h := range removals {
 		if _, ok := s.Removals[h]; !ok {
 			return true

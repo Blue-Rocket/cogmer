@@ -125,7 +125,7 @@ func signHostedCustody(t *testing.T, m *box, p *softPasskey) {
 		t.Fatalf("%s: identity.key holds no key: %v", m.name, err)
 	}
 	id.CustodySerial++
-	c := NewCustody(id.User, id.Chain.Machine.Machine, id.Chain.MachineName(), id.CustodySerial, CustodyHosted).SignedBy(ed25519.PrivateKey(key))
+	c := NewCustody(id.User, id.Chain.MachineKey(), id.Chain.MachineName(), id.CustodySerial, CustodyHosted).SignedBy(ed25519.PrivateKey(key))
 	h := c.Hash()
 	a := p.assert(t, h[:])
 	c.Assertion = &a

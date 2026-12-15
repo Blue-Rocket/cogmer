@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -15,85 +12,71 @@ import (
 	"time"
 )
 
-// A passkey's user who has lost every machine recovers on a new one from a copy of the
-// user's chain of shared-key certificates that the user's domain keeps (D-309, a user's master key
-// is a passkey for their domain's site). A new certificate names the current one (D-310, a
-// shared key's version is the length of the chain of certificates that leads to it), so a
-// machine that holds none of the user's records cannot certify a key that outranks the
-// chain without first fetching it. The copy holds only records the passkey signed, which
-// the directory can withhold or serve stale and cannot forge, since a receiver accepts a
-// certificate only when its chain verifies and the longest valid chain wins.
+// The copy of each passkey user's records that the user's domain keeps (D-309, a user's master key
+// is a passkey for their domain's site). Each machine files its own custody record there (D-402,
+// every machine's custody record is filed with the domain's copy of chains), with the passkey's
+// credential, so that a new machine finds the user and the user's machines from the passkey alone
+// (D-398, a machine is added with the user's passkey alone), and a cloud task approved from a
+// browser that never signed for the user's computer reaches it (D-389, a task finds its user and the
+// user's machines from the domain's copy of chains). The copy holds only records the passkey and the
+// machine signed, which it can withhold or serve stale and cannot forge.
 
-// chainDirectory is the copy of each passkey user's chain that the user's domain keeps. A
-// machine publishes its user's chain, with the passkey's credential so that a new
-// machine can find the user from the passkey alone, and a recovering machine looks up
-// every chain filed under the credential the passkey answered with. The directory files a
-// chain under a credential only when the passkey's assertion over the chain's head, which
-// the head carries, verifies under the chain's user, so every chain filed is one its
-// user's passkey signed. WebAuthn signs no credential's identifier, so nothing proves to
-// the directory that the credential is that user's: a recovering machine takes the chain
-// whose user's key verifies the assertion the passkey gave it, and a chain filed under
-// another's credential is passed over rather than refusing the recovery. A machine publishes
-// with the chain the certificates of each of the user's hosted machines it holds, which the
-// directory files only when they verify and name the user, so that the signing page returns a
-// signature to a hosted machine's page for a passkey made elsewhere (D-309), and the user's
-// stamp, which the directory files only when it stamps the user, so that a machine that
-// recovers takes it from the copy (D-370, a passkey user counts only with a stamp from
-// cogmer's stamp service).
+// chainDirectory is the copy of each passkey user's records that the user's domain keeps. A machine
+// files its own custody record under the passkey's credential, and a machine looks up every user
+// filed under the credential the passkey answered with. The copy files a custody record only when
+// the user's passkey and the machine key it names both signed it. WebAuthn signs no credential's
+// identifier, so nothing proves to the copy that the credential is that user's: a machine takes the
+// user whose key verifies the assertion the passkey gave it, and a user filed under another's
+// credential is passed over. A filing carries the certificates of the filing machine when an
+// operator hosts it, which the copy files only when they verify and name the user, so that the
+// signing page returns a signature to a hosted machine's page for a passkey made elsewhere (D-309, a user's master key is a passkey for their domain's site),
+// and the user's stamp, which the copy files only when it stamps the user, so that a machine that
+// goes on with none of the user's machines answering takes it from the copy (D-370, a passkey user
+// counts only with a stamp from cogmer's stamp service).
 //
-// Each machine also files its own certificate and custody record (D-402, every machine's
-// certificate and custody record is filed with the domain's copy of chains) as machines, at most 64:
-// the directory files them only when each is of kind machine, certified by the shared key of the
-// chain version its certificate names, with a custody record saying the machine runs on a computer
-// the user controls or one their domain's operator hosts, which the user's passkey signed. It keeps the newest certificate of each machine key, drops
-// no machine a filing leaves out, and answers in a lookup every machine it holds that the shared
-// key of any version of the chain it keeps certified. A reader keeps only those the head's shared
-// key certified (machineKeys), so that a cloud task approved from a browser that never signed for
-// the user's computer reaches it.
+// The copy keeps at most 64 machines under a user, the custody record of each machine key with the
+// highest serial (D-224, a conflict between identity records goes to the higher serial, then to the
+// lowest hash), drops no machine a filing leaves out, and answers a lookup with every machine it
+// holds. A reader keeps only the machines whose custody record verifies (machineKeys).
 type chainDirectory interface {
-	Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error
+	Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error
 	Lookup(credential string) ([]filedChain, error)
 }
 
-// FiledMachine is a machine's certificate and custody record as the directory files them.
+// FiledMachine is a machine's custody record as the copy files it.
 type FiledMachine struct {
-	Certificate MachineCert     `json:"machine"`
-	Custody     *MachineCustody `json:"custody,omitempty"`
+	Custody MachineCustody `json:"custody"`
 }
 
-// filedChain is one chain the directory holds under a credential, with the certificates of
-// the user's hosted machines, the user's stamp and each machine's certificate and custody record.
+// filedChain is what the copy holds of one user under a credential: the certificates of the user's
+// hosted machines, the user's stamp and each machine's custody record.
 type filedChain struct {
-	User     string          `json:"user"`
-	Chain    []SharedKeyCert `json:"chain"`
-	Hosting  []Hosting       `json:"hosting,omitempty"`
-	Stamp    *UserStamp      `json:"stamp,omitempty"`
-	Machines []FiledMachine  `json:"machines,omitempty"`
+	User     string         `json:"user"`
+	Hosting  []Hosting      `json:"hosting,omitempty"`
+	Stamp    *UserStamp     `json:"stamp,omitempty"`
+	Machines []FiledMachine `json:"machines,omitempty"`
 }
 
-// machineKeys are the keys of the machines f files whose certificate the head of f's chain's
-// shared key signed and whose custody record the user's passkey signed, so that the copy can
-// leave a machine out and cannot add one.
-func (f filedChain) machineKeys() []string {
-	st := Resolve(f.User, RecordSet{Shared: f.Chain})
-	if st.Current == 0 {
-		return nil
-	}
-	shared, err := PublicFromPeerID(st.SharedKeys[st.Current])
-	if err != nil {
-		return nil
-	}
-	var out []string
+// custodies are the custody records f files that the user's passkey and the machine each names
+// signed, one for each machine, so that the copy can leave a machine out and cannot add one.
+func (f filedChain) custodies() []MachineCustody {
+	var out []MachineCustody
 	seen := map[string]bool{}
 	for _, m := range f.Machines {
-		c := m.Certificate
-		if seen[c.Machine] || c.User != f.User || c.SharedVersion != st.Current || c.Kind != KindMachine || c.VerifyBy(shared) != nil {
-			continue
-		}
-		if m.Custody == nil || m.Custody.VerifyFor(f.User, c.Machine) != nil || (m.Custody.Where != CustodyControlled && m.Custody.Where != CustodyHosted) {
+		c := m.Custody
+		if seen[c.Machine] || c.VerifyFor(f.User, c.Machine) != nil {
 			continue
 		}
 		seen[c.Machine] = true
+		out = append(out, c)
+	}
+	return out
+}
+
+// machineKeys are the keys of the machines f files whose custody record verifies.
+func (f filedChain) machineKeys() []string {
+	var out []string
+	for _, c := range f.custodies() {
 		out = append(out, c.Machine)
 	}
 	return out
@@ -119,50 +102,46 @@ func assertionChallenge(a Assertion) ([32]byte, error) {
 	return h, nil
 }
 
-// publishChain sends the user's chain to the directory, when there is one, so that the
-// user can recover from it after losing every machine. A failure is logged and changes
-// nothing here: the chain is the user's own records, which every machine holds, and the
-// next certificate publishes it again.
+// publishChain files this machine's custody record with the copy, when there is one. A failure is
+// logged and changes nothing here, and the machine files again at its next daily check
+// (fileIfChanged).
 func (d *Daemon) publishChain() {
 	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {
 		return
 	}
-	chain, ok := d.sharedChain()
-	if !ok {
+	machine := d.ownFiling()
+	if machine == nil {
 		return
 	}
-	own := Chain{Shared: d.id.Chain.Shared}
+	own := Chain{}
 	d.withStamp(&own)
-	machine := d.ownFiling()
 	// A machine files only its own records, since one that has not heard of another machine's
-	// newer certificates would file stale ones for it (D-402, every machine's certificate and
-	// custody record is filed with the domain's copy of chains): a hosted machine files its
+	// newer custody record would file a stale one for it (D-402, every machine's custody record is filed with the domain's copy of chains): a hosted machine files its
 	// operator's certificates of itself, and any other machine files none.
 	var hosting []Hosting
 	if h := d.id.Chain.Hosting; h != nil {
 		hosting = []Hosting{*h}
 	}
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, chain, hosting, own.Stamp, machine); err != nil {
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, hosting, own.Stamp, machine); err != nil {
 		log.Printf("identity: the copy of your keys at %s was not updated: %v", d.domain(), err)
 		return
 	}
 	d.markFiled(machine)
 }
 
-// ownFiling is this machine's certificate and custody record, or nil for a cloud session or a
-// machine whose chain carries no custody record.
+// ownFiling is this machine's custody record, or nil for a cloud session or a machine whose chain
+// carries none.
 func (d *Daemon) ownFiling() *FiledMachine {
 	c := d.id.Chain
 	// A task is never filed.
-	if c == nil || c.IsTask() || c.Custody == nil || c.Machine.Machine != d.id.PeerID || c.Machine.Kind != KindMachine ||
-		(c.Custody.Where != CustodyControlled && c.Custody.Where != CustodyHosted) {
+	if c == nil || c.IsTask() || c.Custody == nil || c.Custody.Machine != d.id.PeerID {
 		return nil
 	}
-	return &FiledMachine{Certificate: c.Machine, Custody: c.Custody}
+	return &FiledMachine{Custody: *c.Custody}
 }
 
-// filedMachineFile holds the hash of this machine's certificate and custody record as last filed,
-// so that a machine whose certificate changed files it again at its next daily check.
+// filedMachineFile holds the hash of this machine's custody record as last filed, so that a machine
+// whose record changed files it again at its next daily check.
 const filedMachineFile = "filed-machine"
 
 func filingHash(m *FiledMachine) string {
@@ -180,8 +159,8 @@ func (d *Daemon) markFiled(m *FiledMachine) {
 	_ = os.WriteFile(filepath.Join(d.homeDirectory(), filedMachineFile), []byte(filingHash(m)+"\n"), 0o600)
 }
 
-// fileIfChanged files this machine's chain and its own certificate and custody record when they
-// differ from what it last filed, as after another machine certified it under a new shared key.
+// fileIfChanged files this machine's custody record when it differs from what it last filed, as
+// after a renaming.
 func (d *Daemon) fileIfChanged() {
 	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {
 		return
@@ -197,166 +176,102 @@ func (d *Daemon) fileIfChanged() {
 	d.publishChain()
 }
 
-// sharedChain is the user's chain of shared-key certificates from version 1 to the head, as
-// this machine holds it, and false when it lacks one of them.
-func (d *Daemon) sharedChain() ([]SharedKeyCert, bool) {
-	st := d.members.UserState(d.id.User, nil)
-	var chain []SharedKeyCert
-	for v := uint64(1); v <= st.Current; v++ {
-		h, ok := st.SharedCerts[v]
-		if !ok {
-			return nil, false
-		}
-		c, ok := d.ownSharedCert(HashString(h))
-		if !ok {
-			return nil, false
-		}
-		chain = append(chain, c)
-	}
-	return chain, len(chain) > 0
+// --- going on with none of the user's machines answering (D-398, a machine is added with the user's passkey alone) ---
+
+// pendingAlone is a machine whose custody record the user's passkey and the machine signed, which
+// none of the user's machines added, with what the copy files for the user.
+type pendingAlone struct {
+	created    time.Time
+	user       string
+	custody    MachineCustody
+	credential string
+	filed      []filedChain
 }
 
-// pendingRecover is a recovery waiting for the passkey to say which it is.
-type pendingRecover struct {
-	created          time.Time
-	display, machine string
+// aloneRequest is the name colleagues will see, which the page asks again, since no machine of the
+// user's answered with it (D-426, the signing page asks whether the user is new to cogmer before it
+// asks for a passkey).
+type aloneRequest struct {
+	DisplayName string `json:"displayName"`
 }
 
-// handlePasskeyRecover starts a recovery on a machine with no identity: the page sends
-// the user to the signing page to have the passkey answer, which names its credential.
-func (d *Daemon) handlePasskeyRecover(w http.ResponseWriter, r *http.Request) {
-	var req createRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	switch {
-	case d.isTask():
-		writeJSON(w, passkeyPage{Error: cloudNoPhrase})
-		return
-	case d.id.HasUser():
-		writeJSON(w, passkeyPage{Error: "This machine speaks for a user already."})
-		return
-	case d.directory == nil:
-		writeJSON(w, passkeyPage{Error: fmt.Sprintf("Recovering with your passkey needs the copy of your keys that %s keeps, and this machine has none to reach.", d.domain())})
-		return
-	}
-	display, machine := sanitizeName(req.DisplayName), sanitizeName(req.MachineName)
-	if display == "" || machine == "" {
-		writeJSON(w, passkeyPage{Error: "Give the name your colleagues will see and this machine's name."})
-		return
-	}
-	d.flows.mu.Lock()
-	d.flows.passkeyRecover = &pendingRecover{created: time.Now(), display: display, machine: machine}
-	d.flows.mu.Unlock()
-	writeJSON(w, passkeyPage{Status: "identify"})
-}
-
-// handlePasskeyIdentified takes the credential the passkey answered with, fetches the
-// user's chain from the directory, verifies it, and sends the user to sign a new shared
-// key on top of its head, which certifies this machine. Every machine of the user's not
-// certified under the new key is suspended (D-234, a machine not certified under the
-// current shared key is suspended until it is certified again).
-func (d *Daemon) handlePasskeyIdentified(w http.ResponseWriter, r *http.Request) {
-	var req passkeySigned
+// handlePasskeyAlone makes this machine the user's by its custody record alone, when none of the
+// user's machines answered it: it takes from the domain's copy the custody records of the user's
+// machines, their hosted machines' certificates and the user's stamp, and records where to reach
+// each of those machines at the relay of the user's domain, so that it exchanges the user's records
+// with the first that answers later (D-398, a machine is added with the user's passkey alone; D-222,
+// a machine tells every machine it knows of each machine it adds, until each has acknowledged). This
+// is how a user who has lost every machine goes on (D-309, a user's master key is a passkey for
+// their domain's site).
+func (d *Daemon) handlePasskeyAlone(w http.ResponseWriter, r *http.Request) {
+	var req aloneRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	d.flows.mu.Lock()
-	pr := d.flows.passkeyRecover
+	pa := d.flows.passkeyAlone
 	d.flows.mu.Unlock()
-	if pr == nil || time.Since(pr.created) > passkeyTTL || d.id.HasUser() || d.directory == nil {
-		writeJSON(w, passkeyPage{Error: "Nothing here was waiting for your passkey. Start again from this page."})
+	if pa == nil || time.Since(pa.created) > passkeyTTL || d.id.HasUser() {
+		writeJSON(w, identityResult{Error: "Nothing here was waiting to go on. Start again from this page."})
 		return
 	}
-	filed, err := d.directory.Lookup(req.Credential)
-	if err != nil {
-		writeJSON(w, passkeyPage{Error: fmt.Sprintf("%s has no copy of the keys of that passkey: %v", d.domain(), err)})
+	display := sanitizeName(req.DisplayName)
+	if display == "" {
+		writeJSON(w, identityResult{Error: "Give the name your colleagues will see."})
 		return
 	}
-	// The passkey's answer names its key only by verifying under it, so the chain taken is
-	// the one whose user's key verifies the answer.
-	answer := Assertion{AuthenticatorData: req.AuthenticatorData, ClientDataJSON: req.ClientDataJSON, Signature: req.Signature}
-	challenge, err := assertionChallenge(answer)
-	var user string
-	var chain []SharedKeyCert
-	var stamp *UserStamp
-	for _, f := range filed {
-		if err == nil && answer.VerifyBy(f.User, challenge) == nil {
-			user, chain = f.User, f.Chain
-			if f.Stamp != nil && f.Stamp.VerifyFor(user) == nil && !d.members.stampKeyWithdrawn(f.Stamp.KeyCert.Key) {
-				stamp = f.Stamp
+	user := pa.user
+	chain := Chain{Custody: &pa.custody}
+	for _, f := range pa.filed {
+		if f.User != user {
+			continue
+		}
+		if chain.Stamp == nil && f.Stamp != nil && f.Stamp.VerifyFor(user) == nil && !d.members.stampKeyWithdrawn(f.Stamp.KeyCert.Key) {
+			s := *f.Stamp
+			chain.Stamp = &s
+		}
+		for _, c := range f.custodies() {
+			if c.Machine == d.id.PeerID {
+				continue
 			}
-			break
+			if raw, err := json.Marshal(c); err == nil {
+				_, _, _ = d.members.PutIdentityRecord(RecordCustody, user, raw)
+			}
+			if pub, err := PublicFromPeerID(c.Machine); err == nil {
+				if err := d.members.SetMachineEndpoint(c.Machine, user, relayEndpoint(pub, d.domain())); err != nil {
+					log.Printf("identity: could not record where %s listens: %v", PeerName(c.Machine), err)
+				}
+			}
+		}
+		for _, h := range f.Hosting {
+			if _, err := h.Verify(user, h.Machine.Machine); err == nil {
+				_ = d.members.StoreHosting(user, h)
+			}
 		}
 	}
-	if user == "" {
-		writeJSON(w, passkeyPage{Error: d.domain() + " has no copy of the keys of that passkey."})
-		return
-	}
-	st := Resolve(user, RecordSet{Shared: chain})
-	head, ok := st.SharedCerts[st.Current]
-	if !ok {
-		writeJSON(w, passkeyPage{Error: "The copy of your keys at " + d.domain() + " holds no certificate that verifies."})
-		return
-	}
-	for _, c := range chain {
-		raw, err := json.Marshal(c)
-		if err == nil {
-			_, _, _ = d.members.PutIdentityRecord(RecordShared, user, raw)
-		}
-	}
-	sharedPub, shared, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		writeJSON(w, passkeyPage{Error: err.Error()})
-		return
-	}
-	version := st.Current + 1
-	cert := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: version,
-		SharedKey: PeerIDFromPublic(sharedPub), Previous: HashString(head)}
-	credential := req.Credential
-	act := &passkeyAct{created: time.Now(), queue: []any{cert}, finish: func(signed []any) (any, error) {
-		c := signed[0].(SharedKeyCert)
-		chain := Chain{Shared: c,
-			Machine: CertifyMachine(shared, user, version, d.id.private.Public().(ed25519.PublicKey), KindMachine, pr.machine, 1)}
-		// A machine that recovers holds none of the user's records, so it takes the user's
-		// stamp from the copy, and asks the stamp service only when the copy has none (D-370).
-		// A colleague that already holds one accepts the user without it.
-		if stamp != nil {
-			chain.Stamp = stamp
-		} else if s, err := requestStamp(context.Background(), user); err == nil {
+	// A colleague that already holds a stamp of the user accepts the user without one, and the
+	// stamp service is asked only when the copy has none (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
+	if chain.Stamp == nil {
+		if s, err := requestStamp(r.Context(), user); err == nil {
 			chain.Stamp = &s
 		} else {
-			log.Printf("identity: no stamp for the recovered user: %v", err)
+			log.Printf("identity: no stamp for %.24s: %v", user, err)
 		}
-		d.flows.mu.Lock()
-		d.flows.passkeyRecover, d.flows.passkeyUser = nil, ""
-		d.flows.mu.Unlock()
-		// The keys before it were the user's before this machine was, and this one the
-		// user made here, so none of them is a notice here (D-311).
-		for _, h := range st.SharedCerts {
-			d.members.markKeyNotice(user, h, "held")
-		}
-		d.members.markKeyNotice(user, c.Hash(), "made")
-		if err := d.becomeUser(user, pr.display, chain, shared, version); err != nil {
-			return nil, err
-		}
-		if err := d.setPasskey(credential); err != nil {
-			return nil, err
-		}
-		d.publishChain()
-		log.Printf("identity: recovered user %.24s with a passkey, shared key version %d", user, version)
-		d.notify()
-		return identityResult{Status: "created", User: user}, nil
-	}}
-	d.flows.mu.Lock()
-	d.flows.passkeyUser = user
-	d.flows.mu.Unlock()
-	next, err := d.awaitPasskey(act, credential)
-	if err != nil {
-		writeJSON(w, passkeyPage{Error: err.Error()})
+	}
+	if err := d.becomeUser(user, display, chain); err != nil {
+		writeJSON(w, identityResult{Error: err.Error()})
 		return
 	}
-	writeJSON(w, next)
+	if err := d.setPasskey(pa.credential); err != nil {
+		writeJSON(w, identityResult{Error: err.Error()})
+		return
+	}
+	d.flows.mu.Lock()
+	d.flows.passkeyAlone, d.flows.passkeyCreate = nil, nil
+	d.flows.mu.Unlock()
+	d.publishChain()
+	log.Printf("identity: this machine went on as %.24s's with none of the user's machines answering", user)
+	d.notify()
+	writeJSON(w, identityResult{Status: "created", User: user})
 }

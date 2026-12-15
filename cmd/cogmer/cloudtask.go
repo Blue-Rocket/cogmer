@@ -32,11 +32,12 @@ const (
 	// their scheme inside what is signed (D-330, a record the passkey signs is a WebAuthn assertion
 	// over the hash of its fields, its scheme among them).
 	cloudTaskScheme = 8
-	// taskRenewalScheme is the scheme of a renewal a shared key signs. A later format takes a new
-	// number, and this one is never edited, since receivers hold chains that carry it.
-	taskRenewalScheme = 1
-	// KindTask is the kind a verified chain gives a task's key. No machine certificate carries it,
-	// since no shared key certifies a task's key without the passkey's record.
+	// taskRenewalScheme is the scheme of a renewal one of the user's machines signs with its own key
+	// (D-387, the user's machines renew a cloud task's certificate for three days at a time). A
+	// later format takes a new number.
+	taskRenewalScheme = 2
+	// KindTask is the kind a verified chain gives a task's key, which the passkey's record of the
+	// task certifies.
 	KindTask = "task"
 	// taskCertTTL is how long the passkey's record and each renewal certify a task's key for.
 	taskCertTTL = 72 * time.Hour
@@ -133,49 +134,56 @@ func (t CloudTask) RoomFor(user string) string {
 	return t.Room
 }
 
-// TaskRenewal is a shared key's word that a task's key, which the passkey certified, speaks for
-// the user until Expires.
+// TaskRenewal is the word of one of the user's machines, signed with its own key, that a task's key,
+// which the passkey certified, speaks for the user until Expires. Custody is the renewing machine's
+// custody record, which certifies the machine as the user's and is not among the bytes signed, since
+// it carries its own signatures (D-387, the user's machines renew a cloud task's certificate for three
+// days at a time; D-445, a machine's certificate is the custody record its user's passkey signs).
 type TaskRenewal struct {
-	Scheme        int    `json:"scheme"`
-	User          string `json:"user"`
-	SharedVersion uint64 `json:"sharedVersion"`
-	Session       string `json:"session"`
-	Expires       string `json:"expires"`
-	Signature     string `json:"signature"`
+	Scheme    int            `json:"scheme"`
+	User      string         `json:"user"`
+	Machine   string         `json:"machine"`
+	Session   string         `json:"session"`
+	Expires   string         `json:"expires"`
+	Signature string         `json:"signature"`
+	Custody   MachineCustody `json:"custody"`
 }
 
-// RenewTask is the renewal of the task key session until expires, signed by the shared key of
-// version.
-func RenewTask(shared ed25519.PrivateKey, user string, version uint64, session string, expires time.Time) TaskRenewal {
-	r := TaskRenewal{Scheme: taskRenewalScheme, User: user, SharedVersion: version, Session: session,
-		Expires: expires.UTC().Format(time.RFC3339)}
+// RenewTask is the renewal of the task key session until expires, signed by the machine key priv,
+// whose custody record is custody.
+func RenewTask(priv ed25519.PrivateKey, custody MachineCustody, session string, expires time.Time) TaskRenewal {
+	r := TaskRenewal{Scheme: taskRenewalScheme, User: custody.User, Machine: PeerIDFromPublic(priv.Public().(ed25519.PublicKey)),
+		Session: session, Expires: expires.UTC().Format(time.RFC3339), Custody: custody}
 	msg, _ := r.signingBytes()
-	r.Signature = signID(shared, msg)
+	r.Signature = signID(priv, msg)
 	return r
 }
 
+// signingBytes are the renewal's fields after the tag peer-room/task-renewal/v2 and the scheme: the
+// user, the renewing machine's key, the task's key and the expiry.
 func (r TaskRenewal) signingBytes() ([]byte, error) {
 	if r.Scheme != taskRenewalScheme {
 		return nil, unknownScheme("cloud task's renewal", r.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/task-renewal/v1")
+	b.str(protocolNamespace + "/task-renewal/v2")
 	b.num(taskRenewalScheme)
 	b.str(r.User)
-	b.num(r.SharedVersion)
+	b.str(r.Machine)
 	b.str(r.Session)
 	b.str(r.Expires)
 	return b, nil
 }
 
 // verifyTask is Chain.Verify for a task's chain: the passkey's record certifies signer, a renewal
-// the chain's shared key signed extends it, and the join records name signer.
+// a machine of the user signed, certified by its custody record, extends it, and the join records
+// name signer.
 func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	t := c.Task
 	if c.TaskUser != user {
 		return ChainLink{}, errors.New("a task's chain is for another user")
 	}
-	if c.Machine != (MachineCert{}) || c.Hosting != nil || c.Custody != nil {
+	if c.Hosting != nil || c.Custody != nil {
 		return ChainLink{}, errors.New("a task's chain carries a record only a machine carries")
 	}
 	if err := t.VerifyFor(user, signer); err != nil {
@@ -184,22 +192,18 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	link := ChainLink{User: user, Kind: KindTask, Machine: signer, Name: "cloud task", Signer: signer,
 		Expires: t.Expires, TaskExpires: t.Expires}
 	if r := c.Renewal; r != nil {
-		s := c.Shared
-		if s.User != user {
-			return ChainLink{}, errors.New("a task's renewal comes with a shared-key certificate of another user")
-		}
-		if err := s.Verify(); err != nil {
-			return ChainLink{}, fmt.Errorf("shared-key certificate: %w", err)
-		}
 		msg, err := r.signingBytes()
 		if err != nil {
 			return ChainLink{}, err
 		}
-		if r.User != user || r.Session != signer || r.SharedVersion != s.Version {
-			return ChainLink{}, errors.New("a task's renewal names another user, key or shared version than its chain")
+		if r.User != user || r.Session != signer {
+			return ChainLink{}, errors.New("a task's renewal names another user or key than its chain")
 		}
-		sharedPub, _ := PublicFromPeerID(s.SharedKey)
-		if err := checkID(sharedPub, msg, r.Signature, "the shared key"); err != nil {
+		if err := r.Custody.VerifyFor(user, r.Machine); err != nil {
+			return ChainLink{}, fmt.Errorf("the custody record of the machine that renewed the task: %w", err)
+		}
+		pub, _ := PublicFromPeerID(r.Machine)
+		if err := checkID(pub, msg, r.Signature, "the machine that renewed the task"); err != nil {
 			return ChainLink{}, fmt.Errorf("a task's renewal: %w", err)
 		}
 		until, err1 := time.Parse(time.RFC3339, r.Expires)
@@ -211,11 +215,8 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 			return ChainLink{}, errors.New("a task's renewal runs past the time a renewal may run to after the passkey's certificate")
 		}
 		if until.After(first) {
-			link.Expires = r.Expires
+			link.Expires, link.RenewedBy = r.Expires, r.Machine
 		}
-		link.SharedVersion = s.Version
-	} else if c.Shared != (SharedKeyCert{}) {
-		return ChainLink{}, errors.New("a task's chain carries a shared-key certificate with no renewal")
 	}
 	if c.Stamp != nil {
 		if err := c.Stamp.VerifyFor(user); err != nil {
@@ -776,22 +777,16 @@ func (d *Daemon) renewalFor(link ChainLink, now time.Time) *TaskRenewal {
 	if !until.After(exp) {
 		return nil
 	}
-	shared, version, ok, err := loadSharedKeyIn(d.homeDirectory())
-	if err != nil || !ok {
+	if d.id.Chain == nil || d.id.Chain.Custody == nil {
 		return nil
 	}
-	defer zero(shared)
-	if version != d.id.Chain.Shared.Version {
-		return nil
-	}
-	r := RenewTask(shared, d.id.User, version, link.Signer, until)
+	r := RenewTask(d.id.private, *d.id.Chain.Custody, link.Signer, until)
 	return &r
 }
 
-// takeRenewal puts a renewal a machine of the user gave, with the shared-key certificate of the
-// key that signed it, into the task's chain, once the chain verifies with it and it runs later than
-// the one the chain holds.
-func (d *Daemon) takeRenewal(r TaskRenewal, shared SharedKeyCert) error {
+// takeRenewal puts a renewal a machine of the user gave into the task's chain, once the chain
+// verifies with it and it runs later than the one the chain holds.
+func (d *Daemon) takeRenewal(r TaskRenewal) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	id := d.id
@@ -803,7 +798,7 @@ func (d *Daemon) takeRenewal(r TaskRenewal, shared SharedKeyCert) error {
 		return err
 	}
 	chain := *id.Chain
-	chain.Renewal, chain.Shared = &r, shared
+	chain.Renewal = &r
 	after, err := chain.Verify(id.User, id.PeerID)
 	if err != nil {
 		return err

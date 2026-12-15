@@ -153,9 +153,9 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	if req.Chain == nil {
 		return errors.New("the request carries no chain to a user, so it speaks for no passkey user")
 	}
-	// The machine that signed speaks for the user the request names, and only while it is
-	// neither removed nor suspended (D-044, sync requests are signed; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a suspended machine's sync requests are
-	// refused).
+	// The machine that signed speaks for the user the request names, and only while it is not
+	// removed (D-044, sync requests are signed; D-220, a removal is a notice, and each room's cutoff
+	// is an event the user's machines post).
 	pub, err := PublicFromPeerID(req.Signer)
 	if err != nil {
 		return fmt.Errorf("signer: %w", err)
@@ -219,7 +219,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	// actionable or the refusal looks like a fault.
 	//
 	// By user: a colleague verified once is verified for every machine of theirs,
-	// and this machine's own user is its own (D-219, a user is a master key that certifies machines through a shared key).
+	// and this machine's own user is its own (D-219, a user is a master key that certifies each of their machines).
 	if roomID != "" && !d.authorVerified(req.PeerID) {
 		return fmt.Errorf("%s is a guest but is UNVERIFIED — nothing has confirmed this key is theirs; "+
 			"both of you run `"+invocation()+" verify`", PeerName(req.PeerID))

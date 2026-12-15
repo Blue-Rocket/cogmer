@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 
 const b64u = (s) => Buffer.from(s).toString('base64url');
 const templates = b64u(JSON.stringify([
-  { scheme: 2, version: 1, sharedKey: 'shared' },
   { scheme: 14, machine: 'machine', name: 'laptop', serial: 1, where: 'controlled' },
 ]));
 
@@ -334,7 +333,7 @@ test('join mode returns only to the account service of the domain it is served a
 test('join mode signs only a custody record that says hosted, with the first serial, and names no user yet', async () => {
   // A record whose serial is not the first of the new machine's counter is not one it takes (D-445).
   for (const template of [{ ...hostedTemplate, where: 'controlled' }, { ...hostedTemplate, user: 'p256:Ag@example.test' },
-    { scheme: 2, version: 1, sharedKey: 'shared' }, { scheme: 14, where: 'hosted' }, { ...hostedTemplate, serial: 2 },
+    { scheme: 15, custody: 'Ag' }, { scheme: 14, where: 'hosted' }, { ...hostedTemplate, serial: 2 },
     { ...hostedTemplate, name: '' }, { ...hostedTemplate, scheme: 6 }]) {
     const page = await load(browser({ get: signedBy, create: cancelled, hash: joinHash(template) }));
     assert.equal(page.ids.title.textContent, 'Nothing to do here', JSON.stringify(template));

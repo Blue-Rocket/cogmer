@@ -13,21 +13,20 @@ import (
 	"time"
 )
 
-// The copy of each passkey user's chain that the user's domain keeps (D-309, a user's master key is a
-// passkey for their domain's site), reached over HTTPS. A machine files its user's chain with
-// POST /chains/<credential> and a body of the user, the chain from version 1 to its head, the
-// certificates of the user's hosted machines, the user's stamp and the machine's own certificate
-// and custody record (D-402, every machine's certificate and custody record is filed with the
-// domain's copy of chains), and a lookup is GET /chains/<credential>, which
-// answers every chain filed under the credential as filedChain encodes it, or 404 when there is
-// none. The copy answers a refusal with {"error": <why>}.
+// The copy of each passkey user's records that the user's domain keeps (D-309, a user's master key
+// is a passkey for their domain's site), reached over HTTPS. A machine files with
+// POST /chains/<credential> and a body of the user, the certificates of the machine when an
+// operator hosts it, the user's stamp and the machine's own custody record (D-402, every machine's
+// custody record is filed with the domain's copy of chains), and a lookup is
+// GET /chains/<credential>, which answers every user filed under the credential as filedChain
+// encodes it, or 404 when there is none. The copy answers a refusal with {"error": <why>}.
 
 // chainsTimeout bounds one filing or lookup. A filing is made while the user waits for a
-// certificate to be made, so a copy that does not answer delays the user by at most this.
+// machine to be added, so a copy that does not answer delays the user by at most this.
 const chainsTimeout = 10 * time.Second
 
-// maxChainsBody bounds a lookup's answer, which at the most chains and certificates the copy
-// keeps under a credential is well under 4MB.
+// maxChainsBody bounds a lookup's answer, which at the most users and records the copy keeps
+// under a credential is well under 4MB.
 const maxChainsBody = 4 << 20
 
 // chainsURL is the copy this daemon files with and looks up in: the one at id.<domain>, its
@@ -47,11 +46,10 @@ func newHTTPDirectory(base string) *httpDirectory {
 
 // publishBody is what a filing sends.
 type publishBody struct {
-	User     string          `json:"user"`
-	Chain    []SharedKeyCert `json:"chain"`
-	Hosting  []Hosting       `json:"hosting,omitempty"`
-	Stamp    *UserStamp      `json:"stamp,omitempty"`
-	Machines []FiledMachine  `json:"machines,omitempty"`
+	User     string         `json:"user"`
+	Hosting  []Hosting      `json:"hosting,omitempty"`
+	Stamp    *UserStamp     `json:"stamp,omitempty"`
+	Machines []FiledMachine `json:"machines,omitempty"`
 }
 
 func (h *httpDirectory) address(credential string) string {
@@ -70,8 +68,8 @@ func copyRefusal(resp *http.Response) error {
 	return fmt.Errorf("the copy at %s answered %d", resp.Request.URL.Host, resp.StatusCode)
 }
 
-func (h *httpDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
-	pb := publishBody{User: user, Chain: chain, Hosting: hosting, Stamp: stamp}
+func (h *httpDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
+	pb := publishBody{User: user, Hosting: hosting, Stamp: stamp}
 	if machine != nil {
 		pb.Machines = []FiledMachine{*machine}
 	}
@@ -97,8 +95,8 @@ func (h *httpDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 	return nil
 }
 
-// errNoFiling is a lookup of a credential under which the copy holds no chain.
-var errNoFiling = errors.New("the copy holds no chain for that passkey")
+// errNoFiling is a lookup of a credential under which the copy holds no user.
+var errNoFiling = errors.New("the copy holds no user for that passkey")
 
 func (h *httpDirectory) Lookup(credential string) ([]filedChain, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), chainsTimeout)

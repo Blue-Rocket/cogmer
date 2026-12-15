@@ -6,12 +6,11 @@ import (
 	"time"
 )
 
-// Every machine of a passkey user files its own certificate and custody record with the domain's
-// copy of chains, and a task approved from a browser that remembers none of the user's machines
-// reaches the user's computer through that filing; a filing the copy could make up, a certificate
-// no shared key of the chain signed or a custody record the passkey did not sign, names no machine
-// (D-402, every machine's certificate and custody record is filed with the domain's copy of
-// chains).
+// Every machine of a passkey user files its own custody record with the domain's copy of chains,
+// and a task approved from a browser that remembers none of the user's machines reaches the user's
+// computer through that filing; a filing the copy could make up, a custody record the passkey or
+// the machine did not sign, names no machine (D-402, every machine's custody record is filed with
+// the domain's copy of chains).
 func TestATaskApprovedFromABrowserThatRemembersNothingFindsTheUsersComputerInTheCopy(t *testing.T) {
 	a := newMachine(t)
 	p := newCloudUser(t, a)
@@ -27,12 +26,16 @@ func TestATaskApprovedFromABrowserThatRemembersNothingFindsTheUsersComputerInThe
 		t.Fatalf("the copy names the machines %v", got)
 	}
 
-	// A certificate another shared key signed, and a custody record of another machine, name nothing.
+	// A custody record the machine it names did not sign, and one another passkey signed, name
+	// nothing, so that the copy can leave a machine out and cannot add one.
 	forged := filed[0]
-	other := stateKeyFrom("not-the-users-shared-key")
-	cert := CertifyMachine(other.priv, user, a.d.id.Chain.Machine.SharedVersion, stateKeyFrom("a-machine-of-the-copys").pub, KindMachine, "planted", 9)
-	cust := *a.d.id.Chain.Custody
-	forged.Machines = []FiledMachine{{Certificate: cert, Custody: &cust}, {Certificate: a.d.id.Chain.Machine}}
+	planted := stateKeyFrom("a-machine-of-the-copys")
+	unsigned := NewCustody(user, planted.id, "planted", 9, CustodyControlled)
+	h := unsigned.Hash()
+	asserted := p.assert(t, h[:])
+	unsigned.Assertion = &asserted
+	byOther := *testCustody(t, newSoftPasskey(t), user, planted.priv)
+	forged.Machines = []FiledMachine{{Custody: unsigned}, {Custody: byOther}}
 	if got := forged.machineKeys(); len(got) != 0 {
 		t.Errorf("a filing the copy made up names %v", got)
 	}

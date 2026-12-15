@@ -46,29 +46,32 @@ function hashField(s) {
   return b;
 }
 
+// addedList is the machines a removal notice names among those the removed machine added, or null
+// when they are not a list of strings.
+function addedList(r) {
+  const added = r.added == null ? [] : r.added;
+  if (!Array.isArray(added) || added.some((k) => typeof k !== "string" || !k)) return null;
+  return added;
+}
+
 // signingBytes is the bytes of a record under one of the passkey's schemes, or throws
 // for any other record, which the page refuses to sign.
 export function signingBytes(r) {
   const b = new Bytes();
   switch (r.scheme) {
-    case 2:
-      b.str(NS + "/shared-key-cert/v2");
-      b.num(2);
-      b.str(r.user);
-      b.num(r.version);
-      b.str(hashField(r.previous));
-      b.str(hashField(r.disowns));
-      b.str(r.sharedKey);
-      return b.done();
     case 13:
       // A removal notice: the machine it removes, whether someone other than the user could still
       // use it, whether the user chose cutoffs and the machine that served the page, and whether it
-      // retires a restored machine's old key, each yes or no as the number 1 or 0 (D-220).
+      // retires a restored machine's old key, each yes or no as the number 1 or 0, then the number
+      // of machines the removed machine added and each of them (D-220; D-222).
       if (typeof r.machine !== "string" || !r.machine || !!r.choseCutoffs !== !!r.servedBy) break;
+      if (!addedList(r)) break;
       b.str(NS + "/removal-notice/v13");
       b.num(13);
       b.str(r.user); b.str(r.machine); b.num(r.othersCanUse ? 1 : 0); b.num(r.choseCutoffs ? 1 : 0);
       b.str(r.servedBy || ""); b.num(r.retirement ? 1 : 0);
+      b.num(addedList(r).length);
+      for (const k of addedList(r)) b.str(k);
       return b.done();
     case 5:
       // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
@@ -105,12 +108,14 @@ export function signingBytes(r) {
       b.num(11);
       b.str(r.kind); b.str(r.link); b.str(r.challenge || "");
       return b.done();
-    case 9:
-      // A user's first run: the hashes of the records one assertion signs together (D-397).
-      if (!r.shared || !r.custody) break;
-      b.str(NS + "/first-run/v9");
-      b.num(9);
-      b.str(hashField(r.shared)); b.str(hashField(r.custody)); b.str(hashField(r.task)); b.str(hashField(r.accepts));
+    case 15:
+      // A user's first run: the hashes of the records one assertion signs together, the first
+      // machine's custody record and, when there is one, a cloud task's certificate and the
+      // acceptance of an invitation link (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
+      if (!r.custody) break;
+      b.str(NS + "/first-run/v15");
+      b.num(15);
+      b.str(hashField(r.custody)); b.str(hashField(r.task)); b.str(hashField(r.accepts));
       return b.done();
     case 16:
       // A restore: the hashes of a restored machine's custody record and the retirement of its old
@@ -128,31 +133,18 @@ export async function recordHash(r) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", signingBytes(r)));
 }
 
-// describe is what the page shows of a record before the passkey signs it: its kind,
-// the user, the version, the key it certifies or the machine it removes, and the key it
-// disowns, given the certificate it disowns when the daemon sent it and it hashes to the
-// hash the record names.
-export async function describe(r, disowned) {
+// describe is what the page shows of a record before the passkey signs it: its kind, the user, and
+// the machine it names or removes.
+export async function describe(r) {
   const lines = [];
-  if (r.scheme === 2) {
-    lines.push(["What", r.version === 1 ? "your first shared key" : "a new shared key"]);
-    lines.push(["You", r.user]);
-    lines.push(["Version", String(r.version)]);
-    lines.push(["Key it certifies", r.sharedKey]);
-    if (r.disowns) {
-      let which = "a key whose certificate hashes to " + r.disowns;
-      if (disowned && b64u(await recordHash(disowned)) === r.disowns) {
-        which = `version ${disowned.version}, ${disowned.sharedKey}, and every key after it`;
-      }
-      lines.push(["Keys you say you did not make", which]);
-    }
-  } else if (r.scheme === 13) {
+  if (r.scheme === 13) {
     lines.push(["What", r.retirement
       ? "retiring the old key of your restored machine, whose turns all still count"
       : "removing one of your machines"]);
     lines.push(["You", r.user]);
     lines.push([r.retirement ? "Old key" : "Machine it removes", r.machine]);
     if (!r.retirement) lines.push(["Someone else could still use it", r.othersCanUse ? "yes, or you do not know" : "no"]);
+    lines.push(["Machines it added, which stay", (addedList(r) || []).length ? addedList(r).join(", ") : "none"]);
   } else if (r.scheme === 14) {
     lines.push(["What", "one of your machines and where it runs"]);
     lines.push(["You", r.user]);
@@ -175,7 +167,7 @@ export async function describe(r, disowned) {
       : "accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
-  } else if (r.scheme === 9 || r.scheme === 16) {
+  } else if (r.scheme === 15 || r.scheme === 16) {
     lines.push(["What", "the records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
     lines.push(["What", "signing in to your page on this browser"]);
@@ -198,7 +190,7 @@ export function signedElsewhere(record) {
   if (record.scheme === 7 || record.scheme === 8) {
     return "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
   }
-  if (record.scheme === 9) {
+  if (record.scheme === 15) {
     return "Nothing to do: the records of a first run are signed only while your passkey is made, on this page, which shows each of them.";
   }
   if (record.scheme === 16) {
@@ -306,12 +298,11 @@ export function userFromSPKI(spki, site) {
 
 // completeTemplate is a record the daemon sent before the passkey was made, with the user the new
 // passkey is filled in and every other field, the machine's signature among them, as it came.
-// Only a first shared-key certificate and a custody record come this way, each with no user yet, so
-// that the page signs nothing else in the visit that makes the passkey.
+// Only a custody record comes this way, with no user yet, so that the page signs nothing else in
+// the visit that makes the passkey.
 export function completeTemplate(t, user) {
-  const firstCert = t.scheme === 2 && t.version === 1 && !t.previous && !t.disowns;
-  if (!(firstCert || t.scheme === 14) || t.user || t.assertion) {
-    throw new Error("the page that sent you here asked to sign, with a new passkey, a record other than your first key and where this machine runs");
+  if (t.scheme !== 14 || t.user || t.assertion) {
+    throw new Error("the page that sent you here asked to sign, with a new passkey, a record other than where this machine runs");
   }
   return Object.assign({}, t, { user });
 }
@@ -330,11 +321,11 @@ export async function restore(custody, retirement) {
 }
 
 // firstRun is the record one assertion signs in a user's first run, naming the hash of each record
-// the page shows: the first certificate, the custody record and, when there is one, the cloud task's
-// certificate and the acceptance of an invitation link (D-397, a first run's records are signed by one passkey assertion over a record that
-// names each of their hashes).
-export async function firstRun(cert, custody, task, accepts) {
-  const r = { scheme: 9, shared: b64u(await recordHash(cert)), custody: b64u(await recordHash(custody)) };
+// the page shows: the custody record and, when there is one, the cloud task's certificate and the
+// acceptance of an invitation link (D-397, a first run's records are signed by one passkey
+// assertion over a record that names each of their hashes).
+export async function firstRun(custody, task, accepts) {
+  const r = { scheme: 15, custody: b64u(await recordHash(custody)) };
   if (task) r.task = b64u(await recordHash(task));
   if (accepts) r.accepts = b64u(await recordHash(accepts));
   return r;

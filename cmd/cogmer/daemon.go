@@ -283,7 +283,6 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/image/", d.handleImage)
 	mux.HandleFunc("/pair/new", guardLocal(d.handlePairNew))
 	mux.HandleFunc("/names/noticed", guardLocal(d.handleNamesNoticed))
-	mux.HandleFunc("/identity/notice/dismiss", guardLocal(d.handleKeyNoticeDismiss))
 	mux.HandleFunc("/names/name", guardLocal(d.handleNamesName))
 	mux.HandleFunc("/names/later", guardLocal(d.handleNamesLater))
 	mux.HandleFunc("/offer/send", guardLocal(d.handleSendOffer))
@@ -488,15 +487,13 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// A new shared key is told once in each session, whatever the prompt (D-311).
-	keyNotice := d.keyNoticeForSession(host, req.SessionID)
 	req.Prompt = withoutHostReminders(req.Prompt)
 	// A prompt that is a command is answered before anything else. It is not a turn of the
 	// room, it needs no room, and it offers nothing (D-209); the host has run it already.
 	if cmd, isCommand := parseTypedCommand(req.Prompt, host.CommandPrefix()); isCommand {
 		d.commandPrompts.note(req.SessionID, req.PromptID)
 		log.Printf("COMMAND session=%.8s %s", req.SessionID, cmd.name)
-		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
+		writeJSON(w, map[string]any{"context": ""})
 		return
 	}
 	// Read before the lock is taken, since a file is read and hashed.
@@ -509,7 +506,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// nothing injected, nothing shared (§12a).
 	room, ok := d.members.RoomForSession(req.SessionID)
 	if !ok {
-		writeJSON(w, map[string]any{"context": "", "notice": keyNotice})
+		writeJSON(w, map[string]any{"context": ""})
 		return
 	}
 	store, err := d.storeFor(room.RoomID)
@@ -519,9 +516,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	// A newcomer to an enclave whom the user has not acknowledged is told once in each
 	// session, on the screen and never to the model (D-377).
-	if line := d.newcomerNotice(room, req.SessionID); line != "" {
-		keyNotice = strings.TrimSpace(keyNotice + "\n" + line)
-	}
+	shown := d.newcomerNotice(room, req.SessionID)
 
 	// A session in a room its user was removed from is told so once, and keeps
 	// capturing its own turns (D-241, an expelled user is told; capture continues). A
@@ -546,7 +541,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		d.watchForLateImages(host, room, store, req, ev)
 		d.notify()
 		log.Printf("USER_PROMPT room=%s session=%.8s show-only, nothing offered", room.RoomName, req.SessionID)
-		writeJSON(w, map[string]any{"context": notice, "notice": keyNotice})
+		writeJSON(w, map[string]any{"context": notice, "notice": shown})
 		return
 	}
 
@@ -577,10 +572,10 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// before a revocation reached this machine, past the cutoff it names, is never
 	// given to an assistant (D-236, a revocation names the last turn that counts).
 	pending = onlyCounting(pending, d.guestList(room.RoomID))
-	// And by what this machine holds of each author's identity: an event naming a
-	// shared-key version or a removal not yet fetched waits, shown in the view as not
-	// yet given to the assistant, and so does one a fetched removal has cut off (D-221,
-	// an event whose identity version the receiver lacks is withheld until fetched).
+	// And by what this machine holds of each author's identity: an event naming a removal
+	// not yet fetched waits, shown in the view as not yet given to the assistant, and so does
+	// one a fetched removal has cut off (D-221, an event whose removal notices the receiver
+	// lacks is withheld from the assistant until fetched).
 	pending = d.onlyIdentityKnown(pending, room.RoomID)
 	// The receiving machine says which turns are this user's own, from the user the
 	// turn's chain proved (D-232, a user's own turn from another session is injected as
@@ -593,7 +588,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	_ = store.PrunePending(req.SessionID, maxPendingPerSession)
 	d.notify()
 	log.Printf("USER_PROMPT room=%s session=%.8s offered=%d events", room.RoomName, req.SessionID, len(pending))
-	writeJSON(w, map[string]any{"context": text, "notice": keyNotice})
+	writeJSON(w, map[string]any{"context": text, "notice": shown})
 }
 
 // hookFailed answers a hook request the daemon could not complete, and says so in the
@@ -1082,8 +1077,7 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 	}
 	// A machine that speaks for a user names the removals it holds for the user, so
 	// that a colleague lacking one fetches it before giving the turn to an assistant
-	// (D-221, an event whose identity version the receiver lacks is withheld until
-	// fetched). A machine with no user identity names none and signs as it always has.
+	// (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched). A machine with no user identity names none and signs as it always has.
 	var removals []string
 	if id.HasUser() {
 		removals = d.members.RemovalsSeen(id.User)
@@ -1098,7 +1092,10 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 	ev, err := store.AppendAs(seq, id, removals, room.RoomID, sessionID, kind, content, meta)
 	if err == nil {
 		d.roomStored(room.RoomID, true)
-		go d.nudgeRoom(room.RoomID) // the room's other machines poll this one now (D-306, a machine nudges the machines it shares a room with when it writes an event)
+		// The room's other machines poll this one now (D-306, a machine nudges the machines it
+		// shares a room with when it writes an event). Choosing whom to nudge is quick, and each
+		// nudge is sent from a goroutine of its own, so the background work is short.
+		d.inBackground(func() { d.nudgeRoom(room.RoomID) })
 	}
 	return ev, err
 }

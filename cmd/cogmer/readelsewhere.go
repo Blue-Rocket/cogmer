@@ -187,10 +187,10 @@ func (d *Daemon) checkRoomRead(q roomReadRequest, hash [32]byte, now time.Time) 
 	if err != nil || !ed25519.Verify(pub, q.signingBytes(), sig) {
 		return Room{}, errors.New("the request's signature does not verify")
 	}
-	// Only a machine the user's records certify under the current shared key, and do not remove,
-	// speaks for the user, as for the exchange of the user's lists.
-	certs, current := d.members.displayCerts(d.id.User)
-	if c, ok := certs[q.Signer]; !ok || !current[q.Signer] || c.Kind != KindMachine {
+	// Only a machine whose custody record the user's records hold, and that no removal names, speaks
+	// for the user, as for the exchange of the user's lists (D-445, a machine's certificate is the
+	// custody record its user's passkey signs, and a user has no shared key).
+	if _, ok := d.members.countingMachines(d.id.User)[q.Signer]; !ok {
 		return Room{}, errors.New("the request is not from a machine of this machine's user")
 	}
 	room, err := d.members.FindRoom(q.Room)

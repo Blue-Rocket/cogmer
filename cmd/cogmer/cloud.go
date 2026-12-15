@@ -46,17 +46,12 @@ type cloudSetup struct {
 
 func (c *cloudSetup) String() string { return "a cloud setup for " + PeerName(c.user) }
 
-// ownMachinesForCloud is each of the user's machines a task can fetch the
-// user's lists from: certified as a machine under the current shared key, not removed,
-// with an address, this one included.
+// ownMachinesForCloud is each of the user's machines a task can fetch the user's lists from: one
+// whose custody record verifies and that no removal names, with an address, this one included.
 func (d *Daemon) ownMachinesForCloud() []cloudMachine {
 	id := d.id
-	certs, current := d.members.displayCerts(id.User)
 	var out []cloudMachine
-	for key, c := range certs {
-		if c.Kind != KindMachine || !current[key] {
-			continue
-		}
+	for key, c := range d.members.countingMachines(id.User) {
 		ep := ""
 		if key == id.PeerID {
 			ep = d.advertised()
@@ -203,17 +198,14 @@ func (d *Daemon) cloudTargets() []cloudMachine {
 			out = append(out, m)
 		}
 	}
-	certs, current := d.members.displayCerts(s.user)
+	counting := d.members.countingMachines(s.user)
 	ms, _ := d.members.UserMachines(s.user)
 	for _, m := range ms {
-		if c, ok := certs[m.MachineKey]; ok && c.Kind == KindMachine && current[m.MachineKey] {
+		if c, ok := counting[m.MachineKey]; ok {
 			add(cloudMachine{Machine: m.MachineKey, Name: c.Name, Endpoint: m.Endpoint})
 		}
 	}
 	for _, m := range s.machines {
-		if c, ok := certs[m.Machine]; ok && (c.Kind != KindMachine || !current[m.Machine]) {
-			continue
-		}
 		add(m)
 	}
 	return out
@@ -282,8 +274,8 @@ type selfFetchResponse struct {
 	Chain    Chain          `json:"chain"`
 	Records  []selfRecord   `json:"records,omitempty"`
 	Machines []cloudMachine `json:"machines,omitempty"`
-	// Renewal is a later expiry for a task's key, signed by the shared key Chain's certificate
-	// names, when the task's certificate runs out soon (D-387, the user's machines renew a cloud task's certificate).
+	// Renewal is a later expiry for a task's key, signed by the machine that answers, when the
+	// task's certificate runs out soon (D-387, the user's machines renew a cloud task's certificate).
 	Renewal *TaskRenewal `json:"renewal,omitempty"`
 }
 
@@ -394,7 +386,7 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 		}
 	}
 	// Checked as a machine checks one of its user's machines, against the records the
-	// answer brought with it: a machine removed or suspended there answers for nobody.
+	// answer brought with it: a machine removed there answers for nobody.
 	if _, err := d.members.UserState(id.User, &a.Chain).Check(a.Chain, h.Machine); err != nil {
 		return fmt.Errorf("the answering machine: %w", err)
 	}
@@ -407,9 +399,9 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 	if err := d.members.StoreChain(a.Chain); err != nil {
 		log.Printf("cloud: the chain of the machine your lists came from was not kept: %v", err)
 	}
-	certs, current := d.members.displayCerts(id.User)
+	certs := d.members.countingMachines(id.User)
 	for _, m := range a.Machines {
-		if c, ok := certs[m.Machine]; !ok || c.Kind != KindMachine || !current[m.Machine] || m.Endpoint == "" {
+		if _, ok := certs[m.Machine]; !ok || m.Endpoint == "" {
 			continue
 		}
 		if cur, _ := d.members.MachineEndpoint(m.Machine); cur != m.Endpoint {
@@ -422,7 +414,7 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 		log.Printf("cloud: your lists were not all applied: %v", err)
 	}
 	if a.Renewal != nil {
-		if err := d.takeRenewal(*a.Renewal, a.Chain.Shared); err != nil {
+		if err := d.takeRenewal(*a.Renewal); err != nil {
 			log.Printf("cloud: the renewal %s gave this task was not taken: %v", firstNonEmpty(certs[h.Machine].Name, PeerName(h.Machine)), err)
 		}
 	}
@@ -492,7 +484,7 @@ func (d *Daemon) cloudRefusalNotice(session string) string {
 // handleSelfFetch answers a key whose chain leads to this machine's own user with the
 // user's records it lacks, the user's machines and their addresses, and a header this
 // machine signs (D-245). A key of any other user is refused, as is a machine removed
-// or suspended in what this machine holds.
+// in what this machine holds.
 func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 	id := d.id
 	if !id.HasUser() || id.Chain.IsTask() {

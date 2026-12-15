@@ -138,10 +138,8 @@ function toSigningPage(fields){
 function afterPasskey(res){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
   if(res.status === 'create'){ const f = {mode: 'create'}; if(res.create) f.name = res.create; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); toSigningPage(f); return; }
-  if(res.status === 'identify'){ toSigningPage({mode: 'identify'}); return; }
   if(res.status === 'sign'){
     const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
-    if(res.disowned) f.disowned = b64uText(JSON.stringify(res.disowned));
     if(res.retires) f.retires = b64uText(JSON.stringify(res.retires));
     if(res.credential) f.id = res.credential;
     toSigningPage(f);
@@ -164,9 +162,6 @@ async function fromSigningPage(){
     const machines = (f.get('machines') || '').split(',').filter(Boolean);
     res = await post('/identity/passkey/joined', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature'), user: f.get('user') || undefined, machines}).catch(e => ({error:e.message}));
-  } else if(mode === 'identified'){
-    res = await post('/identity/passkey/identified', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
-      clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
   } else if(mode === 'created'){
     const signed = [];
     for(let i = 0; f.get('s'+i+'signature'); i++) signed.push({id: f.get('id'), authenticatorData: f.get('s'+i+'authenticatorData'),
@@ -180,7 +175,7 @@ async function fromSigningPage(){
 }
 
 async function load(){
-  if(/^#mode=(created|signed|identified|joined)&/.test(location.hash)){ fromSigningPage(); return; }
+  if(/^#mode=(created|signed|joined)&/.test(location.hash)){ fromSigningPage(); return; }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud task. It speaks for you
@@ -194,41 +189,41 @@ async function load(){
 
 // stepsOnLoad is whether the page, opened or reloaded with the identity made, shows the steps rather
 // than the machines: while the user is not yet working with a colleague, unless the page was opened
-// for the machines, as /cogmer:self-machines opens it, or has a command, a key or a suspension to show,
+// for the machines, as /cogmer:self-machines opens it, or has a command or a record to sign to show,
 // which only the machines view shows (D-429, with no command waiting, the identity page shows the next
 // step of making a room, inviting a colleague and letting them in).
 function stepsOnLoad(){
   return location.hash !== '#machines' && !state.cloud && state.passkey && !!state.next && state.next.step !== 'together' &&
-    !state.pending && !state.needsCustody && !state.suspended;
+    !state.pending && !state.needsCustody;
 }
 
 // --- no user yet: one way in, the passkey (D-398, a machine is added with the user's passkey alone) ---
 
 // unanswered says that the passkey signed but none of the user's machines added this one, and offers
-// to try again or to recover.
+// to try again or to go on without them, which asks the name colleagues will see again, since no
+// machine of the user's answered with it (D-398, a machine is added with the user's passkey alone;
+// D-426, the signing page asks whether the user is new to cogmer before it asks for a passkey).
 function unanswered(msg){
   show(`<div class="card stop"><h2>Not added yet</h2><p style="margin:0 0 6px">${esc(msg||'')}</p>
-    <div class="row"><button class="yes" id="again">Try again</button><button id="recover">Recover with my passkey</button></div></div>`);
+    <div class="row"><button class="yes" id="again">Try again</button><button id="alone">Go on without them</button></div></div>`);
   el('again').onclick = () => passkeyForm();
-  el('recover').onclick = () => passkeyRecoverForm();
+  el('alone').onclick = () => aloneForm();
 }
 
-// --- recovering with the passkey, after losing every machine ---
-
-function passkeyRecoverForm(msg){
-  show(`<p class="lead">Recover your identity with your passkey.</p>
+// aloneForm makes this machine one of the user's by the record the passkey signed, with none of the
+// user's machines answering. It takes the user's other machines from the copy at the user's domain,
+// and the user's colleagues and rooms from the first of those machines that answers later.
+function aloneForm(msg){
+  show(`<p class="lead">Go on without your other machines.</p>
     <div class="card">
-      <p style="margin:0 0 6px">${esc(state.domain)} keeps a copy of your signed keys. Your passkey says which identity is yours, this
-      machine fetches the copy, and your passkey signs a new key for this machine. Your other machines are suspended until
-      you add them again from this one.</p>
+      <p style="margin:0 0 6px">Your passkey has signed this machine as yours. It finds your other machines in the copy
+      ${esc(state.domain)} keeps, and takes your colleagues and rooms from the first of them that answers later.</p>
       <label for="display">The name your colleagues will see</label>
       <input id="display" autocomplete="off">
-      <label for="machine">This machine's name</label>
-      <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
-      <div class="row"><button class="yes" id="go">Recover with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
+      <div class="row"><button class="yes" id="go">Go on</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>`);
   el('go').onclick = async () => {
-    const res = await post('/identity/passkey/recover', {displayName: el('display').value, machineName: el('machine').value}).catch(e => ({error:e.message}));
-    if(res.error){ passkeyRecoverForm(res.error); return; }
+    const res = await post('/identity/passkey/alone', {displayName: el('display').value}).catch(e => ({error:e.message}));
+    if(res.error){ aloneForm(res.error); return; }
     afterPasskey(res);
   };
 }
@@ -284,8 +279,7 @@ function passkeyForm(msg){
       <input id="machine" autocomplete="off" value="${esc(state.hostname)}">
       <p class="hint" style="margin:6px 0 0">Shown in the list of your machines, so give each a different name.</p>
       <p style="margin:18px 0 0">${saveAdvice(state.kind)}</p>
-      <div class="row"><button class="yes" id="make">Continue with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}
-      <p class="hint" style="margin:14px 0 0"><a href="#" id="recoverLink">I have lost every machine I used cogmer on</a></p></div>
+      <div class="row"><button class="yes" id="make">Continue with my passkey</button></div>${errorBox(typeof msg==='string'?msg:'')}</div>
     <details class="about"><summary>About this step: who serves the passkey page and what they can see</summary>
       <h2>Your passkey</h2>
       <p>Your identity is a passkey for <code>${d}</code>, which your device makes and keeps, and syncs to your other
@@ -293,7 +287,7 @@ function passkeyForm(msg){
       which your colleagues are shown. It also signs that this machine runs on a computer you control, which your
       colleagues' machines check before they take part with it.</p>
       <p>If you already use cogmer, one of your machines then adds this one. If you have no cogmer passkey yet, that page
-      asks the name your colleagues will see, then makes your passkey and signs, with one tap, your first key and where this
+      asks the name your colleagues will see, then makes your passkey and signs, with one tap, where this
       machine runs. If ${d} is ever lost, no passkey made under it can sign again.</p>
       <h2>Who sees your network address</h2>
       <p>Whoever runs ${d} serves the next page and sees your network address.</p>
@@ -310,7 +304,6 @@ function passkeyForm(msg){
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
   };
-  el('recoverLink').onclick = (e) => { e.preventDefault(); passkeyRecoverForm(); };
 }
 
 // done says the identity is made, or this machine added to it, as kind says. A command typed before
@@ -462,7 +455,6 @@ function stop(msg){
 
 function reachText(m){
   if(m.self) return 'this machine';
-  if(!m.current) return 'suspended until it is added again';
   if(m.reach === 'not reachable') return 'not reachable' + (m.trying ? ' (tried for ' + m.trying + ')' : '');
   return m.reach || '';
 }
@@ -476,7 +468,7 @@ function machines(msg){
       one of your own machines.</p></div>`);
     return;
   }
-  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b> <span class="hint">#${esc(m.serial)}</span></td>
+  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b></td>
       <td class="hint">${esc(reachText(m))}</td>
       <td><button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
@@ -486,10 +478,6 @@ function machines(msg){
     ${state.statement ? `<div class="card"><h2>Where ${esc(state.domain)} departs from cogmer's commitments</h2>
       <p style="margin:0 0 6px;white-space:pre-wrap">${esc(state.statement)}</p>
       <p class="hint" style="margin:0">Your domain's operator wrote this, and your colleagues are shown it too.</p></div>` : ''}
-    ${state.suspended ? `<div class="card"><h2>This machine is suspended</h2><p style="margin:0 0 6px">Another key of yours is the
-      current one, and this machine is not certified under it, as happens when a key made here on recovery lost to one of
-      the same length. If you made that key, add this machine from a machine certified under it. Otherwise sign a new key
-      on top of it here with your passkey.</p><div class="row"><button class="yes" id="signAgain">Sign a new key here</button></div></div>` : ''}
     <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>
     <div class="card" id="addMachine"><h2>Add a machine</h2>
       <h3>Another computer of yours</h3>
@@ -497,12 +485,7 @@ function machines(msg){
       passkey on the page it opens. Keep this computer on until the new one shows up in your machines above, since a
       machine of yours that is on lets the new one in.</p>
       ${state.install ? `<div class="row"><button type="button" id="copyInstall" data-copy="${esc(state.install)}">Copy install line</button></div>` : ''}
-      ${hostedPart('h3')}</div>
-    <div class="card"><h2>A new shared key</h2><p class="hint" style="margin:0 0 6px">If someone other than you could still use one of your machines,
-      a new shared key, certified with your passkey, vouches again for the machines you keep, and any
-      machine you do not keep, such as one a thief added, stops speaking as you.</p>
-      <div class="row"><button id="newkey">Certify a new shared key</button></div></div>`);
-  if(el('signAgain')) el('signAgain').onclick = () => newKeyForm();
+      ${hostedPart('h3')}</div>`);
   if(el('copyInstall')) el('copyInstall').onclick = async () => {
     const b = el('copyInstall');
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
@@ -511,7 +494,6 @@ function machines(msg){
   wireCustody();
   document.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => rename(b.dataset.rename));
   document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
-  el('newkey').onclick = newKeyForm;
 }
 
 // --- removing a machine (D-220) ---
@@ -523,13 +505,20 @@ function machines(msg){
 // machine the user says is in their hands is asked to erase its key when it next answers (D-252, a
 // removed machine the user holds is asked to erase its key when it next answers). The machine the
 // user is using is in their hands, so it is asked nothing, and erases its own key once the removal
-// has reached the machines it tells.
+// has reached the machines it tells. The removal names the machines the removed one added, which
+// stay (D-222, a machine tells every machine it knows of each machine it adds, until each has
+// acknowledged), and the page shows them.
+function addedLine(m){
+  return (m.added||[]).length ? `<p class="hint">Machines it added, which stay: ${esc(m.added.join(', '))}</p>` : '';
+}
+
 function removeAsk(machine){
   const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
   if(m.self){
     show(`<p class="lead">Remove ${esc(m.name)}?</p>
       <div class="card"><p style="margin:0 0 6px">This is the machine you are using. Your passkey signs its removal, after which it no
         longer speaks as you, and once your other machines and your colleagues have the removal it erases its key.</p>
+        ${addedLine(m)}
         <div class="row"><button class="no" id="plain">Remove this machine</button><button id="back">Back</button></div></div>`);
     el('plain').onclick = () => removeSign(machine, '');
     el('back').onclick = () => machines();
@@ -544,7 +533,8 @@ function removeAsk(machine){
         <button id="held">No: it is in my hands</button>
         <button id="back">Back</button>
       </div>
-      <p class="hint">A machine in your hands is asked to erase its key the next time it answers.</p></div>`);
+      <p class="hint">A machine in your hands is asked to erase its key the next time it answers.</p>
+      ${addedLine(m)}</div>`);
   el('could').onclick = () => removeSign(machine, 'others');
   el('wiped').onclick = () => removeSign(machine, 'wiped');
   el('held').onclick = () => removeSign(machine, 'held');
@@ -555,38 +545,6 @@ async function removeSign(machine, answer){
   const res = await post('/machines/remove', {machine, answer}).catch(e => ({error:e.message}));
   if(res.error){ machines(res.error); return; }
   afterPasskey(res);
-}
-
-// --- certifying a new shared key (D-234) ---
-
-async function newKeyForm(msg){
-  const p = await post('/machines/newkey/preview').catch(e => ({error:e.message}));
-  if(p.error){ machines(p.error); return; }
-  const ms = (p.machines||[]).map((m, i) => `<tr><td><input type="checkbox" id="m${i}" checked ${m.self ? 'disabled' : ''} style="width:auto"></td>
-      <td><b>${esc(m.name)}</b> <span class="hint">#${esc(m.serial)}</span></td>
-      <td class="hint">${m.self ? 'this machine' : (m.removed ? 'removed' : (m.current ? '' : 'suspended'))}</td></tr>`).join('');
-  show(`<p class="lead">Certify shared key version ${esc(p.version)}.</p>
-    <div class="card"><h2>Machines</h2>
-      <p class="hint" style="margin:0 0 6px">Untick any machine you do not recognize. A machine left out stops speaking as you
-      until you add it again, and its turns are hidden until then.</p><table>${ms}</table></div>
-    <div class="card">
-      ${`<label for="lastOwn">Which was the last shared key you made yourself?</label>
-      <select id="lastOwn">${Array.from({length: p.version - 1}, (_, i) => p.version - 1 - i).map(v =>
-        `<option value="${v}">version ${v}${v === p.version - 1 ? ', the current one' : ''}</option>`).join('')}</select>
-      <p class="hint">Every key after the last one you made is disowned: every machine only those keys certified is removed,
-      and their turns are marked as under a key you did not make. You will sign the new key with your passkey on ${esc(state.domain)}.</p>`}
-      <div class="row"><button class="yes" id="go">Certify the new key</button><button id="back">Back</button></div>
-      ${errorBox(typeof msg === 'string' ? msg : '')}</div>`);
-  el('back').onclick = () => machines();
-  el('go').onclick = async () => {
-    const kept = (p.machines||[]).filter((m, i) => el('m'+i).checked).map(m => m.machine);
-    const body = {machines: kept};
-    const last = parseInt(el('lastOwn').value, 10);
-    body.disownFrom = last < p.version - 1 ? last + 1 : 0;
-    const res = await post('/machines/newkey/passkey', body).catch(e => ({error:e.message}));
-    if(res.error){ newKeyForm(res.error); return; }
-    afterPasskey(res);
-  };
 }
 
 // A new name is a new custody record of the machine, which the passkey signs on the signing page

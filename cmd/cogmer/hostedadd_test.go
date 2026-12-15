@@ -143,8 +143,8 @@ func TestAHostedJoinMakesTheMachineTheUsersAndEndsItsClaim(t *testing.T) {
 	if _, err := done.Chain.Verify(p.ID(t), h.d.id.PeerID); err != nil {
 		t.Fatalf("the chain the page was given does not certify this machine for the user: %v", err)
 	}
-	if n := len(done.SharedChain); n == 0 || done.SharedChain[n-1].Hash() != done.Chain.Shared.Hash() {
-		t.Errorf("the page was given the shared chain %+v for the head %+v", done.SharedChain, done.Chain.Shared)
+	if done.Custody == nil || done.Custody.Hash() != done.Chain.Custody.Hash() {
+		t.Errorf("the page was given the custody record %+v for the chain's %+v", done.Custody, done.Chain.Custody)
 	}
 	if _, err := os.Stat(h.d.claimPath()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the claim is still in the state directory: %v", err)

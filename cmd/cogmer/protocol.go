@@ -68,10 +68,9 @@ type wireEvent struct {
 	SigVersion int `json:"sigVersion,omitempty"`
 	// The fields a v4 event adds, which a build that does not know v4 ignores and
 	// then refuses the event as a version problem (D-058, signature schemes are kept, never replaced; D-239, an event a machine signs for its user names the signing key).
-	Signer          string   `json:"signer,omitempty"`
-	IdentityVersion uint64   `json:"identityVersion,omitempty"`
-	RemovalsSeen    []string `json:"removalsSeen,omitempty"`
-	Chain           *Chain   `json:"chain,omitempty"`
+	Signer       string   `json:"signer,omitempty"`
+	RemovalsSeen []string `json:"removalsSeen,omitempty"`
+	Chain        *Chain   `json:"chain,omitempty"`
 }
 
 func toWire(e Event) wireEvent {
@@ -81,7 +80,7 @@ func toWire(e Event) wireEvent {
 		UserDisplayName: e.UserDisplayName, MachineID: e.MachineID,
 		OriginSessionID: e.OriginSessionID, EventType: e.EventType,
 		Content: e.Content, Metadata: e.Metadata, Signature: e.Signature,
-		SigVersion: e.SigVersion, Signer: v4Field(e, e.Signer), IdentityVersion: e.IdentityVersion,
+		SigVersion: e.SigVersion, Signer: v4Field(e, e.Signer),
 		RemovalsSeen: e.RemovalsSeen, Chain: e.Chain,
 	}
 }
@@ -103,7 +102,7 @@ func fromWire(w wireEvent) Event {
 		UserDisplayName: w.UserDisplayName, MachineID: w.MachineID,
 		OriginSessionID: w.OriginSessionID, EventType: w.EventType,
 		Content: w.Content, Metadata: w.Metadata, Signature: w.Signature,
-		SigVersion: w.SigVersion, Signer: w.Signer, IdentityVersion: w.IdentityVersion,
+		SigVersion: w.SigVersion, Signer: w.Signer,
 		RemovalsSeen: w.RemovalsSeen, Chain: w.Chain,
 	}
 }

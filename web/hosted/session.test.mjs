@@ -70,17 +70,17 @@ test('a page claims a new machine with the token and its key, and sends the acco
   const ok = (url, init) => { sent.push([url, init.method, init.credentials, JSON.parse(init.body)]); return Promise.resolve({ ok: true, status: 200, json: async () => ({ status: 'claimed' }) }); };
   // What the machine answers once the identity is made, of which the account service is sent all
   // but the status and the user.
-  const made = { status: 'created', user: 'p256:u', chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA' };
+  const made = { status: 'created', user: 'p256:u', chain: { custody: {} }, custody: { serial: 1 }, credential: 'Y3JlZA' };
   assert.deepEqual(await claimMachine('https://account.cogmer.ai/', 'tok', made, ok), { status: 'claimed' });
   assert.deepEqual(sent, [['https://account.cogmer.ai/api/claim', 'POST', 'omit',
-    { claim: 'tok', chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA' }]]);
+    { claim: 'tok', chain: { custody: {} }, custody: { serial: 1 }, credential: 'Y3JlZA' }]]);
   const no = () => Promise.resolve({ ok: false, status: 403, json: async () => ({ error: 'that claim was used' }) });
   await assert.rejects(claimMachine('https://account.cogmer.ai', 'tok', made, no), /that claim was used/);
 });
 
 test('a page finishes a claim with the machine\'s chains and an assertion over the account service\'s challenge', async () => {
   assert.deepEqual([ACCOUNT_CLAIM_BEGIN, ACCOUNT_CLAIM_PASSKEY], ['/api/claim/begin', '/api/claim/passkey']);
-  const read = { hosted: false, user: 'p256:u', chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA' };
+  const read = { hosted: false, user: 'p256:u', chain: { custody: {} }, custody: { serial: 1 }, credential: 'Y3JlZA' };
   const sent = [];
   const account = (answers) => (url, init) => {
     sent.push([url, init.method, init.credentials, init.body === undefined ? undefined : JSON.parse(init.body)]);
@@ -95,7 +95,7 @@ test('a page finishes a claim with the machine\'s chains and an assertion over t
   assert.deepEqual(sent, [
     ['https://account.cogmer.ai/api/claim/begin', 'POST', 'omit', undefined],
     ['https://account.cogmer.ai/api/claim/passkey', 'POST', 'omit',
-      { chain: { shared: {} }, sharedChain: [{ version: 1 }], credential: 'Y3JlZA', assertion: { authenticatorData: 'A', clientDataJSON: 'C', signature: 'S' } }],
+      { chain: { custody: {} }, custody: { serial: 1 }, credential: 'Y3JlZA', assertion: { authenticatorData: 'A', clientDataJSON: 'C', signature: 'S' } }],
   ]);
   const certified = account({ '/api/claim/begin': [409, { error: 'certified' }] });
   await assert.rejects(finishClaim('https://account.cogmer.ai', read, { fetchImpl: certified, assert: assertWith }), (err) => err instanceof CertifiedError);
@@ -416,7 +416,7 @@ test('a page claims a new machine: it makes the identity with a passkey and has 
   const done = await claimStep(token, key, '/identity/passkey/created', { id: 'Y3JlZA', publicKey: b64u(spki), signed: signedAll });
   assert.equal(done.status, 'created', JSON.stringify(done));
   assert.ok(done.chain && done.chain.shared && done.chain.machine);
-  assert.ok(done.sharedChain.length > 0 && done.credential === 'Y3JlZA', JSON.stringify(done));
+  assert.ok(done.custody && done.credential === 'Y3JlZA', JSON.stringify(done));
 
   assert.deepEqual(await claimMachine(env.COGMER_TEST_ACCOUNT, token, done), { status: 'claimed' });
   assert.ok((await claimStep(token, key, '/identity/passkey/create', {})).refused, 'a used token is refused');
@@ -448,7 +448,7 @@ test('a page whose claim\'s answer was lost finishes it from a signed-in session
   const read = JSON.parse(dec.decode(r.body));
   vc.close();
   assert.equal(read.hosted, false);
-  assert.ok(read.chain && read.sharedChain.length > 0 && read.credential === 'Y3JlZA', JSON.stringify(read));
+  assert.ok(read.chain && read.custody && read.credential === 'Y3JlZA', JSON.stringify(read));
 
   const page = env.COGMER_TEST_CLAIM_PAGE;
   const onPage = (url, init) => fetch(url, { ...init, headers: { ...init.headers, Origin: page } });

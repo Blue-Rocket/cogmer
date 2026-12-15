@@ -20,9 +20,6 @@ func newEnclaveFounder(t *testing.T, id *Identity, u *testUser) (*offlinePeer, R
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.Close() })
-	if err := saveSharedKey(u.shared, u.version); err != nil {
-		t.Fatal(err)
-	}
 	d := &Daemon{id: id, members: m, stores: map[string]*Store{}}
 	d.askRooms = func(_ string, rooms []Room) []Room { return rooms }
 	t.Cleanup(d.closeStores)
@@ -129,7 +126,7 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 	if !a.d.members.IsEnclave(room.RoomID) {
 		t.Fatal("the founded enclave is not an enclave")
 	}
-	b := newUserPeer(t, room.RoomID, room.RoomName, hostedCustodyMachine(t, ben, "server"), ben)
+	b := newUserPeer(t, room.RoomID, room.RoomName, hostedCustodyMachine(t, ben, "server"))
 	introduceUsers(t, a, b, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
 		t.Fatal(err)
@@ -145,7 +142,7 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 		t.Error("a hosted machine founded an enclave")
 	}
 
-	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
+	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"))
 	copyColleague(t, b2, a, room.RoomID)
 	pull(t, b2, a)
 	if !has(t, b2, room.RoomID, "SAID IN THE ENCLAVE") {
@@ -159,8 +156,8 @@ func TestAnEnclaveAdmitsOnlyMachinesOnComputersTheirUsersControl(t *testing.T) {
 func TestANewcomerToAnEnclaveReceivesTurnsFromTheirAdmissionAndEachGuestsOnceAcknowledged(t *testing.T) {
 	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
 	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
@@ -230,8 +227,8 @@ func TestANewcomerToAnEnclaveReceivesTurnsFromTheirAdmissionAndEachGuestsOnceAck
 func TestAnEnclaveServesAGuestOnlyTheImagesOfTurnsTheGuestReceives(t *testing.T) {
 	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
 	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
@@ -384,8 +381,8 @@ func TestAnEnclaveAllowsOnlyCustodianDomainsOnItsListAndCertified(t *testing.T) 
 func TestAGuestsLateMachineHoldsTurnsFromANewcomerTheGuestHasNotAcknowledged(t *testing.T) {
 	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
 	a, room := newEnclaveFounder(t, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desk"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "desk"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
@@ -400,7 +397,7 @@ func TestAGuestsLateMachineHoldsTurnsFromANewcomerTheGuestHasNotAcknowledged(t *
 	b.say(t, room.RoomID, "b", EventUserPrompt, "FROM BEN'S DESK")
 	pull(t, a, b)
 
-	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "cloud"), ben)
+	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "cloud"))
 	copyColleague(t, b2, a, room.RoomID)
 	pull(t, b2, a)
 	if !has(t, b2, room.RoomID, "FROM BEN'S DESK") {

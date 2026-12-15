@@ -550,9 +550,8 @@ func runDaemon() {
 		d.startTask()
 	}
 	// The machine's own chain is kept with the user's records, so that its own state
-	// and the removals its events name include its own certificates, whatever wrote
-	// identity.json (D-219, a user is a master key that certifies machines through a
-	// shared key).
+	// and the removals its events name include its own custody record, whatever wrote
+	// identity.json (D-219, a user is a master key that certifies each of their machines).
 	d.storeOwnChain()
 	// The newest revocation list of operators this release carries, and then cogmer's,
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
@@ -844,8 +843,9 @@ func runHook(kind string, host Host) {
 
 	var out struct {
 		Context string `json:"context"`
-		// Notice is a line the daemon has for the person, such as a new shared key
-		// (D-311), shown after a first install's line when there are both.
+		// Notice is a line the daemon has for the person, such as a newcomer to an enclave
+		// (D-377, in an enclave a guest's turns are held from a newcomer until the guest acknowledges
+		// them), shown after a first install's line when there are both.
 		Notice string `json:"notice"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -957,8 +957,7 @@ func runLog() {
 	if err != nil {
 		log.Fatalf("log: %v", err)
 	}
-	// Judged as the view judges them, from this machine's records (D-234, a machine not
-	// certified under the current shared key is suspended).
+	// Judged as the view judges them, from this machine's records.
 	list, _ := m.CachedGuestList(room.RoomID)
 	judge := &standings{members: m, room: room.RoomID, list: list, states: map[string]*UserState{}}
 	fmt.Print(formatRoomLog(room, evs, judge.of, randomID()))

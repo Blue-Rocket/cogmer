@@ -51,14 +51,12 @@ type Event struct {
 	// apart from the user's other machines (D-239, an event a machine signs for its
 	// user names the user and the signing key as signed fields).
 	Signer string `json:"signer,omitempty"`
-	// IdentityVersion and RemovalsSeen are the shared-key version the signing
-	// machine holds and the hashes, in hex and sorted, of the removals it has seen
-	// for its user. Both are signed fields under v4 and absent under v3 (D-239, an
-	// event a machine signs for its user names the shared-key version and the
-	// removals seen), and a receiver that lacks them withholds the event from the
-	// assistant until it has fetched them (D-221, an event whose identity version the receiver lacks is withheld until fetched).
-	IdentityVersion uint64   `json:"identityVersion,omitempty"`
-	RemovalsSeen    []string `json:"removalsSeen,omitempty"`
+	// RemovalsSeen is the hashes, in hex and sorted, of the removal notices the signing machine has
+	// seen for its user, a signed field under v4 and absent under v3 (D-239, an event a machine signs
+	// for its user names the user, the signing key and the removals seen), and a receiver that lacks
+	// one withholds the event from the assistant until it has fetched it (D-221, an event whose
+	// removal notices the receiver lacks is withheld from the assistant until fetched).
+	RemovalsSeen []string `json:"removalsSeen,omitempty"`
 	// Chain ties Signer to the user PeerID names, and is not signed: it is the
 	// certificates' own signatures that make it true, so an event can be checked
 	// wherever it arrives, relayed or fetched again after a lost database (D-239, an event a machine signs for its user names the signing key).
@@ -118,10 +116,9 @@ CREATE TABLE IF NOT EXISTS events (
   -- it until the column is added.
   signer            TEXT,
   -- What a v4 event carries beyond v3's fields: the chain that ties its signer to
-  -- its user, as JSON, the shared-key version its signer holds and the hex hashes of
-  -- the removals it has seen, as a JSON array (D-239, an event a machine signs for its user names the signing key). NULL for a v3 event.
+  -- its user, as JSON, and the hex hashes of the removals it has seen, as a JSON array
+  -- (D-239, an event a machine signs for its user names the signing key). NULL for a v3 event.
   chain             TEXT,
-  identity_version  INTEGER,
   removals_seen     TEXT,
   -- The bytes of the event's text, metadata and certificate chain, which a turn counts for
   -- against a retention (D-364, a daemon keeps of each room only the newest history its
@@ -346,7 +343,7 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	for _, c := range []string{"signer TEXT", "chain TEXT", "identity_version INTEGER", "removals_seen TEXT", "size INTEGER"} {
+	for _, c := range []string{"signer TEXT", "chain TEXT", "removals_seen TEXT", "size INTEGER"} {
 		name, typ, _ := strings.Cut(c, " ")
 		if err := addColumnIfMissing(db, "events", name, typ); err != nil {
 			return fmt.Errorf("migrate %s: %w", name, err)
@@ -409,7 +406,7 @@ func rekeyEventsOnSigner(db *sql.DB) error {
 	}
 	cols := `rowid_alias, event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
 		user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-		signature, sig_version, signer, chain, identity_version, removals_seen`
+		signature, sig_version, signer, chain, removals_seen`
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -585,7 +582,6 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 	// the chain, checked against signatures of their own. A v3 event's claims in
 	// them are not stored, since nothing checked them.
 	var chain, removals sql.NullString
-	var version sql.NullInt64
 	if ev.SigVersion == 4 {
 		if ev.Chain != nil {
 			if b, err := json.Marshal(ev.Chain); err == nil {
@@ -595,17 +591,16 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		if b, err := json.Marshal(ev.RemovalsSeen); err == nil && len(ev.RemovalsSeen) > 0 {
 			removals = sql.NullString{String: string(b), Valid: true}
 		}
-		version = sql.NullInt64{Int64: int64(ev.IdentityVersion), Valid: true}
 	}
 	if _, err := tx.Exec(`
 		INSERT INTO events
 		  (event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
 		   user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-		   signature, sig_version, signer, chain, identity_version, removals_seen, size)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   signature, sig_version, signer, chain, removals_seen, size)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID,
 		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content,
-		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, version, removals,
+		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, removals,
 		len(ev.Content)+len(ev.Metadata)+len(chain.String)); err != nil {
 		return InsertStored, err
 	}
@@ -641,7 +636,7 @@ func sameSignedEvent(a, b *Event) bool {
 	if a.SigVersion != 4 {
 		return true
 	}
-	return a.IdentityVersion == b.IdentityVersion && slices.Equal(a.RemovalsSeen, b.RemovalsSeen)
+	return slices.Equal(a.RemovalsSeen, b.RemovalsSeen)
 }
 
 // signerKey is the key that signed an event, which is what its sequence numbers
@@ -690,15 +685,13 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 	for rows.Next() {
 		var e Event
 		var meta, sig, chain, removals sql.NullString
-		var version sql.NullInt64
 		var rowid int64
 		if err := rows.Scan(&rowid, &e.EventID, &e.PeerID, &e.PeerSequence, &e.RoomID, &e.Timestamp,
 			&e.UserID, &e.UserDisplayName, &e.MachineID, &e.OriginSessionID, &e.EventType, &e.Content,
-			&meta, &sig, &e.SigVersion, &e.Signer, &chain, &version, &removals); err != nil {
+			&meta, &sig, &e.SigVersion, &e.Signer, &chain, &removals); err != nil {
 			return nil, err
 		}
 		e.Signature = sig.String
-		e.IdentityVersion = uint64(version.Int64)
 		if chain.Valid && chain.String != "" {
 			var c Chain
 			if json.Unmarshal([]byte(chain.String), &c) == nil {
@@ -718,7 +711,7 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 
 const selectCols = `rowid_alias, event_id, peer_id, peer_sequence, room_id, timestamp,
 	user_id, user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-	signature, COALESCE(sig_version, 0), COALESCE(signer, peer_id), chain, identity_version, removals_seen`
+	signature, COALESCE(sig_version, 0), COALESCE(signer, peer_id), chain, removals_seen`
 
 // orderBy is the deterministic total order every peer must agree on (review B1).
 //
@@ -751,7 +744,7 @@ func (s *Store) ListRoom(room string) ([]Event, error) {
 // reads through idx_events_room and never reads an event's content.
 func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event)) (int64, string, error) {
 	rows, err := s.db.Query(`SELECT rowid_alias, event_id, peer_id, room_id, COALESCE(sig_version, 0),
-		COALESCE(signer, peer_id), identity_version, removals_seen
+		COALESCE(signer, peer_id), removals_seen
 		FROM events WHERE room_id = ? AND rowid_alias > ? ORDER BY rowid_alias`, room, after)
 	if err != nil {
 		return after, "", err
@@ -760,13 +753,11 @@ func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event))
 	last, lastID := after, ""
 	for rows.Next() {
 		var e Event
-		var version sql.NullInt64
 		var removals sql.NullString
-		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.SigVersion, &e.Signer, &version, &removals); err != nil {
+		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.SigVersion, &e.Signer, &removals); err != nil {
 			return after, "", err
 		}
 		lastID = e.EventID
-		e.IdentityVersion = uint64(version.Int64)
 		if removals.Valid && removals.String != "" {
 			_ = json.Unmarshal([]byte(removals.String), &e.RemovalsSeen)
 		}
@@ -968,7 +959,8 @@ func eventsAfterQuery(n int) string {
 // It is keyed by signer, the key whose sequence it is (D-239, an event a machine signs for its user names the signing key). For a v3 event the
 // signer is the peer, so a peer on an older build reads the same map it always did.
 //
-// A sequence this machine refused because its machine was past a cutoff or suspended
+// A sequence this machine refused because its machine was past a cutoff, or not certified by a
+// custody record held here,
 // counts as held, so that it is not asked for again on every poll and a cut-off
 // machine's later events do not leave a gap that keeps everything after it on offer
 // (D-236, a revocation names the last turn that counts). A refusal is cleared when the

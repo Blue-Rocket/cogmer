@@ -257,7 +257,7 @@ func TestWhatAPeerReceivesIsTheseFieldsAndNoOthers(t *testing.T) {
 	want := map[string][]string{
 		"syncRequest":   {"Protocol", "RoomID", "Have", "PeerID", "Timestamp", "Nonce", "Signature", "Endpoint", "Signer", "Chain", "Window", "Skip"},
 		"syncResponse":  {"Protocol", "RoomID", "Events", "More", "Dropped", "Outside", "Before"},
-		"wireEvent":     {"EventID", "PeerID", "PeerSequence", "RoomID", "Timestamp", "UserID", "UserDisplayName", "MachineID", "OriginSessionID", "EventType", "Content", "Metadata", "Signature", "SigVersion", "Signer", "IdentityVersion", "RemovalsSeen", "Chain"},
+		"wireEvent":     {"EventID", "PeerID", "PeerSequence", "RoomID", "Timestamp", "UserID", "UserDisplayName", "MachineID", "OriginSessionID", "EventType", "Content", "Metadata", "Signature", "SigVersion", "Signer", "RemovalsSeen", "Chain"},
 		"offerRequest":  {"Protocol", "PeerID", "RoomID", "RoomName", "Endpoint", "Timestamp", "Nonce", "Signature", "Signer", "Chain", "Enclave"},
 		"verifyMessage": {"Step", "PeerID", "Payload", "Signature", "Signer", "Chain"},
 	}

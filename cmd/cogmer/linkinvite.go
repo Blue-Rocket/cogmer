@@ -745,8 +745,8 @@ type linkAcceptedLine struct {
 }
 
 // serveLinkAccepted acts on the invitation a user's first run accepted (D-397). It takes the
-// acceptance only when the first-run record names this user's first shared-key certificate, so
-// that it is the run that made this identity, and only once, so that a copy of it acts on nothing
+// acceptance only when the first-run record names the custody record of this machine that a first
+// run signed, so that it is the run that made this identity, and only once, so that a copy of it acts on nothing
 // later.
 func (d *Daemon) serveLinkAccepted(c net.Conn, rest string) {
 	refuse := func(why string) {
@@ -782,8 +782,8 @@ func (d *Daemon) takeFirstRunAcceptance(a linkAcceptedLine, now time.Time) (link
 	if conf.Assertion == nil || conf.Assertion.FirstRun == nil {
 		return linkResult{}, errors.New("the acceptance was not signed with a first run")
 	}
-	first, ok := d.firstSharedHash()
-	if !ok || conf.Assertion.FirstRun.Shared != HashString(first) {
+	first, ok := d.firstRunCustody()
+	if !ok || conf.Assertion.FirstRun.Custody != HashString(first) {
 		return linkResult{}, errors.New("the acceptance was signed with a first run other than the one that made your identity")
 	}
 	if err := conf.Assertion.VerifyIn(d.id.User, conf.Hash(), slotAccepts); err != nil {
@@ -806,14 +806,12 @@ func (d *Daemon) takeFirstRunAcceptance(a linkAcceptedLine, now time.Time) (link
 	return d.actOnLink(p, now)
 }
 
-// firstSharedHash is the hash of the user's first shared-key certificate, as this machine holds it.
-func (d *Daemon) firstSharedHash() ([32]byte, bool) {
-	rs, _, err := d.members.IdentityRecords(d.id.User)
-	if err != nil {
-		return [32]byte{}, false
-	}
-	for _, c := range rs.Shared {
-		if c.Version == 1 {
+// firstRunCustody is the hash of this machine's custody record that a first run signed, as this
+// machine holds it, which is the record an acceptance signed with that first run names (D-404, an
+// invitation link and its reply verify two colleagues over a channel they trust, with no call).
+func (d *Daemon) firstRunCustody() ([32]byte, bool) {
+	for _, c := range d.members.custodyRecords(d.id.User, d.id.PeerID) {
+		if c.Assertion != nil && c.Assertion.FirstRun != nil && c.VerifyFor(d.id.User, d.id.PeerID) == nil {
 			return c.Hash(), true
 		}
 	}
@@ -876,8 +874,7 @@ func (d *Daemon) handleLinksWaiting(w http.ResponseWriter, r *http.Request) {
 
 // machineLabel is the name the user gave one of their machines, or its key's name.
 func (d *Daemon) machineLabel(key string) string {
-	certs, _ := d.members.displayCerts(d.id.User)
-	if c, ok := certs[key]; ok && c.Name != "" {
+	if c, ok := d.members.countingMachines(d.id.User)[key]; ok {
 		return c.Name
 	}
 	return PeerName(key)

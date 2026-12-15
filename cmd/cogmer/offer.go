@@ -42,7 +42,7 @@ type offerRequest struct {
 	Signature string `json:"signature"`
 	// Present from a host machine that speaks for a user: PeerID is the user, the
 	// machine key signs, and the chain ties the one to the other (D-219, a user is a
-	// master key that certifies machines through a shared key).
+	// master key that certifies each of their machines).
 	Signer string `json:"signer,omitempty"`
 	Chain  *Chain `json:"chain,omitempty"`
 	// Enclave is an enclave's founding, which hashes to RoomID only for the room it founded,
@@ -145,7 +145,8 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The key that signed is the host machine's, which must speak for the user the offer
-	// names under its chain and be neither removed nor suspended (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). An offer with no chain is from a machine that
+	// names under its chain and not be removed (D-220, a removal is a notice, and each room's
+	// cutoff is an event the user's machines post). An offer with no chain is from a machine that
 	// speaks for no passkey user, and is refused (D-370, a passkey user counts only with a
 	// stamp from cogmer's stamp service).
 	if req.Chain == nil {

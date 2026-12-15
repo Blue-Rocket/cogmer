@@ -267,13 +267,12 @@ func TestAFirstRunAcceptsAnInvitationOnceOnTheMachineItMade(t *testing.T) {
 	}
 	frag := linkFragment(invitation)
 	accept := LinkConfirm{Scheme: linkConfirmScheme, Kind: linkKindInvitation, Link: frag}
-	first, ok := b.d.firstSharedHash()
+	first, ok := b.d.firstRunCustody()
 	if !ok {
-		t.Fatal("the machine holds no first shared-key certificate")
+		t.Fatal("the machine holds no custody record a first run signed")
 	}
-	custody := sha256.Sum256([]byte("custody"))
-	sign := func(shared [32]byte) LinkConfirm {
-		fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(shared), Custody: HashString(custody), Accepts: HashString(accept.Hash())}
+	sign := func(custody [32]byte) LinkConfirm {
+		fr := FirstRun{Scheme: firstRunScheme, Custody: HashString(custody), Accepts: HashString(accept.Hash())}
 		h := fr.Hash()
 		got := pb.assert(t, h[:])
 		got.FirstRun = &fr

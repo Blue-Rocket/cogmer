@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -11,24 +10,21 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
 
 // --- how a user's identity records reach the machines that need them ---
 //
-// Two paths, for two questions. A receiver holding an event that names a shared-key
-// version or a removal it lacks asks for the records by hash from any machine,
-// since the master or the shared key signed them and the receiver checks them itself,
-// and withholds the event from every assistant until it has them (D-221, an event
-// whose identity version the receiver lacks is withheld from the assistant until
-// fetched). And a machine holding a removal or a shared-key certificate of its own
-// user sends it to every colleague it knows until one machine of each says it has it,
-// and a machine that receives one copies it to its own user's other machines until
-// each says so (D-225, a machine sends each removal and new shared key to every
-// colleague it knows until each acknowledges; D-222, a machine tells every machine
-// it knows of each machine it adds, until each has acknowledged).
+// Two paths, for two questions. A receiver holding an event that names a removal notice it lacks
+// asks for the notice by hash from any machine, since the user's passkey signed it and the receiver
+// checks it itself, and withholds the event from every assistant until it has it (D-221, an event
+// whose removal notices the receiver lacks is withheld from the assistant until fetched). And a
+// machine holding a removal notice of its own user sends it to every colleague it knows until one
+// machine of each says it has it, and a machine that receives one copies it to its own user's other
+// machines until each says so (D-225, a machine sends each removal to every colleague it knows until
+// each acknowledges; D-222, a machine tells every machine it knows of each machine it adds, until
+// each has acknowledged).
 //
 // Both run on a loop of their own, never on a hook's path, so a session waits on
 // neither (§3.1, first, do no harm).
@@ -38,10 +34,10 @@ import (
 // resends and fetches again what it had not finished (the pattern "persist anything
 // before publishing it").
 const propagationSchema = `
--- A record an event named that this machine lacks. want is the hex hash of a removal,
--- or "shared:<version>" for a shared-key version above the one held. room_id, signer
--- and source say where the event was and who sent it, so the signer and the machine it
--- came from are asked first.
+-- A removal notice an event named that this machine lacks. want is the notice's hex hash
+-- (D-320, the scan for identity records that events name reads only the events stored since
+-- its last pass). room_id, signer and source say where the event was and who sent it, so the
+-- signer and the machine it came from are asked first.
 CREATE TABLE IF NOT EXISTS identity_wants (
   user     TEXT NOT NULL,
   want     TEXT NOT NULL,
@@ -103,7 +99,7 @@ const (
 // pushAttemptLimit is how many failed attempts a record owed to a target gets before it is no
 // longer sent: a week of attempts at the longest backoff. A machine that has been away longer
 // learns of the record from a machine that is ahead of it when it returns (D-221, an event
-// whose identity version the receiver lacks is withheld from the assistant until fetched),
+// whose removal notices the receiver lacks is withheld from the assistant until fetched),
 // and a record owed to a machine that can never answer, such as a cloud session that ended,
 // would otherwise be sent every ten minutes for good (D-268, a record is owed to no removed
 // machine and for no more than a week of failed attempts).
@@ -122,15 +118,14 @@ func propagationBackoff(attempts int) time.Duration {
 
 // --- the withhold rule (D-221) ---
 
-// identityLacks reports whether an event signed for a user names a shared-key version
-// above the one this state holds or a removal it does not hold. A removal named in a
-// form that is no hash can never be fetched, and is lacking for good, which holds the
-// event: a signer that names one has said nothing a receiver can check.
+// identityLacks reports whether an event signed for a user names a removal this state does not
+// hold. A removal named in a form that is no hash can never be fetched, and is lacking for good,
+// which holds the event: a signer that names one has said nothing a receiver can check.
 func identityLacks(st *UserState, ev Event) bool {
 	if ev.SigVersion != 4 {
 		return false
 	}
-	return st.Lacks(ev.IdentityVersion, removalHashes(ev.RemovalsSeen))
+	return st.Lacks(removalHashes(ev.RemovalsSeen))
 }
 
 // removalHashes reads the hex hashes an event names. One that does not read as a hash
@@ -177,12 +172,9 @@ func (d *Daemon) onlyIdentityKnown(evs []Event, roomID string) []Event {
 	return out
 }
 
-// wantsFor is what to fetch for an event the state lacks records for.
+// wantsFor is the removal notices to fetch for an event the state lacks them for.
 func wantsFor(st *UserState, ev Event) []string {
 	var out []string
-	if ev.IdentityVersion > st.Current {
-		out = append(out, "shared:"+strconv.FormatUint(ev.IdentityVersion, 10))
-	}
 	for i, h := range removalHashes(ev.RemovalsSeen) {
 		if _, ok := st.Removals[h]; !ok && h != ([32]byte{}) {
 			out = append(out, strings.ToLower(ev.RemovalsSeen[i]))
@@ -365,10 +357,6 @@ type identityFetchRequest struct {
 	Protocol int `json:"protocol"`
 	// Hashes names records by the hex of their hash, of any kind and any user.
 	Hashes []string `json:"hashes,omitempty"`
-	// SharedOf and SharedAbove ask for every shared-key certificate of a user above a
-	// version, which an event names by number and not by hash.
-	SharedOf    string `json:"sharedOf,omitempty"`
-	SharedAbove uint64 `json:"sharedAbove,omitempty"`
 	// Credentials, as a sync request carries them, with identityFetchScope as the room.
 	RoomID    string `json:"roomId"`
 	PeerID    string `json:"peerId"`
@@ -462,19 +450,6 @@ func (d *Daemon) handleIdentityFetch(w http.ResponseWriter, r *http.Request) {
 			out.Records = append(out.Records, identityRecordWire{Kind: kind, Record: body})
 		}
 	}
-	if req.SharedOf != "" {
-		rs, _, err := d.members.IdentityRecords(req.SharedOf)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		for _, c := range rs.Shared {
-			if c.Version > req.SharedAbove {
-				raw, _ := json.Marshal(c)
-				out.Records = append(out.Records, identityRecordWire{Kind: RecordShared, Record: raw})
-			}
-		}
-	}
 	writeJSON(w, out)
 }
 
@@ -522,9 +497,7 @@ func (d *Daemon) identitySources(user string, wants []identityWant) []string {
 }
 
 // fetchIdentityWants makes one pass over the wants that are due, and returns how many
-// it satisfied. A want is satisfied when its removal is held, or a shared-key version
-// at least the one named is current; a removal held that names a newer shared key than
-// the one current wants that key in turn.
+// it satisfied. A want is satisfied when its removal is held.
 func (d *Daemon) fetchIdentityWants(now time.Time) int {
 	due, err := d.members.dueIdentityWants(now)
 	if err != nil {
@@ -560,8 +533,8 @@ func (d *Daemon) fetchIdentityWants(now time.Time) int {
 }
 
 // keepFetched stores the records a machine answered with that were asked for: a
-// removal whose hash was named, or a shared-key certificate of the user, since a
-// machine could otherwise fill this one's store with anything. PutIdentityRecord
+// removal whose hash was named, since a machine could otherwise fill this one's store
+// with anything. PutIdentityRecord
 // computes each hash itself, so a record sent under another's hash is not that one.
 func (d *Daemon) keepFetched(user string, wants []identityWant, records []identityRecordWire) {
 	named := map[string]bool{}
@@ -569,14 +542,10 @@ func (d *Daemon) keepFetched(user string, wants []identityWant, records []identi
 		named[w.Want] = true
 	}
 	for _, rec := range records {
-		switch rec.Kind {
-		case RecordRemoval:
-			_, hash, err := identityRecordHash(rec.Kind, rec.Record)
-			if err != nil || !named[hex.EncodeToString(hash[:])] {
-				continue
-			}
-		case RecordShared:
-		default:
+		if rec.Kind != RecordRemoval {
+			continue
+		}
+		if _, hash, err := identityRecordHash(rec.Kind, rec.Record); err != nil || !named[hex.EncodeToString(hash[:])] {
 			continue
 		}
 		if _, _, err := d.members.PutIdentityRecord(rec.Kind, user, rec.Record); err != nil {
@@ -587,14 +556,10 @@ func (d *Daemon) keepFetched(user string, wants []identityWant, records []identi
 
 // settleWants drops the wants the records now held satisfy and returns the rest.
 func (d *Daemon) settleWants(user string, wants []identityWant) []identityWant {
-	st := d.members.UserState(user, nil)
 	var rest []identityWant
 	for _, w := range wants {
 		done := false
-		if v, ok := strings.CutPrefix(w.Want, "shared:"); ok {
-			n, err := strconv.ParseUint(v, 10, 64)
-			done = err == nil && st.Current >= n
-		} else if b, err := hex.DecodeString(w.Want); err == nil && len(b) == 32 {
+		if b, err := hex.DecodeString(w.Want); err == nil && len(b) == 32 {
 			var h [32]byte
 			copy(h[:], b)
 			_, _, held, _ := d.members.IdentityRecordByHash(h)
@@ -613,19 +578,10 @@ func (d *Daemon) settleWants(user string, wants []identityWant) []identityWant {
 func (d *Daemon) requestIdentity(addr, user string, wants []identityWant) ([]identityRecordWire, error) {
 	req := identityFetchRequest{Protocol: wireVersion}
 	for _, w := range wants {
-		if strings.HasPrefix(w.Want, "shared:") {
-			req.SharedOf = user
-			req.SharedAbove = d.members.UserState(user, nil).Current
-			continue
-		}
 		req.Hashes = append(req.Hashes, w.Want)
 	}
 	var out identityFetchResponse
-	conf, err := d.identityClientConfig()
-	if err != nil {
-		return nil, err
-	}
-	if err := d.postSignedWith(conf, addr, "/identity/fetch", identityFetchScope, false, &req, func(c requestCreds) {
+	if err := d.postSigned(addr, "/identity/fetch", identityFetchScope, false, &req, func(c requestCreds) {
 		req.RoomID, req.PeerID, req.Timestamp, req.Nonce, req.Signature = identityFetchScope, c.PeerID, c.Timestamp, c.Nonce, c.Signature
 		req.Endpoint, req.Signer, req.Chain = c.Endpoint, c.Signer, c.Chain
 	}, &out); err != nil {
@@ -644,11 +600,6 @@ func (d *Daemon) postSigned(addr, path, scope string, wake bool, body any, fill 
 	if err != nil {
 		return err
 	}
-	return d.postSignedWith(conf, addr, path, scope, wake, body, fill, out)
-}
-
-// postSignedWith is postSigned over a connection configured by conf.
-func (d *Daemon) postSignedWith(conf *tls.Config, addr, path, scope string, wake bool, body any, fill func(requestCreds), out any) error {
 	timeout := 20 * time.Second
 	if wake {
 		timeout = d.wakeFor(addr, timeout)
@@ -702,28 +653,20 @@ type identityPushResponse struct {
 	Ack string `json:"ack"`
 }
 
-// pushedKinds are the records a machine pushes: a removal and a shared-key
-// certificate, which change whose events count (D-225).
-func pushedKind(kind string) bool { return kind == RecordRemoval || kind == RecordShared }
+// pushedKind reports whether a machine pushes records of kind: a removal notice, which changes
+// whose events count (D-225, a machine sends each removal to every colleague it knows until each
+// acknowledges).
+func pushedKind(kind string) bool { return kind == RecordRemoval }
 
-// maxPushedRecords is how many pushed records, removals and shared-key certificates
-// together, this machine keeps for one user. A user makes one of either only when a
-// machine is lost or removed, so a count near this is a machine pushing records to
-// fill this one's disk.
+// maxPushedRecords is how many removal notices this machine keeps for one user. A user makes one
+// only when a machine is lost, removed or restored, so a count near this is a machine pushing
+// records to fill this one's disk.
 const maxPushedRecords = 1024
 
-// pushedRecordSigned refuses a pushed record whose signature does not verify against
-// the key it names: the master key, or the user's passkey, for a shared-key
-// certificate, and the signer for a removal. Whether that key speaks for the user is Resolve's question, and needs the
-// user's other records; a record no key signed is refused before it is kept.
+// pushedRecordSigned refuses a pushed removal notice that the passkey of the user it names did
+// not sign, before it is kept.
 func pushedRecordSigned(kind string, body []byte) error {
 	switch kind {
-	case RecordShared:
-		var c SharedKeyCert
-		if err := json.Unmarshal(body, &c); err != nil {
-			return err
-		}
-		return c.Verify()
 	case RecordRemoval:
 		var r Removal
 		if err := json.Unmarshal(body, &r); err != nil {
@@ -741,14 +684,14 @@ func (m *Membership) pushedRecordsFull(user string, hash [32]byte) bool {
 	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records WHERE hash = ?`, hex.EncodeToString(hash[:])).Scan(&held); err != nil || held > 0 {
 		return false
 	}
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records WHERE user = ? AND kind IN (?, ?)`,
-		user, RecordRemoval, RecordShared).Scan(&n); err != nil {
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records WHERE user = ? AND kind = ?`,
+		user, RecordRemoval).Scan(&n); err != nil {
 		return true
 	}
 	return n >= maxPushedRecords
 }
 
-// handleIdentityPush stores a removal or a shared-key certificate a colleague or
+// handleIdentityPush stores a removal notice a colleague or
 // another of this user's machines sent, acknowledges it by its hash, and, when it came
 // from a colleague and is new here, owes it to each of this user's other machines
 // (D-225, one machine of the colleague acknowledging counts, and it copies the record
@@ -850,7 +793,7 @@ func (m *Membership) stampQueued(now time.Time) error {
 	return err
 }
 
-// owePushes records, for every removal and shared-key certificate of this machine's
+// owePushes records, for every removal notice of this machine's
 // own user, that every colleague who speaks for a user, and each of this user's other
 // machines, is owed it. It is run before each pass, so a record from any path, a
 // colleague paired later and a machine added later are all owed what they lack, and
@@ -861,16 +804,16 @@ func (m *Membership) owePushes(id *Identity) error {
 	}
 	if _, err := m.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
 		SELECT r.hash, r.kind, k.peer_id, ? FROM identity_records r, known_peers k
-		WHERE r.user = ? AND r.kind IN (?, ?) AND k.peer_id <> ? AND k.peer_id <> ?
+		WHERE r.user = ? AND r.kind = ? AND k.peer_id <> ? AND k.peer_id <> ?
 		  AND k.peer_id IN (SELECT user FROM identity_records)`,
-		pushToUser, id.User, RecordRemoval, RecordShared, id.User, id.PeerID); err != nil {
+		pushToUser, id.User, RecordRemoval, id.User, id.PeerID); err != nil {
 		return err
 	}
 	cond, extra := m.notRemoved(id.User, "mc.machine_key")
 	if _, err := m.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
 		SELECT r.hash, r.kind, mc.machine_key, ? FROM identity_records r, machines mc
-		WHERE r.user = ? AND r.kind IN (?, ?) AND mc.user = ? AND mc.machine_key <> ?`+cond,
-		append([]any{pushToMachine, id.User, RecordRemoval, RecordShared, id.User, id.PeerID}, extra...)...); err != nil {
+		WHERE r.user = ? AND r.kind = ? AND mc.user = ? AND mc.machine_key <> ?`+cond,
+		append([]any{pushToMachine, id.User, RecordRemoval, id.User, id.PeerID}, extra...)...); err != nil {
 		return err
 	}
 	if err := m.stampQueued(time.Now()); err != nil {

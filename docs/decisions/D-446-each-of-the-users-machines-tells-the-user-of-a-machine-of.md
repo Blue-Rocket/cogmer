@@ -9,6 +9,6 @@
 - *Telling the user of every added machine on every machine of theirs.* Each machine the user adds would raise a notice in every session on every other machine, for a machine the user added a moment before.
 - *A custody record co-signed by another of the user's machines, in place of the notice.* A first run and a user who has lost every machine have no machine to co-sign, and a hosted machine's operator holds a machine that could co-sign for a key of its own.
 
-**Limits.** An assistant that read a turn from such a machine before the user removed it cannot unread it. A machine that speaks only to colleagues who share no room with any of the user's machines, and asks none of them to add it, reaches no machine that could tell the user.
+**Limits.** An assistant that read a turn from such a machine before the user removed it cannot unread it. A machine that speaks only to colleagues who share no room with any of the user's machines, and asks none of them to add it, reaches no machine that could tell the user. Only the machine that adds a machine tells the user of the addition, so a machine that a stolen machine adds before the user removes it, and whose entry reached the machine that builds the removal, is shown to the user only on the page that removes the stolen machine, which lists the machines its notice names (D-222, a machine tells every machine it knows of each machine it adds, until each has acknowledged).
 
 **Revisit when** a passkey's prompt can show the user what it signs, or users are found dismissing the notice for machines they did not add.

@@ -458,7 +458,7 @@ func TestAPasskeyMadeUserIsReachedOnlyThroughTheRelayAndReachesAnOverlayColleagu
 	user := makePasskeyUser(t, a, newSoftPasskey(t))
 	room := foundAndSay(t, a, "FROM THE PASSKEY")
 	ben := newTestUser(t)
-	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
 	for _, pair := range []struct {
 		m    *Membership
 		peer string

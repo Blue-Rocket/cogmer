@@ -147,7 +147,7 @@ func TestTheIdentityPageShowsTheStepsWhenReloadedWhileTheyAreUnfinished(t *testi
 	page := strings.Join(strings.Fields(identityPageSrc), " ")
 	for _, said := range []string{
 		"if(!state.hasUser){ passkeyForm(); return; } stepsOnLoad() ? showSteps('') : machines();",
-		"return location.hash !== '#machines' && !state.cloud && state.passkey && !!state.next && state.next.step !== 'together' && !state.pending && !state.needsCustody && !state.suspended;",
+		"return location.hash !== '#machines' && !state.cloud && state.passkey && !!state.next && state.next.step !== 'together' && !state.pending && !state.needsCustody;",
 		`id="toMachines"`,
 		"el('toMachines').onclick = () => { history.replaceState(null, '', location.pathname + '#machines'); machines(); };",
 		"function machines(msg){ shownStep = '';",

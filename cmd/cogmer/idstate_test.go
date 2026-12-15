@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math/rand"
 	"reflect"
@@ -29,35 +30,18 @@ func stateKeyFrom(name string) stateKey {
 	return stateKey{priv, pub, PeerIDFromPublic(pub)}
 }
 
+// stateUser is a user named by an Ed25519 key, whose identifier list changes and other records
+// that do not need a passkey name.
 type stateUser struct {
 	name   string
 	master stateKey
-	shared map[uint64]stateKey
 }
 
 func newStateUser(name string) *stateUser {
-	return &stateUser{name: name, master: stateKeyFrom(name + "/master"), shared: map[uint64]stateKey{}}
+	return &stateUser{name: name, master: stateKeyFrom(name + "/master")}
 }
 
 func (u *stateUser) id() string { return u.master.id }
-
-// sharedKey is the user's shared key of version v, made on first use.
-func (u *stateUser) sharedKey(v uint64) stateKey {
-	k, ok := u.shared[v]
-	if !ok {
-		k = stateKeyFrom(fmt.Sprintf("%s/shared/%d", u.name, v))
-		u.shared[v] = k
-	}
-	return k
-}
-
-func (u *stateUser) share(v uint64) SharedKeyCert {
-	return CertifySharedKey(u.master.priv, v, u.sharedKey(v).pub)
-}
-
-func (u *stateUser) certify(v uint64, m stateKey, kind, name string, serial uint64) MachineCert {
-	return CertifyMachine(u.sharedKey(v).priv, u.id(), v, m.pub, kind, name, serial)
-}
 
 func hashLess(a, b [32]byte) bool { return bytes.Compare(a[:], b[:]) < 0 }
 
@@ -101,233 +85,272 @@ func TestPrevailsOrdersByTheHigherSerialThenTheLowestHash(t *testing.T) {
 	}
 }
 
-func TestTwoSharedKeysForOneVersionGoToTheLowestHash(t *testing.T) {
-	u := newStateUser("rival")
-	a := u.share(1)
-	keyA := u.sharedKey(1)
-	keyB := stateKeyFrom("rival/shared/other")
-	b := CertifySharedKey(u.master.priv, 1, keyB.pub)
-
-	win, lose, winKey, loseKey := a, b, keyA, keyB
-	if hashLess(b.Hash(), a.Hash()) {
-		win, lose, winKey, loseKey = b, a, keyB, keyA
-	}
-	m1, m2 := stateKeyFrom("rival/m1"), stateKeyFrom("rival/m2")
-	byWinner := CertifyMachine(winKey.priv, u.id(), 1, m1.pub, KindMachine, "by winner", 1)
-	byLoser := CertifyMachine(loseKey.priv, u.id(), 1, m2.pub, KindMachine, "by loser", 2)
-
-	s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{lose, win}, Machines: []MachineCert{byLoser, byWinner}})
-	if s.SharedKeys[1] != win.SharedKey {
-		t.Fatalf("version 1 went to %.24s, want the lower hash %.24s", s.SharedKeys[1], win.SharedKey)
-	}
-	wantDiscarded(t, s, lose.Hash(), "shared", "D-224")
-	if _, ok := s.Machines[m1.id]; !ok {
-		t.Error("the machine certified by the winning key is missing")
-	}
-	if _, ok := s.Machines[m2.id]; ok {
-		t.Error("a machine certified by the losing key was kept")
-	}
-	wantDiscarded(t, s, byLoser.Hash(), "machine", "not signed by the winning shared key")
-}
-
-func TestTheCurrentVersionIsTheHighestWithAWinner(t *testing.T) {
-	u := newStateUser("versions")
-	if s := Resolve(u.id(), RecordSet{}); s.Current != 0 {
-		t.Fatalf("Current with no records = %d, want 0", s.Current)
-	}
-	thief := stateKeyFrom("versions/thief")
-	forged := CertifySharedKey(thief.priv, 9, stateKeyFrom("versions/forged").pub)
-	forged.User = u.id()
-	s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{u.share(1), u.share(5), u.share(3), forged}})
-	if s.Current != 5 {
-		t.Fatalf("Current = %d, want 5", s.Current)
-	}
-	if len(s.SharedKeys) != 3 {
-		t.Fatalf("SharedKeys = %v, want versions 1, 3 and 5", s.SharedKeys)
-	}
-	wantDiscarded(t, s, forged.Hash(), "shared", "signature does not match")
-}
-
-func TestAMachineRecertifiedUnderAHigherVersionTakesThatCert(t *testing.T) {
-	u := newStateUser("recert")
-	m1, m2 := stateKeyFrom("recert/m1"), stateKeyFrom("recert/m2")
-	rs := RecordSet{Shared: []SharedKeyCert{u.share(1), u.share(2)}}
-	old := u.certify(1, m1, KindMachine, "laptop", 1)
-	rs.Machines = []MachineCert{u.certify(2, m1, KindMachine, "laptop", 3), old, u.certify(1, m2, KindMachine, "desktop", 2)}
-
-	s := Resolve(u.id(), rs)
-	if got := s.Machines[m1.id]; got.Cert.SharedVersion != 2 || !got.Current {
-		t.Fatalf("recertified machine = %+v, want its version 2 cert and current", got)
-	}
-	if got := s.Machines[m2.id]; got.Current {
-		t.Fatal("a machine left on version 1 is current under version 2")
-	}
-	wantDiscarded(t, s, old.Hash(), "machine", "superseded")
-}
-
-// A rename certifies a machine again under a new serial, so the highest serial
-// wins whatever the hashes say. The pair below is chosen so that the renamed
-// certificate has the higher hash, which the old rule, the lowest hash alone,
-// would have given to the old name.
-func TestAMachinesHighestSerialWinsUnderOneVersion(t *testing.T) {
-	u := newStateUser("twin")
-	m := stateKeyFrom("twin/m")
-	old := u.certify(1, m, KindMachine, "old name", 4)
-	var renamed MachineCert
+// renamedAbove is a custody record of m under a name, with serial, whose hash is above h, so that a
+// test that needs one record's hash below another's computes which rather than assumes it.
+func renamedAbove(t *testing.T, u *passkeyUser, m stateKey, serial uint64, h [32]byte) MachineCustody {
+	t.Helper()
 	for i := 0; ; i++ {
-		renamed = u.certify(1, m, KindMachine, fmt.Sprintf("new name %d", i), 5)
-		if hashLess(old.Hash(), renamed.Hash()) {
-			break
+		c := u.custody(t, m, fmt.Sprintf("name %d", i), serial)
+		if hashLess(h, c.Hash()) {
+			return c
 		}
 	}
-	for _, order := range [][]MachineCert{{old, renamed}, {renamed, old}} {
-		s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{u.share(1)}, Machines: order})
-		if got := s.Machines[m.id].Cert; got != renamed {
+}
+
+// Of a machine's custody records, the highest serial wins, which a rename takes from the machine's
+// counter, whatever the hashes (D-224, a conflict between identity records goes to the higher
+// serial, then to the lowest hash).
+func TestAMachinesHighestSerialWins(t *testing.T) {
+	u := newPasskeyUser(t, "twin")
+	m := stateKeyFrom("twin/m")
+	old := u.custody(t, m, "old name", 4)
+	renamed := renamedAbove(t, u, m, 5, old.Hash())
+	for _, order := range [][]MachineCustody{{old, renamed}, {renamed, old}} {
+		s := Resolve(u.id(t), RecordSet{Custody: order})
+		if got := s.Machines[m.id].Custody; got.Hash() != renamed.Hash() {
 			t.Fatalf("machine took %q, want the rename %q", got.Name, renamed.Name)
 		}
-		wantDiscarded(t, s, old.Hash(), "machine", "superseded")
+		wantDiscarded(t, s, old.Hash(), "custody", "superseded")
 	}
 }
 
-func TestTwoCertsForOneMachineWithOneSerialGoToTheLowestHash(t *testing.T) {
-	u := newStateUser("twin")
+func TestTwoCustodyRecordsForOneMachineWithOneSerialGoToTheLowestHash(t *testing.T) {
+	u := newPasskeyUser(t, "twin")
 	m := stateKeyFrom("twin/m")
-	a := u.certify(1, m, KindMachine, "one name", 4)
-	b := u.certify(1, m, KindMachine, "another name", 4)
+	a := u.custody(t, m, "one name", 4)
+	b := u.custody(t, m, "another name", 4)
 	win, lose := a, b
 	if hashLess(b.Hash(), a.Hash()) {
 		win, lose = b, a
 	}
-	s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{u.share(1)}, Machines: []MachineCert{lose, win}})
-	if got := s.Machines[m.id].Cert; got != win {
+	s := Resolve(u.id(t), RecordSet{Custody: []MachineCustody{lose, win}})
+	if got := s.Machines[m.id].Custody; got.Hash() != win.Hash() {
 		t.Fatalf("machine took %q, want the lower hash %q", got.Name, win.Name)
 	}
-	wantDiscarded(t, s, lose.Hash(), "machine", "superseded")
+	wantDiscarded(t, s, lose.Hash(), "custody", "superseded")
 }
 
-func TestRecordsForAnotherUserAreDiscardedAndDuplicatesCountOnce(t *testing.T) {
-	u, v := newStateUser("mine"), newStateUser("theirs")
+// A custody record of another user, one the machine did not sign and one another passkey signed are
+// discarded, and a record held twice counts once.
+func TestCustodyRecordsThatDoNotVerifyAreDiscardedAndDuplicatesCountOnce(t *testing.T) {
+	u, v := newPasskeyUser(t, "mine"), newPasskeyUser(t, "theirs")
 	m := stateKeyFrom("mine/m")
-	theirShared := v.share(1)
-	theirMachine := v.certify(1, m, KindMachine, "theirs", 1)
-	mine := u.certify(1, m, KindMachine, "laptop", 1)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1), u.share(1), theirShared},
-		Machines: []MachineCert{mine, mine, theirMachine},
-	})
-	if len(s.Discarded) != 2 {
-		t.Fatalf("discarded %+v, want only the other user's two records", s.Discarded)
+	mine := u.custody(t, m, "laptop", 1)
+	theirs := v.custody(t, m, "theirs", 1)
+	unsigned := u.custody(t, m, "unsigned", 2)
+	unsigned.Signature = ""
+	forged := v.custody(t, m, "forged", 3)
+	forged.User = u.id(t)
+	s := Resolve(u.id(t), RecordSet{Custody: []MachineCustody{mine, mine, theirs, unsigned, forged}})
+	if len(s.Discarded) != 3 {
+		t.Fatalf("discarded %+v, want the three records that do not verify", s.Discarded)
 	}
-	wantDiscarded(t, s, theirShared.Hash(), "shared", "another user")
-	wantDiscarded(t, s, theirMachine.Hash(), "machine", "another user")
-	if s.Machines[m.id].Cert != mine {
-		t.Fatal("the user's own certificate is not the machine's")
-	}
-}
-
-func TestAMachineCertWithNoSharedKeyOfItsVersionIsDiscarded(t *testing.T) {
-	u := newStateUser("early")
-	u.share(2)
-	m := stateKeyFrom("early/m")
-	c := u.certify(2, m, KindMachine, "laptop", 1)
-	s := Resolve(u.id(), RecordSet{Machines: []MachineCert{c}})
-	wantDiscarded(t, s, c.Hash(), "machine", "no valid shared-key certificate for version 2")
-}
-
-func TestListGivesTheMachinesNotRemovedBySerialThenKey(t *testing.T) {
-	u := newStateUser("list")
-	a, b, c := stateKeyFrom("list/a"), stateKeyFrom("list/b"), stateKeyFrom("list/c")
-	ca := u.certify(1, a, KindMachine, "a", 2)
-	cb := u.certify(1, b, KindMachine, "b", 1)
-	cc := u.certify(1, c, KindMachine, "c", 2)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{u.share(1)},
-		Machines: []MachineCert{ca, cc, cb},
-	})
-	want := []MachineCert{cb, ca, cc}
-	if a.id > c.id {
-		want = []MachineCert{cb, cc, ca}
-	}
-	if got := s.List(); !reflect.DeepEqual(got, want) {
-		var names []string
-		for _, g := range got {
-			names = append(names, g.Name)
-		}
-		t.Fatalf("List = %v", names)
+	wantDiscarded(t, s, theirs.Hash(), "custody", "another user")
+	wantDiscarded(t, s, unsigned.Hash(), "custody", "no signature of the machine")
+	if got := s.Machines[m.id].Custody; got.Hash() != mine.Hash() {
+		t.Fatal("the user's own record is not the machine's")
 	}
 }
 
-func TestCheckRefusesWhatTheStateKnowsBetter(t *testing.T) {
-	u := newStateUser("check")
+func TestCheckRefusesARemovedMachineAndTakesOneNotHeardOf(t *testing.T) {
+	u := newPasskeyUser(t, "check")
 	m, unheard := stateKeyFrom("check/m"), stateKeyFrom("check/unheard")
-	shared := u.share(1)
-	rival := stateKeyFrom("check/shared/rival")
-	rivalCert := CertifySharedKey(u.master.priv, 1, rival.pub)
-	winner, loser, winKey, loseKey := shared, rivalCert, u.sharedKey(1), rival
-	if hashLess(rivalCert.Hash(), shared.Hash()) {
-		winner, loser, winKey, loseKey = rivalCert, shared, rival, u.sharedKey(1)
-	}
-	cm := CertifyMachine(winKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)
-	s := Resolve(u.id(), RecordSet{
-		Shared:   []SharedKeyCert{shared, rivalCert},
-		Machines: []MachineCert{cm},
-	})
-
-	if link, err := s.Check(Chain{Shared: winner, Machine: cm}, m.id); err != nil || link.Machine != m.id {
+	chain := u.chain(t, m, "laptop")
+	s := Resolve(u.id(t), RecordSet{Custody: []MachineCustody{*chain.Custody}})
+	if link, err := s.Check(chain, m.id); err != nil || link.Machine != m.id {
 		t.Fatalf("a good chain: %v", err)
 	}
-	cu := CertifyMachine(winKey.priv, u.id(), 1, unheard.pub, KindMachine, "new", 4)
-	if _, err := s.Check(Chain{Shared: winner, Machine: cu}, unheard.id); err != nil {
+	if _, err := s.Check(u.chain(t, unheard, "new"), unheard.id); err != nil {
 		t.Fatalf("a chain for a machine not heard of yet: %v", err)
 	}
-	later := u.share(7)
-	cl := u.certify(7, unheard, KindMachine, "new", 4)
-	if _, err := s.Check(Chain{Shared: later, Machine: cl}, unheard.id); err != nil {
-		t.Fatalf("a chain under a version not held yet: %v", err)
-	}
-	cx := CertifyMachine(loseKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)
-	if _, err := s.Check(Chain{Shared: loser, Machine: cx}, m.id); err == nil || !strings.Contains(err.Error(), "lost") {
-		t.Fatalf("a chain whose shared-key certificate lost: %v", err)
-	}
-	if _, err := s.Check(Chain{Shared: winner, Machine: cm}, unheard.id); err == nil {
+	if _, err := s.Check(chain, unheard.id); err == nil {
 		t.Fatal("a chain that does not end at the signer was accepted")
+	}
+	s = Resolve(u.id(t), RecordSet{Custody: []MachineCustody{*chain.Custody}, Removals: []Removal{u.remove(t, m.id)}})
+	if _, err := s.Check(chain, m.id); err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("a removed machine's chain: %v", err)
+	}
+}
+
+// An event's chain that carries no custody record is judged with the record held of its signer,
+// and waits, counting for nothing, while none is held (D-419, a machine given a new key after a
+// restore waits for its user's passkey to sign where it runs).
+func TestAnEventChainWithNoCustodyRecordTakesTheOneHeld(t *testing.T) {
+	u := newPasskeyUser(t, "held")
+	m := stateKeyFrom("held/m")
+	bare := Chain{Stamp: testStamp(t, u.id(t))}
+	if _, err := Resolve(u.id(t), RecordSet{}).CheckEvent(bare, m.id); !errors.Is(err, errNotCounting) {
+		t.Fatalf("an event of a machine no record certifies: %v", err)
+	}
+	s := Resolve(u.id(t), RecordSet{Custody: []MachineCustody{u.custody(t, m, "desk", 1)}})
+	link, err := s.CheckEvent(bare, m.id)
+	if err != nil || link.Name != "desk" {
+		t.Fatalf("an event whose machine's record is held: %+v, %v", link, err)
+	}
+	if _, err := s.Check(bare, m.id); err != nil {
+		t.Fatalf("a live act whose machine's record is held: %v", err)
+	}
+}
+
+// A machine takes from the entries of the user's machine list only those a machine it lists signed,
+// itself first, and an entry whose signer it does not yet list waits until the signer's own entry is
+// taken (D-222, a machine tells every machine it knows of each machine it adds, until each has
+// acknowledged).
+func TestAMachineListsOnlyWhatAMachineItListsPutThere(t *testing.T) {
+	u := newPasskeyUser(t, "list")
+	a, b, c, hostile := stateKeyFrom("list/a"), stateKeyFrom("list/b"), stateKeyFrom("list/c"), stateKeyFrom("list/hostile")
+	custody := []MachineCustody{u.custody(t, a, "a", 1), u.custody(t, b, "b", 1), u.custody(t, c, "c", 1), u.custody(t, hostile, "h", 1)}
+	entry := func(by stateKey, m stateKey) MachineEntry { return SignMachineEntry(by.priv, u.id(t), m.id) }
+	rs := RecordSet{Custody: custody, Entries: []MachineEntry{
+		entry(a, a), entry(b, b), entry(c, c), entry(hostile, hostile), entry(hostile, a),
+		entry(b, c), // waits until a lists b
+	}}
+	got := Resolve(u.id(t), rs).Listed(a.id)
+	if !reflect.DeepEqual(got, map[string]bool{a.id: true}) {
+		t.Fatalf("a lists %v before it adds b, want itself alone", got)
+	}
+	rs.Entries = append(rs.Entries, entry(a, b))
+	got = Resolve(u.id(t), rs).Listed(a.id)
+	if !reflect.DeepEqual(got, map[string]bool{a.id: true, b.id: true, c.id: true}) {
+		t.Fatalf("a lists %v once it adds b, want a, b and the c that b added", got)
+	}
+	if got[hostile.id] {
+		t.Fatal("a machine that listed itself and a was taken onto a's list")
+	}
+	forged := entry(a, hostile)
+	forged.Signer = b.id
+	if err := forged.Verify(); err == nil {
+		t.Fatal("an entry that names a signer other than the key that signed it verified")
+	}
+}
+
+// An entry a removed machine signed counts only for a machine that every notice removing it names
+// among the machines it added, so a machine it added while it counted stays on the list, and one
+// that whoever holds it afterwards puts there is a machine of the user's on no list, which D-446
+// (each of the user's machines tells the user of a machine of theirs it does not know) brings to the
+// user (D-222, a machine tells every machine it knows of each machine it adds, until each has
+// acknowledged).
+func TestAnEntryOfARemovedMachineCountsOnlyForAMachineItsRemovalNames(t *testing.T) {
+	u := newPasskeyUser(t, "named")
+	a, b, c, late := stateKeyFrom("named/a"), stateKeyFrom("named/b"), stateKeyFrom("named/c"), stateKeyFrom("named/late")
+	entry := func(by stateKey, m stateKey) MachineEntry { return SignMachineEntry(by.priv, u.id(t), m.id) }
+	rs := RecordSet{
+		Custody: []MachineCustody{u.custody(t, a, "a", 1), u.custody(t, b, "b", 1), u.custody(t, c, "c", 1), u.custody(t, late, "late", 1)},
+		Entries: []MachineEntry{entry(a, a), entry(a, b), entry(b, b), entry(b, a), entry(b, c)},
+	}
+	before := Resolve(u.id(t), rs)
+	if got := before.AddedBy(b.id, a.id); !reflect.DeepEqual(got, sortedKeys([]string{a.id, c.id})) {
+		t.Fatalf("a removal of b would name %v, want a and c", got)
+	}
+	if got := before.AddedBy(late.id, a.id); got != nil {
+		t.Fatalf("a removal of a machine a does not list would name %v", got)
+	}
+	unlisted := func(s *UserState, m stateKey) bool { return s.Current(m.id) && !s.Listed(a.id)[m.id] }
+
+	rs.Entries = append(rs.Entries, entry(b, late)) // signed by whoever holds b after its removal
+	rs.Removals = []Removal{u.remove(t, b.id, before.AddedBy(b.id, a.id)...)}
+	s := Resolve(u.id(t), rs)
+	if got := s.Listed(a.id); !reflect.DeepEqual(got, map[string]bool{a.id: true, c.id: true}) {
+		t.Fatalf("a lists %v once b is removed, want a and the c its removal names", got)
+	}
+	if !unlisted(s, late) {
+		t.Fatal("a machine the removed machine put on the list after its removal is not one a machine tells the user of")
+	}
+
+	rs.Removals = []Removal{u.remove(t, b.id)}
+	if s := Resolve(u.id(t), rs); !unlisted(s, c) {
+		t.Fatalf("a lists %v under a removal that names none of b's machines, want c off it", s.Listed(a.id))
+	}
+	// Every notice of the signer has to name the machine: one that names c beside one that does not
+	// leaves c off.
+	rs.Removals = []Removal{u.remove(t, b.id, c.id), u.retire(t, b.id)}
+	if s := Resolve(u.id(t), rs); !unlisted(s, c) {
+		t.Fatal("c stayed listed though one of b's notices does not name it")
+	}
+	rs.Removals = []Removal{u.remove(t, b.id, c.id), u.retire(t, b.id, c.id)}
+	if s := Resolve(u.id(t), rs); !s.Listed(a.id)[c.id] {
+		t.Fatal("c left the list though every notice of b names it")
+	}
+	// A second notice of b, built where b's retirement is held, names what the retirement names, and
+	// not the machine whoever holds b put on the list afterwards, so it drops nothing the first kept.
+	rs.Removals = []Removal{u.retire(t, b.id, c.id)}
+	if got := Resolve(u.id(t), rs).AddedBy(b.id, a.id); !reflect.DeepEqual(got, []string{c.id}) {
+		t.Fatalf("a second notice of b would name %v, want the c its retirement names", got)
+	}
+	rs.Removals = []Removal{u.remove(t, b.id, a.id, c.id), u.remove(t, b.id, c.id)}
+	if got := Resolve(u.id(t), rs).AddedBy(b.id, a.id); !reflect.DeepEqual(got, []string{c.id}) {
+		t.Fatalf("a third notice of b would name %v, want the c both notices name", got)
+	}
+}
+
+// The passkey signs the machines a removal notice names among those the removed machine added, so a
+// notice whose list was altered after the passkey signed it fails, and so does one whose list is out
+// of order, names a machine twice or names the removed machine.
+func TestARemovalWhoseAddedMachinesWereAlteredDoesNotVerify(t *testing.T) {
+	u := newPasskeyUser(t, "altered")
+	b, c, d := stateKeyFrom("altered/b"), stateKeyFrom("altered/c"), stateKeyFrom("altered/d")
+	r := u.remove(t, b.id, c.id)
+	if err := r.Verify(); err != nil {
+		t.Fatalf("the notice as signed: %v", err)
+	}
+	for name, added := range map[string][]string{
+		"a machine added":   sortedKeys([]string{c.id, d.id}),
+		"a machine dropped": nil,
+		"a machine swapped": {d.id},
+	} {
+		altered := r
+		altered.Added = added
+		if err := altered.Verify(); err == nil {
+			t.Errorf("a notice with %s after the passkey signed verified", name)
+		}
+		if s := Resolve(u.id(t), RecordSet{Removals: []Removal{altered}}); len(s.Removals) != 0 {
+			t.Errorf("a notice with %s after the passkey signed was taken", name)
+		}
+	}
+	sorted := sortedKeys([]string{c.id, d.id})
+	for name, added := range map[string][]string{
+		"out of order":        {sorted[1], sorted[0]},
+		"twice":               {c.id, c.id},
+		"the removed machine": {b.id},
+		"something not a key": {"laptop"},
+	} {
+		if err := (Removal{Scheme: removalScheme, User: u.id(t), Machine: b.id, Added: added}).checkShape(); err == nil {
+			t.Errorf("a notice naming %s among the machines added has a shape", name)
+		}
 	}
 }
 
 func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
-	u := newStateUser("order")
-	m1, m2, m3, cloud := stateKeyFrom("order/m1"), stateKeyFrom("order/m2"), stateKeyFrom("order/m3"), stateKeyFrom("order/cloud")
-	rivalKey := stateKeyFrom("order/rival")
+	u := newPasskeyUser(t, "order")
+	m1, m2, m3 := stateKeyFrom("order/m1"), stateKeyFrom("order/m2"), stateKeyFrom("order/m3")
+	other := newPasskeyUser(t, "order/x")
 	rs := RecordSet{
-		Shared: []SharedKeyCert{u.share(1), u.share(2), u.share(1),
-			CertifySharedKey(u.master.priv, 2, rivalKey.pub), newStateUser("order/x").share(1)},
-		Machines: []MachineCert{
-			u.certify(1, m1, KindMachine, "m1", 1), u.certify(2, m1, KindMachine, "m1", 4),
-			u.certify(2, m2, KindMachine, "m2", 2), u.certify(2, m2, KindMachine, "m2 again", 2),
-			u.certify(1, m3, KindMachine, "m3", 3), u.certify(1, m3, KindMachine, "m3 renamed", 6),
-			CertifyMachine(rivalKey.priv, u.id(), 2, cloud.pub, KindMachine, "cloud", 5),
-			u.certify(2, cloud, KindMachine, "cloud", 5),
+		Custody: []MachineCustody{
+			u.custody(t, m1, "m1", 1), u.custody(t, m1, "m1", 4),
+			u.custody(t, m2, "m2", 2), u.custody(t, m2, "m2 again", 2),
+			u.custody(t, m3, "m3", 3), u.custody(t, m3, "m3 renamed", 6),
+			other.custody(t, m3, "theirs", 9),
 		},
+		Entries:  []MachineEntry{SignMachineEntry(m1.priv, u.id(t), m2.id), SignMachineEntry(m2.priv, u.id(t), m3.id)},
+		Removals: []Removal{u.remove(t, m2.id)},
 	}
-
-	want := Resolve(u.id(), rs)
-	if len(want.Discarded) < 5 {
+	want := Resolve(u.id(t), rs)
+	if len(want.Discarded) < 4 {
 		t.Fatalf("the set does not exercise what it should: %d discarded", len(want.Discarded))
 	}
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 50; i++ {
 		var shuffled RecordSet
-		shuffled.Shared = append([]SharedKeyCert{}, rs.Shared...)
-		shuffled.Machines = append([]MachineCert{}, rs.Machines...)
+		shuffled.Custody = append([]MachineCustody{}, rs.Custody...)
+		shuffled.Entries = append([]MachineEntry{}, rs.Entries...)
 		shuffled.Removals = append([]Removal{}, rs.Removals...)
-		rng.Shuffle(len(shuffled.Shared), func(i, j int) { shuffled.Shared[i], shuffled.Shared[j] = shuffled.Shared[j], shuffled.Shared[i] })
-		rng.Shuffle(len(shuffled.Machines), func(i, j int) {
-			shuffled.Machines[i], shuffled.Machines[j] = shuffled.Machines[j], shuffled.Machines[i]
+		rng.Shuffle(len(shuffled.Custody), func(i, j int) {
+			shuffled.Custody[i], shuffled.Custody[j] = shuffled.Custody[j], shuffled.Custody[i]
 		})
-		rng.Shuffle(len(shuffled.Removals), func(i, j int) {
-			shuffled.Removals[i], shuffled.Removals[j] = shuffled.Removals[j], shuffled.Removals[i]
+		rng.Shuffle(len(shuffled.Entries), func(i, j int) {
+			shuffled.Entries[i], shuffled.Entries[j] = shuffled.Entries[j], shuffled.Entries[i]
 		})
-		if got := Resolve(u.id(), shuffled); !reflect.DeepEqual(got, want) {
+		if got := Resolve(u.id(t), shuffled); !reflect.DeepEqual(got, want) {
 			t.Fatalf("order %d resolved differently:\n got %+v\nwant %+v", i, got, want)
 		}
 	}
@@ -335,79 +358,6 @@ func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
 		return want.Discarded[i].Kind < want.Discarded[j].Kind
 	}) {
 		t.Fatal("Discarded is not sorted by kind")
-	}
-}
-
-func TestAMachineNotUnderTheCurrentKeyIsSuspendedUntilCertifiedAgain(t *testing.T) {
-	u := newStateUser("suspend")
-	known, unknown := stateKeyFrom("suspend/known"), stateKeyFrom("suspend/unknown")
-	rs := RecordSet{
-		Shared: []SharedKeyCert{u.share(1), u.share(2)},
-		Machines: []MachineCert{
-			u.certify(1, known, KindMachine, "laptop", 1), u.certify(2, known, KindMachine, "laptop", 1),
-			u.certify(1, unknown, KindMachine, "added by a thief", 2),
-		},
-	}
-	s := Resolve(u.id(), rs)
-	if !s.Counts(known.id, known.id, "room-a", 1) {
-		t.Fatal("a machine certified under the current key did not count")
-	}
-	if s.Counts(unknown.id, unknown.id, "room-a", 1) {
-		t.Fatal("a machine left under the old key counted, so a machine a thief added would stay in the transcript")
-	}
-	oldChain := Chain{Shared: u.share(1), Machine: u.certify(1, unknown, KindMachine, "added by a thief", 2)}
-	if _, err := s.Check(oldChain, unknown.id); err == nil || !strings.Contains(err.Error(), "suspended") {
-		t.Fatalf("a suspended machine's chain was not refused as suspended: %v", err)
-	}
-	// The known machine presenting its old chain is still current here.
-	if _, err := s.Check(Chain{Shared: u.share(1), Machine: u.certify(1, known, KindMachine, "laptop", 1)}, known.id); err != nil {
-		t.Fatalf("a machine certified again under the current key was refused for presenting its old chain: %v", err)
-	}
-
-	rs.Machines = append(rs.Machines, u.certify(2, unknown, KindMachine, "mine after all", 2))
-	s = Resolve(u.id(), rs)
-	if !s.Counts(unknown.id, unknown.id, "room-a", 1) {
-		t.Fatal("certifying a suspended machine under the current key did not restore it")
-	}
-}
-
-func TestASuspendedMachinesEventChainPassesCheckEventAndCountsForNothing(t *testing.T) {
-	u := newStateUser("eventsusp")
-	m := stateKeyFrom("eventsusp/m")
-	cert := u.certify(1, m, KindMachine, "laptop", 1)
-	s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{u.share(1), u.share(2)}, Machines: []MachineCert{cert}})
-	chain := Chain{Shared: u.share(1), Machine: cert}
-	if _, err := s.CheckEvent(chain, m.id); err != nil {
-		t.Fatalf("a suspended machine's event chain was refused: %v", err)
-	}
-	if s.Counts(m.id, m.id, "room-a", 1) {
-		t.Fatal("a suspended machine's event counted")
-	}
-	if _, err := s.Check(chain, m.id); err == nil {
-		t.Fatal("a suspended machine's live act was accepted")
-	}
-}
-
-func TestAChainWhoseSharedCertificateLostFailsCheckEventAndCheck(t *testing.T) {
-	u := newStateUser("eventlost")
-	m := stateKeyFrom("eventlost/m")
-	a := u.share(1)
-	rival := stateKeyFrom("eventlost/shared/rival")
-	b := CertifySharedKey(u.master.priv, 1, rival.pub)
-	loser, loseKey := b, rival
-	if hashLess(b.Hash(), a.Hash()) {
-		loser, loseKey = a, u.sharedKey(1)
-	}
-	s := Resolve(u.id(), RecordSet{Shared: []SharedKeyCert{a, b}})
-	chain := Chain{Shared: loser, Machine: CertifyMachine(loseKey.priv, u.id(), 1, m.pub, KindMachine, "laptop", 1)}
-	if _, err := s.CheckEvent(chain, m.id); err == nil || !strings.Contains(err.Error(), "lost") {
-		t.Errorf("CheckEvent accepted a chain under a losing shared key: %v", err)
-	}
-	if _, err := s.Check(chain, m.id); err == nil || !strings.Contains(err.Error(), "lost") {
-		t.Errorf("Check accepted a chain under a losing shared key: %v", err)
-	}
-	if _, err := s.CheckEvent(chain, stateKeyFrom("eventlost/other").id); err == nil {
-		t.Error("CheckEvent accepted a chain that does not end at the signer")
 	}
 }
 

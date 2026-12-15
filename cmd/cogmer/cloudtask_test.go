@@ -81,16 +81,14 @@ func TestATaskCertificateVerifiesOnlyAsItsUsersPasskeysWordOnItsKey(t *testing.T
 		t.Errorf("a certificate under a later scheme was read: %v", err)
 	}
 	for name, bad := range map[string]Chain{
-		"for another user":                 {Task: good.Task, TaskUser: other.id(t)},
-		"with a machine's cert":            {Task: good.Task, TaskUser: f.u.id(), Machine: f.u.certify(1, f.task, KindMachine, "x", 1)},
-		"with a shared key and no renewal": {Task: good.Task, TaskUser: f.u.id(), Shared: f.u.share(1)},
-		"with a custody record":            {Task: good.Task, TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)},
+		"for another user":      {Task: good.Task, TaskUser: other.id(t)},
+		"with a custody record": {Task: good.Task, TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)},
 	} {
 		if _, err := bad.Verify(f.u.id(), f.task.id); err == nil {
 			t.Errorf("a task's chain %s verified", name)
 		}
 	}
-	if _, err := (Chain{TaskUser: f.u.id(), Shared: f.u.share(1), Machine: f.u.certify(1, f.task, KindMachine, "x", 1)}).Verify(f.u.id(), f.task.id); err == nil {
+	if _, err := (Chain{TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)}).Verify(f.u.id(), f.task.id); err == nil {
 		t.Error("a machine's chain naming a task's user verified")
 	}
 }
@@ -130,7 +128,7 @@ func TestAReceiverTakesATaskInTheRoomItsCertificateApprovesWhileItRuns(t *testin
 	if !st.CountsTask(f.task.id, "room-a", 9) {
 		t.Error("a task's event did not count")
 	}
-	rem, err := NewRemoval(f.u.id(), f.task.id, true)
+	rem, err := NewRemoval(f.u.id(), f.task.id, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,18 +144,21 @@ func TestAReceiverTakesATaskInTheRoomItsCertificateApprovesWhileItRuns(t *testin
 	}
 }
 
-// A renewal the user's shared key signs extends a task's certificate, and one under another key,
-// for another task, or running further past the passkey's certificate than a renewal may is refused
-// (D-387, the user's machines renew a cloud task's certificate).
-func TestARenewalBySharedKeyExtendsATasksCertificate(t *testing.T) {
+// A renewal one of the user's machines signs with its own key, carrying its custody record, extends
+// a task's certificate, and one by another key, by a machine no custody record of the user
+// certifies, for another task, or running further past the passkey's certificate than a renewal may
+// is refused; a renewal by a machine the user has removed extends nothing (D-387, the user's machines
+// renew a cloud task's certificate for three days at a time).
+func TestARenewalByAMachineOfTheUserExtendsATasksCertificate(t *testing.T) {
 	f := newTaskFixture(t)
 	first := time.Now().Add(time.Hour)
 	c := f.chain(t, first, "")
-	shared := f.u.p.sharedKey("1").priv
+	laptop := stateKeyFrom("task-user/laptop")
+	cust := *testCustody(t, f.u.p.key, f.u.id(), laptop.priv)
 	until := time.Now().Add(taskCertTTL)
-	r := RenewTask(shared, f.u.id(), 1, f.task.id, until)
+	r := RenewTask(laptop.priv, cust, f.task.id, until)
 	renewed := c
-	renewed.Renewal, renewed.Shared = &r, f.u.share(1)
+	renewed.Renewal = &r
 	link, err := renewed.Verify(f.u.id(), f.task.id)
 	if err != nil {
 		t.Fatalf("a renewed task's chain did not verify: %v", err)
@@ -168,18 +169,27 @@ func TestARenewalBySharedKeyExtendsATasksCertificate(t *testing.T) {
 	if _, err := f.m.checkLiveChain(f.u.id(), f.task.id, renewed, first.Add(time.Hour)); err != nil {
 		t.Errorf("a renewed task was refused after its passkey's certificate ran out: %v", err)
 	}
-	stranger := stateKeyFrom("not-the-shared-key")
+	stranger := stateKeyFrom("not-the-users-machine")
+	other := newPasskeyUser(t, "someone-else")
+	byStranger := RenewTask(stranger.priv, cust, f.task.id, until)
+	byStranger.Machine = laptop.id
 	for name, bad := range map[string]TaskRenewal{
-		"by another key":        RenewTask(stranger.priv, f.u.id(), 1, f.task.id, until),
-		"for another task":      RenewTask(shared, f.u.id(), 1, stateKeyFrom("x").id, until),
-		"past a renewal's end":  RenewTask(shared, f.u.id(), 1, f.task.id, first.Add(taskRenewSpan+time.Hour)),
-		"under another version": RenewTask(shared, f.u.id(), 2, f.task.id, until),
+		"by another key than the one it names": byStranger,
+		"by a machine of another user":         RenewTask(stranger.priv, *testCustody(t, other.key, other.id(t), stranger.priv), f.task.id, until),
+		"for another task":                     RenewTask(laptop.priv, cust, stateKeyFrom("x").id, until),
+		"past a renewal's end":                 RenewTask(laptop.priv, cust, f.task.id, first.Add(taskRenewSpan+time.Hour)),
 	} {
 		b := renewed
 		b.Renewal = &bad
 		if _, err := b.Verify(f.u.id(), f.task.id); err == nil {
 			t.Errorf("a renewal %s verified", name)
 		}
+	}
+	st := Resolve(f.u.id(), RecordSet{Custody: []MachineCustody{cust}, Removals: []Removal{f.u.p.remove(t, laptop.id)}})
+	st.Tasks = map[string]bool{f.task.id: true}
+	link, err = st.Check(renewed, f.task.id)
+	if err != nil || link.Expires != c.Task.Expires {
+		t.Errorf("a renewal by a removed machine extended the task to %s: %v", link.Expires, err)
 	}
 }
 
@@ -368,7 +378,7 @@ func TestTheUsersMachineRenewsATaskAndAPausedTaskGoesOn(t *testing.T) {
 	if until, _ := time.Parse(time.RFC3339, r.Expires); until.Sub(later) < taskCertTTL-time.Minute {
 		t.Errorf("the renewal runs until %s", r.Expires)
 	}
-	if err := c.d.takeRenewal(*r, a.d.id.Chain.Shared); err != nil {
+	if err := c.d.takeRenewal(*r); err != nil {
 		t.Fatal(err)
 	}
 	c.d.mu.Lock()

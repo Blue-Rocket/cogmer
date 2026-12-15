@@ -62,7 +62,7 @@ export function foundRoom(answer, name) {
 
 // shown is what the page shows of the record before the passkey signs it.
 export async function shown(ask, record) {
-  const lines = await describe(record, null);
+  const lines = await describe(record);
   if (ask.roomName) lines.push(['Room’s name', ask.roomName]);
   return lines;
 }

@@ -805,10 +805,10 @@ func addBoxMachineWith(t *testing.T, existing, fresh *box, name string, custody 
 	req.DisplayName, req.MachineName = "ignored", name
 	var start passkeyPage
 	fresh.mustPost("/identity/passkey/create", req, &start)
-	if start.Error != "" || len(start.Templates) != 2 {
+	if start.Error != "" || len(start.Templates) != 1 {
 		t.Fatalf("%s: the page did not send the user to the signing page: %+v", fresh.name, start)
 	}
-	raw, _ := json.Marshal(start.Templates[1])
+	raw, _ := json.Marshal(start.Templates[0])
 	var c MachineCustody
 	_ = json.Unmarshal(raw, &c)
 	c.User = existing.passkey.ID(t)

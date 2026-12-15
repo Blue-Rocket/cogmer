@@ -139,7 +139,7 @@ export function createdSignatures(f) {
 }
 
 // The account service's routes: the claim, which the token admits, and finishing a claim, which an
-// assertion of the user's passkey admits: begin gives the challenge, and passkey takes the chains
+// assertion of the user's passkey admits: begin gives the challenge, and passkey takes the chain
 // with the assertion over it. The account service takes both only from the machine's own page.
 export const ACCOUNT_CLAIM = '/api/claim';
 export const ACCOUNT_CLAIM_BEGIN = '/api/claim/begin';
@@ -149,10 +149,11 @@ export const ACCOUNT_CLAIM_PASSKEY = '/api/claim/passkey';
 // certificates, so that there is nothing to finish.
 export class CertifiedError extends Error {}
 
-// certifying is what the account service needs from the machine's answer: the machine's chain, the
-// user's shared-key certificates from version 1, and the passkey's credential in base64url.
+// certifying is what the account service needs from the machine's answer: the machine's chain, its
+// custody record, by which the service checks that the machine is the user's, and the passkey's
+// credential in base64url.
 function certifying(m) {
-  return { chain: m.chain, sharedChain: m.sharedChain, credential: m.credential };
+  return { chain: m.chain, custody: m.custody, credential: m.credential };
 }
 
 async function accountPost(account, path, body, fetchImpl) {

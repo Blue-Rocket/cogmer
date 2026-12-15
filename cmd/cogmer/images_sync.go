@@ -113,7 +113,7 @@ func (d *Daemon) handleBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	// An image is served no more than the turns that name it are, and one the asker may not
 	// receive is answered as one not held, so that the answer says nothing of what the room
-	// holds (D-234, a suspended machine's turns are served to nobody; D-376, an enclave's
+	// holds (D-376, an enclave's
 	// newcomer receives its turns from their admission on; D-377, a guest's turns are held
 	// from a newcomer until the guest acknowledges them).
 	if ok, err := d.imageServedTo(store, room.RoomID, req.SHA256, req.PeerID); err != nil {

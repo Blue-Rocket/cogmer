@@ -135,7 +135,7 @@ func certChain(cert *x509.Certificate) (*Chain, error) {
 // pinTrust is what a pin is checked against. knows is whether this machine has
 // recorded a peer, by its identifier. self is this machine's own user, or empty when
 // it has none. live checks a chain presented by a machine for its user against this
-// machine's records of the user, refusing a removed or suspended machine, and is
+// machine's records of the user, refusing a removed machine, and is
 // nil where nothing can judge one, which then refuses every chain.
 type pinTrust struct {
 	knows func(string) bool
@@ -149,9 +149,9 @@ type pinTrust struct {
 // A key is known when the certificate carries a chain from the key to a user, and that
 // user is a recorded peer or this machine's own user, so that a colleague verified once
 // is reached on every machine of theirs and the user's own machines reach each other
-// (D-101, D-219, a user is a master key that certifies machines through a shared key). A
-// chain that does not verify, or whose machine is removed or suspended, refuses the
-// connection (D-234, a suspended machine's connections are refused). A certificate that
+// (D-101, D-219, a user is a master key that certifies each of their machines). A
+// chain that does not verify, or whose machine is removed, refuses the connection (D-220, a
+// removal is a notice, and each room's cutoff is an event the user's machines post). A certificate that
 // carries no chain is refused, whatever this machine has recorded of its key, except on a
 // server for a machine joining this machine's user, which reaches one route only (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service; D-398, a machine is added
@@ -202,7 +202,7 @@ func pinnedVerifier(trust pinTrust, expect string) func([][]byte, [][]*x509.Cert
 
 // pinChain is the pin for a certificate that carries a chain. The chain must end at
 // the key in the certificate, the user it names must be a passkey's and be known here or
-// be this machine's own, the machine must be neither removed nor suspended, and a named
+// be this machine's own, the machine must not be removed, and a named
 // peer must be the user or the key itself. A machine of an identity made from a recovery
 // phrase is refused whichever way it would otherwise be known (D-372, a state directory from a release
 // before passkey identities is never run by the general release).
@@ -378,30 +378,6 @@ func (d *Daemon) clientConfig(expect string) (*tls.Config, error) {
 		InsecureSkipVerify:    true,
 		VerifyPeerCertificate: pinnedVerifier(d.pinTrust(), expect),
 	}, nil
-}
-
-// identityClientConfig is clientConfig for fetching a user's records, which also reaches a
-// machine whose shared-key certificate this machine cannot yet follow back to the user's passkey:
-// what it answers are records that prove themselves, and the certificates before its own are what
-// this machine asks it for (D-310, a shared key's version is the length of the chain of
-// certificates that leads to it; D-221, an event whose identity version the receiver lacks is
-// withheld from the assistant until fetched).
-func (d *Daemon) identityClientConfig() (*tls.Config, error) {
-	conf, err := d.clientConfig("")
-	if err != nil {
-		return nil, err
-	}
-	trust := d.pinTrust()
-	live := trust.live
-	trust.live = func(user, signer string, c Chain) error {
-		var lacks *lacksLinksError
-		if err := live(user, signer, c); err != nil && !errors.As(err, &lacks) {
-			return err
-		}
-		return nil
-	}
-	conf.VerifyPeerCertificate = pinnedVerifier(trust, "")
-	return conf, nil
 }
 
 // joiningClientConfig is the client configuration of a machine with no user that joins one: it

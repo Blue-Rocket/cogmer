@@ -6,23 +6,18 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Removal, recovery and what the user sees (D-220, D-232, D-233, D-234, D-194,
-// D-241): removing a machine from the page, certifying a new shared key with the passkey, and what the view, the export, injection and the room status say
-// of removed, suspended and expelled turns.
-
-// otherPhrase is a second fixed phrase, for a second user made through the page.
-func otherPhrase() Phrase {
-	var p Phrase
-	for i := range p {
-		p[i] = byte(0x40 + 3*i)
-	}
-	return p
-}
+// Removal and what the user sees: removing a machine from the page with the passkey (D-220, a
+// removal is a notice, and each room's cutoff is an event the user's machines post), and what the
+// view, the export, injection and the room status say of removed and expelled turns (D-232, a
+// user's own turn from another session is injected as a turn of theirs; D-233, every turn carries
+// the name of the machine it came from; D-194, a colleague this machine cannot reach is named; D-241,
+// an expelled user is told).
 
 // promptOn submits a prompt on a machine as the hook does and returns what the session is given.
 func promptOn(t *testing.T, m *machine, session, promptID, text string) string {
@@ -130,7 +125,7 @@ func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesTurns(t *te
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
 	a.d.exchangeSelfLists()
 	ben := newTestUser(t)
-	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
 	user := a.d.id.User
 	for _, pair := range []struct {
 		m    *Membership
@@ -228,39 +223,58 @@ func TestARemovalIsPushedAndAColleagueStopsCountingTheRemovedMachinesTurns(t *te
 	}
 }
 
-// A suspended machine's turn is in no view, export or hook output, and returns once
-// the machine is certified again under the current key (D-234).
-func TestASuspendedMachinesTurnAppearsInNoViewExportOrHookOutputAndReturnsWhenCertifiedAgain(t *testing.T) {
-	a, b, p := twoPasskeyMachines(t)
+// withoutCustody has m sign from now on with a chain that carries no custody record, as a machine
+// given a new key does while it waits for its user's passkey (D-419, a machine given a new key after
+// a restore waits for its user's passkey to sign where it runs), and gives its chain with the record.
+func withoutCustody(t *testing.T, m *machine) Chain {
+	t.Helper()
+	full := *m.d.id.Chain
+	bare := full
+	bare.Custody = nil
+	m.d.id.Chain = &bare
+	return full
+}
+
+// forgetCustody deletes every custody record of key that m holds, as losing membership.db does.
+func forgetCustody(t *testing.T, m *machine, key string) {
+	t.Helper()
+	if _, err := m.d.members.db.Exec(`DELETE FROM identity_records WHERE kind = ? AND body LIKE ?`, RecordCustody, "%"+key+"%"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A turn of a machine no custody record held here certifies is in no view, export or hook output,
+// and returns once the record arrives (D-445, a machine's certificate is the custody record its
+// user's passkey signs, and a user has no shared key).
+func TestATurnOfAMachineNoRecordCertifiesAppearsNowhereAndReturnsWithTheRecord(t *testing.T) {
+	a, b, _ := twoPasskeyMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
+	full := withoutCustody(t, b)
 	say1(t, b, room, "FROM THE DESK")
 	pullOn(t, a, b.addr)
 	if err := a.d.members.BindSession("a-session", room.RoomID); err != nil {
 		t.Fatal(err)
 	}
-
-	nk := passkeyNewKey(t, a, p, newKeyRequest{})
-	if nk.Status != "certified" || nk.Suspended != 1 {
-		t.Fatalf("certifying: %+v", nk)
-	}
+	a.use(t)
+	forgetCustody(t, a, b.d.id.PeerID)
 	st, export := pageAndExport(t, a, room)
 	if shownTurn(st, "FROM THE DESK") != nil || strings.Contains(export, "FROM THE DESK") {
-		t.Error("the suspended machine's turn is in the view or the export")
+		t.Error("the turn of a machine no record certifies is in the view or the export")
 	}
 	if !strings.Contains(export, "FROM THE LAPTOP") {
 		t.Fatalf("the export lost the laptop's turn: %s", export)
 	}
 	if got := promptOn(t, a, "a-session", "p1", "hello"); strings.Contains(got, "FROM THE DESK") {
-		t.Errorf("the suspended machine's turn was given to a session: %s", got)
+		t.Errorf("the turn of a machine no record certifies was given to a session: %s", got)
 	}
 
 	a.use(t)
-	if err := a.d.certifyMachine(b.d.id.PeerID, "desk"); err != nil {
+	if err := a.d.members.StoreChain(full); err != nil {
 		t.Fatal(err)
 	}
 	st, export = pageAndExport(t, a, room)
 	if shownTurn(st, "FROM THE DESK") == nil || !strings.Contains(export, "FROM THE DESK") {
-		t.Error("the turn did not return once the machine was certified again")
+		t.Error("the turn did not return once the machine's custody record arrived")
 	}
 	if got := promptOn(t, a, "a-session", "p2", "again"); !strings.Contains(got, "FROM THE DESK") {
 		t.Errorf("the returned turn was not given to the session: %s", got)
@@ -561,7 +575,7 @@ func TestARevokedGuestsTurnPastTheCutoffIsMarkedAndNeverGiven(t *testing.T) {
 	makePasskeyUser(t, a, newSoftPasskey(t))
 	room := foundAndSay(t, a, "FROM THE LAPTOP")
 	ben := newTestUser(t)
-	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
 	for _, pair := range []struct {
 		m    *Membership
 		peer string
@@ -645,10 +659,10 @@ func blobFor(t *testing.T, a *machine, id *Identity, roomID, sha string) int {
 	return w.Code
 }
 
-// A machine serves none of a suspended machine's events, nor an image only they name,
-// to a third machine that asks, in either of two rooms, and serves them again once the
-// machine is certified again (D-234).
-func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAgain(t *testing.T) {
+// A machine serves none of the events of a machine no custody record held here certifies, nor an
+// image only they name, to a third machine that asks, in either of two rooms, and serves them again
+// once the record arrives.
+func TestTheEventsOfAMachineNoRecordCertifiesAreServedToNobodyUntilTheRecordArrives(t *testing.T) {
 	a, b := twoMachines(t)
 	first := sharedWith(t, a, b, "LAPTOP FIRST")
 	second := foundAndSay(t, a, "LAPTOP SECOND")
@@ -656,6 +670,7 @@ func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAga
 	joinByName(t, b, second.RoomName, "b-second")
 	pullOn(t, b, a.addr)
 	keepAddresses(t, a, b)
+	full := withoutCustody(t, b)
 	img := pngBytes(t, 23)
 	sha := hashOf(img)
 	b.use(t)
@@ -692,29 +707,25 @@ func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAga
 		}
 	}
 	if got := served(t, a, third, first.RoomID); !strings.Contains(got, "DESK FIRST") || blobFor(t, a, third, first.RoomID, sha) != http.StatusOK {
-		t.Fatalf("before the new key the desk's turn and image are not served: %s", got)
+		t.Fatalf("while its record is held the desk's turn and image are not served: %s", got)
 	}
 
-	var nk newKeyResult
-	nk = passkeyNewKey(t, a, a.pk, newKeyRequest{})
-	if nk.Status != "certified" || nk.Suspended != 1 {
-		t.Fatalf("certifying: %+v", nk)
-	}
+	forgetCustody(t, a, b.d.id.PeerID)
 	for _, c := range []struct {
 		room        Room
 		have, avoid string
 	}{{first, "LAPTOP FIRST", "DESK FIRST"}, {second, "LAPTOP SECOND", "DESK SECOND"}} {
 		got := served(t, a, third, c.room.RoomID)
 		if !strings.Contains(got, c.have) || strings.Contains(got, c.avoid) || strings.Contains(got, "DESK") {
-			t.Errorf("while the desk is suspended %s is served as %s", c.room.RoomName, got)
+			t.Errorf("while no record of the desk is held %s is served as %s", c.room.RoomName, got)
 		}
 	}
 	if code := blobFor(t, a, third, first.RoomID, sha); code != http.StatusNotFound {
-		t.Errorf("the suspended machine's image is served: %d", code)
+		t.Errorf("the image of a machine no record certifies is served: %d", code)
 	}
 
 	a.use(t)
-	if err := a.d.certifyMachine(b.d.id.PeerID, "desk"); err != nil {
+	if err := a.d.members.StoreChain(full); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -722,11 +733,11 @@ func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAga
 		have string
 	}{{first, "DESK FIRST"}, {second, "DESK SECOND"}} {
 		if got := served(t, a, third, c.room.RoomID); !strings.Contains(got, c.have) {
-			t.Errorf("once certified again %s is served as %s", c.room.RoomName, got)
+			t.Errorf("once the record arrived %s is served as %s", c.room.RoomName, got)
 		}
 	}
 	if code := blobFor(t, a, third, first.RoomID, sha); code != http.StatusOK {
-		t.Errorf("once certified again the image is served %d", code)
+		t.Errorf("once the record arrived the image is served %d", code)
 	}
 }
 
@@ -735,28 +746,26 @@ func TestASuspendedMachinesEventsAndImagesAreServedToNobodyUntilItIsCertifiedAga
 func TestTheStaticPageIsToldWhichTurnsAppearNowhere(t *testing.T) {
 	a, b := twoMachines(t)
 	room := sharedWith(t, a, b, "FROM THE LAPTOP")
+	withoutCustody(t, b)
 	say1(t, b, room, "FROM THE DESK")
 	pullOn(t, a, b.addr)
 	st, _ := pageAndExport(t, a, room)
 	desk := shownTurn(st, "FROM THE DESK")
 	if desk == nil {
-		t.Fatal("the desk's turn is not shown before the suspension")
+		t.Fatal("the desk's turn is not shown while its record is held")
 	}
-	var nk newKeyResult
-	nk = passkeyNewKey(t, a, a.pk, newKeyRequest{})
-	if nk.Suspended != 1 {
-		t.Fatalf("certifying: %+v", nk)
-	}
+	a.use(t)
+	forgetCustody(t, a, b.d.id.PeerID)
 	a.d.cloud = &cloudSession{setup: &cloudSetup{}}
 	got := viewExchange(t, a.d, a.d.viewToken(), "/snapshot?room="+room.RoomName)
 	var page struct {
 		Hidden []string `json:"hidden"`
 	}
 	if len(got) != 1 || json.Unmarshal([]byte(got[0].body), &page) != nil || len(page.Hidden) != 1 || page.Hidden[0] != desk.EventID {
-		t.Errorf("the page was told %+v of a suspended machine's turn %s: %.200s", page.Hidden, desk.EventID, got[0].body)
+		t.Errorf("the page was told %+v of the turn %s of a machine no record certifies: %.200s", page.Hidden, desk.EventID, got[0].body)
 	}
 	if strings.Contains(got[0].body, "FROM THE DESK") {
-		t.Error("the suspended machine's turn is in the page")
+		t.Error("the turn of a machine no record certifies is in the page")
 	}
 }
 
@@ -828,5 +837,36 @@ func TestAMachineRemovesItselfFromItsOwnPageAndErasesItsKeyOnceTheNoticeIsDelive
 	}
 	if held := keysAt(b.d.home); held["identity.key"] || held["identity.json"] {
 		t.Errorf("after erasing, the state directory still holds %v", held)
+	}
+}
+
+// The machine whose page removes another names in the notice the machines the removed machine put
+// on the list, as the entries it holds show them, and the page shows them by name before the user
+// signs, so that each stays on every list (D-222, a machine tells every machine it knows of each
+// machine it adds, until each has acknowledged).
+func TestARemovalNamesTheMachinesTheRemovedMachineAdded(t *testing.T) {
+	a, b, p := twoPasskeyMachines(t)
+	keepAddresses(t, a, b)
+	a.d.exchangeSelfLists()
+	a.use(t)
+	user := a.d.id.User
+	var shown []string
+	for _, v := range a.d.machineViews() {
+		if v.Machine == b.d.id.PeerID {
+			shown = v.Added
+		}
+	}
+	if !reflect.DeepEqual(shown, []string{a.d.id.Chain.Custody.Name}) {
+		t.Fatalf("the page shows %v as the machines the desk added, want the laptop that it took as its adder", shown)
+	}
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeHeld); res.Status != "removed" {
+		t.Fatalf("removing: %+v", res)
+	}
+	var notice Removal
+	for _, r := range a.d.members.UserState(user, nil).Removals {
+		notice = r
+	}
+	if !reflect.DeepEqual(notice.Added, []string{a.d.id.PeerID}) {
+		t.Fatalf("the notice names %v as the machines the desk added, want the laptop", notice.Added)
 	}
 }

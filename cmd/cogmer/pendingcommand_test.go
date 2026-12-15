@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -151,15 +150,12 @@ func TestStartWithAnIdentityOpensTheIdentityPageOnAComputer(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s1")
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
 	f := newIdentityFixture(t)
-	if err := saveSharedKey(f.shared, 1); err != nil {
-		t.Fatal(err)
-	}
 	id, err := LoadIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 	id.User = f.user
-	id.Chain = &Chain{Shared: f.sharedCert, Machine: CertifyMachine(f.shared, f.user, 1, id.private.Public().(ed25519.PublicKey), KindMachine, "laptop", 1)}
+	id.Chain = f.chainFor(t, id.private)
 	buf, _ := json.Marshal(id)
 	if err := os.WriteFile(filepath.Join(home, "identity.json"), buf, 0o600); err != nil {
 		t.Fatal(err)

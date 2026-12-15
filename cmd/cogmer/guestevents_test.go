@@ -26,9 +26,6 @@ func newFounder(t *testing.T, id *Identity, u *testUser, rooms int) (*offlinePee
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.Close() })
-	if err := saveSharedKey(u.shared, u.version); err != nil {
-		t.Fatal(err)
-	}
 	d := &Daemon{id: id, members: m, stores: map[string]*Store{}}
 	d.askRooms = func(_ string, rooms []Room) []Room { return rooms }
 	t.Cleanup(d.closeStores)
@@ -107,8 +104,8 @@ func TestAnInvitedUsersMachineSyncsAndAnUninvitedOneIsRefused(t *testing.T) {
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
@@ -138,8 +135,8 @@ func TestARevokedGuestsTurnPastTheCutoffIsNotStoredAndArrivesOnceAnInvitationLif
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
@@ -192,8 +189,8 @@ func TestTwoGuestsRevokingEachOtherAreBothRefused(t *testing.T) {
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	for _, u := range []string{ben.id, cal.id} {
@@ -231,8 +228,8 @@ func TestGuestEventsReachASecondGuestByRelayAndEveryGuestComputesTheSameList(t *
 	ana, ben, cal, dee := newTestUser(t), newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
 	for _, u := range []string{ben.id, cal.id, dee.id} {
@@ -316,8 +313,8 @@ func TestAGuestsMachineThatNeverJoinedIsNotASyncTargetUntilItAsksForTheRoom(t *t
 	ana, ben := newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b1 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "tablet"), ben)
+	b1 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	b2 := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "tablet"))
 	introduceUsers(t, a, b1, room.RoomID)
 	copyColleague(t, b2, a, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
@@ -355,8 +352,8 @@ func TestTwoFoundedRoomsHoldOnlyTheirOwnGuestsAndTargets(t *testing.T) {
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 2)
 	first, second := rooms[0], rooms[1]
-	b := newUserPeer(t, first.RoomID, first.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, second.RoomID, second.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, first.RoomID, first.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, second.RoomID, second.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, first.RoomID)
 	introduceUsers(t, a, c, second.RoomID)
 	if err := a.d.InviteUser(first.RoomID, ben.id); err != nil {
@@ -428,8 +425,8 @@ func TestForgettingLeavesTheRoomsListAlone(t *testing.T) {
 // as before (D-240, rooms made before the user identity are not carried into it).
 func TestARoomWithoutAFoundingEventBehavesAsBefore(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, a, b, trustRoom)
 
 	// A self-invitation whose value does not hash to the room founds nothing.
@@ -476,8 +473,8 @@ func TestAGuestInvitedAfterTurnsWereWrittenReceivesThem(t *testing.T) {
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)

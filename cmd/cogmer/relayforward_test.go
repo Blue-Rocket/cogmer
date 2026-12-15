@@ -317,9 +317,9 @@ func TestAWakeForAnotherDomainGoesThroughBothRelays(t *testing.T) {
 func TestADaemonReachesAColleagueOnAnotherDomainContactingOnlyItsOwnDomain(t *testing.T) {
 	f := newForwardFixture(t, true)
 	ana, ben := newPasskeyTestUserOn(t, "ana", defaultDomain), newPasskeyTestUser(t, "ben")
-	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
+	sender := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
 	hostedID := f.farOperator.hostedMachine(t, ben, "hosted", "b3n."+testDomain)
-	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID, ben)
+	hosted := newUserPeer(t, trustRoom, trustRoomName, hostedID)
 	hosted.d.home = t.TempDir()
 	introduceUsers(t, sender, hosted, trustRoom)
 	atHosted := f.farAddress(t, hosted) // registered before the sandbox's proxy is in place

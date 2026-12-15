@@ -8,4 +8,4 @@
 - *Asking the user to run the command again after making the identity.* Every first room would take the command twice, the second typed after the user has been away in the browser.
 - *Running a kept command whenever the identity is made, however long ago it was typed.* A user who makes the identity days later may not want the room the command named any more, and nothing would tell them it was made.
 
-**Limits.** The session that typed the command is not told that it ran, and the page says what it did. A create or a join run this way binds the session it names whether or not that session is still open. An identity made by adding the machine with the passkey alone waits on D-398 (a machine is added with the user's passkey alone), which is not built.
+**Limits.** The session that typed the command is not told that it ran, and the page says what it did. A create or a join run this way binds the session it names whether or not that session is still open.

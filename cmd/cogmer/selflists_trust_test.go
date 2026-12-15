@@ -34,10 +34,19 @@ func putChange(t *testing.T, m *Membership, from *Identity, entry string, v any,
 	}
 }
 
-// A change to the user's lists counts only while the machine that made it is
-// current, and what it applied here is taken back once it stops counting (D-234, a
-// machine not certified under the current shared key is suspended).
-func TestAListChangeFromASuspendedMachineIsTakenBack(t *testing.T) {
+// putRemoval keeps the user's passkey's notice that removes machine.
+func putRemoval(t *testing.T, m *Membership, r Removal) {
+	t.Helper()
+	body, _ := json.Marshal(r)
+	if _, _, err := m.PutIdentityRecord(RecordRemoval, r.User, body); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A change to the user's lists counts only while the machine that made it counts, and what it
+// applied here is taken back once a removal notice names that machine (D-445, a machine's
+// certificate is the custody record its user's passkey signs, and a user has no shared key).
+func TestAListChangeFromARemovedMachineIsTakenBack(t *testing.T) {
 	u := newTestUser(t)
 	here, old := u.machine(t, "laptop"), u.machine(t, "old")
 	m := listsMachine(t, here, old)
@@ -59,28 +68,21 @@ func TestAListChangeFromASuspendedMachineIsTakenBack(t *testing.T) {
 		t.Fatal("setup: the offer was not applied")
 	}
 
-	// The user certifies a new shared key and only this machine again, so "old" is
-	// suspended.
-	u.rotate(t)
-	again := u.chainFor(here.private, "laptop")
-	here.Chain = &again
-	if err := m.StoreChain(again); err != nil {
-		t.Fatal(err)
-	}
+	putRemoval(t, m, u.remove(t, old.PeerID))
 	if n := len(m.trustedListChanges(u.id)); n != 0 {
-		t.Fatalf("%d changes from a suspended machine are trusted", n)
+		t.Fatalf("%d changes from a removed machine are trusted", n)
 	}
 	if err := m.ApplyUserLists(here); err != nil {
 		t.Fatal(err)
 	}
 	if m.IsVerified(colleague) {
-		t.Error("the suspended machine's verification still stands here")
+		t.Error("the removed machine's verification still stands here")
 	}
 	if m.Label(colleague) == "my manager" {
-		t.Error("the suspended machine's label still stands here")
+		t.Error("the removed machine's label still stands here")
 	}
 	if _, ok := m.FindOffer(room); ok {
-		t.Error("the suspended machine's offer still stands here")
+		t.Error("the removed machine's offer still stands here")
 	}
 }
 
@@ -115,7 +117,7 @@ func TestAHandWrittenRoomNameInTheListsIsIgnored(t *testing.T) {
 	}
 }
 
-// A label taken back from a suspended machine leaves the colleague with no name, shown
+// A label taken back from a removed machine leaves the colleague with no name, shown
 // by their claim with the end of their key (D-316).
 func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
 	u := newTestUser(t)
@@ -138,12 +140,7 @@ func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
 	if m.Label(colleague) != "my manager" {
 		t.Fatalf("setup: label %q", m.Label(colleague))
 	}
-	u.rotate(t)
-	again := u.chainFor(here.private, "laptop")
-	here.Chain = &again
-	if err := m.StoreChain(again); err != nil {
-		t.Fatal(err)
-	}
+	putRemoval(t, m, u.remove(t, old.PeerID))
 	if err := m.ApplyUserLists(here); err != nil {
 		t.Fatal(err)
 	}

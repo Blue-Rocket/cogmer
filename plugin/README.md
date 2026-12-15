@@ -79,7 +79,7 @@ stop.
 | `peer-pair [their pairing string] [what you call them]` | pair with a colleague by comparing two words in your browser; given the reply to your invitation link, open its page, where your passkey confirms it |
 | `start` | open the page where your passkey makes your identity or adds this machine, which then shows each next step until a colleague has joined you; in a cloud task with no identity, print the link where your passkey approves the task |
 | `self-status` | who you are, what you send colleagues, whether they can reach you, and which versions are running |
-| `self-machines` | open the page where you rename and remove your machines, or recover with your passkey |
+| `self-machines` | open the page where you rename and remove your machines |
 | `self-name [what people should call you]` | show or set the name other people see for you |
 | `self-stop` | stop the daemon on this machine; nothing is captured or shared until a new session starts one |
 | `self-restart` | stop the daemon and start it again, without a new session |
@@ -92,10 +92,10 @@ your browser to make your identity, and, if you are new to cogmer, asks for the 
 will see. Your identity is a passkey for the
 site `cogmer.ai`, the domain this plugin names in `service-domain.txt`, which your device makes and keeps, as it keeps the passkeys of other sites,
 and syncs through your Apple or Google account. The page sends you to `cogmer.ai`, where you tap
-your passkey twice: once to make it, and once to sign your first key and where this machine
+your passkey twice: once to make it, and once to sign where this machine
 runs, on a computer you control, which your colleagues' machines require your passkey to have signed, and,
 if you came from a cloud task's page, that task as well; again
-for each machine you add, to sign where it runs; and again whenever you certify a new shared key; that page shows what you are signing before your device asks. A machine brought back from a copy under a new key with `cogmer rekey` is refused by your colleagues' machines until your passkey signs where it runs, and keeps everything it holds until then: `/cogmer:self-status` and a line on your screen at the start of each Claude Code session on it say so, and `/cogmer:self-machines` opens its page, where you sign. The model in your session is not given that line. For a hosted machine its operator emails you a link to its page, `https://<id>.cogmer.ai/#custody`, where one tap of your passkey signs. This plugin
+for each machine you add, to sign where it runs; and again to rename or remove a machine; that page shows what you are signing before your device asks. A machine brought back from a copy under a new key with `cogmer rekey` is refused by your colleagues' machines until your passkey signs where it runs, and keeps everything it holds until then: `/cogmer:self-status` and a line on your screen at the start of each Claude Code session on it say so, and `/cogmer:self-machines` opens its page, where you sign. The model in your session is not given that line. For a hosted machine its operator emails you a link to its page, `https://<id>.cogmer.ai/#custody`, where one tap of your passkey signs. This plugin
 does not run what an earlier cogmer left on a machine, either an identity made before passkeys from
 a recovery phrase of 18 words or the data of a cogmer from before identities, such as 0.10.5: it
 leaves your identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the
@@ -103,7 +103,10 @@ start of each session say so. Run the backup script you were sent, which moves t
 `cogmer-backup-<time>` folder in your home folder, writes each room's prompts and answers there as
 a Markdown file, and removes this plugin; then install cogmer again, as a new user, with a new
 passkey identity and no rooms. A second machine is added with your passkey: on the new machine, the
-page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. Colleagues who
+page asks for it, your passkey signs where that machine runs, and one of your machines that is on adds it. If none
+of your machines answers, as after you lose every one, the page offers to go on without them: the
+new machine asks again for the name colleagues will see, finds your other machines in the copy
+`id.cogmer.ai` keeps, and takes your colleagues and rooms from the first of them that answers later. Colleagues who
 verified you once see your turns from every one of your machines, each with the machine's name.
 
 ## Sessions in the cloud
@@ -179,10 +182,11 @@ not be unpacked, so that a session asked why a command does not work answers fro
   syncs with how much it keeps, and, for each machine whose turns it deleted, the last turn it
   deleted. With no file, as on a
   computer of your own, your machine keeps every turn and says nothing of it.
-- Everything your machine sends carries the certificates that tie it to you: your identifier, the
-  version of your machines' shared key, and this machine's name and number. Your own machines
-  also send each other the shared key, your list of colleagues with their labels and whether you
-  verified them, and your list of rooms.
+- Everything your machine sends carries the record that ties it to you, which your passkey and
+  this machine both signed: your identifier, this machine's name and number, and where you said it
+  runs. Your own machines also send each other those records of each of your machines, which
+  machines each one added, your list of colleagues with their labels and whether you verified
+  them, and your list of rooms.
 - An invitation your machine sends to an enclave carries the enclave's founding: who created it,
   the random value its identifier was made from and the operators it allows, which the invited
   colleague's machine checks against the room's identifier so that it can tell them, before they
@@ -191,7 +195,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   cogmer's commitments, so that colleagues of other domains are shown it.
 - A cloud session you approve holds its own key. It fetches from your machines your list of
   colleagues with their labels, addresses and whether you verified them, your list of rooms, and
-  your machines' names and addresses, but never the shared key. Anything that runs in that session,
+  your machines' names and addresses. Anything that runs in that session,
   including the model's shell, can read its key and these lists.
 - A passkey identity's cloud session prints a link to a page that `cogmer.ai` serves beside the
   signing page, at `sign.cogmer.ai/sign/cloud.html`. On it you approve the session for the room with your
@@ -233,19 +237,18 @@ not be unpacked, so that a session asked why a command does not work answers fro
   and relay in place of cogmer's for each item below, and its users share rooms with cogmer's. Whoever serves it sees
   your network address each time you sign, and supplies the script that chooses what your passkey
   signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
-  could no longer certify a new shared key, though everything signed before still verifies. The
+  could no longer add, rename or remove a machine, though everything signed before still verifies. The
   gain is that nobody, cogmer included, can copy your identity's key.
-- Each of your machines sends `id.cogmer.ai` the chain of your shared-key certificates, your
-  passkey's credential and the certificates that name your hosted machines whenever a key is
-  certified, and its own certificate and custody record when it is made and whenever either changes,
-  so that a new machine can recover your identity with your passkey after you lose every machine, so
-  that the passkey page can send you back to a hosted machine's page your passkey was not made on,
-  which it checks against that copy, and so that a cloud task you approve from any browser, a phone's
-  included, reaches your machines. These are public records your passkey or your shared key signed:
-  cogmer learns them, which includes each of your machines' keys and names and where you said each
-  runs, and when you certify a key, as its relay sees each machine's key when the machine connects.
-  It can withhold them or serve an old copy, which would stop a recovery or leave a task without your
-  machines, but cannot forge them.
+- Each of your machines sends `id.cogmer.ai` the record your passkey and the machine signed of where
+  it runs, with your passkey's credential, when the machine is made and whenever the record changes,
+  and a hosted machine also sends the certificates that name it, so that a new machine finds your
+  machines from your passkey alone and can go on as yours after you lose every machine, so that the
+  passkey page can send you back to a hosted machine's page your passkey was not made on, which it
+  checks against that copy, and so that a cloud task you approve from any browser, a phone's
+  included, reaches your machines. These are public records: cogmer learns them, which includes each
+  of your machines' keys and names and where you said each runs, as its relay sees each machine's key
+  when the machine connects. It can withhold them or serve an old copy, which would leave a new
+  machine or a task without your machines, but cannot forge them.
 - When your daemon makes your identity, it fetches cogmer's certificate of your domain from
   `https://id.cogmer.ai/operator.json`, or from `id.` and your organization's domain under a plugin
   that names it, and makes no identity under a domain cogmer has not certified. It fetches the certificate
@@ -310,9 +313,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   many bytes pass. `wake.cogmer.ai` receives a request naming your page's address, from your
   browser's network address, before each request you make on the page. When your page has made
   your identity on a new hosted machine, it sends `account.cogmer.ai` the code from your sign-up,
-  your machine's public keys and your passkey's identifier, from your browser's network address,
-  so that cogmer certifies the machine as one it hosts for you. When you finish setting up a
-  machine from its page, the page sends the same keys and identifier to `account.cogmer.ai` with
+  the record your passkey signed of where your machine runs and your passkey's identifier, from your
+  browser's network address, so that cogmer certifies the machine as one it hosts for you. When you
+  finish setting up a machine from its page, the page sends the same record and identifier to `account.cogmer.ai` with
   your passkey's signature over a challenge from it.
 - cogmer's relay, at `relay.cogmer.ai`, connects this machine to every other machine it reaches,
   wherever each one is, and carries what passes between them. The one exception is a hosted machine

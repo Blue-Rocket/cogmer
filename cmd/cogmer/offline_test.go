@@ -57,9 +57,6 @@ func newOfflinePeer(t *testing.T, roomID, roomName string) *offlinePeer {
 	// cogmer's stamp service).
 	u := newTestUser(t)
 	id := u.machine(t, "machine")
-	if err := saveSharedKey(u.shared, u.version); err != nil {
-		t.Fatal(err)
-	}
 	if err := m.Invite(roomID, id.Peer()); err != nil {
 		t.Fatal(err)
 	}

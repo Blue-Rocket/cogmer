@@ -400,7 +400,7 @@ func (m *Membership) HostingOf(user string) []Hosting {
 }
 
 // HostedBy is each operator that hosts a machine of user that counts now: one this
-// machine holds a current certificate for, from its user's shared key, that is not
+// machine holds a current certificate for, whose custody record verifies and that is not
 // removed. An operator whose certificate this machine would refuse is named with the
 // reason.
 func (m *Membership) HostedBy(user string, now time.Time) []uiHosted {
@@ -414,7 +414,7 @@ func (m *Membership) HostedBy(user string, now time.Time) []uiHosted {
 	best := map[string]HostedLink{}
 	for _, h := range all {
 		ms, ok := st.Machines[h.Machine.Machine]
-		if !ok || !ms.Current || ms.Removed || ms.Disowned {
+		if !ok || ms.Removed {
 			continue
 		}
 		link, err := h.Verify(user, h.Machine.Machine)

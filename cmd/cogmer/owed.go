@@ -14,9 +14,8 @@ import (
 
 // A hosted machine keeps a file in its state directory that says only whether any
 // machine lacks something this one holds: an event of a room, judged from what each
-// machine's last poll of the room said it held, or a removal or a new shared key not
-// yet acknowledged (D-225, a machine sends each removal and new shared key to every
-// colleague it knows until each acknowledges). What starts and stops hosted machines
+// machine's last poll of the room said it held, or a removal not yet acknowledged (D-225, a
+// machine sends each removal to every colleague it knows until each acknowledges). What starts and stops hosted machines
 // reads it when the machine stops, so that a machine that owes something is woken by a
 // poll that would otherwise find it asleep. A file that is missing or unreadable counts
 // as owing (D-351, a hosted machine keeps a file that says whether any machine lacks
@@ -31,7 +30,7 @@ var (
 	owedNo  = []byte("0\n")
 )
 
-// owedPushFor is how long after it was first owed a removal or a new shared key counts
+// owedPushFor is how long after it was first owed a removal counts
 // as owed here. Attempts are made only while the machine runs, so a record owed to a
 // target that never answers, such as a cloud session that has ended, would otherwise
 // keep a machine that is mostly stopped owing for much longer than D-268's week of

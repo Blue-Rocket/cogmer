@@ -1,48 +1,8 @@
 {
   "keys": {
     "Master": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-    "Shared": "ed25519:VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
+    "User": "p256:A9tYCdUA3sLaO5IUB0-Ss3jx0vGVh7imEtNO0F-XcmY6@example.test",
     "Machine": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8"
-  },
-  "shared": {
-    "scheme": 1,
-    "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-    "version": 3,
-    "sharedKey": "ed25519:VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
-    "signature": "uY1adP2WvaCsxTAkP3M5iNw3nZFSV7vxf7oH5L611XNmEYWi5Css2ciQ7vQiQR0s3MuRzkbE8ptAqULsUTtPDQ"
-  },
-  "machine": {
-    "scheme": 1,
-    "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-    "sharedVersion": 3,
-    "machine": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
-    "kind": "machine",
-    "name": "laptop Ünïcode",
-    "serial": 7,
-    "signature": "i3n6JejSsIjRZ_Tzk3f3j21JjMU2rJcyX79Ve1mtWOskwOzw0rX7XdlUuAmmJddK824AWP3n6nOXcao-O6dfDQ"
-  },
-  "machineChain": {
-    "shared": {
-      "scheme": 1,
-      "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-      "version": 3,
-      "sharedKey": "ed25519:VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
-      "signature": "uY1adP2WvaCsxTAkP3M5iNw3nZFSV7vxf7oH5L611XNmEYWi5Css2ciQ7vQiQR0s3MuRzkbE8ptAqULsUTtPDQ"
-    },
-    "machine": {
-      "scheme": 1,
-      "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-      "sharedVersion": 3,
-      "machine": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
-      "kind": "machine",
-      "name": "laptop Ünïcode",
-      "serial": 7,
-      "signature": "i3n6JejSsIjRZ_Tzk3f3j21JjMU2rJcyX79Ve1mtWOskwOzw0rX7XdlUuAmmJddK824AWP3n6nOXcao-O6dfDQ"
-    }
-  },
-  "hashes": {
-    "machine": "2d7be99d1cdc10584871bf5db494ccd6e50008211180f6134d0abd9ac708b567",
-    "shared": "fe6ce075b743b8cb91e27a3401a8a5b2a519f88870b900c4e2a2dcd520dc870f"
   },
   "listChange": {
     "record": {
@@ -56,48 +16,7 @@
     },
     "hash": "536f81b32b13052b76c34f84eb70ff093567f270dea0fd9f14b619d64596f9a4"
   },
-  "eventsV4": [
-    {
-      "eventId": "0001790000000-v4-machine",
-      "peerId": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-      "peerSequence": 1,
-      "roomId": "room-a",
-      "timestamp": "2026-10-24T12:00:00Z",
-      "userId": "ana",
-      "userDisplayName": "Ana Ünïcode",
-      "machineId": "laptop",
-      "originSessionId": "session-1",
-      "eventType": "USER_PROMPT",
-      "content": "a turn signed for a user",
-      "metadata": {"n":1},
-      "signature": "5MQdL4W9RKSEs4BvRe8_E5kNJbSqGdImEl1iBBfrvo-C7BE_mKPHTmMQIlzmJVsme4PpMf870TYCA5qExGNgDw",
-      "sigVersion": 4,
-      "signer": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
-      "identityVersion": 3,
-      "removalsSeen": [
-        "28ae7a933d53ffb32f481403d4d9f28eea2c1db418f9d8e5cd07419f0a7c66c5"
-      ],
-      "chain": {
-        "shared": {
-          "scheme": 1,
-          "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-          "version": 3,
-          "sharedKey": "ed25519:VRVPQgZepaG-oFRjgmviaE65LfksEAAnqrquV8pVQgc",
-          "signature": "uY1adP2WvaCsxTAkP3M5iNw3nZFSV7vxf7oH5L611XNmEYWi5Css2ciQ7vQiQR0s3MuRzkbE8ptAqULsUTtPDQ"
-        },
-        "machine": {
-          "scheme": 1,
-          "user": "ed25519:vHy8tWNjdfodgkNNRmck2SN39TuYBpXdSdJtDOEiBaU",
-          "sharedVersion": 3,
-          "machine": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
-          "kind": "machine",
-          "name": "laptop Ünïcode",
-          "serial": 7,
-          "signature": "i3n6JejSsIjRZ_Tzk3f3j21JjMU2rJcyX79Ve1mtWOskwOzw0rX7XdlUuAmmJddK824AWP3n6nOXcao-O6dfDQ"
-        }
-      }
-    }
-  ],
+  "eventsV4": [{"eventId":"0001790000000-v4-machine","peerId":"p256:A9tYCdUA3sLaO5IUB0-Ss3jx0vGVh7imEtNO0F-XcmY6@example.test","peerSequence":1,"roomId":"room-a","timestamp":"2026-10-24T12:00:00Z","userId":"ana","userDisplayName":"Ana Ünïcode","machineId":"laptop","originSessionId":"session-1","eventType":"USER_PROMPT","content":"a turn signed for a user","metadata":{"n":1},"signature":"UhJyDPD8y_DJnjU2R24jHJT8XKZHDJOBMWdipu5WIUY77aiZYy8rwgAKGnxQT2aYjdvlK3Jx9DQhXIKjh1q0Cw","sigVersion":4,"signer":"ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8","removalsSeen":["28ae7a933d53ffb32f481403d4d9f28eea2c1db418f9d8e5cd07419f0a7c66c5"],"chain":{"custody":{"scheme":14,"user":"p256:A9tYCdUA3sLaO5IUB0-Ss3jx0vGVh7imEtNO0F-XcmY6@example.test","machine":"ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8","name":"laptop Ünïcode","serial":7,"where":"controlled","signature":"IQlGUShQRYxCOTF01GmRnfP6Pe3qrlD7ozx2DHFNU1a_0TmEXv85Yjlb7JcbUcNi4LddyT3Vjmb_BKXE9DVsCA","assertion":{"authenticatorData":"myY_vLWJhTE3sz3cr6W8xUA0ZOrU2nZtD4GTSL-NRywFAAAAAA","clientDataJSON":"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiR1NKbTdrSzFnLXdKSUdVUHVyUHJpZzVKcmhWc2FTM1RoeTNFSWYtdUlkVSIsIm9yaWdpbiI6Imh0dHBzOi8vc2lnbi5leGFtcGxlLnRlc3QiLCJjcm9zc09yaWdpbiI6ZmFsc2V9","signature":"MEUCICJ-xOPclGSnhLZ91izAxNJqImdALqc67uiaggPAVk5vAiEA8vPxU7H807d06xEi16AtLHJY3FackW8QAwh5uPeqIbI"}}}}],
   "machineSAS": {
     "machineA": "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8",
     "nonceA": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -45,9 +44,9 @@ func TestAPasskeyUsersMachineCountsOnlyWithItsCustodyRecord(t *testing.T) {
 	other := newPasskeyUser(t, "someone-else")
 	machine, second := stateKeyFrom("custody-user/machine"), stateKeyFrom("custody-user/second")
 	m := testMembership(t)
-	bare := Chain{Shared: u.share(1), Machine: u.certify(1, machine, KindMachine, "laptop", 1), Stamp: testStamp(t, u.id())}
-	if _, err := m.checkLiveChain(u.id(), machine.id, bare, now); err == nil || !strings.Contains(err.Error(), "of where it runs") {
-		t.Fatalf("a machine with no custody record was accepted, or refused for another reason: %v", err)
+	bare := Chain{Stamp: testStamp(t, u.id())}
+	if _, err := m.checkLiveChain(u.id(), machine.id, bare, now); err == nil {
+		t.Fatal("a machine with no custody record was accepted")
 	}
 	good := bare
 	good.Custody = testCustody(t, u.p.key, u.id(), machine.priv)
@@ -68,15 +67,14 @@ func TestAPasskeyUsersMachineCountsOnlyWithItsCustodyRecord(t *testing.T) {
 			t.Errorf("a custody record %s was accepted", name)
 		}
 	}
-	for _, where := range []string{"held", "", "Controlled"} {
+	for _, where := range []string{"held", "", "Controlled", "cloud"} {
 		if NewCustody(u.id(), machine.id, "laptop", 1, where).checkShape() == nil {
 			t.Errorf("a custody record saying %q was accepted", where)
 		}
 	}
 }
 
-// A user made on the identity page signs, after the first certificate, that the machine runs
-// on a computer they control, and a hosted machine's answer is always hosted (D-373).
+// A user made on the identity page signs that the machine runs on a computer they control, and a hosted machine's answer is always hosted (D-373, the user's passkey attests where each of their machines runs).
 func TestMakingAUserSignsWhereTheMachineRunsAndAHostedMachineSaysItIsHosted(t *testing.T) {
 	m := newMachine(t)
 	p := newSoftPasskey(t)
@@ -94,8 +92,8 @@ func TestMakingAUserSignsWhereTheMachineRunsAndAHostedMachineSaysItIsHosted(t *t
 	}
 }
 
-// A machine of a passkey user that carries no custody record, as after it was added from
-// another, says so on its page, and the passkey's signature over where it runs joins its
+// A machine of a passkey user that carries no custody record, as after it was given a new key,
+// says so on its page, and the passkey's signature over where it runs joins its
 // chain (D-373).
 func TestAMachineWithNoCustodyRecordSignsOneFromItsPage(t *testing.T) {
 	m := newMachine(t)
@@ -133,8 +131,8 @@ func TestAColleaguesHostedMachineIsShownWithTheirDomain(t *testing.T) {
 	m := testMembership(t)
 	held := signedTestCustody(t, u.p.key, NewCustody(u.id(), box.id, "build-box", 1, CustodyHosted), box.priv)
 	for _, c := range []Chain{
-		{Shared: u.share(1), Machine: u.certify(1, laptop, KindMachine, "laptop", 1), Custody: testCustody(t, u.p.key, u.id(), laptop.priv)},
-		{Shared: u.share(1), Machine: u.certify(1, box, KindMachine, "build-box", 2), Custody: &held},
+		{Custody: testCustody(t, u.p.key, u.id(), laptop.priv)},
+		{Custody: &held},
 	} {
 		if err := m.StoreChain(c); err != nil {
 			t.Fatal(err)
@@ -144,38 +142,6 @@ func TestAColleaguesHostedMachineIsShownWithTheirDomain(t *testing.T) {
 	got := m.HostedMachines(u.id())
 	if len(got) != 1 || got[0].Machine != "build-box" || got[0].Domain != domain {
 		t.Errorf("the colleague's hosted machines are %+v, not build-box hosted by %s", got, domain)
-	}
-}
-
-// A passkey user's machine counts only with a custody record their passkey signed, and a record
-// answers only that the machine runs on a computer the user controls or one their domain's operator
-// hosts (D-373, the user's passkey attests where each of their machines runs).
-func TestAPasskeyUsersMachineCountsOnlyWithACustodyRecordOfAKnownAnswer(t *testing.T) {
-	a := newMachine(t)
-	p := newSoftPasskey(t)
-	user := makePasskeyUser(t, a, p)
-	key := stateKeyFrom("machine")
-	machine := key.id
-	for _, c := range []struct {
-		where string
-		ok    bool
-	}{{"", false}, {CustodyControlled, true}, {CustodyHosted, true}} {
-		link := ChainLink{User: user, Machine: machine, Kind: KindMachine}
-		if c.where != "" {
-			cust := NewCustody(user, machine, "laptop", 1, c.where)
-			link.Custody = &cust
-		}
-		if err := checkCustody(user, link); (err == nil) != c.ok {
-			t.Errorf("a machine with a record of %q: %v", c.where, err)
-		}
-	}
-	cust := testCustody(t, p, user, key.priv)
-	cust.Where = "cloud"
-	h := cust.Hash()
-	asserted := p.assert(t, h[:])
-	cust.Assertion = &asserted
-	if err := cust.VerifyFor(user, machine); err == nil {
-		t.Error("a custody record answering cloud verified")
 	}
 }
 
@@ -198,7 +164,7 @@ func TestACustodyRecordCountsOnlyWithItsMachinesOwnSignature(t *testing.T) {
 		if err := c.VerifyFor(u.id(), machine.id); err == nil {
 			t.Errorf("a record %s verified", name)
 		}
-		chain := Chain{Shared: u.share(1), Machine: u.certify(1, machine, KindMachine, "laptop", 1), Stamp: testStamp(t, u.id()), Custody: &c}
+		chain := Chain{Stamp: testStamp(t, u.id()), Custody: &c}
 		if _, err := m.checkLiveChain(u.id(), machine.id, chain, time.Now()); err == nil {
 			t.Errorf("a chain whose custody record is %s passed a live act", name)
 		}

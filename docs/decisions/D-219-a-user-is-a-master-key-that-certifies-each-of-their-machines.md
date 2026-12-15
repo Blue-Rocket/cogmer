@@ -1,6 +1,6 @@
 # D-219 — A user is a master key that certifies each of their machines
 
-**Date:** 2026-10-18 · **Status:** not built · **Areas:** identity, pairing, admission
+**Date:** 2026-10-18 · **Status:** active · **Areas:** identity, pairing, admission
 
 **Decision.** A user is a master key, so that a colleague verifies the user once and any machine the user adds later speaks for the user. The master key is a passkey for the site of the user's domain (D-309, a user's master key is a passkey for their domain's site). The master key certifies each machine's own key, with the name the user gave the machine (D-445, a machine's certificate is the custody record its user's passkey signs, and a user has no shared key), and each cloud task's key (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room). A machine signs its events with its own key and its own sequence, and sends its certificate with them, so a receiver checks the links back to the master key it recorded.
 

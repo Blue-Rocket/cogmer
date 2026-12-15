@@ -7,29 +7,30 @@ import (
 
 // --- the first run's one assertion ---
 //
-// A user's first run has the passkey sign several records at once: the first shared-key
-// certificate, the custody record of the first machine and, when the first run starts from a
-// cloud task or from an invitation, the task's certificate or the acceptance. Each is shown on
+// A user's first run has the passkey sign several records at once: the custody record of the first
+// machine and, when the first run starts from a cloud task or from an invitation, the task's
+// certificate or the acceptance. Each is shown on
 // the signing page, and the passkey signs once, over a record that names the hash of each, so
 // that making an identity takes two taps of the passkey, one that makes it and one that signs,
 // where one assertion over each record took four (D-397, a first run's records are signed by
 // one passkey assertion over a record that names each of their hashes).
 //
-// The record is a passkey's record under scheme 9 and the tag peer-room/first-run/v9. An
+// The record is a passkey's record under scheme 15 and the tag peer-room/first-run/v15, whose
+// fields after the scheme are the hashes of the custody record, the task's certificate and the
+// acceptance, each a string of 32 bytes or empty. An
 // assertion over it travels inside each record it covers, beside that record's own fields, and
 // a receiver accepts it for a record when the first-run record names that record's hash and the
 // assertion verifies over the first-run record's hash. Each record's hash begins with its own
 // tag, so a hash in one slot cannot be another kind of record's. A later format takes a new
 // number, and this one is never edited, since receivers hold chains that carry it.
 
-const firstRunScheme = 9
+const firstRunScheme = 15
 
-// FirstRun names, by hash, the records one passkey assertion signs in a user's first run. Shared
-// and Custody are always set; Task is the cloud task's certificate the first run approves, and
-// Accepts the acceptance of an invitation, each empty when the first run has none.
+// FirstRun names, by hash, the records one passkey assertion signs in a user's first run. Custody
+// is always set; Task is the cloud task's certificate the first run approves, and Accepts the
+// acceptance of an invitation, each empty when the first run has none.
 type FirstRun struct {
 	Scheme  int    `json:"scheme"`
-	Shared  string `json:"shared"`
 	Custody string `json:"custody"`
 	Task    string `json:"task,omitempty"`
 	Accepts string `json:"accepts,omitempty"`
@@ -55,12 +56,12 @@ func (f FirstRun) signingBytes() ([]byte, error) {
 		return nil, unknownScheme("first-run record", f.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/first-run/v9")
+	b.str(protocolNamespace + "/first-run/v15")
 	b.num(firstRunScheme)
 	for _, slot := range []struct {
 		name, value string
 		required    bool
-	}{{"shared-key certificate", f.Shared, true}, {"custody record", f.Custody, true}, {"task", f.Task, false}, {"acceptance", f.Accepts, false}} {
+	}{{"custody record", f.Custody, true}, {"task", f.Task, false}, {"acceptance", f.Accepts, false}} {
 		raw, err := hashSlot(slot.name, slot.value, slot.required)
 		if err != nil {
 			return nil, err
@@ -73,14 +74,12 @@ func (f FirstRun) signingBytes() ([]byte, error) {
 // Hash is the challenge the passkey signs.
 func (f FirstRun) Hash() [32]byte { return recordHash(f.signingBytes()) }
 
-// firstRunSlot is the field of a first-run record that may name a record of one kind: a first
-// shared-key certificate, a custody record, a cloud task's certificate, or the acceptance of an
-// invitation link. A record of any other kind has none, and no first run covers it.
+// firstRunSlot is the field of a first-run record that may name a record of one kind: a custody
+// record, a cloud task's certificate, or the acceptance of an invitation link. A record of any other kind has none, and no first run covers it.
 type firstRunSlot int
 
 const (
 	slotNone firstRunSlot = iota
-	slotShared
 	slotCustody
 	slotTask
 	slotAccepts
@@ -92,8 +91,6 @@ const (
 // named is the hash the record names in slot, or "" for none.
 func (f FirstRun) named(slot firstRunSlot) string {
 	switch slot {
-	case slotShared:
-		return f.Shared
 	case slotCustody:
 		return f.Custody
 	case slotTask:

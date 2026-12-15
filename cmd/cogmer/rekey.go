@@ -19,10 +19,10 @@ import (
 // the copy, so under that key it would issue again sequence numbers its colleagues hold
 // for other events (D-249, each key that signs in a room counts its own sequence from 1).
 // `cogmer rekey`, run by the operator on the stopped state directory before the daemon's
-// first start, gives the machine a new key that the copied shared key certifies under the
-// machine's own name and kind (D-367, a machine restored from a copy taken while it ran is
-// given a new key, and its old key is retired with every event it signed still counting). The
-// machine then waits for the user's passkey (restored.go), whose one assertion signs the custody
+// first start, gives the machine a new key, which nothing certifies until the user's passkey
+// does (D-367, a machine restored from a copy taken while it ran is given a new key, and its old
+// key is retired with every event it signed still counting). The machine keeps its name, and
+// then waits for the user's passkey (restored.go), whose one assertion signs the custody
 // record of the new key, with the next serial of the counter the copied identity.json holds
 // (D-445, a machine's certificate is the custody record its user's passkey signs), and the
 // retirement of the old key, which the mark of the restore names. Both exist only from that
@@ -50,15 +50,13 @@ func runRekey(args []string) {
 		fmt.Fprintf(os.Stderr, "cogmer rekey: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("retired %s and certified %s in its place\n", r.Old, r.New)
+	fmt.Printf("gave this machine the key %s in place of %s, which the user's passkey retires when it signs where the machine runs\n", r.New, r.Old)
 }
 
 // rekeyStateDirectory gives the machine whose state directory is dir a new key, as
 // `cogmer rekey` says. It refuses while a daemon answers at the addresses this process
 // would serve, for a machine that speaks for no user, which makes a key of its own at its
-// first start, for a user with no passkey, since only the passkey retires the old key, and
-// when the directory's shared key is not the user's current one, since only the current
-// shared key certifies a machine.
+// first start, and for a user with no passkey, since only the passkey retires the old key.
 func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if where, ok := daemonAnswers(); ok {
 		return rekeyResult{}, fmt.Errorf("a daemon answers at %s; stop it before giving its machine a new key", where)
@@ -89,13 +87,6 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if !IsP256ID(id.User) {
 		return rekeyResult{}, errors.New("this machine's user has no passkey, which alone retires the old key")
 	}
-	_, version, held, err := loadSharedKeyIn(dir)
-	if err != nil {
-		return rekeyResult{}, err
-	}
-	if !held {
-		return rekeyResult{}, errors.New("this machine holds no shared key, so it cannot certify a new key of its own")
-	}
 	members, err := OpenMembership()
 	if err != nil {
 		return rekeyResult{}, err
@@ -104,10 +95,7 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if err := members.StoreChain(*id.Chain); err != nil {
 		return rekeyResult{}, err
 	}
-	if current := members.UserState(id.User, nil).Current; current != version {
-		return rekeyResult{}, fmt.Errorf("this machine holds shared key version %d and the user's current one is %d, so it cannot certify a key", version, current)
-	}
-	old := id.Chain.Machine.Machine
+	old := id.PeerID
 
 	priv, err := pendingKey(keyFile)
 	if err != nil {
@@ -117,24 +105,12 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if key == old {
 		return rekeyResult{}, errors.New("the new key is the old one")
 	}
-	if certs, _ := members.displayCerts(id.User); certs[key].Machine != key {
-		kind := id.Chain.Machine.Kind
-		if kind == "" {
-			kind = KindMachine
-		}
-		if _, err := certifyMachineIn(dir, members, id.User, key, id.Chain.Machine.Name, kind); err != nil {
-			return rekeyResult{}, err
-		}
-	}
-	chain, ok := chainFromRecords(members, id.User, key)
-	if !ok {
-		return rekeyResult{}, errors.New("the new key's certificate does not make a chain that verifies")
-	}
+	// The new key's chain carries the user's stamp and domain and no custody record, which the
+	// passkey signs for it (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it runs); the machine keeps the name its old record gave it.
 	next := id
 	next.PeerID = key
-	next.Chain = &chain
-	next.MachineID = chain.MachineName()
-	next.Chain.Hosting = nil
+	next.MachineID = id.ownName()
+	next.Chain = &Chain{Stamp: id.Chain.Stamp, Domain: id.Chain.Domain}
 	buf, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return rekeyResult{}, err
@@ -186,13 +162,13 @@ func finishRekey(idPath, keyFile string, pending []byte) (rekeyResult, error) {
 	if prev.Chain == nil {
 		return rekeyResult{}, fmt.Errorf("%s names no chain, so the key to retire is not known", idPath)
 	}
-	if err := markRestored(filepath.Dir(idPath), prev.Chain.Machine.Machine); err != nil {
+	if err := markRestored(filepath.Dir(idPath), prev.PeerID); err != nil {
 		return rekeyResult{}, err
 	}
 	if err := os.Rename(idPath+rekeyNew, idPath); err != nil {
 		return rekeyResult{}, err
 	}
-	return rekeyResult{Old: prev.Chain.Machine.Machine, New: next.PeerID}, nil
+	return rekeyResult{Old: prev.PeerID, New: next.PeerID}, nil
 }
 
 // pendingKey is the new key of a re-key: the one an earlier re-key wrote beside keyFile and did

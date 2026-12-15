@@ -246,7 +246,7 @@ func (m *Membership) hostedLinkOf(user, key string, now time.Time) (HostedLink, 
 	if len(all) == 0 {
 		return HostedLink{}, false
 	}
-	if ms, ok := m.UserState(user, nil).Machines[key]; !ok || !ms.Current || ms.Removed || ms.Disowned {
+	if ms, ok := m.UserState(user, nil).Machines[key]; !ok || ms.Removed {
 		return HostedLink{}, false
 	}
 	var best HostedLink

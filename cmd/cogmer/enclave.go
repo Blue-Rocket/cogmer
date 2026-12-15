@@ -191,7 +191,7 @@ func enclaveRefusalOf(id *Identity, cloud bool, custodians []string) string {
 	if cloud {
 		return ""
 	}
-	link := ChainLink{User: id.User, Kind: id.Chain.Machine.Kind, Machine: id.PeerID, Custody: id.Chain.Custody}
+	link := ChainLink{User: id.User, Kind: KindMachine, Machine: id.PeerID, Custody: id.Chain.Custody}
 	if h := id.Chain.Hosting; h != nil {
 		if hl, err := h.Verify(id.User, id.PeerID); err == nil {
 			link.Hosted = &hl

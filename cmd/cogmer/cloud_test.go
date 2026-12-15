@@ -109,7 +109,7 @@ func TestEachSessionKeyNumbersItsOwnEventsFromOne(t *testing.T) {
 // and a task none renews pauses its sharing), and keeps the removal on a.
 func removeTask(t *testing.T, a, c *machine) {
 	t.Helper()
-	rem, err := NewRemoval(a.d.id.User, c.d.id.PeerID, true)
+	rem, err := NewRemoval(a.d.id.User, c.d.id.PeerID, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

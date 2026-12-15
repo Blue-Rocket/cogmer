@@ -649,7 +649,6 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/names/noticed", sessionAction(d.handleNamesNoticed))
 	mux.HandleFunc("/names/name", sessionAction(d.handleNamesName))
 	mux.HandleFunc("/names/later", sessionAction(d.handleNamesLater))
-	mux.HandleFunc("/identity/notice/dismiss", sessionAction(d.handleKeyNoticeDismiss))
 	mux.HandleFunc("/room/guests", sessionAction(d.handleGuestChange))
 	mux.HandleFunc("/offer/send", sessionAction(d.handleSendOffer))
 	mux.HandleFunc("/pair/new", sessionAction(d.handlePairNew))

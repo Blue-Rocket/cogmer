@@ -89,30 +89,13 @@ type hostedFixture struct {
 	chain   Chain
 }
 
-// hostedUser is a passkey user with one shared key, under version 1, shaped as stateUser
-// is so that a fixture reads the same.
+// hostedUser is a passkey user, shaped so that a fixture reads its identifier without a test.
 type hostedUser struct {
-	p    *passkeyUser
-	t    testing.TB
-	cert *SharedKeyCert
+	p *passkeyUser
+	t testing.TB
 }
 
 func (u *hostedUser) id() string { return u.p.id(u.t) }
-
-func (u *hostedUser) share(v uint64) SharedKeyCert {
-	if v != 1 {
-		u.t.Fatalf("a hostedUser has only version 1, not %d", v)
-	}
-	if u.cert == nil {
-		c := u.p.cert(u.t, "1", nil, nil)
-		u.cert = &c
-	}
-	return *u.cert
-}
-
-func (u *hostedUser) certify(v uint64, m stateKey, kind, name string, serial uint64) MachineCert {
-	return CertifyMachine(u.p.sharedKey("1").priv, u.id(), v, m.pub, kind, name, serial)
-}
 
 func newHostedFixture(t *testing.T, from, until time.Time) *hostedFixture {
 	t.Helper()
@@ -121,13 +104,11 @@ func newHostedFixture(t *testing.T, from, until time.Time) *hostedFixture {
 	withRoots(t, f.root)
 	op := signOperator(t, f.root, testDomain, f.opKey, from, until)
 	f.chain = Chain{
-		Shared:  f.user.share(1),
-		Machine: f.user.certify(1, f.machine, KindMachine, "hosted", 1),
 		Hosting: &Hosting{Operator: op,
 			Machine: CertifyHosted(f.opKey.priv, testDomain, f.user.id(), f.machine.pub, "k3x9q."+testDomain)},
 		Stamp: testStamp(t, f.user.id()),
 	}
-	cust := signedTestCustody(t, f.user.p.key, NewCustody(f.user.id(), f.machine.id, "machine", 1, CustodyHosted), f.machine.priv)
+	cust := signedTestCustody(t, f.user.p.key, NewCustody(f.user.id(), f.machine.id, "hosted", 1, CustodyHosted), f.machine.priv)
 	f.chain.Custody = &cust
 	return f
 }

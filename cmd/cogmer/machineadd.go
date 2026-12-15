@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,54 +18,53 @@ import (
 // one, signs the custody record of the new machine's key (D-373, the user's passkey attests where
 // each of their machines runs). The new machine then dials one of the user's machines, presenting in
 // its TLS certificate that record in place of a chain, and the machine it reaches, finding its own
-// user's passkey behind the record, certifies the new machine with the shared key and sends it, over
-// the same pinned connection, the shared key, the user's machines with their addresses and every
-// record of the user, the copied lists among them (D-228). A user with no passkey makes one on the
-// same visit to the signing page instead (D-397).
+// user's passkey and the new machine's key behind the record, puts the new machine on the user's
+// machine list under its own signature and sends it, over the same pinned connection, the user's
+// machines with their addresses and every record of the user, the machine list and the copied lists
+// among them (D-222, a machine tells every machine it knows of each machine it adds, until each has acknowledged; D-228, a user's colleagues, verifications, labels and rooms belong to the user). A user with no passkey makes one on the same visit to the signing page
+// instead (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 
 // joinWithin bounds how long the new machine spends reaching the user's machines.
 const joinWithin = 45 * time.Second
 
-// machineDelivery is what the adding machine sends the machine it added: the user,
-// the name colleagues see, the shared key and its version, the new machine's chain,
-// every record of the user, and where each of the user's machines listens (D-398).
+// machineDelivery is what the adding machine sends the machine it added: the user, the name
+// colleagues see, the user's stamp, every record of the user, and where each of the user's machines
+// listens (D-398, a machine is added with the user's passkey alone).
 type machineDelivery struct {
-	User          string        `json:"user"`
-	DisplayName   string        `json:"displayName"`
-	SharedVersion uint64        `json:"sharedVersion"`
-	SharedKey     string        `json:"sharedKey"`
-	Chain         Chain         `json:"chain"`
-	Records       []selfRecord  `json:"records"`
-	Machines      []machineAddr `json:"machines"`
+	User        string        `json:"user"`
+	DisplayName string        `json:"displayName"`
+	Stamp       *UserStamp    `json:"stamp,omitempty"`
+	Records     []selfRecord  `json:"records"`
+	Machines    []machineAddr `json:"machines"`
 	// Passkey is the credential of the user's passkey, which the machine added keeps
 	// so that it asks the browser for that passkey alone.
 	Passkey string `json:"passkey,omitempty"`
 }
 
-// acceptDelivery makes this machine one of the user's from what the adding machine
-// sent: the chain must certify this machine's own key for the user whose machine ran
-// the exchange, and the shared key must be the one the chain names.
-func (d *Daemon) acceptDelivery(del machineDelivery, adderUser string) error {
+// acceptDelivery makes this machine one of the user's from what adder, the machine that added it,
+// sent, with cust, this machine's custody record: the record must certify this machine's own key
+// for the user whose machine ran the exchange. This machine takes the adder's machine list whole,
+// by putting the adder on its own list under its own signature, so that it takes every entry the
+// adder's list holds (D-222, a machine tells every machine it knows of each machine it adds, until
+// each has acknowledged; D-398, a machine is added with the user's passkey alone).
+func (d *Daemon) acceptDelivery(del machineDelivery, adderUser, adder string, cust MachineCustody) error {
 	if del.User == "" || del.User != adderUser {
 		return errors.New("the delivery is for a user other than the one whose machine ran the exchange")
 	}
-	if _, err := del.Chain.Verify(del.User, d.id.PeerID); err != nil {
-		return fmt.Errorf("the certificate for this machine does not verify: %w", err)
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(del.SharedKey)
-	if err != nil || len(raw) != ed25519.PrivateKeySize {
-		return errors.New("the shared key is not an Ed25519 private key")
-	}
-	shared := ed25519.PrivateKey(raw)
-	if PeerIDFromPublic(shared.Public().(ed25519.PublicKey)) != del.Chain.Shared.SharedKey || del.SharedVersion != del.Chain.Shared.Version {
-		return errors.New("the shared key is not the one the certificate names")
+	chain := Chain{Custody: &cust, Stamp: del.Stamp}
+	if _, err := chain.Verify(del.User, d.id.PeerID); err != nil {
+		return fmt.Errorf("the custody record of this machine does not verify: %w", err)
 	}
 	for _, rec := range del.Records {
 		if _, _, err := d.members.PutIdentityRecord(rec.Kind, del.User, rec.Body); err != nil {
 			log.Printf("add: a record of the user was not kept: %v", err)
 		}
 	}
-	if err := d.becomeUser(del.User, sanitizeName(del.DisplayName), del.Chain, shared, del.SharedVersion); err == nil && del.Passkey != "" {
+	if err := d.members.putEntry(SignMachineEntry(d.id.private, del.User, adder)); err != nil {
+		return err
+	}
+	err := d.becomeUser(del.User, sanitizeName(del.DisplayName), chain)
+	if err == nil && del.Passkey != "" {
 		err = d.setPasskey(del.Passkey)
 	}
 	if err != nil {
@@ -89,10 +87,9 @@ type joinRequest struct {
 }
 
 // handleSelfJoin answers a new machine whose certificate carries a custody record that this
-// machine's own user's passkey signed for the certificate's key: it certifies the machine with the
-// shared key and sends it what it needs (D-398). A key the user's records remove, retire or disown is
-// refused, and so is a suspended machine that presents a custody record this machine already holds,
-// since only a record the passkey signed again shows that the user asked for it back.
+// machine's own user's passkey and the certificate's key signed: it puts the machine on the user's
+// machine list under this machine's signature and sends it what it needs (D-398, a machine is added with the user's passkey alone). A key the user's
+// records remove or retire is refused.
 func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
@@ -129,22 +126,25 @@ func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the new machine gave no name", http.StatusBadRequest)
 		return
 	}
-	if why := d.joinRefusal(machine, *cust); why != "" {
+	if why := d.joinRefusal(machine); why != "" {
 		http.Error(w, why, http.StatusForbidden)
 		return
 	}
-	del, err := d.deliveryFor(machine, name)
+	// The record the passkey signed is kept as one from the new machine's chain would be, so that
+	// this machine knows at once the new one and where it runs, and the new machine goes on the list
+	// before the list is sent.
+	body, err := json.Marshal(cust)
+	if err == nil {
+		_, _, err = d.members.PutIdentityRecord(RecordCustody, d.id.User, body)
+	}
+	if err == nil {
+		err = d.members.putEntry(SignMachineEntry(d.id.private, d.id.User, machine))
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// The record the passkey signed is kept as one from the new machine's chain would be, so that
-	// this machine knows at once where the new one runs.
-	if body, err := json.Marshal(cust); err == nil {
-		if _, _, err := d.members.PutIdentityRecord(RecordCustody, d.id.User, body); err != nil {
-			log.Printf("add: the record of where %s runs was not kept: %v", name, err)
-		}
-	}
+	del := d.deliveryFor()
 	if req.Endpoint != "" {
 		if err := d.members.SetMachineEndpoint(machine, d.id.User, req.Endpoint); err != nil {
 			log.Printf("add: could not record where %s listens: %v", name, err)
@@ -155,21 +155,12 @@ func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, del)
 }
 
-// joinRefusal says why a machine that presents cust may not join, or is empty when it may.
-func (d *Daemon) joinRefusal(machine string, cust MachineCustody) string {
-	st := d.members.UserState(d.id.User, nil)
-	ms, known := st.Machines[machine]
-	switch {
-	case !known:
-		return ""
-	case ms.Removed || ms.Retired || ms.Disowned:
-		return "this machine was removed from the user's machines, and joins again only as a new machine"
-	case ms.Current:
-		return "this machine is already one of the user's"
-	}
-	for _, held := range d.members.custodyRecords(d.id.User, machine) {
-		if held.Assertion != nil && cust.Assertion != nil && held.Assertion.Signature == cust.Assertion.Signature {
-			return "this machine is suspended, and joins again only with a record the user's passkey signs again"
+// joinRefusal says why machine may not join, or is empty when it may. A machine the user's records
+// hold no removal of joins again, as after an answer to its request was lost.
+func (d *Daemon) joinRefusal(machine string) string {
+	for _, r := range d.members.UserState(d.id.User, nil).Removals {
+		if r.Machine == machine {
+			return "this machine was removed from the user's machines, and joins again only as a new machine"
 		}
 	}
 	return ""
@@ -302,11 +293,15 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res := d.joinUser(user, cust, pc.machine, req.Machines, filed)
-	if res.Status == "joined" {
-		d.flows.mu.Lock()
-		d.flows.passkeyCreate = nil
-		d.flows.mu.Unlock()
+	d.flows.mu.Lock()
+	switch res.Status {
+	case "joined":
+		d.flows.passkeyCreate, d.flows.passkeyAlone = nil, nil
+	case "unanswered":
+		// The page offers to go on without any of the user's machines (handlePasskeyAlone).
+		d.flows.passkeyAlone = &pendingAlone{created: time.Now(), user: user, custody: cust, credential: req.Credential, filed: filed}
 	}
+	d.flows.mu.Unlock()
 	writeJSON(w, res)
 }
 
@@ -367,8 +362,7 @@ func (d *Daemon) joinUser(user string, cust MachineCustody, name string, pageMac
 			reasons = append(reasons, PeerName(m)+": "+err.Error())
 			continue
 		}
-		del.Chain.Custody = &cust
-		if err := d.acceptDelivery(del, user); err != nil {
+		if err := d.acceptDelivery(del, user, m, cust); err != nil {
 			reasons = append(reasons, PeerName(m)+": "+err.Error())
 			continue
 		}
@@ -378,9 +372,9 @@ func (d *Daemon) joinUser(user string, cust MachineCustody, name string, pageMac
 		d.publishChain()
 		return identityResult{Status: "joined", User: user}
 	}
-	msg := "None of your machines answered, so this machine was not added. Open cogmer on one of them, or wait for your hosted machine to start, and try again."
+	msg := "None of your machines answered, so this machine was not added. Open cogmer on one of them, or wait for your hosted machine to start, and try again, or go on without them."
 	if len(machines) == 0 {
-		msg = "This browser remembers none of your machines, and " + d.domain() + " names none, so this machine has none to ask. Continue with your passkey from a browser where you used cogmer before, or recover with your passkey if you have lost every machine."
+		msg = "This browser remembers none of your machines, and " + d.domain() + " names none, so this machine has none to ask. Continue with your passkey from a browser where you used cogmer before, or go on without them if you have lost every machine."
 	}
 	if len(reasons) > 0 {
 		log.Printf("add: no machine of %s added this one: %v", PeerName(user), reasons)
@@ -388,36 +382,12 @@ func (d *Daemon) joinUser(user string, cust MachineCustody, name string, pageMac
 	return identityResult{Status: "unanswered", User: user, Error: msg}
 }
 
-// deliveryFor certifies the new machine and gathers what it is sent.
-func (d *Daemon) deliveryFor(machine, name string) (machineDelivery, error) {
+// deliveryFor gathers what a machine this one added is sent.
+func (d *Daemon) deliveryFor() machineDelivery {
 	id := d.id
-	if err := d.certifyMachine(machine, name); err != nil {
-		return machineDelivery{}, err
-	}
-	shared, version, _, err := loadSharedKeyIn(d.homeDirectory())
-	if err != nil {
-		return machineDelivery{}, err
-	}
-	certs, _ := d.members.displayCerts(id.User)
-	cert, ok := certs[machine]
-	if !ok {
-		return machineDelivery{}, errors.New("the certificate made for the new machine was not kept")
-	}
-	rs, _, _ := d.members.IdentityRecords(id.User)
-	var sharedCert *SharedKeyCert
-	for i, c := range rs.Shared {
-		if c.Version == version && c.SharedKey == PeerIDFromPublic(shared.Public().(ed25519.PublicKey)) {
-			sharedCert = &rs.Shared[i]
-		}
-	}
-	if sharedCert == nil {
-		return machineDelivery{}, errors.New("this machine holds no certificate for its own shared key")
-	}
 	return machineDelivery{
-		User: id.User, DisplayName: id.UserDisplayName, Passkey: id.Passkey,
-		SharedVersion: version, SharedKey: base64.RawURLEncoding.EncodeToString(shared),
-		Chain:    Chain{Shared: *sharedCert, Machine: cert, Stamp: id.Chain.Stamp},
+		User: id.User, DisplayName: id.UserDisplayName, Passkey: id.Passkey, Stamp: id.Chain.Stamp,
 		Records:  d.members.selfRecords(id.User),
 		Machines: d.ownMachineAddrs(),
-	}, nil
+	}
 }

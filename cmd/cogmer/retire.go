@@ -131,12 +131,11 @@ func (d *Daemon) checkRetireRequest(req selfListsRequest, r *http.Request) error
 	return d.checkSelfRequest(selfRetireTag, req, r)
 }
 
-// retireSelf erases this machine's private keys, its own and its copy of the shared key, and
-// identity.json, which names its user. It keeps the rest of the state directory, its room
-// databases included, for the user to delete or keep.
+// retireSelf erases this machine's private key and identity.json, which names its user. It keeps
+// the rest of the state directory, its room databases included, for the user to delete or keep.
 func (d *Daemon) retireSelf(askedBy string) {
 	home := d.homeDirectory()
-	for _, f := range []string{sharedKeyPathIn(home), filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
+	for _, f := range []string{filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
 		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
 			log.Printf("retire: could not erase %s: %v", filepath.Base(f), err)
 		}

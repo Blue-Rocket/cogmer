@@ -145,9 +145,6 @@ type uiState struct {
 	// a name the user gave more than one key (D-315), and a colleague the user has not
 	// named, to be named (D-316).
 	Names *namesView `json:"names,omitempty"`
-	// KeyNotices tells the user of each new shared key certified for them that they have
-	// not dismissed on this machine (D-311).
-	KeyNotices []keyNotice `json:"keyNotices,omitempty"`
 	// Etag is a hash of the rest of the state without Lists, which only a poll of the static page asks for
 	// (D-307), so that a page can say what it already holds.
 	Etag string `json:"etag,omitempty"`
@@ -160,9 +157,12 @@ type uiState struct {
 	NotGiven   int  `json:"notGiven,omitempty"`
 	HasEarlier bool `json:"hasEarlier,omitempty"`
 	Earlier    bool `json:"earlier,omitempty"`
-	// Hidden is the turns of the room that appear nowhere (D-234) and Marks is the turns that do not
-	// count, each with why (D-220, D-236), which a page that holds turns the newest page does not
-	// carry is told, so that those turns follow a suspension, a revocation or a removal (D-308).
+	// Hidden is the turns of the room that appear nowhere, since no custody record held here
+	// certifies their machine, and Marks is the turns that do not count, each with why (D-220, a
+	// removal is a notice, and each room's cutoff is an event the user's machines post; D-236, a
+	// revocation names the last turn of each of the revoked user's machines that counts), which a
+	// page that holds turns the newest page does not carry is told, so that those turns follow a
+	// revocation or a removal (D-308, the static page is sent a page of a room's turns and asks for the earlier ones).
 	Hidden []string          `json:"hidden,omitempty"`
 	Marks  map[string]string `json:"marks,omitempty"`
 	hidden []string
@@ -214,7 +214,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	if cur.RoomID == "" {
 		// No room. Showing an empty feed would imply a quiet room rather than no
 		// room, which are different things to a person looking at it.
-		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView(), KeyNotices: d.members.KeyNotices(d.id)}, nil
+		return uiState{SelfPeerID: d.id.Peer(), Names: d.namesView()}, nil
 	}
 	store, err := d.storeFor(cur.RoomID)
 	if err != nil {
@@ -244,7 +244,6 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st.Kept = d.keptFor(store, cur.RoomID)
 	st.Lists = d.cloudListsView()
 	st.Names = d.namesView()
-	st.KeyNotices = d.members.KeyNotices(d.id)
 	if s, ok := d.removalFrom(cur.RoomID); ok {
 		st.Removed = &s
 	}
@@ -252,8 +251,8 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	judge := d.standingsFor(cur.RoomID)
 	var imageEvents []Event
 	for _, e := range evs {
-		// A suspended machine's turns appear nowhere, and are kept, so that certifying
-		// the machine again brings them back (D-234).
+		// The turns of a machine no custody record held here certifies appear nowhere, and are
+		// kept, so that the record's arrival brings them back.
 		standing := judge.of(e)
 		if standing == standingHidden {
 			st.hidden = append(st.hidden, e.EventID)

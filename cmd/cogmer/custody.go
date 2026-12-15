@@ -113,6 +113,9 @@ func (c MachineCustody) checkShape() error {
 // the machine has signed it yet, as a rename prepared for another machine is before that machine
 // signs it.
 func (c MachineCustody) verifyPasskey(user, machine string) error {
+	if _, err := c.signingBytes(); err != nil {
+		return err
+	}
 	if c.User != user {
 		return errors.New("the custody record is for another user")
 	}
@@ -160,20 +163,6 @@ func (c MachineCustody) Text() string {
 	return "a computer the user controls"
 }
 
-// checkCustody refuses a live act from a passkey user's machine whose chain carries no
-// custody record, as a user without a stamp is refused (D-373, the user's passkey attests
-// where each of their machines runs).
-func checkCustody(user string, link ChainLink) error {
-	// A task's key is certified by the passkey itself, which is its record of where it runs.
-	if !IsP256ID(user) || link.Kind == KindTask {
-		return nil
-	}
-	if link.Custody == nil {
-		return errors.New("the machine carries no record, signed by its user's passkey, of where it runs")
-	}
-	return nil
-}
-
 // custodyAnswer is where this machine runs, which its passkey signs: a computer the operator of
 // its user's domain hosts, for a machine that serves its user's page on its operator's socket,
 // and a computer the user controls for any other.
@@ -211,28 +200,23 @@ func (d *Daemon) ownCustody(user, name, where string) (MachineCustody, error) {
 }
 
 // ownName is the name this machine carries among its user's machines: the one its own custody
-// record gives it, or else the one its certificate gives it.
+// record gives it, or else the one identity.json keeps, as for a machine given a new key.
 func (id *Identity) ownName() string {
-	if c := id.Chain; c != nil {
-		if c.Custody != nil && c.Custody.Machine == id.PeerID {
-			return c.Custody.Name
-		}
-		if c.Machine.Name != "" {
-			return c.Machine.Name
-		}
+	if c := id.Chain; c != nil && c.Custody != nil && c.Custody.Machine == id.PeerID {
+		return c.Custody.Name
 	}
 	return sanitizeName(id.MachineID)
 }
 
 // handleCustodySign has the passkey sign this machine's custody record, for a passkey user's
-// machine whose chain carries none, as after it was recovered or given a new key: the page sends
+// machine whose chain carries none, as after it was given a new key: the page sends
 // the user to the signing page, which shows the record, and the signed record joins this machine's
 // chain (D-373, the user's passkey attests where each of their machines runs). The machine builds
 // the record with the next serial of its counter and signs it first (D-445, a machine's
 // certificate is the custody record its user's passkey signs).
 func (d *Daemon) handleCustodySign(w http.ResponseWriter, r *http.Request) {
 	id := d.id
-	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.Machine.Kind != KindMachine {
+	if !id.HasUser() || !IsP256ID(id.User) || id.Chain == nil || id.Chain.IsTask() {
 		writeJSON(w, passkeyPage{Error: "Only a machine of a user whose identity is a passkey says where it runs."})
 		return
 	}
@@ -308,38 +292,19 @@ type uiHostedMachine struct {
 	Domain  string `json:"domain"`
 }
 
-// HostedMachines is each current machine of user whose custody record, which this machine keeps
-// from the chains it verified, says it runs on a computer the operator of the user's domain hosts
-// (D-373, the user's passkey attests where each of their machines runs).
+// HostedMachines is each machine of user that counts whose custody record that prevails says it
+// runs on a computer the operator of the user's domain hosts (D-373, the user's passkey attests where
+// each of their machines runs).
 func (m *Membership) HostedMachines(user string) []uiHostedMachine {
 	_, domain, err := splitUserID(user)
 	if err != nil {
 		return nil
 	}
-	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordCustody)
-	if err != nil {
-		return nil
-	}
-	var all []MachineCustody
-	for rows.Next() {
-		var body string
-		var c MachineCustody
-		if rows.Scan(&body) == nil && json.Unmarshal([]byte(body), &c) == nil {
-			all = append(all, c)
-		}
-	}
-	rows.Close()
-	if len(all) == 0 {
-		return nil
-	}
-	st := m.UserState(user, nil)
 	var out []uiHostedMachine
-	for _, c := range all {
-		ms, ok := st.Machines[c.Machine]
-		if !ok || !ms.Current || ms.Removed || ms.Disowned || c.Where != CustodyHosted || c.VerifyFor(user, c.Machine) != nil {
-			continue
+	for _, c := range m.countingMachines(user) {
+		if c.Where == CustodyHosted {
+			out = append(out, uiHostedMachine{Machine: c.Name, Domain: domain})
 		}
-		out = append(out, uiHostedMachine{Machine: m.machineName(user, c.Machine, ms.Cert.Name), Domain: domain})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Machine < out[j].Machine })
 	return out

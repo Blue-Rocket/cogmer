@@ -1,22 +1,19 @@
 package main
 
 import (
-	"crypto/sha256"
+	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 )
 
-// fakeDirectory is the copy of each user's chain that cogmer.ai keeps, in memory, which
-// files a chain only when its head's assertion verifies under its user, a hosted machine's
-// certificates only when they verify and name that user, keeping the latest of each hosted machine
-// and dropping none a filing leaves out, and a stamp only when it stamps the
-// user, keeping one held when a filing has none, and a machine's certificate and custody record
-// only when they verify under the chain filed with them and the user's passkey, keeping the
-// latest of each machine, as the directory does.
+// fakeDirectory is the copy of each user's records that cogmer.ai keeps, in memory, which files a
+// machine's custody record only when the user's passkey and the machine it names signed it,
+// keeping the highest serial of each machine and dropping none a filing leaves out, a hosted
+// machine's certificates only when they verify and name that user, keeping the latest of each
+// hosted machine, and a stamp only when it stamps the user, keeping one held when a filing has
+// none, as the copy does (D-402, every machine's custody record is filed with the domain's copy of
+// chains).
 type fakeDirectory struct {
 	mu    sync.Mutex
 	filed map[string][]filedChain // by credential
@@ -24,13 +21,9 @@ type fakeDirectory struct {
 
 func newFakeDirectory() *fakeDirectory { return &fakeDirectory{filed: map[string][]filedChain{}} }
 
-func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
-	if len(chain) == 0 {
-		return errors.New("no chain")
-	}
-	head := chain[len(chain)-1]
-	if head.User != user || head.Assertion == nil || head.Verify() != nil {
-		return errors.New("the chain's head carries no assertion of its user")
+func (f *fakeDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
+	if machine == nil || machine.Custody.User != user || machine.Custody.VerifyFor(user, machine.Custody.Machine) != nil {
+		return errors.New("the machine's custody record does not verify")
 	}
 	var hosted []Hosting
 	for _, h := range hosting {
@@ -41,29 +34,19 @@ func (f *fakeDirectory) Publish(user, credential string, chain []SharedKeyCert, 
 	if stamp != nil && stamp.VerifyFor(user) != nil {
 		stamp = nil
 	}
-	if machine != nil && !filesMachine(user, chain, *machine) {
-		return errors.New("the machine's certificate or custody record does not verify")
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i, c := range f.filed[credential] {
 		if c.User == user {
-			f.filed[credential][i].Chain = append([]SharedKeyCert{}, chain...)
 			f.filed[credential][i].Hosting = withHosted(c.Hosting, hosted)
 			if c.Stamp == nil {
 				f.filed[credential][i].Stamp = stamp
 			}
-			if machine != nil {
-				f.filed[credential][i].Machines = withFiledMachine(c.Machines, *machine)
-			}
+			f.filed[credential][i].Machines = withFiledMachine(c.Machines, *machine)
 			return nil
 		}
 	}
-	fc := filedChain{User: user, Chain: append([]SharedKeyCert{}, chain...), Hosting: hosted, Stamp: stamp}
-	if machine != nil {
-		fc.Machines = []FiledMachine{*machine}
-	}
-	f.filed[credential] = append(f.filed[credential], fc)
+	f.filed[credential] = append(f.filed[credential], filedChain{User: user, Hosting: hosted, Stamp: stamp, Machines: []FiledMachine{*machine}})
 	return nil
 }
 
@@ -86,27 +69,15 @@ func withHosted(have, filed []Hosting) []Hosting {
 	return append(out, filed...)
 }
 
-// filesMachine is the directory's check of a machine it files: its certificate verifies under the
-// shared key of the version it names in chain, and its custody record is the user's passkey's word
-// on that machine.
-func filesMachine(user string, chain []SharedKeyCert, m FiledMachine) bool {
-	st := Resolve(user, RecordSet{Shared: chain})
-	shared, err := PublicFromPeerID(st.SharedKeys[m.Certificate.SharedVersion])
-	return err == nil && m.Certificate.User == user && m.Certificate.VerifyBy(shared) == nil &&
-		m.Custody != nil && m.Custody.VerifyFor(user, m.Certificate.Machine) == nil
-}
-
-// withFiledMachine keeps one filing of each machine, a later version or serial replacing an
-// earlier one.
+// withFiledMachine keeps one filing of each machine, a higher serial replacing a lower one.
 func withFiledMachine(have []FiledMachine, m FiledMachine) []FiledMachine {
 	out := []FiledMachine{}
 	for _, h := range have {
-		if h.Certificate.Machine != m.Certificate.Machine {
+		if h.Custody.Machine != m.Custody.Machine {
 			out = append(out, h)
 			continue
 		}
-		if h.Certificate.SharedVersion > m.Certificate.SharedVersion ||
-			(h.Certificate.SharedVersion == m.Certificate.SharedVersion && h.Certificate.Serial > m.Certificate.Serial) {
+		if h.Custody.Serial > m.Custody.Serial {
 			m = h
 		}
 	}
@@ -122,159 +93,66 @@ func (f *fakeDirectory) Lookup(credential string) ([]filedChain, error) {
 	return f.filed[credential], nil
 }
 
-// identified is what the signing page hands back in identify mode: the credential and the
-// passkey's answer to a challenge the page chose.
-func identified(t *testing.T, p *softPasskey, credential string) passkeySigned {
-	t.Helper()
-	ch := sha256.Sum256([]byte("a challenge the signing page chose"))
-	a := p.assert(t, ch[:])
-	return passkeySigned{Credential: credential, AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}
-}
-
-// A passkey's user who has lost every machine recovers on a new one: the passkey says
-// which it is, the new machine fetches the user's chain from the copy cogmer.ai keeps and
-// has the passkey sign a key on top of its head, so that the new key outranks every key
-// before it and the lost machines are suspended (D-309; D-310, a shared key's version is
-// the length of the chain of certificates that leads to it).
-func TestAPasskeysUserRecoversOnANewMachineFromTheCopyOfTheirChain(t *testing.T) {
+// A machine whose custody record the user's passkey signed, which none of the user's machines
+// answers, goes on as the user's by that record alone: it asks the name colleagues will see again,
+// takes the user's other machines and stamp from the domain's copy, puts itself on its own machine
+// list and files its own record, and lists none of the machines it found until a machine of the
+// user's lists it in turn (D-398, a machine is added with the user's passkey alone; D-222, a machine
+// tells every machine it knows of each machine it adds, until each has acknowledged).
+func TestAMachineNoneOfTheUsersMachinesAnswersGoesOnByItsCustodyRecordAlone(t *testing.T) {
 	dir := newFakeDirectory()
-	lost := newMachine(t)
-	lost.d.directory = dir
-	p := newSoftPasskey(t)
-	user := makePasskeyUser(t, lost, p)
-	var page passkeyPage
-	lost.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{}, &page)
-	var nk newKeyResult
-	lost.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &nk)
-	if nk.Version != 2 || len(dir.filed["Y3JlZA"]) != 1 || len(dir.filed["Y3JlZA"][0].Chain) != 2 {
-		t.Fatalf("the copy holds %+v after version %d", dir.filed["Y3JlZA"], nk.Version)
-	}
-	// Somebody files the user's credential under a chain of their own, which the
-	// directory takes, since its head's assertion verifies under its own user.
-	eve := newPasskeyUser(t, "eve")
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{eve.cert(t, "one", nil, nil)}, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	unsigned := NewPasskeySharedCert(eve.id(t), nil, nil, eve.sharedKey("two").pub)
-	if err := dir.Publish(eve.id(t), "Y3JlZA", []SharedKeyCert{unsigned}, nil, nil, nil); err == nil {
-		t.Fatal("the directory filed a chain whose head carries no assertion")
-	}
-
-	fresh := newMachine(t)
-	var refused passkeyPage
-	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &refused)
-	if !strings.Contains(refused.Error, "none to reach") {
-		t.Fatalf("a machine with no directory started a recovery: %+v", refused)
-	}
-	fresh.d.directory = dir
-	var start passkeyPage
-	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &start)
-	if start.Status != "identify" {
-		t.Fatalf("the page was not sent to have the passkey say which it is: %+v", start)
-	}
-	var unknown passkeyPage
-	fresh.local(t, "/identity/passkey/identified", identified(t, p, "b3RoZXI"), &unknown)
-	if !strings.Contains(unknown.Error, "no copy") {
-		t.Fatalf("a passkey with no copy was taken: %+v", unknown)
-	}
-	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &start)
-	var sign passkeyPage
-	fresh.local(t, "/identity/passkey/identified", identified(t, p, "Y3JlZA"), &sign)
-	if sign.Status != "sign" {
-		t.Fatalf("the page was not sent to sign the next key: %+v", sign)
-	}
-	var done identityResult
-	fresh.localSign(t, p, "Y3JlZA", sign, &done)
-	if done.Status != "created" || fresh.d.id.User != user || fresh.d.id.Chain.Shared.Version != 3 {
-		t.Fatalf("the user was not recovered under version 3: %+v %+v", done, fresh.d.id)
-	}
-	st := fresh.d.members.UserState(user, nil)
-	if st.Current != 3 || !st.Machines[fresh.d.id.PeerID].Current {
-		t.Fatalf("the recovered machine is not current: current %d", st.Current)
-	}
-	if notices := fresh.d.members.KeyNotices(fresh.d.id); len(notices) != 0 {
-		t.Fatalf("a recovered machine announces the keys it recovered: %+v", notices)
-	}
-	for _, f := range dir.filed["Y3JlZA"] {
-		if f.User == user && len(f.Chain) != 3 {
-			t.Fatalf("the recovery did not publish the new key: %d certificates", len(f.Chain))
-		}
-	}
-	// The lost machine's chain is now behind, so it is suspended wherever the new key is
-	// known.
-	if _, err := st.Check(*lost.d.id.Chain, lost.d.id.PeerID); err == nil || !strings.Contains(err.Error(), "suspended") {
-		t.Fatalf("the lost machine is not suspended under the recovered key: %v", err)
-	}
-}
-
-// A machine that recovers takes the user's stamp from the copy with the chain, so that it is
-// stamped though the stamp service now refuses the user's domain, as it does once the domain's
-// certificate has ended (D-370, a passkey user counts only with a stamp from cogmer's stamp
-// service).
-func TestARecoveredMachineTakesTheUsersStampFromTheCopy(t *testing.T) {
-	dir := newFakeDirectory()
-	lost := newMachine(t)
-	lost.d.directory = dir
-	p := newSoftPasskey(t)
-	user := makePasskeyUser(t, lost, p)
-	if f := dir.filed["Y3JlZA"]; len(f) != 1 || f[0].Stamp == nil || f[0].Stamp.VerifyFor(user) != nil {
-		t.Fatalf("the copy holds no stamp of the user: %+v", f)
-	}
-	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "the domain has no current certificate of the root", http.StatusForbidden)
-	}))
-	t.Cleanup(refusing.Close)
-	stampAt(t, refusing.URL)
-
-	fresh := newMachine(t)
-	fresh.d.directory = dir
-	var start passkeyPage
-	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &start)
-	var sign passkeyPage
-	fresh.local(t, "/identity/passkey/identified", identified(t, p, "Y3JlZA"), &sign)
-	var done identityResult
-	fresh.localSign(t, p, "Y3JlZA", sign, &done)
-	if done.Status != "created" || fresh.d.id.User != user {
-		t.Fatalf("the user was not recovered: %+v", done)
-	}
-	if s := fresh.d.id.Chain.Stamp; s == nil || s.VerifyFor(user) != nil {
-		t.Fatalf("the recovered machine's chain carries no stamp of the user: %+v", s)
-	}
-}
-
-// A machine of a passkey's user that a longer or winning chain leaves uncertified is
-// told so on its page and in the notice, and signs a new key on top of the current one
-// with the passkey, which certifies it again (D-309, a recovered key that loses the tie).
-func TestASuspendedMachineSignsANewKeyOnTheCurrentOne(t *testing.T) {
-	a := newMachine(t)
+	a, b := newMachine(t), newMachine(t)
+	a.d.directory, b.d.directory = dir, dir
 	p := newSoftPasskey(t)
 	user := makePasskeyUser(t, a, p)
-	c1 := a.d.id.Chain.Shared
-	// Another key of the same user, made elsewhere, follows the first.
-	other := NewPasskeySharedCert(user, &c1, nil, stateKeyFrom("elsewhere").pub)
-	h := other.Hash()
+	prevLookup, prevEndpoint := taskLookup, joinEndpoint
+	taskLookup = func(_ *Daemon, credential string) ([]filedChain, error) { return dir.Lookup(credential) }
+	joinEndpoint = func(*Daemon, string) string { return "" }
+	t.Cleanup(func() { taskLookup, joinEndpoint = prevLookup, prevEndpoint })
+
+	var early identityResult
+	b.local(t, "/identity/passkey/alone", aloneRequest{DisplayName: "Ann"}, &early)
+	if early.Status != "" || b.d.id.HasUser() {
+		t.Fatalf("a machine went on alone with nothing signed: %+v", early)
+	}
+	var start passkeyPage
+	b.local(t, "/identity/passkey/create", createRequest{MachineName: "desk"}, &start)
+	raw, _ := json.Marshal(start.Templates[0])
+	var c MachineCustody
+	_ = json.Unmarshal(raw, &c)
+	c.User = user
+	h := c.Hash()
 	as := p.assert(t, h[:])
-	other.Assertion = &as
-	putNoticeRecord(t, a.d.members, RecordShared, user, other)
-	var st identityState
-	a.local(t, "/identity/state", struct{}{}, &st)
-	if !st.Suspended {
-		t.Fatal("the page does not say this machine is suspended")
+	var res identityResult
+	b.local(t, "/identity/passkey/joined", joinedRequest{
+		passkeySigned: passkeySigned{Credential: "Y3JlZA", AuthenticatorData: as.AuthenticatorData, ClientDataJSON: as.ClientDataJSON, Signature: as.Signature},
+		Machines:      []string{a.d.id.PeerID}}, &res)
+	if res.Status != "unanswered" || b.d.id.HasUser() {
+		t.Fatalf("with no machine answering the join gave %+v", res)
 	}
-	notices := a.d.members.KeyNotices(a.d.id)
-	if len(notices) != 1 || !strings.Contains(notices[0].Text, "sign a new key on top of it") {
-		t.Fatalf("the notice does not offer to sign again: %+v", notices)
+	var refused identityResult
+	b.local(t, "/identity/passkey/alone", aloneRequest{}, &refused)
+	if refused.Error == "" || b.d.id.HasUser() {
+		t.Fatalf("a machine went on alone with no name for colleagues: %+v", refused)
 	}
-	var page passkeyPage
-	a.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{}, &page)
-	var res newKeyResult
-	a.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &res)
-	if res.Version != 3 {
-		t.Fatalf("the new key is %+v, want version 3 on the current one", res)
+	var done identityResult
+	b.local(t, "/identity/passkey/alone", aloneRequest{DisplayName: "Ann"}, &done)
+	if done.Status != "created" || b.d.id.User != user || b.d.id.UserDisplayName != "Ann" || b.d.id.MachineID != "desk" {
+		t.Fatalf("the machine did not go on as the user's: %+v %+v", done, b.d.id)
 	}
-	var after identityState
-	a.local(t, "/identity/state", struct{}{}, &after)
-	if after.Suspended {
-		t.Fatal("the machine is suspended after signing a new key on the current one")
+	if _, err := b.d.id.Chain.Verify(user, b.d.id.PeerID); err != nil || b.d.id.Chain.Stamp == nil {
+		t.Fatalf("the machine's chain does not verify or carries no stamp: %v", err)
+	}
+	if _, ok := b.d.members.countingMachines(user)[a.d.id.PeerID]; !ok {
+		t.Error("the machine did not take the user's other machine from the copy")
+	}
+	if got := b.d.members.listedMachines(b.d.id); len(got) != 1 || !got[b.d.id.PeerID] {
+		t.Errorf("the machine lists %v, not itself alone", got)
+	}
+	if e, _ := b.d.members.MachineEndpoint(a.d.id.PeerID); e == "" {
+		t.Error("the machine records nowhere to reach the machine it found")
+	}
+	if filed, _ := dir.Lookup("Y3JlZA"); len(filed) != 1 || len(filed[0].machineKeys()) != 2 {
+		t.Errorf("the copy files %+v", filed)
 	}
 }

@@ -203,20 +203,25 @@ func (d *Daemon) signHandedCustody(c MachineCustody) (MachineCustody, error) {
 }
 
 // machineChain is what the account service needs to have the operator certify this machine as
-// hosted: the user, the machine's chain, the user's shared-key certificates from version 1 to the
-// head, which show the account service that the head is the user's, and the passkey's credential
-// in base64url, under which the copy at the user's domain files the chain.
+// hosted: the user, the machine's chain, the machine's custody record, by which the account service
+// checks that the machine is the user's (D-360, a new hosted machine makes its first identity only
+// for the page that holds its claim token; D-445, a machine's certificate is the custody record its
+// user's passkey signs, and a user has no shared key), and the passkey's credential in base64url,
+// under which the copy at the user's domain files the record.
 type machineChain struct {
-	User        string          `json:"user"`
-	Chain       *Chain          `json:"chain"`
-	SharedChain []SharedKeyCert `json:"sharedChain"`
-	Credential  string          `json:"credential"`
+	User       string          `json:"user"`
+	Chain      *Chain          `json:"chain"`
+	Custody    *MachineCustody `json:"custody"`
+	Credential string          `json:"credential"`
 }
 
 func (d *Daemon) machineChain() machineChain {
 	id := d.id
-	shared, _ := d.sharedChain()
-	return machineChain{User: id.User, Chain: id.Chain, SharedChain: shared, Credential: id.Passkey}
+	out := machineChain{User: id.User, Chain: id.Chain, Credential: id.Passkey}
+	if id.Chain != nil {
+		out.Custody = id.Chain.Custody
+	}
+	return out
 }
 
 // claimedResult is what the page is told once the identity exists, which the page sends the

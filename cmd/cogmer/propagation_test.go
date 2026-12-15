@@ -15,10 +15,9 @@ import (
 	"time"
 )
 
-// Propagation of a user's identity records: the withhold rule (D-221, an event whose
-// identity version the receiver lacks is withheld from the assistant until fetched),
+// Propagation of a user's identity records: the withhold rule (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched),
 // the fetch route, the push with acknowledgement (D-225, a machine sends each removal
-// and new shared key to every colleague it knows until each acknowledges), the
+// to every colleague it knows until each acknowledges), the
 // refusals that stop a cut-off machine's events being offered on every poll (D-236),
 // and the refusal that carries a revocation (D-241).
 
@@ -32,7 +31,7 @@ type switchablePeer struct {
 
 func newSwitchablePeer(t *testing.T, roomID, roomName string, id *Identity, u *testUser) *switchablePeer {
 	t.Helper()
-	p := newUserPeer(t, roomID, roomName, id, u)
+	p := newUserPeer(t, roomID, roomName, id)
 	home := os.Getenv("HOME")
 	hits := &atomic.Int64{}
 	routes := p.d.PeerRoutes()
@@ -96,10 +95,10 @@ func prompt(t *testing.T, p *offlinePeer, session, promptID string) string {
 // records).
 func TestAnEventNamingARemovalTheReceiverLacksIsShownAndWithheldUntilTheRecordArrivesFromAThirdMachine(t *testing.T) {
 	ana, ben, cal := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben"), newPasskeyTestUser(t, "cal")
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	c := newUserPeer(t, trustRoom, trustRoomName, cal.machine(t, "relay"), cal)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
-	b2 := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "laptop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	c := newUserPeer(t, trustRoom, trustRoomName, cal.machine(t, "relay"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
+	b2 := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "laptop"))
 	introduceUsers(t, a, b, trustRoom)
 	introduceUsers(t, b, c, trustRoom)
 	introduceUsers(t, a, c, trustRoom)
@@ -183,8 +182,8 @@ func fetchAs(t *testing.T, d *Daemon, id *Identity, scope string, sign bool, has
 // route.
 func TestTheFetchRouteReturnsStoredRecordsAndRefusesAnUnsignedOrStrangersRequest(t *testing.T) {
 	ana, ben, dan := newTestUser(t), newTestUser(t), newTestUser(t)
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, a, b, trustRoom)
 	_, h := removalOf(t, ana, ana.machine(t, "old").PeerID, a)
 	missing := strings.Repeat("ab", 32)
@@ -360,8 +359,8 @@ func TestACutOffMachinesEventsAreOfferedOnceAndArriveAfterTheRevocationIsLifted(
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
@@ -441,8 +440,8 @@ func TestARevokedUsersRefusedRequestCarriesTheGuestListEventsAndNoConversation(t
 	if err := a.d.RevokeUser(other.RoomID, ben.id); err != nil {
 		t.Fatal(err)
 	}
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
@@ -516,8 +515,8 @@ func TestAnExpelledMachineThatNeverHeldTheRevokersInvitationStillReadsItselfExpe
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
-	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	c := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, a, b, room.RoomID)
 	introduceUsers(t, a, c, room.RoomID)
 	introduceUsers(t, b, c, room.RoomID)
@@ -554,7 +553,7 @@ func TestAnExpelledUsersTurnReachesTheRoomOnceTheyAreInvitedBack(t *testing.T) {
 	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, a, b, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
 		t.Fatal(err)
@@ -612,7 +611,7 @@ func TestAResumptionNeedsAnAdmittedGuestAndEndsAtANewRevocation(t *testing.T) {
 	ana, ben, cal := newTestUser(t), newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
-	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, a, b, room.RoomID)
 	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
 		t.Fatal(err)
@@ -646,7 +645,7 @@ func TestARevokedMachineStopsServingTheRoom(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 2)
 	out, still := rooms[0], rooms[1]
-	b := newUserPeer(t, out.RoomID, out.RoomName, ben.machine(t, "desktop"), ben)
+	b := newUserPeer(t, out.RoomID, out.RoomName, ben.machine(t, "desktop"))
 	if err := b.d.members.RecordRoom(still.RoomID, still.RoomName, false); err != nil {
 		t.Fatal(err)
 	}
@@ -701,6 +700,15 @@ func TestARevokedMachineStopsServingTheRoom(t *testing.T) {
 func TestARemovedMachineIsOwedNothingAndWhatWasOwedItIsDropped(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keep := b.d.id.PeerID
+	// A removal of another machine is what the user's machines are owed.
+	other, err := NewRemoval(a.d.id.User, stateKeyFrom("owed/other").id, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := other.Hash()
+	as := p.assert(t, h[:])
+	other.Assertion = &as
+	putRemoval(t, a.d.members, other)
 	owed := func() int {
 		var n int
 		_ = a.d.members.db.QueryRow(`SELECT COUNT(*) FROM identity_push WHERE target = ?`, keep).Scan(&n)
@@ -766,8 +774,8 @@ func TestARecordIsNotSentAfterAWeekOfFailedAttempts(t *testing.T) {
 // process that stopped before recording it, gets one from the scan.
 func TestTheScanForLackingRecordsReadsOnlyWhatArrivedSinceItsLastPass(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	bRoomDB := filepath.Join(homeDir(), "rooms", trustRoom+".db")
 	introduceUsers(t, a, b, trustRoom)
 	if err := a.d.members.StoreChain(*a.d.id.Chain); err != nil {

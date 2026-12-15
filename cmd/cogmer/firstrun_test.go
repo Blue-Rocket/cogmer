@@ -7,11 +7,11 @@ import (
 	"time"
 )
 
-// firstRunOf is the first-run record over a user's first certificate, the custody record of a
-// machine and, when given, a cloud task's certificate, and one assertion of p over it.
-func firstRunOf(t *testing.T, p *softPasskey, cert SharedKeyCert, cust MachineCustody, task *CloudTask) (FirstRun, Assertion) {
+// firstRunOf is the first-run record over the custody record of a machine and, when given, a cloud
+// task's certificate, and one assertion of p over it.
+func firstRunOf(t *testing.T, p *softPasskey, cust MachineCustody, task *CloudTask) (FirstRun, Assertion) {
 	t.Helper()
-	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(cert.Hash()), Custody: HashString(cust.Hash())}
+	fr := FirstRun{Scheme: firstRunScheme, Custody: HashString(cust.Hash())}
 	if task != nil {
 		fr.Task = HashString(task.Hash())
 	}
@@ -21,8 +21,8 @@ func firstRunOf(t *testing.T, p *softPasskey, cert SharedKeyCert, cust MachineCu
 	return fr, a
 }
 
-// One assertion over the first-run record counts for each record it names, the first certificate,
-// the custody record and a cloud task's certificate, and for no record it does not name (D-397, a
+// One assertion over the first-run record counts for each record it names, the custody record and
+// a cloud task's certificate, and for no record it does not name (D-397, a
 // first run's records are signed by one passkey assertion over a record that names each of their
 // hashes).
 func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) {
@@ -30,15 +30,11 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 	user := p.ID(t)
 	machine := stateKeyFrom("first/machine")
 	task := stateKeyFrom("first/task")
-	cert := NewPasskeySharedCert(user, nil, nil, stateKeyFrom("first/shared").pub)
 	cust := NewCustody(user, machine.id, "laptop", 1, CustodyControlled).SignedBy(machine.priv)
 	rec := CloudTask{Scheme: cloudTaskScheme, Session: task.id, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
-	_, a := firstRunOf(t, p, cert, cust, &rec)
+	_, a := firstRunOf(t, p, cust, &rec)
 
-	cert.Assertion, cust.Assertion, rec.Assertion = &a, &a, &a
-	if err := cert.Verify(); err != nil {
-		t.Errorf("the first certificate did not verify through the first-run record: %v", err)
-	}
+	cust.Assertion, rec.Assertion = &a, &a
 	if err := cust.VerifyFor(user, machine.id); err != nil {
 		t.Errorf("the custody record did not verify through the first-run record: %v", err)
 	}
@@ -57,16 +53,16 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 	changed.Task = ""
 	b := a
 	b.FirstRun = &changed
-	cert.Assertion = &b
-	if err := cert.Verify(); err == nil {
+	cust.Assertion = &b
+	if err := cust.VerifyFor(user, machine.id); err == nil {
 		t.Error("a first-run record changed after signing still counted")
 	}
-	// A first-run record that lacks the certificate or the custody record is no first run.
-	short := FirstRun{Scheme: firstRunScheme, Shared: HashString(cert.Hash())}
+	// A first-run record that lacks the custody record is no first run.
+	short := FirstRun{Scheme: firstRunScheme, Task: HashString(rec.Hash())}
 	c := a
 	c.FirstRun = &short
-	cert.Assertion = &c
-	if err := cert.Verify(); err == nil || !strings.Contains(err.Error(), "custody record") {
+	rec.Assertion = &c
+	if err := rec.VerifyFor(user, task.id); err == nil || !strings.Contains(err.Error(), "custody record") {
 		t.Errorf("a first-run record with no custody record was taken: %v", err)
 	}
 	// The root signs records apart, never through a first-run record.
@@ -75,9 +71,11 @@ func TestOneFirstRunAssertionCountsForEachRecordItNamesAndNoOther(t *testing.T) 
 	}
 }
 
-// The bytes scheme 9 signs, which the hosting side's records port and the signing page computes: a
-// frozen record and its hash, which no edit of this code may change (D-058, an event is verified
-// under the scheme it was signed with).
+// The bytes scheme 15 signs, which the hosting side's records port and the signing page computes: a
+// frozen record and its hash. The expected hashes were computed from the layout firstrun.go states,
+// the tag peer-room/first-run/v15, the scheme and the three hashes, by a program apart from this
+// code (D-397, a first run's records are signed by one passkey assertion over a record that names
+// each of their hashes).
 func TestTheFirstRunRecordHashesAsFrozen(t *testing.T) {
 	h := func(b byte) string {
 		var x [32]byte
@@ -90,9 +88,9 @@ func TestTheFirstRunRecordHashesAsFrozen(t *testing.T) {
 		fr   FirstRun
 		want string
 	}{
-		{FirstRun{Scheme: 9, Shared: h(1), Custody: h(2)}, "9310f2d8f7af33a1940f1af41bb2f3beab953f3bebd4bf28b2642f8007b16d1e"},
-		{FirstRun{Scheme: 9, Shared: h(1), Custody: h(2), Task: h(3)}, "63fd33e17c3528bdea3b071964486f2b7d72aee226c25fb11a4f32a4fb80265c"},
-		{FirstRun{Scheme: 9, Shared: h(1), Custody: h(2), Accepts: h(4)}, "aeea04c3419b1d747f1ee0774c32b42bf758f8bb06c6f05eea18ec3f3e6b9b9a"},
+		{FirstRun{Scheme: 15, Custody: h(2)}, "037851eb60593a1594ae0832a2f8411e234c26097339cdb9b5b3d8b2ff6cfea0"},
+		{FirstRun{Scheme: 15, Custody: h(2), Task: h(3)}, "2f6cc9fc91ec669971d8794c61f028ee32d0be33e8d5d57b64775ff472b3ae02"},
+		{FirstRun{Scheme: 15, Custody: h(2), Accepts: h(4)}, "c8441ed64394ecda27532333d9372d185368ec4a7807dda7a1b41359e7e2075e"},
 	} {
 		got := c.fr.Hash()
 		if hex.EncodeToString(got[:]) != c.want {
@@ -102,7 +100,7 @@ func TestTheFirstRunRecordHashesAsFrozen(t *testing.T) {
 }
 
 // A user who leaves a cloud task's page to make their identity approves the task with the same
-// one tap that signs their first key and where their machine runs: the machine takes the first-run
+// one tap that signs where their machine runs: the machine takes the first-run
 // record that names the task, and the task takes the same assertion as its certificate (D-397).
 func TestTheFirstRunsOneTapAlsoApprovesTheTaskItStartedFrom(t *testing.T) {
 	c := pendingTask(t)
@@ -127,8 +125,8 @@ func TestTheFirstRunsOneTapAlsoApprovesTheTaskItStartedFrom(t *testing.T) {
 	if done.Status != "created" || done.User != p.ID(t) {
 		t.Fatalf("the identity was not made from the first run that names a task: %+v", done)
 	}
-	if fr2 := m.d.id.Chain.Shared.Assertion.FirstRun; fr2 == nil || fr2.Task != HashString(rec.Hash()) {
-		t.Fatalf("the first certificate does not carry the first-run record that names the task: %+v", fr2)
+	if fr2 := m.d.id.Chain.Custody.Assertion.FirstRun; fr2 == nil || fr2.Task != HashString(rec.Hash()) {
+		t.Fatalf("the custody record does not carry the first-run record that names the task: %+v", fr2)
 	}
 
 	a.FirstRun = &fr
@@ -159,7 +157,7 @@ func TestTheCustodyRecordHashesAsFrozen(t *testing.T) {
 
 // One assertion over a restore record counts for the custody record it names in its custody field
 // and the retirement it names in its retirement's field, and for no other record: not a custody
-// record it does not name, not a removal that is not a retirement and not a first certificate (D-397, a first run's records are signed by one passkey assertion over a record that
+// record it does not name and not a removal that is not a retirement (D-397, a first run's records are signed by one passkey assertion over a record that
 // names each of their hashes, as are a restored machine's custody record and retirement; D-367, a
 // machine restored from a copy taken while it ran is given a new key).
 func TestARestoreAssertionCountsOnlyForTheRecordsItNames(t *testing.T) {
@@ -167,11 +165,11 @@ func TestARestoreAssertionCountsOnlyForTheRecordsItNames(t *testing.T) {
 	user := p.ID(t)
 	machine := stateKeyFrom("restore/new-key")
 	cust := NewCustody(user, machine.id, "laptop", 4, CustodyHosted).SignedBy(machine.priv)
-	ret, err := NewRetirement(user, stateKeyFrom("restore/old-key").id)
+	ret, err := NewRetirement(user, stateKeyFrom("restore/old-key").id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rem, err := NewRemoval(user, stateKeyFrom("restore/old-key").id, false)
+	rem, err := NewRemoval(user, stateKeyFrom("restore/old-key").id, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +192,6 @@ func TestARestoreAssertionCountsOnlyForTheRecordsItNames(t *testing.T) {
 	if err := rem.Verify(); err == nil {
 		t.Error("a removal not marked as a retirement verified under a restore record")
 	}
-	first := NewPasskeySharedCert(user, nil, nil, stateKeyFrom("restore/shared").pub)
-	first.Assertion = over(RestoreRecord{Scheme: restoreScheme, Custody: HashString(first.Hash()), Retires: HashString(rem.Hash())})
-	if err := first.Verify(); err == nil {
-		t.Error("a first certificate verified under a restore record")
-	}
 	otherKey := stateKeyFrom("restore/other")
 	other := NewCustody(user, otherKey.id, "other", 1, CustodyHosted).SignedBy(otherKey.priv)
 	other.Assertion = a
@@ -216,7 +209,7 @@ func TestARestoreAssertionCountsOnlyForTheRecordsItNames(t *testing.T) {
 		t.Error("a restore record changed after signing still counted")
 	}
 	both := *a
-	both.FirstRun = &FirstRun{Scheme: firstRunScheme, Shared: HashString(first.Hash()), Custody: HashString(cust.Hash())}
+	both.FirstRun = &FirstRun{Scheme: firstRunScheme, Custody: HashString(cust.Hash())}
 	cust.Assertion = &both
 	if err := cust.VerifyFor(user, machine.id); err == nil {
 		t.Error("an assertion over a first-run record and a restore record both was taken")

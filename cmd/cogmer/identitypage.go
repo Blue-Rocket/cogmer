@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/ed25519"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,7 @@ import (
 	"time"
 )
 
-// --- the identity page: where a user identity is made, recovered and given machines ---
+// --- the identity page: where a user identity is made and given machines ---
 //
 // The user identity is made in a page the daemon serves, the first time the user does
 // something that needs it (D-230, a user identity is made in the daemon's page the
@@ -40,11 +39,16 @@ type selfFlows struct {
 	passkey       map[string]*passkeyAct
 	passkeyCreate *pendingPasskeyCreate
 	passkeyUser   string
-	// passkeyRecover is a recovery waiting for the passkey to say which it is.
-	passkeyRecover *pendingRecover
+	// passkeyAlone is a machine whose custody record the passkey signed and that none of the user's
+	// machines added, waiting for the user to go on without them (D-398, a machine is added with the
+	// user's passkey alone).
+	passkeyAlone *pendingAlone
 	// custody is the custody record a hosted page's "custody" line was given to sign, which the
 	// line that carries the passkey's assertion signs (serveCustody).
 	custody *MachineCustody
+	// retires is the retirement of a restored machine's old key that the same line was given beside
+	// custody, which the same assertion signs (serveCustody).
+	retires *Removal
 	// acked is, for each of the user's other machines, the hashes of the records it
 	// has acknowledged, so a record is sent to each until it has (D-222, a machine
 	// sends its list to every machine it knows until each has acknowledged). It is in
@@ -76,15 +80,12 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
 	// Removing a machine (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	mux.HandleFunc("/machines/remove", guardLocal(d.handleRemove))
-	mux.HandleFunc("/machines/newkey/preview", guardLocal(d.handleNewKeyPreview))
 	mux.HandleFunc("/identity/passkey/create", guardLocal(d.handlePasskeyCreate))
 	mux.HandleFunc("/identity/custody", guardLocal(d.handleCustodySign))
 	mux.HandleFunc("/identity/passkey/created", guardLocal(d.handlePasskeyCreated))
 	mux.HandleFunc("/identity/passkey/joined", guardLocal(d.handlePasskeyJoined))
 	mux.HandleFunc("/identity/passkey/signed", guardLocal(d.handlePasskeySigned))
-	mux.HandleFunc("/identity/passkey/recover", guardLocal(d.handlePasskeyRecover))
-	mux.HandleFunc("/identity/passkey/identified", guardLocal(d.handlePasskeyIdentified))
-	mux.HandleFunc("/machines/newkey/passkey", guardLocal(d.handlePasskeyNewKey))
+	mux.HandleFunc("/identity/passkey/alone", guardLocal(d.handlePasskeyAlone))
 }
 
 func (d *Daemon) selfPeerRoutes(mux *http.ServeMux) {
@@ -116,17 +117,15 @@ const identityPagePolicy = "font-src 'self'; " + framedByNone
 type machineView struct {
 	Machine string `json:"machine"`
 	Name    string `json:"name"`
-	Serial  uint64 `json:"serial"`
-	// Kind is "machine", the one kind of key the shared key certifies.
-	Kind string `json:"kind"`
-	Self bool   `json:"self,omitempty"`
-	// Current is false for a machine not certified under the user's current shared
-	// key, which is suspended until it is certified again (D-234).
-	Current bool `json:"current"`
+	Self    bool   `json:"self,omitempty"`
 	// Reach is "reachable", "not reachable", "not tried" or "checking", as this
 	// machine last found it.
 	Reach  string `json:"reach,omitempty"`
 	Trying string `json:"trying,omitempty"`
+	// Added is the name of each machine this one put on the user's machine list, which a notice
+	// removing it names, so that the removal page shows the machines that stay (D-222, a machine
+	// tells every machine it knows of each machine it adds, until each has acknowledged).
+	Added []string `json:"added,omitempty"`
 }
 
 type identityState struct {
@@ -139,8 +138,7 @@ type identityState struct {
 	// Domain is the domain whose signing page the page sends the user to, which is the
 	// user's once a passkey user exists (D-368, a user's identifier names the domain their
 	// passkey belongs to).
-	Domain     string `json:"domain"`
-	CanCertify bool   `json:"canCertify"`
+	Domain string `json:"domain"`
 	// Kind is the kind of computer this machine is, as the page names it to the user, such as
 	// "Mac", and empty in a cloud session, on a hosted machine and on a system it does not name.
 	Kind string `json:"kind,omitempty"`
@@ -166,17 +164,13 @@ type identityState struct {
 	// Passkey is true for a user whose master key is a passkey (D-309, a user's master
 	// key is a passkey for their domain's site), whose page signs on the signing page.
 	Passkey bool `json:"passkey,omitempty"`
-	// Suspended is true for a passkey's user when this machine is not certified under the
-	// current shared key, as after a recovery whose key lost to another of one length,
-	// and the page offers to sign a new key on the current one (D-309).
-	Suspended bool `json:"suspended,omitempty"`
 	// Cloud is true in a cloud session, whose page adds, removes and certifies nothing.
 	Cloud    bool          `json:"cloud,omitempty"`
 	Machines []machineView `json:"machines,omitempty"`
 	// NeedsCustody is true for a passkey user's machine whose chain carries no custody
-	// record, which colleagues refuse until the passkey signs one, as after this machine was
-	// added from another or recovered (D-373, the user's passkey attests where each of their
-	// machines runs).
+	// record, which colleagues refuse until the passkey signs one, as after it was given a new key
+	// (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it
+	// runs).
 	NeedsCustody bool `json:"needsCustody,omitempty"`
 	// Restored is true for a machine `cogmer rekey` gave a new key after a restore, while it needs
 	// the custody record, so that the page says why it asks (D-367, a machine restored from a copy
@@ -264,17 +258,11 @@ func (d *Daemon) identityState() identityState {
 	if !id.HasUser() {
 		return st
 	}
-	_, _, have, _ := loadSharedKeyIn(d.homeDirectory())
-	st.HasUser, st.User, st.UserName, st.DisplayName, st.CanCertify = true, id.User, PeerName(id.User), id.UserDisplayName, have
+	st.HasUser, st.User, st.UserName, st.DisplayName = true, id.User, PeerName(id.User), id.UserDisplayName
 	st.Passkey = IsP256ID(id.User)
 	if !st.Cloud {
 		next := d.identitySteps(time.Now())
 		st.Next = &next
-	}
-	if st.Passkey {
-		if ms, ok := d.members.UserState(id.User, nil).Machines[id.PeerID]; !ok || !ms.Current {
-			st.Suspended = true
-		}
 	}
 	if d.offersHosted(st) {
 		st.OfferHosted, st.AccountPage, st.HostedWaitlist = true, accountPage(d.domain()), d.hostingWaitlist.Load()
@@ -326,16 +314,23 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 	return nextStepView{Step: "invite"}
 }
 
-// machineViews is the user's machines as this machine knows them, by serial, with
-// whether each can be reached from here (D-231, a user's machines are managed from
+// machineViews is the user's machines as this machine knows them, this one first and the rest by
+// name, with whether each can be reached from here (D-231, a user's machines are managed from
 // one command that opens the view).
 func (d *Daemon) machineViews() []machineView {
 	id := d.id
-	certs, current := d.members.displayCerts(id.User)
 	var out []machineView
-	for key, c := range certs {
-		v := machineView{Machine: key, Name: d.members.machineName(id.User, key, c.Name), Serial: c.Serial, Kind: c.Kind, Self: key == id.PeerID, Current: current[key]}
-		if !v.Self && c.Kind == KindMachine {
+	st := d.members.UserState(id.User, nil)
+	for key, c := range d.members.countingMachines(id.User) {
+		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID}
+		for _, k := range st.AddedBy(key, id.PeerID) {
+			name := PeerName(k)
+			if m := st.Machines[k]; m != nil && m.Custody.Name != "" {
+				name = m.Custody.Name
+			}
+			v.Added = append(v.Added, name)
+		}
+		if !v.Self {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
 				p := d.statusOf([]string{ep})[0]
@@ -351,46 +346,27 @@ func (d *Daemon) machineViews() []machineView {
 		}
 		out = append(out, v)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Serial != out[j].Serial {
-			return out[i].Serial < out[j].Serial
-		}
-		return out[i].Machine < out[j].Machine
-	})
+	sortMachineViews(out)
 	return out
 }
 
-// displayCerts is, for each machine of user not removed, the certificate Resolve
-// settles on, whose name and serial are shown and carried; Resolve takes the
-// highest serial under a version, so the latest renaming is the name (D-231,
-// renaming a machine certifies it again under its key with the new name). current
-// says which machines are certified under the user's current shared key.
-func (m *Membership) displayCerts(user string) (map[string]MachineCert, map[string]bool) {
-	out, current := map[string]MachineCert{}, map[string]bool{}
+// countingMachines is, for each machine of user that counts, its custody record that prevails,
+// whose name is shown and carried: a machine counts while a custody record of it
+// verifies and no removal notice names it (D-445, a machine's certificate is the custody record its
+// user's passkey signs, and a user has no shared key), and the highest serial is the latest renaming
+// (D-224, a conflict between identity records goes to the higher serial, then to the lowest hash).
+func (m *Membership) countingMachines(user string) map[string]MachineCustody {
+	out := map[string]MachineCustody{}
 	rs, _, err := m.IdentityRecords(user)
 	if err != nil {
-		return out, current
+		return out
 	}
 	for k, ms := range Resolve(user, rs).Machines {
 		if !ms.Removed {
-			out[k], current[k] = ms.Cert, ms.Current
+			out[k] = ms.Custody
 		}
 	}
-	return out, current
-}
-
-// highestSerial is the highest serial any certificate of user's this machine holds
-// carries, valid or not, so the next is one more (design 3, a serial is one more than
-// the highest the issuing machine knows for the user).
-func (m *Membership) highestSerial(user string) uint64 {
-	rs, _, _ := m.IdentityRecords(user)
-	var top uint64
-	for _, c := range rs.Machines {
-		if c.Serial > top {
-			top = c.Serial
-		}
-	}
-	return top
+	return out
 }
 
 // --- creating a user: the phrase, its confirmation, and the first machine ---
@@ -414,27 +390,20 @@ type identityResult struct {
 // room).
 const cloudNoPhrase = "This is a cloud task, which speaks for you once you approve it with your passkey on the link a cogmer command prints there, and never makes an identity."
 
-// becomeUser makes this machine one of user's: the shared key in shared.key, the
-// chain in identity.json and membership.db, and the daemon presenting the chain from
-// its next handshake. It is the last step of creating a user, adding a machine and
-// recovering.
-func (d *Daemon) becomeUser(user, display string, chain Chain, shared ed25519.PrivateKey, version uint64) error {
+// becomeUser makes this machine one of user's: the chain in identity.json and membership.db, this
+// machine on its own machine list under its own signature (D-222, a machine tells every machine it
+// knows of each machine it adds, until each has acknowledged), and the daemon presenting the chain
+// from its next handshake. It is the last step of creating a user and of adding a machine.
+func (d *Daemon) becomeUser(user, display string, chain Chain) error {
 	d.withStamp(&chain)
-	// The record of where this machine runs is the passkey's word on its key, whatever shared key
-	// certifies it, so a new chain of the same user keeps it (D-373, the user's passkey attests where
-	// each of their machines runs).
-	if cur := d.id.Chain; chain.Custody == nil && cur != nil && cur.Custody != nil && d.id.User == user && cur.Custody.Machine == d.id.PeerID {
-		c := *cur.Custody
-		chain.Custody = &c
-	}
 	if _, err := chain.Verify(user, d.id.PeerID); err != nil {
-		return fmt.Errorf("the certificates made for this machine do not verify: %w", err)
+		return fmt.Errorf("the records made for this machine do not verify: %w", err)
 	}
 	home := d.homeDirectory()
-	if err := saveSharedKeyIn(home, shared, version); err != nil {
+	if err := d.members.StoreChain(chain); err != nil {
 		return err
 	}
-	if err := d.members.StoreChain(chain); err != nil {
+	if err := d.members.putEntry(SignMachineEntry(d.id.private, user, d.id.PeerID)); err != nil {
 		return err
 	}
 	d.mu.Lock()
@@ -480,30 +449,6 @@ func (d *Daemon) storeOwnChain() {
 	if err := d.members.StoreChain(*d.id.Chain); err != nil {
 		log.Printf("identity: this machine's own certificates were not kept: %v", err)
 	}
-}
-
-// chainFromRecords is the chain the user's records in members give the key machine: its
-// winning certificate and the winning shared-key certificate of that certificate's
-// version, which verify together. A renaming and a restored machine's new key take their
-// chain from it.
-func chainFromRecords(members *Membership, user, machine string) (Chain, bool) {
-	certs, _ := members.displayCerts(user)
-	cert, ok := certs[machine]
-	if !ok {
-		return Chain{}, false
-	}
-	rs, _, _ := members.IdentityRecords(user)
-	st := Resolve(user, rs)
-	for _, c := range rs.Shared {
-		if c.Version == cert.SharedVersion && c.SharedKey == st.SharedKeys[c.Version] {
-			chain := Chain{Shared: c, Machine: cert}
-			if _, err := chain.Verify(user, machine); err != nil {
-				return Chain{}, false
-			}
-			return chain, true
-		}
-	}
-	return Chain{}, false
 }
 
 // saveIdentityIn writes identity.json into dir. The private key is never in it.
@@ -566,13 +511,9 @@ func (d *Daemon) startRename(machine, name string) (passkeyPage, error) {
 	if !id.HasUser() || !IsP256ID(id.User) || id.Chain.IsTask() {
 		return passkeyPage{}, errors.New("Only a machine of a user whose identity is a passkey renames a machine.")
 	}
-	certs, _ := d.members.displayCerts(id.User)
-	if c, ok := certs[machine]; !ok || c.Kind != KindMachine {
-		return passkeyPage{}, errors.New("That is not one of your machines.")
-	}
-	held, ok := d.members.custodyOf(id.User, machine)
+	held, ok := d.members.countingMachines(id.User)[machine]
 	if !ok {
-		return passkeyPage{}, errors.New("This machine holds no record your passkey signed of where that machine runs, so it cannot rename it.")
+		return passkeyPage{}, errors.New("That is not one of your machines.")
 	}
 	var rec MachineCustody
 	if machine == id.PeerID {
@@ -642,80 +583,27 @@ func (m *Membership) custodyOf(user, machine string) (MachineCustody, bool) {
 	return best, found
 }
 
-// machineName is the name machine carries among user's machines: the one its custody record that
-// counts gives it, or else fallback, the name its certificate gives it.
-func (m *Membership) machineName(user, machine, fallback string) string {
-	if c, ok := m.custodyOf(user, machine); ok {
-		return c.Name
-	}
-	return fallback
-}
-
-// certifyMachine signs a certificate for one of the user's machines with this
-// machine's shared key, and keeps it with the user's records.
-func (d *Daemon) certifyMachine(machine, name string) error {
-	id := d.id
-	if !id.HasUser() {
-		return errors.New("this machine speaks for no user")
-	}
-	kind := KindMachine
-	if certs, _ := d.members.displayCerts(id.User); certs[machine].Kind != "" {
-		kind = certs[machine].Kind
-	}
-	_, err := certifyMachineIn(d.homeDirectory(), d.members, id.User, machine, name, kind)
-	return err
-}
-
-// certifyMachineIn signs a certificate for machine, one of user's machines, under name
-// and kind and the next serial, with the shared key held in the state directory dir,
-// and keeps it with the user's records in members. A renaming, an addition and a
-// restored machine's new key (D-367, a machine restored from a copy taken while it ran
-// is given a new key, and its old key is retired with every event it signed still
-// counting) all certify through it.
-func certifyMachineIn(dir string, members *Membership, user, machine, name, kind string) (MachineCert, error) {
-	pub, err := PublicFromPeerID(machine)
-	if err != nil {
-		return MachineCert{}, err
-	}
-	shared, version, ok, err := loadSharedKeyIn(dir)
-	if err != nil {
-		return MachineCert{}, err
-	}
-	if !ok {
-		return MachineCert{}, errors.New("this machine holds no shared key, so it cannot certify a machine")
-	}
-	cert := CertifyMachine(shared, user, version, pub, kind, name, members.highestSerial(user)+1)
-	body, err := json.Marshal(cert)
-	if err != nil {
-		return MachineCert{}, err
-	}
-	if _, _, err := members.PutIdentityRecord(RecordMachine, user, body); err != nil {
-		return MachineCert{}, err
-	}
-	return cert, nil
-}
-
-// refreshOwnChain takes as this machine's chain the certificate its user's records
-// now give it, when that is not the chain it presents: after a renaming, or a
-// certification under a newer shared key made on another of the user's machines.
+// refreshOwnChain takes as this machine's chain the custody record of its own key that prevails
+// among those its user's records hold, when that is not the one it presents, as after a renaming
+// this machine signed at another machine's request (D-447, a machine renamed from another machine's
+// page signs its new custody record at that machine's signed request).
 func (d *Daemon) refreshOwnChain() {
 	id := d.id
-	if !id.HasUser() {
+	if !id.HasUser() || id.Chain == nil || id.Chain.IsTask() {
 		return
 	}
-	chain, ok := chainFromRecords(d.members, id.User, id.PeerID)
-	if !ok || chain.Machine.Hash() == id.Chain.Machine.Hash() {
+	held, ok := d.members.custodyOf(id.User, id.PeerID)
+	if !ok || (id.Chain.Custody != nil && held.Hash() == id.Chain.Custody.Hash()) {
 		return
 	}
-	// The custody record names the machine key, not the certificate, so it holds for the
-	// machine's new certificate (D-373, the user's passkey attests where each of their
-	// machines runs).
-	if chain.Custody == nil && id.Chain != nil && id.Chain.Custody != nil && id.Chain.Custody.Machine == chain.Machine.Machine {
-		chain.Custody = id.Chain.Custody
+	if cur := id.Chain.Custody; cur != nil && !Prevails(Claim{Serial: held.Serial, Hash: held.Hash()}, Claim{Serial: cur.Serial, Hash: cur.Hash()}) {
+		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := *d.id
+	chain := *next.Chain
+	chain.Custody = &held
 	next.Chain = &chain
 	next.MachineID = chain.MachineName()
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {

@@ -187,11 +187,10 @@ func rebuildLists(merged map[string]ListChange) userLists {
 	return l
 }
 
-// trustedListChanges is every change to user's lists signed by a machine the user's
-// records certify under the current shared key and do not remove. ListChange says
-// which key signed it, and only the user's records say whether that key speaks for
-// the user; a suspended machine speaks for nobody until it is certified again
-// (D-234, a machine not certified under the current shared key is suspended). A cloud
+// trustedListChanges is every change to user's lists signed by a machine whose custody record the
+// user's records hold and that no removal names. ListChange says which key signed it, and only the
+// user's records say whether that key speaks for the user (D-445, a machine's certificate is the
+// custody record its user's passkey signs, and a user has no shared key). A cloud
 // key writes no change, since a cloud session takes the user's lists from the user's
 // machines and gives them none (D-245, a cloud session takes its user's lists only
 // from one of the user's machines).
@@ -203,7 +202,7 @@ func (m *Membership) trustedListChanges(user string) []ListChange {
 	st := Resolve(user, rs)
 	var out []ListChange
 	for _, c := range changes {
-		if ms, ok := st.Machines[c.Signer]; ok && ms.Current && !ms.Removed && ms.Cert.Kind == KindMachine {
+		if st.Current(c.Signer) {
 			out = append(out, c)
 		}
 	}
@@ -516,7 +515,7 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 }
 
 // revertUntrusted undoes here what a change applied earlier made, once no trusted
-// change holds its entry: the change's machine was suspended or removed after it was
+// change holds its entry: the change's machine was removed after it was
 // applied. Every change this machine holds is merged, and an entry whose settled
 // value the trusted lists lack is taken back where taking it back loses nothing the
 // user chose on this machine: a colleague's verification and label, and an offer of

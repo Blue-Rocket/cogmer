@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -95,10 +93,10 @@ func joinWith(t *testing.T, a, b *machine, name string, p *softPasskey) identity
 	t.Cleanup(func() { joinEndpoint = prev })
 	var start passkeyPage
 	b.local(t, "/identity/passkey/create", createRequest{DisplayName: "ignored", MachineName: name}, &start)
-	if start.Status != "create" || len(start.Templates) != 2 {
+	if start.Status != "create" || len(start.Templates) != 1 {
 		t.Fatalf("the page was not sent to the signing page: %+v", start)
 	}
-	raw, _ := json.Marshal(start.Templates[1])
+	raw, _ := json.Marshal(start.Templates[0])
 	var c MachineCustody
 	_ = json.Unmarshal(raw, &c)
 	c.User = p.ID(t)
@@ -133,32 +131,18 @@ func twoPasskeyMachines(t *testing.T) (a, b *machine, p *softPasskey) {
 	return a, b, p
 }
 
-// passkeyNewKey certifies a new shared key on m, signed by p on the signing page, with the
-// choices req makes.
-func passkeyNewKey(t *testing.T, m *machine, p *softPasskey, req newKeyRequest) newKeyResult {
-	t.Helper()
-	var page passkeyPage
-	m.local(t, "/machines/newkey/passkey", passkeyNewKeyRequest{newKeyRequest: req}, &page)
-	if page.Status != "sign" {
-		t.Fatalf("the page was not sent to sign the new key: %+v", page)
-	}
-	var res newKeyResult
-	m.localSign(t, p, page.Credential, page, &res)
-	return res
-}
-
 // hasWord reports whether text holds word as a word of its own, so that a run of
 // letters inside base64 is not taken for it.
 func hasWord(text, word string) bool {
 	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(word) + `([^A-Za-z0-9_]|$)`).MatchString(text)
 }
 
-func TestCreatingAUserWithAPasskeyWritesTheIdentityAndKeepsTheSharedKeyApart(t *testing.T) {
+func TestCreatingAUserWithAPasskeyWritesTheIdentityAndTheMachinesOwnRecords(t *testing.T) {
 	m := newMachine(t)
 	p := newSoftPasskey(t)
 	user := makePasskeyUser(t, m, p)
 	c := m.d.id.Chain
-	if c.Shared.Version != 1 || c.Machine.Serial != 1 || c.Machine.Name != "laptop" || c.Machine.Kind != KindMachine {
+	if c.Custody == nil || c.Custody.Serial != 1 || c.Custody.Name != "laptop" || c.Custody.Machine != m.d.id.PeerID {
 		t.Errorf("the chain is %+v", c)
 	}
 	if _, err := c.Verify(user, m.d.id.PeerID); err != nil {
@@ -175,23 +159,23 @@ func TestCreatingAUserWithAPasskeyWritesTheIdentityAndKeepsTheSharedKeyApart(t *
 	if err := json.Unmarshal(idFile, &onDisk); err != nil || onDisk.User != user || onDisk.Chain == nil || !onDisk.NameChosen {
 		t.Errorf("identity.json holds %s", idFile)
 	}
-	shared, version, ok, err := loadSharedKeyIn(m.d.home)
-	if err != nil || !ok || version != 1 || PeerIDFromPublic(shared.Public().(ed25519.PublicKey)) != c.Shared.SharedKey {
-		t.Errorf("shared.key holds version %d, ok %v, err %v", version, ok, err)
+	if _, err := os.Stat(filepath.Join(m.d.home, "shared.key")); !os.IsNotExist(err) {
+		t.Errorf("the machine keeps a shared key: %v", err)
 	}
-	if bytes.Contains(idFile, []byte(base64.RawURLEncoding.EncodeToString(shared))) {
-		t.Error("identity.json holds the shared key")
-	}
-	// The machine's own certificates are among the user's records (D-219).
+	// The machine's own custody record, and its entry on its own machine list, are among the user's
+	// records (D-445, a machine's certificate is the custody record its user's passkey signs, and a user has no shared key; D-222, a machine tells every machine it knows of each machine it adds).
 	rs, _, err := m.d.members.IdentityRecords(user)
-	if err != nil || len(rs.Shared) != 1 || len(rs.Machines) != 1 ||
-		rs.Shared[0].Hash() != c.Shared.Hash() || rs.Machines[0].Hash() != c.Machine.Hash() {
-		t.Errorf("the user's records hold %d shared and %d machine certificates, not this machine's own chain: %v",
-			len(rs.Shared), len(rs.Machines), err)
+	if err != nil || len(rs.Custody) != 1 || rs.Custody[0].Hash() != c.Custody.Hash() ||
+		len(rs.Entries) != 1 || rs.Entries[0].Machine != m.d.id.PeerID || rs.Entries[0].Signer != m.d.id.PeerID {
+		t.Errorf("the user's records hold %+v and %+v, not this machine's own: %v", rs.Custody, rs.Entries, err)
 	}
 }
 
-func TestAddingAMachineCertifiesItAndGivesItTheSharedKeyAndTheUsersColleagues(t *testing.T) {
+// Adding a machine puts it on the adding machine's list under that machine's signature and gives it
+// the user's machine list whole, the user's colleagues and the passkey's credential (D-398, a
+// machine is added with the user's passkey alone; D-222, a machine tells every machine it knows of
+// each machine it adds, until each has acknowledged).
+func TestAddingAMachineListsItAndGivesItTheUsersListsAndColleagues(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
 	a.pk = p
@@ -210,35 +194,36 @@ func TestAddingAMachineCertifiesItAndGivesItTheSharedKeyAndTheUsersColleagues(t 
 	if !b.d.id.HasUser() || b.d.id.User != a.d.id.User {
 		t.Fatalf("the new machine does not speak for the user: %+v", b.d.id)
 	}
-	if st := b.d.members.UserState(b.d.id.User, nil); st.Machines[b.d.id.PeerID] == nil || !st.Machines[b.d.id.PeerID].Current {
-		t.Error("the new machine's own certificate is not among its records of the user")
+	if st := b.d.members.UserState(b.d.id.User, nil); !st.Current(b.d.id.PeerID) {
+		t.Error("the new machine's own custody record is not among its records of the user")
 	}
-	if b.d.id.Chain.Machine.Name != "desk" || b.d.id.Chain.Machine.Serial != 2 || b.d.id.UserDisplayName != "Ann" {
-		t.Errorf("the new machine's chain is %+v and its name %q", b.d.id.Chain.Machine, b.d.id.UserDisplayName)
+	if b.d.id.Chain.MachineName() != "desk" || b.d.id.Chain.Custody.Serial != 1 || b.d.id.UserDisplayName != "Ann" {
+		t.Errorf("the new machine's chain is %+v and its name %q", b.d.id.Chain.Custody, b.d.id.UserDisplayName)
 	}
 	if c := b.d.id.Chain.Custody; c == nil || c.Machine != b.d.id.PeerID || c.Where != CustodyControlled {
 		t.Errorf("the new machine's chain carries no custody record of its own: %+v", c)
 	}
-	sa, va, _, _ := loadSharedKeyIn(a.d.home)
-	sb, vb, ok, _ := loadSharedKeyIn(b.d.home)
-	if !ok || va != vb || !bytes.Equal(sa, sb) {
-		t.Error("the new machine was not given the user's shared key")
+	both := map[string]bool{a.d.id.PeerID: true, b.d.id.PeerID: true}
+	if got := a.d.members.listedMachines(a.d.id); !reflect.DeepEqual(got, both) {
+		t.Errorf("the adding machine lists %v", got)
+	}
+	if got := b.d.members.listedMachines(b.d.id); !reflect.DeepEqual(got, both) {
+		t.Errorf("the new machine lists %v, not the adding machine's list whole", got)
 	}
 	if !b.d.members.IsVerified(carol) || b.d.members.Label(carol) != "carol" {
 		t.Errorf("the new machine does not know the user's colleague: verified %v, label %q",
 			b.d.members.IsVerified(carol), b.d.members.Label(carol))
 	}
-	certs, _ := a.d.members.displayCerts(a.d.id.User)
-	if certs[b.d.id.PeerID].Name != "desk" {
-		t.Error("the adding machine does not hold the new machine's certificate")
+	if a.d.members.countingMachines(a.d.id.User)[b.d.id.PeerID].Name != "desk" {
+		t.Error("the adding machine does not hold the new machine's custody record")
 	}
 	if b.d.id.Passkey != "Y3JlZA" {
 		t.Errorf("the new machine does not keep the passkey's credential: %q", b.d.id.Passkey)
 	}
 }
 
-// Another user's passkey, a key the user removed, and a machine already the user's are refused,
-// and a refused machine speaks for nobody (D-398).
+// Another user's passkey and a key the user removed are refused, and a refused machine speaks for
+// nobody (D-398, a machine is added with the user's passkey alone).
 func TestOnlyTheUsersOwnPasskeyAddsAMachineAndARemovedKeyIsNotAddedAgain(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
@@ -249,9 +234,14 @@ func TestOnlyTheUsersOwnPasskeyAddsAMachineAndARemovedKeyIsNotAddedAgain(t *test
 	if res := joinWith(t, a, b, "desk", p); res.Status != "joined" {
 		t.Fatalf("the user's own passkey did not add the machine: %+v", res)
 	}
-	// The same key again is the user's already.
-	if why := a.d.joinRefusal(b.d.id.PeerID, *b.d.id.Chain.Custody); why == "" {
-		t.Error("a machine already the user's was added again")
+	if why := a.d.joinRefusal(b.d.id.PeerID); why != "" {
+		t.Errorf("a machine of the user's was refused: %s", why)
+	}
+	if res := removeOn(t, a, p, b.d.id.PeerID, removeWiped); res.Status != "removed" {
+		t.Fatalf("removing: %+v", res)
+	}
+	if why := a.d.joinRefusal(b.d.id.PeerID); why == "" {
+		t.Error("a removed key would be added again")
 	}
 }
 
@@ -683,7 +673,7 @@ func TestTheIdentityPagesRoutesRefuseARequestWithoutTheGuardHeader(t *testing.T)
 	for _, path := range []string{"/identity/state",
 		"/identity/passkey/joined", "/machines/rename",
 		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
-		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified"} {
+		"/identity/passkey/alone", "/identity/custody", "/machines/remove"} {
 		w := httptest.NewRecorder()
 		m.d.LocalRoutes().ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
 		if w.Code != http.StatusForbidden {

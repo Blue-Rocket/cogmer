@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -62,105 +61,19 @@ func TestAHostedMachineThatLeavesOutItsOperatorsCertificatesIsStillJudgedByThem(
 	}
 }
 
-// orphanCert is a shared-key certificate the passkey of u signed at version 1<<40, naming as the
-// one before it a hash no record has.
-func orphanCert(t *testing.T, u *passkeyUser) SharedKeyCert {
-	t.Helper()
-	c := NewPasskeySharedCert(u.id(t), nil, nil, u.sharedKey("evil").pub)
-	c.Version = 1 << 40
-	c.Previous = HashString(sha256.Sum256([]byte("nothing")))
-	return c
-}
-
-// A live act counts a passkey user's shared key only on the chain the receiver resolves, so a
-// certificate the passkey signed whose chain leads nowhere passes no live act, at any version, and
-// the version is asked for (D-310, a shared key's version is the length of the chain of
-// certificates that leads to it; D-413, a live act counts a passkey's shared-key certificate only
-// on the chain the receiver resolves).
-func TestALiveActRefusesASharedKeyCertificateOffTheResolvedChain(t *testing.T) {
-	m := testMembership(t)
-	u := newPasskeyUser(t, "orph")
-	id := u.id(t)
-	c1 := u.cert(t, "one", nil, nil)
-	c2 := u.cert(t, "two", &c1, nil)
-	for _, c := range []SharedKeyCert{c1, c2} {
-		if err := m.StoreChain(Chain{Shared: c}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	real := stateKeyFrom("orph/real")
-	realChain := Chain{Shared: c2, Machine: u.certify(t, "two", 2, real, "real", 1), Stamp: testStamp(t, id),
-		Custody: testCustody(t, u.key, id, real.priv)}
-	if _, err := m.checkLiveChain(id, real.id, realChain, time.Now()); err != nil {
-		t.Fatalf("the real chain is refused: %v", err)
-	}
-	evil := stateKeyFrom("orph/evil")
-	ec := Chain{Shared: u.sign(t, orphanCert(t, u)), Machine: u.certify(t, "evil", 1<<40, evil, "evil", 1),
-		Stamp: testStamp(t, id), Custody: testCustody(t, u.key, id, evil.priv)}
-	if _, err := m.checkLiveChain(id, evil.id, ec, time.Now()); err == nil {
-		t.Error("a certificate whose chain leads to no certificate held passed a live act")
-	}
-	if wants, _ := m.dueIdentityWants(time.Now().Add(time.Hour)); len(wants[id]) == 0 {
-		t.Error("the refusal asked for none of the user's records")
-	}
-	if err := m.StoreChain(ec); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.checkLiveChain(id, evil.id, ec, time.Now()); err == nil {
-		t.Error("the orphan passed a live act once kept here")
-	}
-	// The next version, whose predecessor is held, counts at once.
-	c3 := u.cert(t, "three", &c2, nil)
-	next := stateKeyFrom("orph/next")
-	nc := Chain{Shared: c3, Machine: u.certify(t, "three", 3, next, "next", 1), Stamp: testStamp(t, id),
-		Custody: testCustody(t, u.key, id, next.priv)}
-	if _, err := m.checkLiveChain(id, next.id, nc, time.Now()); err != nil {
-		t.Errorf("a certificate one past the head held is refused: %v", err)
-	}
-}
-
-// One first-run assertion over an orphan certificate and a custody record gives no machine that
-// passes a live act: a first run's shared slot takes only a first certificate (D-397, a first
-// run's records are signed by one passkey assertion over a record that names each of their hashes).
-func TestAFirstRunAssertionOverAnOrphanCertificateGivesNoLiveMachine(t *testing.T) {
-	m := testMembership(t)
-	u := newPasskeyUser(t, "opq")
-	id := u.id(t)
-	if err := m.StoreChain(Chain{Shared: u.cert(t, "one", nil, nil)}); err != nil {
-		t.Fatal(err)
-	}
-	bogus := orphanCert(t, u)
-	evil := stateKeyFrom("opq/evil")
-	cust := NewCustody(id, evil.id, "evil", 1, CustodyControlled).SignedBy(evil.priv)
-	fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(bogus.Hash()), Custody: HashString(cust.Hash())}
-	fh := fr.Hash()
-	a := u.key.assert(t, fh[:])
-	a.FirstRun = &fr
-	bogus.Assertion = &a
-	a2 := a
-	cust.Assertion = &a2
-	if err := bogus.Verify(); err == nil {
-		t.Error("a first run's assertion verified a certificate past version 1")
-	}
-	ec := Chain{Shared: bogus, Machine: u.certify(t, "evil", 1<<40, evil, "evil", 1), Stamp: testStamp(t, id), Custody: &cust}
-	if _, err := m.checkLiveChain(id, evil.id, ec, time.Now()); err == nil {
-		t.Error("one first-run tap over an orphan certificate gave a machine that passes a live act")
-	}
-}
-
 // A first-run record covers a record only in the slot of that record's kind, so its assertion
-// verifies no removal, no grant, and nothing named in another kind's slot.
+// verifies no removal, and nothing named in another kind's slot.
 func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	u := newPasskeyUser(t, "fr")
 	id := u.id(t)
-	firstRunOver := func(shared, custody [32]byte) *Assertion {
-		fr := FirstRun{Scheme: firstRunScheme, Shared: HashString(shared), Custody: HashString(custody)}
+	firstRunOver := func(custody, task [32]byte) *Assertion {
+		fr := FirstRun{Scheme: firstRunScheme, Custody: HashString(custody), Task: HashString(task)}
 		fh := fr.Hash()
 		a := u.key.assert(t, fh[:])
 		a.FirstRun = &fr
 		return &a
 	}
-	rem, err := NewRemoval(id, stateKeyFrom("fr/machine").id, true)
+	rem, err := NewRemoval(id, stateKeyFrom("fr/machine").id, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,42 +81,42 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 	if err := rem.Verify(); err == nil {
 		t.Error("a removal verified under a first-run record")
 	}
-	// A custody record named only in the shared slot, and a first certificate named only in the
+	// A custody record named only in the task's slot, and a task's certificate named only in the
 	// custody slot, are covered by neither.
-	machine := stateKeyFrom("fr/first")
+	machine, taskKey := stateKeyFrom("fr/first"), stateKeyFrom("fr/task")
 	cust := NewCustody(id, machine.id, "first", 1, CustodyControlled).SignedBy(machine.priv)
-	first := NewPasskeySharedCert(id, nil, nil, u.sharedKey("one").pub)
-	cust.Assertion = firstRunOver(cust.Hash(), first.Hash())
+	task := CloudTask{Scheme: cloudTaskScheme, Session: taskKey.id, Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+	cust.Assertion = firstRunOver(task.Hash(), cust.Hash())
 	if err := cust.VerifyFor(id, machine.id); err == nil {
-		t.Error("a custody record named in the shared slot verified")
+		t.Error("a custody record named in the task's slot verified")
 	}
-	first.Assertion = firstRunOver(cust.Hash(), first.Hash())
-	if err := first.Verify(); err == nil {
-		t.Error("a first certificate named in the custody slot verified")
+	task.Assertion = firstRunOver(task.Hash(), cust.Hash())
+	if err := task.VerifyFor(id, taskKey.id); err == nil {
+		t.Error("a task's certificate named in the custody slot verified")
 	}
 	// Each in its own slot verifies.
-	a := firstRunOver(first.Hash(), cust.Hash())
-	cust.Assertion, first.Assertion = a, a
+	a := firstRunOver(cust.Hash(), task.Hash())
+	cust.Assertion, task.Assertion = a, a
 	if err := cust.VerifyFor(id, machine.id); err != nil {
 		t.Errorf("a custody record in its own slot is refused: %v", err)
 	}
-	if err := first.Verify(); err != nil {
-		t.Errorf("a first certificate in its own slot is refused: %v", err)
+	if err := task.VerifyFor(id, taskKey.id); err != nil {
+		t.Errorf("a task's certificate in its own slot is refused: %v", err)
 	}
 }
 
 // A user whose identity was made from a recovery phrase is refused in the general release for a
 // verification step and an offer, and a machine of theirs is refused a connection though this
-// machine knows the user and the machine passes the check every live act makes (D-372, a state
-// directory from a release before passkey identities is never run by the general release).
+// machine knows the user (D-372, a state directory from a release before passkey identities is
+// never run by the general release).
 func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *testing.T) {
 	m := testMembership(t)
 	trust := pinTrust{knows: func(string) bool { return true }, live: func(string, string, Chain) error { return nil }}
 	u := newPhraseTestUser(t)
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	c := u.chainFor(priv, "m")
-	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err != nil {
-		t.Fatalf("a phrase identity's machine fails the check every live act makes, so the test shows nothing: %v", err)
+	if _, err := m.checkLiveChain(u.id, PeerIDFromPublic(pub), c, time.Now()); err == nil {
+		t.Error("a phrase identity's machine, which no passkey certifies, passed a live act")
 	}
 	if err := refuseColleagueWithoutPasskey(u.id); err == nil {
 		t.Error("a phrase identity may take a verification step or make an offer")
@@ -243,20 +156,15 @@ func TestAnEventOfAMachineWithNoCustodyRecordDoesNotCount(t *testing.T) {
 	u := newPasskeyTestUser(t, "ev")
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	c := u.chainFor(priv, "m")
-	cust := c.Custody
-	c.Custody = nil
-	link, err := m.UserState(u.id, &c).CheckEvent(c, PeerIDFromPublic(pub))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.checkEventCustody(u.id, link); !errors.Is(err, errNotCounting) {
+	bare := c
+	bare.Custody = nil
+	if _, err := m.UserState(u.id, &bare).CheckEvent(bare, PeerIDFromPublic(pub)); !errors.Is(err, errNotCounting) {
 		t.Errorf("an event of a machine with no custody record counted: %v", err)
 	}
-	c.Custody = cust
 	if err := m.StoreChain(c); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.checkEventCustody(u.id, link); err != nil {
+	if _, err := m.UserState(u.id, &bare).CheckEvent(bare, PeerIDFromPublic(pub)); err != nil {
 		t.Errorf("an event of a machine whose custody record is kept here does not count: %v", err)
 	}
 }

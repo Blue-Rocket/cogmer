@@ -14,9 +14,9 @@ func owedPeers(t *testing.T) (hosted, colleague *offlinePeer) {
 	t.Setenv("COGMER_TEST_NO_WAKE", "1") // nothing here is woken
 	op := newTestOperator(t)
 	ana, ben := newPasskeyTestUser(t, "ana"), newTestUser(t)
-	hosted = newUserPeer(t, trustRoom, trustRoomName, op.hostedMachine(t, ana, "hosted", "0wed."+testDomain), ana)
+	hosted = newUserPeer(t, trustRoom, trustRoomName, op.hostedMachine(t, ana, "hosted", "0wed."+testDomain))
 	hosted.d.home = t.TempDir()
-	colleague = newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "laptop"), ben)
+	colleague = newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "laptop"))
 	introduceUsers(t, hosted, colleague, trustRoom)
 	if !hosted.d.keepsOwed() {
 		t.Fatal("the hosted machine keeps no file, so this test shows nothing")
@@ -77,9 +77,8 @@ func TestTheOwedFileFlipsAsAColleagueCatchesUp(t *testing.T) {
 	waitOwed(t, hosted, false, "after a poll that says the colleague holds the turn")
 }
 
-// A removal or a new shared key that a target has not acknowledged is owed until it is,
-// or until the attempts end (D-225, a machine sends each removal and new shared key to
-// every colleague it knows until each acknowledges).
+// A removal that a target has not acknowledged is owed until it is, or until the attempts end
+// (D-225, a machine sends each removal to every colleague it knows until each acknowledges).
 func TestARecordNotYetAcknowledgedIsOwed(t *testing.T) {
 	hosted, _ := owedPeers(t)
 	db := hosted.d.members.db
@@ -112,7 +111,7 @@ func TestARecordOwedForAWeekStopsCountingWhateverItsAttempts(t *testing.T) {
 	hosted, _ := owedPeers(t)
 	m := hosted.d.members
 	if _, err := m.db.Exec(`INSERT INTO identity_push (hash, kind, target, target_kind) VALUES ('cd', ?, 'ed25519:ended-session', ?)`,
-		RecordShared, pushToMachine); err != nil {
+		RecordRemoval, pushToMachine); err != nil {
 		t.Fatal(err)
 	}
 	queued := time.Now().Add(-8 * 24 * time.Hour)

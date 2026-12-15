@@ -158,7 +158,7 @@ func (s *chromeSite) account(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a claim", http.StatusBadRequest)
 		return
 	}
-	if _, err := req.Chain.Verify(req.Chain.Shared.User, s.m.d.id.PeerID); err != nil {
+	if _, err := req.Chain.Verify(req.Chain.UserID(), s.m.d.id.PeerID); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
@@ -441,8 +441,7 @@ func certifiedAtThePage(d *Daemon) {
 }
 
 // A new hosted machine is claimed on its page in Chrome: the page makes the user's passkey on the
-// signing page with navigator.credentials.create, the passkey signs the first shared key and where
-// the machine runs there (D-373, the user's passkey attests where each of their machines runs), the
+// signing page with navigator.credentials.create, the passkey signs where the machine runs there (D-373, the user's passkey attests where each of their machines runs), the
 // machine becomes the passkey's user, and the account service is sent the claim (D-360). A
 // browser that then loses the key the page kept signs in again with that passkey on the signing
 // page, and the page reads and acts in its session (D-345).
@@ -458,8 +457,8 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
 	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing the first shared key", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your first shared key")`)
-	// One tap signs the first shared key and where the machine runs together (D-397).
+	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("one of your machines and where it runs")`)
+	// One tap signs the first run's records together (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))
 

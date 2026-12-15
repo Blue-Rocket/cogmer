@@ -20,7 +20,7 @@ import (
 // keysAt lists which of the files a retired machine erases are present in home.
 func keysAt(home string) map[string]bool {
 	out := map[string]bool{}
-	for _, f := range []string{sharedKeyPathIn(home), filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
+	for _, f := range []string{filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
 		_, err := os.Stat(f)
 		out[filepath.Base(f)] = err == nil
 	}
@@ -32,7 +32,7 @@ func keysAt(home string) map[string]bool {
 func holdKeys(t *testing.T, m *machine) {
 	t.Helper()
 	home := m.d.homeDirectory()
-	for _, f := range []string{sharedKeyPathIn(home), filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
+	for _, f := range []string{filepath.Join(home, "identity.key"), filepath.Join(home, "identity.json")} {
 		if _, err := os.Stat(f); err != nil {
 			if err := os.WriteFile(f, []byte("held"), 0o600); err != nil {
 				t.Fatal(err)
@@ -44,7 +44,7 @@ func holdKeys(t *testing.T, m *machine) {
 // noticeRemoving is the passkey p's notice that removes machine, one of user's.
 func noticeRemoving(t *testing.T, p *softPasskey, user, machine string) Removal {
 	t.Helper()
-	r, err := NewRemoval(user, machine, false)
+	r, err := NewRemoval(user, machine, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

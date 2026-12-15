@@ -423,7 +423,7 @@ func (m *Membership) mismatched(peer string) bool {
 }
 
 // clearName takes back a colleague's name when the words did not match on a key never
-// verified (D-184), or a label is taken back from a suspended machine (D-228).
+// verified (D-184, a pairing's three endings leave different state), or a label is taken back from a removed machine (D-228, a user's colleagues, verifications, labels and rooms belong to the user).
 func (m *Membership) clearName(peer string) error {
 	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clash_noticed_at = NULL WHERE peer_id = ?`, peer)
 	return err

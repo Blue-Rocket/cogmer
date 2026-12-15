@@ -30,30 +30,28 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		t.Skip("node is not installed, so the signing page's script cannot run here")
 	}
 	u := newPasskeyUser(t, "ann")
-	c1 := u.cert(t, "one", nil, nil)
-	h1 := c1.Hash()
-	c2 := NewPasskeySharedCert(u.id(t), &c1, &h1, u.sharedKey("two").pub)
 	m := stateKeyFrom("ann/lost")
-	r3, _ := NewRemoval(u.id(t), m.id, true)
+	r3, _ := NewRemoval(u.id(t), m.id, true, nil)
+	kept1, kept2 := stateKeyFrom("ann/kept1").id, stateKeyFrom("ann/kept2").id
+	naming, _ := NewRemoval(u.id(t), m.id, false, []string{kept1, kept2})
 	old := stateKeyFrom("ann/old")
-	ret, _ := NewRetirement(u.id(t), old.id)
+	ret, _ := NewRetirement(u.id(t), old.id, nil)
 	newCustody := NewCustody(u.id(t), m.id, "server", 2, CustodyHosted).SignedBy(m.priv)
 	restored := restorePair{Custody: newCustody, Retirement: ret}.record()
 	signIn := PageSignIn{Scheme: pageSignInScheme, User: u.id(t), Machine: relayKey(stateKeyFrom("ann/hosted").pub),
 		Page: "https://k3x9.cogmer.ai", PageKey: "BPageKey", Challenge: "Y2hhbGxlbmdl"}
 	hx := func(h [32]byte) string { return hex.EncodeToString(h[:]) }
 	type rec struct {
-		Name     string   `json:"name"`
-		Record   any      `json:"record"`
-		Disowned any      `json:"disowned,omitempty"`
-		Hash     string   `json:"hash"`
-		Shows    []string `json:"shows"`
+		Name   string   `json:"name"`
+		Record any      `json:"record"`
+		Hash   string   `json:"hash"`
+		Shows  []string `json:"shows"`
 	}
 	cases := map[string]any{
 		"records": []rec{
-			{Name: "first", Record: c1, Hash: hx(c1.Hash()), Shows: []string{"your first shared key", u.id(t), u.sharedKey("one").id}},
-			{Name: "disowning", Record: c2, Disowned: c1, Hash: hx(c2.Hash()), Shows: []string{"Version: 2", "did not make: version 1, " + u.sharedKey("one").id + ", and every key after it"}},
-			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes"}},
+			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes", "Machines it added, which stay: none"}},
+			{Name: "removal naming the machines it added", Record: naming, Hash: hx(naming.Hash()),
+				Shows: []string{"Machines it added, which stay: " + strings.Join(naming.Added, ", ")}},
 			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"retiring the old key", old.id}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
 			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()),
@@ -65,8 +63,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			// user's passkey signs).
 			{Name: "custody, signed by its machine", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).SignedBy(m.priv),
 				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Its name: laptop"}},
-			{Name: "restore", Record: RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunFixture().Shared},
-				Hash:  hx(RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunFixture().Shared}.Hash()),
+			{Name: "restore", Record: RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunTaskFixture().Task},
+				Hash:  hx(RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunTaskFixture().Task}.Hash()),
 				Shows: []string{"signed together"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"a cloud task taking part in one of your rooms", "Room's identifier: room-a", "Task's key: " + m.id}},
@@ -78,31 +76,29 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"},
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"}.Hash()),
 				Shows: []string{"accepting a reply to your invitation link"}},
-			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Shared: firstRunFixture().Shared, Custody: firstRunFixture().Custody, Accepts: firstRunFixture().Shared},
-				Hash:  hx(FirstRun{Scheme: firstRunScheme, Shared: firstRunFixture().Shared, Custody: firstRunFixture().Custody, Accepts: firstRunFixture().Shared}.Hash()),
+			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task},
+				Hash:  hx(FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task}.Hash()),
 				Shows: []string{"signed together"}},
 		},
 		// A new passkey's public key, the user the page makes of it, and records sent before the
-		// passkey existed, with the hash each has once the page fills in that user: only a first
-		// certificate and a custody record with no user are filled in (D-309).
+		// passkey existed, with the hash each has once the page fills in that user: only a custody
+		// record with no user is filled in (D-309, a user's master key is a passkey for their domain's site).
 		"templates": func() map[string]any {
 			p := newSoftPasskey(t)
 			spki, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
 			if err != nil {
 				t.Fatal(err)
 			}
-			first := NewPasskeySharedCert("", nil, nil, u.sharedKey("one").pub)
 			custody := NewCustody("", m.id, "laptop", 1, CustodyControlled)
-			filledFirst, filledCustody := first, custody
-			filledFirst.User, filledCustody.User = p.ID(t), p.ID(t)
+			filledCustody := custody
+			filledCustody.User = p.ID(t)
 			return map[string]any{
 				"spki": b64Strict.EncodeToString(spki), "site": testDomain, "user": p.ID(t),
 				"fills": []map[string]any{
-					{"template": first, "hash": hx(filledFirst.Hash())},
 					{"template": custody, "hash": hx(filledCustody.Hash())},
 				},
-				// A later certificate, a record that names a user already, and a removal are refused.
-				"refuses": []any{c2, c1, r3},
+				// A custody record that names a user already, a removal and a first-run record are refused.
+				"refuses": []any{NewCustody(u.id(t), m.id, "laptop", 1, CustodyControlled), r3, firstRunFixture()},
 			}
 		}(),
 		// A sign-in, an address the page would return to, and whether the page signs it: only for
@@ -111,7 +107,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{signIn, "https://k3x9.cogmer.ai/", true},
 			{signIn, "https://other.cogmer.ai/", false},
 			{signIn, "http://127.0.0.1:4782/identity", false},
-			{c1, "http://127.0.0.1:4782/identity", true},
+			{r3, "http://127.0.0.1:4782/identity", true},
 		},
 		// Records no passkey signs, which the page refuses to encode: a removal of a cloud key under
 		// scheme 4, a custody record that answers cloud, read by no release (D-438, a cloud session
@@ -134,13 +130,13 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		// Records the page signs for no page that sends it here, in mode=sign: a cloud session's
 		// joining and task, a first-run record and a restore record, which name only hashes (D-397).
 		"elsewhere": [][2]any{
-			{map[string]any{"scheme": 9, "shared": hx(c1.Hash()), "custody": hx(c1.Hash())}, true},
-			{map[string]any{"scheme": restoreScheme, "custody": hx(c1.Hash()), "retires": hx(c1.Hash())}, true},
+			{map[string]any{"scheme": firstRunScheme, "custody": hx(r3.Hash())}, true},
+			{map[string]any{"scheme": restoreScheme, "custody": hx(r3.Hash()), "retires": hx(r3.Hash())}, true},
 			{map[string]any{"scheme": 7}, true},
 			{ret, true},
 			{r3, false},
 			{map[string]any{"scheme": 8}, true},
-			{c1, false},
+			{newCustody, false},
 			{signIn, false},
 		},
 		// A restored machine's custody record and the retirement of its old key, and the restore
@@ -148,9 +144,9 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		// same key, a removal not marked as a retirement, a retirement of another user (D-397).
 		"restores": [][3]any{
 			{newCustody, ret, hx(restored.Hash())},
-			{newCustody, func() Removal { r, _ := NewRetirement(u.id(t), m.id); return r }(), nil},
+			{newCustody, func() Removal { r, _ := NewRetirement(u.id(t), m.id, nil); return r }(), nil},
 			{newCustody, r3, nil},
-			{newCustody, func() Removal { r, _ := NewRetirement(newPasskeyUser(t, "eve").id(t), old.id); return r }(), nil},
+			{newCustody, func() Removal { r, _ := NewRetirement(newPasskeyUser(t, "eve").id(t), old.id, nil); return r }(), nil},
 		},
 		// Client data, and whether the page reads it as the daemon does.
 		"clientData": clientDataCases,
@@ -248,7 +244,7 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 0 {
 		t.Fatalf("the computer published %+v", f)
 	}
-	if err := dir.Publish(user, m.d.id.Passkey, dir.filed[m.d.id.Passkey][0].Chain, []Hosting{ann, bob}, nil, nil); err != nil {
+	if err := dir.Publish(user, m.d.id.Passkey, []Hosting{ann, bob}, nil, m.d.ownFiling()); err != nil {
 		t.Fatal(err)
 	}
 	m.d.publishChain()
@@ -296,7 +292,7 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 // firstRunFixture and firstRunTaskFixture are first-run records the signing page and the daemon
 // encode alike (D-397).
 func firstRunFixture() FirstRun {
-	return FirstRun{Scheme: firstRunScheme, Shared: HashString([32]byte{1}), Custody: HashString([32]byte{2})}
+	return FirstRun{Scheme: firstRunScheme, Custody: HashString([32]byte{2})}
 }
 
 func firstRunTaskFixture() FirstRun {
@@ -431,7 +427,7 @@ func TestTheIdentityPagePutsTheActionBeforeWhatItDisclosesInNode(t *testing.T) {
 	if about < 0 || end < about {
 		t.Fatalf("the identity page has no closed control named for who serves the passkey page and what they can see:\n%s", shown)
 	}
-	for _, before := range []string{`id="machine"`, `id="make"`, `id="recoverLink"`,
+	for _, before := range []string{`id="machine"`, `id="make"`,
 		"If your browser asks where to save your passkey, choose "} {
 		if at := strings.Index(shown, before); at < 0 || at > about {
 			t.Errorf("the identity page does not show %q before what it discloses", before)
@@ -444,7 +440,7 @@ func TestTheIdentityPagePutsTheActionBeforeWhatItDisclosesInNode(t *testing.T) {
 		"your passkey signs where this machine runs, which your colleagues are shown",
 		"signs that this machine runs on a computer you control, which your colleagues' machines check",
 		"If you already use cogmer, one of your machines then adds this one.",
-		"asks the name your colleagues will see, then makes your passkey and signs, with one tap, your first key and where this machine runs",
+		"asks the name your colleagues will see, then makes your passkey and signs, with one tap, where this machine runs",
 		"If example.test is ever lost, no passkey made under it can sign again.",
 		"Whoever runs example.test serves the next page and sees your network address.",
 		"Once a day this machine fetches from example.test the list of hosting operators cogmer has revoked, and whether example.test offers hosted machines.",

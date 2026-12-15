@@ -8,16 +8,15 @@ import (
 // --- events this machine refused, so that they are offered once ---
 //
 // Sync is a pull against the highest unbroken run of each signer's sequences (§9).
-// An event refused because its machine is past a cutoff or suspended is not stored,
+// An event refused because its machine is past a cutoff, or because no custody record held here
+// certifies its machine, is not stored,
 // so it left a gap, and the sender offered it and everything after it on every poll
 // for as long as the cutoff stood. The refusal is recorded instead, SyncState counts
 // it as held, and the sender stops offering it. Nothing is lost by that: a refusal is
 // cleared as soon as the event would count, such as when an invitation lifts the
-// revocation or the user certifies a suspended machine again, and the event then
-// arrives by the next sync from any machine that holds it (D-236, a revocation names
-// the last turn of each of the revoked user's machines that counts; D-234, a machine
-// not certified under the current shared key is suspended until it is certified
-// again).
+// revocation or the machine's custody record arrives, and the event then arrives by the
+// next sync from any machine that holds it (D-236, a revocation names the last turn of
+// each of the revoked user's machines that counts).
 //
 // An unverified author's events are not recorded here. D-054 (verification gates
 // synchronization and injection) leaves them on offer, so that verifying brings the

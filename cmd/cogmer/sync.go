@@ -42,7 +42,7 @@ type syncRequest struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	// Signer and Chain are present under the v5 scheme, from a machine that speaks
 	// for the user PeerID names: the machine's key, which signed, and the chain from
-	// it to the user, which is not signed and proves itself (D-044, sync requests are signed; D-219, a user is a master key that certifies machines through a shared key).
+	// it to the user, which is not signed and proves itself (D-044, sync requests are signed; D-219, a user is a master key that certifies each of their machines).
 	Signer string `json:"signer,omitempty"`
 	Chain  *Chain `json:"chain,omitempty"`
 	// Window is the bytes of the room's newest turns the asker keeps, under its operator's
@@ -806,17 +806,17 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// machine of theirs, and the user's own events from another of the user's
 		// machines pass as the user's own (D-054, verification gates synchronization and
 		// injection; D-219, a user is a master key
-		// that certifies machines through a shared key).
+		// that certifies each of their machines).
 		if !d.authorVerified(ev.PeerID) {
 			unverified++
 			continue
 		}
 
 		// An event signed for a user is checked against what this machine holds
-		// for that user: a chain whose shared-key certificate lost is refused, and
-		// a removed machine's events past its cutoff and a suspended machine's
-		// events are not stored (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post; D-234, a machine not certified under the current shared key
-		// is suspended). Neither is quarantined, and both stay on offer.
+		// for that user: a chain that does not verify is refused, and a removed machine's
+		// events past its cutoff and the events of a machine no custody record held here
+		// certifies are not stored (D-220, a removal is a notice, and each room's cutoff is an
+		// event the user's machines post). Neither is quarantined, and both stay on offer.
 		if ev.SigVersion == 4 {
 			if err := d.judgeEvent(&ev); errors.Is(err, errNotCounting) {
 				notCounting++
@@ -878,7 +878,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		log.Printf("sync: %d event(s) from %s failed verification and were not stored", rejected, addr)
 	}
 	if notCounting > 0 {
-		log.Printf("sync: %d event(s) from %s were not stored — the machine that signed them is removed past its cutoff or suspended",
+		log.Printf("sync: %d event(s) from %s were not stored — the machine that signed them is removed past its cutoff",
 			notCounting, addr)
 	}
 	if notGuest > 0 {
@@ -906,7 +906,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 }
 
 // refuse records that this machine refused an event whose machine is past a cutoff
-// or suspended, or whose author is past a revocation's cutoff, so that the sequence is
+// or not yet certified by a custody record held here, or whose author is past a revocation's cutoff, so that the sequence is
 // not offered again on every poll (D-236, a revocation names the last turn that
 // counts). Called with d.mu held.
 func (d *Daemon) refuse(store *Store, ev *Event) {
@@ -930,7 +930,7 @@ func (d *Daemon) learnRoomMachine(roomID string, ev *Event) {
 	if machine == user || machine == d.id.PeerID || !IsP256ID(user) || d.members.IsRoomMachine(roomID, machine) {
 		return
 	}
-	if ms, ok := d.members.UserState(user, nil).Machines[machine]; !ok || ms.Cert.Kind != KindMachine {
+	if _, ok := d.members.UserState(user, nil).Machines[machine]; !ok {
 		return
 	}
 	_, domain, err := splitUserID(user)

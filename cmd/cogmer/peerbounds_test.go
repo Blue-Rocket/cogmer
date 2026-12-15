@@ -30,8 +30,8 @@ func pushAs(t *testing.T, d *Daemon, id *Identity, kind string, record any) *htt
 // bounded number of pushed records of one user, so a colleague cannot fill its disk.
 func TestThePushRouteKeepsOnlySignedRecordsAndABoundedNumber(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, a, b, trustRoom)
 
 	forged := ben.remove(t, ben.machine(t, "old").PeerID)

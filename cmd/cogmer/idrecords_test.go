@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -53,17 +52,21 @@ func testIDKeys(t *testing.T) idKeys {
 	}
 }
 
-func (k idKeys) sharedCert() SharedKeyCert { return CertifySharedKey(k.master.priv, 3, k.shared.pub) }
-
-func (k idKeys) machineCert() MachineCert {
-	return CertifyMachine(k.shared.priv, k.master.id, 3, k.machine.pub, KindMachine, "laptop Ünïcode", 7)
-}
-
 func (k idKeys) listChange() ListChange {
 	return SignListChange(k.machine.priv, k.master.id, "colleague:"+k.other.id, `{"label":"Ana Ünïcode","verified":true}`, 4)
 }
 
-func (k idKeys) machineChain() Chain { return Chain{Shared: k.sharedCert(), Machine: k.machineCert()} }
+func (k idKeys) entry() MachineEntry {
+	return SignMachineEntry(k.machine.priv, k.master.id, k.other.id)
+}
+
+// machineChain is the machine key's chain for the passkey user u: its custody record, which u's
+// passkey and the machine signed.
+func (k idKeys) machineChain(t testing.TB, u *passkeyUser) Chain {
+	t.Helper()
+	c := signedTestCustody(t, u.key, NewCustody(u.id(t), k.machine.id, "laptop Ünïcode", 7, CustodyControlled), k.machine.priv)
+	return Chain{Custody: &c}
+}
 
 func roundTrip[T any](t *testing.T, v T) T {
 	t.Helper()
@@ -80,41 +83,13 @@ func roundTrip[T any](t *testing.T, v T) T {
 
 func TestEveryIdentityRecordVerifiesAfterAJSONRoundTrip(t *testing.T) {
 	k := testIDKeys(t)
-
-	sc := k.sharedCert()
-	if sc.Scheme != 1 {
-		t.Errorf("a shared-key certificate is signed under scheme %d, want 1", sc.Scheme)
-	}
-	if got := roundTrip(t, sc); got.Verify() != nil || got.Hash() != sc.Hash() {
-		t.Errorf("shared-key certificate after JSON: verify %v, hash changed %v", got.Verify(), got.Hash() != sc.Hash())
-	}
-
-	mc := k.machineCert()
-	if got := roundTrip(t, mc); got.VerifyBy(k.shared.pub) != nil || got.Hash() != mc.Hash() {
-		t.Errorf("machine certificate after JSON: verify %v", got.VerifyBy(k.shared.pub))
-	}
-
-	if _, err := roundTrip(t, k.machineChain()).Verify(k.master.id, k.machine.id); err != nil {
+	u := newPasskeyUser(t, "round-trip")
+	if _, err := roundTrip(t, k.machineChain(t, u)).Verify(u.id(t), k.machine.id); err != nil {
 		t.Errorf("machine chain after JSON: %v", err)
 	}
-}
-
-func TestTheHashOfARecordIsItsIdentityAndDiffersByRecord(t *testing.T) {
-	k := testIDKeys(t)
-	hashes := map[[32]byte]string{}
-	for name, h := range map[string][32]byte{
-		"shared": k.sharedCert().Hash(), "machine": k.machineCert().Hash(),
-	} {
-		if h == ([32]byte{}) {
-			t.Errorf("%s hashes to zero", name)
-		}
-		if prev, ok := hashes[h]; ok {
-			t.Errorf("%s and %s share a hash", name, prev)
-		}
-		hashes[h] = name
-	}
-	if k.sharedCert().Hash() != k.sharedCert().Hash() {
-		t.Error("signing one certificate twice gave two hashes")
+	e := k.entry()
+	if got := roundTrip(t, e); got.Verify() != nil || got.Hash() != e.Hash() {
+		t.Errorf("machine list entry after JSON: verify %v", got.Verify())
 	}
 }
 
@@ -129,160 +104,88 @@ func wantSignatureRefusal(t *testing.T, what string, err error) {
 	}
 }
 
-func TestATamperedFieldOfASharedKeyCertFailsVerification(t *testing.T) {
-	// The user is also the key Verify checks against, so changing it changes the
-	// key as well and fails whether or not it is signed. The frozen vectors are
-	// what hold it in the signing bytes.
+func TestATamperedFieldOfAMachineEntryFailsVerification(t *testing.T) {
 	k := testIDKeys(t)
-	for name, change := range map[string]func(*SharedKeyCert){
-		"version":    func(c *SharedKeyCert) { c.Version = 4 },
-		"shared key": func(c *SharedKeyCert) { c.SharedKey = k.other.id },
+	for name, change := range map[string]func(*MachineEntry){
+		"user":    func(e *MachineEntry) { e.User = k.other.id },
+		"machine": func(e *MachineEntry) { e.Machine = k.master.id },
 	} {
-		c := k.sharedCert()
-		change(&c)
-		wantSignatureRefusal(t, name, c.Verify())
+		e := k.entry()
+		change(&e)
+		wantSignatureRefusal(t, name, e.Verify())
 	}
-}
-
-func TestATamperedFieldOfAMachineCertFailsVerification(t *testing.T) {
-	k := testIDKeys(t)
-	for name, change := range map[string]func(*MachineCert){
-		"user":           func(c *MachineCert) { c.User = k.other.id },
-		"shared version": func(c *MachineCert) { c.SharedVersion = 4 },
-		"machine":        func(c *MachineCert) { c.Machine = k.other.id },
-		"name":           func(c *MachineCert) { c.Name = "laptop Ünïcodf" },
-		"serial":         func(c *MachineCert) { c.Serial = 8 },
-	} {
-		c := k.machineCert()
-		change(&c)
-		wantSignatureRefusal(t, name, c.VerifyBy(k.shared.pub))
-	}
-}
-
-func TestARecordCheckedAgainstTheWrongKeyFails(t *testing.T) {
-	k := testIDKeys(t)
-	forged := CertifySharedKey(k.other.priv, 3, k.shared.pub)
-	forged.User = k.master.id
-	if forged.Verify() == nil {
-		t.Error("a shared-key certificate signed by another key verified as the master's")
-	}
-	if k.machineCert().VerifyBy(k.other.pub) == nil {
-		t.Error("a machine certificate verified against a key that did not sign it")
+	e := k.entry()
+	e.Signer = k.other.id
+	if e.Verify() == nil {
+		t.Error("an entry naming a signer that did not sign it verified")
 	}
 }
 
 func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 	k := testIDKeys(t)
+	u := newPasskeyUser(t, "unknown-scheme")
 	for _, scheme := range []int{0, 6} {
-		sc, mc, lc := k.sharedCert(), k.machineCert(), k.listChange()
+		lc, e := k.listChange(), k.entry()
+		cust := *k.machineChain(t, u).Custody
 		r := Removal{User: "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj@cogmer.ai", Machine: k.machine.id}
-		sc.Scheme, mc.Scheme, r.Scheme, lc.Scheme = scheme, scheme, scheme, scheme
+		lc.Scheme, e.Scheme, cust.Scheme, r.Scheme = scheme, scheme, scheme, scheme
 		for name, err := range map[string]error{
-			"shared-key certificate": sc.Verify(),
-			"machine certificate":    mc.VerifyBy(k.shared.pub),
-			"removal notice":         r.Verify(),
-			"list change":            lc.VerifyBy(k.machine.pub),
+			"custody record":     cust.VerifyFor(u.id(t), k.machine.id),
+			"machine list entry": e.Verify(),
+			"removal notice":     r.Verify(),
+			"list change":        lc.VerifyBy(k.machine.pub),
 		} {
 			if err == nil || !strings.Contains(err.Error(), "upgrade") || strings.Contains(err.Error(), "does not match") {
 				t.Errorf("a %s under scheme %d: got %v, want a refusal that says to upgrade", name, scheme, err)
 			}
 		}
-		if sc.Hash() != ([32]byte{}) {
+		if e.Hash() != ([32]byte{}) || cust.Hash() != ([32]byte{}) {
 			t.Errorf("a record under scheme %d has a hash, which this build cannot compute", scheme)
 		}
 	}
 }
 
-func TestASharedVersionOfZeroIsRefused(t *testing.T) {
-	k := testIDKeys(t)
-	if err := CertifySharedKey(k.master.priv, 0, k.shared.pub).Verify(); err == nil {
-		t.Error("a shared-key certificate for version 0 verified")
-	}
-	if err := CertifyMachine(k.shared.priv, k.master.id, 0, k.machine.pub, KindMachine, "m", 1).VerifyBy(k.shared.pub); err == nil {
-		t.Error("a machine certificate under version 0 verified")
-	}
-}
-
-// A version no version could follow is refused, so that the next shared key's
-// version, one above every version held, never wraps to 0.
-func TestASharedVersionThatCannotBeIncrementedIsRefused(t *testing.T) {
-	k := testIDKeys(t)
-	for _, v := range []uint64{^uint64(0), maxSharedVersion} {
-		if err := CertifySharedKey(k.master.priv, v, k.shared.pub).Verify(); err == nil {
-			t.Errorf("a shared-key certificate for version %d verified", v)
-		}
-		if err := CertifyMachine(k.shared.priv, k.master.id, v, k.machine.pub, KindMachine, "m", 1).VerifyBy(k.shared.pub); err == nil {
-			t.Errorf("a machine certificate under version %d verified", v)
-		}
-	}
-	if err := CertifySharedKey(k.master.priv, maxSharedVersion-1, k.shared.pub).Verify(); err != nil {
-		t.Errorf("the highest allowed version was refused: %v", err)
-	}
-}
-
 func TestAWellFormedChainYieldsWhatItSaysAboutItsKey(t *testing.T) {
 	k := testIDKeys(t)
-	link, err := k.machineChain().Verify(k.master.id, k.machine.id)
+	u := newPasskeyUser(t, "well-formed")
+	chain := k.machineChain(t, u)
+	link, err := chain.Verify(u.id(t), k.machine.id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ChainLink{User: k.master.id, SharedVersion: 3, Machine: k.machine.id, Kind: KindMachine,
-		Name: "laptop Ünïcode", Serial: 7, Signer: k.machine.id}
-	if link != want {
+	want := ChainLink{User: u.id(t), Machine: k.machine.id, Kind: KindMachine,
+		Name: "laptop Ünïcode", Serial: 7, Signer: k.machine.id, Custody: link.Custody}
+	if link != want || link.Custody == nil || link.Custody.Hash() != chain.Custody.Hash() {
 		t.Errorf("machine chain link is %+v, want %+v", link, want)
 	}
 }
 
 func TestEveryBrokenLinkOfAChainIsRefusedAndNamed(t *testing.T) {
 	k := testIDKeys(t)
-	otherMaster := keyFromSeed(t, "0707070707070707070707070707070707070707070707070707070707070707")
+	u, other := newPasskeyUser(t, "broken"), newPasskeyUser(t, "broken-other")
 	for name, tc := range map[string]struct {
 		chain  func() Chain
 		user   string
 		signer string
 		want   string
 	}{
-		"another user's chain": {k.machineChain, otherMaster.id, k.machine.id, "shared-key certificate"},
-		"shared cert forged": {func() Chain {
-			c := k.machineChain()
-			c.Shared.SharedKey = k.other.id
-			return c
-		}, k.master.id, k.machine.id, "shared-key certificate"},
-		"shared version 0": {func() Chain {
-			return Chain{Shared: CertifySharedKey(k.master.priv, 0, k.shared.pub),
-				Machine: CertifyMachine(k.shared.priv, k.master.id, 0, k.machine.pub, KindMachine, "m", 1)}
-		}, k.master.id, k.machine.id, "shared-key certificate"},
-		"machine cert for another user": {func() Chain {
-			c := k.machineChain()
-			c.Machine = CertifyMachine(k.shared.priv, otherMaster.id, 3, k.machine.pub, KindMachine, "m", 1)
-			return c
-		}, k.master.id, k.machine.id, "machine certificate"},
-		"machine cert under another version": {func() Chain {
-			c := k.machineChain()
-			c.Machine = CertifyMachine(k.shared.priv, k.master.id, 2, k.machine.pub, KindMachine, "m", 1)
-			return c
-		}, k.master.id, k.machine.id, "machine certificate is under shared version 2"},
-		"machine cert by another shared key": {func() Chain {
-			c := k.machineChain()
-			c.Machine = CertifyMachine(k.other.priv, k.master.id, 3, k.machine.pub, KindMachine, "m", 1)
-			return c
-		}, k.master.id, k.machine.id, "machine certificate"},
-		"unknown kind": {func() Chain {
-			c := k.machineChain()
-			c.Machine = CertifyMachine(k.shared.priv, k.master.id, 3, k.machine.pub, "laptop", "m", 1)
-			return c
-		}, k.master.id, k.machine.id, "machine certificate"},
-		"machine key that is not the signer": {k.machineChain, k.master.id, k.other.id, "not at the key that signed"},
-		"a cloud key's certificate": {func() Chain {
-			c := k.machineChain()
-			c.Machine = CertifyMachine(k.shared.priv, k.master.id, 3, k.machine.pub, "cloud", "m", 1)
-			return c
-		}, k.master.id, k.machine.id, "machine certificate"},
+		"another user's chain": {func() Chain { return k.machineChain(t, u) }, other.id(t), k.machine.id, "custody"},
+		"no custody record":    {func() Chain { return Chain{} }, u.id(t), k.machine.id, "no custody record"},
+		"custody record signed by another passkey": {func() Chain {
+			c := signedTestCustody(t, other.key, NewCustody(u.id(t), k.machine.id, "m", 1, CustodyControlled), k.machine.priv)
+			return Chain{Custody: &c}
+		}, u.id(t), k.machine.id, "custody"},
+		"custody record the machine did not sign": {func() Chain {
+			c := *k.machineChain(t, u).Custody
+			c.Signature = ""
+			return Chain{Custody: &c}
+		}, u.id(t), k.machine.id, "custody"},
+		"machine key that is not the signer": {func() Chain { return k.machineChain(t, u) }, u.id(t), k.other.id, "another machine"},
 		"machine key with a join record": {func() Chain {
-			c := k.machineChain()
-			c.Joins = []CloudJoin{{Scheme: cloudJoinScheme, User: k.master.id, Session: k.machine.id, Room: "room-a"}}
+			c := k.machineChain(t, u)
+			c.Joins = []CloudJoin{{Scheme: cloudJoinScheme, User: u.id(t), Session: k.machine.id, Room: "room-a"}}
 			return c
-		}, k.master.id, k.machine.id, "join records under a machine key"},
+		}, u.id(t), k.machine.id, "join records under a machine key"},
 	} {
 		_, err := tc.chain().Verify(tc.user, tc.signer)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -293,14 +196,15 @@ func TestEveryBrokenLinkOfAChainIsRefusedAndNamed(t *testing.T) {
 
 func TestNoPrivateKeyAppearsInARecordOrAnError(t *testing.T) {
 	k := testIDKeys(t)
+	u := newPasskeyUser(t, "no-private-key")
 	var text strings.Builder
-	for _, v := range []any{k.sharedCert(), k.machineCert(), k.machineChain()} {
+	for _, v := range []any{k.entry(), k.listChange(), k.machineChain(t, u)} {
 		raw, _ := json.Marshal(v)
 		text.Write(raw)
 	}
-	_, err := k.machineChain().Verify(k.master.id, k.other.id)
+	_, err := k.machineChain(t, u).Verify(u.id(t), k.other.id)
 	text.WriteString(err.Error())
-	for _, key := range []idKey{k.master, k.shared, k.machine} {
+	for _, key := range []idKey{k.master, k.machine} {
 		for _, enc := range []*base64.Encoding{base64.RawURLEncoding, base64.RawStdEncoding} {
 			if strings.Contains(text.String(), enc.EncodeToString(key.priv.Seed())) {
 				t.Error("a private key's seed appears in a record or an error")
@@ -319,13 +223,9 @@ func TestNoPrivateKeyAppearsInARecordOrAnError(t *testing.T) {
 
 type frozenIdentity struct {
 	Keys struct {
-		Master, Shared, Machine string
+		Master, Machine string
 	} `json:"keys"`
-	Shared       SharedKeyCert     `json:"shared"`
-	Machine      MachineCert       `json:"machine"`
-	MachineChain Chain             `json:"machineChain"`
-	Hashes       map[string]string `json:"hashes"`
-	ListChange   struct {
+	ListChange struct {
 		Record ListChange `json:"record"`
 		Hash   string     `json:"hash"`
 	} `json:"listChange"`
@@ -344,63 +244,36 @@ func loadIdentityVectors(t *testing.T) frozenIdentity {
 	return v
 }
 
-func TestFrozenIdentityRecordsStillVerifyAndHashAsTheyDid(t *testing.T) {
-	k := testIDKeys(t)
-	v := loadIdentityVectors(t)
-	if got := []string{v.Keys.Master, v.Keys.Shared, v.Keys.Machine}; !reflect.DeepEqual(got,
-		[]string{k.master.id, k.shared.id, k.machine.id}) {
-		t.Fatalf("the frozen seeds give other identifiers than the vectors name: %v", got)
-	}
-	const why = "the bytes scheme v1 signs have changed; add a scheme and leave v1 as it was (D-058, signature schemes are kept, never replaced)"
-	for name, err := range map[string]error{
-		"shared":  v.Shared.Verify(),
-		"machine": v.Machine.VerifyBy(k.shared.pub),
-	} {
-		if err != nil {
-			t.Errorf("frozen %s no longer verifies: %v; %s", name, err, why)
-		}
-	}
-	if _, err := v.MachineChain.Verify(k.master.id, k.machine.id); err != nil {
-		t.Errorf("frozen machine chain: %v; %s", err, why)
-	}
-	for name, h := range map[string][32]byte{
-		"shared": v.Shared.Hash(), "machine": v.Machine.Hash(),
-	} {
-		if got := hex.EncodeToString(h[:]); got != v.Hashes[name] {
-			t.Errorf("frozen %s hashes to %s, was %s; a hash is how peers name a record to one another", name, got, v.Hashes[name])
-		}
-	}
-}
-
-// The frozen hashes came from this code, so they hold the bytes still; this holds
-// them to the encoding the design states, written out without the code's helpers.
-func TestFrozenHashesAreOfTheEncodingTheDesignStates(t *testing.T) {
-	v := loadIdentityVectors(t)
-	var b []byte
-	str := func(s string) { b = append(binary.BigEndian.AppendUint32(b, uint32(len(s))), s...) }
-	num := func(n uint64) { b = binary.BigEndian.AppendUint64(b, n) }
-
-	str("peer-room/shared-key-cert/v1")
-	str(v.Keys.Master)
-	num(3)
-	str(v.Keys.Shared)
-	if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != v.Hashes["shared"] {
-		t.Error("the frozen shared-key certificate is not a hash of user, version and shared key under its tag")
-	}
-}
-
 func TestAChangeToAFrozenIdentityRecordFailsVerification(t *testing.T) {
-	// The check above cannot fail if verification accepts anything.
+	// The check below cannot fail if verification accepts anything.
 	k := testIDKeys(t)
 	v := loadIdentityVectors(t)
-	v.Machine.Name += "x"
-	if v.Machine.VerifyBy(k.shared.pub) == nil {
-		t.Error("an altered frozen machine certificate verified")
-	}
 	v.ListChange.Record.Value += "x"
 	if v.ListChange.Record.VerifyBy(k.machine.pub) == nil {
 		t.Error("an altered frozen list change verified")
 	}
+}
+
+// The bytes a machine list entry and a task's renewal sign, for fixed fields. The expected hashes
+// were computed from the layout in the comments of SignMachineEntry and TaskRenewal.signingBytes by
+// a program apart from this code, so an edit to the signing bytes fails here even when signer and
+// verifier change together.
+func TestTheBytesAMachineSignsForAListEntryAndARenewalAreFrozen(t *testing.T) {
+	const user = "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj@cogmer.ai"
+	const machine = "ed25519:ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+	const other = "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8"
+	e := MachineEntry{Scheme: idRecordScheme, User: user, Machine: other, Signer: machine}
+	r := TaskRenewal{Scheme: taskRenewalScheme, User: user, Machine: machine, Session: other, Expires: "2026-12-17T00:00:00Z"}
+	for name, got := range map[string][32]byte{"entry": e.Hash(), "renewal": recordHash(r.signingBytes())} {
+		if want := frozenMachineHashes[name]; hex.EncodeToString(got[:]) != want {
+			t.Errorf("%s hashes to %x, want %s", name, got, want)
+		}
+	}
+}
+
+var frozenMachineHashes = map[string]string{
+	"entry":   "e332b283d0a73354aba0d075753acc7448fe833da30353905e39d2d96eb7fc09",
+	"renewal": "75c5e7409913257a6f582603a357fc25473c8f087b032bb25c60fe89eb5d03ae",
 }
 
 func TestFrozenListChangeStillVerifiesAndHashesAsItDid(t *testing.T) {

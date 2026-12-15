@@ -156,10 +156,10 @@ func TestAClaimMakesAHostedMachinesFirstIdentityOnce(t *testing.T) {
 	if _, err := done.Chain.Verify(p.ID(t), h.d.id.PeerID); err != nil {
 		t.Fatalf("the chain the page was given does not certify this machine for the user: %v", err)
 	}
-	// The account service is also given the shared-key certificates from version 1 to the head the
-	// chain carries, and the credential the copy at cogmer.ai files them under.
-	if n := len(done.SharedChain); n == 0 || done.SharedChain[0].Version != 1 || done.SharedChain[n-1].Hash() != done.Chain.Shared.Hash() {
-		t.Errorf("the page was given the shared chain %+v for the head %+v", done.SharedChain, done.Chain.Shared)
+	// The account service is also given the machine's custody record, by which it checks that the
+	// machine is the user's, and the credential the copy at cogmer.ai files it under (D-360, a new hosted machine makes its first identity only for the page that holds its claim token).
+	if done.Custody == nil || done.Custody.VerifyFor(p.ID(t), h.d.id.PeerID) != nil || done.Custody.Where != CustodyHosted {
+		t.Errorf("the page was given the custody record %+v", done.Custody)
 	}
 	if done.Credential != "Y3JlZA" {
 		t.Errorf("the page was given the credential %q", done.Credential)
@@ -216,25 +216,24 @@ func newChainCopy(t *testing.T) *chainCopy {
 			return
 		}
 		for k := range raw {
-			if k != "user" && k != "chain" && k != "hosting" && k != "stamp" && k != "machines" {
+			if k != "user" && k != "hosting" && k != "stamp" && k != "machines" {
 				refuse(w, http.StatusBadRequest, "the body has a field "+k)
 				return
 			}
 		}
 		var req struct {
-			User     string          `json:"user"`
-			Chain    []SharedKeyCert `json:"chain"`
-			Hosting  []Hosting       `json:"hosting"`
-			Stamp    *UserStamp      `json:"stamp"`
-			Machines []FiledMachine  `json:"machines"`
+			User     string         `json:"user"`
+			Hosting  []Hosting      `json:"hosting"`
+			Stamp    *UserStamp     `json:"stamp"`
+			Machines []FiledMachine `json:"machines"`
 		}
 		b, _ := json.Marshal(raw)
 		_ = json.Unmarshal(b, &req)
 		c.mu.Lock()
 		c.posts = append(c.posts, r.PathValue("credential"))
 		c.mu.Unlock()
-		if err := store.Publish(req.User, r.PathValue("credential"), req.Chain, req.Hosting, req.Stamp, firstFiled(req.Machines)); err != nil {
-			refuse(w, http.StatusForbidden, "the chain does not verify under its user's passkey: "+err.Error())
+		if err := store.Publish(req.User, r.PathValue("credential"), req.Hosting, req.Stamp, firstFiled(req.Machines)); err != nil {
+			refuse(w, http.StatusForbidden, "the custody record does not verify under its user's passkey: "+err.Error())
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -253,17 +252,17 @@ func newChainCopy(t *testing.T) *chainCopy {
 	return c
 }
 
-// The daemon's client of the copy files a chain in the copy's encoding and reads back what the copy
-// holds, and a user who lost every machine recovers through it; a credential with nothing filed
-// and a refused filing are errors that say so.
-func TestTheChainCopyClientFilesAndRecoversInTheCopysEncoding(t *testing.T) {
+// The daemon's client of the copy files a machine's custody record in the copy's encoding and reads
+// back what the copy holds; a credential with nothing filed and a refused filing are errors that
+// say so (D-402, every machine's custody record is filed with the domain's copy of chains).
+func TestTheChainCopyClientFilesInTheCopysEncoding(t *testing.T) {
 	copyAt := newChainCopy(t)
 	dir := newHTTPDirectory(copyAt.URL)
 
-	lost := newMachine(t)
-	lost.d.directory = dir
+	m := newMachine(t)
+	m.d.directory = dir
 	p := newSoftPasskey(t)
-	user := makePasskeyUser(t, lost, p)
+	user := makePasskeyUser(t, m, p)
 	copyAt.mu.Lock()
 	posts := append([]string(nil), copyAt.posts...)
 	copyAt.mu.Unlock()
@@ -271,33 +270,16 @@ func TestTheChainCopyClientFilesAndRecoversInTheCopysEncoding(t *testing.T) {
 		t.Fatalf("the copy was sent filings under %q", posts)
 	}
 	filed, err := dir.Lookup("Y3JlZA")
-	if err != nil || len(filed) != 1 || filed[0].User != user || len(filed[0].Chain) != 1 {
+	if err != nil || len(filed) != 1 || filed[0].User != user || len(filed[0].machineKeys()) != 1 || filed[0].machineKeys()[0] != m.d.id.PeerID {
 		t.Fatalf("the copy answered %+v, %v", filed, err)
 	}
 	if _, err := dir.Lookup("b3RoZXI"); !errors.Is(err, errNoFiling) {
 		t.Errorf("a credential with nothing filed was answered %v", err)
 	}
-	unsigned := NewPasskeySharedCert(user, nil, nil, newPasskeyUser(t, "x").sharedKey("one").pub)
-	if err := dir.Publish(user, "Y3JlZA", []SharedKeyCert{unsigned}, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "does not verify") {
+	unsigned := *m.d.id.Chain.Custody
+	unsigned.Signature = ""
+	if err := dir.Publish(user, "Y3JlZA", nil, nil, &FiledMachine{Custody: unsigned}); err == nil || !strings.Contains(err.Error(), "does not verify") {
 		t.Errorf("a refused filing gave %v", err)
-	}
-
-	fresh := newMachine(t)
-	fresh.d.directory = dir
-	var start passkeyPage
-	fresh.local(t, "/identity/passkey/recover", createRequest{DisplayName: "Ann", MachineName: "new"}, &start)
-	var sign passkeyPage
-	fresh.local(t, "/identity/passkey/identified", identified(t, p, "Y3JlZA"), &sign)
-	if sign.Status != "sign" {
-		t.Fatalf("the page was not sent to sign the next key: %+v", sign)
-	}
-	var done identityResult
-	fresh.localSign(t, p, "Y3JlZA", sign, &done)
-	if done.Status != "created" || fresh.d.id.User != user || fresh.d.id.Chain.Shared.Version != 2 {
-		t.Fatalf("the user was not recovered through the copy: %+v", done)
-	}
-	if filed, _ := dir.Lookup("Y3JlZA"); len(filed) != 1 || len(filed[0].Chain) != 2 {
-		t.Errorf("the recovered key was not filed: %+v", filed)
 	}
 }
 
@@ -361,7 +343,7 @@ func TestTheHostedChainIsReadOnlyInASignedInSession(t *testing.T) {
 		return got
 	}
 	got := read()
-	if got.Hosted || got.User != h.d.id.User || got.Credential != h.d.id.Passkey || got.Chain == nil || len(got.SharedChain) == 0 {
+	if got.Hosted || got.User != h.d.id.User || got.Credential != h.d.id.Passkey || got.Chain == nil || got.Custody == nil {
 		t.Errorf("a machine with no operator's certificates answered %+v", got)
 	}
 	if _, err := got.Chain.Verify(h.d.id.User, h.d.id.PeerID); err != nil {

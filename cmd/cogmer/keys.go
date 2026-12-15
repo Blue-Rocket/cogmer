@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -81,91 +80,6 @@ func loadOrCreateKey() (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	return priv, nil
-}
-
-func sharedKeyPath() string { return sharedKeyPathIn(homeDir()) }
-
-func sharedKeyPathIn(dir string) string { return filepath.Join(dir, "shared.key") }
-
-// sharedKeyFile is the form of shared.key: the private half of the user's shared
-// key and the version the master key certified it under.
-type sharedKeyFile struct {
-	Version    uint64 `json:"version"`
-	PrivateKey string `json:"privateKey"`
-}
-
-// loadSharedKey reads the user's shared key, reporting false when this machine
-// holds none. The shared key certifies the user's machines (D-219, a user is a
-// master key that certifies machines through a shared key), so it is kept in a
-// file of its own, apart from identity.json, which whoami prints and a user may
-// hand to a colleague (D-153, the private key is kept in a file of its own).
-func loadSharedKey() (ed25519.PrivateKey, uint64, bool, error) {
-	return loadSharedKeyIn(homeDir())
-}
-
-// loadSharedKeyIn is loadSharedKey for the state directory dir.
-func loadSharedKeyIn(dir string) (ed25519.PrivateKey, uint64, bool, error) {
-	path := sharedKeyPathIn(dir)
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, 0, false, nil
-	}
-	if err != nil {
-		return nil, 0, false, err
-	}
-	var f sharedKeyFile
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return nil, 0, false, fmt.Errorf("%s is not a usable shared key", path)
-	}
-	key, err := base64.RawURLEncoding.DecodeString(f.PrivateKey)
-	if err != nil || len(key) != ed25519.PrivateKeySize {
-		return nil, 0, false, fmt.Errorf("%s is not a usable shared key", path)
-	}
-	if f.Version == 0 {
-		return nil, 0, false, fmt.Errorf("%s names shared key version 0; versions start at 1", path)
-	}
-	return ed25519.PrivateKey(key), f.Version, true, nil
-}
-
-// saveSharedKey writes the user's shared key, readable by this account alone. It
-// writes a temporary file and renames it over the old one, so that a crash leaves
-// either the old key or the new one and never half of either.
-func saveSharedKey(priv ed25519.PrivateKey, version uint64) error {
-	return saveSharedKeyIn(homeDir(), priv, version)
-}
-
-// saveSharedKeyIn is saveSharedKey for the state directory dir.
-func saveSharedKeyIn(dir string, priv ed25519.PrivateKey, version uint64) error {
-	if len(priv) != ed25519.PrivateKeySize {
-		return errors.New("a shared key to save is not an Ed25519 private key")
-	}
-	if version == 0 {
-		return errors.New("shared key version is 0; versions start at 1")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	buf, err := json.Marshal(sharedKeyFile{Version: version, PrivateKey: base64.RawURLEncoding.EncodeToString(priv)})
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "shared.key.*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(append(buf, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), sharedKeyPathIn(dir))
 }
 
 // signingBytes is the exact sequence an event's signature covers.
@@ -249,10 +163,9 @@ func (e *Event) eventBytes(tag string) []byte {
 }
 
 // signingBytesV4 is v3's field list under a tag of its own, followed by the key
-// that signed, the shared-key version that key's machine holds and the hashes of
-// the removals it has seen, each a signed field (D-239, an event a machine signs for
-// its user names the user, the signing key, the shared-key version and the removals
-// seen, all as signed fields). A number is 8 bytes big-endian, as in the identity
+// that signed and the hashes of the removals it has seen, each a signed field (D-239,
+// an event a machine signs for its user names the user, the signing key and the
+// removals seen, all as signed fields). A number is 8 bytes big-endian, as in the identity
 // records (D-238, identity records are signed over length-prefixed fields), and the count of removals comes before them so that no boundary
 // between the hashes can move.
 func (e *Event) signingBytesV4() []byte {
@@ -262,7 +175,6 @@ func (e *Event) signingBytesV4() []byte {
 		b = append(b, s...)
 	}
 	put(e.Signer)
-	b = binary.BigEndian.AppendUint64(b, e.IdentityVersion)
 	b = binary.BigEndian.AppendUint64(b, uint64(len(e.RemovalsSeen)))
 	for _, h := range e.RemovalsSeen {
 		put(h)
@@ -283,7 +195,6 @@ func (e *Event) Sign(priv ed25519.PrivateKey) {
 func (e *Event) SignV4(priv ed25519.PrivateKey, chain Chain, removalsSeen []string) {
 	e.SigVersion = 4
 	e.Signer = PeerIDFromPublic(priv.Public().(ed25519.PublicKey))
-	e.IdentityVersion = chain.Shared.Version
 	e.RemovalsSeen = nil
 	if len(removalsSeen) > 0 {
 		e.RemovalsSeen = append([]string(nil), removalsSeen...)
@@ -320,6 +231,12 @@ func (e *Event) Verify() error {
 	if e.SigVersion == 4 {
 		return e.verifyV4()
 	}
+	// A scheme this build does not know is a version problem whatever the peer, so it is named
+	// before the peer's key is read.
+	msg, err := e.signingBytes(e.SigVersion)
+	if err != nil {
+		return err
+	}
 	pub, err := PublicFromPeerID(e.PeerID)
 	if err != nil {
 		return err
@@ -328,21 +245,20 @@ func (e *Event) Verify() error {
 	if err != nil {
 		return fmt.Errorf("signature is not valid base64url: %w", err)
 	}
-	msg, err := e.signingBytes(e.SigVersion)
-	if err != nil {
-		return err
-	}
 	if !ed25519.Verify(pub, msg, sig) {
 		return errors.New("signature does not match the peer id that claims to have made it")
 	}
 	return nil
 }
 
-// verifyV4 checks the signature against the key the event names as its signer,
-// then that the event's chain ties that key to the user its peer names (D-152,
-// events are signed at origin over length-prefixed fields; D-219, a user is a master key that certifies machines through a shared key). Whether the
-// user's other records remove or suspend the machine is the receiver's question,
-// since it needs those records.
+// verifyV4 checks the signature against the key the event names as its signer, then that the
+// event's chain ties that key to the user its peer names (D-152, events are signed at origin over
+// length-prefixed fields; D-219, a user is a master key that certifies each of their machines). A
+// chain that carries no custody record, as a machine given a new key signs with while it waits for
+// its user's passkey (D-419, a machine given a new key after a restore waits for its user's passkey
+// to sign where it runs), is left to the receiver, which takes the event once it holds a custody
+// record of the signer (UserState.CheckEvent). Whether the user's other records remove the machine
+// is the receiver's question too, since it needs those records.
 func (e *Event) verifyV4() error {
 	pub, err := PublicFromPeerID(e.Signer)
 	if err != nil {
@@ -361,6 +277,9 @@ func (e *Event) verifyV4() error {
 	}
 	if e.Chain == nil {
 		return errors.New("an event signed for a user carries no chain to that user")
+	}
+	if e.Chain.Custody == nil && !e.Chain.IsTask() {
+		return nil
 	}
 	if _, err := e.Chain.Verify(e.PeerID, e.Signer); err != nil {
 		return fmt.Errorf("chain: %w", err)

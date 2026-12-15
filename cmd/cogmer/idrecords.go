@@ -7,65 +7,37 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"time"
 )
 
-// The records that let a machine speak for a user (D-219, a user is a master key
-// that certifies machines through a shared key). The master key certifies a
-// shared key, and the shared key certifies each machine's key.
+// The records that let a machine speak for a user (D-445, a machine's certificate is the custody
+// record its user's passkey signs, and a user has no shared key). The user's passkey signs each
+// machine's custody record, and the machine key it names signs it as well, so a receiver checks two
+// links: from the machine's key to its custody record, and from the record to the passkey the
+// user's identifier names (D-219, a user is a master key that certifies each of their machines).
 //
 // Each record is signed over length-prefixed fields behind a purpose tag, as an
 // event is (D-152, events are signed at origin over length-prefixed fields), so
 // no boundary can move and no record's signature can pass as another kind's.
 // Each carries its scheme outside the signature and is verified under that
 // scheme, never under the current one (D-058, signature schemes are kept, never
-// replaced): these records travel with events that colleagues hold and relay, and
-// none of them can be re-signed once the key that made it is gone.
+// replaced).
 
 const KindMachine = "machine"
 
-// idRecordScheme is the scheme every record below is signed under now. A change
-// to the fields of any of them is a new scheme beside this one.
+// idRecordScheme is the scheme the records a machine signs with its own key are under, each
+// behind a tag of its own kind. A change to the fields of any of them is a new scheme beside this
+// one.
 const idRecordScheme = 1
 
-// The records the user's passkey signs (D-309, a user's master key is a passkey for their
-// domain's site), each with its scheme among the bytes signed and a WebAuthn assertion
-// over its hash in place of an Ed25519 signature (D-330, a record the passkey signs is a
-// WebAuthn assertion over the hash of its fields, its scheme among them). A shared-key
-// certificate under passkeySharedScheme names the certificate before it, so that its
-// version is the length of its chain (D-310, a shared key's version is the length of the
-// chain of certificates that leads to it). A removal notice is under removalScheme.
-const (
-	passkeySharedScheme = 2
-	removalScheme       = 13
-)
-
-type SharedKeyCert struct {
-	Scheme    int    `json:"scheme"`
-	User      string `json:"user"`
-	Version   uint64 `json:"version"`
-	SharedKey string `json:"sharedKey"`
-	Signature string `json:"signature"`
-	// Previous is the hash of the certificate before this one in base64url, and
-	// Disowns the hash of the first of the certificates before it that the user did not
-	// make, which disowns that one and every one after it before this one (D-314, a user
-	// can disown a shared key they did not make), each empty when there is none.
-	// Only a certificate the passkey signs has them, or the assertion.
-	Previous  string     `json:"previous,omitempty"`
-	Disowns   string     `json:"disowns,omitempty"`
-	Assertion *Assertion `json:"assertion,omitempty"`
-}
-
-type MachineCert struct {
-	Scheme        int    `json:"scheme"`
-	User          string `json:"user"`
-	SharedVersion uint64 `json:"sharedVersion"`
-	Machine       string `json:"machine"`
-	Kind          string `json:"kind"`
-	Name          string `json:"name"`
-	Serial        uint64 `json:"serial"`
-	Signature     string `json:"signature"`
-}
+// removalScheme is the scheme of a removal notice, among the records the user's passkey signs
+// (D-309, a user's master key is a passkey for their domain's site), each with its scheme among the
+// bytes signed and a WebAuthn assertion over its hash in place of an Ed25519 signature (D-330, a
+// record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among
+// them).
+const removalScheme = 13
 
 // Removal is a removal notice, which the user's passkey signs under scheme 13 (D-220, a
 // removal is a notice, and each room's cutoff is an event the user's machines post). It names
@@ -75,6 +47,12 @@ type MachineCert struct {
 // counting (D-367, a machine restored from a copy taken while it ran is given a new key, and
 // its old key is retired with every event it signed still counting). It names no room and no
 // cutoff.
+//
+// Added names, sorted, the machines the removed machine had put on the user's machine list, as the
+// machine that built the notice held its entries. An entry the removed machine signed counts only
+// for a machine every notice removing it names, so that whoever holds the machine after its removal
+// can put no new machine on the list, and the passkey's signature fixes which do count (D-222, a
+// machine tells every machine it knows of each machine it adds, until each has acknowledged).
 type Removal struct {
 	Scheme       int        `json:"scheme"`
 	User         string     `json:"user"`
@@ -83,10 +61,13 @@ type Removal struct {
 	ChoseCutoffs bool       `json:"choseCutoffs"`
 	ServedBy     string     `json:"servedBy,omitempty"`
 	Retirement   bool       `json:"retirement"`
+	Added        []string   `json:"added,omitempty"`
 	Assertion    *Assertion `json:"assertion,omitempty"`
 }
 
-// Chain is what a key sends to show that it speaks for a user.
+// Chain is what a key sends to show that it speaks for a user: a machine's custody record, which
+// the user's passkey and the machine both signed (D-445, a machine's certificate is the custody
+// record its user's passkey signs, and a user has no shared key), or a cloud task's certificate.
 //
 // Hosting is present only for a machine an operator hosts, and carries the operator's
 // certificate and the one the operator's key gave the machine (D-357, a hosted machine
@@ -98,14 +79,12 @@ type Removal struct {
 // which a receiver that holds none for the user needs before a live act. It is not signed with
 // the event either, and a receiver keeps it once it verifies.
 type Chain struct {
-	Shared  SharedKeyCert `json:"shared"`
-	Machine MachineCert   `json:"machine"`
-	Hosting *Hosting      `json:"hosting,omitempty"`
-	Stamp   *UserStamp    `json:"stamp,omitempty"`
-	// Custody is the passkey user's word on where the machine runs (D-373, the user's
-	// passkey attests where each of their machines runs), which a receiver needs before a
-	// live act from a passkey user's machine.
+	// Custody is the user's passkey's word on the machine, its name and where it runs, which the
+	// machine signed too (D-373, the user's passkey attests where each of their machines runs).
+	// Every machine's chain carries one, and a task's carries none.
 	Custody *MachineCustody `json:"custody,omitempty"`
+	Hosting *Hosting        `json:"hosting,omitempty"`
+	Stamp   *UserStamp      `json:"stamp,omitempty"`
 	// Domain is the root's certificate of a passkey user's domain, carried so that a
 	// colleague is shown the operator's statement of where it departs from cogmer's
 	// commitments (D-380). It counts for nothing else, and no receiver refuses a chain for
@@ -116,11 +95,12 @@ type Chain struct {
 	// part in a room only with a record their passkey signs for that session and room), which a
 	// receiver needs before an act of the session in that room.
 	Joins []CloudJoin `json:"joins,omitempty"`
-	// Task is the passkey's certificate of a cloud task's key, which carries no machine
-	// certificate, and Renewal a later expiry a shared key gave it, with Shared the certificate of
-	// that shared key. TaskUser is the user a task's chain speaks for, which the task's record
-	// does not name and whose key its assertion verifies under (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room; D-387, the user's machines renew a cloud
-	// task's certificate for three days at a time, and a task none renews pauses its sharing).
+	// Task is the passkey's certificate of a cloud task's key, and Renewal a later expiry one of the
+	// user's machines gave it, which carries that machine's custody record. TaskUser is the user a
+	// task's chain speaks for, which the task's record does not name and whose key its assertion
+	// verifies under (D-386, a cloud task is certified by one passkey assertion that also approves it
+	// for its first room; D-387, the user's machines renew a cloud task's certificate for three days
+	// at a time, and a task none renews pauses its sharing).
 	Task     *CloudTask   `json:"task,omitempty"`
 	Renewal  *TaskRenewal `json:"renewal,omitempty"`
 	TaskUser string       `json:"taskUser,omitempty"`
@@ -129,41 +109,55 @@ type Chain struct {
 // IsTask reports whether the chain is a cloud task's, which its user's passkey approved.
 func (c *Chain) IsTask() bool { return c != nil && c.Task != nil }
 
-// UserID is the user the chain speaks for: its shared key's, or a task's that carries none.
+// UserID is the user the chain speaks for: its custody record's, or a task's.
 func (c Chain) UserID() string {
 	if c.IsTask() {
 		return c.TaskUser
 	}
-	return c.Shared.User
+	if c.Custody != nil {
+		return c.Custody.User
+	}
+	return ""
 }
 
-// MachineName is the name the chain gives its machine: the one its custody record gives, which
-// the passkey and the machine signed (D-445, a machine's certificate is the custody record its user's
-// passkey signs), or else the one its certificate gives.
+// MachineKey is the key the chain certifies: its custody record's machine, or a task's key.
+func (c Chain) MachineKey() string {
+	switch {
+	case c.IsTask():
+		return c.Task.Session
+	case c.Custody != nil:
+		return c.Custody.Machine
+	}
+	return ""
+}
+
+// MachineName is the name the chain gives its machine, which its custody record carries.
 func (c Chain) MachineName() string {
-	if c.Custody != nil && c.Custody.Machine == c.Machine.Machine && c.Custody.Name != "" {
+	if c.Custody != nil {
 		return c.Custody.Name
 	}
-	return c.Machine.Name
+	return ""
 }
 
 // ChainLink is what a verified chain says about the key at its end.
 type ChainLink struct {
-	User          string
-	SharedVersion uint64
-	Machine       string // the machine key certified by the shared key, or a task's key
-	Kind          string
-	Name          string
-	Serial        uint64
-	Signer        string // the key that signs
-	Expires       string // a task's certificate's expiry, renewal included, empty otherwise
+	User    string
+	Machine string // the machine key its custody record certifies, or a task's key
+	Kind    string
+	Name    string
+	Serial  uint64
+	Signer  string // the key that signs
+	Expires string // a task's certificate's expiry, renewal included, empty otherwise
+	// RenewedBy is the machine whose renewal gave a task's certificate its expiry, empty when the
+	// passkey's certificate gives it.
+	RenewedBy string
 	// Hosted is the operator that hosts the machine, for a chain that carries one.
 	Hosted *HostedLink
 	// Stamped is whether the chain carries a stamp of its user, and StampKey the key that
 	// stamped it.
 	Stamped  bool
 	StampKey string
-	// Custody is the passkey's word on where the machine runs, for a chain that carries it.
+	// Custody is the passkey's word on the machine, its name and where it runs.
 	Custody *MachineCustody
 	// TaskExpires is when a task's passkey certificate runs out, whatever a renewal says.
 	TaskExpires string
@@ -215,233 +209,36 @@ func recordHash(msg []byte, err error) [32]byte {
 	return sha256.Sum256(msg)
 }
 
-// CertifySharedKey has the master key vouch for a shared key of one version.
-func CertifySharedKey(master ed25519.PrivateKey, version uint64, shared ed25519.PublicKey) SharedKeyCert {
-	c := SharedKeyCert{
-		Scheme:    idRecordScheme,
-		User:      PeerIDFromPublic(master.Public().(ed25519.PublicKey)),
-		Version:   version,
-		SharedKey: PeerIDFromPublic(shared),
-	}
-	msg, _ := c.signingBytes()
-	c.Signature = signID(master, msg)
-	return c
-}
-
-func (c SharedKeyCert) signingBytes() ([]byte, error) {
-	switch c.Scheme {
-	case 1:
-		var b idBytes
-		b.str(protocolNamespace + "/shared-key-cert/v1")
-		b.str(c.User)
-		b.num(c.Version)
-		b.str(c.SharedKey)
-		return b, nil
-	case passkeySharedScheme:
-		prev, err := hashField("previous", c.Previous)
-		if err != nil {
-			return nil, err
-		}
-		disowns, err := hashField("disowns", c.Disowns)
-		if err != nil {
-			return nil, err
-		}
-		var b idBytes
-		b.str(protocolNamespace + "/shared-key-cert/v2")
-		b.num(passkeySharedScheme)
-		b.str(c.User)
-		b.num(c.Version)
-		b.str(string(prev))
-		b.str(string(disowns))
-		b.str(c.SharedKey)
-		return b, nil
-	default:
-		return nil, unknownScheme(fmt.Sprintf("shared-key certificate v%d", c.Version), c.Scheme)
-	}
-}
-
-func (c SharedKeyCert) Hash() [32]byte { return recordHash(c.signingBytes()) }
-
-// Verify checks the certificate against the master key its user names, which is
-// the only key a shared-key certificate can be signed by.
-// maxSharedVersion bounds a shared key's version. A new shared key takes a version
-// one above every version its user's records hold, so a version at the top of its
-// range would leave none to follow it, and one far above any a user reaches by
-// certifying new keys is refused at verification.
-const maxSharedVersion = uint64(1) << 62
-
-func (c SharedKeyCert) Verify() error {
-	msg, err := c.signingBytes()
-	if err != nil {
-		return err
-	}
-	if c.Scheme == passkeySharedScheme {
-		return c.verifyPasskey(msg)
-	}
-	if c.Assertion != nil || c.Previous != "" || c.Disowns != "" {
-		return errors.New("an Ed25519 shared-key certificate carries a field only a passkey's certificate has")
-	}
-	if c.Version == 0 {
-		return errors.New("shared key version is 0; versions start at 1")
-	}
-	if c.Version >= maxSharedVersion {
-		return fmt.Errorf("shared key version %d is at or above %d, so no version could follow it", c.Version, maxSharedVersion)
-	}
-	if _, err := PublicFromPeerID(c.SharedKey); err != nil {
-		return fmt.Errorf("shared key: %w", err)
-	}
-	master, err := PublicFromPeerID(c.User)
-	if err != nil {
-		return fmt.Errorf("user: %w", err)
-	}
-	return checkID(master, msg, c.Signature, "the master key the certificate names")
-}
-
-// hashField reads a record's hash written in base64url, or an empty string for none.
-func hashField(name, s string) ([]byte, error) {
-	if s == "" {
-		return nil, nil
-	}
-	raw, err := b64Strict.DecodeString(s)
-	if err != nil || len(raw) != 32 {
-		return nil, fmt.Errorf("%s is not a record's hash in base64url", name)
-	}
-	return raw, nil
-}
-
-// HashString writes a record's hash as a certificate names it.
+// HashString writes a record's hash as another record names it.
 func HashString(h [32]byte) string { return b64Strict.EncodeToString(h[:]) }
-
-// NewPasskeySharedCert is the certificate of shared under the passkey user, following
-// the certificate whose hash is previous, or first when previous is nil, and disowning
-// the one whose hash is disowns when it is not nil. It carries no assertion: its Hash
-// is the challenge the passkey signs, and the assertion it gives is set in Assertion.
-func NewPasskeySharedCert(user string, previous *SharedKeyCert, disowns *[32]byte, shared ed25519.PublicKey) SharedKeyCert {
-	c := SharedKeyCert{Scheme: passkeySharedScheme, User: user, Version: 1, SharedKey: PeerIDFromPublic(shared)}
-	if previous != nil {
-		c.Version = previous.Version + 1
-		c.Previous = HashString(previous.Hash())
-	}
-	if disowns != nil {
-		c.Disowns = HashString(*disowns)
-	}
-	return c
-}
-
-// verifyPasskey checks what a passkey's certificate says of itself: its shape, and
-// that the passkey its user names signed it. Whether the certificate it follows exists
-// and has the version before its own, and whether the one it disowns is before it in
-// its chain, needs the user's other records, and Resolve decides it.
-func (c SharedKeyCert) verifyPasskey(msg []byte) error {
-	if c.Signature != "" {
-		return errors.New("a passkey's shared-key certificate carries an Ed25519 signature")
-	}
-	if c.Assertion == nil {
-		return errors.New("a passkey's shared-key certificate carries no assertion")
-	}
-	if c.Version == 0 {
-		return errors.New("shared key version is 0; versions start at 1")
-	}
-	if c.Version >= maxSharedVersion {
-		return fmt.Errorf("shared key version %d is at or above %d, so no version could follow it", c.Version, maxSharedVersion)
-	}
-	if (c.Version == 1) != (c.Previous == "") {
-		return fmt.Errorf("shared-key certificate of version %d names %s certificate before it; only version 1 names none",
-			c.Version, map[bool]string{true: "no", false: "a"}[c.Previous == ""])
-	}
-	if c.Disowns != "" && c.Previous == "" {
-		return errors.New("the first shared-key certificate disowns a certificate, and none is before it")
-	}
-	if _, err := PublicFromPeerID(c.SharedKey); err != nil {
-		return fmt.Errorf("shared key: %w", err)
-	}
-	if _, _, err := UserKey(c.User); err != nil {
-		return fmt.Errorf("user: %w", err)
-	}
-	// Only the first certificate is signed in a first run.
-	slot := slotNone
-	if c.Version == 1 && c.Disowns == "" {
-		slot = slotShared
-	}
-	if err := c.Assertion.VerifyIn(c.User, sha256.Sum256(msg), slot); err != nil {
-		return fmt.Errorf("the user's passkey: %w", err)
-	}
-	return nil
-}
-
-// CertifyMachine has a shared key vouch for a machine's key. The version
-// is the shared key's own, which the certificate names because it does not name
-// the shared key: a receiver finds the key by its version.
-func CertifyMachine(shared ed25519.PrivateKey, user string, version uint64,
-	machine ed25519.PublicKey, kind, name string, serial uint64) MachineCert {
-	c := MachineCert{
-		Scheme:        idRecordScheme,
-		User:          user,
-		SharedVersion: version,
-		Machine:       PeerIDFromPublic(machine),
-		Kind:          kind,
-		Name:          name,
-		Serial:        serial,
-	}
-	msg, _ := c.signingBytes()
-	c.Signature = signID(shared, msg)
-	return c
-}
-
-func (c MachineCert) signingBytes() ([]byte, error) {
-	switch c.Scheme {
-	case 1:
-		var b idBytes
-		b.str(protocolNamespace + "/machine-cert/v1")
-		b.str(c.User)
-		b.num(c.SharedVersion)
-		b.str(c.Machine)
-		b.str(c.Kind)
-		b.str(c.Name)
-		b.num(c.Serial)
-		return b, nil
-	default:
-		return nil, unknownScheme(fmt.Sprintf("machine certificate %q", c.Name), c.Scheme)
-	}
-}
-
-func (c MachineCert) Hash() [32]byte { return recordHash(c.signingBytes()) }
-
-func (c MachineCert) VerifyBy(shared ed25519.PublicKey) error {
-	msg, err := c.signingBytes()
-	if err != nil {
-		return err
-	}
-	if c.SharedVersion == 0 {
-		return errors.New("shared key version is 0; versions start at 1")
-	}
-	if c.SharedVersion >= maxSharedVersion {
-		return fmt.Errorf("shared key version %d is at or above %d, so no version could follow it", c.SharedVersion, maxSharedVersion)
-	}
-	if c.Kind != KindMachine {
-		return fmt.Errorf("kind %.16q is not %q", c.Kind, KindMachine)
-	}
-	if _, err := PublicFromPeerID(c.Machine); err != nil {
-		return fmt.Errorf("machine key: %w", err)
-	}
-	return checkID(shared, msg, c.Signature, fmt.Sprintf("the shared key of version %d", c.SharedVersion))
-}
 
 // NewRemoval is the notice that removes machine from user's machines, with no assertion yet:
 // its Hash is the challenge the passkey signs. othersCanUse says whether someone other than
-// the user could still use the machine. No cutoff is chosen on a removal page here, so the
+// the user could still use the machine, and added is the machines it had put on the user's
+// machine list (UserState.AddedBy). No cutoff is chosen on a removal page here, so the
 // notice says so and names no machine that served one.
-func NewRemoval(user, machine string, othersCanUse bool) (Removal, error) {
-	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse}
+func NewRemoval(user, machine string, othersCanUse bool, added []string) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse, Added: sortedKeys(added)}
 	return r, r.checkShape()
 }
 
 // NewRetirement is the notice that retires machine, a restored machine's old key, for which no
 // cutoff is posted and every event it signed counts (D-367). The operator restores a machine in
-// its own custody, so the notice says that nobody other than the user could still use it.
-func NewRetirement(user, machine string) (Removal, error) {
-	r := Removal{Scheme: removalScheme, User: user, Machine: machine, Retirement: true}
+// its own custody, so the notice says that nobody other than the user could still use it. added
+// is the machines the old key had put on the user's machine list, as for any removal.
+func NewRetirement(user, machine string, added []string) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, Retirement: true, Added: sortedKeys(added)}
 	return r, r.checkShape()
+}
+
+// sortedKeys is keys sorted, each once, or nil for none.
+func sortedKeys(keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	out := append([]string(nil), keys...)
+	sort.Strings(out)
+	return slices.Compact(out)
 }
 
 // Retires reports whether r is a retirement, which leaves every event of its machine counting.
@@ -469,6 +266,17 @@ func (r Removal) checkShape() error {
 	if r.Retirement && (r.OthersCanUse || r.ChoseCutoffs) {
 		return errors.New("a retirement says that someone other than the user could use the machine, or that the user chose cutoffs, which no page asks of a retirement")
 	}
+	for i, k := range r.Added {
+		if _, err := PublicFromPeerID(k); err != nil {
+			return fmt.Errorf("a machine the removed machine added: %w", err)
+		}
+		if k == r.Machine {
+			return errors.New("a removal notice names the removed machine among the machines it added")
+		}
+		if i > 0 && r.Added[i-1] >= k {
+			return errors.New("a removal notice names the machines the removed machine added out of order or twice")
+		}
+	}
 	return nil
 }
 
@@ -494,6 +302,10 @@ func (r Removal) signingBytes() ([]byte, error) {
 	b.flag(r.ChoseCutoffs)
 	b.str(r.ServedBy)
 	b.flag(r.Retirement)
+	b.num(uint64(len(r.Added)))
+	for _, k := range r.Added {
+		b.str(k)
+	}
 	return b, nil
 }
 
@@ -527,10 +339,11 @@ func (r Removal) Verify() error {
 	return nil
 }
 
-// Verify checks that the chain ends at user's master key and that its last key
-// is signer, the key that signed whatever the chain came with. It does not read
-// the clock, so that a relayed event verifies after its task's certificate expired; a
-// live act also calls LiveAt.
+// Verify checks that the chain ends at user's passkey and that its last key is signer, the key
+// that signed whatever the chain came with: a machine's custody record, which the passkey and the
+// machine both signed, certifies signer (D-445, a machine's certificate is the custody record its
+// user's passkey signs). It does not read the clock, so that a relayed event verifies after its
+// task's certificate expired; a live act also calls LiveAt.
 func (c Chain) Verify(user, signer string) (ChainLink, error) {
 	if c.Task != nil {
 		return c.verifyTask(user, signer)
@@ -538,35 +351,21 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 	if c.Renewal != nil || c.TaskUser != "" {
 		return ChainLink{}, errors.New("a task's renewal or user in a chain that is not a task's")
 	}
-	s := c.Shared
-	if s.User != user {
-		return ChainLink{}, errors.New("shared-key certificate is for another user")
+	if c.Custody == nil {
+		return ChainLink{}, errors.New("the chain carries no custody record, signed by its user's passkey, of the machine")
 	}
-	if err := s.Verify(); err != nil {
-		return ChainLink{}, fmt.Errorf("shared-key certificate: %w", err)
+	cust := *c.Custody
+	if err := cust.VerifyFor(user, signer); err != nil {
+		return ChainLink{}, fmt.Errorf("custody: %w", err)
 	}
-	sharedPub, _ := PublicFromPeerID(s.SharedKey)
-
-	m := c.Machine
-	if m.User != user {
-		return ChainLink{}, errors.New("machine certificate is for another user")
-	}
-	if m.SharedVersion != s.Version {
-		return ChainLink{}, fmt.Errorf("machine certificate is under shared version %d and the chain carries version %d",
-			m.SharedVersion, s.Version)
-	}
-	if err := m.VerifyBy(sharedPub); err != nil {
-		return ChainLink{}, fmt.Errorf("machine certificate: %w", err)
-	}
-
 	link := ChainLink{
-		User:          user,
-		SharedVersion: s.Version,
-		Machine:       m.Machine,
-		Kind:          m.Kind,
-		Name:          m.Name,
-		Serial:        m.Serial,
-		Signer:        m.Machine,
+		User:    user,
+		Machine: cust.Machine,
+		Kind:    KindMachine,
+		Name:    cust.Name,
+		Serial:  cust.Serial,
+		Signer:  cust.Machine,
+		Custody: &cust,
 	}
 	if c.Stamp != nil {
 		if err := c.Stamp.VerifyFor(user); err != nil {
@@ -574,23 +373,12 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		}
 		link.Stamped, link.StampKey = true, c.Stamp.KeyCert.Key
 	}
-	if c.Custody != nil {
-		if err := c.Custody.VerifyFor(user, m.Machine); err != nil {
-			return ChainLink{}, fmt.Errorf("custody: %w", err)
-		}
-		cust := *c.Custody
-		link.Custody = &cust
-		link.Name = cust.Name
-	}
 	if c.Hosting != nil {
-		h, err := c.Hosting.Verify(user, m.Machine)
+		h, err := c.Hosting.Verify(user, cust.Machine)
 		if err != nil {
 			return ChainLink{}, fmt.Errorf("hosting: %w", err)
 		}
 		link.Hosted = &h
-	}
-	if link.Signer != signer {
-		return ChainLink{}, fmt.Errorf("chain ends at %.24s, not at the key that signed", link.Signer)
 	}
 	if len(c.Joins) > 0 {
 		return ChainLink{}, errors.New("join records under a machine key, which only a cloud task carries")
@@ -694,6 +482,63 @@ func (c ListChange) VerifyBy(pub ed25519.PublicKey) error {
 		return errors.New("list change names a signer other than the key checking it")
 	}
 	return checkID(pub, msg, c.Signature, "the signer the list change names")
+}
+
+// MachineEntry is one entry of a user's machine list: the machine it puts on the list, and the
+// signature of the machine that put it there (D-222, a machine tells every machine it knows of each
+// machine it adds, until each has acknowledged). Each machine puts itself on its own list, and
+// another machine there when it adds that machine. Whether the signer is a machine the receiver
+// lists, and whether the machine named counts, are the receiver's questions, which listedMachines
+// answers.
+type MachineEntry struct {
+	Scheme    int    `json:"scheme"`
+	User      string `json:"user"`
+	Machine   string `json:"machine"`
+	Signer    string `json:"signer"`
+	Signature string `json:"signature"`
+}
+
+// SignMachineEntry is signer's entry that puts machine on user's machine list.
+func SignMachineEntry(signer ed25519.PrivateKey, user, machine string) MachineEntry {
+	e := MachineEntry{
+		Scheme:  idRecordScheme,
+		User:    user,
+		Machine: machine,
+		Signer:  PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
+	}
+	msg, _ := e.signingBytes()
+	e.Signature = signID(signer, msg)
+	return e
+}
+
+func (e MachineEntry) signingBytes() ([]byte, error) {
+	if e.Scheme != idRecordScheme {
+		return nil, unknownScheme("machine list entry", e.Scheme)
+	}
+	var b idBytes
+	b.str(protocolNamespace + "/machine-entry/v1")
+	b.str(e.User)
+	b.str(e.Machine)
+	b.str(e.Signer)
+	return b, nil
+}
+
+func (e MachineEntry) Hash() [32]byte { return recordHash(e.signingBytes()) }
+
+// Verify checks that the key the entry names as its signer made it.
+func (e MachineEntry) Verify() error {
+	msg, err := e.signingBytes()
+	if err != nil {
+		return err
+	}
+	if _, err := PublicFromPeerID(e.Machine); err != nil {
+		return fmt.Errorf("the machine listed: %w", err)
+	}
+	pub, err := PublicFromPeerID(e.Signer)
+	if err != nil {
+		return fmt.Errorf("the signer: %w", err)
+	}
+	return checkID(pub, msg, e.Signature, "the signer the list entry names")
 }
 
 // ListsHeader is what one of a user's machines signs over its answer when a cloud

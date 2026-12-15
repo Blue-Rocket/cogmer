@@ -1,6 +1,6 @@
 # D-231 — A user's machines are managed from one command that opens the view
 
-**Date:** 2026-10-24 · **Status:** not built · **Areas:** commands, view, identity
+**Date:** 2026-10-24 · **Status:** active · **Areas:** commands, view, identity
 
 **Decision.** `/cogmer:self-machines` opens the daemon's page, where the user adds, removes and renames machines, renaming a machine makes a new custody record with the new name and the machine's next serial, which the machine signs with its own key and the passkey signs (D-445, a machine's certificate is the custody record its user's passkey signs, and a user has no shared key), and `/cogmer:self-status` also lists the user's machines and whether each can be reached from this machine. A machine is added, renamed or removed by the passkey's signature on the signing page of the user's domain, to which the page sends the user (D-309, a user's master key is a passkey for their domain's site; D-398, a machine is added with the user's passkey alone), so every act on the user's machines happens where a person sees it without the model (D-086, the terminal is not a user experience, and the view is the surface).
 

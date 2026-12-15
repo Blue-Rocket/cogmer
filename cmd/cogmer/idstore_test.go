@@ -156,15 +156,17 @@ func TestAMembershipStoreFromBeforeTheUserIdentityMigrates(t *testing.T) {
 	}
 }
 
-// identityFixture is one passkey user with a shared key, two machines, a removal of the second
-// and a list change, all validly signed.
+// identityFixture is one passkey user with two machines, each with its custody record, an entry
+// that puts the second on the machine list, a removal of the second and a list change, all validly
+// signed.
 type identityFixture struct {
-	shared, machine, second ed25519.PrivateKey
-	user                    string
-	sharedCert              SharedKeyCert
-	machineCert, secondCert MachineCert
-	removal                 Removal
-	change                  ListChange
+	key                    *passkeyUser
+	machine, second        ed25519.PrivateKey
+	user                   string
+	custody, secondCustody MachineCustody
+	entry                  MachineEntry
+	removal                Removal
+	change                 ListChange
 }
 
 func newIdentityFixture(t *testing.T) *identityFixture {
@@ -176,16 +178,22 @@ func newIdentityFixture(t *testing.T) *identityFixture {
 		}
 		return priv
 	}
-	pub := func(k ed25519.PrivateKey) ed25519.PublicKey { return k.Public().(ed25519.PublicKey) }
 	u := newPasskeyUser(t, "fixture/"+randomID())
-	f := &identityFixture{shared: u.sharedKey("one").priv, machine: key(), second: key()}
+	f := &identityFixture{key: u, machine: key(), second: key()}
 	f.user = u.id(t)
-	f.sharedCert = u.cert(t, "one", nil, nil)
-	f.machineCert = CertifyMachine(f.shared, f.user, 1, pub(f.machine), KindMachine, "laptop", 1)
-	f.secondCert = CertifyMachine(f.shared, f.user, 1, pub(f.second), KindMachine, "desktop", 2)
-	f.removal = u.remove(t, f.secondCert.Machine)
+	f.custody = *testCustodyNamed(t, u.key, f.user, f.machine, "laptop")
+	f.secondCustody = *testCustodyNamed(t, u.key, f.user, f.second, "desktop")
+	f.entry = SignMachineEntry(f.machine, f.user, f.secondCustody.Machine)
+	f.removal = u.remove(t, f.secondCustody.Machine)
 	f.change = SignListChange(f.machine, f.user, "colleague:"+testIdentity(t).PeerID, "carol", 1)
 	return f
+}
+
+// chainFor is the chain of the machine key priv, named laptop: its custody record, which the
+// fixture's passkey and the key signed.
+func (f *identityFixture) chainFor(t *testing.T, priv ed25519.PrivateKey) *Chain {
+	t.Helper()
+	return &Chain{Custody: testCustodyNamed(t, f.key.key, f.user, priv, "laptop")}
 }
 
 func putRecord(t *testing.T, m *Membership, kind, user string, rec any, hash [32]byte) bool {
@@ -216,8 +224,8 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 		rec  any
 		hash [32]byte
 	}{
-		{RecordShared, f.sharedCert, f.sharedCert.Hash()},
-		{RecordMachine, f.machineCert, f.machineCert.Hash()},
+		{RecordCustody, f.custody, f.custody.Hash()},
+		{RecordMachine, f.entry, f.entry.Hash()},
 		{RecordRemoval, f.removal, f.removal.Hash()},
 		{RecordList, f.change, f.change.Hash()},
 	} {
@@ -237,22 +245,22 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 	}
 
 	other := newIdentityFixture(t)
-	shared, _ := json.Marshal(f.sharedCert)
-	machine, _ := json.Marshal(f.machineCert)
-	unknown := f.machineCert
+	custody, _ := json.Marshal(f.custody)
+	entry, _ := json.Marshal(f.entry)
+	unknown := f.entry
 	unknown.Scheme = 99
 	unknownBody, _ := json.Marshal(unknown)
 	for name, c := range map[string]struct {
 		kind, user string
 		body       []byte
 	}{
-		"a record for another user":          {RecordShared, other.user, shared},
-		"a machine certificate for another":  {RecordMachine, other.user, machine},
-		"a shared certificate as a machine":  {RecordMachine, f.user, shared},
-		"a machine certificate as a removal": {RecordRemoval, f.user, machine},
-		"a record under an unknown scheme":   {RecordMachine, f.user, unknownBody},
-		"a body that is not JSON":            {RecordMachine, f.user, []byte("{not json")},
-		"a record of no known kind":          {"certificate", f.user, shared},
+		"a record for another user":        {RecordCustody, other.user, custody},
+		"a list entry for another":         {RecordMachine, other.user, entry},
+		"a custody record as a list entry": {RecordMachine, f.user, custody},
+		"a list entry as a removal":        {RecordRemoval, f.user, entry},
+		"a record under an unknown scheme": {RecordMachine, f.user, unknownBody},
+		"a body that is not JSON":          {RecordMachine, f.user, []byte("{not json")},
+		"a record of no known kind":        {"certificate", f.user, custody},
 	} {
 		if _, _, err := m.PutIdentityRecord(c.kind, c.user, c.body); err == nil {
 			t.Errorf("%s was stored", name)
@@ -272,14 +280,14 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	m := testMembership(t)
 	f := newIdentityFixture(t)
 
-	if !putRecord(t, m, RecordShared, f.user, f.sharedCert, f.sharedCert.Hash()) {
+	if !putRecord(t, m, RecordCustody, f.user, f.custody, f.custody.Hash()) {
 		t.Error("a new record was reported as already held")
 	}
-	if putRecord(t, m, RecordShared, f.user, f.sharedCert, f.sharedCert.Hash()) {
+	if putRecord(t, m, RecordCustody, f.user, f.custody, f.custody.Hash()) {
 		t.Error("a record stored twice was reported as new the second time")
 	}
-	putRecord(t, m, RecordMachine, f.user, f.machineCert, f.machineCert.Hash())
-	putRecord(t, m, RecordMachine, f.user, f.secondCert, f.secondCert.Hash())
+	putRecord(t, m, RecordCustody, f.user, f.secondCustody, f.secondCustody.Hash())
+	putRecord(t, m, RecordMachine, f.user, f.entry, f.entry.Hash())
 	putRecord(t, m, RecordRemoval, f.user, f.removal, f.removal.Hash())
 	putRecord(t, m, RecordList, f.user, f.change, f.change.Hash())
 	// A row written by something other than PutIdentityRecord, which refuses a body
@@ -290,17 +298,17 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	}
 
 	other := newIdentityFixture(t)
-	putRecord(t, m, RecordShared, other.user, other.sharedCert, other.sharedCert.Hash())
+	putRecord(t, m, RecordCustody, other.user, other.custody, other.custody.Hash())
 
 	rs, changes, err := m.IdentityRecords(f.user)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(rs.Shared, []SharedKeyCert{f.sharedCert}) {
-		t.Errorf("shared-key certificates: %+v", rs.Shared)
+	if len(rs.Custody) != 2 {
+		t.Errorf("custody records: got %d, want 2", len(rs.Custody))
 	}
-	if len(rs.Machines) != 2 {
-		t.Errorf("machine certificates: got %d, want the 2 that decode", len(rs.Machines))
+	if !reflect.DeepEqual(rs.Entries, []MachineEntry{f.entry}) {
+		t.Errorf("list entries: got %+v, want the one that decodes", rs.Entries)
 	}
 	if !reflect.DeepEqual(rs.Removals, []Removal{f.removal}) {
 		t.Errorf("removals: %+v", rs.Removals)
@@ -313,10 +321,10 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	if len(s.Discarded) != 0 {
 		t.Errorf("records read back from the store do not verify: %+v", s.Discarded)
 	}
-	if ms := s.Machines[f.machineCert.Machine]; ms == nil || !ms.Current || ms.Removed {
-		t.Errorf("the machine read back from the store is not current: %+v", ms)
+	if !s.Current(f.custody.Machine) {
+		t.Errorf("the machine read back from the store does not count: %+v", s.Machines[f.custody.Machine])
 	}
-	if ms := s.Machines[f.secondCert.Machine]; ms == nil || !ms.Removed {
+	if ms := s.Machines[f.secondCustody.Machine]; ms == nil || !ms.Removed {
 		t.Errorf("the removal read back from the store did not take effect: %+v", ms)
 	}
 	if merged := MergeListChanges(f.user, changes); merged[f.change.Entry].Value != "carol" {
@@ -336,8 +344,8 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	}
 
 	var stored string
-	h := f.sharedCert.Hash()
-	if err := m.db.QueryRow(`SELECT hash FROM identity_records WHERE kind = 'shared' AND user = ?`, f.user).Scan(&stored); err != nil || stored != hex.EncodeToString(h[:]) {
+	h := f.entry.Hash()
+	if err := m.db.QueryRow(`SELECT hash FROM identity_records WHERE kind = 'machine' AND user = ?`, f.user).Scan(&stored); err != nil || stored != hex.EncodeToString(h[:]) {
 		t.Errorf("a record is not keyed on the hex of its hash: %q", stored)
 	}
 }
@@ -537,33 +545,6 @@ func TestTheSignerFieldIsNotSignedUnderV3(t *testing.T) {
 	}
 }
 
-// shared.key is readable by this account alone, comes back as it was written, and
-// is absent until written.
-func TestTheSharedKeyIsKeptInAFileOfItsOwn(t *testing.T) {
-	t.Setenv("COGMER_HOME", t.TempDir())
-	if _, _, ok, err := loadSharedKey(); ok || err != nil {
-		t.Fatalf("a machine with no shared key reported one: %v %v", ok, err)
-	}
-	_, priv, _ := ed25519.GenerateKey(nil)
-	if err := saveSharedKey(priv, 3); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(sharedKeyPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); modesMeanSomething() && perm != 0o600 {
-		t.Errorf("shared.key is %o, want 600", perm)
-	}
-	got, version, ok, err := loadSharedKey()
-	if err != nil || !ok || version != 3 || !got.Equal(priv) {
-		t.Errorf("shared.key read back as version %d, ok %v, err %v, same key %v", version, ok, err, got.Equal(priv))
-	}
-	if err := saveSharedKey(priv, 0); err == nil {
-		t.Error("a shared key of version 0 was saved")
-	}
-}
-
 // keyEncodings are the forms in which a private key could leak into a file or an
 // output: the whole key and its seed, in each encoding a program might choose.
 func keyEncodings(priv ed25519.PrivateKey) []string {
@@ -577,11 +558,10 @@ func keyEncodings(priv ed25519.PrivateKey) []string {
 	return out
 }
 
-// The shared key's private half never reaches identity.json, whoami's output or any
-// JSON the identity marshals to, even once the identity carries the user and the
-// chain, since a user may hand all three to a colleague (D-153, the private key is
-// kept in a file of its own).
-func TestTheSharedKeyNeverAppearsInTheIdentity(t *testing.T) {
+// The machine's private key never reaches identity.json, whoami's output or any JSON the identity
+// marshals to, even once the identity carries the user and the chain, since a user may hand all
+// three to a colleague (D-153, the private key is kept in a file of its own).
+func TestThePrivateKeyNeverAppearsInTheIdentity(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("COGMER_HOME", home)
 	setHome(t, home)
@@ -589,16 +569,12 @@ func TestTheSharedKeyNeverAppearsInTheIdentity(t *testing.T) {
 	t.Setenv("CLAUDE_PLUGIN_ROOT", "")
 
 	f := newIdentityFixture(t)
-	if err := saveSharedKey(f.shared, 1); err != nil {
-		t.Fatal(err)
-	}
 	id, err := LoadIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	machine := CertifyMachine(f.shared, f.user, 1, id.private.Public().(ed25519.PublicKey), KindMachine, "laptop", 1)
 	id.User = f.user
-	id.Chain = &Chain{Shared: f.sharedCert, Machine: machine}
+	id.Chain = f.chainFor(t, id.private)
 	buf, err := json.MarshalIndent(id, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -610,7 +586,7 @@ func TestTheSharedKeyNeverAppearsInTheIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.User != f.user || reloaded.Chain == nil || reloaded.Chain.Machine.Machine != id.PeerID {
+	if reloaded.User != f.user || reloaded.Chain == nil || reloaded.Chain.MachineKey() != id.PeerID {
 		t.Fatalf("identity.json did not keep the user and the chain: %+v", reloaded)
 	}
 	marshalled, err := json.Marshal(reloaded)
@@ -630,11 +606,6 @@ func TestTheSharedKeyNeverAppearsInTheIdentity(t *testing.T) {
 	for name, text := range map[string]string{
 		"identity.json": string(file), "whoami": string(printed), "the identity's JSON": string(marshalled),
 	} {
-		for _, enc := range keyEncodings(f.shared) {
-			if strings.Contains(text, enc) {
-				t.Errorf("%s carries the shared private key", name)
-			}
-		}
 		for _, enc := range keyEncodings(id.private) {
 			if strings.Contains(text, enc) {
 				t.Errorf("%s carries the machine's private key", name)

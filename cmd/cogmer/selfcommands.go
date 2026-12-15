@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"time"
 )
 
@@ -106,10 +107,9 @@ func writeOwnMachines(w io.Writer, m *Membership, id *Identity) {
 	}
 	var st identityState
 	if err := postLocal("/identity/state", struct{}{}, &st); err != nil || !st.HasUser {
-		certs, current := m.displayCerts(id.User)
 		st.Machines = nil
-		for k, c := range certs {
-			st.Machines = append(st.Machines, machineView{Machine: k, Name: c.Name, Serial: c.Serial, Self: k == id.PeerID, Current: current[k]})
+		for k, c := range m.countingMachines(id.User) {
+			st.Machines = append(st.Machines, machineView{Machine: k, Name: c.Name, Self: k == id.PeerID})
 		}
 		sortMachineViews(st.Machines)
 	}
@@ -118,7 +118,7 @@ func writeOwnMachines(w io.Writer, m *Membership, id *Identity) {
 	}
 	fmt.Fprintln(w, "\nYour machines:")
 	for _, mv := range st.Machines {
-		fmt.Fprintf(w, "  %-20s #%-3d %s\n", mv.Name, mv.Serial, machineReachText(mv))
+		fmt.Fprintf(w, "  %-20s %s\n", mv.Name, machineReachText(mv))
 	}
 	fmt.Fprint(w, commandText("Add, rename or remove one with /cogmer:self-machines.\n"))
 }
@@ -127,8 +127,6 @@ func machineReachText(mv machineView) string {
 	switch {
 	case mv.Self:
 		return "this machine"
-	case !mv.Current:
-		return "suspended until it is added again"
 	case mv.Reach == "not reachable" && mv.Trying != "":
 		return "not reachable from here (tried for " + mv.Trying + ")"
 	case mv.Reach == "":
@@ -141,14 +139,17 @@ func machineReachText(mv machineView) string {
 	return mv.Reach
 }
 
+// sortMachineViews puts this machine first and the rest by name.
 func sortMachineViews(v []machineView) {
-	for i := range v {
-		for j := i + 1; j < len(v); j++ {
-			if v[j].Serial < v[i].Serial || (v[j].Serial == v[i].Serial && v[j].Machine < v[i].Machine) {
-				v[i], v[j] = v[j], v[i]
-			}
+	sort.Slice(v, func(i, j int) bool {
+		if v[i].Self != v[j].Self {
+			return v[i].Self
 		}
-	}
+		if v[i].Name != v[j].Name {
+			return v[i].Name < v[j].Name
+		}
+		return v[i].Machine < v[j].Machine
+	})
 }
 
 // joinFromList records a room named on the user's room list and not yet here, so a

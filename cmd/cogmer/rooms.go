@@ -101,8 +101,7 @@ func (d *Daemon) ownMachineNames() map[string]string {
 	if !d.id.HasUser() {
 		return out
 	}
-	certs, _ := d.members.displayCerts(d.id.User)
-	for k, c := range certs {
+	for k, c := range d.members.countingMachines(d.id.User) {
 		out[k] = c.Name
 	}
 	return out

@@ -12,12 +12,11 @@ import (
 // --- how a stored turn stands for the reader, and who the room's people are ---
 //
 // A turn this machine stored can stop counting after it was stored: a removal of its
-// machine arrives with a cutoff before it (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post), a revocation of its author arrives with one (D-236, a
-// revocation names the last turn of each of the revoked user's machines that counts),
-// or the author certifies a new shared key without its machine (D-234, a machine not
-// certified under the current shared key is suspended). Each is decided again from
-// the records every time the room is read, so a suspension lifted by certifying the
-// machine again brings its turns back, and nothing stored is deleted.
+// machine arrives with a cutoff before it (D-220, a removal is a notice, and each room's
+// cutoff is an event the user's machines post), or a revocation of its author arrives with
+// one (D-236, a revocation names the last turn of each of the revoked user's machines that
+// counts). Each is decided again from the records every time the room is read, and nothing
+// stored is deleted.
 
 type standing int
 
@@ -30,12 +29,10 @@ const (
 	// standingRemovedGuest is a turn past its author's revocation cutoff, stored before
 	// the revocation arrived, shown marked and never given to an assistant (D-236).
 	standingRemovedGuest
-	// standingHidden is a turn of a suspended machine, which appears nowhere (D-234).
+	// standingHidden is a turn of a machine of which this machine holds no custody record,
+	// which appears nowhere until the record arrives (D-445, a machine's certificate is the
+	// custody record its user's passkey signs, and a user has no shared key).
 	standingHidden
-	// standingDisowned is a turn of a machine certified only under a shared key its
-	// user disowned, shown marked as written under a key the user says was not theirs
-	// and never given to an assistant (D-314).
-	standingDisowned
 )
 
 // markText is what the view and the export say of a marked turn.
@@ -45,22 +42,24 @@ func (s standing) markText() string {
 		return "from a removed machine"
 	case standingRemovedGuest:
 		return "from a removed guest"
-	case standingDisowned:
-		return "under a key its user disowned"
 	}
 	return ""
 }
 
-// standings judges a room's turns, resolving each signing machine's user once.
+// standings judges a room's turns, resolving each signing machine's user once. self is this
+// machine's own key, whose turns it shows while its chain waits for a custody record, as after it
+// was given a new key (D-419, a machine given a new key after a restore waits for its user's passkey
+// to sign where it runs).
 type standings struct {
 	members *Membership
 	room    string
+	self    string
 	list    *GuestList
 	states  map[string]*UserState
 }
 
 func (d *Daemon) standingsFor(roomID string) *standings {
-	return &standings{members: d.members, room: roomID, list: d.guestList(roomID), states: map[string]*UserState{}}
+	return &standings{members: d.members, room: roomID, self: d.id.PeerID, list: d.guestList(roomID), states: map[string]*UserState{}}
 }
 
 // of is how one stored event stands. An event of a machine with no user identity is
@@ -75,16 +74,13 @@ func (s *standings) of(e Event) standing {
 			s.states[key] = st
 		}
 		ms, ok := st.Machines[e.signerKey()]
-		if !ok && st.Tasks[signer] {
+		if !ok && (st.Tasks[signer] || signer == s.self) {
 			if !st.CountsTask(signer, s.room, e.PeerSequence) {
 				return standingRemovedMachine
 			}
-			ok, ms = true, &MachineState{Current: true}
+			ok, ms = true, &MachineState{}
 		}
-		if ok && ms.Disowned {
-			return standingDisowned
-		}
-		if !ok || !ms.Current {
+		if !ok {
 			return standingHidden
 		}
 		if !ms.counts(s.room, e.PeerSequence) {
@@ -97,7 +93,8 @@ func (s *standings) of(e Event) standing {
 	return standingCounts
 }
 
-// onlyShown drops the events of suspended machines, which appear nowhere (D-234).
+// onlyShown drops the events of machines no custody record this machine holds certifies, which
+// appear nowhere.
 func (s *standings) onlyShown(evs []Event) []Event {
 	out := evs[:0:0]
 	for _, e := range evs {
@@ -108,27 +105,24 @@ func (s *standings) onlyShown(evs []Event) []Event {
 	return out
 }
 
-// onlyServed drops the events of suspended machines from what this machine serves to
-// other machines, as the view and the export drop them: a receiver serves none of a
-// suspended machine's events, and serves them again once the machine is certified
-// again, since they are kept (D-234, a machine not certified under the current shared
-// key is suspended until it is certified again). Sync counts an unbroken run, so a
-// requester simply asks again for what was left out.
+// onlyServed drops from what this machine serves to other machines the events it drops from the
+// view and the export, which it serves once it holds the custody record of their machine, since
+// they are kept. Sync counts an unbroken run, so a requester simply asks again for what was left
+// out.
 func (d *Daemon) onlyServed(roomID string, evs []Event) []Event {
 	return d.standingsFor(roomID).onlyShown(evs)
 }
 
 // imageServedTo reports whether this machine serves an image of a room to the asker's machine:
-// only when some turn that names the image is one it would send the asker. A turn of a
-// suspended machine is served to nobody (D-234, a machine not certified under the current
-// shared key is suspended until it is certified again), and in an enclave a turn is sent only
+// only when some turn that names the image is one it would send the asker. A turn onlyServed
+// drops is served to nobody, and in an enclave a turn is sent only
 // as sync sends it: never one from before the asker's admission (D-376, a newcomer to an
 // enclave receives its turns only from their admission on), and not one held from the asker
 // until its author acknowledges them (D-377, in an enclave a guest's turns are held from a
 // newcomer until the guest acknowledges them). An image no turn names is served to nobody.
 // The turns that name the image are found through the record the store writes as it stores
-// each turn, and whether each is sent to the asker is judged at the request, since suspension,
-// admission and acknowledgement change after a turn is stored.
+// each turn, and whether each is sent to the asker is judged at the request, since the records
+// held, admission and acknowledgement change after a turn is stored.
 func (d *Daemon) imageServedTo(store *Store, roomID, sha, asker string) (bool, error) {
 	evs, err := store.EventsNamingImage(roomID, sha)
 	if err != nil {
@@ -386,7 +380,7 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	if len(ids) == 0 {
 		return removalSummary{}, false
 	}
-	names, _ := d.members.displayCerts(d.id.User)
+	names := d.members.countingMachines(d.id.User)
 	cut := g.Cutoffs[d.id.User]
 	var machines []string
 	for k := range cut {
@@ -451,9 +445,9 @@ func (m *Membership) noteExpulsionNotice(session, roomID, revocations string) bo
 func (d *Daemon) groupReach(ps []uiPeer, joined []string) []uiPeer {
 	self := d.id.Peer()
 	machines := d.members.EndpointMachines()
-	names := map[string]MachineCert{}
+	names := map[string]MachineCustody{}
 	if d.id.HasUser() {
-		names, _ = d.members.displayCerts(d.id.User)
+		names = d.members.countingMachines(d.id.User)
 	}
 	var out []uiPeer
 	byUser := map[string][]uiPeer{}

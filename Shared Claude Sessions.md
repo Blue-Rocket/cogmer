@@ -1020,8 +1020,8 @@ and the user's room list, so that it works as the user from its first session.
 
 Every machine of a user whose identity is a passkey says where it runs, on a computer the
 user controls or on one the operator of the user's domain hosts, and the user's passkey signs
-the answer on the signing page, which shows it first. A new user's passkey signs the answer while making their identity, with their first
-key in one visit to the signing page, so that making an identity sends the user away from their
+the answer on the signing page, which shows it first. A new user's passkey signs the answer while making their identity, in one visit to the
+signing page, so that making an identity sends the user away from their
 own page once. A machine added has the answer signed before it takes part. Colleagues' machines take part with a machine only
 once its answer is signed, so that nobody but the user, an operator included, can say where the
 user's machines keep what colleagues share with them.
@@ -1364,6 +1364,10 @@ A user can remove any of their machines from the daemon's page on another one, a
 machine can remove itself from its own page, each time with one tap of the user's passkey,
 so that a lost or stolen machine stops speaking as the
 user.
+
+The page removing a machine names the machines it added, which stay the user's, and a machine
+that whoever holds the removed machine adds afterward is brought to the user as one they did not
+add, so that a stolen machine cannot quietly give the thief another.
 
 Removing a machine marks every turn it sent after the last turn the user names as
 counting. A marked turn is shown in the room view as from a removed machine and is
@@ -3338,7 +3342,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, right after installing, in the same session
 /cogmer:start
 → the daemon's page: continue with your passkey
-→ no passkey yet: give your name, then make your passkey and sign your first key on cogmer.ai, or on your service's domain
+→ no passkey yet: give your name, then make your passkey and sign where this machine runs on cogmer.ai, or on your service's domain
 → the page then shows each next step: make a room, invite a colleague, let them in
 
 # once with each colleague, on a call with them, both at the same time

@@ -41,12 +41,11 @@ type Identity struct {
 	NameChosen bool   `json:"nameChosen"`
 	MachineID  string `json:"machineId"`
 	// User is the identifier of this machine's user, the master public key, and
-	// Chain the certificates by which this machine speaks for the user (D-219, a
-	// user is a master key that certifies machines through a shared key). Both are
-	// empty until the user identity is made on this machine. Every part of them is
-	// public, so they belong in this file, which whoami prints; the shared key's
-	// private half is in shared.key and never here (D-153, the private key is kept
-	// in a file of its own).
+	// Chain the records by which this machine speaks for the user (D-219, a user is a
+	// master key that certifies each of their machines). Both are empty until the user
+	// identity is made on this machine. Every part of them is public, so they belong in
+	// this file, which whoami prints; the machine's private key is in identity.key and
+	// never here (D-153, the private key is kept in a file of its own).
 	User  string `json:"user,omitempty"`
 	Chain *Chain `json:"chain,omitempty"`
 	// Passkey is the credential of the user's passkey, when the user's master key is
@@ -72,7 +71,7 @@ type Identity struct {
 
 // HasUser reports whether this machine speaks for a user: identity.json holds the
 // user and the chain that ties this machine's key to the user's master key (D-219,
-// a user is a master key that certifies machines through a shared key). Every path
+// a user is a master key that certifies each of their machines). Every path
 // the user identity adds is taken only when this is true, so a machine without one
 // behaves as it did before the user identity existed.
 func (id *Identity) HasUser() bool { return id != nil && id.User != "" && id.Chain != nil }

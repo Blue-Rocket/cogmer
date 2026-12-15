@@ -236,25 +236,6 @@ async function sign(challenge, id) {
   return signed;
 }
 
-// identify has the passkey answer a random challenge, so that a machine that holds none of
-// the user's records learns which passkey is the user's, by its credential.
-async function identify() {
-  const a = await navigator.credentials.get({ publicKey: {
-    challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: SITE, userVerification: "required",
-  } });
-  const handle = a.response.userHandle ? new TextDecoder().decode(a.response.userHandle) : "";
-  if (!returnAllowed(ret, handle, SITE)) {
-    throw new Error("this passkey was not made for the page that sent you here");
-  }
-  const r = a.response;
-  return {
-    mode: "identified", id: b64u(new Uint8Array(a.rawId)),
-    authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
-    clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)),
-    signature: b64u(new Uint8Array(r.signature)),
-  };
-}
-
 // createAndSign makes the passkey and, in the same visit, has it sign the records the daemon sent,
 // with the new user filled in, and the certificate of a cloud task the user left to make this
 // identity, with one assertion over the first-run record that names each of their hashes (D-397, a
@@ -295,8 +276,8 @@ function didNotSign(e) {
 // page hands back, once it has kept what the task's and the invitation's pages need.
 async function signFirstRun(made, name, templates) {
   const user = userFromSPKI(unb64u(made.publicKey), SITE);
-  const [cert, custody] = templates.map((t) => completeTemplate(t, user));
-  if (!cert || cert.scheme !== 2 || !custody || custody.scheme !== 14) throw new Error("the page that sent you here sent no first key and no record of where the machine runs");
+  const [custody] = templates.map((t) => completeTemplate(t, user));
+  if (!custody || custody.scheme !== 14) throw new Error("the page that sent you here sent no record of where the machine runs");
   let task = null;
   const kept = pendingTaskRecord.get();
   if (kept && kept.record) {
@@ -309,15 +290,15 @@ async function signFirstRun(made, name, templates) {
   if (keptAccept && keptAccept.record) {
     try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
   }
-  const fr = await firstRun(cert, custody, task, accept);
-  const records = [await describe(cert, null), await describe(custody, null)];
-  if (task) records.push([...await describe(task, null), ...(kept.roomName ? [["Room’s name", kept.roomName]] : [])]);
-  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), null));
+  const fr = await firstRun(custody, task, accept);
+  const records = [await describe(custody)];
+  if (task) records.push([...await describe(task), ...(kept.roomName ? [["Room’s name", kept.roomName]] : [])]);
+  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName })));
   // The hash is computed before the button is named, so that a press of the button it names signs,
   // and never runs what the button did before.
   const challenge = await recordHash(fr);
   show(records);
-  const count = ["", "one thing", "two things", "three things", "four things"][records.length];
+  const count = ["", "one thing", "two things", "three things"][records.length];
   head("Sign to finish", `One tap of your passkey signs the ${count} below. Then this page sends you back to ${new URL(ret).host}.`, "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
@@ -406,7 +387,7 @@ function askName(given, then, back) {
 function continueWith(name, templates, hosted = false) {
   const mem = known();
   const remembered = Boolean(mem.user && mem.credential);
-  const custodyFor = (user) => completeTemplate(templates[1], user);
+  const custodyFor = (user) => completeTemplate(templates[0], user);
   // The choices after the first are buttons of their own, after go.
   const more = [document.createElement("button"), document.createElement("button")];
   for (const b of more) { b.type = "button"; b.hidden = true; }
@@ -416,7 +397,7 @@ function continueWith(name, templates, hosted = false) {
     busy();
     out.textContent = "";
     const custody = custodyFor(user);
-    show([await describe(custody, null)]);
+    show([await describe(custody)]);
     if (hosted) {
       head("Add your hosted machine", `One tap of your passkey signs that your new machine runs on a computer ${SITE} hosts. Then one of your machines adds it to your identity.`);
     } else {
@@ -531,7 +512,7 @@ async function main() {
       head("Nothing to do here", `Nothing to do: only the account service of ${SITE} adds a hosted machine here.`);
       return;
     }
-    continueWith("", [null, template], true);
+    continueWith("", [template], true);
     return;
   }
   if (!returnAllowed(ret, null, SITE)) {
@@ -554,7 +535,7 @@ async function main() {
       // the user back, with what happened.
       const start = (why) => {
         show([]);
-        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs your first shared key and where this machine runs with one tap, shown to you first. ${SAVE_ADVICE}`);
+        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs where this machine runs with one tap, shown to you first. ${SAVE_ADVICE}`);
         out.textContent = why || "";
         go.className = "primary";
         go.textContent = "Make my passkey";
@@ -566,16 +547,8 @@ async function main() {
       start("");
       return;
     }
-    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign your first shared key. ${SAVE_ADVICE}`);
+    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign where this machine runs. ${SAVE_ADVICE}`);
     go.textContent = "Make my passkey";
-  } else if (mode === "identify") {
-    head("Recover your identity", `${host} asks which of your passkeys is your cogmer passkey, to recover your identity on a new machine. Nothing is signed.`);
-    go.textContent = "Use my passkey";
-    go.onclick = async () => {
-      try { back(await identify()); } catch (e) { out.textContent = `The passkey did not answer: ${e.name}: ${e.message}`; }
-    };
-    go.hidden = false;
-    return;
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));
     const elsewhere = signedElsewhere(record);
@@ -587,7 +560,6 @@ async function main() {
       head("Nothing to do here", "Nothing to do: this asks to sign you in to a page other than the one that sent you here.");
       return;
     }
-    const disowned = params.get("disowned") ? decodeRecord(params.get("disowned")) : null;
     // A restored machine's page sends the custody record of its new key with the retirement of its
     // old key, and the passkey signs both with one assertion over the restore record built here from
     // the two it shows (D-397, a first run's records are signed by one passkey assertion over a
@@ -601,10 +573,10 @@ async function main() {
         return;
       }
       challenge = await recordHash(both);
-      show([await describe(record, null), await describe(retirement, null)]);
+      show([await describe(record), await describe(retirement)]);
     } else {
       challenge = await recordHash(record);
-      show([await describe(record, disowned)]);
+      show([await describe(record)]);
     }
     head("Sign with your passkey", `${host} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
     go.textContent = "Sign with my passkey";

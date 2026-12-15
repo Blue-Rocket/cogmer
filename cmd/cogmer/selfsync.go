@@ -19,8 +19,9 @@ import (
 
 // --- the exchange of records between a user's own machines (D-222, D-228) ---
 //
-// Any two of a user's machines exchange the user's identity records, the changes to
-// the user's copied lists among them, and where each of the user's machines listens.
+// Any two of a user's machines exchange the user's identity records, the entries of the
+// user's machine list and the changes to the user's copied lists among them, and where each
+// of the user's machines listens.
 // Each machine sends every record to each of the user's other machines until that
 // machine has acknowledged it, and a record is acknowledged by the answer to the
 // request that carried it (D-222, a machine tells every machine it knows of each
@@ -30,7 +31,8 @@ import (
 // A request is signed by the machine that sends it, carries its chain, and travels
 // over a connection pinned to that machine's key, like a sync request (D-044, sync
 // requests are signed; D-101, peer connections are TLS pinned), and is answered only
-// for a machine of this machine's own user that is neither removed nor suspended.
+// for a machine of this machine's own user whose custody record verifies and that is not
+// removed.
 
 // selfListsTag is the purpose tag of a request to exchange a user's records, so its
 // signature can be taken for no other request.
@@ -50,16 +52,11 @@ type machineAddr struct {
 
 // selfListsPayload is what each side sends: the records the other has not
 // acknowledged, the hashes of every record the sender holds, so the answer carries
-// only what the sender lacks, and the user's machines with their addresses.
+// only what the sender lacks, and the machines on the sender's list with their addresses.
 type selfListsPayload struct {
 	Records  []selfRecord  `json:"records,omitempty"`
 	Have     []string      `json:"have,omitempty"`
 	Machines []machineAddr `json:"machines,omitempty"`
-	// HeldShared is the version of the shared key the sender holds, and Shared the
-	// current key for a machine of the user that holds an older one, sent over this
-	// pinned connection (D-219, every machine the user adds holds the shared key).
-	HeldShared uint64         `json:"heldShared,omitempty"`
-	Shared     *sharedKeyGift `json:"shared,omitempty"`
 }
 
 type selfListsRequest struct {
@@ -98,9 +95,11 @@ func selfRequestBytes(tag, user, signer, ts, nonce, endpoint string, payload []b
 	return b
 }
 
-// selfRecordKinds are the kinds of record a user's machines exchange. A session
-// certificate travels in the chain of the event it came with, and is not exchanged.
-var selfRecordKinds = []string{RecordShared, RecordMachine, RecordRemoval, RecordList}
+// selfRecordKinds are the kinds of record a user's machines exchange: the custody records of the
+// user's machines, the entries of the machine list, the removal notices and the changes to the
+// copied lists. A task's certificate travels in the chain of the event it came with, and is not
+// exchanged.
+var selfRecordKinds = []string{RecordCustody, RecordMachine, RecordRemoval, RecordList}
 
 // storedRecord is a record with the hash it is stored under.
 type storedRecord struct {
@@ -136,25 +135,30 @@ func (m *Membership) selfRecords(user string) []selfRecord {
 	return out
 }
 
-// ownMachineAddrs is where each of the user's machines listens, this one included.
+// ownMachineAddrs is where each machine on this machine's list listens, this one included
+// (D-222, a machine tells every machine it knows of each machine it adds, until each has
+// acknowledged).
 func (d *Daemon) ownMachineAddrs() []machineAddr {
 	out := []machineAddr{{Machine: d.id.PeerID, Endpoint: d.advertised()}}
+	listed := d.members.listedMachines(d.id)
 	ms, _ := d.members.UserMachines(d.id.User)
 	for _, m := range ms {
-		if m.MachineKey != d.id.PeerID && m.Endpoint != "" {
+		if m.MachineKey != d.id.PeerID && m.Endpoint != "" && listed[m.MachineKey] {
 			out = append(out, machineAddr{Machine: m.MachineKey, Endpoint: m.Endpoint})
 		}
 	}
 	return out
 }
 
-// recordMachineAddrs keeps the addresses of the user's machines another of them sent.
-// An address is kept for a machine this machine has none for, since the sender's
-// knowledge is no fresher than this machine's own (D-108, pairing is not how an address
-// is updated; each exchange of machine lists repairs the addresses it carries).
+// recordMachineAddrs keeps the addresses of the machines on this machine's list that another of
+// the user's machines sent, so that an exchange puts the address of no machine on the list that no
+// add of a machine on it put there (D-222, a machine tells every machine it knows of each machine it adds, until each has acknowledged). An address is kept for a machine this machine has none
+// for, since the sender's knowledge is no fresher than this machine's own (D-108, pairing is not
+// how an address is updated; each exchange of machine lists repairs the addresses it carries).
 func (d *Daemon) recordMachineAddrs(addrs []machineAddr) {
+	listed := d.members.listedMachines(d.id)
 	for _, a := range addrs {
-		if a.Machine == d.id.PeerID || a.Endpoint == "" {
+		if a.Machine == d.id.PeerID || a.Endpoint == "" || !listed[a.Machine] {
 			continue
 		}
 		if _, err := PublicFromPeerID(a.Machine); err != nil {
@@ -170,8 +174,8 @@ func (d *Daemon) recordMachineAddrs(addrs []machineAddr) {
 }
 
 // ingestSelfRecords keeps the records another of the user's machines sent and makes
-// this machine follow them: its own chain when it was renamed or certified again
-// elsewhere, and its tables when the lists changed.
+// this machine follow them: its own chain when it signed a new custody record at another
+// machine's request, and its tables when the lists changed.
 func (d *Daemon) ingestSelfRecords(p selfListsPayload) {
 	user := d.id.User
 	for _, r := range p.Records {
@@ -230,7 +234,6 @@ func (d *Daemon) handleSelfLists(w http.ResponseWriter, r *http.Request) {
 	}
 	d.markPeerHeardFrom(req.Signer)
 	d.ingestSelfRecords(p)
-	d.acceptGift(p.Shared, req.Signer)
 	have := map[string]bool{}
 	for _, h := range p.Have {
 		have[h] = true
@@ -242,8 +245,6 @@ func (d *Daemon) handleSelfLists(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Machines = d.ownMachineAddrs()
-	out.HeldShared = d.heldSharedVersion()
-	out.Shared = d.giftFor(req.Signer, p.HeldShared)
 	writeJSON(w, out)
 }
 
@@ -310,14 +311,14 @@ func (d *Daemon) exchangeSelfLists() {
 	if err != nil {
 		return
 	}
-	certs, current := d.members.displayCerts(d.id.User)
+	counting := d.members.countingMachines(d.id.User)
 	for _, m := range ms {
-		// Only a machine the user's records certify, and not one suspended, is a
-		// machine of the user to send the user's records to.
+		// Only a machine whose custody record verifies, and that no removal names, is a machine of
+		// the user to send the user's records to.
 		if m.MachineKey == d.id.PeerID || m.Endpoint == "" {
 			continue
 		}
-		if c, ok := certs[m.MachineKey]; !ok || !current[m.MachineKey] || c.Kind != KindMachine {
+		if _, ok := counting[m.MachineKey]; !ok {
 			continue
 		}
 		if err := d.exchangeWith(m.MachineKey, m.Endpoint); err != nil {
@@ -346,15 +347,6 @@ func (d *Daemon) exchangeWith(machine, addr string) error {
 		}
 	}
 	p.Machines = d.ownMachineAddrs()
-	p.HeldShared = d.heldSharedVersion()
-	// The key is sent until the machine has answered a request that carried it,
-	// which is in memory, so a restarted daemon sends it once more.
-	if g := d.giftFor(machine, 0); g != nil {
-		if k := fmt.Sprintf("shared-key:%d", g.Version); !acked[k] {
-			p.Shared = g
-			sent = append(sent, k)
-		}
-	}
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -416,8 +408,25 @@ func (d *Daemon) exchangeWith(machine, addr string) error {
 	}
 	d.flows.mu.Unlock()
 	d.ingestSelfRecords(answer)
-	d.acceptGift(answer.Shared, machine)
 	return nil
+}
+
+// putEntry keeps an entry of the user's machine list with the user's records.
+func (m *Membership) putEntry(e MachineEntry) error {
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	_, _, err = m.PutIdentityRecord(RecordMachine, e.User, raw)
+	return err
+}
+
+// listedMachines is the machine list of id's user as id's machine takes it (UserState.Listed).
+func (m *Membership) listedMachines(id *Identity) map[string]bool {
+	if !id.HasUser() {
+		return nil
+	}
+	return m.UserState(id.User, nil).Listed(id.PeerID)
 }
 
 // RunSelfLists exchanges records with the user's other machines on a slow cycle. A

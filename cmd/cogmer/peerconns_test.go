@@ -70,38 +70,28 @@ func TestPollsOfAnAddressUseTheConnectionTheFirstPollMade(t *testing.T) {
 	}
 }
 
-// A kept connection to a machine that has been suspended since it was made is not used
-// again: the next poll makes a new connection, whose handshake refuses the machine, as
-// a handshake does for a machine this machine's records no longer accept (D-101, peer
-// connections are TLS pinned to a key this machine has recorded).
-func TestAKeptConnectionToAMachineSuspendedSinceIsNotUsedAgain(t *testing.T) {
+// A kept connection to a machine that has been removed since it was made is not used again: the
+// next poll makes a new connection, whose handshake refuses the machine, as a handshake does for a
+// machine this machine's records no longer accept (D-101, peer connections are TLS pinned to a key
+// this machine has recorded).
+func TestAKeptConnectionToAMachineRemovedSinceIsNotUsedAgain(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	oldID := ana.machine(t, "old")
-	ana.rotate(t)
-	keptID := ana.machine(t, "kept")
-	kept := newUserPeer(t, trustRoom, trustRoomName, keptID, ana)
-	old := newUserPeer(t, trustRoom, trustRoomName, oldID, nil)
-	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
-	introduceUsers(t, kept, colleague, trustRoom)
+	old := newUserPeer(t, trustRoom, trustRoomName, oldID)
+	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, old, colleague, trustRoom)
-	ana.fileCerts(t, kept, 2)
-	ana.fileCerts(t, colleague, 1)
 	srv := serveCounted(t, old.d, nil)
 
 	if _, err := colleague.d.pullFrom(srv.addr); err != nil {
-		t.Fatalf("before the colleague learns of the new shared key, the old machine is accepted: %v", err)
+		t.Fatalf("before the colleague holds the removal, the old machine is accepted: %v", err)
 	}
-	// The kept machine asks the colleague, which tells it of shared key 2, under which
-	// the old machine is not certified and so is suspended.
-	if _, err := kept.d.pullFrom(colleague.addr); err != nil {
-		t.Fatal(err)
-	}
+	putRemoval(t, colleague.d.members, ana.remove(t, oldID.PeerID))
 	_, err := colleague.d.pullFrom(srv.addr)
 	if err == nil {
-		t.Fatal("a poll of the suspended machine succeeded on the connection made before its suspension")
+		t.Fatal("a poll of the removed machine succeeded on the connection made before its removal")
 	}
 	if n := srv.conns.Load(); n != 2 {
-		t.Errorf("the suspended machine saw %d connections; want a new one after the suspension (%v)", n, err)
+		t.Errorf("the removed machine saw %d connections; want a new one after the removal (%v)", n, err)
 	}
 }
 
@@ -110,8 +100,8 @@ func TestAKeptConnectionToAMachineSuspendedSinceIsNotUsedAgain(t *testing.T) {
 // sees the certificate this machine presents now.
 func TestAKeptClientIsMadeAgainWhenThisMachinesCertificateChanges(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	laptop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	laptop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, laptop, colleague, trustRoom)
 	srv := serveCounted(t, colleague.d, nil)
 

@@ -319,9 +319,9 @@ func TestANudgeIsNotSentAgainToAnAddressNoLongerPolledForTheRoom(t *testing.T) {
 // a colleague's turn nudges nobody (D-306, a machine nudges the machines it shares a room with when it writes an event).
 func TestTakingATurnTheUserWroteOnAnotherMachineNudgesTheRoom(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
-	laptop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"), ana)
-	desktop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "desktop"), ana)
-	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"), ben)
+	laptop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
+	desktop := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "desktop"))
+	colleague := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 	introduceUsers(t, desktop, colleague, trustRoom)
 	record := func(on, of *offlinePeer, addr string) {
 		t.Helper()

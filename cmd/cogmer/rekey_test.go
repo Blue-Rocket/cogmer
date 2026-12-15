@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,7 +115,7 @@ func restoreAfterLoss(t *testing.T) restoredMachine {
 	makePasskeyUser(t, a, pk)
 	room := foundAndSay(t, a, "BEFORE THE COPY")
 	ben := newTestUser(t)
-	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"), ben)
+	bp := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
 	user := a.d.id.User
 	for _, pair := range []struct {
 		m    *Membership
@@ -157,14 +158,18 @@ func restoreAfterLoss(t *testing.T) restoredMachine {
 	if b.d.id.PeerID != r.New {
 		t.Fatalf("the restored daemon runs as %s, not the new key %s", b.d.id.PeerID, r.New)
 	}
-	if link, err := b.d.id.Chain.Verify(user, r.New); err != nil || link.Name != "laptop" || link.Kind != KindMachine {
-		t.Fatalf("the new key's chain: %+v %v", link, err)
+	// Nothing certifies the new key until the user's passkey signs where it runs, and the machine
+	// keeps its name meanwhile (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it runs).
+	if _, err := b.d.id.Chain.Verify(user, r.New); err == nil || !awaitsCustody(b.d.id) || b.d.id.ownName() != "laptop" {
+		t.Fatalf("the new key's chain verifies, or the machine forgot its name: %+v %v", b.d.id, err)
 	}
 	b.use(t)
 	if n := b.d.members.IssuedSequenceFor(room.RoomID, r.New); n != 0 {
 		t.Fatalf("the new key has issued %d in the room before its first turn", n)
 	}
 	say1(t, b, room, "UNDER THE NEW KEY")
+	// The turn's nudge reads the identity that signing where the new key runs replaces.
+	b.d.background.Wait()
 	if err := b.d.members.SetMachineEndpoint(bp.d.id.PeerID, ben.id, bp.addr); err != nil {
 		t.Fatal(err)
 	}
@@ -318,6 +323,13 @@ func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *test
 	// The hosted page asks the machine what to sign, and the record names the new key and says
 	// it is hosted.
 	b.d.pageStatic = x25519FromEd25519(b.d.id.private)
+	// The old key had put a machine on the list, which the retirement names so that it stays there
+	// (D-222, a machine tells every machine it knows of each machine it adds, until each has
+	// acknowledged).
+	added := stateKeyFrom("restore/added").id
+	if err := b.d.members.putEntry(SignMachineEntry(rm.a.d.id.private, rm.user, added)); err != nil {
+		t.Fatal(err)
+	}
 	status, body := custodyOnPage(t, b, "")
 	var ask custodyAsk
 	if err := json.Unmarshal(body, &ask); status != "200" || err != nil {
@@ -338,6 +350,13 @@ func TestARestoredMachineIsRefusedUntilItsUsersPasskeySignsAndThenShares(t *test
 	// the restore record the signing page builds from the two (D-397).
 	if ask.Retires == nil || ask.Retires.Machine != rm.old || !ask.Retires.Retires() {
 		t.Fatalf("the page was not asked to retire the old key: %+v", ask.Retires)
+	}
+	if !reflect.DeepEqual(ask.Retires.Added, []string{added}) {
+		t.Fatalf("the retirement names %v as the machines the old key added, want %s", ask.Retires.Added, added)
+	}
+	// An entry of the old key's that arrives after the page asked changes nothing the passkey signs.
+	if err := b.d.members.putEntry(SignMachineEntry(rm.a.d.id.private, rm.user, stateKeyFrom("restore/later").id)); err != nil {
+		t.Fatal(err)
 	}
 	h := restorePair{Custody: *ask.Record, Retirement: *ask.Retires}.record().Hash()
 	line, _ = json.Marshal(custodyLine{Assertion: rm.pk.assert(t, h[:])})
@@ -552,8 +571,8 @@ func TestASessionStartRunsNoMigrationForItsNotice(t *testing.T) {
 	}
 }
 
-// A re-key refuses a machine that speaks for no user, one that holds no shared key, and
-// a state directory whose daemon answers; and one that stopped between putting its key
+// A re-key refuses a machine that speaks for no user and a state directory whose daemon
+// answers; and one that stopped between putting its key
 // and its identity file in place is finished with the same key (D-367).
 func TestAReKeyRefusesWhatItCannotDoAndFinishesWhatItStarted(t *testing.T) {
 	closedAddrs(t)
@@ -604,12 +623,5 @@ func TestAReKeyRefusesWhatItCannotDoAndFinishesWhatItStarted(t *testing.T) {
 	id, err := LoadIdentity()
 	if err != nil || id.PeerID != r.New {
 		t.Fatalf("the finished state directory loads as %v (%v)", id, err)
-	}
-
-	if err := os.Remove(sharedKeyPathIn(dir)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rekeyStateDirectory(dir); err == nil || !strings.Contains(err.Error(), "no shared key") {
-		t.Errorf("a machine with no shared key: %v", err)
 	}
 }

@@ -64,7 +64,7 @@ func retainedRoom(t *testing.T) (full, other *offlinePeer, room Room) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	full, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room = rooms[0]
-	other = newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "hosted"), ben)
+	other = newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "hosted"))
 	introduceUsers(t, full, other, room.RoomID)
 	if err := full.d.InviteUser(room.RoomID, ben.id); err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestAMachineLackingDeletedTurnsIsNotSentTheRestAgainAndThePageSaysWhoHoldsT
 
 	// A third guest's machine reaches only the machine with a retention.
 	cal := newTestUser(t)
-	third := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"), cal)
+	third := newUserPeer(t, room.RoomID, room.RoomName, cal.machine(t, "tablet"))
 	introduceUsers(t, kept, third, room.RoomID)
 	introduceUsers(t, full, third, room.RoomID)
 	if err := full.d.InviteUser(room.RoomID, cal.id); err != nil {
@@ -458,7 +458,7 @@ func retainedImageRoom(t *testing.T, distinct bool) (full, other *offlinePeer, r
 	ana, ben := newTestUser(t), newTestUser(t)
 	full, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room = rooms[0]
-	other = newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "hosted"), ben)
+	other = newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "hosted"))
 	introduceUsers(t, full, other, room.RoomID)
 	if err := full.d.InviteUser(room.RoomID, ben.id); err != nil {
 		t.Fatal(err)
