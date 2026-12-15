@@ -2631,6 +2631,9 @@ The view:
 - shows a turn from any of the user's own machines as the user's own, so the user's
   work elsewhere never reads as a colleague's;
 - shows a turn its removal marks as from a removed machine;
+- shows a turn whose text has not reached this machine by who wrote it and when, with no text and
+  a mark saying its text is not yet on this machine, so that the turn is never read as an empty
+  one;
 - shows when each turn was written;
 - renders the Markdown in a turn, because rendered Markdown is much easier to understand than the characters typed;
 - shows an image pasted into a turn once its bytes reach this machine, and says when one is on its way or was not sent;
@@ -2655,7 +2658,8 @@ The view:
   from the newest turn, a button says how many colleagues' turns arrived and jumps to them,
   and the browser tab's title carries the count;
 - exports the room as a Markdown file, with who wrote each turn, from which machine, when, and
-  whether that peer is verified;
+  whether that peer is verified, leaving out each turn whose text has not reached this machine and
+  saying how many it left out;
 - recovers missed events by itself.
 
 ## Thanking a colleague

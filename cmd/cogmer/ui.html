@@ -213,12 +213,16 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     // to an assistant (D-220, D-236).
     const marked=e.marked
       ? '<span class="marked" title="This turn does not count, and no assistant is given it.">'+esc(e.marked)+'</span>':'';
+    // A turn this machine holds only as an outline is shown as written, with no text, until its
+    // text arrives (D-441).
+    const notFetched=e.notFetched
+      ? '<span class="notyet" title="This machine knows the turn was written and has not fetched its text yet. No assistant is given it until then.">'+esc(e.notFetched)+'</span>':'';
     return '<span class="name '+(mine?'me':'them')+'">'+esc(name)+'</span>'
-      +ident+machine+marked+notyet+'<span class="time">'+esc(e.clock)+'</span>';
+      +ident+machine+marked+notFetched+notyet+'<span class="time">'+esc(e.clock)+'</span>';
   }
   // The daemon wrote the HTML of a turn, its pasted images included, and the text is only
   // the fallback.
-  const mdHtml=e=>e.html||'<p>'+esc(e.content)+'</p>';
+  const mdHtml=e=>e.notFetched?'':(e.html||'<p>'+esc(e.content)+'</p>');
 
   // This user's removal from the room, by whom and from which turns on, and that the
   // room is coming back when a guest has offered it again (D-241). Built from text

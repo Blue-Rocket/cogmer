@@ -74,6 +74,10 @@ type uiEvent struct {
 	// cutoff (D-220) or "from a removed guest" past a revocation's (D-236). Such a turn
 	// is shown and never given to an assistant.
 	Marked string `json:"marked,omitempty"`
+	// NotFetched says the turn is held here only as an outline, whose text has not reached this
+	// machine, and is empty for a turn whose text is here. Such a turn has no Content, is never
+	// waiting for a session, and is left out of the export.
+	NotFetched string `json:"notFetched,omitempty"`
 	// Order is where the turn sorts in its room, which the static page uses to put the pages it asks for
 	// together (D-308). It is set only for that page.
 	Order string `json:"o,omitempty"`
@@ -305,6 +309,13 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		if isStructureEventType(e.EventType) {
 			ue.Content = d.structureText(e)
 			ue.NotInSession = false
+		}
+		// A turn held only as an outline is shown as written and not yet fetched, with no text,
+		// and is not waiting for a session, since none can be given it before its text arrives
+		// (D-441, an event is signed over a digest of its text and metadata, so that its outline
+		// verifies without them).
+		if e.Outline {
+			ue.Content, ue.NotFetched, ue.NotInSession = "", notFetchedText, false
 		}
 		ue.key = orderKey(e)
 		ue.Images = imageRefs(e.Metadata)
@@ -669,10 +680,15 @@ func exportMarkdown(st uiState, at time.Time) string {
 		title = st.Room
 	}
 	// A turn marked as from a removed machine or a removed guest is in the file, marked,
-	// and left out of the count, since it does not count in the room (D-220, D-236).
-	counted := 0
+	// and left out of the count, since it does not count in the room (D-220, D-236). A turn
+	// whose text has not reached this machine is left out of the file, and the file says how
+	// many were, so that a part of a room is never taken for the whole.
+	counted, notFetched := 0, 0
 	for _, e := range st.Events {
-		if e.Marked == "" {
+		switch {
+		case e.NotFetched != "":
+			notFetched++
+		case e.Marked == "":
 			counted++
 		}
 	}
@@ -682,7 +698,13 @@ func exportMarkdown(st uiState, at time.Time) string {
 	if t := keptText(st); t != "" {
 		fmt.Fprintf(&b, "\n%s\n", t)
 	}
+	if notFetched > 0 {
+		fmt.Fprintf(&b, "\n%s\n", notFetchedExportText(notFetched))
+	}
 	for _, e := range st.Events {
+		if e.NotFetched != "" {
+			continue
+		}
 		who := firstNonEmpty(e.Label, e.Display)
 		if e.EventType == "ASSISTANT_MESSAGE" {
 			who = "Assistant, " + who
@@ -713,6 +735,15 @@ func exportMarkdown(st uiState, at time.Time) string {
 		}
 	}
 	return b.String()
+}
+
+// notFetchedExportText is what an export says of the turns it leaves out because their text has
+// not reached this machine.
+func notFetchedExportText(n int) string {
+	if n == 1 {
+		return "1 turn of this room is left out, since its text has not reached this machine."
+	}
+	return fmt.Sprintf("%d turns of this room are left out, since their text has not reached this machine.", n)
 }
 
 // Peer health.

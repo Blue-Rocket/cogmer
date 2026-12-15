@@ -282,10 +282,12 @@ type heldTurn struct {
 }
 
 // recentTurnsBy is the newest n turns of signer this store holds in room, a prompt or an answer,
-// newest first, each with the first 100 characters of its text on one line.
+// newest first, each with the first 100 characters of its text on one line. A row that holds only
+// a turn's outline has no text to show, and is left out (D-441, an event is signed over a digest of
+// its text and metadata, so that its outline verifies without them).
 func (s *Store) recentTurnsBy(room, signer string, n int) []heldTurn {
-	rows, err := s.db.Query(`SELECT peer_sequence, timestamp, event_type, COALESCE(content, '') FROM events
-		WHERE room_id = ? AND signer = ? AND event_type IN (?, ?) ORDER BY peer_sequence DESC LIMIT ?`,
+	rows, err := s.db.Query(`SELECT peer_sequence, timestamp, event_type, content FROM events
+		WHERE room_id = ? AND signer = ? AND event_type IN (?, ?) AND content IS NOT NULL ORDER BY peer_sequence DESC LIMIT ?`,
 		room, signer, EventUserPrompt, EventAssistantMessage, n)
 	if err != nil {
 		return nil

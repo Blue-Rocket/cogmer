@@ -53,6 +53,12 @@ func (s standing) markText() string {
 	return ""
 }
 
+// notFetchedText is what the view says of a turn this machine holds only as an outline: that the
+// turn was written, by whom and when, and that its text has not reached this machine (D-441, an
+// event is signed over a digest of its text and metadata, so that its outline verifies without
+// them). Such a turn shows no text and is given to no assistant until its text arrives.
+const notFetchedText = "text not yet on this machine"
+
 // standings judges a room's turns, resolving each signing machine's user once. self is this
 // machine's own key, whose turns it shows while its chain waits for a custody record, as after it
 // was given a new key (D-419, a machine given a new key after a restore waits for its user's passkey

@@ -721,10 +721,13 @@ func (s *Store) eventAtRow(row int64) (string, error) {
 // already in its own context window (§19). Changes to the room's guest list and cutoffs
 // are never given to an assistant, since they are no turn of the room (D-235, a room's
 // one guest list, changed by any guest through events in the room; D-220, a removal is
-// a notice, and each room's cutoff is an event the user's machines post).
+// a notice, and each room's cutoff is an event the user's machines post). Nor is a row that
+// holds only an event's outline, whose text has not reached this machine (D-441, an event is
+// signed over a digest of its text and metadata, so that its outline verifies without them).
 func (s *Store) UndeliveredFor(room, sessionID string) ([]Event, error) {
 	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
 		WHERE room_id = ? AND origin_session_id != ? AND event_type NOT IN (?, ?, ?, ?, ?)
+		  AND content IS NOT NULL
 		  AND event_id NOT IN (SELECT event_id FROM session_delivered WHERE origin_session_id = ?)
 		`+orderBy, room, sessionID, EventUserImage, GuestInvite, GuestRevoke, GuestAck, EventMachineCutoff, sessionID)
 	if err != nil {

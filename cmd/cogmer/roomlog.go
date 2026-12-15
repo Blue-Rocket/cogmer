@@ -41,7 +41,9 @@ func formatRoomLog(room Room, evs []Event, judge func(Event) standing, fence str
 	strip := func(s string) string { return strings.ReplaceAll(s, fence, "") }
 	var turns []roomLogTurn
 	for _, e := range evs {
-		if isStructureEventType(e.EventType) || e.EventType == EventUserImage {
+		// A row that holds only a turn's outline has no text to print (D-441, an event is signed
+		// over a digest of its text and metadata, so that its outline verifies without them).
+		if isStructureEventType(e.EventType) || e.EventType == EventUserImage || e.Outline {
 			continue
 		}
 		st := judge(e)
