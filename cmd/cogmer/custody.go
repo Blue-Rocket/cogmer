@@ -404,9 +404,17 @@ func (d *Daemon) handleSelfCustody(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, custodySignAnswer{Custody: &signed})
 }
 
+// errNoCustodyAnswer is a request to sign a custody record that got no answer: the machine was
+// not reached, or it was and its answer was lost, so that it may carry the record already.
+type errNoCustodyAnswer struct{ err error }
+
+func (e errNoCustodyAnswer) Error() string { return "no answer: " + e.err.Error() }
+func (e errNoCustodyAnswer) Unwrap() error { return e.err }
+
 // askToSignCustody hands c, a custody record of another of the user's machines that the passkey
-// signed, to that machine, and gives the record with that machine's signature, or an
-// errCustodySerial when the machine answered with the next serial of its counter.
+// signed, to that machine, and gives the record with that machine's signature, an
+// errCustodySerial when the machine answered with the next serial of its counter, or an
+// errNoCustodyAnswer when no answer arrived.
 func (d *Daemon) askToSignCustody(c MachineCustody) (MachineCustody, error) {
 	id := d.id
 	addr, _ := d.members.MachineEndpoint(c.Machine)
@@ -451,7 +459,7 @@ func (d *Daemon) askToSignCustody(c MachineCustody) (MachineCustody, error) {
 		return perr
 	})
 	if err != nil {
-		return MachineCustody{}, err
+		return MachineCustody{}, errNoCustodyAnswer{err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -460,7 +468,7 @@ func (d *Daemon) askToSignCustody(c MachineCustody) (MachineCustody, error) {
 	}
 	var ans custodySignAnswer
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&ans); err != nil {
-		return MachineCustody{}, err
+		return MachineCustody{}, errNoCustodyAnswer{err}
 	}
 	if ans.Custody == nil {
 		if ans.Next > c.Serial {

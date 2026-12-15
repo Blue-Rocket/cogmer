@@ -132,6 +132,11 @@ type machineView struct {
 	// machine last found it.
 	Reach  string `json:"reach,omitempty"`
 	Trying string `json:"trying,omitempty"`
+	// Renaming is the new name of a rename from this machine's page that the machine renamed has
+	// not confirmed yet, sent again until its answer or the user's records show it (D-447, a
+	// machine renamed from another machine's page signs its new custody record at that machine's
+	// signed request).
+	Renaming string `json:"renaming,omitempty"`
 }
 
 type identityState struct {
@@ -332,9 +337,11 @@ func (d *Daemon) machineViews() []machineView {
 	id := d.id
 	var out []machineView
 	def := d.members.defaultMachine(id.User)
-	for key, c := range d.members.countingMachines(id.User) {
+	counting := d.members.countingMachines(id.User)
+	for key, c := range counting {
 		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID, Default: key == def,
-			Hosted: c.Where == CustodyHosted || (key == id.PeerID && id.Chain != nil && id.Chain.Hosting != nil)}
+			Hosted:   c.Where == CustodyHosted || (key == id.PeerID && id.Chain != nil && id.Chain.Hosting != nil),
+			Renaming: d.unconfirmedName(key, counting)}
 		if !v.Self {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
@@ -576,7 +583,10 @@ func (d *Daemon) startRename(machine, name string) (passkeyPage, error) {
 // chain, and another machine's to that machine, to sign and take. A machine that has given the
 // record's serial already answers with its next, and the page is sent to have the passkey sign the
 // record again with that serial (D-445, a machine's certificate is the custody record its user's
-// passkey signs).
+// passkey signs). A rename that gets no answer is kept and sent again at each exchange of the
+// user's records, since the machine signs again the record it was handed and signed last, and the
+// page says it is not confirmed yet (D-447, a machine renamed from another machine's page signs
+// its new custody record at that machine's signed request).
 func (d *Daemon) finishRename(c MachineCustody) (any, error) {
 	if c.Machine == d.id.PeerID {
 		if err := d.setOwnCustody(c); err != nil {
@@ -594,18 +604,133 @@ func (d *Daemon) finishRename(c MachineCustody) (any, error) {
 		}}
 		return d.awaitPasskey(act, d.id.Passkey)
 	}
+	var lost errNoCustodyAnswer
+	if errors.As(err, &lost) {
+		log.Printf("custody: no answer to the rename of %s, sent again at the next exchange — %v", PeerName(c.Machine), err)
+		d.renames.keep(c)
+		d.notify()
+		return identityResult{Status: "unconfirmed"}, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("The machine did not take its new name: %v", err)
 	}
+	d.renames.drop(c.Machine, nil)
+	if err := d.fileRenamed(signed); err != nil {
+		return nil, err
+	}
+	return identityResult{Status: "renamed"}, nil
+}
+
+// fileRenamed files among the user's identity records the custody record another machine of the
+// user's signed at this machine's request.
+func (d *Daemon) fileRenamed(signed MachineCustody) error {
 	body, err := json.Marshal(signed)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, _, err := d.members.PutIdentityRecord(RecordCustody, d.id.User, body); err != nil {
-		return nil, err
+		return err
 	}
 	d.notify()
-	return identityResult{Status: "renamed"}, nil
+	return nil
+}
+
+// unconfirmedRenames is each rename of another machine of the user's that got no answer, by the
+// machine renamed: the custody record the passkey signed, which only that machine's signature
+// makes count. It is held in memory, so a restart forgets it, and the renamed machine's record
+// then reaches this one by the exchange of the user's records if the machine took it.
+type unconfirmedRenames struct {
+	mu      sync.Mutex
+	byKey   map[string]MachineCustody
+	sending bool
+}
+
+func (u *unconfirmedRenames) keep(c MachineCustody) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.byKey == nil {
+		u.byKey = map[string]MachineCustody{}
+	}
+	u.byKey[c.Machine] = c
+}
+
+// drop forgets the rename of machine, or only the record c when c is given, so that a rename the
+// user made meanwhile is kept.
+func (u *unconfirmedRenames) drop(machine string, c *MachineCustody) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if kept, ok := u.byKey[machine]; ok && (c == nil || kept.Hash() == c.Hash()) {
+		delete(u.byKey, machine)
+	}
+}
+
+func (u *unconfirmedRenames) all() []MachineCustody {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	out := make([]MachineCustody, 0, len(u.byKey))
+	for _, c := range u.byKey {
+		out = append(out, c)
+	}
+	return out
+}
+
+// renameSettled reports whether the rename c needs sending no more: the machine no longer counts, or
+// this machine holds a custody record of it at c's serial or above, which is c with the machine's
+// signature or a record that outranks it (D-224, a conflict between identity records goes to the
+// higher serial, then to the lowest hash).
+func (d *Daemon) renameSettled(c MachineCustody, counting map[string]MachineCustody) bool {
+	held, ok := counting[c.Machine]
+	return !ok || held.Serial >= c.Serial
+}
+
+// unconfirmedName is the name a rename of machine that got no answer gives it, while the rename is
+// not settled.
+func (d *Daemon) unconfirmedName(machine string, counting map[string]MachineCustody) string {
+	for _, c := range d.renames.all() {
+		if c.Machine == machine && !d.renameSettled(c, counting) {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+// resendRenames sends again each rename that got no answer, the same record the passkey signed, so
+// that the machine signs it again with no second tap of the passkey (D-445, a machine's certificate
+// is the custody record its user's passkey signs, and a user has no shared key). A rename that is
+// settled is forgotten, and one the machine refuses is forgotten with a line in the log, since only
+// a user at the page can have the passkey sign again.
+func (d *Daemon) resendRenames() {
+	u := &d.renames
+	u.mu.Lock()
+	if u.sending || len(u.byKey) == 0 {
+		u.mu.Unlock()
+		return
+	}
+	u.sending = true
+	u.mu.Unlock()
+	defer func() { u.mu.Lock(); u.sending = false; u.mu.Unlock() }()
+	if !d.id.HasUser() {
+		return
+	}
+	for _, c := range u.all() {
+		if d.renameSettled(c, d.members.countingMachines(d.id.User)) {
+			u.drop(c.Machine, &c)
+			continue
+		}
+		signed, err := d.askToSignCustody(c)
+		var lost errNoCustodyAnswer
+		if errors.As(err, &lost) {
+			continue
+		}
+		if err == nil {
+			err = d.fileRenamed(signed)
+		}
+		if err != nil {
+			log.Printf("custody: the rename of %s to %s was refused — %v", PeerName(c.Machine), c.Name, err)
+		}
+		u.drop(c.Machine, &c)
+		d.notify()
+	}
 }
 
 // custodyOf is the custody record of machine that counts among those this machine keeps for user:
