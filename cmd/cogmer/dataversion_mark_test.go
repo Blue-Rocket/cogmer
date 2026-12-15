@@ -60,7 +60,7 @@ func TestAnUpgradeThatSucceedsClearsItsOwnMarkAndNoOther(t *testing.T) {
 		t.Skip("a build that knows no data version has nothing to upgrade to")
 	}
 	home := useHome(t)
-	oldSignerRoom(t, "room-a", "kept")
+	roomBeforeATable(t, "room-a", "kept")
 	recordUpgradeFailed(errors.New("x"))
 	guardStateDirectory("status")
 	if _, err := os.Stat(filepath.Join(home, "daemon-state")); err == nil {
@@ -84,7 +84,7 @@ func TestAFailedUpgradeReachesTheSessionStartNote(t *testing.T) {
 	}
 	bin := buildVersion(t, t.TempDir(), "0.0.1-failed-mark")
 	home := useHome(t)
-	oldSignerRoom(t, "room-a", "kept")
+	roomBeforeATable(t, "room-a", "kept")
 	readOnlyRoom(t, "room-b")
 	env := append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
 		"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s-1")

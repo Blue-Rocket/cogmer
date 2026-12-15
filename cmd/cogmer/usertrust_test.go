@@ -3,12 +3,8 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/x509"
-	"database/sql"
-	"encoding/binary"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -194,104 +190,6 @@ func carry(t *testing.T, from, to *offlinePeer, roomID string) {
 
 const trustRoom, trustRoomName = "room-trust", "quiet-orchard"
 
-// --- frozen v4 events ---
-
-type frozenV4 struct {
-	Keys     struct{ User, Machine string } `json:"keys"`
-	EventsV4 []wireEvent                    `json:"eventsV4"`
-}
-
-func loadV4Vectors(t *testing.T) frozenV4 {
-	t.Helper()
-	raw, err := os.ReadFile("testdata/identity_vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v frozenV4
-	if err := json.Unmarshal(raw, &v); err != nil {
-		t.Fatal(err)
-	}
-	if len(v.EventsV4) != 1 {
-		t.Fatalf("the frozen v4 events are missing: %d", len(v.EventsV4))
-	}
-	return v
-}
-
-// An event signed under v4 from the fixed seeds, by a machine key with a removal seen,
-// still verifies. Signing and verifying a
-// fresh event cannot see an edit to the signing bytes; a frozen one can (D-058,
-// signature schemes are kept, never replaced).
-func TestEventsSignedForAUserBeforeAnyEditStillVerify(t *testing.T) {
-	v := loadV4Vectors(t)
-	for _, w := range v.EventsV4 {
-		e := fromWire(w)
-		if e.SigVersion != 4 || e.PeerID != v.Keys.User {
-			t.Fatalf("frozen event %s is not a v4 event for the frozen user", e.EventID)
-		}
-		if err := e.Verify(); err != nil {
-			t.Errorf("frozen v4 event %s no longer verifies: %v. The bytes v4 signs have changed; add a scheme and leave v4 as it was (D-058, signature schemes are kept, never replaced)", e.EventID, err)
-		}
-	}
-	if s := fromWire(v.EventsV4[0]).Signer; s != v.Keys.Machine {
-		t.Errorf("the first frozen event is signed by %s, not the machine", s)
-	}
-
-	// The encoding the design states, written out without the code's helpers: v3's
-	// fields under the v4 tag, then the signer and the removals seen.
-	e := fromWire(v.EventsV4[0])
-	var b []byte
-	str := func(s string) { b = append(binary.BigEndian.AppendUint32(b, uint32(len(s))), s...) }
-	num := func(n uint64) { b = binary.BigEndian.AppendUint64(b, n) }
-	str("peer-room/event/v4")
-	for _, f := range []string{e.EventID, e.PeerID} {
-		str(f)
-	}
-	num(uint64(e.PeerSequence))
-	for _, f := range []string{e.RoomID, e.Timestamp, e.UserID, e.UserDisplayName, e.MachineID,
-		e.OriginSessionID, e.EventType, e.Content, string(e.Metadata)} {
-		str(f)
-	}
-	str(v.Keys.Machine)
-	num(1)
-	// The removal seen, named by the hash the frozen event was signed with.
-	str("28ae7a933d53ffb32f481403d4d9f28eea2c1db418f9d8e5cd07419f0a7c66c5")
-	sig, _ := b64url(e.Signature)
-	pub, _ := PublicFromPeerID(v.Keys.Machine)
-	if !ed25519.Verify(pub, b, sig) {
-		t.Error("the frozen v4 event is not signed over the fields in the order the design gives")
-	}
-}
-
-// Every field v4 adds is signed, and the chain proves itself, so altering any of
-// them, or carrying the event under another user, refuses it.
-func TestAChangeToAFrozenV4EventFailsVerification(t *testing.T) {
-	v := loadV4Vectors(t)
-	k := testIDKeys(t)
-	for name, alter := range map[string]func(*Event){
-		"content":       func(e *Event) { e.Content += "x" },
-		"signer":        func(e *Event) { e.Signer = k.other.id },
-		"removals seen": func(e *Event) { e.RemovalsSeen = nil },
-		"no chain":      func(e *Event) { e.Chain = nil },
-		"another user":  func(e *Event) { e.PeerID = k.other.id },
-		"chain of another machine": func(e *Event) {
-			u := newPasskeyUser(t, "frozen-v4")
-			c := signedTestCustody(t, u.key, NewCustody(u.id(t), k.other.id, "m", 1, CustodyControlled), k.other.priv)
-			e.Chain = &Chain{Custody: &c}
-		},
-	} {
-		e := fromWire(v.EventsV4[0])
-		alter(&e)
-		if e.Verify() == nil {
-			t.Errorf("a frozen v4 event with its %s altered verified", name)
-		}
-	}
-	e := fromWire(v.EventsV4[0])
-	e.SigVersion = 9
-	if err := e.Verify(); err == nil || !strings.Contains(err.Error(), "upgrade") {
-		t.Errorf("an unknown scheme is not refused as a version problem: %v", err)
-	}
-}
-
 // --- a machine with no user identity is unchanged ---
 
 // --- events signed for a user ---
@@ -333,7 +231,7 @@ func TestAMachineTheUserAddedLaterSyncsWithAColleagueWhoVerifiedOnlyTheFirst(t *
 	if fromAdded == nil {
 		t.Fatal("the added machine's turn did not reach the colleague")
 	}
-	if fromAdded.PeerID != ana.id || fromAdded.Signer != added.d.id.PeerID || fromAdded.SigVersion != 4 || fromAdded.Chain == nil {
+	if fromAdded.PeerID != ana.id || fromAdded.Signer != added.d.id.PeerID || !fromAdded.forUser() || fromAdded.Chain == nil {
 		t.Errorf("the turn is stored as %+v", fromAdded)
 	}
 	// Both machines of the user number their turns from 1, and both are held.
@@ -766,40 +664,14 @@ func TestAMachinesAddressIsLearnedFromItsSignedRequestAndReplacesTheBootstrap(t 
 
 // --- the room's events table ---
 
-// A room made when events were unique by peer and sequence is rebuilt to be unique by
-// signer and sequence, so two machines of one user can each hold sequence 1, and the
-// events it held still verify (D-239, an event is identified by its signer, room and
-// sequence).
-func TestARoomFromBeforeV4HoldsTwoMachinesOfOneUserAtOneSequence(t *testing.T) {
+// A room's events are unique by signer and sequence, so two machines of one user can each hold
+// sequence 1 (D-239, an event is identified by its signer, room and sequence).
+func TestARoomHoldsTwoMachinesOfOneUserAtOneSequence(t *testing.T) {
 	setHome(t, t.TempDir())
 	t.Setenv("COGMER_HOME", "")
-	dir := filepath.Join(homeDir(), "rooms")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	old, err := sql.Open("sqlite", filepath.Join(dir, "room-a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.Exec(eventsSchemaBeforeSigner); err != nil {
-		t.Fatal(err)
-	}
-	v3 := testIdentity(t)
-	ev := signed(t, v3, "written before v4")
-	ev.RoomID = "room-a"
-	ev.Sign(v3.private)
-	if _, err := old.Exec(`INSERT INTO events (event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
-		user_display_name, machine_id, origin_session_id, event_type, content, metadata, signature, sig_version)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID, ev.UserDisplayName,
-		ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content, "", ev.Signature, ev.SigVersion); err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-
 	s, err := OpenStore("room-a")
 	if err != nil {
-		t.Fatalf("opening a room from before v4: %v", err)
+		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	ana := newTestUser(t)
@@ -809,12 +681,12 @@ func TestARoomFromBeforeV4HoldsTwoMachinesOfOneUserAtOneSequence(t *testing.T) {
 		}
 	}
 	got, err := s.ListRoom("room-a")
-	if err != nil || len(got) != 3 {
+	if err != nil || len(got) != 2 {
 		t.Fatalf("the room holds %d events: %v", len(got), err)
 	}
 	for _, e := range got {
 		if err := e.Verify(); err != nil {
-			t.Errorf("event %s does not verify after the rebuild: %v", e.EventID, err)
+			t.Errorf("event %s does not verify: %v", e.EventID, err)
 		}
 	}
 	if conflicts, _ := s.ListConflicts(); len(conflicts) != 0 {

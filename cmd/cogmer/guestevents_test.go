@@ -72,7 +72,7 @@ func TestFoundingMakesTheCreatorAGuestAndTheRoomsIdentifierHashesTheCreatorAndNo
 	room := rooms[0]
 
 	evs := heldEvents(t, a, room.RoomID)
-	if len(evs) != 1 || evs[0].PeerSequence != 1 || evs[0].EventType != GuestInvite || evs[0].SigVersion != 4 {
+	if len(evs) != 1 || evs[0].PeerSequence != 1 || evs[0].EventType != GuestInvite || !evs[0].forUser() {
 		t.Fatalf("the room's events are %+v", evs)
 	}
 	g, ok := guestEventFrom(evs[0])

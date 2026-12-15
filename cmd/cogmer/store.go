@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,29 +36,34 @@ type Event struct {
 	EventType       string          `json:"eventType"`
 	Content         string          `json:"content"`
 	Metadata        json.RawMessage `json:"metadata,omitempty"`
-	// Signature is made by the originating peer over signingBytes, and is what
+	// Signature is made by the key Signer names over signingBytes, and is what
 	// distinguishes a relayed event from one the relayer composed (§13).
 	Signature string `json:"signature,omitempty"`
-	// SigVersion names the scheme Signature was made under, so that an event
-	// signed before a field was added still verifies. Zero means "before this was
-	// recorded", which is v2 -- the only scheme that existed then. It is
-	// deliberately NOT covered by the signature: an attacker who alters it only
-	// causes verification to fail, and every scheme is Ed25519 over length-prefixed
-	// fields, so there is no weaker one to be downgraded to.
+	// SigVersion names the format Signature was made under, which is always 5 for an
+	// event this build takes (D-441, an event is signed over a digest of its text and
+	// metadata). It is deliberately NOT covered by the signature: an attacker who
+	// alters it only causes verification to fail, since this build reads no other
+	// format (D-058, a released signature scheme is current while its records are read).
 	SigVersion int `json:"sigVersion,omitempty"`
-	// Signer is the key that signed the event. Under v3 it is always the peer's own
-	// key, PeerID, and it is not among v3's signed fields, which never change (D-058,
-	// signature schemes are kept, never replaced). It is stored so that a machine
-	// signing for its user, whose events name the user as their peer, can be told
-	// apart from the user's other machines (D-239, an event a machine signs for its
-	// user names the user and the signing key as signed fields).
+	// Signer is the key that signed the event, a signed field. A machine that signs for
+	// its user names the user as the event's peer and its own key here, so that it can
+	// be told apart from the user's other machines (D-239, an event a machine signs for
+	// its user names the user and the signing key as signed fields), and a machine that
+	// speaks for no user names its own key in both.
 	Signer string `json:"signer,omitempty"`
 	// RemovalsSeen is the hashes, in hex and sorted, of the removal notices the signing machine has
-	// seen for its user, a signed field under v4 and absent under v3 (D-239, an event a machine signs
-	// for its user names the user, the signing key and the removals seen), and a receiver that lacks
-	// one withholds the event from the assistant until it has fetched it (D-221, an event whose
-	// removal notices the receiver lacks is withheld from the assistant until fetched).
+	// seen for its user, a signed field (D-239, an event a machine signs for its user names the
+	// user, the signing key and the removals seen), and a receiver that lacks one withholds the
+	// event from the assistant until it has fetched it (D-221, an event whose removal notices the
+	// receiver lacks is withheld from the assistant until fetched).
 	RemovalsSeen []string `json:"removalsSeen,omitempty"`
+	// Outline says the event is held or sent without its text and metadata, with Digest in their
+	// place, and verifies over the same bytes as the whole event (D-441, an event is signed over a
+	// digest of its text and metadata, so that its outline verifies without them).
+	Outline bool `json:"outline,omitempty"`
+	// Digest is the SHA-256, in hex, of the text and metadata as length-prefixed fields: what an
+	// outline carries, and what a store records for every event it holds.
+	Digest string `json:"digest,omitempty"`
 	// Chain ties Signer to the user PeerID names, and is not signed: it is the
 	// certificates' own signatures that make it true, so an event can be checked
 	// wherever it arrives, relayed or fetched again after a lost database (D-239, an event a machine signs for its user names the signing key).
@@ -101,37 +108,46 @@ CREATE TABLE IF NOT EXISTS events (
   machine_id        TEXT,
   origin_session_id TEXT,
   event_type        TEXT NOT NULL,
+  -- The event's text and metadata, both NULL in a row that holds the event's outline
+  -- alone, which digest still lets the signature be checked against (D-441, an event is
+  -- signed over a digest of its text and metadata, so that its outline verifies without
+  -- them).
   content           TEXT,
   metadata          TEXT,
-  signature         TEXT,
-  -- Which signing scheme the signature column was made under. NULL or 0 means v2,
-  -- the only scheme that existed before this column. An event is immutable and can
-  -- never be re-signed, so this is what lets a field be added later without
-  -- invalidating every event already written (D-058, signature schemes are kept, never replaced).
-  sig_version       INTEGER,
-  -- The key that signed the event. For a v3 event it is peer_id, and an event a
-  -- machine signs for its user names the user as peer_id and the machine here
-  -- (D-239, an event a machine signs for its user names the signing key). Its index
-  -- is made in migrate, since a table made before the column cannot be indexed on
-  -- it until the column is added.
-  signer            TEXT,
-  -- What a v4 event carries beyond v3's fields: the chain that ties its signer to
-  -- its user, as JSON, and the hex hashes of the removals it has seen, as a JSON array
-  -- (D-239, an event a machine signs for its user names the signing key). NULL for a v3 event.
+  -- The SHA-256, in hex, of the text and metadata as length-prefixed fields, which the
+  -- signature covers in their place. Every event is signed under format 5, so the store
+  -- records no format.
+  digest            TEXT NOT NULL,
+  signature         TEXT NOT NULL,
+  -- The key that signed the event: a machine that signs for its user names the user as
+  -- peer_id and its own key here, and a machine that speaks for no user names its own key
+  -- in both (D-239, an event a machine signs for its user names the signing key).
+  signer            TEXT NOT NULL,
+  -- The chain that ties an event's signer to its user, as JSON, NULL when the signer is
+  -- the peer, and the hex hashes of the removals the signer had seen, as a JSON array
+  -- (D-239, an event a machine signs for its user names the signing key).
   chain             TEXT,
   removals_seen     TEXT,
   -- The bytes of the event's text, metadata and certificate chain, which a turn counts for
   -- against a retention (D-364, a daemon keeps of each room only the newest history its
-  -- operator's configuration file allows). NULL in a row an earlier program wrote, which is
-  -- measured where it is read.
-  size              INTEGER,
+  -- operator's configuration file allows).
+  size              INTEGER NOT NULL,
   -- An event is identified by its signer, room and sequence, since each machine of a
   -- user numbers its own events (D-239, an event a machine signs for its user names the signing key; D-027, a sequence conflict is quarantined).
-  -- For a v3 event the signer is the peer, so this is the old (peer_id,
-  -- peer_sequence) rule.
   UNIQUE(signer, peer_sequence)
 );
 CREATE INDEX IF NOT EXISTS idx_events_room ON events(room_id, rowid_alias);
+CREATE INDEX IF NOT EXISTS idx_events_signer ON events(signer, peer_sequence);
+-- A poll asks what each signer has issued in a room after a sequence, and what this
+-- machine holds of each signer's run. Both are read through this index, so neither
+-- reads the content of every event the room holds or sorts the room's history on every
+-- poll.
+CREATE INDEX IF NOT EXISTS idx_events_room_signer ON events(room_id, signer, peer_sequence);
+-- A retention reads a room's turns from the newest back, with their sizes, and the last
+-- event of each signer at or before a time, through these, so that neither reads the
+-- content of the room's history (D-364).
+CREATE INDEX IF NOT EXISTS idx_events_room_time ON events(room_id, timestamp, event_type, size);
+CREATE INDEX IF NOT EXISTS idx_events_room_signer_time ON events(room_id, signer, timestamp, peer_sequence);
 
 -- For each signer of a room, the highest sequence up to which the room holds every
 -- one of the signer's events, as the last poll found it. A poll reads the signer's
@@ -172,8 +188,8 @@ CREATE TABLE IF NOT EXISTS event_conflicts (
   held_event_id     TEXT NOT NULL,
   incoming_event_id TEXT NOT NULL,
   incoming          TEXT NOT NULL,
-  -- The key whose sequence collided, which for a v3 event is peer_id (D-239, an event a machine signs for its user names the signing key).
-  signer            TEXT
+  -- The key whose sequence collided (D-239, an event a machine signs for its user names the signing key).
+  signer            TEXT NOT NULL
 );
 
 -- §19 delivery state, derived from evidence rather than recorded as intent.
@@ -248,15 +264,15 @@ func OpenStore(room string) (*Store, error) {
 	}
 	path := filepath.Join(dir, room+".db")
 	// WAL keeps the UI's reads from blocking hook writes.
+	if err := refuseEarlierStore(path); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"+sqliteCachePragma+sqliteWriteLock)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := db.Exec(schema); err != nil {
 		return nil, fmt.Errorf("init schema: %w", err)
-	}
-	if err := migrate(db); err != nil {
-		return nil, err
 	}
 	if _, err := db.Exec(refusalSchema); err != nil {
 		return nil, fmt.Errorf("init refusals: %w", err)
@@ -294,139 +310,40 @@ const sqliteCachePragma = "&_pragma=cache_size(-256)"
 // begins deferred.
 const sqliteWriteLock = "&_txlock=immediate"
 
-// migrate brings an existing room's schema up to date.
-//
-// `CREATE TABLE IF NOT EXISTS` creates a table and then ignores it forever, so a
-// room opened by a newer binary keeps whatever shape it was born with. Every
-// column added since is therefore missing from every room that predates it --
-// which surfaces not at open but at the first query that names it.
-//
-// Rooms are migrated rather than orphaned: a person who has been working in one
-// should not lose it to a change that mattered only to us.
-func migrate(db *sql.DB) error {
-	have := map[string]bool{}
-	rows, err := db.Query(`SELECT name FROM pragma_table_info('events')`)
-	if err != nil {
-		return fmt.Errorf("read schema: %w", err)
-	}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return err
-		}
-		have[n] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if len(have) == 0 {
-		return nil // freshly created by the schema above
-	}
+// ErrEarlierRoomStore is a room database whose events table an earlier build made, which holds
+// events under a format this build does not read (D-441, an event is signed over a digest of its
+// text and metadata, and format 5 is the only format a machine signs or reads). No such database is
+// migrated, since its events cannot be signed again, so the store is refused and left as it is, an
+// exception to D-127 (a change to a stored table is applied to existing stores when they open).
+var ErrEarlierRoomStore = errors.New("this room's database was written by an earlier build of cogmer, whose events this cogmer does not read; it has been left untouched")
 
-	if have["claude_session_id"] && !have["origin_session_id"] {
-		if _, err := db.Exec(`ALTER TABLE events RENAME COLUMN claude_session_id TO origin_session_id`); err != nil {
-			return fmt.Errorf("migrate origin_session_id: %w", err)
-		}
-		have["origin_session_id"] = true
-	}
-	// Added columns, in the order they were introduced. Adding one here is the
-	// whole of what a future migration needs.
-	for _, add := range []struct{ name, ddl string }{
-		{"signature", `ALTER TABLE events ADD COLUMN signature TEXT`},
-		{"sig_version", `ALTER TABLE events ADD COLUMN sig_version INTEGER`},
-	} {
-		if !have[add.name] {
-			if _, err := db.Exec(add.ddl); err != nil {
-				return fmt.Errorf("migrate %s: %w", add.name, err)
-			}
-		}
-	}
-	for _, c := range []string{"signer TEXT", "chain TEXT", "removals_seen TEXT", "size INTEGER"} {
-		name, typ, _ := strings.Cut(c, " ")
-		if err := addColumnIfMissing(db, "events", name, typ); err != nil {
-			return fmt.Errorf("migrate %s: %w", name, err)
-		}
-	}
-	if err := addColumnIfMissing(db, "event_conflicts", "signer", "TEXT"); err != nil {
-		return fmt.Errorf("migrate event_conflicts signer: %w", err)
-	}
-	// Every event stored before the column was signed under v3 or earlier, by its
-	// peer's own key, so its signer is its peer. Run on every open, and cheap once
-	// done since the index finds the rows with no signer, so an event an older build
-	// wrote after a downgrade gains its signer too.
-	for _, stmt := range []string{
-		`CREATE INDEX IF NOT EXISTS idx_events_signer ON events(signer, peer_sequence)`,
-		`UPDATE events SET signer = peer_id WHERE signer IS NULL`,
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			return fmt.Errorf("migrate signer: %w", err)
-		}
-	}
-	if err := rekeyEventsOnSigner(db); err != nil {
-		return err
-	}
-	// A poll asks what each signer has issued in a room after a sequence, and what
-	// this machine holds of each signer's run. Both are read through this index, so
-	// neither reads the content of every event the room holds or sorts the room's
-	// history on every poll. It is made after the rekey, which rebuilds the table
-	// without it.
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_events_room_signer ON events(room_id, signer, peer_sequence)`); err != nil {
-		return err
-	}
-	// A retention reads a room's turns from the newest back, with their sizes, and the last
-	// event of each signer at or before a time, through these, so that neither reads the
-	// content of the room's history (D-364).
-	for _, stmt := range []string{
-		`CREATE INDEX IF NOT EXISTS idx_events_room_time ON events(room_id, timestamp, event_type, size)`,
-		`CREATE INDEX IF NOT EXISTS idx_events_room_signer_time ON events(room_id, signer, timestamp, peer_sequence)`,
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// rekeyEventsOnSigner rebuilds an events table whose uniqueness is on (peer_id,
-// peer_sequence) so that it is on (signer, peer_sequence). Two machines of one user
-// name the same peer and number their events from 1 each (D-239, an event a machine signs for its user names the signing key), so under the old
-// rule the second machine's events would all be set aside as conflicts. SQLite
-// cannot drop a constraint in place, so the table is copied. Every row already has a
-// signer, filled above, and for those rows signer is peer_id, so nothing that was
-// unique stops being so.
-func rekeyEventsOnSigner(db *sql.DB) error {
-	var ddl string
-	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'`).Scan(&ddl); err != nil {
-		return fmt.Errorf("read events schema: %w", err)
-	}
-	if !strings.Contains(strings.ReplaceAll(ddl, " ", ""), "UNIQUE(peer_id,peer_sequence)") {
+// refuseEarlierStore returns ErrEarlierRoomStore for a database whose events table lacks the
+// digest column every store of this build has. It reads the file through a connection of its
+// own that cannot write, before the store's connection, whose settings and schema would change
+// the file, is opened.
+func refuseEarlierStore(path string) error {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	cols := `rowid_alias, event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
-		user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-		signature, sig_version, signer, chain, removals_seen`
-	tx, err := db.Begin()
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	newTable := strings.Replace(schema[strings.Index(schema, "CREATE TABLE IF NOT EXISTS events ("):strings.Index(schema, "CREATE INDEX IF NOT EXISTS idx_events_room")],
-		"CREATE TABLE IF NOT EXISTS events (", "CREATE TABLE events_rekeyed (", 1)
-	for _, stmt := range []string{
-		newTable,
-		`INSERT INTO events_rekeyed (` + cols + `) SELECT ` + cols + ` FROM events`,
-		`DROP TABLE events`,
-		`ALTER TABLE events_rekeyed RENAME TO events`,
-		`CREATE INDEX IF NOT EXISTS idx_events_room ON events(room_id, rowid_alias)`,
-		`CREATE INDEX IF NOT EXISTS idx_events_signer ON events(signer, peer_sequence)`,
-	} {
-		if _, err := tx.Exec(stmt); err != nil {
-			return fmt.Errorf("rekey events on signer: %w", err)
-		}
+	defer db.Close()
+	var tables, digest int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'events'`).Scan(&tables); err != nil {
+		return fmt.Errorf("read schema: %w", err)
 	}
-	return tx.Commit()
+	if tables == 0 {
+		return nil
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = 'digest'`).Scan(&digest); err != nil {
+		return fmt.Errorf("read schema: %w", err)
+	}
+	if digest == 0 {
+		return ErrEarlierRoomStore
+	}
+	return nil
 }
 
 // nextSequence returns this peer's next monotonic sequence number (§8).
@@ -435,8 +352,8 @@ func rekeyEventsOnSigner(db *sql.DB) error {
 // the peer has issued hundreds, which is precisely the condition worth detecting
 // rather than papering over (D-029).
 //
-// It is asked by signer, since a sequence is the signing machine's own (D-239, an event a machine signs for its user names the signing key); for
-// a v3 event the signer is the peer.
+// It is asked by signer, since a sequence is the signing machine's own (D-239, an event a machine
+// signs for its user names the signing key).
 func (s *Store) HighestSequence(signer string) (int64, error) {
 	var seq sql.NullInt64
 	err := s.db.QueryRow(`SELECT MAX(peer_sequence) FROM events WHERE signer = ?`, signer).Scan(&seq)
@@ -456,9 +373,9 @@ func (s *Store) Append(seq int64, id *Identity, room, sessionID, eventType, cont
 }
 
 // AppendAs is Append for a machine that may speak for a user: the event names the
-// user as its peer and is signed under v4 with the removals this machine has seen
-// (D-239, an event a machine signs for its user names the signing key), and a machine with no user identity writes the v3 event Append always
-// wrote.
+// user as its peer and is signed with the removals this machine has seen (D-239, an
+// event a machine signs for its user names the signing key), and a machine with no user
+// identity names its own key as the event's peer and signer.
 func (s *Store) AppendAs(seq int64, id *Identity, removalsSeen []string, room, sessionID, eventType, content string, meta map[string]any) (*Event, error) {
 	var rawMeta json.RawMessage
 	if meta != nil {
@@ -537,7 +454,17 @@ func (r InsertResult) String() string {
 // holding. So a conflict is quarantined and reported instead -- keeping the
 // rejected event, because discarding it destroys the evidence that distinguishes
 // lost state from forgery.
+//
+// A whole event that arrives for a row holding only its outline fills the row with its text and
+// metadata when they hash to the outline's digest, and is reported as stored, since its text is
+// new here. One whose text hashes to another digest differs in a signed field, so it is a
+// conflict (D-441, an event is signed over a digest of its text and metadata, so that its outline
+// verifies without them).
 func (s *Store) Insert(ev *Event) (InsertResult, error) {
+	digest, err := ev.digest()
+	if err != nil {
+		return InsertStored, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return InsertStored, err
@@ -561,7 +488,17 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 	}
 	if held != nil {
 		if sameSignedEvent(held, ev) {
-			return InsertDuplicate, nil
+			if !held.Outline || ev.Outline {
+				return InsertDuplicate, nil
+			}
+			if _, err := tx.Exec(`UPDATE events SET content = ?, metadata = ?, size = size + ? WHERE signer = ? AND peer_sequence = ?`,
+				ev.Content, string(ev.Metadata), len(ev.Content)+len(ev.Metadata), signer, ev.PeerSequence); err != nil {
+				return InsertStored, err
+			}
+			if err := nameImages(tx, signer, ev.PeerSequence, ev.Metadata); err != nil {
+				return InsertStored, err
+			}
+			return InsertStored, tx.Commit()
 		}
 		raw, _ := json.Marshal(ev)
 		if _, err := tx.Exec(`
@@ -578,34 +515,38 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		return InsertConflict, tx.Commit()
 	}
 
-	// The v4 fields are stored only for a v4 event, where they are signed or, for
-	// the chain, checked against signatures of their own. A v3 event's claims in
-	// them are not stored, since nothing checked them.
-	var chain, removals sql.NullString
-	if ev.SigVersion == 4 {
-		if ev.Chain != nil {
-			if b, err := json.Marshal(ev.Chain); err == nil {
-				chain = sql.NullString{String: string(b), Valid: true}
-			}
+	// The chain is stored only for an event signed for a user, where it is checked against
+	// signatures of its own; one an event whose signer is its peer claims is not, since
+	// nothing checked it.
+	var chain, removals, content, meta sql.NullString
+	if ev.forUser() && ev.Chain != nil {
+		if b, err := json.Marshal(ev.Chain); err == nil {
+			chain = sql.NullString{String: string(b), Valid: true}
 		}
-		if b, err := json.Marshal(ev.RemovalsSeen); err == nil && len(ev.RemovalsSeen) > 0 {
-			removals = sql.NullString{String: string(b), Valid: true}
-		}
+	}
+	if b, err := json.Marshal(ev.RemovalsSeen); err == nil && len(ev.RemovalsSeen) > 0 {
+		removals = sql.NullString{String: string(b), Valid: true}
+	}
+	if !ev.Outline {
+		content = sql.NullString{String: ev.Content, Valid: true}
+		meta = sql.NullString{String: string(ev.Metadata), Valid: true}
 	}
 	if _, err := tx.Exec(`
 		INSERT INTO events
 		  (event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
 		   user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-		   signature, sig_version, signer, chain, removals_seen, size)
+		   digest, signature, signer, chain, removals_seen, size)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID,
-		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content,
-		string(ev.Metadata), ev.Signature, ev.SigVersion, signer, chain, removals,
-		len(ev.Content)+len(ev.Metadata)+len(chain.String)); err != nil {
+		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, content,
+		meta, hex.EncodeToString(digest[:]), ev.Signature, signer, chain, removals,
+		len(content.String)+len(meta.String)+len(chain.String)); err != nil {
 		return InsertStored, err
 	}
-	if err := nameImages(tx, signer, ev.PeerSequence, ev.Metadata); err != nil {
-		return InsertStored, err
+	if !ev.Outline {
+		if err := nameImages(tx, signer, ev.PeerSequence, ev.Metadata); err != nil {
+			return InsertStored, err
+		}
 	}
 	return InsertStored, tx.Commit()
 }
@@ -623,28 +564,23 @@ func heldEvent(tx *sql.Tx, where string, args ...any) (*Event, error) {
 	return &evs[0], nil
 }
 
-// sameSignedEvent reports whether two events agree in their scheme and in every
-// field a scheme signs. The signature itself is not compared, since two encodings of
-// one signature are the same event.
+// sameSignedEvent reports whether two events agree in every field format 5 signs, the digest
+// among them, so that an event and its outline are the same event. An event that names no signer
+// is compared under the key it is stored under. The signature itself is not compared, since two
+// encodings of one signature are the same event.
 func sameSignedEvent(a, b *Event) bool {
-	if a.SigVersion != b.SigVersion || a.signerKey() != b.signerKey() {
-		return false
-	}
-	if !bytes.Equal(a.eventBytes(""), b.eventBytes("")) {
-		return false
-	}
-	if a.SigVersion != 4 {
-		return true
-	}
-	return slices.Equal(a.RemovalsSeen, b.RemovalsSeen)
+	x, y := *a, *b
+	x.Signer, y.Signer = a.signerKey(), b.signerKey()
+	p, errA := x.signedFields()
+	q, errB := y.signedFields()
+	return errA == nil && errB == nil && bytes.Equal(p, q)
 }
 
 // signerKey is the key that signed an event, which is what its sequence numbers
-// (D-239, an event a machine signs for its user names the signing key). Under v4 it is the signed Signer field. Under v3 and earlier it is the
-// peer, whatever the unsigned Signer field claims, since only the peer's own key
-// signs those schemes.
+// (D-239, an event a machine signs for its user names the signing key): the signed
+// Signer field, or the peer for an event that names none, which no signature covers.
 func (e *Event) signerKey() string {
-	if e.SigVersion == 4 && e.Signer != "" {
+	if e.Signer != "" {
 		return e.Signer
 	}
 	return e.PeerID
@@ -684,14 +620,15 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 	var out []Event
 	for rows.Next() {
 		var e Event
-		var meta, sig, chain, removals sql.NullString
+		var content, meta, chain, removals sql.NullString
 		var rowid int64
 		if err := rows.Scan(&rowid, &e.EventID, &e.PeerID, &e.PeerSequence, &e.RoomID, &e.Timestamp,
-			&e.UserID, &e.UserDisplayName, &e.MachineID, &e.OriginSessionID, &e.EventType, &e.Content,
-			&meta, &sig, &e.SigVersion, &e.Signer, &chain, &removals); err != nil {
+			&e.UserID, &e.UserDisplayName, &e.MachineID, &e.OriginSessionID, &e.EventType, &content,
+			&meta, &e.Digest, &e.Signature, &e.Signer, &chain, &removals); err != nil {
 			return nil, err
 		}
-		e.Signature = sig.String
+		e.SigVersion = eventFormat
+		e.Content, e.Outline = content.String, !content.Valid
 		if chain.Valid && chain.String != "" {
 			var c Chain
 			if json.Unmarshal([]byte(chain.String), &c) == nil {
@@ -709,9 +646,10 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 	return out, rows.Err()
 }
 
+// selectCols is what scanEvents reads. A row whose content is NULL holds the event's outline.
 const selectCols = `rowid_alias, event_id, peer_id, peer_sequence, room_id, timestamp,
 	user_id, user_display_name, machine_id, origin_session_id, event_type, content, metadata,
-	signature, COALESCE(sig_version, 0), COALESCE(signer, peer_id), chain, removals_seen`
+	digest, signature, signer, chain, removals_seen`
 
 // orderBy is the deterministic total order every peer must agree on (review B1).
 //
@@ -726,8 +664,8 @@ const selectCols = `rowid_alias, event_id, peer_id, peer_sequence, room_id, time
 // how a referent resolves to the wrong turn.
 //
 // The signer sits between the peer and the sequence because two machines of one
-// user name one peer and number their events each from 1 (D-239, an event a machine signs for its user names the signing key). For a v3 event it
-// is the peer, so the order of every room written before is unchanged.
+// user name one peer and number their events each from 1 (D-239, an event a machine
+// signs for its user names the signing key).
 const orderBy = `ORDER BY timestamp, peer_id, signer, peer_sequence`
 
 func (s *Store) ListRoom(room string) ([]Event, error) {
@@ -743,8 +681,7 @@ func (s *Store) ListRoom(room string) ([]Event, error) {
 // identity records filled in, and returns the row and identifier of the last one. It
 // reads through idx_events_room and never reads an event's content.
 func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event)) (int64, string, error) {
-	rows, err := s.db.Query(`SELECT rowid_alias, event_id, peer_id, room_id, COALESCE(sig_version, 0),
-		COALESCE(signer, peer_id), removals_seen
+	rows, err := s.db.Query(`SELECT rowid_alias, event_id, peer_id, room_id, signer, removals_seen
 		FROM events WHERE room_id = ? AND rowid_alias > ? ORDER BY rowid_alias`, room, after)
 	if err != nil {
 		return after, "", err
@@ -754,7 +691,7 @@ func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event))
 	for rows.Next() {
 		var e Event
 		var removals sql.NullString
-		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.SigVersion, &e.Signer, &removals); err != nil {
+		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.Signer, &removals); err != nil {
 			return after, "", err
 		}
 		lastID = e.EventID
@@ -956,8 +893,8 @@ func eventsAfterQuery(n int) string {
 // received, and reporting the maximum would tell a peer we hold events we lack,
 // which it would then never send.
 //
-// It is keyed by signer, the key whose sequence it is (D-239, an event a machine signs for its user names the signing key). For a v3 event the
-// signer is the peer, so a peer on an older build reads the same map it always did.
+// It is keyed by signer, the key whose sequence it is (D-239, an event a machine signs for its user
+// names the signing key).
 //
 // A sequence this machine refused because its machine was past a cutoff, or not certified by a
 // custody record held here,

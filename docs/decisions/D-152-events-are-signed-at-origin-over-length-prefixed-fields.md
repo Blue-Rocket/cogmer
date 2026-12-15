@@ -1,6 +1,6 @@
 # D-152 — Events are signed at origin over length-prefixed fields
 
-**Date:** 2026-09-17 · **Status:** not built · **Areas:** identity, sync
+**Date:** 2026-09-17 · **Status:** active · **Areas:** identity, sync
 
 **Decision.** Every event is signed by the machine that created it, over a length-prefixed
 encoding of its own fields with a leading purpose tag, in which its text and metadata appear as

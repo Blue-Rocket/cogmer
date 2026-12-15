@@ -11,8 +11,8 @@ looked for, moved or mentioned.
   migrated, so there is nothing to be compatible with. `cmd/cogmer/keys.go`, `signingBytes`.
 - Silently guessing a scheme would verify bytes whose provenance nobody checked, so a missing or
   unknown version is refused. `cmd/cogmer/keys_test.go`, `TestAnEventWithNoRecordedSchemeIsRefused`.
-- Schemes are still added and never edited, and the switch that makes that possible remains and is
-  tested, so what changed is that the set of schemes worth keeping is empty. D-058 (a released signature
+- Schemes are added and never edited, and `signingBytes` refuses every scheme but the one it
+  reads, which is tested, so what changed is that the set of schemes worth keeping is empty. D-058 (a released signature
   scheme is current while its records are read).
 
 **Rejected.**

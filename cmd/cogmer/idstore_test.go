@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -428,9 +430,9 @@ func TestACachedGuestListCountsAsTheListItWasComputedAs(t *testing.T) {
 	}
 }
 
-// The events table as it was before the signer column, copied here for the same
-// reason as the membership schema above.
-const eventsSchemaBeforeSigner = `
+// The events table as an earlier build made it, before the signer column, copied here for
+// the same reason as the membership schema above.
+const eventsSchemaOfAnEarlierBuild = `
 CREATE TABLE events (
   rowid_alias       INTEGER PRIMARY KEY AUTOINCREMENT,
   event_id          TEXT NOT NULL UNIQUE,
@@ -451,90 +453,51 @@ CREATE TABLE events (
 );
 CREATE INDEX idx_events_room ON events(room_id, rowid_alias);`
 
-// A room's database made before the signer column opens, gains the column and its
-// index, and gives every event it held its peer as signer, while each event still
-// verifies under the scheme that signed it (D-058, signature schemes are kept,
-// never replaced).
-func TestARoomStoreFromBeforeTheSignerColumnMigrates(t *testing.T) {
-	setHome(t, t.TempDir())
-	t.Setenv("COGMER_HOME", "")
+// A room's database an earlier build wrote holds events under a format this build does not read,
+// so opening it is refused and changes nothing in it, and an upgrade of the state directory
+// leaves it as it is (D-441, an event is signed over a digest of its text and metadata, and format
+// 5 is the only format a machine signs or reads).
+func TestARoomStoreOfAnEarlierBuildIsRefusedAndLeftUntouched(t *testing.T) {
+	if dataVersion == 0 {
+		t.Skip("a build that knows no data version has nothing to upgrade to")
+	}
+	useHome(t)
 	dir := filepath.Join(homeDir(), "rooms")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	id := testIdentity(t)
-	ev := signed(t, id, "written before the signer column")
-	ev.RoomID = "room-a"
-	ev.Sign(id.private)
-
-	old, err := sql.Open("sqlite", filepath.Join(dir, "room-a.db"))
+	path := filepath.Join(dir, "room-a.db")
+	old, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.Exec(eventsSchemaBeforeSigner); err != nil {
+	if _, err := old.Exec(eventsSchemaOfAnEarlierBuild); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.Exec(`INSERT INTO events (event_id, peer_id, peer_sequence, room_id, timestamp, user_id,
-		user_display_name, machine_id, origin_session_id, event_type, content, metadata, signature, sig_version)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID, ev.UserDisplayName,
-		ev.MachineID, ev.OriginSessionID, ev.EventType, ev.Content, "", ev.Signature, ev.SigVersion); err != nil {
+	if _, err := old.Exec(`INSERT INTO events (event_id, peer_id, peer_sequence, room_id, timestamp, event_type, content, sig_version)
+		VALUES ('e1', 'ed25519:x', 1, 'room-a', '2026-10-27T00:00:00Z', 'USER_PROMPT', 'written by an earlier build', 3)`); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
-
-	s, err := OpenStore("room-a")
+	before, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("opening a room from before the signer column: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-
-	// Read the column itself: the read path falls back to the peer, so only the
-	// stored value shows whether the migration filled it.
-	var signer sql.NullString
-	if err := s.db.QueryRow(`SELECT signer FROM events WHERE event_id = ?`, ev.EventID).Scan(&signer); err != nil {
-		t.Fatalf("the migrated room has no signer column: %v", err)
-	}
-	if signer.String != id.PeerID {
-		t.Errorf("an old event's stored signer is %q, want its peer", signer.String)
-	}
-	var idx int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_index_list('events') WHERE name = 'idx_events_signer'`).Scan(&idx); err != nil || idx != 1 {
-		t.Error("the migrated room has no index on (signer, peer_sequence)")
-	}
-
-	got, err := s.ListRoom("room-a")
-	if err != nil || len(got) != 1 {
-		t.Fatalf("the old event did not survive: %+v %v", got, err)
-	}
-	if got[0].Signer != id.PeerID {
-		t.Errorf("an old event reads back with signer %q, want its peer", got[0].Signer)
-	}
-	if err := got[0].Verify(); err != nil {
-		t.Errorf("an old event no longer verifies after the migration: %v", err)
-	}
-
-	// An event inserted now stores its peer as signer, whatever it claims.
-	next := signed(t, id, "written after")
-	next.EventID, next.PeerSequence, next.RoomID = "evt-2", 2, "room-a"
-	next.Sign(id.private)
-	next.Signer = "ed25519:somebody-else"
-	if _, err := s.Insert(next); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT signer FROM events WHERE event_id = 'evt-2'`).Scan(&signer); err != nil || signer.String != id.PeerID {
-		t.Errorf("a new event's stored signer is %q, want its peer", signer.String)
-	}
-}
 
-// Signer is outside v3's signed fields, so an event verifies whatever it says.
-// Adding it to the v3 bytes would make every event already signed fail to verify.
-func TestTheSignerFieldIsNotSignedUnderV3(t *testing.T) {
-	id := testIdentity(t)
-	e := signed(t, id, "content")
-	e.Signer = "ed25519:anything"
-	if err := e.Verify(); err != nil {
-		t.Errorf("setting Signer broke a v3 signature: %v", err)
+	if s, err := OpenStore("room-a"); !errors.Is(err, ErrEarlierRoomStore) {
+		if s != nil {
+			s.Close()
+		}
+		t.Fatalf("a room store of an earlier build opened with %v", err)
+	}
+	if err := upgradeStateDirectory(0); err != nil {
+		t.Fatalf("an upgrade stopped at a room store it leaves as it is: %v", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("refusing the store changed it: %v", err)
+	}
+	if hasPolledHeld(t, path) {
+		t.Error("the refused store gained a table")
 	}
 }
 

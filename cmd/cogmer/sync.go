@@ -742,6 +742,15 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			rejected++
 			continue
 		}
+		// An outline is for a machine that holds a room's structure apart from its turns
+		// (D-442, every non-cloud machine of a user holds the structure of the user's
+		// ordinary rooms), and this machine holds every room it syncs whole, so an outline
+		// in an answer is refused: stored, it would stand in the room as a turn with no text.
+		if ev.Outline {
+			log.Printf("sync: REJECTED event %.12s from %s — it is an outline, and this machine takes events whole", ev.EventID, addr)
+			rejected++
+			continue
+		}
 		// The room is a signed field, so an event signed for another room is that
 		// room's, and stored here it would take the slot of this room's event with
 		// the same signer and sequence.
@@ -817,7 +826,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// events past its cutoff and the events of a machine no custody record held here
 		// certifies are not stored (D-220, a removal is a notice, and each room's cutoff is an
 		// event the user's machines post). Neither is quarantined, and both stay on offer.
-		if ev.SigVersion == 4 {
+		if ev.forUser() {
 			if err := d.judgeEvent(&ev); errors.Is(err, errNotCounting) {
 				notCounting++
 				d.refuse(store, &ev)

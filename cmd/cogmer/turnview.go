@@ -66,7 +66,7 @@ func (d *Daemon) standingsFor(roomID string) *standings {
 // judged by the guest list alone, as it always was.
 func (s *standings) of(e Event) standing {
 	signer := e.signerKey()
-	if e.SigVersion == 4 {
+	if e.forUser() {
 		key := e.PeerID + " " + signer
 		st, ok := s.states[key]
 		if !ok {
@@ -152,7 +152,7 @@ func (d *Daemon) imageServedTo(store *Store, roomID, sha, asker string) (bool, e
 // field of its own, never joined to a name (D-233, every turn carries the name of the
 // machine it came from, as a field the user asserts).
 func turnMachine(e Event) string {
-	if e.SigVersion == 4 && e.Chain != nil && e.Chain.MachineName() != "" {
+	if e.forUser() && e.Chain != nil && e.Chain.MachineName() != "" {
 		return shownName(e.Chain.MachineName())
 	}
 	return shownName(e.MachineID)

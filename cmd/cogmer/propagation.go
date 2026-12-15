@@ -122,7 +122,7 @@ func propagationBackoff(attempts int) time.Duration {
 // hold. A removal named in a form that is no hash can never be fetched, and is lacking for good,
 // which holds the event: a signer that names one has said nothing a receiver can check.
 func identityLacks(st *UserState, ev Event) bool {
-	if ev.SigVersion != 4 {
+	if !ev.forUser() {
 		return false
 	}
 	return st.Lacks(removalHashes(ev.RemovalsSeen))
@@ -154,7 +154,7 @@ func (d *Daemon) onlyIdentityKnown(evs []Event, roomID string) []Event {
 	states := map[string]*UserState{}
 	out := evs[:0:0]
 	for _, e := range evs {
-		if e.SigVersion != 4 {
+		if !e.forUser() {
 			out = append(out, e)
 			continue
 		}
@@ -239,7 +239,7 @@ func (d *Daemon) noteLacking(ev Event, source string) {
 // of many events resolves each user's records once. A nil states resolves them for
 // this event alone.
 func (d *Daemon) noteLackingIn(states map[string]*UserState, ev Event, source string) {
-	if ev.SigVersion != 4 {
+	if !ev.forUser() {
 		return
 	}
 	st := states[ev.PeerID]

@@ -17,30 +17,33 @@ import (
 // partway can be undone (D-256, the databases are copied before the state directory is
 // migrated, and a program that cannot migrate it stops).
 
-// oldSignerRoom writes a room database from before the signer column, holding one event.
-func oldSignerRoom(t *testing.T, name, content string) string {
+// roomBeforeATable writes a room database of this build's format that lacks the table polled_held,
+// as a store made before a table was added does, holding one event. Opening it adds the table, which
+// is the migration these tests watch.
+func roomBeforeATable(t *testing.T, name, content string) string {
 	t.Helper()
-	dir := filepath.Join(homeDir(), "rooms")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, name+".db")
-	db, err := sql.Open("sqlite", path)
+	s, err := OpenStore(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	if _, err := db.Exec(eventsSchemaBeforeSigner); err != nil {
+	id := testIdentity(t)
+	ev := signed(t, id, content)
+	ev.EventID, ev.RoomID = "e1", name
+	ev.Sign(id.private)
+	if _, err := s.Insert(ev); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO events (event_id, peer_id, peer_sequence, room_id, timestamp, event_type, content)
-		VALUES ('e1', 'p', 1, ?, '2026-10-27T00:00:00Z', 'USER_PROMPT', ?)`, name, content); err != nil {
-		t.Fatal(err)
+	for _, stmt := range []string{`DROP TABLE polled_held`, `PRAGMA journal_mode=DELETE`} {
+		if _, err := s.db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return path
+	s.Close()
+	return filepath.Join(homeDir(), "rooms", name+".db")
 }
 
-func hasSignerColumn(t *testing.T, path string) bool {
+// hasPolledHeld reports whether a room database has the table polled_held, which a migration adds.
+func hasPolledHeld(t *testing.T, path string) bool {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -48,7 +51,7 @@ func hasSignerColumn(t *testing.T, path string) bool {
 	}
 	defer db.Close()
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = 'signer'`).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'polled_held'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n == 1
@@ -68,14 +71,14 @@ func eventContent(t *testing.T, path string) string {
 	return c
 }
 
-// readOnlyRoom is an old room database a migration cannot write, which is how a
+// readOnlyRoom is a room database lacking a table that a migration cannot write, which is how a
 // migration is made to fail after the copy has been made.
 func readOnlyRoom(t *testing.T, name string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a read-only file stops a migration only for an ordinary user on a system with file modes")
 	}
-	path := oldSignerRoom(t, name, "kept")
+	path := roomBeforeATable(t, name, "kept")
 	if err := os.Chmod(path, 0o444); err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +96,8 @@ func TestTheDatabasesAreCopiedAsTheyWereBeforeTheyAreMigrated(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Close()
-	a := oldSignerRoom(t, "room-a", "written before the upgrade")
-	oldSignerRoom(t, "room-b", "also written before")
+	a := roomBeforeATable(t, "room-a", "written before the upgrade")
+	roomBeforeATable(t, "room-b", "also written before")
 
 	if err := upgradeStateDirectory(0); err != nil {
 		t.Fatalf("upgrade: %v", err)
@@ -108,11 +111,11 @@ func TestTheDatabasesAreCopiedAsTheyWereBeforeTheyAreMigrated(t *testing.T) {
 			t.Errorf("the copy lacks %s: %v", f, err)
 		}
 	}
-	if !hasSignerColumn(t, a) {
+	if !hasPolledHeld(t, a) {
 		t.Error("the database was not migrated")
 	}
 	copied := filepath.Join(copyDir, "rooms", "room-a.db")
-	if hasSignerColumn(t, copied) {
+	if hasPolledHeld(t, copied) {
 		t.Error("the copy was taken after the migration, so it holds the new shape")
 	}
 	if got := eventContent(t, copied); got != "written before the upgrade" {
@@ -138,7 +141,7 @@ func TestAFailedMigrationKeepsTheCopyAndARetryDoesNotReplaceIt(t *testing.T) {
 		t.Skip("a build that knows no data version has nothing to upgrade to")
 	}
 	home := useHome(t)
-	a := oldSignerRoom(t, "room-a", "in the first room")
+	a := roomBeforeATable(t, "room-a", "in the first room")
 	readOnlyRoom(t, "room-b")
 
 	if err := upgradeStateDirectory(0); err == nil {
@@ -147,18 +150,18 @@ func TestAFailedMigrationKeepsTheCopyAndARetryDoesNotReplaceIt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, dataVersionFile)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a failed migration wrote the version: %v", err)
 	}
-	if !hasSignerColumn(t, a) {
+	if !hasPolledHeld(t, a) {
 		t.Fatal("the first room was not migrated, so the retry has nothing to prove")
 	}
 	copied := filepath.Join(backupPath(0), "rooms", "room-a.db")
-	if hasSignerColumn(t, copied) || eventContent(t, copied) != "in the first room" {
+	if hasPolledHeld(t, copied) || eventContent(t, copied) != "in the first room" {
 		t.Error("the copy does not hold the first room as it was")
 	}
 
 	if err := upgradeStateDirectory(0); err == nil {
 		t.Fatal("the retry succeeded on a database that cannot be written")
 	}
-	if hasSignerColumn(t, copied) {
+	if hasPolledHeld(t, copied) {
 		t.Error("the retry replaced the copy with a database that was already migrated")
 	}
 }
@@ -170,7 +173,7 @@ func TestNothingIsMigratedWhenTheCopyCannotBeMade(t *testing.T) {
 		t.Skip("a build that knows no data version has nothing to upgrade to")
 	}
 	home := useHome(t)
-	a := oldSignerRoom(t, "room-a", "kept")
+	a := roomBeforeATable(t, "room-a", "kept")
 	broken := filepath.Join(home, "rooms", "room-z.db")
 	if err := os.WriteFile(broken, []byte(strings.Repeat("not a database ", 512)), 0o600); err != nil {
 		t.Fatal(err)
@@ -181,7 +184,7 @@ func TestNothingIsMigratedWhenTheCopyCannotBeMade(t *testing.T) {
 	if !errors.As(err, &noCopy) {
 		t.Fatalf("the upgrade went on without a copy: %v", err)
 	}
-	if hasSignerColumn(t, a) {
+	if hasPolledHeld(t, a) {
 		t.Error("a database was migrated though the copy could not be made")
 	}
 	if _, err := os.Stat(backupPath(0)); !errors.Is(err, fs.ErrNotExist) {
@@ -236,7 +239,7 @@ func TestAProgramThatCannotMigrateStopsAndSaysWhereTheCopyIs(t *testing.T) {
 	}
 	bin := buildVersion(t, t.TempDir(), "0.0.1-failed-migration")
 	home := useHome(t)
-	oldSignerRoom(t, "room-a", "kept")
+	roomBeforeATable(t, "room-a", "kept")
 	readOnlyRoom(t, "room-b")
 	env := append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+freeAddr(t), "COGMER_PEER_ADDR="+freeAddr(t),
 		"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s-1")

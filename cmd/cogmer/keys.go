@@ -1,10 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
-	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -82,31 +82,33 @@ func loadOrCreateKey() (ed25519.PrivateKey, error) {
 	return priv, nil
 }
 
-// signingBytes is the exact sequence an event's signature covers.
+// An event is signed under format 5, the only format a machine signs or reads (D-441, an event is
+// signed over a digest of its text and metadata, so that its outline verifies without them). Its
+// signature covers, after the tag peer-room/event/v5 and each as a length-prefixed field (D-152,
+// events are signed at origin over length-prefixed fields), the event's identifier, its peer, its
+// sequence as 8 bytes big-endian, its room, time, user, display name, machine, session and type, its
+// digest as a string of 32 bytes, the key that signed it, and the count of the removals seen as 8
+// bytes big-endian followed by each one's hash (D-239, an event a machine signs for its user names
+// the user, the signing key and the removals seen, all as signed fields). The count comes before the
+// hashes so that no boundary between them can move.
 //
-// Every field is length-prefixed so that no two different events can produce the
-// same bytes by moving a boundary -- concatenating fields directly would let a
-// content ending in one value and a session id beginning with another swap places
-// undetected.
+// The digest is the SHA-256 of the event's text and metadata as two length-prefixed fields. An
+// outline carries the digest in their place, so the whole event and its outline verify over the
+// same bytes, and a machine can check a room's events without holding their text.
 //
-// The leading tag binds a signature to this purpose and version: a signature made
-// here can never be replayed as one made over something else. The version moved to
-// v2 when the session field was renamed -- a signature covers field values, so
-// changing what a field means changes what was signed.
-// Signature schemes are added, never edited.
+// Every field is length-prefixed so that no two different events can produce the same bytes by
+// moving a boundary: concatenating fields directly would let a content ending in one value and a
+// session beginning with another swap places undetected. The leading tag binds a signature to this
+// purpose and format, so a signature made here can never be replayed as one made over something
+// else.
 //
-// An event is immutable (§7) and therefore can never be re-signed, and old events
-// do not merely sit in a database: §13 relays them between peers, and D-029 makes
-// refetching a room's history the designed recovery from local loss. So an event
-// signed years ago must still verify under the scheme that signed it, or the
-// recovery path fails -- reporting "signature does not match the peer id", which
-// reads like an attack rather than a version change.
-//
-// Adding a field to an event therefore means adding a scheme beside the current
-// one and leaving that one untouched. However few schemes the switch below lists,
-// editing one is never the answer: the events it must still verify are on
-// somebody else's machine, where this code cannot see them and cannot re-sign
-// them.
+// An event is immutable (§7) and can never be re-signed, and it does not merely sit in a database:
+// §13 relays it between peers, and D-029 (losing a room database does not end membership) makes
+// refetching a room's history the designed recovery from local loss. So a change to the signed
+// fields is a new format beside this one, never an edit of it (D-058, a released signature scheme is
+// current while its records are read): the events it must still verify are on somebody else's
+// machine, where this code cannot see them and cannot re-sign them.
+
 // protocolNamespace separates these signatures from any other use of the same
 // keys. It is a NAMESPACE, not a name: it says which protocol a signature was
 // made for, and nothing about what the software is called.
@@ -119,98 +121,106 @@ func loadOrCreateKey() (ed25519.PrivateKey, error) {
 // **Never change this.** It is arbitrary on purpose, so there is never a reason to.
 const protocolNamespace = "peer-room"
 
-const currentSigVersion = 3
+// eventFormat is the format every event is signed under.
+const eventFormat = 5
 
-// signingBytes produces the bytes for the scheme an event was signed under, or an
-// error if this build does not know that scheme. Refusing is correct: a signature
-// this code cannot check is not a signature it may accept.
-func (e *Event) signingBytes(version int) ([]byte, error) {
-	switch version {
-	case 3:
-		return e.signingBytesV3(), nil
-	case 4:
-		return e.signingBytesV4(), nil
-	default:
+// eventDigest is the SHA-256 of an event's text and metadata as two length-prefixed fields.
+func eventDigest(content string, meta []byte) [32]byte {
+	var b idBytes
+	b.str(content)
+	b.str(string(meta))
+	return sha256.Sum256(b)
+}
+
+// digest is the digest the event's signature covers: the one an outline carries, or the one its
+// text and metadata give. An outline that carries text, or a digest that is no SHA-256, is refused,
+// since either says two things about what was signed.
+func (e *Event) digest() ([32]byte, error) {
+	if !e.Outline {
+		return eventDigest(e.Content, e.Metadata), nil
+	}
+	var d [32]byte
+	if e.Content != "" || len(e.Metadata) != 0 {
+		return d, errors.New("an outline carries the text or metadata it stands in for")
+	}
+	raw, err := hex.DecodeString(e.Digest)
+	if err != nil || len(raw) != len(d) {
+		return d, errors.New("an outline's digest is not a SHA-256 in hex")
+	}
+	copy(d[:], raw)
+	return d, nil
+}
+
+// signingBytes produces the bytes format 5 signs, or an error if the event names another format,
+// which this build does not know. Refusing is correct: a signature this code cannot check is not a
+// signature it may accept.
+func (e *Event) signingBytes() ([]byte, error) {
+	if e.SigVersion != eventFormat {
 		return nil, fmt.Errorf("event %.12s is signed under scheme v%d, which this build does not know; upgrade rather than discard it",
-			e.EventID, version)
+			e.EventID, e.SigVersion)
 	}
+	return e.signedFields()
 }
 
-func (e *Event) signingBytesV3() []byte {
-	return e.eventBytes(protocolNamespace + "/event/v3")
-}
-
-func (e *Event) eventBytes(tag string) []byte {
-	var b bytes.Buffer
-	put := func(s string) {
-		_ = binary.Write(&b, binary.BigEndian, uint32(len(s)))
-		b.WriteString(s)
+// signedFields is the bytes format 5 signs, whatever format the event names.
+func (e *Event) signedFields() ([]byte, error) {
+	d, err := e.digest()
+	if err != nil {
+		return nil, err
 	}
-	put(tag)
-	put(e.EventID)
-	put(e.PeerID)
-	_ = binary.Write(&b, binary.BigEndian, uint64(e.PeerSequence))
-	put(e.RoomID)
-	put(e.Timestamp)
-	put(e.UserID)
-	put(e.UserDisplayName)
-	put(e.MachineID)
-	put(e.OriginSessionID)
-	put(e.EventType)
-	put(e.Content)
-	put(string(e.Metadata))
-	return b.Bytes()
-}
-
-// signingBytesV4 is v3's field list under a tag of its own, followed by the key
-// that signed and the hashes of the removals it has seen, each a signed field (D-239,
-// an event a machine signs for its user names the user, the signing key and the
-// removals seen, all as signed fields). A number is 8 bytes big-endian, as in the identity
-// records (D-238, identity records are signed over length-prefixed fields), and the count of removals comes before them so that no boundary
-// between the hashes can move.
-func (e *Event) signingBytesV4() []byte {
-	b := e.eventBytes(protocolNamespace + "/event/v4")
-	put := func(s string) {
-		b = binary.BigEndian.AppendUint32(b, uint32(len(s)))
-		b = append(b, s...)
+	var b idBytes
+	b.str(protocolNamespace + "/event/v5")
+	b.str(e.EventID)
+	b.str(e.PeerID)
+	b.num(uint64(e.PeerSequence))
+	for _, s := range []string{e.RoomID, e.Timestamp, e.UserID, e.UserDisplayName, e.MachineID,
+		e.OriginSessionID, e.EventType, string(d[:]), e.Signer} {
+		b.str(s)
 	}
-	put(e.Signer)
-	b = binary.BigEndian.AppendUint64(b, uint64(len(e.RemovalsSeen)))
+	b.num(uint64(len(e.RemovalsSeen)))
 	for _, h := range e.RemovalsSeen {
-		put(h)
+		b.str(h)
 	}
-	return b
+	return b, nil
 }
 
-// Sign attaches a signature made by the event's originating peer, under v3, where
-// the peer's own key signs.
+// Sign signs an event whose peer is the signing key itself, as a machine that speaks for no user
+// does. It names that key as the signer, and no chain and no removals.
 func (e *Event) Sign(priv ed25519.PrivateKey) {
-	e.SigVersion = currentSigVersion
-	e.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, e.signingBytesV3()))
+	e.sign(priv, nil, nil)
 }
 
-// SignV4 signs the event under v4 with a machine's key on behalf of the user its
-// chain ends at. PeerID must already name that user. The removals seen are sorted,
-// so that two machines that have seen the same removals sign the same field.
-func (e *Event) SignV4(priv ed25519.PrivateKey, chain Chain, removalsSeen []string) {
-	e.SigVersion = 4
+// SignForUser signs the event with a machine's key on behalf of the user its chain ends at. PeerID
+// must already name that user. The removals seen are sorted, so that two machines that have seen the
+// same removals sign the same field.
+func (e *Event) SignForUser(priv ed25519.PrivateKey, chain Chain, removalsSeen []string) {
+	c := chain
+	e.sign(priv, &c, removalsSeen)
+}
+
+func (e *Event) sign(priv ed25519.PrivateKey, chain *Chain, removalsSeen []string) {
+	e.SigVersion = eventFormat
 	e.Signer = PeerIDFromPublic(priv.Public().(ed25519.PublicKey))
 	e.RemovalsSeen = nil
 	if len(removalsSeen) > 0 {
 		e.RemovalsSeen = append([]string(nil), removalsSeen...)
 		sort.Strings(e.RemovalsSeen)
 	}
-	c := chain
-	e.Chain = &c
-	e.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, e.signingBytesV4()))
+	e.Chain = chain
+	msg, err := e.signingBytes()
+	if err != nil {
+		// Only an outline can fail here, and an event is signed whole by the machine that writes it.
+		e.Signature = ""
+		return
+	}
+	e.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, msg))
 }
 
-// SignAs signs an event this machine writes: under v4 when the machine speaks for a
-// user, and under v3 otherwise, so that a machine without a user identity signs
-// as it always has.
+// SignAs signs an event this machine writes: for its user when it speaks for one, and as itself
+// otherwise.
 func (e *Event) SignAs(id *Identity, removalsSeen []string) {
 	if id.HasUser() {
-		e.SignV4(id.private, *id.Chain, removalsSeen)
+		e.SignForUser(id.private, *id.Chain, removalsSeen)
 		return
 	}
 	e.Sign(id.private)
@@ -218,48 +228,35 @@ func (e *Event) SignAs(id *Identity, removalsSeen []string) {
 
 var errUnsigned = errors.New("event carries no signature")
 
-// Verify checks an event against the key its own peer id names.
+// forUser reports whether a machine signed the event for its user, which names the user as its
+// peer and the machine's key as its signer. An event whose signer is its peer was signed by a
+// machine that speaks for no user.
+func (e *Event) forUser() bool { return e.Signer != "" && e.Signer != e.PeerID }
+
+// Verify checks an event's signature against the key it names as its signer, and, for an event
+// signed for a user, that the event's chain ties that key to the user its peer names (D-152, events
+// are signed at origin over length-prefixed fields; D-219, a user is a master key that certifies
+// each of their machines). An outline verifies as its whole event does.
 //
-// This is what makes transitive relay safe rather than merely well-behaved (§13):
-// an event arriving from Alice claiming to originate with David is now
-// distinguishable from one Alice composed, because Alice cannot produce David's
-// signature.
+// This is what makes transitive relay safe rather than merely well-behaved (§13): an event arriving
+// from Alice claiming to originate with David is distinguishable from one Alice composed, because
+// Alice cannot produce David's signature.
+//
+// A chain that carries no custody record, as a machine given a new key signs with while it waits
+// for its user's passkey (D-419, a machine given a new key after a restore waits for its user's
+// passkey to sign where it runs), is left to the receiver, which takes the event once it holds a
+// custody record of the signer (UserState.CheckEvent). Whether the user's other records remove the
+// machine is the receiver's question too, since it needs those records.
 func (e *Event) Verify() error {
 	if e.Signature == "" {
 		return errUnsigned
 	}
-	if e.SigVersion == 4 {
-		return e.verifyV4()
-	}
-	// A scheme this build does not know is a version problem whatever the peer, so it is named
-	// before the peer's key is read.
-	msg, err := e.signingBytes(e.SigVersion)
+	// A format this build does not know is a version problem whatever the signer, so it is named
+	// before the signer's key is read.
+	msg, err := e.signingBytes()
 	if err != nil {
 		return err
 	}
-	pub, err := PublicFromPeerID(e.PeerID)
-	if err != nil {
-		return err
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(e.Signature)
-	if err != nil {
-		return fmt.Errorf("signature is not valid base64url: %w", err)
-	}
-	if !ed25519.Verify(pub, msg, sig) {
-		return errors.New("signature does not match the peer id that claims to have made it")
-	}
-	return nil
-}
-
-// verifyV4 checks the signature against the key the event names as its signer, then that the
-// event's chain ties that key to the user its peer names (D-152, events are signed at origin over
-// length-prefixed fields; D-219, a user is a master key that certifies each of their machines). A
-// chain that carries no custody record, as a machine given a new key signs with while it waits for
-// its user's passkey (D-419, a machine given a new key after a restore waits for its user's passkey
-// to sign where it runs), is left to the receiver, which takes the event once it holds a custody
-// record of the signer (UserState.CheckEvent). Whether the user's other records remove the machine
-// is the receiver's question too, since it needs those records.
-func (e *Event) verifyV4() error {
 	pub, err := PublicFromPeerID(e.Signer)
 	if err != nil {
 		return fmt.Errorf("signer: %w", err)
@@ -268,12 +265,14 @@ func (e *Event) verifyV4() error {
 	if err != nil {
 		return fmt.Errorf("signature is not valid base64url: %w", err)
 	}
-	msg, err := e.signingBytes(e.SigVersion)
-	if err != nil {
-		return err
-	}
 	if !ed25519.Verify(pub, msg, sig) {
+		if !e.forUser() {
+			return errors.New("signature does not match the peer id that claims to have made it")
+		}
 		return errors.New("signature does not match the signer that claims to have made it")
+	}
+	if !e.forUser() {
+		return nil
 	}
 	if e.Chain == nil {
 		return errors.New("an event signed for a user carries no chain to that user")
