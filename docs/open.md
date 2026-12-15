@@ -827,3 +827,32 @@ something `cogmer doctor` verifies. The code that relies on an entry cites it, a
 something that routes a session to entries by area, as the `decisions` skill does for
 decisions, would reach it when the work touches what it constrains rather than on every
 turn (W-26).
+
+**The decision record holds mechanism as well as precedent, and keeping it consistent
+costs about as much as the feature work.** On 2026-12-15 `docs/decisions/` held 436
+entries, 332 active, 25 not built and 77 withdrawn, moved or removed, and most active
+entries record mechanism, such as which machines a structure holder polls or where a
+retention's deletion mark stops, which code and tests also fix. On that day each stage of
+the passkey-removal work took one to three rounds of `decision-consistency` findings
+before it could be committed, and the findings were nearly all one mechanism entry
+disagreeing with another, such as D-027 (a sequence conflict is quarantined, not dropped)
+with D-442 (every non-cloud machine of a user holds the structure of the user's ordinary
+rooms) over what counts as a conflict. W-38 has a departure from an earlier entry written
+as an exception to it, so each mechanism adds links to recheck: that day D-442 gained
+exceptions to D-305 (an address is polled less often while its rooms are quiet), D-306
+(a machine nudges the machines it shares a room with when it writes), D-351 (a hosted
+machine's owed file), D-364 (a daemon keeps only the newest history its configuration
+allows) and D-289 (every page lists every room in a pane), and D-443 (the user's first
+machine is their default machine) gained three to D-228 (a user's colleagues,
+verifications, labels and rooms belong to the user). The user,
+on 2026-12-15: "let's create an open item for re-factoring our decision record to speed
+up development", after describing another project of theirs, which they asked "to only use numbered
+decisions to record the rationale behind 'enduring precedents'". The work is to define an
+enduring precedent in `docs/writing.md`, as a choice that governs changes beyond the one
+that made it and would be argued again without a record; to keep a numbered entry only
+for such a choice; to move each other entry's requirement into the specification or a
+test and each of its rejected alternatives beside the code it constrains, so that an
+alternative ruled out is still found before it is proposed again; and to change
+`CLAUDE.md`, the `decisions` and `decision-consistency` skills, W-37, W-38 and the
+citation tests to match. Classifying the 357 active and not-built entries comes first,
+and which of them are precedents is the user's call.
