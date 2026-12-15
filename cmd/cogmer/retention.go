@@ -47,8 +47,8 @@ func isTurnType(t string) bool {
 }
 
 // sizeOf is the bytes a stored turn's row counts for against the bound: its text, its metadata
-// and its signer's certificate chain. windowCuts adds the images the turn names. A row an earlier program wrote has no size, and is measured.
-const sizeOf = `COALESCE(size, length(CAST(COALESCE(content,'') AS BLOB)) + length(CAST(COALESCE(metadata,'') AS BLOB)) + length(CAST(COALESCE(chain,'') AS BLOB)))`
+// and its signer's certificate chain, which Insert records. windowCuts adds the images the turn names.
+const sizeOf = `size`
 
 // Dropped is, for each signer of room, the sequence through which this machine deleted its
 // turns.

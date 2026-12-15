@@ -10,8 +10,8 @@ import (
 func insertNamedEvent(t *testing.T, s *Store, peer string, seq int, ts, name string) {
 	t.Helper()
 	_, err := s.db.Exec(`INSERT INTO events (event_id, peer_id, peer_sequence, room_id, timestamp,
-		user_display_name, event_type) VALUES (?,?,?,?,?,?,?)`,
-		peer+"/"+ts, peer, seq, "room", ts, name, EventUserPrompt)
+		user_display_name, event_type, digest, signature, signer, size) VALUES (?,?,?,?,?,?,?,'','',?,0)`,
+		peer+"/"+ts, peer, seq, "room", ts, name, EventUserPrompt, peer)
 	if err != nil {
 		t.Fatal(err)
 	}

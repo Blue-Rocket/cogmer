@@ -15,7 +15,7 @@ import (
 // --- a room's guest list as events in the room ---
 //
 // A room founded by a machine with a user identity keeps its guest list as
-// invitation and revocation events among its other events, signed under v4 by a
+// invitation and revocation events among its other events, signed for its user by a
 // guest's machine, synchronized and relayed like any turn, and never given to an
 // assistant (D-235, a room's one guest list, changed by any guest through events in
 // the room, decides whose events count). ResolveGuests computes the list from them,
@@ -59,11 +59,11 @@ func isGuestEventType(t string) bool {
 }
 
 // guestEventFrom reads a stored or received event as a change to its room's guest
-// list. It reports false for any other event, for one not signed under v4, since only
+// list. It reports false for any other event, for one not signed for a user, since only
 // a machine that speaks for a user writes one, and for content that does not decode
 // as its kind. It checks no signature: the caller stores only events that verified.
 func guestEventFrom(ev Event) (GuestEvent, bool) {
-	if !isGuestEventType(ev.EventType) || ev.SigVersion != 4 || ev.Signer == "" {
+	if !isGuestEventType(ev.EventType) || !ev.forUser() {
 		return GuestEvent{}, false
 	}
 	var c guestContent

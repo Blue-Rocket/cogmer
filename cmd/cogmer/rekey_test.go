@@ -528,7 +528,7 @@ func TestASessionStartRunsNoMigrationForItsNotice(t *testing.T) {
 	}
 	real := buildVersion(t, t.TempDir(), "0.0.1-notice")
 	home := useHome(t)
-	oldSignerRoom(t, "room-a", "kept")
+	roomBeforeATable(t, "room-a", "kept")
 	writeFile(t, filepath.Join(home, restoredMarkFile), []byte("x\n"))
 	writeFile(t, filepath.Join(home, "install-notice"), []byte("0.0.1\n"))
 	// The daemon a session start launches migrates by design, so the stand-in starts none and

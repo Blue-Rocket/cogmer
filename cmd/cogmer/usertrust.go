@@ -104,7 +104,7 @@ func (m *Membership) StoreChain(c Chain) error {
 }
 
 // RemovalsSeen is the hex hashes of every valid removal this machine holds for
-// user, sorted, which a v4 event names so that a receiver lacking one knows to fetch
+// user, sorted, which an event signed for the user names so that a receiver lacking one knows to fetch
 // it (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched).
 func (m *Membership) RemovalsSeen(user string) []string {
 	st := m.UserState(user, nil)
@@ -216,7 +216,7 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 	return link, nil
 }
 
-// judgeEvent decides whether a v4 event that has verified is stored here: its chain
+// judgeEvent decides whether an event signed for a user that has verified is stored here: its chain
 // is checked against what this machine holds for its user (D-224, a conflict between
 // identity records goes to the higher serial, then to the lowest hash), and an event past a
 // cutoff of its key that counts in the event's room is not stored (D-220, a removal is a notice,

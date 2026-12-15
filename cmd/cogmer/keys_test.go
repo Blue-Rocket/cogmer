@@ -42,7 +42,11 @@ func TestIdentifierIsTheKey(t *testing.T) {
 	if err := e.Verify(); err != nil {
 		t.Fatalf("a freshly signed event must verify: %v", err)
 	}
-	if !ed25519.Verify(pub, e.signingBytesV3(), mustDecode(t, e.Signature)) {
+	msg, err := e.signingBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(pub, msg, mustDecode(t, e.Signature)) {
 		t.Error("signature does not verify against the key its own id names")
 	}
 }
@@ -61,6 +65,10 @@ func TestRelayerCannotAlterAnEvent(t *testing.T) {
 		"event type":     func(e *Event) { e.EventType = EventAssistantMessage },
 		"claude session": func(e *Event) { e.OriginSessionID = "someone-elses-session" },
 		"metadata":       func(e *Event) { e.Metadata = json.RawMessage(`{"toolCalls":99}`) },
+		"user":           func(e *Event) { e.UserID = "david" },
+		"machine":        func(e *Event) { e.MachineID = "another-machine" },
+		"signer":         func(e *Event) { e.Signer = testIdentity(t).PeerID },
+		"removals seen":  func(e *Event) { e.RemovalsSeen = []string{strings.Repeat("ab", 32)} },
 	} {
 		e := signed(t, id, "the original turn")
 		tamper(e)
@@ -101,7 +109,9 @@ func TestUnsignedEventIsRejected(t *testing.T) {
 func TestFieldBoundariesCannotBeShifted(t *testing.T) {
 	a := &Event{PeerID: "ed25519:x", EventID: "ab", Content: "cd"}
 	b := &Event{PeerID: "ed25519:x", EventID: "a", Content: "bcd"}
-	if string(a.signingBytesV3()) == string(b.signingBytesV3()) {
+	x, _ := a.signedFields()
+	y, _ := b.signedFields()
+	if string(x) == string(y) {
 		t.Error("two different events share signing bytes; a boundary can be moved")
 	}
 }
@@ -181,8 +191,8 @@ func TestAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 // a particular one.
 func TestSigningRecordsItsScheme(t *testing.T) {
 	e := signed(t, testIdentity(t), "hi")
-	if e.SigVersion != currentSigVersion {
-		t.Errorf("Sign recorded scheme %d, want %d", e.SigVersion, currentSigVersion)
+	if e.SigVersion != eventFormat {
+		t.Errorf("Sign recorded scheme %d, want %d", e.SigVersion, eventFormat)
 	}
 }
 
@@ -221,8 +231,12 @@ func TestSigningNamespacesCarryNoProductName(t *testing.T) {
 	}
 
 	// And the ones signed in the clear are asserted on the bytes themselves.
-	e := &Event{EventID: "e", PeerID: "ed25519:x", Content: "c"}
-	if got := string(e.signingBytesV3()); strings.Contains(got, "cogmer") {
+	e := &Event{EventID: "e", PeerID: "ed25519:x", Content: "c", SigVersion: eventFormat}
+	msg, err := e.signingBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(msg); strings.Contains(got, "cogmer") {
 		t.Error("the event namespace still carries the product name")
 	} else if !strings.Contains(got, protocolNamespace) {
 		t.Error("the event namespace is not separated at all")

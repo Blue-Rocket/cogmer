@@ -29,10 +29,10 @@ const refusalSchema = `
 CREATE TABLE IF NOT EXISTS refused_events (
   signer        TEXT NOT NULL,
   peer_sequence INTEGER NOT NULL,
-  -- The user the event named as its peer, and whether it was signed for a user under
-  -- v4, which together say what has to change for it to count.
+  -- The user the event named as its peer, and whether a machine signed it for that
+  -- user, which together say what has to change for it to count.
   user          TEXT NOT NULL,
-  v4            INTEGER NOT NULL,
+  for_user      INTEGER NOT NULL,
   refused_at    TEXT NOT NULL,
   PRIMARY KEY (signer, peer_sequence)
 );`
@@ -42,20 +42,20 @@ type refusal struct {
 	Signer   string
 	Sequence int64
 	User     string
-	V4       bool
+	ForUser  bool
 }
 
 // RecordRefusal records that this machine refused an event that does not count.
 func (s *Store) RecordRefusal(ev *Event) error {
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO refused_events (signer, peer_sequence, user, v4, refused_at)
-		VALUES (?,?,?,?,?)`, ev.signerKey(), ev.PeerSequence, ev.PeerID, boolInt(ev.SigVersion == 4),
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO refused_events (signer, peer_sequence, user, for_user, refused_at)
+		VALUES (?,?,?,?,?)`, ev.signerKey(), ev.PeerSequence, ev.PeerID, boolInt(ev.forUser()),
 		time.Now().UTC().Format(time.RFC3339))
 	return err
 }
 
 // Refusals is every refused sequence this room holds.
 func (s *Store) Refusals() ([]refusal, error) {
-	rows, err := s.db.Query(`SELECT signer, peer_sequence, user, v4 FROM refused_events ORDER BY signer, peer_sequence`)
+	rows, err := s.db.Query(`SELECT signer, peer_sequence, user, for_user FROM refused_events ORDER BY signer, peer_sequence`)
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +63,11 @@ func (s *Store) Refusals() ([]refusal, error) {
 	var out []refusal
 	for rows.Next() {
 		var r refusal
-		var v4 int
-		if err := rows.Scan(&r.Signer, &r.Sequence, &r.User, &v4); err != nil {
+		var forUser int
+		if err := rows.Scan(&r.Signer, &r.Sequence, &r.User, &forUser); err != nil {
 			return nil, err
 		}
-		r.V4 = v4 != 0
+		r.ForUser = forUser != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -96,7 +96,7 @@ func (d *Daemon) reviewRefusals(store *Store, roomID string) {
 	cleared := 0
 	for _, r := range refused {
 		counts := list == nil || list.Counts(r.User, r.Signer, r.Sequence)
-		if counts && r.V4 {
+		if counts && r.ForUser {
 			st, ok := states[r.User]
 			if !ok {
 				st = d.members.UserState(r.User, nil)

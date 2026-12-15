@@ -304,8 +304,8 @@ func TestOnlyThePromptsAuthorAddsImagesToItsTurn(t *testing.T) {
 	mergeImageEvents(&st, []Event{
 		{PeerID: "author", EventType: EventUserImage, Metadata: meta("p1")},
 		{PeerID: "somebody-else", EventType: EventUserImage, Metadata: meta("p2")}, // not the author
-		{PeerID: "user", SigVersion: 4, Signer: "laptop", EventType: EventUserImage, Metadata: meta("p3")},
-		{PeerID: "user", SigVersion: 4, Signer: "phone", EventType: EventUserImage, Metadata: meta("p4")}, // the user's other machine
+		{PeerID: "user", SigVersion: eventFormat, Signer: "laptop", EventType: EventUserImage, Metadata: meta("p3")},
+		{PeerID: "user", SigVersion: eventFormat, Signer: "phone", EventType: EventUserImage, Metadata: meta("p4")}, // the user's other machine
 		{PeerID: "author", EventType: EventUserImage, Metadata: meta("no-such-event")},
 		{PeerID: "author", EventType: EventUserImage, Metadata: json.RawMessage(`not json`)},
 	})

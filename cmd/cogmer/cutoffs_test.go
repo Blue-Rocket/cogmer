@@ -134,7 +134,7 @@ func TestACutoffEventIsReadOnlyInItsOwnFormat(t *testing.T) {
 	poster := stateKeyFrom("cut/p").id
 	notice := strings.Repeat("ab", 32)
 	ev := func(content string) Event {
-		return Event{EventType: EventMachineCutoff, SigVersion: 4, Signer: poster, PeerID: "u", RoomID: "r", PeerSequence: 4, Content: content}
+		return Event{EventType: EventMachineCutoff, SigVersion: eventFormat, Signer: poster, PeerID: "u", RoomID: "r", PeerSequence: 4, Content: content}
 	}
 	good, _ := json.Marshal(cutoffContent{Format: cutoffFormat, Notice: notice, Machine: m, Last: 3})
 	c, ok := cutoffEventFrom(ev(string(good)))
@@ -153,9 +153,9 @@ func TestACutoffEventIsReadOnlyInItsOwnFormat(t *testing.T) {
 			t.Errorf("%s read as a cutoff", name)
 		}
 	}
-	v3 := ev(string(good))
-	v3.SigVersion = 3
-	if _, ok := cutoffEventFrom(v3); ok {
+	own := ev(string(good))
+	own.PeerID = poster
+	if _, ok := cutoffEventFrom(own); ok {
 		t.Error("a cutoff not signed for a user read as one")
 	}
 }

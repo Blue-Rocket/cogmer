@@ -67,7 +67,9 @@ func storedDataVersion() (int, error) {
 // records the version. Room stores are otherwise
 // migrated only when something opens them, so every store under rooms/ is opened
 // here, and a store nothing would open for months is not left in an older format
-// behind a version that says otherwise. A migration that fails leaves the version as
+// behind a version that says otherwise. A store whose events are in a format this
+// program does not read is refused wherever it is opened and is never migrated, so it
+// is left as it is here too. A migration that fails leaves the version as
 // it was, and the next program to start tries again.
 func upgradeStateDirectory(stored int) error {
 	if stored >= dataVersion {
@@ -88,6 +90,9 @@ func upgradeStateDirectory(stored int) error {
 	for _, f := range files {
 		room := strings.TrimSuffix(filepath.Base(f), ".db")
 		s, err := OpenStore(room)
+		if errors.Is(err, ErrEarlierRoomStore) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("room %s: %w", room, err)
 		}

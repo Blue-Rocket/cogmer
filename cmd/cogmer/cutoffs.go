@@ -17,7 +17,7 @@ import (
 // that names the removed key, the notice it follows from and a sequence of the key's in the room,
 // so that a colleague learns of the cutoffs of the rooms they are in and of no other (D-220, a
 // removal is a notice, and each room's cutoff is an event the user's machines post). A cutoff is
-// signed under v4 by one of the user's machines, synchronized and relayed like a change to the
+// signed for the user by one of the user's machines, synchronized and relayed like a change to the
 // guest list, and never given to an assistant.
 //
 // Each of the user's machines that is not a cloud session and holds a room posts a cutoff for each
@@ -64,11 +64,11 @@ type heldCutoff struct {
 }
 
 // cutoffEventFrom reads a stored or received event as a cutoff. It reports false for any other
-// event, for one not signed under v4 by a machine that speaks for a user, for content that does not
-// decode as a cutoff, and for a key's cutoff of itself, which never counts. It checks no signature:
-// the caller stores only events that verified.
+// event, for one not signed for a user, for content that does not decode as a cutoff, and for a
+// key's cutoff of itself, which never counts. It checks no signature: the caller stores only events
+// that verified.
 func cutoffEventFrom(ev Event) (heldCutoff, bool) {
-	if ev.EventType != EventMachineCutoff || ev.SigVersion != 4 || ev.Signer == "" {
+	if ev.EventType != EventMachineCutoff || !ev.forUser() {
 		return heldCutoff{}, false
 	}
 	var c cutoffContent

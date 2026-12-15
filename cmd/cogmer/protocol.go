@@ -62,37 +62,34 @@ type wireEvent struct {
 	Content         string          `json:"content"`
 	Metadata        json.RawMessage `json:"metadata,omitempty"`
 	Signature       string          `json:"signature,omitempty"`
-	// SigVersion travels with the event because the receiver must know which
-	// scheme to verify under. Omitted means v2 -- the scheme in use before this
-	// field existed, which is what a peer on an older build still sends.
-	SigVersion int `json:"sigVersion,omitempty"`
-	// The fields a v4 event adds, which a build that does not know v4 ignores and
-	// then refuses the event as a version problem (D-058, signature schemes are kept, never replaced; D-239, an event a machine signs for its user names the signing key).
+	// SigVersion travels with the event because the receiver must know which format to
+	// verify under, and refuses any but 5 as a version problem (D-058, a released
+	// signature scheme is current while its records are read).
+	SigVersion   int      `json:"sigVersion,omitempty"`
 	Signer       string   `json:"signer,omitempty"`
 	RemovalsSeen []string `json:"removalsSeen,omitempty"`
 	Chain        *Chain   `json:"chain,omitempty"`
+	// Digest is present only in an outline, which carries no content and no metadata
+	// and stands for them by their digest (D-441, an event is signed over a digest of
+	// its text and metadata, so that its outline verifies without them). A whole event
+	// carries none, since its receiver computes it.
+	Digest string `json:"digest,omitempty"`
 }
 
 func toWire(e Event) wireEvent {
-	return wireEvent{
+	w := wireEvent{
 		EventID: e.EventID, PeerID: e.PeerID, PeerSequence: e.PeerSequence,
 		RoomID: e.RoomID, Timestamp: e.Timestamp, UserID: e.UserID,
 		UserDisplayName: e.UserDisplayName, MachineID: e.MachineID,
 		OriginSessionID: e.OriginSessionID, EventType: e.EventType,
 		Content: e.Content, Metadata: e.Metadata, Signature: e.Signature,
-		SigVersion: e.SigVersion, Signer: v4Field(e, e.Signer),
+		SigVersion: e.SigVersion, Signer: e.Signer,
 		RemovalsSeen: e.RemovalsSeen, Chain: e.Chain,
 	}
-}
-
-// v4Field sends a signer only for a v4 event, where it is signed. A v3 event read
-// from the store has its peer as signer, and sending it would add a field that
-// says nothing to an event an older build reads.
-func v4Field(e Event, s string) string {
-	if e.SigVersion == 4 {
-		return s
+	if e.Outline {
+		w.Content, w.Metadata, w.Digest = "", nil, e.Digest
 	}
-	return ""
+	return w
 }
 
 func fromWire(w wireEvent) Event {
@@ -104,5 +101,6 @@ func fromWire(w wireEvent) Event {
 		Content: w.Content, Metadata: w.Metadata, Signature: w.Signature,
 		SigVersion: w.SigVersion, Signer: w.Signer,
 		RemovalsSeen: w.RemovalsSeen, Chain: w.Chain,
+		Outline: w.Digest != "", Digest: w.Digest,
 	}
 }

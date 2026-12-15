@@ -267,9 +267,9 @@ func TestSequentialEventsStoreNormally(t *testing.T) {
 	}
 }
 
-// Stored and read back: an event whose scheme is not persisted cannot be verified
-// on the way out, which is what a peer refetching a room's history receives.
-func TestStoredEventsKeepTheirScheme(t *testing.T) {
+// Stored and read back, an event verifies on the way out, which is what a peer
+// refetching a room's history receives.
+func TestStoredEventsVerifyOnTheWayOut(t *testing.T) {
 	s := testStore(t)
 	id := testIdentity(t)
 	ev := Event{
@@ -288,8 +288,8 @@ func TestStoredEventsKeepTheirScheme(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("stored %d events, want 1", len(got))
 	}
-	if got[0].SigVersion != currentSigVersion {
-		t.Errorf("scheme came back as %d, want %d", got[0].SigVersion, currentSigVersion)
+	if got[0].SigVersion != eventFormat || got[0].Outline {
+		t.Errorf("came back under format %d, outline %v; want format %d whole", got[0].SigVersion, got[0].Outline, eventFormat)
 	}
 	if err := got[0].Verify(); err != nil {
 		t.Errorf("an event read back from storage does not verify: %v", err)

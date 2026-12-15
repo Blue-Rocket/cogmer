@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -76,14 +75,7 @@ func TestUpgradingMigratesEveryRoomStoreBeforeWritingTheVersion(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	old, err := sql.Open("sqlite", filepath.Join(dir, "room-old.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := old.Exec(eventsSchemaBeforeSigner); err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
+	roomBeforeATable(t, "room-old", "kept")
 
 	stored, err := storedDataVersion()
 	if err != nil {
@@ -95,14 +87,8 @@ func TestUpgradingMigratesEveryRoomStoreBeforeWritingTheVersion(t *testing.T) {
 	if v, err := storedDataVersion(); v != dataVersion || err != nil {
 		t.Errorf("after an upgrade the version reads %d, %v; want %d", v, err, dataVersion)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, "room-old.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = 'signer'`).Scan(&n); err != nil || n != 1 {
-		t.Errorf("a room store nothing opened was left unmigrated behind version %d: %v", dataVersion, err)
+	if !hasPolledHeld(t, filepath.Join(dir, "room-old.db")) {
+		t.Errorf("a room store nothing opened was left unmigrated behind version %d", dataVersion)
 	}
 	if leftovers, _ := filepath.Glob(filepath.Join(home, "."+dataVersionFile+"-*")); len(leftovers) != 0 {
 		t.Errorf("writing the version left %v behind", leftovers)
