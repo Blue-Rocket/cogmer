@@ -17,6 +17,7 @@ import {
   claimLine, createURL, createdSignatures, claimMachine, finishClaim, CertifiedError, pageMachine,
 } from './session.js';
 import { openPairing } from './pairing.js';
+import { openMachines } from './machines.js';
 import { elsewhereReader, where } from './elsewhere.js';
 
 // The page reaches the relay, the wake host and the account service through its own origin, which
@@ -116,9 +117,21 @@ const custodyKept = {
 };
 let custodyAsked = params.has('custody');
 let custodySigned = null;
+// A record the machines card sent to the signing page, to rename or remove a machine, comes back with
+// mode=signed while machinesKept says the card asked for it, and the card opens with it (machines.js).
+const machinesKept = {
+  get() { try { return sessionStorage.getItem('cogmer.machines') === '1'; } catch { return false; } },
+  set() { try { sessionStorage.setItem('cogmer.machines', '1'); } catch { /* the signature is then taken for a sign-in's */ } },
+  clear() { try { sessionStorage.removeItem('cogmer.machines'); } catch { /* nothing kept */ } },
+};
+let machinesSigned = null;
 if (params.get('mode') === 'signed' && custodyKept.get()) {
   custodySigned = Object.fromEntries(params);
   custodyKept.clear();
+  history.replaceState(null, '', location.pathname);
+} else if (params.get('mode') === 'signed' && machinesKept.get()) {
+  machinesSigned = Object.fromEntries(params);
+  machinesKept.clear();
   history.replaceState(null, '', location.pathname);
 } else if (params.get('mode') === 'signed') {
   signed = Object.fromEntries(params);
@@ -368,6 +381,18 @@ const pairingAPI = {
   postLong,
 };
 
+// The calls the machines card makes, in the signed-in session, and its trip to the signing page with
+// a record the machine made, which comes back to this page (D-231, a user's machines are managed from
+// one command that opens the view).
+const machinesAPI = {
+  get: (path) => request(path).then(parse),
+  post,
+  toSigningPage(res) {
+    machinesKept.set();
+    location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/', res.retires));
+  },
+};
+
 // signIn asks the machine for a challenge and sends the user to the signing page with the record
 // that admits this browser's key, to come back here with what the passkey gave.
 async function signIn() {
@@ -383,6 +408,7 @@ async function signIn() {
     const ch = JSON.parse(dec.decode(r.body));
     const record = signInRecord(ch, location.origin, await pageKey());
     pending.set({ record, room });
+    machinesKept.clear();
     location.assign(signURL(signPage(record.user), record, ch.credential, location.origin + '/'));
   } catch (err) {
     needsSignIn = true;
@@ -694,7 +720,13 @@ document.addEventListener('DOMContentLoaded', () => {
     pair.textContent = 'Pair with a colleague';
     pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer';
     pair.addEventListener('click', () => openPairing(pairingAPI));
-    status.prepend(pair);
+    const mine = document.createElement('button');
+    mine.type = 'button';
+    mine.id = 'cogmerMachinesButton';
+    mine.textContent = 'Your machines';
+    mine.style.cssText = pair.style.cssText;
+    mine.addEventListener('click', () => { wakeUp(); openMachines(machinesAPI); });
+    status.prepend(mine, pair);
   }, () => { /* no machine, so nothing to pair */ });
   // Opening a room is a request the user makes, so it wakes the machine on its way.
   const list = document.getElementById('roomList');
@@ -736,6 +768,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     claimMachineNow();
   } else if (custodySigned) {
     finishCustody();
+  } else if (machinesSigned) {
+    openMachines(machinesAPI, machinesSigned);
+    machinesSigned = null;
   } else if (custodyAsked) {
     custodyAsked = false;
     history.replaceState(null, '', location.pathname + location.search);

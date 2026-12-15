@@ -54,5 +54,5 @@ awk -v policy="$policy" '
   !skip { print }
 ' "$ui" > "$out/index.html"
 cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/view/elsewhere.js" "$root/web/hosted/session.js" "$root/web/hosted/pairing.js" \
-  "$root/web/hosted/hosted.js" "$out/"
+  "$root/web/hosted/machines.js" "$root/web/hosted/hosted.js" "$out/"
 echo "built the hosted page in $out"

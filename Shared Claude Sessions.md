@@ -1284,6 +1284,11 @@ A hosted user pairs with a colleague on that page: it shows the user's own pairi
 the colleague's, and runs the comparison of two words, so that a user with no computer that runs
 cogmer can pair at all.
 
+A hosted user manages their machines on that page as a computer's page does: it lists each
+machine with its default mark, renames and removes a machine with the user's passkey on the
+signing page, and makes a machine the default, so that a user with no computer that runs cogmer
+can still shut out a machine they lost.
+
 A page left open does not keep its machine running. While the machine sleeps, the page shows
 what it last had, says that the machine is asleep and keeps trying, and a request the user makes
 on it wakes the machine, so that a user who never closes the page does not keep a machine running

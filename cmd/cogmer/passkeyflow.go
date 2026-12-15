@@ -16,7 +16,8 @@ import (
 // key is a passkey for their domain's site). The daemon's page sends the user to the
 // signing page with a record, the signing page shows it and has the passkey sign its
 // hash, and sends the user back to the daemon's page with the assertion, which the page
-// posts here. The daemon chooses every record, and a record it did not make waits for
+// posts here, or to a hosted machine's page, which posts it in its signed-in session (hostedMux).
+// The daemon chooses every record, and a record it did not make waits for
 // nothing here, so an assertion over anything else is refused.
 
 // passkeyTTL bounds how long a record waits for the passkey to sign it.
