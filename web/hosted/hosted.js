@@ -146,21 +146,28 @@ function returnPage(v) {
 // A machine the account service made for a user who has an identity comes with the record the
 // user's passkey signed of where it runs, with its user left empty, the user whose passkey signed it,
 // the passkey's credential and the user's machines the signing page remembered, which the page keeps
-// with the claim until the machine has joined, so that trying again needs no second tap (D-439; D-373,
-// the user's passkey attests where each of their machines runs).
+// with the claim until the machine has joined, so that trying again needs no second tap (D-439, a user
+// with an identity gets a hosted machine through the account service; D-373, the user's passkey
+// attests where each of their machines runs). When the user's default machine is not hosted, the add
+// page shows a box that makes the new machine the default, and default=1 or default=0 says whether it
+// was ticked, which the machine records in the user's lists once it has joined; with no box, nothing
+// is sent and nothing recorded (D-443, the user's first machine is their default machine until the
+// user designates another).
 function joinFrom(p) {
   if (!p.get('custody')) return undefined;
   try {
     const custody = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(p.get('custody').replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
     const machines = (p.get('machines') || '').split(',').filter(Boolean);
-    return { custody, user: p.get('user') || '', credential: p.get('credential') || '', machines };
+    const join = { custody, user: p.get('user') || '', credential: p.get('credential') || '', machines };
+    if (p.get('default') === '1' || p.get('default') === '0') join.default = p.get('default') === '1';
+    return join;
   } catch {
     return undefined;
   }
 }
 if (params.get('claim')) {
   claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')), join: joinFrom(params) });
-  for (const k of ['claim', 'return', 'custody', 'user', 'credential', 'machines']) params.delete(k);
+  for (const k of ['claim', 'return', 'custody', 'user', 'credential', 'machines', 'default']) params.delete(k);
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();
