@@ -152,14 +152,16 @@ func sortMachineViews(v []machineView) {
 	})
 }
 
-// joinFromList records a room named on the user's room list and not yet here, so a
-// session on another of the user's machines joins it by name (D-228). It reports
-// whether the list held the room.
+// joinFromList records a room named on the user's room list and not yet joined by a
+// session here, so a session on another of the user's machines joins it by name (D-228). A
+// room the default keeps is joined in the same way, which makes the session's choice of
+// show-only (D-200, each machine joins a room show-only or not, and its choice never changes).
+// It reports whether the list held the room.
 func joinFromList(m *Membership, id *Identity, name string, showOnly bool) (bool, error) {
 	if !id.HasUser() {
 		return false, nil
 	}
-	if _, err := m.FindRoom(name); !errors.Is(err, errNoSuchRoom) {
+	if r, err := m.FindRoom(name); !errors.Is(err, errNoSuchRoom) && (err != nil || !r.kept()) {
 		return false, nil
 	}
 	roomID, v, ok := m.RoomOnList(id.User, name)

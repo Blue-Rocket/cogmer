@@ -1,6 +1,6 @@
 # D-200 — Each machine joins a room show-only or not, and its choice never changes for that room
 
-**Date:** 2026-10-12 · **Status:** not built · **Areas:** rooms, commands, trust
+**Date:** 2026-10-12 · **Status:** active · **Areas:** rooms, commands, trust
 
 **Decision.** `create` and `join` take `--show-only`. The choice belongs to each machine and is
 made when a session there first joins the room, by creating it or by joining it, and another of

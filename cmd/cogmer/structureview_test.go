@@ -114,18 +114,20 @@ func TestAStructureOnlyRoomsPageShowsItsGuestsTurnCountsAndWhereItsTurnsAreKept(
 	}
 }
 
-// A room only the user's cloud sessions joined is held for its structure with no machine of the
-// user's keeping its turns, and its page says so.
+// A room only the user's cloud sessions joined is held for its structure, on a machine that is not
+// the default, with no machine the room list names keeping its turns, and its page says so.
 func TestThePageOfAStructureOnlyRoomNoMachineOfTheUsersKeepsSaysNoneKeepsItsTurns(t *testing.T) {
-	a := newMachine(t)
-	newCloudUser(t, a)
+	a, b := twoCloudMachines(t)
 	c := approvedTask(t, a, "room-of-the-task")
 	c.use(t)
 	if err := c.d.members.RecordRoom("room-of-the-task", "misty-canyon", false); err != nil {
 		t.Fatal(err)
 	}
 	fetchFrom(t, c, a)
-	st, _ := streamOnce(t, a, "misty-canyon")
+	keepAddresses(t, a, b)
+	b.use(t)
+	b.d.exchangeSelfLists()
+	st, _ := streamOnce(t, b, "misty-canyon")
 	if st.Structure == nil || len(st.Structure.Keepers) != 0 || st.Structure.Readable {
 		t.Errorf("the page of a room no machine of the user's keeps is %+v", st.Structure)
 	}

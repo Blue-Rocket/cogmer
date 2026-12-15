@@ -10,6 +10,6 @@
 - *The default machine joining a room when the task polls it for that room.* The user's machines would learn of rooms through two routes, the lists and the default's joining.
 - *Naming the task's key on the entry as a machine that joined the room.* A task is none of the user's machines (D-230, a cloud task or a cloud session is never a machine of the user's own), and the user's other machines would ask that key for the room's turns, which nothing answers once the session ends.
 
-**Limits.** A room that only the user's cloud sessions joined is held for its turns by none of the user's machines until the default joins it (D-443, the user's first machine is their default machine), and its entry names no machine, so the machines that record it for its structure have no machine of the user's to ask for it until then.
+**Limits.** A room that only the user's cloud sessions joined is held for its turns by none of the user's machines until the default fetches them from a session, which it can do only while a session of the room runs and the default is on (D-443, the user's first machine is their default machine), and its entry names no machine, so the machines that record it for its structure take it only through the default.
 
 **Revisit when** cloud sessions are found to end before their first fetch of the lists reaches a machine of the user's often enough that their rooms are lost.

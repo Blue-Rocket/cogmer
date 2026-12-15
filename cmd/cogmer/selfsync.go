@@ -422,9 +422,18 @@ func (d *Daemon) RunSelfLists(every time.Duration) {
 // settleDefault has this machine take itself as the user's default while the lists hold no
 // designation of a machine that counts, and sign again a designation of itself that another
 // machine made (D-443, the user's first machine is their default machine until the user designates
-// another).
+// another). The default then keeps every ordinary room it holds only for its structure, and every
+// machine and cloud session records the default as one of each ordinary room's machines (D-103, an
+// address belongs to a machine, and a room's sync targets include the default machine of each
+// guest).
 func (d *Daemon) settleDefault() {
 	if err := d.members.settleDefault(d.id); err != nil {
 		log.Printf("lists: the default machine was not settled: %v", err)
+	}
+	if err := d.members.keepAsDefault(d.id); err != nil {
+		log.Printf("lists: the rooms were not all kept on the default machine: %v", err)
+	}
+	if err := d.members.recordDefaultInRooms(d.id); err != nil {
+		log.Printf("lists: the default machine was not recorded in every room: %v", err)
 	}
 }

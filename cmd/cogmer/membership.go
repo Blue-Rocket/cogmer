@@ -227,9 +227,10 @@ CREATE TABLE IF NOT EXISTS rooms (
   -- this machine refusing to record something that has already happened.
   room_name       TEXT NOT NULL,
   -- 'joined' for a room a session here created or joined, whose turns this machine
-  -- holds, and 'structure' for a room on the user's lists that another of the user's
+  -- holds, 'structure' for a room on the user's lists that another of the user's
   -- machines joined and no session here has, of which this machine holds the
-  -- structure and none of the turns (D-442).
+  -- structure and none of the turns (D-442), and 'kept' for an ordinary room no session
+  -- here has joined, whose turns this machine holds as the user's default machine (D-443).
   state           TEXT NOT NULL,
   issued_sequence INTEGER NOT NULL DEFAULT 0,
   -- The key issued_sequence counts for. A key numbers its own events, so a cloud
@@ -242,13 +243,15 @@ CREATE TABLE IF NOT EXISTS rooms (
   -- Chosen when the room is created or joined here and fixed from then on (D-200).
   show_only       INTEGER NOT NULL DEFAULT 0
 );
--- A room held only for its structure has had no session here, so its setting is
--- made when a session first joins it, and fixed from then on (D-200). The trigger is
--- made afresh at each open, so that every store holds this form of it.
+-- A room held only for its structure, or kept as the default with no session, has had no
+-- session here, so its setting is made when a session first joins it, and fixed from then
+-- on (D-200, each machine joins a room show-only or not, and its choice never changes). A
+-- room a session joined never goes back to either. The trigger is made afresh at each
+-- open, so that every store holds this form of it.
 DROP TRIGGER IF EXISTS rooms_show_only_is_fixed;
 CREATE TRIGGER rooms_show_only_is_fixed
 BEFORE UPDATE OF show_only, state ON rooms
-WHEN OLD.state <> 'structure' AND (OLD.show_only <> NEW.show_only OR NEW.state = 'structure')
+WHEN OLD.state NOT IN ('structure', 'kept') AND (OLD.show_only <> NEW.show_only OR NEW.state IN ('structure', 'kept'))
 BEGIN
   SELECT RAISE(ABORT, 'a room''s show-only setting is fixed when the room is created or joined');
 END;
@@ -1040,16 +1043,38 @@ func (m *Membership) dropRoomRecord(roomID string) error {
 	return err
 }
 
-// roomHeldForTurns selects the rooms a session here created or joined, leaving out
-// those held only for their structure. Every reader of the rooms a session can be in,
-// that sync asks for, or whose turns this machine keeps, reads only these.
+// roomHeldForTurns selects the rooms whose turns this machine holds: those a session here
+// created or joined, and those it keeps as the user's default machine (D-443, the user's
+// first machine is their default machine until the user designates another), leaving out
+// those held only for their structure. Every reader of the rooms that sync asks for whole,
+// or whose turns this machine keeps, reads only these.
 const roomHeldForTurns = `state <> 'structure'`
 
-// Rooms lists the rooms a session here created or joined, oldest first. A room held
-// only for its structure is not among them (StructureRooms lists those).
+// Rooms lists the rooms whose turns this machine holds, oldest first: those a session here
+// created or joined, and those kept as the default with no session (SessionRooms lists the
+// first alone). A room held only for its structure is not among them (StructureRooms lists
+// those).
 func (m *Membership) Rooms() ([]Room, error) {
 	return m.roomsWhere(roomHeldForTurns)
 }
+
+// SessionRooms lists the rooms a session here created or joined, oldest first, leaving out
+// those this machine keeps as the default with no session, so that what a session or a
+// command here is told of the rooms here is what it would be told on a machine that is not
+// the default.
+func (m *Membership) SessionRooms() ([]Room, error) {
+	return m.roomsWhere(`state = '` + roomJoined + `'`)
+}
+
+// roomJoined is the state of a room a session here created or joined, and roomKept that of an
+// ordinary room the user's default machine holds the turns of with no session here (D-443).
+const (
+	roomJoined = "joined"
+	roomKept   = "kept"
+)
+
+// kept says whether r is a room this machine keeps as the user's default with no session here.
+func (r Room) kept() bool { return r.State == roomKept }
 
 // StructureRooms lists the rooms this machine holds only for their structure: rooms
 // on the user's lists that another of the user's machines joined and no session here
@@ -1267,14 +1292,15 @@ func (m *Membership) RoomMachineUsers(roomID string) []string {
 // and cannot invent its identity, so both come from the invitation.
 //
 // showOnly is the choice of the person on this machine, and it applies only when no
-// session here has joined the room before: when the room is new here, or held only for
-// its structure. A room a session here created or joined keeps what it was recorded
-// with (D-200), so the conflict clause leaves its setting alone.
+// session here has joined the room before: when the room is new here, held only for its
+// structure, or kept as the default. A room a session here created or joined keeps what
+// it was recorded with (D-200, each machine joins a room show-only or not, and its choice
+// never changes), so the conflict clause leaves its setting alone.
 func (m *Membership) RecordRoom(roomID, roomName string, showOnly bool) error {
 	_, err := m.db.Exec(`
 		INSERT INTO rooms (room_id, room_name, state, created_at, show_only) VALUES (?,?,'joined',?,?)
 		ON CONFLICT(room_id) DO UPDATE SET
-		  show_only = CASE WHEN rooms.state = 'structure' THEN excluded.show_only ELSE rooms.show_only END,
+		  show_only = CASE WHEN rooms.state IN ('structure', 'kept') THEN excluded.show_only ELSE rooms.show_only END,
 		  created_at = CASE WHEN rooms.state = 'structure' THEN excluded.created_at ELSE rooms.created_at END,
 		  state = 'joined'`,
 		roomID, roomName, time.Now().UTC().Format(time.RFC3339), boolInt(showOnly))
@@ -1298,7 +1324,37 @@ func (m *Membership) promoteRoom(self, roomID, roomName string, showOnly bool) e
 	if err := m.RecordRoom(roomID, roomName, showOnly); err != nil {
 		return err
 	}
-	if !wasStructure || !roomExists(roomID) {
+	if !wasStructure {
+		return nil
+	}
+	return m.fetchAgainstOutlines(self, roomID)
+}
+
+// keepRoom makes a room this machine holds only for its structure one it keeps as the user's
+// default machine, with no session here and no choice of show-only, which the first session
+// here to join it makes (D-443, the user's first machine is their default machine until the user
+// designates another; D-200, each machine joins a room show-only or not, and its choice never
+// changes). It then fetches the turns of the outlines it holds as promoteRoom has it, and records
+// the user as a guest, so that a room whose structure has not reached it, such as one only the
+// user's cloud sessions joined, admits the user's machines and cloud sessions that ask for it.
+func (m *Membership) keepRoom(id *Identity, roomID string) error {
+	res, err := m.db.Exec(`UPDATE rooms SET state = ? WHERE room_id = ? AND state = ?`, roomKept, roomID, roomStructure)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	if err := m.Invite(roomID, id.User); err != nil {
+		return err
+	}
+	return m.fetchAgainstOutlines(id.PeerID, roomID)
+}
+
+// fetchAgainstOutlines records, as one of a room's machines, each passkey user's machine that
+// signed a turn the room holds, as promoteRoom describes.
+func (m *Membership) fetchAgainstOutlines(self, roomID string) error {
+	if !roomExists(roomID) {
 		return nil
 	}
 	s, err := OpenStore(roomID)
@@ -1351,8 +1407,10 @@ func (e *ShowOnlyFixedError) Error() string {
 
 // CheckShowOnly refuses a request for a setting other than the one a room already
 // has here. A room not yet recorded has no setting to change.
+//
+// A room kept as the default has no setting yet, since no session here joined it.
 func (m *Membership) CheckShowOnly(roomID string, want bool) error {
-	if r, ok := m.RoomByID(roomID); ok && r.ShowOnly != want {
+	if r, ok := m.RoomByID(roomID); ok && !r.kept() && r.ShowOnly != want {
 		return &ShowOnlyFixedError{Room: r}
 	}
 	return nil
@@ -1440,10 +1498,12 @@ func (m *Membership) IssuedSequenceFor(roomID, signer string) int64 {
 // self is this machine's own key, and the only machine left out.
 //
 // A room whose guest list is computed from its events has its sync targets in
-// room_machines instead: the machines from which a session has joined it, of users
-// the list admits, and never another machine of a guest, which holds nothing of the
-// room (D-103, a room's sync targets are the machines from which a session has joined
-// it). A machine of a user the list has expelled is not asked, so the room's
+// room_machines instead: the machines from which a session has joined it, and each
+// guest's default machine, of users the list admits, and never another machine of a
+// guest, which holds nothing of the room (D-103, a room's sync targets are the machines
+// from which a session has joined it and the default machine of each guest). This user's
+// default is recorded there from the user's lists (recordDefaultInRoom), and a
+// colleague's when its own sync request is admitted. A machine of a user the list has expelled is not asked, so the room's
 // identifier is not sent to them.
 func (m *Membership) RoomPeers(roomID, self string) []string {
 	q := `

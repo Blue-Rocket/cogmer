@@ -1269,7 +1269,10 @@ func runForget(args []string) {
 func runRooms() {
 	withMembership(func(m *Membership, id *Identity) {
 		cur, hasCur := m.RoomForSession(sessionID())
-		rooms, err := m.Rooms()
+		// A room the default keeps with no session here is listed among the rooms to join, as it is
+		// on the user's other machines (D-443, the user's first machine is their default machine
+		// until the user designates another).
+		rooms, err := m.SessionRooms()
 		if err != nil {
 			log.Fatalf("rooms: %v", err)
 		}
@@ -1703,6 +1706,17 @@ func runJoin(args []string) {
 		}
 		if err != nil {
 			log.Fatal(err)
+		}
+		// A room the default keeps with no session here, which the user's room list did not
+		// name, is joined with this session's choice of show-only, as one from the list is
+		// (D-200, each machine joins a room show-only or not, and its choice never changes).
+		if r.kept() {
+			if err := m.promoteRoom(id.PeerID, r.RoomID, r.RoomName, showOnlyFlag); err != nil {
+				log.Fatalf("join: %v", err)
+			}
+			if r, err = m.FindRoom(r.RoomID); err != nil {
+				log.Fatal(err)
+			}
 		}
 		if !full {
 			// A room named on its own is one already recorded here, and the setting it

@@ -533,8 +533,8 @@ func (d *Daemon) syncTargets() []string {
 	return out
 }
 
-// heldRooms is every room this machine holds: those a session here created or joined, then
-// those it holds only for their structure (D-442, every non-cloud machine of a user holds the
+// heldRooms is every room this machine holds: those whose turns it holds, then those it holds
+// only for their structure (D-442, every non-cloud machine of a user holds the
 // structure of the user's ordinary rooms).
 func (d *Daemon) heldRooms() ([]Room, error) {
 	rooms, err := d.members.Rooms()
@@ -548,8 +548,8 @@ func (d *Daemon) heldRooms() ([]Room, error) {
 	return append(rooms, structure...), nil
 }
 
-// roomAddresses is every address a room is asked of: for a room a session here joined, the
-// machines that joined it (D-103, a room's sync targets are the machines from which a session
+// roomAddresses is every address a room is asked of: for a room whose turns this machine holds,
+// the machines that joined it (D-103, a room's sync targets are the machines from which a session
 // has joined it) and the user's machines that hold its structure apart from its turns, and
 // for a room held here only for its structure, the user's machines alone (structureAddresses).
 func (d *Daemon) roomAddresses(r Room) []string {
@@ -564,8 +564,11 @@ func (d *Daemon) roomAddresses(r Room) []string {
 // is asked of for its structure (D-442, every non-cloud machine of a user holds the structure
 // of the user's ordinary rooms): the machines that asked this one for its outlines, and, for a
 // room held here only for its structure, the machines the user's room list names as having
-// joined it, which hold its turns. A machine that holds a room's structure asks only the
-// user's own machines, and never a colleague's. A removed machine is not asked.
+// joined it and, for an ordinary room, the user's default machine, which hold its turns (D-443,
+// the user's first machine is their default machine until the user designates another). The
+// default is asked even of a room the list names no machine for, such as one only the user's
+// cloud sessions joined. A machine that holds a room's structure asks only the user's own
+// machines, and never a colleague's. A removed machine is not asked.
 func (d *Daemon) structureAddresses(r Room) []string {
 	if d.id == nil || !d.id.HasUser() {
 		return nil
@@ -575,6 +578,9 @@ func (d *Daemon) structureAddresses(r Room) []string {
 	if r.heldForStructure() {
 		if v, ok := d.members.roomEntryOf(me, r.RoomID); ok {
 			machines = append(machines, v.Machines...)
+		}
+		if def := d.members.defaultMachine(me); def != "" && !d.members.IsEnclave(r.RoomID) {
+			machines = append(machines, def)
 		}
 	}
 	if len(machines) == 0 {
@@ -596,7 +602,7 @@ func (d *Daemon) structureAddresses(r Room) []string {
 }
 
 // askedOnlyForStructure says whether addr is asked about no room for its turns: it is
-// configured for no room, and is no sync target of a room a session here joined, so that
+// configured for no room, and is no sync target of a room whose turns this machine holds, so that
 // every poll of it is for a room's structure, which this machine or the machine there holds
 // apart from its turns. Such an address is polled at the quiet rate whatever its rooms do,
 // since nobody waits on a room's structure (D-442).

@@ -453,10 +453,10 @@ type listedRoom struct {
 // and that this machine has not been offered, by name, so that a machine where no
 // session has joined one says it is there to join rather than that there are no rooms
 // (D-228, a session on another of the user's machines joins such a room by name). A
-// room held here only for its structure is among them.
+// room held here only for its structure, or kept here as the default, is among them.
 func (m *Membership) RoomsToJoin(user string) []listedRoom {
 	here := map[string]bool{}
-	if rooms, err := m.Rooms(); err == nil {
+	if rooms, err := m.SessionRooms(); err == nil {
 		for _, r := range rooms {
 			here[r.RoomID] = true
 		}
@@ -492,13 +492,8 @@ func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, show
 	if err := m.Invite(roomID, id.User); err != nil {
 		return err
 	}
-	for _, k := range v.Machines {
-		if k == id.PeerID {
-			continue
-		}
-		if err := m.RecordRoomMachine(roomID, k, id.User); err != nil {
-			return err
-		}
+	if err := m.recordListedMachines(id, roomID); err != nil {
+		return err
 	}
 	if err := m.recordColleagueRoomMachines(id, roomID); err != nil {
 		return err
@@ -551,8 +546,83 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 			errs = append(errs, err)
 		}
 	}
-	errs = append(errs, m.revertUntrusted(id, l))
+	errs = append(errs, m.revertUntrusted(id, l), m.keepAsDefault(id))
 	return errors.Join(errs...)
+}
+
+// keepAsDefault has this machine, when it is the user's default, keep every ordinary room it
+// holds only for its structure, so that it holds the turns of every ordinary room the user is in
+// with no session here (D-443, the user's first machine is their default machine until the user
+// designates another). An enclave is left as it is, since the default joins no enclave for being
+// the default (D-374, an enclave is a room type fixed at creation). A machine that stops being the
+// default keeps the rooms it kept.
+func (m *Membership) keepAsDefault(id *Identity) error {
+	if !id.HasUser() || id.Chain.IsTask() || inCloudContainer() || m.defaultMachine(id.User) != id.PeerID {
+		return nil
+	}
+	rooms, err := m.StructureRooms()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, r := range rooms {
+		if m.IsEnclave(r.RoomID) {
+			continue
+		}
+		errs = append(errs, m.keepRoom(id, r.RoomID), m.recordListedMachines(id, r.RoomID))
+	}
+	return errors.Join(errs...)
+}
+
+// recordListedMachines records, as a room's machines here, those of the user's machines that the
+// user's room list names as having joined it, and the user's default machine, which holds the
+// turns of every ordinary room (D-103, an address belongs to a machine, and a room's sync targets
+// include the default machine of each guest), so that a turn written here reaches the default and
+// the default's reaches this machine. A cloud session records them too, so that a turn it writes
+// reaches the default while the session runs.
+func (m *Membership) recordListedMachines(id *Identity, roomID string) error {
+	if !id.HasUser() {
+		return nil
+	}
+	v, _ := m.roomEntryOf(id.User, roomID)
+	for _, k := range v.Machines {
+		if k == id.PeerID {
+			continue
+		}
+		if err := m.RecordRoomMachine(roomID, k, id.User); err != nil {
+			return err
+		}
+	}
+	return m.recordDefaultInRoom(id, roomID)
+}
+
+// recordDefaultInRooms records the user's default machine in every room whose turns this machine
+// holds, as recordDefaultInRoom does for one.
+func (m *Membership) recordDefaultInRooms(id *Identity) error {
+	rooms, err := m.Rooms()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, r := range rooms {
+		errs = append(errs, m.recordDefaultInRoom(id, r.RoomID))
+	}
+	return errors.Join(errs...)
+}
+
+// recordDefaultInRoom records the user's default machine as one of an ordinary room's machines
+// here, at the address its requests gave or else at its domain's relay by its key, as a machine
+// that signed a turn here is recorded (recordTurnMachine). An enclave records it only when the
+// default joined the enclave, which the user's room list then names (D-374).
+func (m *Membership) recordDefaultInRoom(id *Identity, roomID string) error {
+	if !id.HasUser() || m.IsEnclave(roomID) {
+		return nil
+	}
+	def := m.defaultMachine(id.User)
+	if def == "" {
+		return nil
+	}
+	return m.recordTurnMachine(id.PeerID, roomID, def, id.User)
 }
 
 // revertUntrusted undoes here what a change applied earlier made, once no trusted
@@ -652,13 +722,8 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 		}
 		return nil
 	}
-	for _, k := range v.Machines {
-		if k == id.PeerID {
-			continue
-		}
-		if err := m.RecordRoomMachine(roomID, k, id.User); err != nil {
-			return err
-		}
+	if err := m.recordListedMachines(id, roomID); err != nil {
+		return err
 	}
 	return m.recordColleagueRoomMachines(id, roomID)
 }

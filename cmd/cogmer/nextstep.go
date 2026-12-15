@@ -82,7 +82,10 @@ func nextStepLine(m *Membership, id *Identity) string {
 		return ""
 	}
 	j.Peers = len(known)
-	if rooms, err := m.Rooms(); err == nil && len(rooms) > 0 {
+	// A room the default keeps with no session here is not one the user made or joined here, so a
+	// session on the default is told what it would be told on another machine (D-443, the user's
+	// first machine is their default machine until the user designates another).
+	if rooms, err := m.SessionRooms(); err == nil && len(rooms) > 0 {
 		j.MachineRoom = true
 	}
 	for _, p := range known {

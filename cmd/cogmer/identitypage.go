@@ -282,7 +282,9 @@ func (d *Daemon) identityState() identityState {
 // machine records when that machine's request for the room passes admission (D-103, a room's sync
 // targets are the machines from which a session has joined it).
 func (d *Daemon) identitySteps(now time.Time) nextStepView {
-	rooms, err := d.members.Rooms()
+	// A room the default keeps with no session here is no step the user took on this machine
+	// (D-443, the user's first machine is their default machine until the user designates another).
+	rooms, err := d.members.SessionRooms()
 	if err != nil || len(rooms) == 0 {
 		return nextStepView{Step: "room"}
 	}

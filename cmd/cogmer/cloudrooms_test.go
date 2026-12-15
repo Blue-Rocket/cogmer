@@ -149,8 +149,10 @@ func TestARoomACloudTaskFoundedReachesTheListsAtItsFirstFetch(t *testing.T) {
 	if !ok || !v.Cloud || len(v.Machines) != 0 || v.Name != founded.RoomName {
 		t.Fatalf("the lists hold the founded room %s as %+v, %v", room, v, ok)
 	}
-	if got := structureRoomIDs(t, a.d.members); !slices.Contains(got, room) {
-		t.Errorf("the answering machine holds %v for their structure, without the founded room", got)
+	// The answering machine is the user's only one, and so their default, which keeps the room
+	// (D-443, the user's first machine is their default machine until the user designates another).
+	if r, ok := a.d.members.RoomByID(room); !ok || !r.kept() {
+		t.Errorf("the answering machine, the user's default, does not keep the founded room: %+v, %v", r, ok)
 	}
 }
 
@@ -315,19 +317,21 @@ func TestAPausedTasksFetchWritesNoRoom(t *testing.T) {
 	}
 }
 
-// The rooms pane lists a room only the user's cloud sessions joined, which no machine of the user's
-// holds, as one the page cannot read, since every page lists every room on the user's room list.
+// The rooms pane of a machine that is not the default lists a room only the user's cloud sessions
+// joined, which the room list names no machine for, as one the page cannot read, since every page
+// lists every room on the user's room list.
 func TestTheRoomsPaneListsARoomOnlyACloudSessionJoined(t *testing.T) {
-	a := newMachine(t)
-	newCloudUser(t, a)
+	a, b := twoCloudMachines(t)
 	c := approvedTask(t, a, "room-of-the-task")
 	c.use(t)
 	if err := c.d.members.RecordRoom("room-of-the-task", "misty-canyon", false); err != nil {
 		t.Fatal(err)
 	}
 	fetchFrom(t, c, a)
-	a.use(t)
-	rooms, err := a.d.roomSummaries()
+	keepAddresses(t, a, b)
+	b.use(t)
+	b.d.exchangeSelfLists()
+	rooms, err := b.d.roomSummaries()
 	if err != nil {
 		t.Fatal(err)
 	}
