@@ -170,6 +170,10 @@ A machine that holds a room's turns takes a turn only when its text matches the 
 the room's structure holds for it, so that a turn fetched later from any machine is the turn
 that was written.
 
+A machine where a session joins a room it held only for its structure fetches the room's turns
+from any machine that holds them, a colleague's included, so that the session has the room's
+conversation while none of the user's other machines that hold it is on.
+
 An enclave's structure reaches only the user's machines that the enclave admits, which pass it
 among themselves, so that an operator the enclave does not allow learns nothing of it and each
 admitted machine can act on a removal there. An enclave that the user joined only from cloud
@@ -1595,11 +1599,12 @@ silence about turns never delivered at all.
 A receiving machine tells redelivery from conflict, because the obvious implementation
 treats them alike and only one of them is harmless.
 
-An event whose machine and sequence number the receiver already holds, with the same
-event identifier, is ordinary redelivery and is ignored. That is what makes
+An event the receiver already holds, the same in everything its signature covers, is
+ordinary redelivery and is ignored. That is what makes
 anti-entropy and relaying safe to repeat.
 
-The same machine and sequence number with a different event identifier is not a
+An event that shares its machine and sequence number, or its event identifier, with one
+the receiver holds, and differs from it in anything its signature covers, is not a
 duplicate. It means a machine has lost its state or an event has been forged, and it is
 reported and kept. Absorbing it would lose it for good, since the sender believes it
 shared the event and the receiver reports holding a higher sequence than the sender

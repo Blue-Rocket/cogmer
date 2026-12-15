@@ -236,7 +236,7 @@ func (d *Daemon) lacksStructure(store *Store, roomID string, have map[string]int
 		k := e.signerKey()
 		run, ok := runs[k]
 		if !ok {
-			if run, err = store.runFrom(roomID, k, have[k]); err != nil {
+			if run, err = store.runFrom(roomID, k, have[k], heldOutlines); err != nil {
 				return false, err
 			}
 			runs[k] = run

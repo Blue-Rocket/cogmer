@@ -1281,6 +1281,43 @@ func (m *Membership) RecordRoom(roomID, roomName string, showOnly bool) error {
 	return err
 }
 
+// promoteRoom records that a session here joined a room, as RecordRoom does, and, when this
+// machine held the room only for its structure, makes it fetch the turns of the outlines it
+// holds (D-442, every non-cloud machine of a user holds the structure of the user's ordinary
+// rooms). The room's poll then counts an outline as not held (SyncState), so it asks for each
+// such turn whole and takes it only when it hashes to the outline's digest (Insert), and asks
+// it of the room's sync targets, among them each passkey user's machine that signed a turn the
+// room holds, recorded as learnRoomMachine records one, so that the turns come from a
+// colleague's machine while none of the user's machines that hold them is on (D-103, an
+// address belongs to a machine and is stored in one place). A machine that signed only changes
+// to the room's guest list or cutoffs is not recorded, since a machine that holds a room only
+// for its structure signs cutoffs there and serves a colleague nothing (D-442). self is this
+// machine's key.
+func (m *Membership) promoteRoom(self, roomID, roomName string, showOnly bool) error {
+	_, wasStructure := m.StructureRoomByID(roomID)
+	if err := m.RecordRoom(roomID, roomName, showOnly); err != nil {
+		return err
+	}
+	if !wasStructure || !roomExists(roomID) {
+		return nil
+	}
+	s, err := OpenStore(roomID)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	signers, err := s.turnSigners(roomID)
+	if err != nil {
+		return err
+	}
+	for _, k := range signers {
+		if err := m.recordTurnMachine(self, roomID, k[0], k[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // RecordStructure records a room on the user's lists as held here for its structure,
 // when this machine does not hold it already (D-442). The row makes no choice of
 // show-only, which the first session here to join the room makes (D-200).

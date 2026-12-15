@@ -352,7 +352,7 @@ func (d *Daemon) skipFor(store *Store, addr, room string, have map[string]int64)
 		if have[k] >= p {
 			continue
 		}
-		run, err := store.runFrom(room, k, p)
+		run, err := store.runFrom(room, k, p, heldWhole)
 		if err != nil {
 			return nil, err
 		}

@@ -700,7 +700,13 @@ func (d *Daemon) pullRoomPage(client *http.Client, addr string, room Room) (int,
 	}
 	d.mu.Lock()
 	d.reviewRefusals(store, room.RoomID)
-	have, err := store.SyncState(room.RoomID)
+	// A room held here only for its structure counts the outlines it holds, and a room a
+	// session here joined asks for the turns of those outlines whole (D-442).
+	state := store.SyncState
+	if room.heldForStructure() {
+		state = store.StructureState
+	}
+	have, err := state(room.RoomID)
 	d.mu.Unlock()
 	if err != nil {
 		return 0, nil, false, err
@@ -1098,30 +1104,36 @@ func (d *Daemon) learnRoomMachine(roomID string, ev *Event) {
 	if _, ok := d.members.RoomByID(roomID); !ok {
 		return
 	}
-	machine, user := ev.signerKey(), ev.PeerID
-	if machine == user || machine == d.id.PeerID || !IsP256ID(user) || d.members.IsRoomMachine(roomID, machine) {
-		return
+	if err := d.members.recordTurnMachine(d.id.PeerID, roomID, ev.signerKey(), ev.PeerID); err != nil {
+		log.Printf("sync: could not record %s in the room: %v", PeerName(ev.signerKey()), err)
 	}
-	if _, ok := d.members.UserState(user, nil).Machines[machine]; !ok {
-		return
+}
+
+// recordTurnMachine is learnRoomMachine for a machine that signed an event of the user's held
+// in roomID: when it is a passkey user's machine that the user's chain certifies, and is neither
+// self nor recorded in the room, it is recorded as one of the room's machines, at the address
+// its requests gave or else at its domain's relay by its key.
+func (m *Membership) recordTurnMachine(self, roomID, machine, user string) error {
+	if machine == user || machine == self || !IsP256ID(user) || m.IsRoomMachine(roomID, machine) {
+		return nil
+	}
+	if _, ok := m.UserState(user, nil).Machines[machine]; !ok {
+		return nil
 	}
 	_, domain, err := splitUserID(user)
 	if err != nil {
-		return
+		return nil
 	}
 	pub, err := PublicFromPeerID(machine)
 	if err != nil {
-		return
+		return nil
 	}
-	if e, _ := d.members.MachineEndpoint(machine); e == "" {
-		if err := d.members.SetMachineEndpoint(machine, user, relayEndpoint(pub, domain)); err != nil {
-			log.Printf("sync: could not record where %s listens: %v", PeerName(machine), err)
-			return
+	if e, _ := m.MachineEndpoint(machine); e == "" {
+		if err := m.SetMachineEndpoint(machine, user, relayEndpoint(pub, domain)); err != nil {
+			return fmt.Errorf("recording where it listens: %w", err)
 		}
 	}
-	if err := d.members.RecordRoomMachine(roomID, machine, user); err != nil {
-		log.Printf("sync: could not record that %s is in the room: %v", PeerName(machine), err)
-	}
+	return m.RecordRoomMachine(roomID, machine, user)
 }
 
 // outlineAskerRefusal says why a request for a room's outlines is refused, and is nil when its

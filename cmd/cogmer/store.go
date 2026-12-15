@@ -150,11 +150,23 @@ CREATE INDEX IF NOT EXISTS idx_events_room_time ON events(room_id, timestamp, ev
 CREATE INDEX IF NOT EXISTS idx_events_room_signer_time ON events(room_id, signer, timestamp, peer_sequence);
 
 -- For each signer of a room, the highest sequence up to which the room holds every
--- one of the signer's events, as the last poll found it. A poll reads the signer's
--- events from there, so that its cost is that of what arrived since and not of the
--- room's history. A store made before this table gains it when it opens, empty, and
+-- one of the signer's events with its text, as the last poll found it. A poll reads the
+-- signer's events from there, so that its cost is that of what arrived since and not of
+-- the room's history. A store made before this table gains it when it opens, empty, and
 -- the first poll fills it.
 CREATE TABLE IF NOT EXISTS held_runs (
+  room_id TEXT NOT NULL,
+  signer  TEXT NOT NULL,
+  through INTEGER NOT NULL,
+  PRIMARY KEY (room_id, signer)
+);
+
+-- held_runs for a room held only for its structure, where a row that holds an event's
+-- outline counts as held (D-442, every non-cloud machine of a user holds the structure of
+-- the user's ordinary rooms). It is kept apart so that a room a session here joins, which
+-- then asks for those events whole, starts from runs that never counted an outline, whatever
+-- a poll for outlines still running writes here.
+CREATE TABLE IF NOT EXISTS held_outline_runs (
   room_id TEXT NOT NULL,
   signer  TEXT NOT NULL,
   through INTEGER NOT NULL,
@@ -877,16 +889,45 @@ func (s *Store) commitPendingRow(sessionID, promptID, idsJSON string) (int, erro
 // (TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory).
 const (
 	nextSignerQuery = `SELECT signer FROM events WHERE room_id = ? AND signer > ? ORDER BY signer LIMIT 1`
-	// heldQuery asks whether one sequence of a signer is held.
-	heldQuery = `SELECT 1 FROM events WHERE room_id = ? AND signer = ? AND peer_sequence = ?`
-	// runEndQuery is the first held sequence of a signer after the one given whose
-	// successor is not held, which, when the sequence after the one given is held, is
+	// heldQuery asks whether one sequence of a signer is held with its text. A row that
+	// holds only the event's outline is not, so that a room a session here joined asks for
+	// the event whole (D-442, every non-cloud machine of a user holds the structure of the
+	// user's ordinary rooms).
+	heldQuery = `SELECT 1 FROM events WHERE room_id = ? AND signer = ? AND peer_sequence = ? AND content IS NOT NULL`
+	// runEndQuery is the first sequence of a signer held with its text after the one given
+	// whose successor is not, which, when the sequence after the one given is held, is
 	// where the run that starts there ends. It reads the index from the sequence given
 	// up to that end and stops there.
-	runEndQuery = `SELECT e.peer_sequence FROM events e WHERE e.room_id = ? AND e.signer = ? AND e.peer_sequence > ?
+	runEndQuery = `SELECT e.peer_sequence FROM events e WHERE e.room_id = ? AND e.signer = ? AND e.peer_sequence > ? AND e.content IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM events f WHERE f.room_id = e.room_id AND f.signer = e.signer AND f.peer_sequence = e.peer_sequence + 1 AND f.content IS NOT NULL)
+		ORDER BY e.peer_sequence LIMIT 1`
+	// heldOutlineQuery and runEndOutlineQuery are heldQuery and runEndQuery for a room held
+	// only for its structure, where a row that holds an outline counts as held.
+	heldOutlineQuery   = `SELECT 1 FROM events WHERE room_id = ? AND signer = ? AND peer_sequence = ?`
+	runEndOutlineQuery = `SELECT e.peer_sequence FROM events e WHERE e.room_id = ? AND e.signer = ? AND e.peer_sequence > ?
 		AND NOT EXISTS (SELECT 1 FROM events f WHERE f.room_id = e.room_id AND f.signer = e.signer AND f.peer_sequence = e.peer_sequence + 1)
 		ORDER BY e.peer_sequence LIMIT 1`
 )
+
+// heldForm says whether a row that holds only an event's outline counts as held: in a room
+// held only for its structure it does, and in a room a session here joined it does not, so
+// that the event is asked for whole (D-442, every non-cloud machine of a user holds the
+// structure of the user's ordinary rooms).
+type heldForm bool
+
+const (
+	heldWhole    heldForm = false
+	heldOutlines heldForm = true
+)
+
+// queries is the two queries a run is read through in this form, and the table its runs
+// are kept in.
+func (f heldForm) queries() (held, runEnd, runs string) {
+	if f == heldOutlines {
+		return heldOutlineQuery, runEndOutlineQuery, "held_outline_runs"
+	}
+	return heldQuery, runEndQuery, "held_runs"
+}
 
 // eventsAfterQuery reads the events after a sequence for each of n signers, each
 // condition naming the room, a signer and the sequence the asker holds.
@@ -916,7 +957,23 @@ func eventsAfterQuery(n int) string {
 // conflict counts as held too, so that an event whose identifier another event holds
 // is quarantined once rather than asked for on every poll (D-027, a sequence
 // conflict is quarantined).
+//
+// A row that holds only an event's outline is not held, so that a room a session here
+// joined asks for the turns of the outlines it held for the room's structure, and takes each
+// only when it hashes to the outline's digest (Insert). StructureState counts it.
 func (s *Store) SyncState(room string) (map[string]int64, error) {
+	return s.syncState(room, heldWhole)
+}
+
+// StructureState is SyncState for a room held only for its structure, where a row that holds
+// an event's outline counts as held (D-442, every non-cloud machine of a user holds the
+// structure of the user's ordinary rooms).
+func (s *Store) StructureState(room string) (map[string]int64, error) {
+	return s.syncState(room, heldOutlines)
+}
+
+func (s *Store) syncState(room string, form heldForm) (map[string]int64, error) {
+	_, _, runsTable := form.queries()
 	// Refused and quarantined sequences are few, and are read whole.
 	extra := map[string]map[int64]bool{}
 	for _, q := range []struct {
@@ -968,7 +1025,7 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 		}
 	}
 	runs := map[string]int64{}
-	rows, err := s.db.Query(`SELECT signer, through FROM held_runs WHERE room_id = ?`, room)
+	rows, err := s.db.Query(`SELECT signer, through FROM `+runsTable+` WHERE room_id = ?`, room)
 	if err != nil {
 		return nil, err
 	}
@@ -988,12 +1045,12 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 	state := map[string]int64{}
 	for _, k := range signers {
 		from := max(runs[k], dropped[k])
-		stored, err := s.runFrom(room, k, from)
+		stored, err := s.runFrom(room, k, from, form)
 		if err != nil {
 			return nil, err
 		}
 		if stored > runs[k] {
-			if _, err := s.db.Exec(`INSERT INTO held_runs (room_id, signer, through) VALUES (?,?,?)
+			if _, err := s.db.Exec(`INSERT INTO `+runsTable+` (room_id, signer, through) VALUES (?,?,?)
 				ON CONFLICT(room_id, signer) DO UPDATE SET through = MAX(through, excluded.through)`,
 				room, k, stored); err != nil {
 				return nil, err
@@ -1004,7 +1061,7 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 			for extra[k][at+1] {
 				at++
 			}
-			if at, err = s.runFrom(room, k, at); err != nil {
+			if at, err = s.runFrom(room, k, at, form); err != nil {
 				return nil, err
 			}
 		}
@@ -1028,10 +1085,11 @@ func (s *Store) SyncState(room string) (map[string]int64, error) {
 }
 
 // runFrom is the highest sequence of signer up to which room holds every stored
-// event, given that it holds every one up to after.
-func (s *Store) runFrom(room, signer string, after int64) (int64, error) {
+// event, in form, given that it holds every one up to after.
+func (s *Store) runFrom(room, signer string, after int64, form heldForm) (int64, error) {
+	heldQ, runEndQ, _ := form.queries()
 	var one int
-	err := s.db.QueryRow(heldQuery, room, signer, after+1).Scan(&one)
+	err := s.db.QueryRow(heldQ, room, signer, after+1).Scan(&one)
 	if err == sql.ErrNoRows {
 		return after, nil
 	}
@@ -1039,10 +1097,31 @@ func (s *Store) runFrom(room, signer string, after int64) (int64, error) {
 		return after, err
 	}
 	var end int64
-	if err := s.db.QueryRow(runEndQuery, room, signer, after).Scan(&end); err != nil {
+	if err := s.db.QueryRow(runEndQ, room, signer, after).Scan(&end); err != nil {
 		return after, err
 	}
 	return end, nil
+}
+
+// turnSigners is every key that signed a turn of room, whole or as its outline, each with the
+// peer its turns name. A key that signed only changes to the room's guest list or cutoffs is
+// not among them.
+func (s *Store) turnSigners(room string) ([][2]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT signer, peer_id FROM events WHERE room_id = ? AND event_type IN `+turnTypesSQL+`
+		ORDER BY signer, peer_id`, room)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var k [2]string
+		if err := rows.Scan(&k[0], &k[1]); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }
 
 // signers is every key that signed an event of room, found by stepping through the

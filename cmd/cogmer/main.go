@@ -1637,7 +1637,7 @@ func runJoin(args []string) {
 		if full {
 			// A room learned from an invitation: the guest did not create it, so
 			// its identity comes from the invitation rather than being invented.
-			if err := m.RecordRoom(roomID, name, showOnly); err != nil {
+			if err := m.promoteRoom(id.PeerID, roomID, name, showOnly); err != nil {
 				log.Fatalf("join: %v", err)
 			}
 			if err := m.RecordEnclaveFounding(roomID, founding); err != nil {

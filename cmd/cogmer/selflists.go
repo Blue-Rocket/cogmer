@@ -434,7 +434,7 @@ func (m *Membership) RoomsToJoin(user string) []listedRoom {
 // joined by any of the user's machines is fetched from the machine that offered it,
 // as an offer accepted here would be.
 func (m *Membership) JoinFromList(id *Identity, roomID string, v roomEntry, showOnly bool) error {
-	if err := m.RecordRoom(roomID, firstNonEmpty(v.Name, roomID), showOnly); err != nil {
+	if err := m.promoteRoom(id.PeerID, roomID, firstNonEmpty(v.Name, roomID), showOnly); err != nil {
 		return err
 	}
 	if err := m.RecordEnclaveFounding(roomID, v.Enclave); err != nil {

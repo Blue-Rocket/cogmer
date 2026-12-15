@@ -180,7 +180,8 @@ func TestAnIdlePollReadsNeitherTheRoomsContentNorSortsItsHistory(t *testing.T) {
 		}
 		return strings.Join(lines, "\n")
 	}
-	for name, q := range map[string]string{"whether a sequence is held": heldQuery, "where a run ends": runEndQuery} {
+	for name, q := range map[string]string{"whether a sequence is held": heldQuery, "where a run ends": runEndQuery,
+		"whether a sequence is held as an outline": heldOutlineQuery, "where a run of outlines ends": runEndOutlineQuery} {
 		args := []any{"test", "peer-alice", 39}
 		state := plan(q, args...)
 		if !strings.Contains(state, "signer=? AND peer_sequence>?)") && !strings.Contains(state, "signer=? AND peer_sequence=?)") {

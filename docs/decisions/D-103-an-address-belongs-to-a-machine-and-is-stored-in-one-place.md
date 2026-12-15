@@ -14,7 +14,7 @@ this machine written explicitly. A machine that holds only a room's structure po
 user's own machines for it (D-442, every non-cloud machine of a user holds the structure of
 the user's ordinary rooms). A colleague's machine learns the address of a machine newly
 joined to the room from the signed address in that machine's sync requests (D-160, the address
-in a sync request is signed). A passkey user's machine whose turn this machine stores, relayed by another machine, also counts as one that joined the room, reached at the relay of its user's domain by its key until one of its sync requests gives an address (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name).
+in a sync request is signed). A passkey user's machine whose turn this machine stores, relayed by another machine, or whose turn this machine holds as an outline when a session here joins a room it held only for its structure, also counts as one that joined the room, reached at the relay of its user's domain by its key until one of its sync requests gives an address (D-342, a machine is reached through its domain's relay or at a hosted machine's certified public name), so that the turns of the outlines it held reach it from a colleague's machine while none of the user's machines that hold them is on. A machine that signed only changes to the room's guest list or cutoffs does not count, since a machine that holds a room only for its structure signs cutoffs there and answers a colleague's poll with no event (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms).
 
 **Support.**
 - An address that arrives with an identity was stored in a table with no column for its owner,
