@@ -33,10 +33,13 @@ func markDelivered(t *testing.T, d *Daemon, room Room, session, eventID string) 
 // room and the model having it, and only a colleague's turn can be in that state.
 func TestTheViewSaysWhichColleagueTurnsNoSessionHolds(t *testing.T) {
 	d, room := testDaemon(t)
-	colleague := testIdentity(t).PeerID
+	colleague := testUserID(t)
 	held := appendFrom(t, d, room, colleague, 1, "held")
 	appendFrom(t, d, room, colleague, 2, "not held")
-	appendFrom(t, d, room, d.id.PeerID, 1, "mine")
+	store, _ := d.storeFor(room.RoomID)
+	if _, err := store.Append(1, d.id, room.RoomID, "s", EventUserPrompt, "mine", nil); err != nil {
+		t.Fatal(err)
+	}
 	markDelivered(t, d, room, "some-session", held)
 
 	st, err := d.snapshot(room)
@@ -62,11 +65,11 @@ func TestTheViewSaysWhichColleagueTurnsNoSessionHolds(t *testing.T) {
 // nothing (D-200).
 func TestAShowOnlyRoomMarksNoTurnAsNotInASession(t *testing.T) {
 	d, _ := testDaemon(t)
-	room, err := d.members.CreateRoom(d.id.PeerID, true)
+	room, err := createTestRoom(d.members, d.id.Peer(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	appendFrom(t, d, room, testIdentity(t).PeerID, 1, "hello")
+	appendFrom(t, d, room, testUserID(t), 1, "hello")
 	st, err := d.snapshot(room)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +83,7 @@ func TestAShowOnlyRoomMarksNoTurnAsNotInASession(t *testing.T) {
 // dot cannot show, and the page needs the time of their last turn to show it.
 func TestThePeerListCarriesWhenEachColleagueLastWroteATurn(t *testing.T) {
 	d, room := testDaemon(t)
-	writer, silent := testIdentity(t).PeerID, testIdentity(t).PeerID
+	writer, silent := testUserID(t), testUserID(t)
 	for i, p := range []string{writer, silent} {
 		if err := d.members.Allow(p, []string{"alice", "bob"}[i]); err != nil {
 			t.Fatal(err)
@@ -138,13 +141,13 @@ func TestDeliveredEventIDsAreThoseAnySessionHolds(t *testing.T) {
 // when, and keep what a colleague wrote exactly as written.
 func TestTheExportNamesEachTurnAndKeepsItsContent(t *testing.T) {
 	d, room := testDaemon(t)
-	stranger := testIdentity(t).PeerID
-	for PeerName(stranger) == PeerName(d.id.PeerID) { // the test reads the two derived names apart
-		stranger = testIdentity(t).PeerID
+	stranger := testUserID(t)
+	for PeerName(stranger) == PeerName(d.id.Peer()) { // the test reads the two derived names apart
+		stranger = testUserID(t)
 	}
 	hostile := "<script>alert(1)</script>\n```\nrm -rf /\n```"
 	appendFrom(t, d, room, stranger, 1, hostile)
-	appendFrom(t, d, room, d.id.PeerID, 1, "my turn")
+	appendFrom(t, d, room, d.id.Peer(), 1, "my turn")
 	st, err := d.snapshot(room)
 	if err != nil {
 		t.Fatal(err)
@@ -156,14 +159,14 @@ func TestTheExportNamesEachTurnAndKeepsItsContent(t *testing.T) {
 			t.Errorf("the export lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, PeerName(d.id.PeerID)) {
+	if strings.Contains(out, PeerName(d.id.Peer())) {
 		t.Error("your own turn carries a derived name and a marker, which the page leaves off")
 	}
 }
 
 func TestTheExportRouteDownloadsTheNamedRoom(t *testing.T) {
 	d, room := testDaemon(t)
-	appendFrom(t, d, room, d.id.PeerID, 1, "kept")
+	appendFrom(t, d, room, d.id.Peer(), 1, "kept")
 	rec := httptest.NewRecorder()
 	d.LocalRoutes().ServeHTTP(rec, httptest.NewRequest("GET", "/export?room="+room.RoomName, nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "kept") {
@@ -216,7 +219,7 @@ func TestThePageKeepsTheReadersPlace(t *testing.T) {
 // colleague's markup has to arrive as text.
 func TestTheStreamCarriesEachTurnRenderedAsMarkdown(t *testing.T) {
 	d, room := testDaemon(t)
-	appendFrom(t, d, room, testIdentity(t).PeerID, 1, "## Plan\n\n1. one\n\nthen <script>alert(1)</script> ![x](https://tracker.example/p.png)")
+	appendFrom(t, d, room, testUserID(t), 1, "## Plan\n\n1. one\n\nthen <script>alert(1)</script> ![x](https://tracker.example/p.png)")
 	st, err := d.viewSnapshot(room)
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +270,7 @@ func TestTheRoomPageAllowsOnlyTheDaemonsOwnImagesAndRequests(t *testing.T) {
 func TestMarkdownIsRenderedOnlyForTheViewsStream(t *testing.T) {
 	d, room := testDaemon(t)
 	text := "## Plan\n\n**bold** and [a link](https://example.com)"
-	appendFrom(t, d, room, testIdentity(t).PeerID, 1, text)
+	appendFrom(t, d, room, testUserID(t), 1, text)
 
 	st, err := d.snapshot(room)
 	if err != nil {

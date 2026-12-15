@@ -1090,17 +1090,19 @@ func (d *Daemon) appendLocal(store *Store, room Room, sessionID, kind, content s
 	// two reads of it, as a task's is when the user's passkey approves it (D-386, a cloud task is
 	// certified by one passkey assertion that also approves it for its first room).
 	id := d.id
+	// Every event is signed for the machine's user, so a machine before its user signs in
+	// writes none (D-239, an event a machine signs for its user names the user and the signing key).
+	if !id.HasUser() {
+		return nil, errors.New("this machine has no user yet, so it writes no event")
+	}
 	seq, err := d.members.ReserveSequence(room.RoomID, id.PeerID)
 	if err != nil {
 		return nil, err
 	}
-	// A machine that speaks for a user names the removals it holds for the user, so
-	// that a colleague lacking one fetches it before giving the turn to an assistant
-	// (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched). A machine with no user identity names none and signs as it always has.
-	var removals []string
-	if id.HasUser() {
-		removals = d.members.RemovalsSeen(id.User)
-	}
+	// The event names the removals the machine holds for its user, so that a colleague
+	// lacking one fetches it before giving the turn to an assistant (D-221, an event whose
+	// removal notices the receiver lacks is withheld from the assistant until fetched).
+	removals := d.members.RemovalsSeen(id.User)
 	if isTurnType(kind) {
 		meta = d.enclaveMeta(room.RoomID, meta)
 		// A link to this session's page reads the room, and reaches nobody through a turn

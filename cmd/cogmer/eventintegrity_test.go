@@ -18,9 +18,9 @@ func TestAnEventSignedForAnotherRoomIsRejected(t *testing.T) {
 	b := newOfflinePeer(t, room, "misty-canyon")
 	introduce(t, a, b, room)
 
-	elsewhere := Event{EventID: "elsewhere-1", PeerID: a.d.id.PeerID, PeerSequence: 1, RoomID: "room-other",
+	elsewhere := Event{EventID: "elsewhere-1", PeerSequence: 1, RoomID: "room-other",
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano), EventType: EventUserPrompt, Content: "said in another room"}
-	elsewhere.Sign(a.d.id.private)
+	signFor(&elsewhere, a.d.id)
 	relay := servePeerTLSHandler(t, a.d, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room, Events: []wireEvent{toWire(elsewhere)}})
 	}))
@@ -144,10 +144,10 @@ func outlineOf(t *testing.T, e Event) Event {
 // An outline verifies over the bytes its whole event does, and survives the wire as an outline. An
 // outline that carries text, or whose digest is not its event's, is refused.
 func TestAnOutlineVerifiesOverTheSameBytesAsItsEvent(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	e := *signed(t, id, "the whole turn")
 	e.Metadata = json.RawMessage(`{"images":[]}`)
-	e.Sign(id.private)
+	signFor(&e, id)
 	o := fromWire(toWire(outlineOf(t, e)))
 	if !o.Outline || o.Content != "" || o.Metadata != nil {
 		t.Fatalf("the outline came off the wire as %+v", o)
@@ -175,11 +175,11 @@ func TestAnOutlineVerifiesOverTheSameBytesAsItsEvent(t *testing.T) {
 // digest, and one whose text hashes to another is a conflict.
 func TestARowHeldAsAnOutlineTakesOnlyTextThatHashesToItsDigest(t *testing.T) {
 	s := testStore(t)
-	id := testIdentity(t)
-	e := Event{EventID: "evt-1", PeerID: id.PeerID, PeerSequence: 1, RoomID: "test",
+	id := testMachine(t)
+	e := Event{EventID: "evt-1", PeerSequence: 1, RoomID: "test",
 		Timestamp: "2026-12-15T00:00:00Z", EventType: EventUserPrompt, Content: "what was said",
 		Metadata: json.RawMessage(`{"n":1}`)}
-	e.Sign(id.private)
+	signFor(&e, id)
 	o := outlineOf(t, e)
 	if res, err := s.Insert(&o); err != nil || res != InsertStored {
 		t.Fatalf("the outline was %v: %v", res, err)

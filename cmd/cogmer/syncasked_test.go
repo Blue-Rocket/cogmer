@@ -44,8 +44,8 @@ func TestAPullNamesToEachListeningAddressOnlyTheRoomsItsOwnerIsAGuestOf(t *testi
 	}
 	d := &Daemon{id: self, members: m, stores: map[string]*Store{}}
 	t.Cleanup(d.closeStores)
-	roomA, _ := m.CreateRoom(self.Peer(), false)
-	roomB, _ := m.CreateRoom(self.Peer(), false)
+	roomA, _ := createTestRoom(m, self.Peer(), false)
+	roomB, _ := createTestRoom(m, self.Peer(), false)
 
 	asked := map[string]*askedLog{}
 	guestOf := map[string][]string{"alice": {roomA.RoomID}, "bob": {roomB.RoomID}}
@@ -90,7 +90,7 @@ func TestEveryGuestIsAskedWhileTheOthersWaitOnTheirTimeouts(t *testing.T) {
 	if err := m.Allow(self.Peer(), "self"); err != nil {
 		t.Fatal(err)
 	}
-	room, _ := m.CreateRoom(self.Peer(), false)
+	room, _ := createTestRoom(m, self.Peer(), false)
 	release := make(chan struct{})
 	defer close(release)
 	d := &Daemon{id: self, members: m, stores: map[string]*Store{}}

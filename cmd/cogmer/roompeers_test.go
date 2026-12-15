@@ -7,11 +7,11 @@ import "testing"
 // about the room.
 func TestARoomPageReportsOnlyThatRoomsGuests(t *testing.T) {
 	d, first := testDaemon(t)
-	second, err := d.members.CreateRoom(d.id.PeerID, false)
+	second, err := createTestRoom(d.members, d.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inFirst, inSecond := testIdentity(t), testIdentity(t)
+	inFirst, inSecond := testMachine(t), testMachine(t)
 	for _, c := range []struct {
 		peer *Identity
 		name string

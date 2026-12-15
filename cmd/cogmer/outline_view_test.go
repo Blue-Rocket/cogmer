@@ -11,13 +11,13 @@ import (
 // as its outline, and returns the two.
 func storeOutline(t *testing.T, s *Store, room string) (whole, outline Event) {
 	t.Helper()
-	id := testIdentity(t)
+	id := testMachine(t)
 	id.UserDisplayName = "Alice"
 	for i, text := range []string{"the turn whose text is here", "the turn held as an outline"} {
-		e := Event{EventID: "evt-" + text, PeerID: id.PeerID, PeerSequence: int64(i + 1), RoomID: room,
+		e := Event{EventID: "evt-" + text, PeerSequence: int64(i + 1), RoomID: room,
 			Timestamp: fmt.Sprintf("2026-12-15T00:00:0%dZ", i+1), UserDisplayName: id.UserDisplayName,
 			OriginSessionID: "alice-session", EventType: EventUserPrompt, Content: text}
-		e.Sign(id.private)
+		signFor(&e, id)
 		if i == 1 {
 			e = outlineOf(t, e)
 			outline = e

@@ -342,11 +342,10 @@ func TestCreateAndJoinRefuseBeforeWritingWhenTheHostCannotBeTold(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := buildVersion(t, dir, testBuildVersion)
-	home := filepath.Join(dir, "home")
+	env := userDaemonProcess(t, bin, dir, filepath.Join(dir, "home"))
 	run := func(extra []string, args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home,
-			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1"}, extra...)
+		cmd.Env = append(append([]string{}, env...), extra...)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -356,7 +355,7 @@ func TestCreateAndJoinRefuseBeforeWritingWhenTheHostCannotBeTold(t *testing.T) {
 	}
 	both := []string{"CLAUDE_CODE_SESSION_ID=a", "CODEX_THREAD_ID=b"}
 	unknown := []string{"COGMER_HOST=emacs"}
-	invitation := "misty-canyon/00000000-0000-4000-8000-000000000000@127.0.0.1:9#" + testIdentity(t).PeerID
+	invitation := "misty-canyon/00000000-0000-4000-8000-000000000000@127.0.0.1:9#" + testUserID(t)
 
 	for name, extra := range map[string][]string{"both hosts' variables": both, "a host nobody supports": unknown} {
 		for _, args := range [][]string{{"create"}, {"create", "--show-only"}, {"join", invitation}} {
@@ -395,10 +394,9 @@ func TestCommandsNameTheNextCommandTheWayTheHostInvokesIt(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := buildVersion(t, dir, testBuildVersion)
-	run := func(home string, extra []string, args ...string) string {
+	run := func(env []string, extra []string, args ...string) string {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home,
-			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1"}, extra...)
+		cmd.Env = append(append([]string{}, env...), extra...)
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
@@ -411,11 +409,11 @@ func TestCommandsNameTheNextCommandTheWayTheHostInvokesIt(t *testing.T) {
 		{"claude", []string{"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=a"}, "/cogmer:room-invite <name>", "/cogmer:room-join <invitation>"},
 		{"codex", []string{"COGMER_HOST=codex", "CODEX_THREAD_ID=b"}, "$cogmer room-invite <name>", "$cogmer room-join <invitation>"},
 	} {
-		home := filepath.Join(dir, c.host)
-		if out := run(home, c.env, "create"); !strings.Contains(out, c.invite) || strings.Contains(out, "cogmer invite") {
+		daemon := userDaemonProcess(t, bin, dir, filepath.Join(dir, c.host))
+		if out := run(daemon, c.env, "create"); !strings.Contains(out, c.invite) || strings.Contains(out, "cogmer invite") {
 			t.Errorf("%s: create does not name the invite command as %q:\n%s", c.host, c.invite, out)
 		}
-		if out := run(home, c.env, "join"); !strings.Contains(out, c.join) || strings.Contains(out, "cogmer join") {
+		if out := run(daemon, c.env, "join"); !strings.Contains(out, c.join) || strings.Contains(out, "cogmer join") {
 			t.Errorf("%s: join with no argument does not name its usage as %q:\n%s", c.host, c.join, out)
 		}
 	}

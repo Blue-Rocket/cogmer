@@ -992,26 +992,6 @@ func (m *Membership) KnownPeers() ([]KnownPeer, error) {
 	return out, nil
 }
 
-// CreateRoom mints a room and makes its creator the first guest.
-//
-// Names need be unique only among the rooms this peer hosts, since a name is only
-// ever resolved against a specific peer (§12) -- so a collision is regenerated
-// locally rather than coordinated globally.
-//
-// This is the room of a machine with no user identity, whose guest list is
-// room_guests. A machine with one founds its room with an invitation of itself in
-// the room's events instead (Daemon.FoundRoom).
-func (m *Membership) CreateRoom(selfPeerID string, showOnly bool) (Room, error) {
-	r, err := m.recordNewRoom(uuidV4(), showOnly)
-	if err != nil {
-		return Room{}, err
-	}
-	if err := m.Invite(r.RoomID, selfPeerID); err != nil {
-		return Room{}, err
-	}
-	return r, nil
-}
-
 // recordNewRoom records a room created here under roomID, with a name no other room
 // here has.
 func (m *Membership) recordNewRoom(roomID string, showOnly bool) (Room, error) {
@@ -1196,8 +1176,8 @@ func (m *Membership) Guests(roomID string) ([]string, error) {
 // which is so when the room's events hold a valid founding self-invitation (D-240, a
 // room's identifier is the hash of its creator and a random value). Such a list
 // always holds its founder, so a room with a cached list is one and a room with none
-// is not. A room made by a machine with no user identity never has one, and keeps
-// room_guests as its list.
+// is not. A room joined here whose events have not arrived has none yet, and keeps
+// room_guests as its list until they do.
 func (m *Membership) EventListed(roomID string) bool {
 	var n int
 	err := m.db.QueryRow(`SELECT COUNT(*) FROM room_guests_cache WHERE room_id = ?`, roomID).Scan(&n)
@@ -1508,8 +1488,8 @@ func (m *Membership) IssuedSequenceFor(roomID, signer string) int64 {
 // a row, which is the right answer for the wrong reason and stops being right the
 // moment somebody adds one.
 //
-// In a room whose list is room_guests, which is a room made by a machine with no
-// user identity, a guest is a user, and each machine of a guest's is a target, this user's own
+// In a room whose list is room_guests, which is a room joined here whose events have not
+// arrived, a guest is a user, and each machine of a guest's is a target, this user's own
 // other machines included, joined on the user each machine belongs to (D-103, an address belongs to a machine; D-222,
 // any two of a user's machines exchange the events of each room both have joined).
 // self is this machine's own key, and the only machine left out.

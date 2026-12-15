@@ -56,16 +56,14 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 // them in).
 func TestAPasskeyUserWithNoColleagueIsToldTheStepTheIdentityPageShows(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	id.User = newPasskeyUser(t, "alice").id(t)
-	t.Setenv("COGMER_IDENTITY_PAGE", "off")
+	id := testMachine(t)
 	t.Setenv("COGMER_HOST", "claude")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
 
 	if got := nextStepLine(m, id); got != "Next step: make a room with /cogmer:room-create." {
 		t.Errorf("a passkey user with no colleague and no room: %q", got)
 	}
-	room, err := m.CreateRoom(id.PeerID, false)
+	room, err := createTestRoom(m, id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,28 +96,27 @@ func TestAPasskeyUserWithNoColleagueIsToldTheStepTheIdentityPageShows(t *testing
 
 func TestTheNextStepIsReadFromThisMachinesState(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	bob := testIdentity(t)
-	t.Setenv("COGMER_IDENTITY_PAGE", "off")
+	id := testMachine(t)
+	bob := testUserID(t)
 	t.Setenv("COGMER_HOST", "claude")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
 
-	if got := nextStepLine(m, id); !strings.Contains(got, "pair with a colleague") {
+	if got := nextStepLine(m, id); !strings.Contains(got, "make a room") {
 		t.Errorf("a machine with no peer: %q", got)
 	}
-	if err := m.Allow(bob.PeerID, "Bob"); err != nil {
+	if err := m.Allow(bob, "Bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got := nextStepLine(m, id); !strings.Contains(got, "finish pairing with Bob") {
 		t.Errorf("a peer whose words were not compared: %q", got)
 	}
-	if err := m.MarkVerified(bob.PeerID); err != nil {
+	if err := m.MarkVerified(bob); err != nil {
 		t.Fatal(err)
 	}
 	if got := nextStepLine(m, id); !strings.Contains(got, "/cogmer:room-create") {
 		t.Errorf("a verified peer and no room: %q", got)
 	}
-	room, err := m.CreateRoom(id.PeerID, false)
+	room, err := createTestRoom(m, id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +126,7 @@ func TestTheNextStepIsReadFromThisMachinesState(t *testing.T) {
 	if got := nextStepLine(m, id); !strings.Contains(got, "/cogmer:room-invite") {
 		t.Errorf("a room of the user alone: %q", got)
 	}
-	if err := m.Invite(room.RoomID, bob.PeerID); err != nil {
+	if err := m.Invite(room.RoomID, bob); err != nil {
 		t.Fatal(err)
 	}
 	if got := nextStepLine(m, id); got != "" {
@@ -140,8 +137,7 @@ func TestTheNextStepIsReadFromThisMachinesState(t *testing.T) {
 // A machine with no user identity is told by the command that needs one, so no step is named.
 func TestNoNextStepIsNamedBeforeTheUserIdentityExists(t *testing.T) {
 	m := testMembership(t)
-	t.Setenv("COGMER_IDENTITY_PAGE", "")
-	if got := nextStepLine(m, testIdentity(t)); got != "" {
+	if got := nextStepLine(m, bareMachine(t)); got != "" {
 		t.Errorf("a machine with no user identity was told %q", got)
 	}
 }
@@ -149,9 +145,8 @@ func TestNoNextStepIsNamedBeforeTheUserIdentityExists(t *testing.T) {
 // A cloud container's own state holds no peers and no guest list of the user's, so it names no step.
 func TestNoNextStepIsNamedInACloudContainer(t *testing.T) {
 	m := testMembership(t)
-	t.Setenv("COGMER_IDENTITY_PAGE", "off")
 	t.Setenv("CLAUDE_CODE_REMOTE", "true")
-	if got := nextStepLine(m, testIdentity(t)); got != "" {
+	if got := nextStepLine(m, testMachine(t)); got != "" {
 		t.Errorf("a cloud container was told %q", got)
 	}
 }

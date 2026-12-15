@@ -271,12 +271,12 @@ func TestSequentialEventsStoreNormally(t *testing.T) {
 // refetching a room's history receives.
 func TestStoredEventsVerifyOnTheWayOut(t *testing.T) {
 	s := testStore(t)
-	id := testIdentity(t)
+	id := testMachine(t)
 	ev := Event{
-		EventID: "e1", PeerID: id.PeerID, PeerSequence: 1, RoomID: "r1",
+		EventID: "e1", PeerSequence: 1, RoomID: "r1",
 		Timestamp: "2026-09-18T00:00:00Z", EventType: EventUserPrompt, Content: "hi",
 	}
-	ev.Sign(id.private)
+	signFor(&ev, id)
 	if _, err := s.Insert(&ev); err != nil {
 		t.Fatal(err)
 	}

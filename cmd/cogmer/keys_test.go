@@ -2,12 +2,32 @@ package main
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
 )
 
-func testIdentity(t *testing.T) *Identity {
+// testMachine is a machine of a user of its own, named Alice, for a test that needs one machine
+// of one user.
+func testMachine(t *testing.T) *Identity {
+	t.Helper()
+	return newTestUser(t).machine(t, "Alice")
+}
+
+// testUserID is the identifier of a user of their own, for a colleague a test names and runs no
+// machine of.
+func testUserID(t *testing.T) string {
+	t.Helper()
+	return newTestUser(t).id
+}
+
+// bareMachine is a machine key with no user and no chain, as a machine holds before its user signs
+// in, for a test of such a machine signing in or of the refusal of its key (D-370, a passkey user
+// counts only with a stamp from cogmer's stamp service, and a machine with no user identity
+// presents no chain).
+func bareMachine(t *testing.T) *Identity {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -18,19 +38,32 @@ func testIdentity(t *testing.T) *Identity {
 	return id
 }
 
+// testIdentity is bareMachine, for the tests not yet moved to a real user.
+func testIdentity(t *testing.T) *Identity {
+	t.Helper()
+	return bareMachine(t)
+}
+
+// signFor signs e for id's user, which it names as e's peer, as a machine of the user signs an
+// event it writes.
+func signFor(e *Event, id *Identity) {
+	e.PeerID = id.User
+	e.SignForUser(id.private, *id.Chain, nil)
+}
+
 func signed(t *testing.T, id *Identity, content string) *Event {
 	t.Helper()
 	e := &Event{
-		EventID: "evt-1", PeerID: id.PeerID, PeerSequence: 1, RoomID: "r",
+		EventID: "evt-1", PeerSequence: 1, RoomID: "r",
 		Timestamp: "2026-09-17T00:00:00Z", UserDisplayName: id.UserDisplayName,
 		EventType: EventUserPrompt, Content: content,
 	}
-	e.Sign(id.private)
+	signFor(e, id)
 	return e
 }
 
 func TestIdentifierIsTheKey(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	pub, err := PublicFromPeerID(id.PeerID)
 	if err != nil {
 		t.Fatalf("a peer id must name a verifiable key: %v", err)
@@ -54,7 +87,7 @@ func TestIdentifierIsTheKey(t *testing.T) {
 // §13 forbids a relayer rewriting an event's origin. Until signing, that was a
 // rule with no enforcement. Each field below is one a relayer might alter.
 func TestRelayerCannotAlterAnEvent(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	for name, tamper := range map[string]func(*Event){
 		"content":        func(e *Event) { e.Content = "something else entirely" },
 		"peer sequence":  func(e *Event) { e.PeerSequence = 99 },
@@ -67,7 +100,7 @@ func TestRelayerCannotAlterAnEvent(t *testing.T) {
 		"metadata":       func(e *Event) { e.Metadata = json.RawMessage(`{"toolCalls":99}`) },
 		"user":           func(e *Event) { e.UserID = "david" },
 		"machine":        func(e *Event) { e.MachineID = "another-machine" },
-		"signer":         func(e *Event) { e.Signer = testIdentity(t).PeerID },
+		"signer":         func(e *Event) { e.Signer = testMachine(t).PeerID },
 		"removals seen":  func(e *Event) { e.RemovalsSeen = []string{strings.Repeat("ab", 32)} },
 	} {
 		e := signed(t, id, "the original turn")
@@ -81,22 +114,41 @@ func TestRelayerCannotAlterAnEvent(t *testing.T) {
 // The attack §13 exists to prevent: Alice relays to Carlos an event claiming to
 // come from David. She cannot produce David's signature.
 func TestOnePeerCannotSpeakAsAnother(t *testing.T) {
-	alice, david := testIdentity(t), testIdentity(t)
+	alice, david := testMachine(t), testMachine(t)
 
 	forged := &Event{
-		EventID: "evt-forged", PeerID: david.PeerID, PeerSequence: 1, RoomID: "r",
+		EventID: "evt-forged", PeerID: david.User, PeerSequence: 1, RoomID: "r",
 		Timestamp: "2026-09-17T00:00:00Z", UserDisplayName: "David",
 		EventType: EventUserPrompt, Content: "David would never say this",
 	}
-	forged.Sign(alice.private) // the best she can do
+	forged.SignForUser(alice.private, *alice.Chain, nil) // the best she can do
 
 	if err := forged.Verify(); err == nil {
 		t.Fatal("a peer signed an event attributed to another peer and it verified")
 	}
 }
 
+// Every event names a user and the machine key that signed for them, so an event a key signed as
+// its own peer, as a machine with no user would sign one, is refused however good its signature
+// (D-239, an event a machine signs for its user names the user and the signing key).
+func TestAnEventSignedForNoUserIsRefused(t *testing.T) {
+	bare := bareMachine(t)
+	e := &Event{
+		EventID: "evt-bare", PeerID: bare.PeerID, PeerSequence: 1, RoomID: "r",
+		Timestamp: "2026-09-17T00:00:00Z", EventType: EventUserPrompt, Content: "from no user",
+	}
+	e.sign(bare.private, nil, nil)
+	if err := e.Verify(); err == nil || !strings.Contains(err.Error(), "no user") {
+		t.Fatalf("an event its own peer's key signed was not refused as signed for no user: %v", err)
+	}
+	// The same key signing for a user verifies, so the refusal is of the form and not the key.
+	if err := signed(t, testMachine(t), "for a user").Verify(); err != nil {
+		t.Fatalf("an event signed for a user was refused: %v", err)
+	}
+}
+
 func TestUnsignedEventIsRejected(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	e := signed(t, id, "hi")
 	e.Signature = ""
 	if err := e.Verify(); err == nil {
@@ -119,12 +171,20 @@ func TestFieldBoundariesCannotBeShifted(t *testing.T) {
 // whoami prints the identity struct. A private key reachable through it would be
 // published every time someone asks who they are.
 func TestIdentityNeverMarshalsThePrivateKey(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	buf, err := json.Marshal(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(buf), "private") || len(buf) > 400 {
+	seed := id.private.Seed()
+	for _, enc := range []string{hex.EncodeToString(seed), base64.StdEncoding.EncodeToString(seed),
+		base64.RawURLEncoding.EncodeToString(seed), base64.StdEncoding.EncodeToString(id.private),
+		base64.RawURLEncoding.EncodeToString(id.private)} {
+		if strings.Contains(string(buf), enc) {
+			t.Errorf("identity JSON carries the private key: %s", buf)
+		}
+	}
+	if strings.Contains(string(buf), "private") {
 		t.Errorf("identity JSON may carry key material: %s", buf)
 	}
 }
@@ -132,7 +192,7 @@ func TestIdentityNeverMarshalsThePrivateKey(t *testing.T) {
 // Fingerprint is a display, not a verification method (§25). It must therefore
 // lose nothing -- a person comparing two keys after an alarm is reading all of it.
 func TestFingerprintIsLosslessAndDisplayOnly(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	fp := strings.ReplaceAll(Fingerprint(id.PeerID), " ", "")
 	if want := strings.TrimPrefix(id.PeerID, keyPrefix); fp != want {
 		t.Errorf("fingerprint is not the whole identifier:\n got %s\nwant %s", fp, want)
@@ -154,7 +214,7 @@ func mustDecode(t *testing.T, s string) []byte {
 // whose provenance nobody established -- which is the one thing a signature check
 // exists to prevent.
 func TestAnEventWithNoRecordedSchemeIsRefused(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	e := signed(t, id, "correctly signed, but the version is missing")
 	e.SigVersion = 0
 
@@ -171,7 +231,7 @@ func TestAnEventWithNoRecordedSchemeIsRefused(t *testing.T) {
 // a forgery. The two require opposite responses from a person: one says install a
 // newer build, the other says somebody is attacking you.
 func TestAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
-	id := testIdentity(t)
+	id := testMachine(t)
 	e := signed(t, id, "from the future")
 	e.SigVersion = 99
 
@@ -190,7 +250,7 @@ func TestAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 // Signing stamps the scheme, so nothing anywhere relies on the zero value meaning
 // a particular one.
 func TestSigningRecordsItsScheme(t *testing.T) {
-	e := signed(t, testIdentity(t), "hi")
+	e := signed(t, testMachine(t), "hi")
 	if e.SigVersion != eventFormat {
 		t.Errorf("Sign recorded scheme %d, want %d", e.SigVersion, eventFormat)
 	}

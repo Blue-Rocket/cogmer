@@ -113,7 +113,7 @@ func TestATurnWhoseTextHashesToAnotherDigestIsRefusedAndTheOutlineStays(t *testi
 	}
 	other := held
 	other.EventID, other.Content, other.Digest = held.EventID+"-again", "ANOTHER TEXT AT THAT SEQUENCE", ""
-	other.SignAs(a.d.id, held.RemovalsSeen)
+	other.SignForUser(a.d.id.private, *a.d.id.Chain, held.RemovalsSeen)
 	if _, err := store.db.Exec(`DELETE FROM events WHERE event_id = ?`, held.EventID); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestAMachineThatSignedOnlyACutoffIsNotMadeARoomMachineWhenTheRoomIsJoined(t
 	content, _ := json.Marshal(cutoffContent{Format: cutoffFormat, Notice: strings.Repeat("ab", 32), Machine: ben.machine(t, "old").PeerID, Last: 0})
 	cutoff := Event{EventID: "cutoff-from-bens-laptop", PeerID: laptop.Peer(), PeerSequence: 1, RoomID: room.RoomID,
 		Timestamp: "2026-12-15T00:00:00Z", EventType: EventMachineCutoff, Content: string(content)}
-	cutoff.SignAs(laptop, nil)
+	cutoff.SignForUser(laptop.private, *laptop.Chain, nil)
 	b.use(t)
 	if err := b.d.members.StoreChain(*cutoff.Chain); err != nil {
 		t.Fatal(err)

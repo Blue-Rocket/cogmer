@@ -53,7 +53,7 @@ func TestEachRoomHasItsOwnURL(t *testing.T) {
 		if rec.Code != 200 || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "/rooms/stream") {
 			t.Errorf("with %d room(s) the front page gave %d → %q", i+1, rec.Code, rec.Header().Get("Location"))
 		}
-		if _, err := d.members.CreateRoom(d.id.PeerID, false); err != nil {
+		if _, err := createTestRoom(d.members, d.id.Peer(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,10 +67,10 @@ func TestEventsServeTheRoomAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := testIdentity(t)
-	ev := Event{EventID: "e1", PeerID: id.PeerID, PeerSequence: 1, RoomID: room.RoomID,
+	id := testMachine(t)
+	ev := Event{EventID: "e1", PeerSequence: 1, RoomID: room.RoomID,
 		Timestamp: "2026-09-20T00:00:00Z", EventType: EventUserPrompt, Content: "hello"}
-	ev.Sign(id.private)
+	signFor(&ev, id)
 	if _, err := store.Insert(&ev); err != nil {
 		t.Fatal(err)
 	}
@@ -186,8 +186,8 @@ func TestTheViewCarriesTheNameYouChose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := testIdentity(t).PeerID
-	unnamed := testIdentity(t).PeerID
+	named := testUserID(t)
+	unnamed := testUserID(t)
 	if err := d.members.Allow(named, "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -239,8 +239,8 @@ func TestTheUnverifiedMarkerInTheViewIsAFact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verified := testIdentity(t).PeerID
-	stranger := testIdentity(t).PeerID
+	verified := testUserID(t)
+	stranger := testUserID(t)
 	if err := d.members.Allow(verified, "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestTheUnverifiedMarkerInTheViewIsAFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ = d.snapshot(room)
-	own := eventFrom(t, st, d.id.PeerID)
+	own := eventFrom(t, st, d.id.Peer())
 	if !own.Mine || !own.Verified {
 		t.Error("your own turn is reported as somebody else's, or as unverified")
 	}

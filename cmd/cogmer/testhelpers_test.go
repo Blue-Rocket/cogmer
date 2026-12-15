@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -318,4 +319,40 @@ func pathWith(dir string) string {
 		return dir + ";" + filepath.Join(os.Getenv("SystemRoot"), "System32")
 	}
 	return dir + ":/usr/bin:/bin"
+}
+
+// userHome writes at home the state directory of a machine of a passkey user of its own, as the
+// identity page leaves one: the machine's key in identity.key, and identity.json holding the user
+// and the chain. A command run against it acts for the user, as every command that writes a room
+// does (D-230, a user identity is made in the daemon's page the first time the user needs one).
+func userHome(t *testing.T, home string) *Identity {
+	t.Helper()
+	id := newTestUser(t).machine(t, "Alice")
+	if err := saveIdentityIn(home, id); err != nil {
+		t.Fatal(err)
+	}
+	key := base64.RawStdEncoding.EncodeToString(id.private) + "\n"
+	if err := os.WriteFile(filepath.Join(home, "identity.key"), []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// userDaemonProcess writes a user's state directory at home with userHome and runs bin's daemon for it
+// until t ends, since a command that writes a room asks the daemon to write it. It returns the
+// environment a command run against that daemon needs.
+func userDaemonProcess(t *testing.T, bin, dir, home string) []string {
+	t.Helper()
+	userHome(t, home)
+	hooks := freeAddr(t)
+	env := []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home, "COGMER_ADDR=" + hooks,
+		"COGMER_PEER_ADDR=" + freeAddr(t), "COGMER_PREFLIGHT=off", "COGMER_PEERS=", domainVar + "=" + testDomain}
+	daemon := exec.Command(bin, "daemon")
+	daemon.Env = env
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = daemon.Process.Kill(); _ = daemon.Wait() })
+	waitForVersion(t, hooks, testBuildVersion)
+	return env
 }

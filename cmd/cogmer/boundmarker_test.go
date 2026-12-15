@@ -75,7 +75,7 @@ func openHookMembership(t *testing.T) (*Membership, Room) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.Close() })
-	room, err := m.CreateRoom(testIdentity(t).PeerID, false)
+	room, err := createTestRoom(m, testUserID(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}

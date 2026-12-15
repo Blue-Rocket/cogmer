@@ -124,6 +124,20 @@ func newUserPeer(t *testing.T, roomID, roomName string, id *Identity) *offlinePe
 	return &offlinePeer{d: d, store: store, addr: addr, up: up}
 }
 
+// createTestRoom records a room here with guest alone on room_guests, as a room joined here whose
+// guest events have not arrived holds it, for a test of what membership.db does with a room and
+// not of how a room is founded (Daemon.FoundRoom).
+func createTestRoom(m *Membership, guest string, showOnly bool) (Room, error) {
+	r, err := m.recordNewRoom(uuidV4(), showOnly)
+	if err != nil {
+		return Room{}, err
+	}
+	if err := m.Invite(r.RoomID, guest); err != nil {
+		return Room{}, err
+	}
+	return r, nil
+}
+
 // introduceUsers is introduce by user: each side records the other's user, verified
 // and a guest of the room, as a pairing and an invitation leave it.
 func introduceUsers(t *testing.T, a, b *offlinePeer, roomID string) {
@@ -189,8 +203,6 @@ func carry(t *testing.T, from, to *offlinePeer, roomID string) {
 }
 
 const trustRoom, trustRoomName = "room-trust", "quiet-orchard"
-
-// --- a machine with no user identity is unchanged ---
 
 // --- events signed for a user ---
 
@@ -586,8 +598,8 @@ func TestAUsersOwnSecondMachineIsASyncTargetAndItsEventsAreTheUsersOwn(t *testin
 func TestARoomsTargetsAreOnlyTheMachinesOfItsOwnGuests(t *testing.T) {
 	m := testMembership(t)
 	self := newTestUser(t).machine(t, "here")
-	a, _ := m.CreateRoom(self.Peer(), false)
-	b, _ := m.CreateRoom(self.Peer(), false)
+	a, _ := createTestRoom(m, self.Peer(), false)
+	b, _ := createTestRoom(m, self.Peer(), false)
 	inA, inB := newTestUser(t), newTestUser(t)
 	for user, addrs := range map[*testUser][]string{inA: {"tc://a-one", "tc://a-two"}, inB: {"tc://b-one"}} {
 		if err := m.Allow(user.id, testLabel(user.id)); err != nil {

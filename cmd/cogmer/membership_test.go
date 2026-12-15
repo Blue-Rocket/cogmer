@@ -11,12 +11,15 @@ import (
 )
 
 // testDaemon builds a daemon the way the real one is now built: no room of its
-// own, a membership store, and rooms opened on demand.
+// own, a membership store, and rooms opened on demand. It is a machine of a passkey
+// user of its own, as every machine that takes part with another is (D-370, a passkey
+// user counts only with a stamp from cogmer's stamp service), and its room holds the
+// user on room_guests (createTestRoom).
 func testDaemon(t *testing.T) (*Daemon, Room) {
 	t.Helper()
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, err := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, err := createTestRoom(m, id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,23 +27,6 @@ func testDaemon(t *testing.T) (*Daemon, Room) {
 	t.Cleanup(d.closeStores)
 	// Registered last, so it runs first: work a request left running must finish
 	// before the stores close and the state directory is removed.
-	t.Cleanup(d.background.Wait)
-	return d, room
-}
-
-// testUserDaemon is testDaemon for a machine of a passkey user of its own, as every machine that takes part with another does (D-370, a passkey user counts
-// only with a stamp from cogmer's stamp service). Its room is founded by the user.
-func testUserDaemon(t *testing.T) (*Daemon, Room) {
-	t.Helper()
-	m := testMembership(t)
-	u := newTestUser(t)
-	id := u.machine(t, "machine")
-	room, err := m.CreateRoom(id.Peer(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := &Daemon{id: id, members: m}
-	t.Cleanup(d.closeStores)
 	t.Cleanup(d.background.Wait)
 	return d, room
 }
@@ -60,25 +46,25 @@ func testMembership(t *testing.T) *Membership {
 // key authenticates correctly and must still be refused (D-044).
 func TestGuestListDecidesAdmission(t *testing.T) {
 	m := testMembership(t)
-	host, guest, stranger := testIdentity(t), testIdentity(t), testIdentity(t)
+	host, guest, stranger := testMachine(t), testMachine(t), testMachine(t)
 
-	room, err := m.CreateRoom(host.PeerID, false)
+	room, err := createTestRoom(m, host.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !m.IsGuest(room.RoomID, host.PeerID) {
+	if !m.IsGuest(room.RoomID, host.Peer()) {
 		t.Error("a room's creator is not its first guest")
 	}
-	if m.IsGuest(room.RoomID, stranger.PeerID) {
+	if m.IsGuest(room.RoomID, stranger.Peer()) {
 		t.Error("an uninvited peer is a guest")
 	}
-	if err := m.Invite(room.RoomID, guest.PeerID); err != nil {
+	if err := m.Invite(room.RoomID, guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if !m.IsGuest(room.RoomID, guest.PeerID) {
+	if !m.IsGuest(room.RoomID, guest.Peer()) {
 		t.Error("an invited peer is not a guest")
 	}
-	if m.IsGuest(room.RoomID, stranger.PeerID) {
+	if m.IsGuest(room.RoomID, stranger.Peer()) {
 		t.Error("inviting one peer admitted another")
 	}
 }
@@ -87,7 +73,7 @@ func TestGuestListDecidesAdmission(t *testing.T) {
 // possession of it, so recording it would be recording a hope.
 func TestOnlyKeysCanBeAdmitted(t *testing.T) {
 	m := testMembership(t)
-	room, _ := m.CreateRoom(testIdentity(t).PeerID, false)
+	room, _ := createTestRoom(m, testUserID(t), false)
 	for _, bad := range []string{"peer-852ffe6408339bcada91", "alice", "ed25519:notbase64!!"} {
 		if err := m.Invite(room.RoomID, bad); err == nil {
 			t.Errorf("admitted %q, which names no key", bad)
@@ -102,20 +88,20 @@ func TestOnlyKeysCanBeAdmitted(t *testing.T) {
 // later meeting is a first meeting (§12). They are not the same act.
 func TestRevokeAndForgetDiffer(t *testing.T) {
 	m := testMembership(t)
-	host, guest := testIdentity(t), testIdentity(t)
-	a, _ := m.CreateRoom(host.PeerID, false)
-	b, _ := m.CreateRoom(host.PeerID, false)
-	_ = m.Allow(guest.PeerID, "alice")
-	_ = m.Invite(a.RoomID, guest.PeerID)
-	_ = m.Invite(b.RoomID, guest.PeerID)
+	host, guest := testMachine(t), testMachine(t)
+	a, _ := createTestRoom(m, host.Peer(), false)
+	b, _ := createTestRoom(m, host.Peer(), false)
+	_ = m.Allow(guest.Peer(), "alice")
+	_ = m.Invite(a.RoomID, guest.Peer())
+	_ = m.Invite(b.RoomID, guest.Peer())
 
-	if err := m.Revoke(a.RoomID, guest.PeerID); err != nil {
+	if err := m.Revoke(a.RoomID, guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if m.IsGuest(a.RoomID, guest.PeerID) {
+	if m.IsGuest(a.RoomID, guest.Peer()) {
 		t.Error("revoke did not withdraw admission")
 	}
-	if !m.IsGuest(b.RoomID, guest.PeerID) {
+	if !m.IsGuest(b.RoomID, guest.Peer()) {
 		t.Error("revoking one room withdrew admission to another")
 	}
 	known, _ := m.KnownPeers()
@@ -123,7 +109,7 @@ func TestRevokeAndForgetDiffer(t *testing.T) {
 		t.Error("revoking a room forgot the peer entirely")
 	}
 
-	if err := m.Forget(guest.PeerID); err != nil {
+	if err := m.Forget(guest.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	if known, _ = m.KnownPeers(); len(known) != 0 {
@@ -134,10 +120,10 @@ func TestRevokeAndForgetDiffer(t *testing.T) {
 // Room names are generated and need be unique only among this peer's rooms (§12).
 func TestRoomNamesAreGeneratedAndLocallyUnique(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
+	self := testMachine(t)
 	seen := map[string]bool{}
 	for i := 0; i < 40; i++ {
-		r, err := m.CreateRoom(self.PeerID, false)
+		r, err := createTestRoom(m, self.Peer(), false)
 		if err != nil {
 			t.Fatalf("could not create room %d: %v", i, err)
 		}
@@ -155,7 +141,7 @@ func TestRoomNamesAreGeneratedAndLocallyUnique(t *testing.T) {
 // its identity (§3.2).
 func TestRoomResolvesByEitherIdentifier(t *testing.T) {
 	m := testMembership(t)
-	r, _ := m.CreateRoom(testIdentity(t).PeerID, false)
+	r, _ := createTestRoom(m, testUserID(t), false)
 	for _, key := range []string{r.RoomName, r.RoomID} {
 		got, err := m.FindRoom(key)
 		if err != nil || got.RoomID != r.RoomID {
@@ -173,7 +159,7 @@ func TestRoomResolvesByEitherIdentifier(t *testing.T) {
 // accumulates every room ever recorded — so the clash was a question of when.
 func TestJoiningTwoRoomsWithOneNameSucceeds(t *testing.T) {
 	m := testMembership(t)
-	first, err := m.CreateRoom(testIdentity(t).PeerID, false)
+	first, err := createTestRoom(m, testUserID(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +179,7 @@ func TestJoiningTwoRoomsWithOneNameSucceeds(t *testing.T) {
 // silently would act on a room the person did not name.
 func TestAnAmbiguousNameIsReportedNotGuessed(t *testing.T) {
 	m := testMembership(t)
-	first, _ := m.CreateRoom(testIdentity(t).PeerID, false)
+	first, _ := createTestRoom(m, testUserID(t), false)
 	other := uuidV4()
 	if err := m.RecordRoom(other, first.RoomName, false); err != nil {
 		t.Fatal(err)
@@ -271,40 +257,40 @@ func TestMigrationDropsTheNameConstraint(t *testing.T) {
 // to a room about customer data (§12).
 func TestPairingOutlivesTheRoomsItEnables(t *testing.T) {
 	m := testMembership(t)
-	self, alice := testIdentity(t), testIdentity(t)
-	if err := m.Allow(alice.PeerID, "alice"); err != nil {
+	self, alice := testMachine(t), testMachine(t)
+	if err := m.Allow(alice.Peer(), "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.MarkVerified(alice.PeerID); err != nil {
+	if err := m.MarkVerified(alice.Peer()); err != nil {
 		t.Fatal(err)
 	}
 
-	room, err := m.CreateRoom(self.PeerID, false)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Invite(room.RoomID, alice.PeerID); err != nil {
+	if err := m.Invite(room.RoomID, alice.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	// Withdrawing admission to a room says nothing about knowing the person.
-	if err := m.Revoke(room.RoomID, alice.PeerID); err != nil {
+	if err := m.Revoke(room.RoomID, alice.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if m.IsGuest(room.RoomID, alice.PeerID) {
+	if m.IsGuest(room.RoomID, alice.Peer()) {
 		t.Error("revoke did not withdraw admission")
 	}
-	if !m.Knows(alice.PeerID) {
+	if !m.Knows(alice.Peer()) {
 		t.Error("revoking a room's guest discarded the pairing")
 	}
-	if !m.IsVerified(alice.PeerID) {
+	if !m.IsVerified(alice.Peer()) {
 		t.Error("revoking a room's guest discarded the verification")
 	}
 
 	// Forgetting the peer is the other direction, and does discard it.
-	if err := m.Forget(alice.PeerID); err != nil {
+	if err := m.Forget(alice.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if m.Knows(alice.PeerID) || m.IsVerified(alice.PeerID) {
+	if m.Knows(alice.Peer()) || m.IsVerified(alice.Peer()) {
 		t.Error("forget left the peer or its verification behind")
 	}
 }
@@ -314,23 +300,23 @@ func TestPairingOutlivesTheRoomsItEnables(t *testing.T) {
 // address recorded for it, which is how it precedes admission.
 func TestAPairedPeerInNoRoomIsVerifiedAtItsAddressAndNotPolled(t *testing.T) {
 	m := testMembership(t)
-	alice := testIdentity(t)
-	if err := m.Allow(alice.PeerID, "alice"); err != nil {
+	alice := testMachine(t)
+	if err := m.Allow(alice.Peer(), "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.SetPeerEndpoint(alice.PeerID, "198.51.100.7:4783"); err != nil {
+	if err := m.SetPeerEndpoint(alice.Peer(), "198.51.100.7:4783"); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Setenv("COGMER_PEERS", "")
-	d := &Daemon{id: testIdentity(t), members: m}
+	d := &Daemon{id: testMachine(t), members: m}
 	t.Cleanup(d.closeStores)
 	for _, a := range d.syncTargets() {
 		if a == "198.51.100.7:4783" {
 			t.Error("a peer in no room is asked for a room's turns")
 		}
 	}
-	targets := d.verifyTargets(alice.PeerID)
+	targets := d.verifyTargets(alice.Peer())
 	if len(targets) == 0 || targets[0] != "198.51.100.7:4783" {
 		t.Errorf("verification does not reach a paired peer at its address: %v", targets)
 	}
@@ -346,8 +332,8 @@ func TestAPairedPeerInNoRoomIsVerifiedAtItsAddressAndNotPolled(t *testing.T) {
 // room from a directory (D-015), so nothing else would have caught it.
 func TestASessionJoinsARoomOnlyWhenPutInOne(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, err := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,9 +359,9 @@ func TestASessionJoinsARoomOnlyWhenPutInOne(t *testing.T) {
 // told cannot be withdrawn — so the refusal is the mechanism, not a warning.
 func TestABoundSessionCannotBeMoved(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	first, _ := m.CreateRoom(self.PeerID, false)
-	second, _ := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	first, _ := createTestRoom(m, self.Peer(), false)
+	second, _ := createTestRoom(m, self.Peer(), false)
 
 	if err := m.BindSession("session-a", first.RoomID); err != nil {
 		t.Fatal(err)
@@ -447,8 +433,8 @@ func TestMigrationDropsTheInjectedColumn(t *testing.T) {
 // was created and forgotten must not collect sessions.
 func TestAForgottenRoomDoesNotCollectSessions(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	if _, err := m.CreateRoom(self.PeerID, false); err != nil {
+	self := testMachine(t)
+	if _, err := createTestRoom(m, self.Peer(), false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -466,8 +452,8 @@ func TestAForgottenRoomDoesNotCollectSessions(t *testing.T) {
 // not do, each stated because each was either wrong or nearly wrong.
 func TestLeavingDoesNotForecloseReturn(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, err := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -506,9 +492,9 @@ func TestLeavingDoesNotForecloseReturn(t *testing.T) {
 // keystrokes. The session still holds the first room's turns in its context.
 func TestLeavingIsNotALaunderedMove(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	first, _ := m.CreateRoom(self.PeerID, false)
-	second, _ := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	first, _ := createTestRoom(m, self.Peer(), false)
+	second, _ := createTestRoom(m, self.Peer(), false)
 
 	if err := m.BindSession("s1", first.RoomID); err != nil {
 		t.Fatal(err)
@@ -534,8 +520,8 @@ func TestLeavingIsNotALaunderedMove(t *testing.T) {
 // whole of leaving, and it blanked the view.
 func TestLeavingLeavesTheRoomVisible(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, _ := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, _ := createTestRoom(m, self.Peer(), false)
 	if err := m.BindSession("s1", room.RoomID); err != nil {
 		t.Fatal(err)
 	}
@@ -555,9 +541,9 @@ func TestLeavingLeavesTheRoomVisible(t *testing.T) {
 // trying to reach cannot tell them what to do instead (D-072).
 func TestARefusedJoinCanBeExplained(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	first, _ := m.CreateRoom(self.PeerID, false)
-	second, _ := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	first, _ := createTestRoom(m, self.Peer(), false)
+	second, _ := createTestRoom(m, self.Peer(), false)
 
 	if err := m.BindSession("s1", first.RoomID); err != nil {
 		t.Fatal(err)
@@ -589,46 +575,46 @@ func TestARefusedJoinCanBeExplained(t *testing.T) {
 // again and unverified again.
 func TestForgettingLeavesEveryRoomsGuestListAloneAndStopsTheColleaguesTurns(t *testing.T) {
 	m := testMembership(t)
-	self, peer := testIdentity(t), testIdentity(t)
-	a, _ := m.CreateRoom(self.PeerID, false)
-	b, _ := m.CreateRoom(self.PeerID, false)
+	self, peer := testMachine(t), testMachine(t)
+	a, _ := createTestRoom(m, self.Peer(), false)
+	b, _ := createTestRoom(m, self.Peer(), false)
 	d := &Daemon{id: self, members: m}
 	t.Cleanup(d.closeStores)
 
-	if err := m.Allow(peer.PeerID, "colleague"); err != nil {
+	if err := m.Allow(peer.Peer(), "colleague"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.MarkVerified(peer.PeerID); err != nil {
+	if err := m.MarkVerified(peer.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []Room{a, b} {
-		if err := m.Invite(r.RoomID, peer.PeerID); err != nil {
+		if err := m.Invite(r.RoomID, peer.Peer()); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := m.Forget(peer.PeerID); err != nil {
+	if err := m.Forget(peer.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []Room{a, b} {
-		if !m.IsGuest(r.RoomID, peer.PeerID) {
+		if !m.IsGuest(r.RoomID, peer.Peer()) {
 			t.Errorf("forgetting a colleague took them off the guest list of %s", r.RoomName)
 		}
 	}
-	if m.Knows(peer.PeerID) || d.authorVerified(peer.PeerID) {
+	if m.Knows(peer.Peer()) || d.authorVerified(peer.Peer()) {
 		t.Error("a forgotten colleague is still known or verified here")
 	}
-	turn := Event{PeerID: peer.PeerID, EventType: EventUserPrompt, Content: "after forgetting"}
-	if got := onlyVerified([]Event{turn}, self.PeerID, d.authorVerified); len(got) != 0 {
+	turn := Event{PeerID: peer.Peer(), EventType: EventUserPrompt, Content: "after forgetting"}
+	if got := onlyVerified([]Event{turn}, self.Peer(), d.authorVerified); len(got) != 0 {
 		t.Error("a forgotten colleague's turn would still be given to an assistant")
 	}
 
 	// A later meeting is a first meeting: known again and unverified again, so
 	// nothing of theirs passes until the two verify.
-	if err := m.Allow(peer.PeerID, "colleague"); err != nil {
+	if err := m.Allow(peer.Peer(), "colleague"); err != nil {
 		t.Fatal(err)
 	}
-	if m.IsVerified(peer.PeerID) {
+	if m.IsVerified(peer.Peer()) {
 		t.Error("meeting again carried the old verification forward")
 	}
 }
@@ -637,25 +623,25 @@ func TestForgettingLeavesEveryRoomsGuestListAloneAndStopsTheColleaguesTurns(t *t
 // membership of its own rooms.
 func TestForgettingIsNarrow(t *testing.T) {
 	m := testMembership(t)
-	self, one, two := testIdentity(t), testIdentity(t), testIdentity(t)
-	room, _ := m.CreateRoom(self.PeerID, false)
+	self, one, two := testMachine(t), testMachine(t), testMachine(t)
+	room, _ := createTestRoom(m, self.Peer(), false)
 	for _, p := range []*Identity{one, two} {
-		if err := m.Allow(p.PeerID, testLabel(p.PeerID)); err != nil {
+		if err := m.Allow(p.Peer(), testLabel(p.Peer())); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.Invite(room.RoomID, p.PeerID); err != nil {
+		if err := m.Invite(room.RoomID, p.Peer()); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := m.Forget(one.PeerID); err != nil {
+	if err := m.Forget(one.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if !m.Knows(two.PeerID) || !m.IsGuest(room.RoomID, two.PeerID) {
+	if !m.Knows(two.Peer()) || !m.IsGuest(room.RoomID, two.Peer()) {
 		t.Error("forgetting one peer disturbed another")
 	}
 	// The room's creator is its first guest and must survive.
-	if !m.IsGuest(room.RoomID, self.PeerID) {
+	if !m.IsGuest(room.RoomID, self.Peer()) {
 		t.Error("forgetting a peer removed the room's own creator")
 	}
 }
@@ -667,36 +653,36 @@ func TestForgettingIsNarrow(t *testing.T) {
 // side (D-074).
 func TestANameMeansOneKey(t *testing.T) {
 	m := testMembership(t)
-	alice, impostor := testIdentity(t), testIdentity(t)
+	alice, impostor := testMachine(t), testMachine(t)
 
-	if err := m.Allow(alice.PeerID, "alice"); err != nil {
+	if err := m.Allow(alice.Peer(), "alice"); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.Allow(impostor.PeerID, "alice")
+	err := m.Allow(impostor.Peer(), "alice")
 	var taken *NameTakenError
 	if !errors.As(err, &taken) {
 		t.Fatalf("a second key was recorded under a name already in use: %v", err)
 	}
 	// Both keys, because the explanation has to show what changed.
-	if taken.Existing != alice.PeerID || taken.Offered != impostor.PeerID {
+	if taken.Existing != alice.Peer() || taken.Offered != impostor.Peer() {
 		t.Errorf("the error does not carry both keys: %+v", taken)
 	}
 	// And nothing was written.
-	if m.Knows(impostor.PeerID) {
+	if m.Knows(impostor.Peer()) {
 		t.Error("the refused key was recorded anyway")
 	}
 
 	// Renaming the peer already known is not a collision with itself.
-	if err := m.Allow(alice.PeerID, "alice"); err != nil {
+	if err := m.Allow(alice.Peer(), "alice"); err != nil {
 		t.Errorf("re-recording the same peer under its own name failed: %v", err)
 	}
 	// And forgetting frees the name, which is the documented way to accept a
 	// genuinely new key.
-	if err := m.Forget(alice.PeerID); err != nil {
+	if err := m.Forget(alice.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Allow(impostor.PeerID, "alice"); err != nil {
+	if err := m.Allow(impostor.Peer(), "alice"); err != nil {
 		t.Errorf("the name was not freed by forgetting: %v", err)
 	}
 }
@@ -731,9 +717,9 @@ func TestTheWatchLineDoesNotInventARoom(t *testing.T) {
 // The resolvers exit on failure, so the rule is asserted on what they depend on.
 func TestARoomResolvesOnlyThroughTheSession(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	mine, _ := m.CreateRoom(self.PeerID, false)
-	if _, err := m.CreateRoom(self.PeerID, false); err != nil {
+	self := testMachine(t)
+	mine, _ := createTestRoom(m, self.Peer(), false)
+	if _, err := createTestRoom(m, self.Peer(), false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -784,8 +770,8 @@ func TestNoAmbientRoomOverride(t *testing.T) {
 // what it depends on: a session id, and that session being in a room.
 func TestOnlyASessionInTheRoomCanChangeIt(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, err := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -852,8 +838,8 @@ func TestEverySlashCommandNamesARealSubcommand(t *testing.T) {
 // share with rooms had no peer column, so none of this could be asked.
 func TestAnAddressBelongsToAPeer(t *testing.T) {
 	m := testMembership(t)
-	alice := testIdentity(t).PeerID
-	bob := testIdentity(t).PeerID
+	alice := testUserID(t)
+	bob := testUserID(t)
 	// Fixed, distinct names: two random keys can derive the same name, and Allow
 	// refuses a name that already means another key.
 	for p, name := range map[string]string{alice: "alice", bob: "bob"} {
@@ -889,13 +875,13 @@ func TestAnAddressBelongsToAPeer(t *testing.T) {
 // with self excluded by saying so rather than by having no row (D-103).
 func TestRoomPeersAreItsGuests(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, err := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	guest := testIdentity(t).PeerID
-	stranger := testIdentity(t).PeerID
+	guest := testUserID(t)
+	stranger := testUserID(t)
 	for _, p := range []string{guest, stranger} {
 		if err := m.Allow(p, testLabel(p)); err != nil {
 			t.Fatal(err)
@@ -913,12 +899,9 @@ func TestRoomPeersAreItsGuests(t *testing.T) {
 		t.Fatalf("room peers = %v; want only the guest's address", peers)
 	}
 
-	// Self is a guest of its own room. Give it an address and it must still not
-	// appear, or a daemon polls itself.
-	if err := m.Allow(self.PeerID, "me"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetPeerEndpoint(self.PeerID, "tc://myself"); err != nil {
+	// Self is a guest of its own room. Give this machine an address and it must still
+	// not appear, or a daemon polls itself.
+	if err := m.SetMachineEndpoint(self.PeerID, self.User, "tc://myself"); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range m.RoomPeers(room.RoomID, self.PeerID) {
@@ -932,12 +915,14 @@ func TestRoomPeersAreItsGuests(t *testing.T) {
 // whose list is room_guests and in one whose list is kept as events.
 func TestAMachineGivenToItsUserStaysARoomsSyncTarget(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, err := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := testIdentity(t)
+	u := newTestUser(t)
+	key := u.machine(t, "bob")
+	// The machine is recorded under its own key, as a host is before its own request names it.
 	if err := m.Allow(key.PeerID, "bob"); err != nil {
 		t.Fatal(err)
 	}
@@ -951,14 +936,13 @@ func TestAMachineGivenToItsUserStaysARoomsSyncTarget(t *testing.T) {
 	if err := m.RecordRoomMachine(room.RoomID, key.PeerID, key.PeerID); err != nil {
 		t.Fatal(err)
 	}
-	u := newTestUser(t)
 	if err := m.AssignMachineUser(key.PeerID, u.id); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.RoomPeers(room.RoomID, self.PeerID); len(got) != 1 || got[0] != bobAt {
 		t.Fatalf("the room's targets are %v once the machine is its user's", got)
 	}
-	if err := m.CacheGuestList(&GuestList{Room: room.RoomID, Admitted: map[string]bool{u.id: true, self.PeerID: true}}); err != nil {
+	if err := m.CacheGuestList(&GuestList{Room: room.RoomID, Admitted: map[string]bool{u.id: true, self.Peer(): true}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.RoomPeers(room.RoomID, self.PeerID); len(got) != 1 || got[0] != bobAt {
@@ -970,20 +954,20 @@ func TestAMachineGivenToItsUserStaysARoomsSyncTarget(t *testing.T) {
 // from an invitation leaves the inviter's label.
 func TestAllowWithNoNameKeepsTheLabel(t *testing.T) {
 	m := testMembership(t)
-	p := testIdentity(t)
-	if err := m.Allow(p.PeerID, "bob"); err != nil {
+	p := testMachine(t)
+	if err := m.Allow(p.Peer(), "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Allow(p.PeerID, ""); err != nil {
+	if err := m.Allow(p.Peer(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.Label(p.PeerID); got != "bob" {
+	if got := m.Label(p.Peer()); got != "bob" {
 		t.Fatalf("the label is %q after recording the peer again with no name", got)
 	}
-	if err := m.Allow(p.PeerID, "robert"); err != nil {
+	if err := m.Allow(p.Peer(), "robert"); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.Label(p.PeerID); got != "robert" {
+	if got := m.Label(p.Peer()); got != "robert" {
 		t.Fatalf("a name given replaced nothing: %q", got)
 	}
 }

@@ -25,23 +25,31 @@ func chooseName(t *testing.T, peer, name string, seq int) {
 	insertNamedEvent(t, s, peer, seq, "2026-11-01T10:00:0"+string(rune('0'+seq))+"Z", name)
 }
 
-// keySharingEnd is a key whose written form ends in the same characters as peer's for
-// at least the last four and differs within the last six, made by copying the key's
-// last three bytes, which are its last four characters, into otherwise random bytes.
-// The keys are never used to sign, so any 32 bytes serve.
+// keySharingEnd is a passkey user whose key's written form ends in the same characters as
+// peer's for at least the last four and differs within the last six, made by copying the
+// key's last three bytes, which are its last four characters, into otherwise random bytes
+// that name a point on the curve, under peer's domain. The key is never used to sign.
 func keySharingEnd(t *testing.T, peer string) string {
 	t.Helper()
-	raw, err := PublicFromPeerID(peer)
+	key, domain, err := splitUserID(peer)
 	if err != nil {
 		t.Fatal(err)
+	}
+	raw, err := b64Strict.DecodeString(strings.TrimPrefix(key, p256Prefix))
+	if err != nil || len(raw) != 33 {
+		t.Fatalf("%s is not a passkey user's key: %v", peer, err)
 	}
 	for {
 		other := make([]byte, len(raw))
 		if _, err := rand.Read(other); err != nil {
 			t.Fatal(err)
 		}
+		other[0] = 0x02
 		copy(other[len(other)-3:], raw[len(raw)-3:])
-		k := PeerIDFromPublic(other)
+		k := p256Prefix + b64Strict.EncodeToString(other) + "@" + domain
+		if _, _, err := UserKey(k); err != nil {
+			continue // not a point on the curve
+		}
 		if keyEnd(k, 4) == keyEnd(peer, 4) && keyEnd(k, 6) != keyEnd(peer, 6) {
 			return k
 		}
@@ -52,7 +60,7 @@ func keySharingEnd(t *testing.T, peer string) string {
 // never verified the refusal says so and offers to forget it (D-074).
 func TestAClashWithAnUnverifiedHolderSaysSoAndOffersToForgetIt(t *testing.T) {
 	m := testMembership(t)
-	holder, offered := testIdentity(t).PeerID, testIdentity(t).PeerID
+	holder, offered := testUserID(t), testUserID(t)
 	if err := m.Allow(holder, "Sam"); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +85,7 @@ func TestAClashWithAnUnverifiedHolderSaysSoAndOffersToForgetIt(t *testing.T) {
 func TestTheViewNamesAColleagueWithNoName(t *testing.T) {
 	d, _ := testDaemon(t)
 	m := d.members
-	peer, held := testIdentity(t).PeerID, testIdentity(t).PeerID
+	peer, held := testUserID(t), testUserID(t)
 	if err := m.Allow(held, "Sam"); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +125,7 @@ func TestAColleagueWithNoLabelIsShownWithTheFingerprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named, unnamed := testIdentity(t).PeerID, testIdentity(t).PeerID
+	named, unnamed := testUserID(t), testUserID(t)
 	if err := d.members.Allow(named, "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,10 +163,10 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	dir := t.TempDir()
 	bin := buildVersion(t, dir, testBuildVersion)
 	home := filepath.Join(dir, "home")
+	env := userDaemonProcess(t, bin, dir, home)
 	run := func(session string, args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home,
-			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1", "CLAUDE_CODE_SESSION_ID=" + session}
+		cmd.Env = append(append([]string{}, env...), "CLAUDE_CODE_SESSION_ID="+session)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -214,7 +222,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 
 	// A machine's own key is no passkey user, so it is neither recorded nor taken a room from
 	// (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
-	bare := testIdentity(t).PeerID
+	bare := bareMachine(t).PeerID
 	if out, code := run("s4", "allow", bare, "Bo"); code == 0 || !strings.Contains(out, "not a passkey user") {
 		t.Errorf("a machine's key was allowed: exit %d\n%s", code, out)
 	}
@@ -323,7 +331,7 @@ func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
 func TestAPutOffNamingQuestionNeverSilencesTheClashNotice(t *testing.T) {
 	d, _ := testDaemon(t)
 	m := d.members
-	sam, n := testIdentity(t).PeerID, testIdentity(t).PeerID
+	sam, n := testUserID(t), testUserID(t)
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +353,7 @@ func TestAPutOffNamingQuestionNeverSilencesTheClashNotice(t *testing.T) {
 		t.Fatalf("the dismissed notice is shown again: %+v", v)
 	}
 	// A new clash for the same key is shown again.
-	if err := m.Allow(testIdentity(t).PeerID, "Kim"); err != nil {
+	if err := m.Allow(testUserID(t), "Kim"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.applyColleague(nil, userLists{}, n, colleagueEntry{Label: "Kim"}); err != nil {
@@ -361,7 +369,7 @@ func TestAPutOffNamingQuestionNeverSilencesTheClashNotice(t *testing.T) {
 // stores (D-313, D-316).
 func TestAColleagueIsNeverNamedFromTheirClaim(t *testing.T) {
 	m := testMembership(t)
-	sam, quiet := testIdentity(t).PeerID, testIdentity(t).PeerID
+	sam, quiet := testUserID(t), testUserID(t)
 	chooseName(t, sam, "Sam", 1)
 	if name, err := m.RecordUnattended(nil, sam, "", "the offer of misty-canyon"); err != nil || name != "" || m.Label(sam) != "" {
 		t.Fatalf("recorded as %q (%v), label %q", name, err, m.Label(sam))
@@ -388,7 +396,7 @@ func TestAColleagueIsNeverNamedFromTheirClaim(t *testing.T) {
 // Two of the user's machines that meet the same unnamed colleagues in different orders
 // show them alike, since the end of a key is the same on every machine (D-316).
 func TestTwoMachinesShowTheSameSuffixWhateverTheOrderOfArrival(t *testing.T) {
-	b, c := testIdentity(t).PeerID, testIdentity(t).PeerID
+	b, c := testUserID(t), testUserID(t)
 	var shown []map[string]string
 	for _, order := range [][]string{{b, c}, {c, b}} {
 		m := testMembership(t)
@@ -411,7 +419,7 @@ func TestTwoMachinesShowTheSameSuffixWhateverTheOrderOfArrival(t *testing.T) {
 // that screen only, and a name the user gave is never lengthened (D-316, D-315).
 func TestNamesThatWouldBeIdenticalShowMoreOfTheKey(t *testing.T) {
 	m := testMembership(t)
-	b := testIdentity(t).PeerID
+	b := testUserID(t)
 	c := keySharingEnd(t, b)
 	for i, p := range []string{b, c} {
 		chooseName(t, p, "Sam", i+1)
@@ -423,14 +431,14 @@ func TestNamesThatWouldBeIdenticalShowMoreOfTheKey(t *testing.T) {
 	if shown[b] == shown[c] || len(shown[b]) <= len("Sam·")+4 {
 		t.Fatalf("two keys ending alike are shown as %q and %q", shown[b], shown[c])
 	}
-	e := testIdentity(t).PeerID
+	e := testUserID(t)
 	chooseName(t, e, "Kim", 3)
 	if _, err := m.RecordUnattended(nil, e, "", "x"); err != nil {
 		t.Fatal(err)
 	}
 	// A name holding the mark is refused when typed (D-316), so one reaches this machine
 	// only from the user's lists, written by a machine that did not refuse it.
-	d := testIdentity(t).PeerID
+	d := testUserID(t)
 	if err := m.applyColleague(nil, userLists{}, d, colleagueEntry{Label: "Kim·" + keyEnd(e, 4)}); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +453,7 @@ func TestNamesThatWouldBeIdenticalShowMoreOfTheKey(t *testing.T) {
 // key (D-315, D-316, D-174).
 func TestANameWithTheEndOfAKeyResolvesAndAnAmbiguousOneIsRefused(t *testing.T) {
 	m := testMembership(t)
-	sam, b := testIdentity(t).PeerID, testIdentity(t).PeerID
+	sam, b := testUserID(t), testUserID(t)
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +492,7 @@ func TestANameWithTheEndOfAKeyResolvesAndAnAmbiguousOneIsRefused(t *testing.T) {
 // verified once, until a key joins the clash (D-315).
 func TestANameGivenToTwoKeysIsShownWithTheEndOfEachKeyOnEveryMachine(t *testing.T) {
 	a, b := twoMachines(t)
-	x, y := testIdentity(t).PeerID, testIdentity(t).PeerID
+	x, y := testUserID(t), testUserID(t)
 	for _, c := range []struct {
 		mc   *machine
 		peer string
@@ -529,7 +537,7 @@ func TestANameGivenToTwoKeysIsShownWithTheEndOfEachKeyOnEveryMachine(t *testing.
 	if v := b.d.namesView(); v == nil || v.Clashes[0].Notice != "" {
 		t.Fatalf("the dismissed notice is shown again: %+v", v)
 	}
-	z := testIdentity(t).PeerID
+	z := testUserID(t)
 	if err := m.applyColleague(nil, userLists{}, z, colleagueEntry{Label: "Sam"}); err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +546,7 @@ func TestANameGivenToTwoKeysIsShownWithTheEndOfEachKeyOnEveryMachine(t *testing.
 	}
 	// With a person present, the name is refused.
 	var taken *NameTakenError
-	if err := m.Allow(testIdentity(t).PeerID, "Sam"); !errors.As(err, &taken) {
+	if err := m.Allow(testUserID(t), "Sam"); !errors.As(err, &taken) {
 		t.Errorf("a typed name other keys have was not refused: %v", err)
 	}
 }
@@ -548,7 +556,7 @@ func TestANameGivenToTwoKeysIsShownWithTheEndOfEachKeyOnEveryMachine(t *testing.
 func TestTheViewOffersTheClaimAsTheName(t *testing.T) {
 	d, _ := testDaemon(t)
 	m := d.members
-	p := testIdentity(t).PeerID
+	p := testUserID(t)
 	chooseName(t, p, "Pat", 1)
 	if _, err := m.RecordUnattended(nil, p, "", "x"); err != nil {
 		t.Fatal(err)
@@ -572,7 +580,7 @@ func TestTheViewOffersTheClaimAsTheName(t *testing.T) {
 // apart (D-099, D-316).
 func TestTheInjectedBlockNeverGivesAClaimAsALabel(t *testing.T) {
 	m := testMembership(t)
-	sam, other := testIdentity(t).PeerID, testIdentity(t).PeerID
+	sam, other := testUserID(t), testUserID(t)
 	if err := m.Allow(sam, "Sam"); err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +590,7 @@ func TestTheInjectedBlockNeverGivesAClaimAsALabel(t *testing.T) {
 	}
 	ev := []Event{{PeerID: other, UserDisplayName: "Sam", EventType: EventUserPrompt, Content: "hi", Timestamp: "2026-09-20T00:00:00Z"},
 		{PeerID: sam, UserDisplayName: "Sam", EventType: EventUserPrompt, Content: "hi", Timestamp: "2026-09-20T00:00:01Z"}}
-	out := FormatTeamContext(ev, receivingFacts{m: m, self: testIdentity(t).PeerID})
+	out := FormatTeamContext(ev, receivingFacts{m: m, self: testUserID(t)})
 	var payload struct {
 		Turns []struct {
 			Label       string `json:"label"`
@@ -631,7 +639,7 @@ func TestTheInjectedBlockNeverGivesAClaimAsALabel(t *testing.T) {
 // with the end of their keys once the lists agree (D-313, D-315).
 func TestNamesGivenOnTwoMachinesToTwoKeysShowBothSuffixes(t *testing.T) {
 	a, b := twoMachines(t)
-	x, y := testIdentity(t).PeerID, testIdentity(t).PeerID
+	x, y := testUserID(t), testUserID(t)
 	if err := a.d.members.RecordGiven(a.d.id, x, "Sam", "the invitation to misty-canyon"); err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +685,7 @@ func TestAMismatchOnAKeyNewHereKeepsItMismatchedEverywhere(t *testing.T) {
 func TestDismissingAClashMarksOnlyTheKeysShown(t *testing.T) {
 	d, _ := testDaemon(t)
 	m := d.members
-	x, y, z := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	x, y, z := testUserID(t), testUserID(t), testUserID(t)
 	for _, p := range []string{x, y} {
 		if err := m.applyColleague(nil, userLists{}, p, colleagueEntry{Label: "Sam"}); err != nil {
 			t.Fatal(err)
@@ -715,7 +723,7 @@ func TestDismissingAClashMarksOnlyTheKeysShown(t *testing.T) {
 // a name with the end of another key names nobody (D-316).
 func TestTheMarkIsReservedAndAFullStopNeverReadsTwoWays(t *testing.T) {
 	m := testMembership(t)
-	other, p := testIdentity(t).PeerID, testIdentity(t).PeerID
+	other, p := testUserID(t), testUserID(t)
 	chooseName(t, other, "Sam", 1)
 	if _, err := m.RecordUnattended(nil, other, "", "x"); err != nil {
 		t.Fatal(err)

@@ -45,11 +45,10 @@ type Event struct {
 	// alters it only causes verification to fail, since this build reads no other
 	// format (D-058, a released signature scheme is current while its records are read).
 	SigVersion int `json:"sigVersion,omitempty"`
-	// Signer is the key that signed the event, a signed field. A machine that signs for
-	// its user names the user as the event's peer and its own key here, so that it can
+	// Signer is the key that signed the event, a signed field. A machine signs for its
+	// user, and names the user as the event's peer and its own key here, so that it can
 	// be told apart from the user's other machines (D-239, an event a machine signs for
-	// its user names the user and the signing key as signed fields), and a machine that
-	// speaks for no user names its own key in both.
+	// its user names the user and the signing key as signed fields).
 	Signer string `json:"signer,omitempty"`
 	// RemovalsSeen is the hashes, in hex and sorted, of the removal notices the signing machine has
 	// seen for its user, a signed field (D-239, an event a machine signs for its user names the
@@ -119,13 +118,13 @@ CREATE TABLE IF NOT EXISTS events (
   -- records no format.
   digest            TEXT NOT NULL,
   signature         TEXT NOT NULL,
-  -- The key that signed the event: a machine that signs for its user names the user as
-  -- peer_id and its own key here, and a machine that speaks for no user names its own key
-  -- in both (D-239, an event a machine signs for its user names the signing key).
+  -- The key that signed the event: a machine signs for its user, and names the user as
+  -- peer_id and its own key here (D-239, an event a machine signs for its user names the
+  -- signing key).
   signer            TEXT NOT NULL,
-  -- The chain that ties an event's signer to its user, as JSON, NULL when the signer is
-  -- the peer, and the hex hashes of the removals the signer had seen, as a JSON array
-  -- (D-239, an event a machine signs for its user names the signing key).
+  -- The chain that ties an event's signer to its user, as JSON, and the hex hashes of
+  -- the removals the signer had seen, as a JSON array (D-239, an event a machine signs
+  -- for its user names the signing key).
   chain             TEXT,
   removals_seen     TEXT,
   -- The bytes of the event's text, metadata and certificate chain, which a turn counts for
@@ -394,10 +393,10 @@ func (s *Store) Append(seq int64, id *Identity, room, sessionID, eventType, cont
 	return s.AppendAs(seq, id, nil, room, sessionID, eventType, content, meta)
 }
 
-// AppendAs is Append for a machine that may speak for a user: the event names the
-// user as its peer and is signed with the removals this machine has seen (D-239, an
-// event a machine signs for its user names the signing key), and a machine with no user
-// identity names its own key as the event's peer and signer.
+// AppendAs is Append with the removals this machine has seen: the event names the
+// user as its peer and is signed for the user with those removals (D-239, an event a
+// machine signs for its user names the signing key). An identity with no key or no
+// user, as a simulated colleague's, leaves the event unsigned.
 func (s *Store) AppendAs(seq int64, id *Identity, removalsSeen []string, room, sessionID, eventType, content string, meta map[string]any) (*Event, error) {
 	var rawMeta json.RawMessage
 	if meta != nil {
@@ -419,8 +418,8 @@ func (s *Store) AppendAs(seq int64, id *Identity, removalsSeen []string, room, s
 		Content:         content,
 		Metadata:        rawMeta,
 	}
-	if id.private != nil {
-		ev.SignAs(id, removalsSeen)
+	if id.private != nil && id.HasUser() {
+		ev.SignForUser(id.private, *id.Chain, removalsSeen)
 	}
 	res, err := s.Insert(ev)
 	if err != nil {
@@ -538,8 +537,7 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 	}
 
 	// The chain is stored only for an event signed for a user, where it is checked against
-	// signatures of its own; one an event whose signer is its peer claims is not, since
-	// nothing checked it.
+	// signatures of its own.
 	var chain, removals, content, meta sql.NullString
 	if ev.forUser() && ev.Chain != nil {
 		if b, err := json.Marshal(ev.Chain); err == nil {

@@ -321,7 +321,7 @@ func TestAPasskeysUserIsRecordedAdmittedAndShownAsAnyUserIs(t *testing.T) {
 	if !m.Knows(ann) || m.Label(ann) != "ann" {
 		t.Fatalf("the user is not known as ann: knows %v, label %q", m.Knows(ann), m.Label(ann))
 	}
-	room, err := m.CreateRoom(stateKeyFrom("me").id, false)
+	room, err := createTestRoom(m, stateKeyFrom("me").id, false)
 	if err != nil {
 		t.Fatal(err)
 	}

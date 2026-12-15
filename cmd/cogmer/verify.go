@@ -47,7 +47,7 @@ type verifyMessage struct {
 	PeerID    string `json:"peerId"`
 	Payload   string `json:"payload"` // base64url: the commitment, or the nonce
 	Signature string `json:"signature"`
-	// Signer and Chain are present from a machine that speaks for a user: PeerID
+	// Signer and Chain name the machine that speaks for the user: PeerID
 	// names the user, whose identifier the two words are computed over, and the
 	// machine's own key signs, with the chain tying that key to the user (D-048,
 	// each machine proves its presence with its own key and its chain ties the key
@@ -57,18 +57,15 @@ type verifyMessage struct {
 }
 
 // signedVerifyMessage is this machine's step: as the user it speaks for, signed by
-// its own key with its chain beside, or as its own key when it has no user.
+// its own key with its chain beside. Only a machine with a user starts a verification
+// (startVerify).
 func (d *Daemon) signedVerifyMessage(step string, payload []byte) verifyMessage {
-	msg := verifyMessage{
-		Step: step, PeerID: d.id.Peer(),
+	c := *d.id.Chain
+	return verifyMessage{
+		Step: step, PeerID: d.id.User, Signer: d.id.PeerID, Chain: &c,
 		Payload:   base64.RawURLEncoding.EncodeToString(payload),
-		Signature: base64.RawURLEncoding.EncodeToString(signVerify(d.id.private, step, d.id.Peer(), payload)),
+		Signature: base64.RawURLEncoding.EncodeToString(signVerify(d.id.private, step, d.id.User, payload)),
 	}
-	if d.id.HasUser() {
-		c := *d.id.Chain
-		msg.Signer, msg.Chain = d.id.PeerID, &c
-	}
-	return msg
 }
 
 // checkVerifyMessage checks a step's signature. The machine key signs over the user's
@@ -99,6 +96,10 @@ func (d *Daemon) checkVerifyMessage(msg verifyMessage, payload, sig []byte) erro
 // attempt should begin afresh rather than continue a half-finished exchange: a
 // nonce reused across attempts is a nonce an attacker has already seen.
 func (d *Daemon) startVerify(peerID string) (*verifySession, error) {
+	// A verification is the user's, so a machine before its user signs in starts none.
+	if !d.id.HasUser() {
+		return nil, errors.New("this machine has no user yet, so it verifies nobody")
+	}
 	nonce := make([]byte, 32)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err

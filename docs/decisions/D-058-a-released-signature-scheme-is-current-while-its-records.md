@@ -28,9 +28,9 @@ anywhere.
   `TestSigningRecordsItsScheme` and `TestAnEventWithNoRecordedSchemeIsRefused`.
 - Every other signing test signs a fresh record and verifies it, so an edit to the signing bytes
   changes signer and verifier together and none fails. Records signed once from a fixed key and
-  checked in are what an edit cannot change: three events under format 5, which are an event of a
-  machine with no user, an event signed for a user and that event's outline, and an offer, a
-  verification step, the two pairing words and a commitment. The hashes of the bytes each frozen
+  checked in are what an edit cannot change: two events under format 5, which are an event signed
+  for a user and that event's outline, and an offer, a verification step, the two pairing words
+  and a commitment. The hashes of the bytes each frozen
   event signs were computed by a program apart from the code, which also checked each signature.
   `cmd/cogmer/testdata/vectors.json`, `cmd/cogmer/vectors_test.go`,
   `TestAnEventSignedUnderFormat5BeforeAnyEditStillVerifies` and `TestTheBytesFormat5SignsAreFrozen`.

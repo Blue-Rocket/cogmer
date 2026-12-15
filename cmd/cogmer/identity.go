@@ -71,9 +71,8 @@ type Identity struct {
 
 // HasUser reports whether this machine speaks for a user: identity.json holds the
 // user and the chain that ties this machine's key to the user's master key (D-219,
-// a user is a master key that certifies each of their machines). Every path
-// the user identity adds is taken only when this is true, so a machine without one
-// behaves as it did before the user identity existed.
+// a user is a master key that certifies each of their machines). A machine without one
+// has no user yet, and acts in no room until it has one.
 func (id *Identity) HasUser() bool { return id != nil && id.User != "" && id.Chain != nil }
 
 // Peer is the identifier this machine is known by to colleagues: its user's when it

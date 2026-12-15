@@ -59,8 +59,8 @@ func TestACommandTypedInAnotherHostIsHeldBackFromTheRoomAndNotRun(t *testing.T) 
 	} {
 		t.Run(c.session, func(t *testing.T) {
 			m := testMembership(t)
-			id := testIdentity(t)
-			room, _ := m.CreateRoom(id.PeerID, false)
+			id := testMachine(t)
+			room, _ := createTestRoom(m, id.Peer(), false)
 			if err := m.BindSession(c.session, room.RoomID); err != nil {
 				t.Fatal(err)
 			}

@@ -70,7 +70,7 @@ func nextStep(j journey) string {
 // has none: its session reaches its user's colleagues and rooms through the user's own
 // machines, so the steps are taken on one of those and its own state says nothing of them.
 func nextStepLine(m *Membership, id *Identity) string {
-	if inCloudContainer() || id == nil || !(id.HasUser() || userIdentityGateOff()) {
+	if inCloudContainer() || id == nil || !id.HasUser() {
 		return ""
 	}
 	j := journey{HasUser: true, Links: IsP256ID(id.User)}
@@ -101,9 +101,9 @@ func nextStepLine(m *Membership, id *Identity) string {
 		if err != nil {
 			return ""
 		}
-		// The list holds the founder, as a user or as a machine's key.
+		// The list holds the founder, the user.
 		for _, g := range guests {
-			if g != id.Peer() && g != id.PeerID {
+			if g != id.User {
 				j.Others = true
 			}
 		}

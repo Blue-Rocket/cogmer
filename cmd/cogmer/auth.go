@@ -46,15 +46,10 @@ type requestCreds struct {
 }
 
 // signRequestAs signs a request's credentials as the user this machine speaks for, by its own
-// key with its chain beside. A machine with no user identity asks nothing of another machine,
-// which would refuse it (D-370, a passkey user counts only with a stamp from cogmer's stamp
-// service).
+// key with its chain beside.
 func signRequestAs(id *Identity, roomID, endpoint string) (requestCreds, error) {
-	if !id.HasUser() {
-		return requestCreds{}, errors.New("this machine has no user identity, so no machine would take its request")
-	}
-	if id.private == nil {
-		return requestCreds{}, errors.New("no private key: this peer cannot prove who it is")
+	if id.private == nil || id.Chain == nil {
+		return requestCreds{}, errors.New("no private key and chain: this machine cannot prove whom it speaks for")
 	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {

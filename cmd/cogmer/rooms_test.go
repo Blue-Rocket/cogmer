@@ -13,7 +13,7 @@ import (
 // has been given, and whether a session here is in the room (D-289).
 func TestTheRoomListPutsTheLatestRoomFirstAndCountsItsTurns(t *testing.T) {
 	d, quiet := testDaemon(t)
-	busy, err := d.members.CreateRoom(d.id.PeerID, false)
+	busy, err := createTestRoom(d.members, d.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,11 +21,11 @@ func TestTheRoomListPutsTheLatestRoomFirstAndCountsItsTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	colleague := testIdentity(t)
+	colleague := testMachine(t)
 	for i, ts := range []string{"2026-09-20T10:00:00Z", "2026-09-20T11:00:00Z"} {
-		ev := Event{EventID: "c" + string(rune('1'+i)), PeerID: colleague.PeerID, PeerSequence: int64(i + 1), RoomID: busy.RoomID,
+		ev := Event{EventID: "c" + string(rune('1'+i)), PeerSequence: int64(i + 1), RoomID: busy.RoomID,
 			Timestamp: ts, EventType: EventUserPrompt, Content: "from a colleague"}
-		ev.Sign(colleague.private)
+		signFor(&ev, colleague)
 		if _, err := store.Insert(&ev); err != nil {
 			t.Fatal(err)
 		}
@@ -85,9 +85,9 @@ func TestTheRoomsPaneWritesValuesOnlyAsText(t *testing.T) {
 }
 func TestTheSessionsOfARoomAreListedByTheirIdentifiers(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
-	other, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
+	other, _ := createTestRoom(m, id.Peer(), false)
 	for _, s := range []string{"b", "a", "gone"} {
 		if err := m.BindSession(s, room.RoomID); err != nil {
 			t.Fatal(err)

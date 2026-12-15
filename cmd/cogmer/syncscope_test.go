@@ -11,10 +11,10 @@ import (
 // record that was asked every second for 18 hours (D-103).
 func TestAPeerInNoRoomIsNotAskedAndAGuestIsAskedOnlyAboutItsOwnRooms(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	roomA, _ := m.CreateRoom(self.PeerID, false)
-	roomB, _ := m.CreateRoom(self.PeerID, false)
-	alice, bob, owl := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	self := testMachine(t)
+	roomA, _ := createTestRoom(m, self.Peer(), false)
+	roomB, _ := createTestRoom(m, self.Peer(), false)
+	alice, bob, owl := testUserID(t), testUserID(t), testUserID(t)
 	for name, p := range map[string]string{"alice": alice, "bob": bob, "owl": owl} {
 		if err := m.Allow(p, name); err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func TestAPeerInNoRoomIsNotAskedAndAGuestIsAskedOnlyAboutItsOwnRooms(t *testing.
 // address one that is asked and reported (D-103).
 func shareARoom(t *testing.T, d *Daemon, peer string) {
 	t.Helper()
-	room, err := d.members.CreateRoom(d.id.PeerID, false)
+	room, err := createTestRoom(d.members, d.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

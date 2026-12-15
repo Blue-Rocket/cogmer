@@ -61,11 +61,11 @@ func TestTheFrozenKeyIsTheKeyTheVectorsNameSo(t *testing.T) {
 	}
 }
 
-// The frozen events are a whole event of a machine with no user, a whole event a machine signed
-// for its user with two removals seen, and that event's outline, which carries the same signature.
+// The frozen events are a whole event a machine signed for its user with two removals seen, and
+// that event's outline, which carries the same signature.
 func TestAnEventSignedUnderFormat5BeforeAnyEditStillVerifies(t *testing.T) {
 	v := loadVectors(t)
-	if len(v.Events) != 3 {
+	if len(v.Events) != 2 {
 		t.Fatal("the frozen events are missing")
 	}
 	for _, w := range v.Events {
@@ -75,9 +75,9 @@ func TestAnEventSignedUnderFormat5BeforeAnyEditStillVerifies(t *testing.T) {
 				e.EventID, e.PeerSequence, e.Outline, err)
 		}
 	}
-	whole, outline := fromWire(v.Events[1]), fromWire(v.Events[2])
+	whole, outline := fromWire(v.Events[0]), fromWire(v.Events[1])
 	if whole.Outline || !outline.Outline || whole.Signature != outline.Signature || outline.Content != "" || outline.Metadata != nil {
-		t.Error("the frozen outline is not the second event's outline under its signature")
+		t.Error("the frozen outline is not the first event's outline under its signature")
 	}
 }
 
@@ -86,7 +86,6 @@ func TestAnEventSignedUnderFormat5BeforeAnyEditStillVerifies(t *testing.T) {
 // each signature, so that an edit to the signed bytes fails here even when signer and verifier
 // change together.
 var frozenEventHashes = []struct{ digest, signed string }{
-	{"fa87e409c8cda5686027aa7d8026f09c4e263db842ae0e2d61fac69c28c958f9", "9c031d36a718c6aca248afdee650721b4132cb94f660b1a0f57ead241548a796"},
 	{"2a83c0fd535e920f4d447e832d666ef2fbed39af042838cb3cfefc2ca0fd3cde", "64785a5e47e1620a792dc0b6ca0554514f52827b4b860127ef770fd86c9bcdc4"},
 	{"2a83c0fd535e920f4d447e832d666ef2fbed39af042838cb3cfefc2ca0fd3cde", "64785a5e47e1620a792dc0b6ca0554514f52827b4b860127ef770fd86c9bcdc4"},
 }
@@ -120,7 +119,7 @@ func TestAChangeToAFrozenEventFailsVerification(t *testing.T) {
 	if e.Verify() == nil {
 		t.Error("an altered frozen event verified")
 	}
-	o := fromWire(v.Events[2])
+	o := fromWire(v.Events[1])
 	o.Digest = strings.Repeat("0", 64)
 	if o.Verify() == nil {
 		t.Error("a frozen outline with another digest verified")
@@ -143,7 +142,7 @@ func TestAChangeToAFrozenEventSignedForAUserFailsVerification(t *testing.T) {
 			e.Chain = &Chain{Custody: &c}
 		},
 	} {
-		for _, w := range v.Events[1:] {
+		for _, w := range v.Events {
 			e := fromWire(w)
 			alter(&e)
 			if e.Verify() == nil {
@@ -151,7 +150,7 @@ func TestAChangeToAFrozenEventSignedForAUserFailsVerification(t *testing.T) {
 			}
 		}
 	}
-	e := fromWire(v.Events[1])
+	e := fromWire(v.Events[0])
 	e.SigVersion = 4
 	if err := e.Verify(); err == nil || !strings.Contains(err.Error(), "upgrade") {
 		t.Errorf("an event under format 4 is not refused as a version problem: %v", err)

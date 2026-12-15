@@ -14,8 +14,8 @@ import (
 // given only what is new (D-296). A path that is given and is refused confirms nothing.
 func TestASessionWithNoTranscriptPathIsNotOfferedTheRoomAgain(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
 	for _, sid := range []string{"a", "cloud"} {
 		if err := m.BindSession(sid, room.RoomID); err != nil {
 			t.Fatal(err)

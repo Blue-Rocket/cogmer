@@ -26,10 +26,10 @@ func roomBeforeATable(t *testing.T, name, content string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := testIdentity(t)
+	id := testMachine(t)
 	ev := signed(t, id, content)
 	ev.EventID, ev.RoomID = "e1", name
-	ev.Sign(id.private)
+	signFor(ev, id)
 	if _, err := s.Insert(ev); err != nil {
 		t.Fatal(err)
 	}

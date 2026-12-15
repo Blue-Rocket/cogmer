@@ -138,8 +138,8 @@ func get(t *testing.T, d *Daemon, addr, expect string) (int, error) {
 // it would be a deadlock (D-101). What keeps an unverified peer harmless is a layer
 // up: D-054 refuses its events either way.
 func TestARecordedButUnverifiedPeerCanConnect(t *testing.T) {
-	server, _ := testUserDaemon(t)
-	client, _ := testUserDaemon(t)
+	server, _ := testDaemon(t)
+	client, _ := testDaemon(t)
 	if err := server.members.Allow(client.id.Peer(), "c"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,8 +170,8 @@ func TestARecordedButUnverifiedPeerCanConnect(t *testing.T) {
 // cheaper than refusing after a body has been read, and it means an unknown peer
 // never reaches a route at all.
 func TestAStrangerCompletesNoHandshake(t *testing.T) {
-	server, _ := testUserDaemon(t)
-	stranger, _ := testUserDaemon(t)
+	server, _ := testDaemon(t)
+	stranger, _ := testDaemon(t)
 	// The stranger knows the server, so the refusal can only come from the
 	// server's side of the pin.
 	if err := stranger.members.Allow(server.id.Peer(), "s"); err != nil {
@@ -187,9 +187,9 @@ func TestAStrangerCompletesNoHandshake(t *testing.T) {
 // When a dial is for one named peer, reaching a different key at that address is
 // refused — which is what an address quietly changing hands looks like.
 func TestAnAddressAnsweringForAnotherKeyIsRefused(t *testing.T) {
-	server, _ := testUserDaemon(t)
-	client, _ := testUserDaemon(t)
-	other, _ := testUserDaemon(t)
+	server, _ := testDaemon(t)
+	client, _ := testDaemon(t)
+	other, _ := testDaemon(t)
 	for _, p := range []string{client.id.Peer(), other.id.Peer()} {
 		if err := server.members.Allow(p, testLabel(p)); err != nil {
 			t.Fatal(err)
@@ -216,8 +216,9 @@ func TestAnAddressAnsweringForAnotherKeyIsRefused(t *testing.T) {
 // verified and admitted its key, since it speaks for no passkey user (D-370, a passkey user
 // counts only with a stamp from cogmer's stamp service).
 func TestAMachineThatPresentsNoChainCompletesNoHandshake(t *testing.T) {
-	server, room := testUserDaemon(t)
+	server, room := testDaemon(t)
 	bare, _ := testDaemon(t)
+	bare.id = bareMachine(t) // a machine before its user signs in
 	if err := server.members.Allow(bare.id.PeerID, "bare"); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestAMachineThatPresentsNoChainCompletesNoHandshake(t *testing.T) {
 	}
 	// Nor does a server that presents none: a passkey user's machine dialing a bare one
 	// refuses it.
-	client, _ := testUserDaemon(t)
+	client, _ := testDaemon(t)
 	if err := client.members.Allow(bare.id.PeerID, "bare"); err != nil {
 		t.Fatal(err)
 	}
@@ -249,8 +250,8 @@ func TestAMachineThatPresentsNoChainCompletesNoHandshake(t *testing.T) {
 // handshake that offers none or offers only another protocol (D-338, a dialer reaches a machine
 // through the relay by its key, and first at a public name when it knows one).
 func TestAPeerServerNegotiatesThePeerProtocolAndRefusesAHandshakeWithoutIt(t *testing.T) {
-	server, _ := testUserDaemon(t)
-	client, _ := testUserDaemon(t)
+	server, _ := testDaemon(t)
+	client, _ := testDaemon(t)
 	if err := server.members.Allow(client.id.Peer(), "c"); err != nil {
 		t.Fatal(err)
 	}

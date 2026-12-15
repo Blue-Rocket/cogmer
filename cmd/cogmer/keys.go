@@ -184,12 +184,6 @@ func (e *Event) signedFields() ([]byte, error) {
 	return b, nil
 }
 
-// Sign signs an event whose peer is the signing key itself, as a machine that speaks for no user
-// does. It names that key as the signer, and no chain and no removals.
-func (e *Event) Sign(priv ed25519.PrivateKey) {
-	e.sign(priv, nil, nil)
-}
-
 // SignForUser signs the event with a machine's key on behalf of the user its chain ends at. PeerID
 // must already name that user. The removals seen are sorted, so that two machines that have seen the
 // same removals sign the same field.
@@ -216,21 +210,11 @@ func (e *Event) sign(priv ed25519.PrivateKey, chain *Chain, removalsSeen []strin
 	e.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, msg))
 }
 
-// SignAs signs an event this machine writes: for its user when it speaks for one, and as itself
-// otherwise.
-func (e *Event) SignAs(id *Identity, removalsSeen []string) {
-	if id.HasUser() {
-		e.SignForUser(id.private, *id.Chain, removalsSeen)
-		return
-	}
-	e.Sign(id.private)
-}
-
 var errUnsigned = errors.New("event carries no signature")
 
 // forUser reports whether a machine signed the event for its user, which names the user as its
-// peer and the machine's key as its signer. An event whose signer is its peer was signed by a
-// machine that speaks for no user.
+// peer and the machine's key as its signer. Every event a machine signs is, and Verify refuses
+// one that is not, so an event that is not names no signer or is unsigned.
 func (e *Event) forUser() bool { return e.Signer != "" && e.Signer != e.PeerID }
 
 // Verify checks an event's signature against the key it names as its signer, and, for an event
@@ -266,13 +250,13 @@ func (e *Event) Verify() error {
 		return fmt.Errorf("signature is not valid base64url: %w", err)
 	}
 	if !ed25519.Verify(pub, msg, sig) {
-		if !e.forUser() {
-			return errors.New("signature does not match the peer id that claims to have made it")
-		}
 		return errors.New("signature does not match the signer that claims to have made it")
 	}
+	// Every event names its user as its peer and the machine key that signed it as its signer
+	// (D-239, an event a machine signs for its user names the user, the signing key and the removals
+	// seen), so one whose signer is its peer names no user and is refused.
 	if !e.forUser() {
-		return nil
+		return errors.New("an event whose signer is its peer is signed for no user")
 	}
 	if e.Chain == nil {
 		return errors.New("an event signed for a user carries no chain to that user")

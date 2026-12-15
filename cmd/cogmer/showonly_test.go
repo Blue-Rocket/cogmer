@@ -21,12 +21,12 @@ import (
 
 func TestAShowOnlyRoomIsRecordedAsSuchAndOthersAreNot(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	normal, err := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	normal, err := createTestRoom(m, id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	quiet, err := m.CreateRoom(id.PeerID, true)
+	quiet, err := createTestRoom(m, id.Peer(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +55,8 @@ func TestAShowOnlyRoomIsRecordedAsSuchAndOthersAreNot(t *testing.T) {
 
 func TestTheSettingCannotChangeForARoom(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
 
 	// The store itself refuses, so no code path can change it by mistake.
 	if _, err := m.db.Exec(`UPDATE rooms SET show_only = 1 WHERE room_id = ?`, room.RoomID); err == nil {
@@ -85,7 +85,7 @@ func TestTheSettingCannotChangeForARoom(t *testing.T) {
 	if err := m.CheckShowOnly(room.RoomID, false); err != nil {
 		t.Errorf("asking for the setting a room has was refused: %v", err)
 	}
-	quiet, _ := m.CreateRoom(id.PeerID, true)
+	quiet, _ := createTestRoom(m, id.Peer(), true)
 	if err := m.CheckShowOnly(quiet.RoomID, false); !errors.As(err, &fixed) || !strings.Contains(err.Error(), "show-only on this machine") {
 		t.Errorf("asking a show-only room to inject was not refused: %v", err)
 	}
@@ -133,15 +133,15 @@ func TestAMembershipDatabaseFromBeforeTheSettingKeepsInjecting(t *testing.T) {
 // turn is offered to a session in a room that is not show-only.
 func TestAShowOnlyRoomGivesNothingToTheSession(t *testing.T) {
 	d, normal := testDaemon(t)
-	quiet, err := d.members.CreateRoom(d.id.PeerID, true)
+	quiet, err := createTestRoom(d.members, d.id.Peer(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	alice := testIdentity(t)
-	if err := d.members.Allow(alice.PeerID, "alice"); err != nil {
+	alice := testMachine(t)
+	if err := d.members.Allow(alice.Peer(), "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.members.MarkVerified(alice.PeerID); err != nil {
+	if err := d.members.MarkVerified(alice.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []Room{normal, quiet} {
@@ -208,12 +208,11 @@ func TestTheCommandsCreateAndJoinShowOnlyAndRefuseToChangeIt(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	dir := t.TempDir()
-	bin := buildVersion(t, dir, "0.0.1")
-	home := filepath.Join(dir, "home")
+	bin := buildVersion(t, dir, testBuildVersion)
+	env := userDaemonProcess(t, bin, dir, filepath.Join(dir, "home"))
 	run := func(session string, args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = append(os.Environ(), "COGMER_HOME="+home, "COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off",
-			"COGMER_ADDR=127.0.0.1:1", "CLAUDE_CODE_SESSION_ID="+session)
+		cmd.Env = append(append([]string{}, env...), "CLAUDE_CODE_SESSION_ID="+session)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if ee, ok := err.(*exec.ExitError); ok {

@@ -16,7 +16,7 @@ import (
 // The page, its stream and the export all read one room's turns.
 func TestAPageAndItsExportHoldOnlyThatRoomsTurns(t *testing.T) {
 	d, first := testDaemon(t)
-	second, err := d.members.CreateRoom(d.id.PeerID, false)
+	second, err := createTestRoom(d.members, d.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +54,10 @@ func TestAPageAndItsExportHoldOnlyThatRoomsTurns(t *testing.T) {
 // not among them.
 func TestARoomsPeersAreOnlyItsOwnGuests(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	a, _ := m.CreateRoom(self.PeerID, false)
-	b, _ := m.CreateRoom(self.PeerID, false)
-	inA, inB, inBoth := testIdentity(t).PeerID, testIdentity(t).PeerID, testIdentity(t).PeerID
+	self := testMachine(t)
+	a, _ := createTestRoom(m, self.Peer(), false)
+	b, _ := createTestRoom(m, self.Peer(), false)
+	inA, inB, inBoth := testUserID(t), testUserID(t), testUserID(t)
 	for peer, addr := range map[string]string{inA: "tc://in-a", inB: "tc://in-b", inBoth: "tc://in-both"} {
 		if err := m.Allow(peer, testLabel(peer)); err != nil {
 			t.Fatal(err)
@@ -146,18 +146,18 @@ func TestAnImageIsServedOnlyInItsOwnRoomAndOnlyToThatRoomsGuests(t *testing.T) {
 // colleague writes in both.
 func TestASessionIsGivenOnlyItsOwnRoomsTurns(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	colleague := testIdentity(t)
-	if err := m.Allow(colleague.PeerID, "colleague"); err != nil {
+	self := testMachine(t)
+	colleague := testMachine(t)
+	if err := m.Allow(colleague.Peer(), "colleague"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.MarkVerified(colleague.PeerID); err != nil {
+	if err := m.MarkVerified(colleague.Peer()); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := m.CreateRoom(self.PeerID, false)
-	second, _ := m.CreateRoom(self.PeerID, false)
+	first, _ := createTestRoom(m, self.Peer(), false)
+	second, _ := createTestRoom(m, self.Peer(), false)
 	for _, r := range []Room{first, second} {
-		if err := m.Invite(r.RoomID, colleague.PeerID); err != nil {
+		if err := m.Invite(r.RoomID, colleague.Peer()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,8 +170,8 @@ func TestASessionIsGivenOnlyItsOwnRoomsTurns(t *testing.T) {
 	d := &Daemon{id: self, members: m}
 	t.Cleanup(d.closeStores)
 	t.Cleanup(d.background.Wait)
-	appendFrom(t, d, first, colleague.PeerID, 1, "FIRST-ROOM-SECRET")
-	appendFrom(t, d, second, colleague.PeerID, 1, "SECOND-ROOM-SECRET")
+	appendFrom(t, d, first, colleague.Peer(), 1, "FIRST-ROOM-SECRET")
+	appendFrom(t, d, second, colleague.Peer(), 1, "SECOND-ROOM-SECRET")
 
 	given := func(session string) string {
 		t.Helper()

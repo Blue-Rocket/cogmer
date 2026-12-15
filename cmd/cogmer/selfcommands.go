@@ -20,11 +20,6 @@ func identityPageURL(section string) string {
 	return u
 }
 
-// userIdentityGateOff turns the gate below off, for a test of a command's behavior on
-// a machine with no user identity, as COGMER_PREFLIGHT=off turns the behavior check
-// off for CI.
-func userIdentityGateOff() bool { return os.Getenv("COGMER_IDENTITY_PAGE") == "off" }
-
 // needsUserIdentity is the gate a command that needs the user identity passes first:
 // printing a first pairing string, pairing, and creating or joining a room. Until the
 // identity exists the command says that it is made in the daemon's page, opens the
@@ -42,7 +37,7 @@ func needsUserIdentity(id *Identity) bool {
 // it, and the daemon runs the command once it has (D-388, a command in a cloud task with no
 // identity runs once the user approves the task on the link it prints).
 func needsUserIdentityFor(id *Identity, in taskIntent) bool {
-	if id.HasUser() || userIdentityGateOff() {
+	if id.HasUser() {
 		return false
 	}
 	if inCloudContainer() {

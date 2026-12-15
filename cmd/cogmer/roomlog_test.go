@@ -82,7 +82,7 @@ func TestAnOfferWithAHandWrittenRoomNameIsRefused(t *testing.T) {
 	guestAddr := servePeerTLS(t, guest)
 	introduceDaemons(t, host, guest, hostAddr, guestAddr)
 
-	room, err := host.members.CreateRoom(host.id.PeerID, false)
+	room, err := createTestRoom(host.members, host.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

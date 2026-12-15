@@ -163,8 +163,8 @@ func TestPreparingAnImageSaysWhyOneIsNotSent(t *testing.T) {
 func promptRoom(t *testing.T, showOnly bool) (*Daemon, Room, func(promptReq)) {
 	t.Helper()
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, err := m.CreateRoom(id.PeerID, showOnly)
+	id := testMachine(t)
+	room, err := createTestRoom(m, id.Peer(), showOnly)
 	if err != nil {
 		t.Fatal(err)
 	}

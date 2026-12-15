@@ -12,7 +12,7 @@ import (
 func TestSharedSaysWhetherARoomHeldHereNamesAColleague(t *testing.T) {
 	m := newMachine(t)
 	newCloudUser(t, m)
-	room, err := m.d.members.CreateRoom(m.d.id.PeerID, false)
+	room, err := createTestRoom(m.d.members, m.d.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

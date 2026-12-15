@@ -19,8 +19,8 @@ const connectorTool = "mcp__claude_ai_Gmail__send_message"
 // and no tool's name (D-431).
 func TestANewTurnRecordsNothingAboutItsToolCalls(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
 	if err := m.BindSession("s", room.RoomID); err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,11 @@ func TestATurnSignedWithAToolCountAndNamesVerifiesAndShowsNeither(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	colleague := testIdentity(t)
-	ev := Event{EventID: "old", PeerID: colleague.PeerID, PeerSequence: 1, RoomID: room.RoomID,
+	colleague := testMachine(t)
+	ev := Event{EventID: "old", PeerSequence: 1, RoomID: room.RoomID,
 		Timestamp: "2026-11-01T00:00:00Z", EventType: EventAssistantMessage, Content: "sent",
 		Metadata: json.RawMessage(`{"toolCalls":2,"tools":["Bash","` + connectorTool + `"]}`)}
-	ev.Sign(colleague.private)
+	signFor(&ev, colleague)
 	if err := ev.Verify(); err != nil {
 		t.Fatalf("an event signed with tool names does not verify: %v", err)
 	}

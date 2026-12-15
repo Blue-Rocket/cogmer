@@ -126,8 +126,8 @@ func TestCodexSessionIdentityDoesNotCollideWithClaude(t *testing.T) {
 
 func TestMixedHostRoomCapturesAndDeliversBothDirections(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
 	for _, sid := range []string{"claude", "codex:codex"} {
 		if err := m.BindSession(sid, room.RoomID); err != nil {
 			t.Fatal(err)
@@ -306,11 +306,13 @@ func TestCodexCommandWrapperRequiresItsOwnSessionAndRendersItsCommands(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	env := userDaemonProcess(t, bin, dir, home)
 	run := func(sid string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("bash", append([]string{filepath.Join(root, "codex-cli.sh")}, args...)...)
-		cmd.Env = append(os.Environ(), "COGMER_BIN="+bin, "COGMER_HOME="+home, "COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "CODEX_THREAD_ID="+sid, "CLAUDE_CODE_SESSION_ID=ambient-claude")
+		cmd.Env = append(append([]string{}, env...), "COGMER_BIN="+bin, "CODEX_THREAD_ID="+sid, "CLAUDE_CODE_SESSION_ID=ambient-claude")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatal(err)

@@ -118,8 +118,8 @@ func TestARealTranscriptOfEachHostStillReads(t *testing.T) {
 // A Stop hook naming a FIFO is answered, and the turn is not stored.
 func TestAStopHookNamingAFIFOIsAnsweredAndNothingIsStored(t *testing.T) {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
 	if err := m.BindSession("s", room.RoomID); err != nil {
 		t.Fatal(err)
 	}

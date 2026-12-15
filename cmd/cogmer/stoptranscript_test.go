@@ -54,8 +54,8 @@ type stopHarness struct {
 
 func newStopHarness(t *testing.T) *stopHarness {
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, _ := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, _ := createTestRoom(m, id.Peer(), false)
 	for _, sid := range []string{"a", "mine"} {
 		if err := m.BindSession(sid, room.RoomID); err != nil {
 			t.Fatal(err)

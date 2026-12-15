@@ -75,8 +75,8 @@ func (d *Daemon) standingsFor(roomID string) *standings {
 	return &standings{members: d.members, room: roomID, self: d.id.PeerID, list: d.guestList(roomID), states: map[string]*UserState{}}
 }
 
-// of is how one stored event stands. An event of a machine with no user identity is
-// judged by the guest list alone, as it always was.
+// of is how one stored event stands. An event not signed for a user, as an unsigned one
+// that runSeed writes, is judged by the guest list alone.
 func (s *standings) of(e Event) standing {
 	signer := e.signerKey()
 	if e.forUser() {

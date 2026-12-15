@@ -32,13 +32,13 @@ func introduceDaemons(t *testing.T, a, b *Daemon, aAddr, bAddr string) {
 // An invitation reaches the guest over the channel pairing established, so forming
 // a room costs one command rather than a command plus a pasted string (D-105).
 func TestAnInvitationArrivesOverTheChannel(t *testing.T) {
-	host, _ := testUserDaemon(t)
-	guest, _ := testUserDaemon(t)
+	host, _ := testDaemon(t)
+	guest, _ := testDaemon(t)
 	hostAddr := servePeerTLS(t, host)
 	guestAddr := servePeerTLS(t, guest)
 	introduceDaemons(t, host, guest, hostAddr, guestAddr)
 
-	room, err := host.members.CreateRoom(host.id.Peer(), false)
+	room, err := createTestRoom(host.members, host.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +73,8 @@ func TestAnInvitationArrivesOverTheChannel(t *testing.T) {
 // rather than stored: accepting it would produce the silent room the withholding
 // exists to prevent (D-106).
 func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
-	host, _ := testUserDaemon(t)
-	guest, _ := testUserDaemon(t)
+	host, _ := testDaemon(t)
+	guest, _ := testDaemon(t)
 	hostAddr := servePeerTLS(t, host)
 	guestAddr := servePeerTLS(t, guest)
 
@@ -97,7 +97,7 @@ func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	room, _ := host.members.CreateRoom(host.id.Peer(), false)
+	room, _ := createTestRoom(host.members, host.id.Peer(), false)
 	_ = host.members.Invite(room.RoomID, guest.id.Peer())
 	if err := host.deliverOffer(guest.id.Peer(), room); err == nil {
 		t.Fatal("an offer from an unverified peer was accepted")
@@ -110,8 +110,8 @@ func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
 // Completing a verification delivers whatever was waiting, so invite-then-verify
 // ends with a working room rather than a silent one (D-106).
 func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
-	host, _ := testUserDaemon(t)
-	guest, _ := testUserDaemon(t)
+	host, _ := testDaemon(t)
+	guest, _ := testDaemon(t)
 	hostAddr := servePeerTLS(t, host)
 	guestAddr := servePeerTLS(t, guest)
 	introduceDaemons(t, host, guest, hostAddr, guestAddr)
@@ -119,7 +119,7 @@ func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
 	// Two rooms admitted before the guest could be told about either.
 	var names []string
 	for i := 0; i < 2; i++ {
-		r, err := host.members.CreateRoom(host.id.Peer(), false)
+		r, err := createTestRoom(host.members, host.id.Peer(), false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,8 +145,8 @@ func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
 // count is what lets /cogmer:peer-list say what verifying would release (D-188).
 func TestWithheldInvitationsAreCounted(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	peer := testIdentity(t).PeerID
+	self := testMachine(t)
+	peer := testUserID(t)
 	if err := m.Allow(peer, "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestWithheldInvitationsAreCounted(t *testing.T) {
 	}
 
 	for i := 0; i < 2; i++ {
-		r, err := m.CreateRoom(self.PeerID, false)
+		r, err := createTestRoom(m, self.Peer(), false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,8 +182,9 @@ func TestWithheldInvitationsAreCounted(t *testing.T) {
 // identity makes no offer (D-370, a passkey user counts only with a stamp from cogmer's stamp
 // service).
 func TestAnOfferWithNoChainIsRefused(t *testing.T) {
-	guest, _ := testUserDaemon(t)
+	guest, _ := testDaemon(t)
 	bare, room := testDaemon(t)
+	bare.id = bareMachine(t) // a machine before its user signs in
 	if err := guest.members.Allow(bare.id.PeerID, "bare"); err != nil {
 		t.Fatal(err)
 	}

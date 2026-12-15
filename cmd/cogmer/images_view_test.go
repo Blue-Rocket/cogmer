@@ -123,7 +123,7 @@ func TestTheViewIsServedAHeldImageAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A second room on the same daemon does not serve the first room's image.
-	other, err := d.members.CreateRoom(d.id.PeerID, false)
+	other, err := createTestRoom(d.members, d.id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

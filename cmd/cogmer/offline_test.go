@@ -261,16 +261,16 @@ func TestReconnectionIsIdempotent(t *testing.T) {
 func TestABacklogIsInjectedInChronologicalOrder(t *testing.T) {
 	s := testStore(t)
 	const roomID = "test"
-	live, returning := testIdentity(t), testIdentity(t)
+	live, returning := testMachine(t), testMachine(t)
 
 	insert := func(id *Identity, seq int64, ts, text string) {
 		t.Helper()
 		ev := &Event{
-			EventID: text, PeerID: id.PeerID, PeerSequence: seq, RoomID: roomID,
+			EventID: text, PeerSequence: seq, RoomID: roomID,
 			Timestamp: ts, UserDisplayName: "peer", OriginSessionID: "theirs",
 			EventType: EventUserPrompt, Content: text,
 		}
-		ev.Sign(id.private)
+		signFor(ev, id)
 		if _, err := s.Insert(ev); err != nil {
 			t.Fatal(err)
 		}

@@ -186,6 +186,7 @@ func TestAMachineMakesAUserOnlyUnderADomainTheRootCertified(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d, _ := testDaemon(t)
+			d.id = bareMachine(t) // a machine before its user signs in
 			if took, err := d.members.HoldRevocations(signRevocations(t, root, 1, revokedKey)); err != nil || !took {
 				t.Fatalf("the revocation list was not taken: %v", err)
 			}

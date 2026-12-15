@@ -33,7 +33,7 @@ func phraseStateDir(t *testing.T) (string, map[string]string) {
 // room database.
 func beforeUsersStateDir(t *testing.T) (string, map[string]string) {
 	t.Helper()
-	return earlierStateDir(t, &Identity{PeerID: testIdentity(t).PeerID, UserID: "ann", UserDisplayName: "Ann", MachineID: "desk"}, nil)
+	return earlierStateDir(t, &Identity{PeerID: testMachine(t).PeerID, UserID: "ann", UserDisplayName: "Ann", MachineID: "desk"}, nil)
 }
 
 // earlierStateDir writes id and the files every earlier release left, with the extra files, and
@@ -119,7 +119,7 @@ func earlierStateIsLeftUntouched(t *testing.T, bin, home string, before map[stri
 		t.Helper()
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(os.Environ(), "COGMER_HOME="+home, "COGMER_ADDR="+addr, "COGMER_PEER_ADDR="+freeAddr(t),
-			"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s1", "COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off")
+			"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=s1", "COGMER_PREFLIGHT=off")
 		cmd.Stdin = strings.NewReader(stdin)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out

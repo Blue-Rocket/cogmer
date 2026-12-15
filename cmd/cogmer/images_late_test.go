@@ -170,8 +170,8 @@ func TestALateImageIsReadFromItsFileAndFromTheTranscriptWhenTheFileIsGone(t *tes
 func codexRoom(t *testing.T) (*Daemon, Room, func(promptReq)) {
 	t.Helper()
 	m := testMembership(t)
-	id := testIdentity(t)
-	room, err := m.CreateRoom(id.PeerID, false)
+	id := testMachine(t)
+	room, err := createTestRoom(m, id.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestOnlyThePromptsAuthorAddsImagesToItsTurn(t *testing.T) {
 // count it as one.
 func TestAnImageEventIsNotATurn(t *testing.T) {
 	d, room := testDaemon(t)
-	other := testIdentity(t).PeerID
+	other := testUserID(t)
 	store, _ := d.storeFor(room.RoomID)
 	if _, err := store.Append(1, &Identity{PeerID: other, UserDisplayName: "X"}, room.RoomID, "theirs", EventUserPrompt, "a turn", nil); err != nil {
 		t.Fatal(err)

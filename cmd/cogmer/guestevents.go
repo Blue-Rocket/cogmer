@@ -14,15 +14,14 @@ import (
 
 // --- a room's guest list as events in the room ---
 //
-// A room founded by a machine with a user identity keeps its guest list as
-// invitation and revocation events among its other events, signed for its user by a
-// guest's machine, synchronized and relayed like any turn, and never given to an
-// assistant (D-235, a room's one guest list, changed by any guest through events in
-// the room, decides whose events count). ResolveGuests computes the list from them,
+// A room keeps its guest list as invitation and revocation events among its other
+// events, signed for its user by a guest's machine, synchronized and relayed like any
+// turn, and never given to an assistant (D-235, a room's one guest list, changed by any
+// guest through events in the room, decides whose events count). ResolveGuests computes the list from them,
 // and membership.db caches it, so that every check on a hot path reads a table.
 //
-// A room with no valid founding self-invitation among its events, which is every
-// room a machine with no user identity made, keeps room_guests as its list.
+// A room with no valid founding self-invitation among its events yet, as one joined here
+// whose events have not arrived, keeps room_guests as its list until they do.
 
 // guestFormat is the version of the content a guest event carries. Every guest
 // event names it, and a format this build does not know is not a guest event to it,
@@ -208,9 +207,6 @@ func (d *Daemon) guestList(roomID string) *GuestList {
 // from this machine and caches the list it leaves. Called with d.mu held, as every
 // write to a room's database is.
 func (d *Daemon) appendGuestEvent(store *Store, room Room, kind string, c guestContent) (*Event, *GuestList, error) {
-	if !d.id.HasUser() {
-		return nil, nil, errors.New("only a machine that speaks for a user changes a guest list kept as events")
-	}
 	c.Format = guestFormat
 	raw, err := json.Marshal(c)
 	if err != nil {
@@ -243,7 +239,7 @@ func (d *Daemon) FoundRoom(showOnly, enclave bool, custodians ...string) (Room, 
 // approves it for its first room). A nil nonce is made at random.
 func (d *Daemon) foundRoom(showOnly, enclave bool, nonce []byte, custodians []string) (Room, error) {
 	if !d.id.HasUser() {
-		return Room{}, errors.New("this machine speaks for no user, so its rooms keep their guest list as before")
+		return Room{}, errors.New("this machine has no user yet, so it founds no room")
 	}
 	if nonce == nil {
 		nonce = make([]byte, 16)
@@ -315,7 +311,7 @@ func (d *Daemon) foundRoom(showOnly, enclave bool, nonce []byte, custodians []st
 // change to the list. Called with d.mu held.
 func (d *Daemon) eventListedRoom(roomID string) (Room, *Store, error) {
 	if !d.id.HasUser() {
-		return Room{}, nil, errors.New("this machine speaks for no user, so it cannot change a guest list kept as events")
+		return Room{}, nil, errors.New("this machine has no user yet, so it cannot change a guest list")
 	}
 	room, ok := d.members.RoomByID(roomID)
 	if !ok {

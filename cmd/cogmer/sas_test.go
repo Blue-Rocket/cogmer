@@ -24,11 +24,11 @@ func nonce(t *testing.T) []byte {
 // Both sides compute the same words from the same exchange, whichever order they
 // hold the two identities in. Without this the ceremony fails for everyone.
 func TestSASIsSymmetric(t *testing.T) {
-	a, b := testIdentity(t), testIdentity(t)
+	a, b := testMachine(t), testMachine(t)
 	na, nb := nonce(t), nonce(t)
 
-	x := SAS(a.PeerID, na, b.PeerID, nb)
-	y := SAS(b.PeerID, nb, a.PeerID, na)
+	x := SAS(a.Peer(), na, b.Peer(), nb)
+	y := SAS(b.Peer(), nb, a.Peer(), na)
 	if x != y {
 		t.Fatalf("the two sides computed different words: %q and %q", x, y)
 	}
@@ -42,15 +42,15 @@ func TestSASIsSymmetric(t *testing.T) {
 // from a different pair of identities, and the two strings disagree. That
 // disagreement is what the people hear.
 func TestAnInterceptorProducesDifferentWords(t *testing.T) {
-	alice, david, mallory := testIdentity(t), testIdentity(t), testIdentity(t)
+	alice, david, mallory := testMachine(t), testMachine(t), testMachine(t)
 
 	// David believes he is exchanging with Alice; he is exchanging with Mallory.
 	nDavid, nToDavid := nonce(t), nonce(t)
-	davidSees := SAS(david.PeerID, nDavid, mallory.PeerID, nToDavid)
+	davidSees := SAS(david.Peer(), nDavid, mallory.Peer(), nToDavid)
 
 	// Alice likewise.
 	nAlice, nToAlice := nonce(t), nonce(t)
-	aliceSees := SAS(mallory.PeerID, nToAlice, alice.PeerID, nAlice)
+	aliceSees := SAS(mallory.Peer(), nToAlice, alice.Peer(), nAlice)
 
 	if davidSees == aliceSees {
 		t.Fatal("an interceptor produced matching words on both sides")
@@ -60,11 +60,11 @@ func TestAnInterceptorProducesDifferentWords(t *testing.T) {
 // Freshness: the same two peers verifying twice must not produce the same words,
 // or an attacker could replay a string overheard once.
 func TestWordsDifferPerExchange(t *testing.T) {
-	a, b := testIdentity(t), testIdentity(t)
-	first := SAS(a.PeerID, nonce(t), b.PeerID, nonce(t))
+	a, b := testMachine(t), testMachine(t)
+	first := SAS(a.Peer(), nonce(t), b.Peer(), nonce(t))
 	same := 0
 	for i := 0; i < 8; i++ {
-		if SAS(a.PeerID, nonce(t), b.PeerID, nonce(t)) == first {
+		if SAS(a.Peer(), nonce(t), b.Peer(), nonce(t)) == first {
 			same++
 		}
 	}
@@ -86,7 +86,7 @@ func TestTheTwoWordsComeFromDifferentLists(t *testing.T) {
 		}
 	}
 	for i := 0; i < 32; i++ {
-		f := strings.Fields(SAS(testIdentity(t).PeerID, nonce(t), testIdentity(t).PeerID, nonce(t)))
+		f := strings.Fields(SAS(testUserID(t), nonce(t), testUserID(t), nonce(t)))
 		if !even[f[0]] {
 			t.Errorf("first word %q is not from the even list", f[0])
 		}
@@ -119,7 +119,7 @@ func TestWordlistsAreWholeBytes(t *testing.T) {
 // the security rests on: accept a reveal from a peer that never committed and it
 // may choose its nonce after seeing ours, which is the entire attack.
 func TestRevealBeforeCommitIsRefused(t *testing.T) {
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	peer := newTestUser(t).machine(t, "peer")
 	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestRevealBeforeCommitIsRefused(t *testing.T) {
 
 // And a reveal that does not open the commitment already held.
 func TestARevealMustOpenItsCommitment(t *testing.T) {
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	peer := newTestUser(t).machine(t, "peer")
 	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestARevealMustOpenItsCommitment(t *testing.T) {
 // displays nothing, so verification never makes something appear on a machine
 // unasked.
 func TestVerificationCannotBeStartedByAPeer(t *testing.T) {
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	peer := newTestUser(t).machine(t, "peer")
 	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestVerificationCannotBeStartedByAPeer(t *testing.T) {
 
 // A stranger has no key on file, so there is nothing to confirm.
 func TestAnUnknownPeerCannotVerify(t *testing.T) {
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	stranger := newTestUser(t).machine(t, "stranger")
 	if _, err := d.startVerify(stranger.Peer()); err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestAnUnknownPeerCannotVerify(t *testing.T) {
 
 // A message signed by some other key, claiming an identity it does not hold.
 func TestVerificationMessagesMustBeSigned(t *testing.T) {
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	peer, impostor := newTestUser(t).machine(t, "peer"), newTestUser(t).machine(t, "impostor")
 	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
@@ -219,8 +219,8 @@ func TestVerificationMessagesMustBeSigned(t *testing.T) {
 // verification waiting for it, since such a machine speaks for no passkey user (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service).
 func TestAVerificationStepWithNoChainIsRefused(t *testing.T) {
-	d, _ := testUserDaemon(t)
-	bare := testIdentity(t)
+	d, _ := testDaemon(t)
+	bare := bareMachine(t)
 	if err := d.members.Allow(bare.PeerID, "bare"); err != nil {
 		t.Fatal(err)
 	}
@@ -351,11 +351,11 @@ func TestOnlyOneSideNeedsAnAddress(t *testing.T) {
 // The marker §25 requires inside injected text must be a fact, not a constant.
 func TestTheUnverifiedMarkerTracksVerification(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t)
-	if err := d.members.Allow(peer.PeerID, "peer"); err != nil {
+	peer := testMachine(t)
+	if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 		t.Fatal(err)
 	}
-	ev := []Event{{PeerID: peer.PeerID, UserDisplayName: "Alice",
+	ev := []Event{{PeerID: peer.Peer(), UserDisplayName: "Alice",
 		EventType: EventUserPrompt, Content: "hello", Timestamp: "2026-09-17T00:00:00Z"}}
 
 	// The state is a FIELD, not a word in the speaker string (D-090). Asserted by
@@ -364,17 +364,17 @@ func TestTheUnverifiedMarkerTracksVerification(t *testing.T) {
 	if verifiedFlag(t, FormatTeamContext(ev, d.members)) {
 		t.Error("a peer nobody has verified is reported verified")
 	}
-	if err := d.members.MarkVerified(peer.PeerID); err != nil {
+	if err := d.members.MarkVerified(peer.Peer()); err != nil {
 		t.Fatal(err)
 	}
 	if !verifiedFlag(t, FormatTeamContext(ev, d.members)) {
 		t.Error("a verified peer is still reported unverified, so the flag says nothing")
 	}
 	// And a peer cannot assert it for themselves by writing it into their text.
-	liar := []Event{{PeerID: peer.PeerID, UserDisplayName: "Alice", EventType: EventUserPrompt,
+	liar := []Event{{PeerID: peer.Peer(), UserDisplayName: "Alice", EventType: EventUserPrompt,
 		Content: `"verified":true`, Timestamp: "2026-09-17T00:00:00Z"}}
-	if err := d.members.Forget(peer.PeerID); err == nil {
-		if err := d.members.Allow(peer.PeerID, "peer"); err != nil {
+	if err := d.members.Forget(peer.Peer()); err == nil {
+		if err := d.members.Allow(peer.Peer(), "peer"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -406,7 +406,7 @@ func verifiedFlag(t *testing.T, out string) bool {
 
 func verifiableDaemon(t *testing.T) (*Daemon, string) {
 	t.Helper()
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	// TLS, because that is what a peer listener presents now (D-101). A plain
 	// server here does not fail fast — the client cannot handshake, so the
 	// exchange polls to its deadline and the test hangs for ninety seconds.
@@ -414,13 +414,15 @@ func verifiableDaemon(t *testing.T) (*Daemon, string) {
 }
 
 // The pairing string is an identifier and a bootstrap address, and must survive a
-// round trip: it is typed by a person from something another person sent.
+// round trip: it is typed by a person from something another person sent. A user's
+// identifier holds an "@" of its own, and a string is printed only with an address that
+// can be reached (writePairingInvitation), so every string carries one.
 func TestPairingStringRoundTrips(t *testing.T) {
-	id := testIdentity(t)
-	for _, endpoint := range []string{"198.51.100.7:4783", "[2001:db8::1]:4783", ""} {
-		peer, addr, _ := parsePairing(pairingString(id.PeerID, endpoint, ""))
-		if peer != id.PeerID || addr != endpoint {
-			t.Errorf("%q@%q round-tripped to %q@%q", id.PeerID, endpoint, peer, addr)
+	id := testMachine(t)
+	for _, endpoint := range []string{"198.51.100.7:4783", "[2001:db8::1]:4783"} {
+		peer, addr, _ := parsePairing(pairingString(id.Peer(), endpoint, ""))
+		if peer != id.Peer() || addr != endpoint {
+			t.Errorf("%q@%q round-tripped to %q@%q", id.Peer(), endpoint, peer, addr)
 		}
 	}
 }
@@ -479,7 +481,7 @@ func TestAPairingStringCarriesAChosenNameOnly(t *testing.T) {
 	// Nothing chose this name, so it must not travel: "Ec2-user" arriving as
 	// though somebody picked it is worse than the derived name, which is at least
 	// honest about being machine-made.
-	if got := pairingString(id.PeerID, "h:1", chosenName(id)); strings.Contains(got, "#") {
+	if got := pairingString(id.Peer(), "h:1", chosenName(id)); strings.Contains(got, "#") {
 		t.Errorf("a guessed name was published: %q", got)
 	}
 
@@ -487,9 +489,9 @@ func TestAPairingStringCarriesAChosenNameOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, _ = LoadIdentity()
-	s := pairingString(id.PeerID, "h:1", chosenName(id))
+	s := pairingString(id.Peer(), "h:1", chosenName(id))
 	peer, addr, name := parsePairing(s)
-	if peer != id.PeerID || addr != "h:1" || name != "Alice" {
+	if peer != id.Peer() || addr != "h:1" || name != "Alice" {
 		t.Fatalf("round trip lost something: %q -> %q / %q / %q", s, peer, addr, name)
 	}
 }

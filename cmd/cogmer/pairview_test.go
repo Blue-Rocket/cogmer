@@ -17,7 +17,7 @@ import (
 // which the browser raises, rather than a silent rewrite of a background one.
 func TestEachPairingGetsItsOwnURL(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 
 	seen := map[string]bool{}
 	for i := 0; i < 50; i++ {
@@ -34,7 +34,7 @@ func TestEachPairingGetsItsOwnURL(t *testing.T) {
 
 func TestPairingResolvesToItsPeer(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 
 	id := d.newPairing(peer)
 	got, ok := d.peerForPairing(id)
@@ -51,7 +51,7 @@ func TestPairingResolvesToItsPeer(t *testing.T) {
 // begin a verification the person is no longer present for.
 func TestExpiredPairingIsRefused(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 	id := d.newPairing(peer)
 
 	d.pairs.mu.Lock()
@@ -65,7 +65,7 @@ func TestExpiredPairingIsRefused(t *testing.T) {
 
 func TestPairPageRendersAndExpires(t *testing.T) {
 	d, _ := testDaemon(t)
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 	id := d.newPairing(peer)
 
 	rec := httptest.NewRecorder()
@@ -106,7 +106,7 @@ func TestVerifyStartRefusesAnExpiredPairing(t *testing.T) {
 		t.Fatal("an unknown pairing id resolved; the page could name any peer")
 	}
 	// The CLI's shape still works: it names the peer directly.
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 	if got, ok := d.peerFromRequest(peer, ""); !ok || got != peer {
 		t.Fatal("naming a peer directly stopped working; the terminal path is broken")
 	}
@@ -188,11 +188,11 @@ func TestPairingReachabilityNamesABlockedDaemon(t *testing.T) {
 // still leaves a string to copy and send.
 func TestNoPairingStringIsPrintedWhenNobodyCanReachIt(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	id := testIdentity(t)
+	id := testMachine(t)
 
 	var unreachable strings.Builder
 	writePairingInvitation(&unreachable, id, "127.0.0.1:4783")
-	if strings.Contains(unreachable.String(), id.PeerID) {
+	if strings.Contains(unreachable.String(), id.Peer()) {
 		t.Errorf("a string with an address nobody can reach was printed: %q", unreachable.String())
 	}
 	if !strings.Contains(unreachable.String(), "no string to send yet") {
@@ -202,7 +202,7 @@ func TestNoPairingStringIsPrintedWhenNobodyCanReachIt(t *testing.T) {
 	var reachable strings.Builder
 	overlayAnswers(t, healthyOverlay, true)
 	writePairingInvitation(&reachable, id, "cr://SOMENEGOTIATEDVALUE000000000000000000000000")
-	if !strings.Contains(reachable.String(), id.PeerID+"@cr://SOMENEGOTIATEDVALUE000000000000000000000000") {
+	if !strings.Contains(reachable.String(), id.Peer()+"@cr://SOMENEGOTIATEDVALUE000000000000000000000000") {
 		t.Errorf("a reachable string was not printed: %q", reachable.String())
 	}
 }
@@ -211,7 +211,7 @@ func TestNoPairingStringIsPrintedWhenNobodyCanReachIt(t *testing.T) {
 // and not again by whoami.
 func TestTheGuessedNameNoticeIsSaidOnce(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	id := testIdentity(t)
+	id := testMachine(t)
 	id.NameChosen = false
 	overlayAnswers(t, healthyOverlay, true)
 	var out strings.Builder
@@ -394,8 +394,8 @@ func TestTheThreeEndingsOfAPairing(t *testing.T) {
 // unusable name, which is one more thing for somebody to finish.
 func TestATakenNameIsRefusedBeforeTheCeremony(t *testing.T) {
 	d, _ := testDaemon(t)
-	first := testIdentity(t).PeerID
-	second := testIdentity(t).PeerID
+	first := testUserID(t)
+	second := testUserID(t)
 	if err := d.members.Allow(first, "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -451,9 +451,9 @@ func TestAPairingPageIsAnsweredAsAPathAndJoinedToTheDaemonsAddress(t *testing.T)
 // identity made from a recovery phrase, is refused before anything is recorded, since neither
 // carries a stamp (D-370, a passkey user counts only with a stamp from cogmer's stamp service).
 func TestAPairingWithSomebodyWhoIsNoPasskeyUserIsRefused(t *testing.T) {
-	d, _ := testUserDaemon(t)
+	d, _ := testDaemon(t)
 	for name, peer := range map[string]string{
-		"a machine's key":                testIdentity(t).PeerID,
+		"a machine's key":                testMachine(t).PeerID,
 		"an identity made from a phrase": newPhraseTestUser(t).id,
 	} {
 		id, problem := d.pairNew(pairNewRequest{Peer: peer, Name: "bob"})
@@ -472,7 +472,7 @@ func TestAPairingWithSomebodyWhoIsNoPasskeyUserIsRefused(t *testing.T) {
 // pressed something else.
 func TestEveryPageOfTheDaemonWithAButtonRefusesToBeFramed(t *testing.T) {
 	d, _ := testDaemon(t)
-	id := d.newPairing(testIdentity(t).PeerID)
+	id := d.newPairing(testUserID(t))
 	for _, path := range []string{"/", "/identity", "/pair/" + id, "/pair/not-a-real-id"} {
 		rec := httptest.NewRecorder()
 		d.LocalRoutes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

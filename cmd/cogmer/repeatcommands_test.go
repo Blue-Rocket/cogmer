@@ -11,8 +11,8 @@ import (
 // never had a room is told it has none.
 func TestLeavingTwiceSaysTheSessionAlreadyLeft(t *testing.T) {
 	m := testMembership(t)
-	self := testIdentity(t)
-	room, err := m.CreateRoom(self.PeerID, false)
+	self := testMachine(t)
+	room, err := createTestRoom(m, self.Peer(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,12 +40,10 @@ func TestCreateFromASessionWithARoomIsRefusedUnlessAnotherIsGiven(t *testing.T) 
 	}
 	dir := t.TempDir()
 	bin := buildVersion(t, dir, testBuildVersion)
-	home := filepath.Join(dir, "home")
+	env := userDaemonProcess(t, bin, dir, filepath.Join(dir, "home"))
 	run := func(sid string, args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "COGMER_HOME=" + home,
-			"COGMER_PREFLIGHT=off", "COGMER_IDENTITY_PAGE=off", "COGMER_ADDR=127.0.0.1:1",
-			"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=" + sid}
+		cmd.Env = append(append([]string{}, env...), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID="+sid)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if ee, ok := err.(*exec.ExitError); ok {

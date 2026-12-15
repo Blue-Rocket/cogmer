@@ -215,7 +215,6 @@ Environment:
                      not on COGMER_ADDR (off by default); commands then reach the
                      daemon on commands.sock in COGMER_HOME
   COGMER_PREFLIGHT   set to "off" to skip behavior checks on new rooms
-  COGMER_IDENTITY_PAGE  set to "off" to run a command on a machine with no user identity (tests)
   COGMER_PEERS       comma-separated peer addresses to synchronize with
   COGMER_SYNC_MS     poll interval in milliseconds (default 1000)
   COGMER_MAX_EVENTS       turns per injected block (default 40)
@@ -1384,7 +1383,7 @@ func runCreateRoom(args []string) {
 				os.Exit(1)
 			}
 		}
-		r, err := createRoom(m, id, showOnly, enclave, allow)
+		r, err := createRoom(showOnly, enclave, allow)
 		if err != nil {
 			log.Fatalf("create: %v", err)
 		}
@@ -1451,22 +1450,10 @@ func createRefusal(m *Membership, sid string) string {
 		"A session cannot be moved to a second room, so a room made now could be entered only from another session. To make another room anyway, run the command again with --another.\n", room.RoomName)
 }
 
-// createRoom makes a room here. A machine that speaks for a user has the daemon found
-// it, since its first event is the user's invitation of themselves and every write to
-// a room's database is the daemon's (D-240, a room's identifier is the hash of its
-// creator and a random value). A machine with no user identity records the room and
-// its creator in room_guests, as it always has.
-func createRoom(m *Membership, id *Identity, showOnly, enclave bool, custodians []string) (Room, error) {
-	if enclave && !id.HasUser() {
-		return Room{}, errors.New("an enclave is only for a user whose identity is a passkey")
-	}
-	if !id.HasUser() {
-		r, err := m.CreateRoom(id.Peer(), showOnly)
-		if err != nil {
-			return Room{}, err
-		}
-		return r, m.RecordRoomMachine(r.RoomID, id.PeerID, id.Peer())
-	}
+// createRoom has the daemon found a room, since its first event is the user's invitation
+// of themselves and every write to a room's database is the daemon's (D-240, a room's
+// identifier is the hash of its creator and a random value).
+func createRoom(showOnly, enclave bool, custodians []string) (Room, error) {
 	var res guestChangeResponse
 	if err := postLocal("/room/guests", guestChangeRequest{Op: "found", ShowOnly: showOnly, Enclave: enclave, Custodians: custodians,
 		Founds: os.Getenv(taskNonceVar)}, &res); err != nil {
@@ -1546,7 +1533,7 @@ func runJoin(args []string) {
 	}
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
-		if !id.HasUser() && !userIdentityGateOff() {
+		if !id.HasUser() {
 			// A join is run again once the user approves a cloud task or makes the identity on a
 			// computer, with nobody there to answer, so an invitation from somebody this machine
 			// cannot know yet needs the name for them now (D-388, a command in a cloud task runs
@@ -2187,7 +2174,7 @@ func runWhoami() {
 	// A first pairing string needs the user identity, since the string names the
 	// user (D-230, a user identity is made in the daemon's page the first time the
 	// user needs one).
-	if id.HasUser() || userIdentityGateOff() {
+	if id.HasUser() {
 		printPairingInvitation(id)
 	} else {
 		fmt.Println()
