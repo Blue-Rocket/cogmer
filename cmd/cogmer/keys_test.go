@@ -38,12 +38,6 @@ func bareMachine(t *testing.T) *Identity {
 	return id
 }
 
-// testIdentity is bareMachine, for the tests not yet moved to a real user.
-func testIdentity(t *testing.T) *Identity {
-	t.Helper()
-	return bareMachine(t)
-}
-
 // signFor signs e for id's user, which it names as e's peer, as a machine of the user signs an
 // event it writes.
 func signFor(e *Event, id *Identity) {
