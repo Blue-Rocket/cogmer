@@ -402,3 +402,42 @@ func putNoticeOn(t *testing.T, p *offlinePeer, notice Removal) {
 		t.Fatal(err)
 	}
 }
+
+// A cutoff owed to a colleague the user has not verified is sent nothing until the user verifies
+// them, and is sent then, since nothing of a room crosses to an unverified colleague (D-054,
+// verification gates synchronization and injection).
+func TestAPushedCutoffWaitsForTheColleagueToBeVerified(t *testing.T) {
+	ben := newTestUser(t)
+	f := newCutoffPush(t, ben, ben.machine(t, "desktop"))
+	if _, err := f.a.d.members.db.Exec(`UPDATE known_peers SET verified_at = NULL WHERE peer_id = ?`, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if f.a.d.members.IsVerified(ben.id) {
+		t.Fatal("the colleague is still verified, so this test shows nothing")
+	}
+	f.removeWriter(t)
+	owed := owedCutoffs(t, f.a)
+	if len(owed) != 1 || owed[0].Target != ben.id {
+		t.Fatalf("the first machine owes %+v, not the cutoff to the unverified colleague", owed)
+	}
+	push := func() bool {
+		t.Helper()
+		f.a.use(t)
+		return f.a.d.pushOne(owed[0])
+	}
+	if push() {
+		t.Fatal("the cutoff was acknowledged by a colleague the user has not verified")
+	}
+	if cs := peerCutoffs(t, f.bp, f.room.RoomID); len(cs) != 0 {
+		t.Fatalf("a colleague the user has not verified was sent %+v", cs)
+	}
+	if err := f.a.d.members.MarkVerified(ben.id); err != nil {
+		t.Fatal(err)
+	}
+	if !push() {
+		t.Fatal("the cutoff was not acknowledged once the user verified the colleague")
+	}
+	if cs := peerCutoffs(t, f.bp, f.room.RoomID); len(cs) != 1 {
+		t.Errorf("the verified colleague holds %+v, not the cutoff", cs)
+	}
+}
