@@ -376,10 +376,15 @@ function askName(given, then, back) {
 // user's passkey alone). The page asks first whether the user is new to cogmer or has a cogmer
 // passkey (D-426, the signing page asks whether the user is new to cogmer before it asks for a
 // passkey). A new user is asked the name colleagues will see, and their passkey is then made, with
-// no request for one first, and signs the first run's records (D-397); a user's passkey signs where the new machine runs, and the page hands
-// that back for one of the user's machines to add it. A browser that remembers the user offers that
-// passkey first, for one tap, beside a different passkey and a new identity. A passkey that does
-// not answer or does not sign brings the user back to the choices, and nothing is made in its place.
+// no request for one first, and signs the first run's records (D-397); a user's passkey signs where
+// the new machine runs, with one tap, and the page hands that back for one of the user's machines to
+// add it. The record names no user, since the page may not know whose passkey will answer until it
+// has: it is signed with its user left empty, and the page names the user beside it once the
+// passkey has signed (D-373, the user's passkey attests where each of their machines runs; D-330, a
+// record the passkey signs is a WebAuthn assertion over the hash of its fields). A browser that
+// remembers the user offers that passkey first, beside a different passkey and a new identity. A
+// passkey that does not answer or does not sign brings the user back to the choices, and nothing is
+// made in its place.
 //
 // For a hosted machine the account service adds to an identity that exists (D-439), hosted is true:
 // the page offers the user's passkey alone, since the user has an identity, and says the machine is
@@ -387,17 +392,20 @@ function askName(given, then, back) {
 function continueWith(name, templates, hosted = false) {
   const mem = known();
   const remembered = Boolean(mem.user && mem.credential);
-  const custodyFor = (user) => completeTemplate(templates[0], user);
+  const custody = Object.assign({}, templates[0]);
+  delete custody.user;
   // The choices after the first are buttons of their own, after go.
   const more = [document.createElement("button"), document.createElement("button")];
   for (const b of more) { b.type = "button"; b.hidden = true; }
   go.after(...more);
   const busy = () => { for (const b of more) b.hidden = true; stop.hidden = true; };
+  // signCustody shows the record, naming the user when the browser remembers them, and has the
+  // passkey sign it with one tap. Once it has, the user is the remembered one, or the one the
+  // domain's copy files under the passkey that answered whose key verifies the signature.
   const signCustody = async (user, credential, machines) => {
     busy();
     out.textContent = "";
-    const custody = custodyFor(user);
-    show([await describe(custody)]);
+    show([await describe(user ? Object.assign({}, custody, { user }) : custody)]);
     if (hosted) {
       head("Add your hosted machine", `One tap of your passkey signs that your new machine runs on a computer ${SITE} hosts. Then one of your machines adds it to your identity.`);
     } else {
@@ -417,38 +425,26 @@ function continueWith(name, templates, hosted = false) {
           : `Your passkey did not sign: ${e.name}: ${e.message}`);
         return;
       }
-      remember(user, s.id, custody.machine);
+      let who = user;
+      if (!who) {
+        who = await userOfCredential(s.id, { authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
+          signature: s.signature }, challenge);
+        if (!who) {
+          choose(hosted
+            ? `${SITE} knows no cogmer identity of that passkey. Choose the passkey you use cogmer with; if you made it on another device, choose it there.`
+            : `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
+          return;
+        }
+      }
+      const known = who === mem.user ? machines.concat(mem.machines || []) : machines;
+      remember(who, s.id, custody.machine);
       back({ mode: "joined", id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
-        signature: s.signature, user, machines: machines.join(",") });
+        signature: s.signature, user: who, machines: [...new Set(known)].join(",") });
     };
   };
-  // findPasskey asks the browser for the user's cogmer passkey and learns from the domain whose
-  // passkey it is.
-  const findPasskey = async () => {
-    busy();
-    out.textContent = "";
-    const challenge = crypto.getRandomValues(new Uint8Array(32));
-    let a;
-    try {
-      a = await navigator.credentials.get({ publicKey: { challenge, rpId: SITE, userVerification: "required" } });
-    } catch (e) {
-      choose(e.name === "NotAllowedError"
-        ? "No passkey was chosen, so nothing was signed. If you have no cogmer passkey, choose that you are new to cogmer."
-        : `Your passkey did not answer: ${e.name}: ${e.message}`);
-      return;
-    }
-    const r = a.response;
-    const id = b64u(new Uint8Array(a.rawId));
-    const user = await userOfCredential(id, { authenticatorData: b64u(new Uint8Array(r.authenticatorData)),
-      clientDataJSON: b64u(new Uint8Array(r.clientDataJSON)), signature: b64u(new Uint8Array(r.signature)) }, challenge);
-    if (!user) {
-      choose(hosted
-        ? `${SITE} knows no cogmer identity of that passkey. Choose the passkey you use cogmer with; if you made it on another device, choose it there.`
-        : `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
-      return;
-    }
-    await signCustody(user, id, user === mem.user ? mem.machines : []);
-  };
+  // findPasskey has the browser offer any of the user's passkeys, which signs the record, and the
+  // page then learns from the domain whose passkey it is.
+  const findPasskey = () => signCustody("", undefined, []);
   const makeNew = () => {
     busy();
     askName(name, (n) => {

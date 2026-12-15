@@ -165,11 +165,11 @@ func TestARestoreAssertionCountsOnlyForTheRecordsItNames(t *testing.T) {
 	user := p.ID(t)
 	machine := stateKeyFrom("restore/new-key")
 	cust := NewCustody(user, machine.id, "laptop", 4, CustodyHosted).SignedBy(machine.priv)
-	ret, err := NewRetirement(user, stateKeyFrom("restore/old-key").id, nil)
+	ret, err := NewRetirement(user, stateKeyFrom("restore/old-key").id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rem, err := NewRemoval(user, stateKeyFrom("restore/old-key").id, false, nil)
+	rem, err := NewRemoval(user, stateKeyFrom("restore/old-key").id, false)
 	if err != nil {
 		t.Fatal(err)
 	}

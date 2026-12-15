@@ -337,7 +337,7 @@ func (d *Daemon) handleRelayDial(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a dial names a machine key in base64url", http.StatusBadRequest)
 		return
 	}
-	base := relayBaseURL(d.fetchDomain())
+	base := relayBaseURL(d.domain())
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	q := url.Values{"key": {key}, "proto": {relayProtoNoise}}
 	up, resp, err := websocket.Dial(ctx, base+"/dial?"+q.Encode(), &websocket.DialOptions{HTTPClient: relayHTTPClient})

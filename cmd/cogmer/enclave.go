@@ -71,7 +71,7 @@ func admitsToEnclave(link ChainLink, custodians []string) error {
 		slices.Contains(custodians, domain) && link.Hosted != nil && link.Hosted.Domain == domain {
 		return nil
 	}
-	return fmt.Errorf("the machine runs on %s, and the enclave admits only a machine on a computer its user controls or one hosted by %s", link.Custody.Text(), custodianText(custodians))
+	return fmt.Errorf("the machine runs on %s, and the enclave admits only a machine on a computer its user controls or one hosted by %s", link.Custody.Text(link.User), custodianText(custodians))
 }
 
 // custodianText names an enclave's custodians for a person.
@@ -199,7 +199,7 @@ func enclaveRefusalOf(id *Identity, cloud bool, custodians []string) string {
 	}
 	if err := admitsToEnclave(link, custodians); err != nil {
 		if link.Custody != nil && link.Custody.Where == CustodyHosted {
-			return fmt.Sprintf("This machine runs on %s, and this enclave keeps its turns only on computers its guests control or hosted by %s. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Text(), custodianText(custodians))
+			return fmt.Sprintf("This machine runs on %s, and this enclave keeps its turns only on computers its guests control or hosted by %s. Take part from a cloud session or from a machine on a computer you control.", link.Custody.Text(link.User), custodianText(custodians))
 		}
 		return "This machine has not said where it runs, and an enclave keeps its turns only on computers its guests control. Say where it runs on its identity page first."
 	}

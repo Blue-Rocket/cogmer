@@ -54,7 +54,7 @@ func TestAPasskeyUsersMachineCountsOnlyWithItsCustodyRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a machine with its custody record was refused: %v", err)
 	}
-	if link.Custody == nil || link.Custody.Text() != "a computer the user controls" {
+	if link.Custody == nil || link.Custody.Text(link.User) != "a computer the user controls" {
 		t.Errorf("the link carries custody %+v", link.Custody)
 	}
 	for name, c := range map[string]*MachineCustody{
@@ -117,7 +117,7 @@ func TestAMachineWithNoCustodyRecordSignsOneFromItsPage(t *testing.T) {
 	if done.Status != "attested" || m.d.identityState().NeedsCustody {
 		t.Fatalf("the custody record was not taken: %+v", done)
 	}
-	if c := m.d.id.Chain.Custody; c == nil || c.Text() != "a computer the user controls" {
+	if c := m.d.id.Chain.Custody; c == nil || c.Text(m.d.id.User) != "a computer the user controls" {
 		t.Errorf("the machine carries custody %+v", c)
 	}
 }
@@ -238,22 +238,22 @@ func TestAMachineSignsAHandedCustodyRecordOnlyAtItsNextSerial(t *testing.T) {
 		return c
 	}
 	var e errCustodySerial
-	if _, err := m.d.signHandedCustody(handed(1)); !errors.As(err, &e) || e.next != 2 {
+	if _, err := m.d.signHandedCustody(m.d.id.User, handed(1)); !errors.As(err, &e) || e.next != 2 {
 		t.Errorf("a serial the machine gave was answered %v", err)
 	}
-	if _, err := m.d.signHandedCustody(handed(9)); !errors.As(err, &e) || e.got <= e.next {
+	if _, err := m.d.signHandedCustody(m.d.id.User, handed(9)); !errors.As(err, &e) || e.got <= e.next {
 		t.Errorf("a serial above the next was answered %v", err)
 	}
 	if m.d.id.CustodySerial != 1 {
 		t.Fatalf("a refused record moved the counter to %d", m.d.id.CustodySerial)
 	}
-	c, err := m.d.signHandedCustody(handed(2))
+	c, err := m.d.signHandedCustody(m.d.id.User, handed(2))
 	if err != nil || c.VerifyFor(user, m.d.id.PeerID) != nil || identityOnDisk(t, m).CustodySerial != 2 {
 		t.Fatalf("the next serial was not signed: %v", err)
 	}
 	// The same record handed again, as a hosted machine's page that tries its join again hands it, is
 	// signed again, and another record with that serial is not.
-	if again, err := m.d.signHandedCustody(handed(2)); err != nil || again.Signature != c.Signature {
+	if again, err := m.d.signHandedCustody(m.d.id.User, handed(2)); err != nil || again.Signature != c.Signature {
 		t.Errorf("the record handed again was not signed again: %v", err)
 	}
 	other := handed(2)
@@ -261,7 +261,7 @@ func TestAMachineSignsAHandedCustodyRecordOnlyAtItsNextSerial(t *testing.T) {
 	h := other.Hash()
 	a := p.assert(t, h[:])
 	other.Assertion = &a
-	if _, err := m.d.signHandedCustody(other); err == nil {
+	if _, err := m.d.signHandedCustody(m.d.id.User, other); err == nil {
 		t.Error("a second record with a serial the machine gave was signed")
 	}
 }
@@ -313,5 +313,44 @@ func TestRenamingAMachineIsANewCustodyRecordThePasskeyAndTheMachineSign(t *testi
 	}
 	if names[a.d.id.PeerID] != "workbench" || names[b.d.id.PeerID] != "studio" {
 		t.Errorf("the first machine lists the machines as %v", names)
+	}
+}
+
+// A custody record signed with its user left empty, as a machine added with the passkey alone is,
+// counts for the user whose passkey signed it and for no other, the chain naming that user beside
+// the record, and a chain that names its user twice or names another is refused (D-373, the user's
+// passkey attests where each of their machines runs; D-330, a record the passkey signs is a WebAuthn
+// assertion over the hash of its fields, its scheme among them).
+func TestACustodyRecordThatNamesNoUserCountsForThePasskeyThatSignedIt(t *testing.T) {
+	p, other := newSoftPasskey(t), newSoftPasskey(t)
+	m := stateKeyFrom("empty-user/desk")
+	c := signedTestCustody(t, p, NewCustody("", m.id, "desk", 1, CustodyControlled), m.priv)
+	if err := c.VerifyFor(p.ID(t), m.id); err != nil {
+		t.Fatalf("the record was refused for the user whose passkey signed it: %v", err)
+	}
+	if err := c.VerifyFor(other.ID(t), m.id); err == nil {
+		t.Fatal("the record counted for a user whose passkey did not sign it")
+	}
+	chain := Chain{}.withCustody(p.ID(t), c)
+	if chain.UserID() != p.ID(t) {
+		t.Fatalf("the chain speaks for %q", chain.UserID())
+	}
+	if _, err := chain.Verify(p.ID(t), m.id); err != nil {
+		t.Fatalf("the chain that names the user beside the record was refused: %v", err)
+	}
+	if _, err := chain.Verify(other.ID(t), m.id); err == nil {
+		t.Fatal("the chain verified for another user")
+	}
+	named := signedTestCustody(t, p, NewCustody(p.ID(t), m.id, "desk", 2, CustodyControlled), m.priv)
+	twice := Chain{Custody: &named, User: p.ID(t)}
+	if _, err := twice.Verify(p.ID(t), m.id); err == nil {
+		t.Fatal("a chain that names its user beside a record that names one verified")
+	}
+	if (Chain{}).withCustody(p.ID(t), named).User != "" {
+		t.Fatal("a chain names a user beside a record that names one")
+	}
+	s := Resolve(p.ID(t), RecordSet{Custody: []MachineCustody{c}})
+	if !s.Current(m.id) {
+		t.Fatalf("the record did not count among the user's records: %+v", s.Discarded)
 	}
 }

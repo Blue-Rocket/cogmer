@@ -59,7 +59,7 @@ func TestContainerAHostedMachineJoinsAnIdentityMadeOnAComputer(t *testing.T) {
 	hosted.end("stop")
 	hosted.extraEnv = []string{noWake, "COGMER_SOCKET=/h/.cogmer/daemon.sock"}
 	hosted.runServingItsSocket(img)
-	cust := NewCustody(alice.passkey.ID(t), st.Machine, hostedMachineName, 1, CustodyHosted)
+	cust := NewCustody("", st.Machine, hostedMachineName, 1, CustodyHosted)
 	h := cust.Hash()
 	a := alice.passkey.assert(t, h[:])
 	cust.Assertion = &a
@@ -77,7 +77,7 @@ func TestContainerAHostedMachineJoinsAnIdentityMadeOnAComputer(t *testing.T) {
 		if status, body := page.get(claimLine(t, token, newPageKey(t), page.hash)); status != "200" {
 			return false, "the claim: " + status + " " + string(body)
 		}
-		status, body := page.postJSON("/identity/passkey/join", hostedJoinRequest{Custody: cust, Credential: "Y3JlZA", Machines: []string{laptop}})
+		status, body := page.postJSON("/identity/passkey/join", hostedJoinRequest{Custody: cust, User: alice.passkey.ID(t), Credential: "Y3JlZA", Machines: []string{laptop}})
 		done = claimedResult{}
 		_ = json.Unmarshal(body, &done)
 		return status == "200" && done.Status == "created", status + " " + string(body)

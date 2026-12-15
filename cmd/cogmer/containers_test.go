@@ -811,7 +811,6 @@ func addBoxMachineWith(t *testing.T, existing, fresh *box, name string, custody 
 	raw, _ := json.Marshal(start.Templates[0])
 	var c MachineCustody
 	_ = json.Unmarshal(raw, &c)
-	c.User = existing.passkey.ID(t)
 	h := c.Hash()
 	a := existing.passkey.assert(t, h[:])
 	var res identityResult
@@ -819,7 +818,7 @@ func addBoxMachineWith(t *testing.T, existing, fresh *box, name string, custody 
 		res = identityResult{}
 		if err := fresh.post("/identity/passkey/joined", joinedRequest{
 			passkeySigned: passkeySigned{Credential: "Y3JlZA", AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature},
-			User:          c.User, Machines: []string{self}}, &res); err != nil {
+			User:          existing.passkey.ID(t), Machines: []string{self}}, &res); err != nil {
 			return false, err.Error()
 		}
 		return res.Status == "joined", res.Status + " " + res.Error

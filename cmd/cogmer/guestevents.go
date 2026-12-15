@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"sort"
-	"strings"
 )
 
 // --- a room's guest list as events in the room ---
@@ -453,10 +452,14 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	var out guestChangeResponse
-	if refusal := d.guestChangeRefusal(req.Op, req.User); refusal != "" {
-		out.Error = strings.TrimSuffix(refusal, "\n")
-		writeJSON(w, out)
-		return
+	// No machine invites a colleague who is not a passkey user (D-372, a state directory from a
+	// release before passkey identities is never run by the general release).
+	if req.Op == "invite" && req.User != "" {
+		if err := refuseColleagueWithoutPasskey(req.User); err != nil {
+			out.Error = "That colleague is not a passkey user, and only a passkey user takes part in a room, so nothing was changed."
+			writeJSON(w, out)
+			return
+		}
 	}
 	switch req.Op {
 	case "found":

@@ -111,7 +111,10 @@ func (d *Daemon) claimMux() http.Handler {
 // handed the page with the claim, the passkey's credential, and the user's machines the signing
 // page remembers.
 type hostedJoinRequest struct {
+	// Custody is signed with its user left empty, and User is the user whose passkey signed it
+	// (D-373, the user's passkey attests where each of their machines runs).
 	Custody    MachineCustody `json:"custody"`
+	User       string         `json:"user"`
 	Credential string         `json:"credential"`
 	Machines   []string       `json:"machines,omitempty"`
 }
@@ -136,7 +139,11 @@ func (d *Daemon) handleHostedJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cust := req.Custody
-	user := cust.User
+	user := req.User
+	if cust.User != "" {
+		writeJSON(w, identityResult{Error: "The record your passkey signed names a user, where a hosted machine's names none."})
+		return
+	}
 	if _, dom, err := splitUserID(user); err != nil || dom != d.domain() || !IsP256ID(user) {
 		writeJSON(w, identityResult{Error: "The record your passkey signed is not for a cogmer user of " + d.domain() + "."})
 		return
@@ -153,7 +160,7 @@ func (d *Daemon) handleHostedJoin(w http.ResponseWriter, r *http.Request) {
 	// no page sets a serial the machine has not reached (D-445, a machine's certificate is the
 	// custody record its user's passkey signs; D-439, a user with an identity gets a hosted machine
 	// through the account service).
-	signed, err := d.signHandedCustody(cust)
+	signed, err := d.signHandedCustody(user, cust)
 	if err != nil {
 		writeJSON(w, identityResult{Error: err.Error()})
 		return
@@ -182,7 +189,7 @@ func (e errCustodySerial) Error() string {
 // machine's counter, which it records first with the record's hash (D-445, a machine's certificate
 // is the custody record its user's passkey signs). The record it signed last is signed again when it
 // is handed again, since that gives no serial anew.
-func (d *Daemon) signHandedCustody(c MachineCustody) (MachineCustody, error) {
+func (d *Daemon) signHandedCustody(user string, c MachineCustody) (MachineCustody, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := *d.id
@@ -196,7 +203,7 @@ func (d *Daemon) signHandedCustody(c MachineCustody) (MachineCustody, error) {
 	}
 	d.id = &next
 	signed := c.SignedBy(next.private)
-	if err := signed.VerifyFor(c.User, next.PeerID); err != nil {
+	if err := signed.VerifyFor(user, next.PeerID); err != nil {
 		return MachineCustody{}, err
 	}
 	return signed, nil

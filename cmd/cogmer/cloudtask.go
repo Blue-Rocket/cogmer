@@ -149,10 +149,10 @@ type TaskRenewal struct {
 	Custody   MachineCustody `json:"custody"`
 }
 
-// RenewTask is the renewal of the task key session until expires, signed by the machine key priv,
+// RenewTask is the renewal of user's task key session until expires, signed by the machine key priv,
 // whose custody record is custody.
-func RenewTask(priv ed25519.PrivateKey, custody MachineCustody, session string, expires time.Time) TaskRenewal {
-	r := TaskRenewal{Scheme: taskRenewalScheme, User: custody.User, Machine: PeerIDFromPublic(priv.Public().(ed25519.PublicKey)),
+func RenewTask(priv ed25519.PrivateKey, user string, custody MachineCustody, session string, expires time.Time) TaskRenewal {
+	r := TaskRenewal{Scheme: taskRenewalScheme, User: user, Machine: PeerIDFromPublic(priv.Public().(ed25519.PublicKey)),
 		Session: session, Expires: expires.UTC().Format(time.RFC3339), Custody: custody}
 	msg, _ := r.signingBytes()
 	r.Signature = signID(priv, msg)
@@ -180,7 +180,7 @@ func (r TaskRenewal) signingBytes() ([]byte, error) {
 // name signer.
 func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	t := c.Task
-	if c.TaskUser != user {
+	if c.User != user {
 		return ChainLink{}, errors.New("a task's chain is for another user")
 	}
 	if c.Hosting != nil || c.Custody != nil {
@@ -510,7 +510,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		}
 		return "", errors.New("no user of this domain whose passkey signed the record is known; the page names none, and the domain's copy of chains holds none under the passkey")
 	}
-	chain := Chain{Task: &rec, TaskUser: user}
+	chain := Chain{Task: &rec, User: user}
 	if id.HasUser() {
 		chain.Stamp, chain.Joins = id.Chain.Stamp, id.Chain.Joins
 	}
@@ -780,7 +780,7 @@ func (d *Daemon) renewalFor(link ChainLink, now time.Time) *TaskRenewal {
 	if d.id.Chain == nil || d.id.Chain.Custody == nil {
 		return nil
 	}
-	r := RenewTask(d.id.private, *d.id.Chain.Custody, link.Signer, until)
+	r := RenewTask(d.id.private, d.id.User, *d.id.Chain.Custody, link.Signer, until)
 	return &r
 }
 
@@ -837,7 +837,7 @@ type storedTask struct {
 // carries, verifies for (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room).
 func (m *Membership) taskKeys(user string, extra *Chain) map[string]bool {
 	out := map[string]bool{}
-	if extra != nil && extra.Task != nil && extra.TaskUser == user && extra.Task.VerifyFor(user, extra.Task.Session) == nil {
+	if extra != nil && extra.Task != nil && extra.User == user && extra.Task.VerifyFor(user, extra.Task.Session) == nil {
 		out[extra.Task.Session] = true
 	}
 	rows, err := m.db.Query(`SELECT body FROM identity_records WHERE user = ? AND kind = ?`, user, RecordCloudTask)

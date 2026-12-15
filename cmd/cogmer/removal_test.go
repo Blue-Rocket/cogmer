@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -837,36 +836,5 @@ func TestAMachineRemovesItselfFromItsOwnPageAndErasesItsKeyOnceTheNoticeIsDelive
 	}
 	if held := keysAt(b.d.home); held["identity.key"] || held["identity.json"] {
 		t.Errorf("after erasing, the state directory still holds %v", held)
-	}
-}
-
-// The machine whose page removes another names in the notice the machines the removed machine put
-// on the list, as the entries it holds show them, and the page shows them by name before the user
-// signs, so that each stays on every list (D-222, a machine tells every machine it knows of each
-// machine it adds, until each has acknowledged).
-func TestARemovalNamesTheMachinesTheRemovedMachineAdded(t *testing.T) {
-	a, b, p := twoPasskeyMachines(t)
-	keepAddresses(t, a, b)
-	a.d.exchangeSelfLists()
-	a.use(t)
-	user := a.d.id.User
-	var shown []string
-	for _, v := range a.d.machineViews() {
-		if v.Machine == b.d.id.PeerID {
-			shown = v.Added
-		}
-	}
-	if !reflect.DeepEqual(shown, []string{a.d.id.Chain.Custody.Name}) {
-		t.Fatalf("the page shows %v as the machines the desk added, want the laptop that it took as its adder", shown)
-	}
-	if res := removeOn(t, a, p, b.d.id.PeerID, removeHeld); res.Status != "removed" {
-		t.Fatalf("removing: %+v", res)
-	}
-	var notice Removal
-	for _, r := range a.d.members.UserState(user, nil).Removals {
-		notice = r
-	}
-	if !reflect.DeepEqual(notice.Added, []string{a.d.id.PeerID}) {
-		t.Fatalf("the notice names %v as the machines the desk added, want the laptop", notice.Added)
 	}
 }

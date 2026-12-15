@@ -156,15 +156,13 @@ func TestAMembershipStoreFromBeforeTheUserIdentityMigrates(t *testing.T) {
 	}
 }
 
-// identityFixture is one passkey user with two machines, each with its custody record, an entry
-// that puts the second on the machine list, a removal of the second and a list change, all validly
-// signed.
+// identityFixture is one passkey user with two machines, each with its custody record, a removal of
+// the second and a list change, all validly signed.
 type identityFixture struct {
 	key                    *passkeyUser
 	machine, second        ed25519.PrivateKey
 	user                   string
 	custody, secondCustody MachineCustody
-	entry                  MachineEntry
 	removal                Removal
 	change                 ListChange
 }
@@ -183,7 +181,6 @@ func newIdentityFixture(t *testing.T) *identityFixture {
 	f.user = u.id(t)
 	f.custody = *testCustodyNamed(t, u.key, f.user, f.machine, "laptop")
 	f.secondCustody = *testCustodyNamed(t, u.key, f.user, f.second, "desktop")
-	f.entry = SignMachineEntry(f.machine, f.user, f.secondCustody.Machine)
 	f.removal = u.remove(t, f.secondCustody.Machine)
 	f.change = SignListChange(f.machine, f.user, "colleague:"+testIdentity(t).PeerID, "carol", 1)
 	return f
@@ -225,7 +222,6 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 		hash [32]byte
 	}{
 		{RecordCustody, f.custody, f.custody.Hash()},
-		{RecordMachine, f.entry, f.entry.Hash()},
 		{RecordRemoval, f.removal, f.removal.Hash()},
 		{RecordList, f.change, f.change.Hash()},
 	} {
@@ -246,29 +242,30 @@ func TestAnIdentityRecordIsKeyedByItsOwnHash(t *testing.T) {
 
 	other := newIdentityFixture(t)
 	custody, _ := json.Marshal(f.custody)
-	entry, _ := json.Marshal(f.entry)
-	unknown := f.entry
+	removal, _ := json.Marshal(f.removal)
+	unknown := f.removal
 	unknown.Scheme = 99
 	unknownBody, _ := json.Marshal(unknown)
 	for name, c := range map[string]struct {
 		kind, user string
 		body       []byte
 	}{
-		"a record for another user":        {RecordCustody, other.user, custody},
-		"a list entry for another":         {RecordMachine, other.user, entry},
-		"a custody record as a list entry": {RecordMachine, f.user, custody},
-		"a list entry as a removal":        {RecordRemoval, f.user, entry},
-		"a record under an unknown scheme": {RecordMachine, f.user, unknownBody},
-		"a body that is not JSON":          {RecordMachine, f.user, []byte("{not json")},
-		"a record of no known kind":        {"certificate", f.user, custody},
+		"a record for another user":         {RecordCustody, other.user, custody},
+		"a removal for another":             {RecordRemoval, other.user, removal},
+		"a custody record as a removal":     {RecordRemoval, f.user, custody},
+		"a removal as a custody record":     {RecordCustody, f.user, removal},
+		"a record under an unknown scheme":  {RecordRemoval, f.user, unknownBody},
+		"a body that is not JSON":           {RecordRemoval, f.user, []byte("{not json")},
+		"a record of no known kind":         {"certificate", f.user, custody},
+		"a record of a kind no longer kept": {"machine", f.user, custody},
 	} {
 		if _, _, err := m.PutIdentityRecord(c.kind, c.user, c.body); err == nil {
 			t.Errorf("%s was stored", name)
 		}
 	}
 	var n int
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records`).Scan(&n); err != nil || n != 4 {
-		t.Errorf("the store holds %d records, want the 4 accepted", n)
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM identity_records`).Scan(&n); err != nil || n != 3 {
+		t.Errorf("the store holds %d records, want the 3 accepted", n)
 	}
 }
 
@@ -287,13 +284,12 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 		t.Error("a record stored twice was reported as new the second time")
 	}
 	putRecord(t, m, RecordCustody, f.user, f.secondCustody, f.secondCustody.Hash())
-	putRecord(t, m, RecordMachine, f.user, f.entry, f.entry.Hash())
 	putRecord(t, m, RecordRemoval, f.user, f.removal, f.removal.Hash())
 	putRecord(t, m, RecordList, f.user, f.change, f.change.Hash())
 	// A row written by something other than PutIdentityRecord, which refuses a body
 	// that does not decode, is still left out rather than failing the read.
 	if _, err := m.db.Exec(`INSERT INTO identity_records (hash, user, kind, body, received_at)
-		VALUES ('01', ?, 'machine', '{not json', '2026-10-24T00:00:00Z')`, f.user); err != nil {
+		VALUES ('01', ?, 'removal', '{not json', '2026-10-24T00:00:00Z')`, f.user); err != nil {
 		t.Fatal(err)
 	}
 
@@ -306,9 +302,6 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	}
 	if len(rs.Custody) != 2 {
 		t.Errorf("custody records: got %d, want 2", len(rs.Custody))
-	}
-	if !reflect.DeepEqual(rs.Entries, []MachineEntry{f.entry}) {
-		t.Errorf("list entries: got %+v, want the one that decodes", rs.Entries)
 	}
 	if !reflect.DeepEqual(rs.Removals, []Removal{f.removal}) {
 		t.Errorf("removals: %+v", rs.Removals)
@@ -344,8 +337,8 @@ func TestIdentityRecordsComeBackAsTheRecordsThatWereStored(t *testing.T) {
 	}
 
 	var stored string
-	h := f.entry.Hash()
-	if err := m.db.QueryRow(`SELECT hash FROM identity_records WHERE kind = 'machine' AND user = ?`, f.user).Scan(&stored); err != nil || stored != hex.EncodeToString(h[:]) {
+	h := f.removal.Hash()
+	if err := m.db.QueryRow(`SELECT hash FROM identity_records WHERE kind = 'removal' AND hash <> '01' AND user = ?`, f.user).Scan(&stored); err != nil || stored != hex.EncodeToString(h[:]) {
 		t.Errorf("a record is not keyed on the hex of its hash: %q", stored)
 	}
 }

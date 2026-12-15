@@ -73,7 +73,7 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 		a.FirstRun = &fr
 		return &a
 	}
-	rem, err := NewRemoval(id, stateKeyFrom("fr/machine").id, true, nil)
+	rem, err := NewRemoval(id, stateKeyFrom("fr/machine").id, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,5 +382,24 @@ func TestAPasskeyAssertionCountsOnlyWhenMadeAtTheSigningOrigin(t *testing.T) {
 		if err := a.VerifyBy(id, h); (err == nil) != want {
 			t.Errorf("an assertion made at %s verified: %v, want %v", origin, err == nil, want)
 		}
+	}
+}
+
+// No machine invites a colleague who is not a passkey user into a room, by a guest-list change or
+// by an offer (D-372, a state directory from a release before passkey identities is never run by
+// the general release).
+func TestNoMachineInvitesAColleagueWhoIsNotAPasskeyUser(t *testing.T) {
+	a := newMachine(t)
+	makePasskeyUser(t, a, newSoftPasskey(t))
+	phrase := newPhraseTestUser(t).id
+	var changed guestChangeResponse
+	a.local(t, "/room/guests", guestChangeRequest{Op: "invite", RoomID: "room", User: phrase}, &changed)
+	if !strings.Contains(changed.Error, "not a passkey user") {
+		t.Errorf("an invitation of a key that is no passkey user's was answered %+v", changed)
+	}
+	var offered sendOfferResponse
+	a.local(t, "/offer/send", sendOfferRequest{Peer: phrase, RoomID: "room"}, &offered)
+	if !strings.Contains(offered.Error, "not a passkey user") {
+		t.Errorf("an offer to a key that is no passkey user's was answered %+v", offered)
 	}
 }

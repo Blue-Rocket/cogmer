@@ -187,7 +187,7 @@ func (m *Membership) withHostingFor(user string, link ChainLink, now time.Time) 
 	if link.Hosted != nil || link.Kind != KindMachine {
 		return link, nil
 	}
-	hosted := IsP256ID(user) && link.Custody != nil && link.Custody.Where == CustodyHosted
+	hosted := link.Custody != nil && link.Custody.Where == CustodyHosted
 	var best *HostedLink
 	for _, h := range m.HostingOf(user) {
 		if h.Machine.Machine != link.Machine {

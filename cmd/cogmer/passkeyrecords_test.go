@@ -45,10 +45,10 @@ func (u *passkeyUser) chain(t testing.TB, m stateKey, name string) Chain {
 	return Chain{Custody: &c, Stamp: testStamp(t, u.id(t))}
 }
 
-// remove is the passkey's notice that removes machine, naming added as the machines it added.
-func (u *passkeyUser) remove(t testing.TB, machine string, added ...string) Removal {
+// remove is the passkey's notice that removes machine.
+func (u *passkeyUser) remove(t testing.TB, machine string) Removal {
 	t.Helper()
-	r, err := NewRemoval(u.id(t), machine, true, added)
+	r, err := NewRemoval(u.id(t), machine, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +59,10 @@ func (u *passkeyUser) remove(t testing.TB, machine string, added ...string) Remo
 }
 
 // retire is the passkey's retirement of machine, signed as a restore signs it, over a restore
-// record that names it beside a custody record's hash, naming added as the machines it added.
-func (u *passkeyUser) retire(t testing.TB, machine string, added ...string) Removal {
+// record that names it beside a custody record's hash.
+func (u *passkeyUser) retire(t testing.TB, machine string) Removal {
 	t.Helper()
-	r, err := NewRetirement(u.id(t), machine, added)
+	r, err := NewRetirement(u.id(t), machine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *test
 		t.Fatal("a removal beside a retirement left the machine's events counting")
 	}
 
-	alone, _ := NewRetirement(u.id(t), m.id, nil)
+	alone, _ := NewRetirement(u.id(t), m.id)
 	h := alone.Hash()
 	a := u.key.assert(t, h[:])
 	alone.Assertion = &a
@@ -165,7 +165,7 @@ func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *test
 	if err := plain.Verify(); err == nil {
 		t.Fatal("a removal not marked as a retirement verified through a restore record")
 	}
-	if _, err := NewRemoval(u.id(t), m.id, true, nil); err != nil {
+	if _, err := NewRemoval(u.id(t), m.id, true); err != nil {
 		t.Fatal(err)
 	}
 	if r := (Removal{Scheme: removalScheme, User: u.id(t), Machine: m.id, Retirement: true, OthersCanUse: true}); r.checkShape() == nil {
@@ -259,22 +259,16 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	if _, _, err := UserKey(user); err != nil {
 		t.Fatalf("the fixed user does not read: %v", err)
 	}
-	r13, err := NewRemoval(user, shared, true, nil)
+	r13, err := NewRemoval(user, shared, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	chose := Removal{Scheme: removalScheme, User: user, Machine: shared, ChoseCutoffs: true, ServedBy: shared}
-	retire, err := NewRetirement(user, shared, nil)
+	retire, err := NewRetirement(user, shared)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The machines it added, given out of order, are signed sorted.
-	added, err := NewRemoval(user, shared, true, []string{
-		"ed25519:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI", "ed25519:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, got := range map[string][32]byte{"r13": r13.Hash(), "r13chose": chose.Hash(), "r13retire": retire.Hash(), "r13added": added.Hash()} {
+	for name, got := range map[string][32]byte{"r13": r13.Hash(), "r13chose": chose.Hash(), "r13retire": retire.Hash()} {
 		if want := frozenPasskeyHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -282,10 +276,9 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 }
 
 var frozenPasskeyHashes = map[string]string{
-	"r13":       "b1066beaa4486065f45c02a19ec4253732c25ff3fce56d4ecf24f76c9fed33c8",
-	"r13chose":  "0bc30bb94c61de3256f804ac1dcecd42c0f57b1b81012341fb88b40beb589cb6",
-	"r13retire": "377799a3db0fc77c53ad115c169b3947ab01559e4a98c2ee0f906e90a963228a",
-	"r13added":  "08676cb87bab02ac318cbb28fb175a714d6356677b275e5d85d69e69c9107fc5",
+	"r13":       "c6800e3d66f0fa09b815384bf25367ea5d249a6afdb38bb66eddf58106725b42",
+	"r13chose":  "43b6e7066556d5ba6238c7bc6f09683c827edc099c7b57738ea333bddd39ca03",
+	"r13retire": "b910eedd22ac16da29acad25de5baa0e63c8ec8b2392ad9e4149ffccf1b9708b",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to

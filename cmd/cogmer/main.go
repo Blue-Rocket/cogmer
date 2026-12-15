@@ -534,11 +534,11 @@ func runDaemon() {
 	// A staging machine's environment sets COGMER_VERBOSE, and the log is refused for a machine
 	// whose services are cogmer.ai's (D-407, the relay and the daemon log verbosely only when
 	// told to, and never for cogmer.ai). A refusal costs the log and nothing else.
-	if v, err := openVerbose(verboseWanted(), "daemon", d.fetchDomain()); err != nil {
+	if v, err := openVerbose(verboseWanted(), "daemon", d.domain()); err != nil {
 		log.Printf("%s: %v; logging as usual", verboseVar, err)
 	} else if v != nil {
 		vlog = v
-		log.Printf("logging verbosely for %s", d.fetchDomain())
+		log.Printf("logging verbosely for %s", d.domain())
 	}
 	// The copy of the user's chain at the user's domain, which each certificate is filed with
 	// and a recovery reads (D-309, a user's master key is a passkey for their domain's site).
@@ -557,11 +557,11 @@ func runDaemon() {
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
-	go d.RunRevocations(context.Background(), revocationsURL(d.fetchDomain()), revocationsEvery)
+	go d.RunRevocations(context.Background(), revocationsURL(d.domain()), revocationsEvery)
 	// A cloud session runs the plugin its user's account last synced, so it reads the newest
 	// release's version from its domain, now and every few hours (D-395).
 	if d.isTask() {
-		go d.RunReleaseCheck(context.Background(), releaseDocURL(d.fetchDomain()), releaseCheckEvery)
+		go d.RunReleaseCheck(context.Background(), releaseDocURL(d.domain()), releaseCheckEvery)
 	}
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
 	// nothing on loopback, which every account on its server reaches (D-325).
@@ -610,7 +610,7 @@ func runDaemon() {
 	// A second way in, for peers on other networks, through the relay of the user's domain at this
 	// machine's key, which every daemon advertises (D-342, a machine is reached through its
 	// domain's relay or at a hosted machine's certified public name).
-	base := relayBaseURL(d.fetchDomain())
+	base := relayBaseURL(d.domain())
 	// Every machine answers a page's dial, since a page of its user's served by another machine
 	// reads a room this one holds (D-375, a user's page reads each ordinary room of theirs from a
 	// machine of theirs that holds it).
@@ -618,10 +618,10 @@ func runDaemon() {
 	// A machine whose relay is on another domain is dialed through this one, which forwards the
 	// dial (D-408, a daemon reaches a machine on another domain through its own domain's relay,
 	// which forwards to that domain's relay).
-	theRelayDialer().setOwn(base, d.fetchDomain())
+	theRelayDialer().setOwn(base, d.domain())
 	defer rl.Close()
 	log.Printf("  relay         registering this machine's key with %s", relayHostOf(base))
-	advertised := relayEndpoint(d.id.private.Public().(ed25519.PublicKey), d.fetchDomain())
+	advertised := relayEndpoint(d.id.private.Public().(ed25519.PublicKey), d.domain())
 	d.selfCheck = relaySelfCheck(rl)
 	d.relayNow = rl.Registered
 	switch v := rl.View(); {

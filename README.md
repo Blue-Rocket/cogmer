@@ -133,7 +133,9 @@ cogmer command or asks for a shell, and nothing before that turn is shared.
 When you run `/cogmer:start`, or first pair or create a room, cogmer makes your identity with a
 passkey for the site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
 passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
-you sign and supplies the script that chooses what is signed; if cogmer lost that name, no
+you sign and supplies the script that chooses what is signed, so you trust cogmer not to have
+your passkey sign for a machine of its own, as you trust an email provider not to send mail as you;
+if cogmer lost that name, no
 passkey made for it could sign again. cogmer.ai also keeps a copy of your signed public keys,
 your passkey's credential, the certificates that name your hosted machines, and each of your
 machines' keys and names, where you said each runs and which of them you removed, so that a new machine finds your machines from the

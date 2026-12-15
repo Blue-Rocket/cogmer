@@ -31,11 +31,9 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	}
 	u := newPasskeyUser(t, "ann")
 	m := stateKeyFrom("ann/lost")
-	r3, _ := NewRemoval(u.id(t), m.id, true, nil)
-	kept1, kept2 := stateKeyFrom("ann/kept1").id, stateKeyFrom("ann/kept2").id
-	naming, _ := NewRemoval(u.id(t), m.id, false, []string{kept1, kept2})
+	r3, _ := NewRemoval(u.id(t), m.id, true)
 	old := stateKeyFrom("ann/old")
-	ret, _ := NewRetirement(u.id(t), old.id, nil)
+	ret, _ := NewRetirement(u.id(t), old.id)
 	newCustody := NewCustody(u.id(t), m.id, "server", 2, CustodyHosted).SignedBy(m.priv)
 	restored := restorePair{Custody: newCustody, Retirement: ret}.record()
 	signIn := PageSignIn{Scheme: pageSignInScheme, User: u.id(t), Machine: relayKey(stateKeyFrom("ann/hosted").pub),
@@ -49,9 +47,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	}
 	cases := map[string]any{
 		"records": []rec{
-			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes", "Machines it added, which stay: none"}},
-			{Name: "removal naming the machines it added", Record: naming, Hash: hx(naming.Hash()),
-				Shows: []string{"Machines it added, which stay: " + strings.Join(naming.Added, ", ")}},
+			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes"}},
 			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"retiring the old key", old.id}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
 			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()),
@@ -63,9 +59,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			// user's passkey signs).
 			{Name: "custody, signed by its machine", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).SignedBy(m.priv),
 				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Its name: laptop"}},
-			{Name: "restore", Record: RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunTaskFixture().Task},
-				Hash:  hx(RestoreRecord{Scheme: restoreScheme, Custody: firstRunFixture().Custody, Retires: firstRunTaskFixture().Task}.Hash()),
-				Shows: []string{"signed together"}},
+			{Name: "restore", Record: restored, Hash: hx(restored.Hash()), Shows: []string{"signed together"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"a cloud task taking part in one of your rooms", "Room's identifier: room-a", "Task's key: " + m.id}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
@@ -144,9 +138,9 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		// same key, a removal not marked as a retirement, a retirement of another user (D-397).
 		"restores": [][3]any{
 			{newCustody, ret, hx(restored.Hash())},
-			{newCustody, func() Removal { r, _ := NewRetirement(u.id(t), m.id, nil); return r }(), nil},
+			{newCustody, func() Removal { r, _ := NewRetirement(u.id(t), m.id); return r }(), nil},
 			{newCustody, r3, nil},
-			{newCustody, func() Removal { r, _ := NewRetirement(newPasskeyUser(t, "eve").id(t), old.id, nil); return r }(), nil},
+			{newCustody, func() Removal { r, _ := NewRetirement(newPasskeyUser(t, "eve").id(t), old.id); return r }(), nil},
 		},
 		// Client data, and whether the page reads it as the daemon does.
 		"clientData": clientDataCases,

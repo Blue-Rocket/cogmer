@@ -144,22 +144,23 @@ function returnPage(v) {
   }
 }
 // A machine the account service made for a user who has an identity comes with the record the
-// user's passkey signed of where it runs, the passkey's credential and the user's machines the
-// signing page remembered, which the page keeps with the claim until the machine has joined, so that
-// trying again needs no second tap (D-439).
+// user's passkey signed of where it runs, with its user left empty, the user whose passkey signed it,
+// the passkey's credential and the user's machines the signing page remembered, which the page keeps
+// with the claim until the machine has joined, so that trying again needs no second tap (D-439; D-373,
+// the user's passkey attests where each of their machines runs).
 function joinFrom(p) {
   if (!p.get('custody')) return undefined;
   try {
     const custody = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(p.get('custody').replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
     const machines = (p.get('machines') || '').split(',').filter(Boolean);
-    return { custody, credential: p.get('credential') || '', machines };
+    return { custody, user: p.get('user') || '', credential: p.get('credential') || '', machines };
   } catch {
     return undefined;
   }
 }
 if (params.get('claim')) {
   claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')), join: joinFrom(params) });
-  for (const k of ['claim', 'return', 'custody', 'credential', 'machines']) params.delete(k);
+  for (const k of ['claim', 'return', 'custody', 'user', 'credential', 'machines']) params.delete(k);
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();

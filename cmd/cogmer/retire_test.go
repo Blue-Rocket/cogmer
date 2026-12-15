@@ -44,7 +44,7 @@ func holdKeys(t *testing.T, m *machine) {
 // noticeRemoving is the passkey p's notice that removes machine, one of user's.
 func noticeRemoving(t *testing.T, p *softPasskey, user, machine string) Removal {
 	t.Helper()
-	r, err := NewRemoval(user, machine, false, nil)
+	r, err := NewRemoval(user, machine, false)
 	if err != nil {
 		t.Fatal(err)
 	}

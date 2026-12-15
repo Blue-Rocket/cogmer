@@ -70,9 +70,7 @@ func (d *Daemon) handleRemove(w http.ResponseWriter, r *http.Request) {
 // removeMachine makes the notice the page asked for and has it wait for the passkey. The
 // notice says whether someone other than the user could still use the machine, as the user
 // answered, and a machine removing itself says that nobody could, since it is the machine the
-// user is using (D-220). It names the machines the removed machine had put on the list this
-// machine takes, so that they stay on every list (D-222, a machine tells every machine it knows
-// of each machine it adds, until each has acknowledged).
+// user is using (D-220).
 func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	id := d.id
 	if !IsP256ID(id.User) {
@@ -88,8 +86,7 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	case req.Answer != removeOthersCanUse && req.Answer != removeWiped && req.Answer != removeHeld:
 		return passkeyPage{}, errors.New("say whether someone other than you could still use the machine")
 	}
-	added := d.members.UserState(id.User, nil).AddedBy(req.Machine, id.PeerID)
-	notice, err := NewRemoval(id.User, req.Machine, req.Answer == removeOthersCanUse, added)
+	notice, err := NewRemoval(id.User, req.Machine, req.Answer == removeOthersCanUse)
 	if err != nil {
 		return passkeyPage{}, err
 	}

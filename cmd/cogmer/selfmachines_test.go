@@ -99,7 +99,6 @@ func joinWith(t *testing.T, a, b *machine, name string, p *softPasskey) identity
 	raw, _ := json.Marshal(start.Templates[0])
 	var c MachineCustody
 	_ = json.Unmarshal(raw, &c)
-	c.User = p.ID(t)
 	h := c.Hash()
 	as := p.assert(t, h[:])
 	var res identityResult
@@ -162,20 +161,19 @@ func TestCreatingAUserWithAPasskeyWritesTheIdentityAndTheMachinesOwnRecords(t *t
 	if _, err := os.Stat(filepath.Join(m.d.home, "shared.key")); !os.IsNotExist(err) {
 		t.Errorf("the machine keeps a shared key: %v", err)
 	}
-	// The machine's own custody record, and its entry on its own machine list, are among the user's
-	// records (D-445, a machine's certificate is the custody record its user's passkey signs, and a user has no shared key; D-222, a machine tells every machine it knows of each machine it adds).
+	// The machine's own custody record is among the user's records (D-445, a machine's certificate is
+	// the custody record its user's passkey signs, and a user has no shared key).
 	rs, _, err := m.d.members.IdentityRecords(user)
-	if err != nil || len(rs.Custody) != 1 || rs.Custody[0].Hash() != c.Custody.Hash() ||
-		len(rs.Entries) != 1 || rs.Entries[0].Machine != m.d.id.PeerID || rs.Entries[0].Signer != m.d.id.PeerID {
-		t.Errorf("the user's records hold %+v and %+v, not this machine's own: %v", rs.Custody, rs.Entries, err)
+	if err != nil || len(rs.Custody) != 1 || rs.Custody[0].Hash() != c.Custody.Hash() {
+		t.Errorf("the user's records hold %+v, not this machine's own: %v", rs.Custody, err)
 	}
 }
 
-// Adding a machine puts it on the adding machine's list under that machine's signature and gives it
-// the user's machine list whole, the user's colleagues and the passkey's credential (D-398, a
-// machine is added with the user's passkey alone; D-222, a machine tells every machine it knows of
-// each machine it adds, until each has acknowledged).
-func TestAddingAMachineListsItAndGivesItTheUsersListsAndColleagues(t *testing.T) {
+// Adding a machine gives the adding machine the new one's custody record and gives the new machine
+// the user's records, the user's colleagues and the passkey's credential (D-398, a machine is added
+// with the user's passkey alone; D-222, a machine tells every machine it knows of each machine it
+// adds, until each has acknowledged).
+func TestAddingAMachineGivesItTheUsersRecordsAndColleagues(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
 	a.pk = p
@@ -203,12 +201,13 @@ func TestAddingAMachineListsItAndGivesItTheUsersListsAndColleagues(t *testing.T)
 	if c := b.d.id.Chain.Custody; c == nil || c.Machine != b.d.id.PeerID || c.Where != CustodyControlled {
 		t.Errorf("the new machine's chain carries no custody record of its own: %+v", c)
 	}
-	both := map[string]bool{a.d.id.PeerID: true, b.d.id.PeerID: true}
-	if got := a.d.members.listedMachines(a.d.id); !reflect.DeepEqual(got, both) {
-		t.Errorf("the adding machine lists %v", got)
-	}
-	if got := b.d.members.listedMachines(b.d.id); !reflect.DeepEqual(got, both) {
-		t.Errorf("the new machine lists %v, not the adding machine's list whole", got)
+	for _, m := range []*machine{a, b} {
+		counting := m.d.members.countingMachines(m.d.id.User)
+		_, hasA := counting[a.d.id.PeerID]
+		_, hasB := counting[b.d.id.PeerID]
+		if len(counting) != 2 || !hasA || !hasB {
+			t.Errorf("%s counts %v as the user's machines, want both", m.d.id.MachineID, counting)
+		}
 	}
 	if !b.d.members.IsVerified(carol) || b.d.members.Label(carol) != "carol" {
 		t.Errorf("the new machine does not know the user's colleague: verified %v, label %q",
@@ -250,11 +249,11 @@ func TestOnlyTheUsersOwnPasskeyAddsAMachineAndARemovedKeyIsNotAddedAgain(t *test
 func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
-	cust := NewCustody(p.ID(t), b.d.id.PeerID, "desk", 1, CustodyControlled).SignedBy(b.d.id.private)
+	cust := NewCustody("", b.d.id.PeerID, "desk", 1, CustodyControlled).SignedBy(b.d.id.private)
 	h := cust.Hash()
 	as := p.assert(t, h[:])
 	cust.Assertion = &as
-	conf, err := b.d.joiningClientConfig(a.d.id.PeerID, cust)
+	conf, err := b.d.joiningClientConfig(a.d.id.PeerID, p.ID(t), cust)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +276,7 @@ func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 	oh := other.Hash()
 	oa := p.assert(t, oh[:])
 	other.Assertion = &oa
-	conf2, _ := b.d.joiningClientConfig(a.d.id.PeerID, other)
+	conf2, _ := b.d.joiningClientConfig(a.d.id.PeerID, p.ID(t), other)
 	client2, _ := clientFor(a.addr, 5*time.Second, conf2)
 	if resp, err := client2.Post(peerURL("/self/join"), "application/json", strings.NewReader(`{"name":"x"}`)); err == nil {
 		resp.Body.Close()

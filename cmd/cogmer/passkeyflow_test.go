@@ -163,8 +163,8 @@ func TestAUserIsMadeWithAPasskeyThroughTheSigningPage(t *testing.T) {
 	if !id.HasUser() || id.User != user || id.Passkey != "Y3JlZA" || id.UserDisplayName != "Ann" || id.MachineID != "laptop" {
 		t.Fatalf("this machine is not the passkey's user: %+v", id)
 	}
-	if st := m.d.members.UserState(user, nil); !st.Current(id.PeerID) || !st.Listed(id.PeerID)[id.PeerID] {
-		t.Fatalf("this machine does not count, or is not on its own list: %+v", st)
+	if st := m.d.members.UserState(user, nil); !st.Current(id.PeerID) {
+		t.Fatalf("this machine does not count: %+v", st)
 	}
 	raw, err := os.ReadFile(filepath.Join(m.d.homeDirectory(), "identity.json"))
 	var saved Identity

@@ -336,8 +336,9 @@ func (d *Daemon) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if refusal := d.guestChangeRefusal("invite", req.Peer); refusal != "" {
-		writeJSON(w, sendOfferResponse{Error: strings.TrimSuffix(refusal, "\n")})
+	// No machine invites a colleague who is not a passkey user (D-372).
+	if err := refuseColleagueWithoutPasskey(req.Peer); err != nil {
+		writeJSON(w, sendOfferResponse{Error: "That colleague is not a passkey user, and only a passkey user takes part in a room, so nothing was changed."})
 		return
 	}
 	room, ok := d.members.RoomByID(req.RoomID)

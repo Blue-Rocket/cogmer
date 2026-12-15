@@ -256,7 +256,7 @@ func (d *Daemon) RunRevocations(ctx context.Context, url string, every time.Dura
 			log.Printf("operators: fetching the revocation list: %v", err)
 		}
 		d.renewWithdrawnStamp(ctx)
-		d.fetchHostingOffer(ctx, client, hostingOfferURL(d.fetchDomain()))
+		d.fetchHostingOffer(ctx, client, hostingOfferURL(d.domain()))
 		select {
 		case <-ctx.Done():
 			return

@@ -148,7 +148,7 @@ func (d *Daemon) wakeFor(addr string, usual time.Duration) time.Duration {
 // contacts no host outside its own domain (D-408, a daemon reaches a machine on another domain
 // through its own domain's relay, which forwards to that domain's relay).
 func (d *Daemon) sendWakeFor(link HostedLink) {
-	own := d.fetchDomain()
+	own := d.domain()
 	if link.Domain == own {
 		sendWake(link.Domain, link.PublicName)
 		return

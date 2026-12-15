@@ -249,16 +249,13 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 // retirementFor is the retirement of the old key the mark of a restore names, which the passkey
 // signs with this machine's custody record (D-367, a machine restored from a copy taken while it
 // ran is given a new key, and its old key is retired with every event it signed still counting),
-// or false when no mark names one. It names the machines the old key had put on the user's
-// machine list, as the list the old key took held them, so that they stay on every list (D-222, a
-// machine tells every machine it knows of each machine it adds, until each has acknowledged).
+// or false when no mark names one.
 func (d *Daemon) retirementFor() (Removal, bool) {
 	old := restoredOldKey(d.homeDirectory())
 	if old == "" || old == d.id.PeerID || !IsP256ID(d.id.User) {
 		return Removal{}, false
 	}
-	added := d.members.UserState(d.id.User, nil).AddedBy(old, old)
-	r, err := NewRetirement(d.id.User, old, added)
+	r, err := NewRetirement(d.id.User, old)
 	return r, err == nil
 }
 

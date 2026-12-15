@@ -56,7 +56,7 @@ func runRekey(args []string) {
 // rekeyStateDirectory gives the machine whose state directory is dir a new key, as
 // `cogmer rekey` says. It refuses while a daemon answers at the addresses this process
 // would serve, for a machine that speaks for no user, which makes a key of its own at its
-// first start, and for a user with no passkey, since only the passkey retires the old key.
+// first start, and for a cloud session, whose daemon makes a session key of its own.
 func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	if where, ok := daemonAnswers(); ok {
 		return rekeyResult{}, fmt.Errorf("a daemon answers at %s; stop it before giving its machine a new key", where)
@@ -83,9 +83,6 @@ func rekeyStateDirectory(dir string) (rekeyResult, error) {
 	}
 	if id.Chain.IsTask() {
 		return rekeyResult{}, errors.New("this is a cloud session, whose daemon makes a session key of its own")
-	}
-	if !IsP256ID(id.User) {
-		return rekeyResult{}, errors.New("this machine's user has no passkey, which alone retires the old key")
 	}
 	members, err := OpenMembership()
 	if err != nil {

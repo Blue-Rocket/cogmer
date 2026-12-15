@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
-	"slices"
 	"sort"
 )
 
@@ -41,7 +40,6 @@ func Prevails(a, b Claim) bool {
 // RecordSet is every identity record a receiver holds for one user.
 type RecordSet struct {
 	Custody  []MachineCustody `json:"custody"`
-	Entries  []MachineEntry   `json:"entries"`
 	Removals []Removal        `json:"removals"`
 }
 
@@ -70,7 +68,7 @@ func (m *MachineState) counts(room string, sequence int64) bool {
 // reason so that the room page can show it and a test can name it.
 type Discarded struct {
 	Hash   [32]byte
-	Kind   string // "custody", "entry" or "removal"
+	Kind   string // "custody" or "removal"
 	Reason string
 }
 
@@ -79,12 +77,8 @@ type UserState struct {
 	// Machines holds each machine of the user that a custody record verifies for (D-445, a
 	// machine's certificate is the custody record its user's passkey signs, and a user has no
 	// shared key).
-	Machines map[string]*MachineState
-	Removals map[[32]byte]Removal // every valid removal, by hash
-	// Entries is every entry of the user's machine list whose signature verifies, by hash, whoever
-	// signed it; Listed decides which of them a machine takes (D-222, a machine tells every
-	// machine it knows of each machine it adds, until each has acknowledged).
-	Entries   map[[32]byte]MachineEntry
+	Machines  map[string]*MachineState
+	Removals  map[[32]byte]Removal // every valid removal, by hash
 	Discarded []Discarded
 	// Tasks holds each cloud task key of the user that a verified passkey certificate this
 	// machine holds or was given names (D-386, a cloud task is certified by one passkey assertion
@@ -109,7 +103,6 @@ func Resolve(user string, rs RecordSet) *UserState {
 		User:     user,
 		Machines: map[string]*MachineState{},
 		Removals: map[[32]byte]Removal{},
-		Entries:  map[[32]byte]MachineEntry{},
 	}
 	discard := func(h [32]byte, kind, reason string) {
 		s.Discarded = append(s.Discarded, Discarded{Hash: h, Kind: kind, Reason: reason})
@@ -119,7 +112,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 	byMachine := map[string]map[[32]byte]MachineCustody{}
 	for _, c := range rs.Custody {
 		h := c.Hash()
-		if c.User != user {
+		if c.User != "" && c.User != user {
 			discard(h, "custody", "the custody record is for another user")
 			continue
 		}
@@ -159,21 +152,7 @@ func Resolve(user string, rs RecordSet) *UserState {
 		s.Removals[h] = r
 	}
 
-	// 3. Entries of the machine list, each signed by the machine that put it there.
-	for _, e := range rs.Entries {
-		h := e.Hash()
-		if e.User != user {
-			discard(h, "entry", "the list entry is for another user")
-			continue
-		}
-		if err := e.Verify(); err != nil {
-			discard(h, "entry", err.Error())
-			continue
-		}
-		keepLeastSigned(s.Entries, h, e, func(e MachineEntry) string { return e.Signature })
-	}
-
-	// 4. Every valid removal takes effect. A removal and the custody record it ends are not in
+	// 3. Every valid removal takes effect. A removal and the custody record it ends are not in
 	// conflict, since the removal presupposes the record (D-224, a conflict between identity records goes to the higher serial, then to the lowest hash). A removal of a machine with no
 	// custody record here stays in Removals, so the machine is removed when its record arrives
 	// and Resolve runs again.
@@ -278,84 +257,6 @@ func (s *UserState) Current(machine string) bool {
 	return ok && !m.Removed
 }
 
-// Listed is the user's machine list as the machine self takes it: itself, and each machine an
-// entry puts on the list whose signer it lists, so that an exchange of lists puts on it no machine
-// that no add of a machine on it put there (D-222, a machine tells every machine it knows of each
-// machine it adds, until each has acknowledged). A machine is on the list only while a custody
-// record of it verifies and no removal names it, and an entry whose signer is not yet listed waits
-// until the signer is. An entry a removed machine signed counts only for a machine that every
-// removal notice of the signer names among the machines it added, so that a machine the removed
-// machine put on the list while it counted stays there, and whoever holds it after its removal puts
-// none there.
-func (s *UserState) Listed(self string) map[string]bool {
-	reached := map[string]bool{}
-	if _, ok := s.Machines[self]; ok {
-		reached[self] = true
-	}
-	for grew := true; grew; {
-		grew = false
-		for _, e := range s.Entries {
-			if reached[e.Signer] && !reached[e.Machine] && s.entryCounts(e) {
-				if _, ok := s.Machines[e.Machine]; ok {
-					reached[e.Machine], grew = true, true
-				}
-			}
-		}
-	}
-	out := map[string]bool{}
-	for m := range reached {
-		if s.Current(m) {
-			out[m] = true
-		}
-	}
-	return out
-}
-
-// entryCounts reports whether entry e counts towards the list: always while no removal notice
-// names its signer, and once one does, only when every notice that removes the signer names the
-// machine e lists among the machines the signer added (D-222).
-func (s *UserState) entryCounts(e MachineEntry) bool {
-	for _, r := range s.Removals {
-		if r.Machine == e.Signer && !slices.Contains(r.Added, e.Machine) {
-			return false
-		}
-	}
-	return true
-}
-
-// AddedBy is what a notice removing machine names among the machines it added, sorted. For a machine
-// a notice held here removes, it is the machines every such notice names, so that a second notice
-// drops none that the first kept. Otherwise it is each machine that an entry machine signed puts on
-// the list, other than machine itself, when machine is on the list self takes, and none when it is
-// not, since its entries put nothing on that list (D-222).
-func (s *UserState) AddedBy(machine, self string) []string {
-	var common []string
-	removed := false
-	for _, r := range s.Removals {
-		if r.Machine != machine {
-			continue
-		}
-		if !removed {
-			common, removed = slices.Clone(r.Added), true
-			continue
-		}
-		common = slices.DeleteFunc(common, func(k string) bool { return !slices.Contains(r.Added, k) })
-	}
-	if removed {
-		return sortedKeys(common)
-	}
-	if !s.Listed(self)[machine] {
-		return nil
-	}
-	var out []string
-	for _, e := range s.Entries {
-		if e.Signer == machine && e.Machine != machine {
-			out = append(out, e.Machine)
-		}
-	}
-	return sortedKeys(out)
-}
-
 // Check verifies a chain that came with something signer signed, and refuses it when this state
 // knows better: its machine has been removed. A chain for a machine this state has not heard of is
 // accepted, because its custody record carries its own proof. A removal held for a machine whose
@@ -405,8 +306,7 @@ func (s *UserState) CheckEvent(c Chain, signer string) (ChainLink, error) {
 		if !ok {
 			return ChainLink{}, errNoCustody
 		}
-		held := m.Custody
-		c.Custody = &held
+		c = c.withCustody(s.User, m.Custody)
 	}
 	return c.Verify(s.User, signer)
 }

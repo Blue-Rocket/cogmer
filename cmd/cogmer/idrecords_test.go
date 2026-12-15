@@ -56,10 +56,6 @@ func (k idKeys) listChange() ListChange {
 	return SignListChange(k.machine.priv, k.master.id, "colleague:"+k.other.id, `{"label":"Ana Ünïcode","verified":true}`, 4)
 }
 
-func (k idKeys) entry() MachineEntry {
-	return SignMachineEntry(k.machine.priv, k.master.id, k.other.id)
-}
-
 // machineChain is the machine key's chain for the passkey user u: its custody record, which u's
 // passkey and the machine signed.
 func (k idKeys) machineChain(t testing.TB, u *passkeyUser) Chain {
@@ -87,10 +83,6 @@ func TestEveryIdentityRecordVerifiesAfterAJSONRoundTrip(t *testing.T) {
 	if _, err := roundTrip(t, k.machineChain(t, u)).Verify(u.id(t), k.machine.id); err != nil {
 		t.Errorf("machine chain after JSON: %v", err)
 	}
-	e := k.entry()
-	if got := roundTrip(t, e); got.Verify() != nil || got.Hash() != e.Hash() {
-		t.Errorf("machine list entry after JSON: verify %v", got.Verify())
-	}
 }
 
 // Each case changes one signed field and keeps the record well formed, so the
@@ -104,42 +96,24 @@ func wantSignatureRefusal(t *testing.T, what string, err error) {
 	}
 }
 
-func TestATamperedFieldOfAMachineEntryFailsVerification(t *testing.T) {
-	k := testIDKeys(t)
-	for name, change := range map[string]func(*MachineEntry){
-		"user":    func(e *MachineEntry) { e.User = k.other.id },
-		"machine": func(e *MachineEntry) { e.Machine = k.master.id },
-	} {
-		e := k.entry()
-		change(&e)
-		wantSignatureRefusal(t, name, e.Verify())
-	}
-	e := k.entry()
-	e.Signer = k.other.id
-	if e.Verify() == nil {
-		t.Error("an entry naming a signer that did not sign it verified")
-	}
-}
-
 func TestAnIdentityRecordUnderAnUnknownSchemeIsRefusedAsAVersionProblem(t *testing.T) {
 	k := testIDKeys(t)
 	u := newPasskeyUser(t, "unknown-scheme")
 	for _, scheme := range []int{0, 6} {
-		lc, e := k.listChange(), k.entry()
+		lc := k.listChange()
 		cust := *k.machineChain(t, u).Custody
 		r := Removal{User: "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj@cogmer.ai", Machine: k.machine.id}
-		lc.Scheme, e.Scheme, cust.Scheme, r.Scheme = scheme, scheme, scheme, scheme
+		lc.Scheme, cust.Scheme, r.Scheme = scheme, scheme, scheme
 		for name, err := range map[string]error{
-			"custody record":     cust.VerifyFor(u.id(t), k.machine.id),
-			"machine list entry": e.Verify(),
-			"removal notice":     r.Verify(),
-			"list change":        lc.VerifyBy(k.machine.pub),
+			"custody record": cust.VerifyFor(u.id(t), k.machine.id),
+			"removal notice": r.Verify(),
+			"list change":    lc.VerifyBy(k.machine.pub),
 		} {
 			if err == nil || !strings.Contains(err.Error(), "upgrade") || strings.Contains(err.Error(), "does not match") {
 				t.Errorf("a %s under scheme %d: got %v, want a refusal that says to upgrade", name, scheme, err)
 			}
 		}
-		if e.Hash() != ([32]byte{}) || cust.Hash() != ([32]byte{}) {
+		if cust.Hash() != ([32]byte{}) || r.Hash() != ([32]byte{}) {
 			t.Errorf("a record under scheme %d has a hash, which this build cannot compute", scheme)
 		}
 	}
@@ -198,7 +172,7 @@ func TestNoPrivateKeyAppearsInARecordOrAnError(t *testing.T) {
 	k := testIDKeys(t)
 	u := newPasskeyUser(t, "no-private-key")
 	var text strings.Builder
-	for _, v := range []any{k.entry(), k.listChange(), k.machineChain(t, u)} {
+	for _, v := range []any{k.listChange(), k.machineChain(t, u)} {
 		raw, _ := json.Marshal(v)
 		text.Write(raw)
 	}
@@ -254,17 +228,15 @@ func TestAChangeToAFrozenIdentityRecordFailsVerification(t *testing.T) {
 	}
 }
 
-// The bytes a machine list entry and a task's renewal sign, for fixed fields. The expected hashes
-// were computed from the layout in the comments of SignMachineEntry and TaskRenewal.signingBytes by
-// a program apart from this code, so an edit to the signing bytes fails here even when signer and
-// verifier change together.
-func TestTheBytesAMachineSignsForAListEntryAndARenewalAreFrozen(t *testing.T) {
+// The bytes a task's renewal signs, for fixed fields. The expected hash was computed from the layout
+// in the comment of TaskRenewal.signingBytes by a program apart from this code, so an edit to the
+// signing bytes fails here even when signer and verifier change together.
+func TestTheBytesAMachineSignsForARenewalAreFrozen(t *testing.T) {
 	const user = "p256:A-NpJn6EH9se07nRCN202sqq4BT3nev4kBS6QHXPkVmj@cogmer.ai"
 	const machine = "ed25519:ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
 	const other = "ed25519:1AS8RFZa7buJkVDlsLOzK5RBvwy3iEwzEw2o28J90s8"
-	e := MachineEntry{Scheme: idRecordScheme, User: user, Machine: other, Signer: machine}
 	r := TaskRenewal{Scheme: taskRenewalScheme, User: user, Machine: machine, Session: other, Expires: "2026-12-17T00:00:00Z"}
-	for name, got := range map[string][32]byte{"entry": e.Hash(), "renewal": recordHash(r.signingBytes())} {
+	for name, got := range map[string][32]byte{"renewal": recordHash(r.signingBytes())} {
 		if want := frozenMachineHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -272,7 +244,6 @@ func TestTheBytesAMachineSignsForAListEntryAndARenewalAreFrozen(t *testing.T) {
 }
 
 var frozenMachineHashes = map[string]string{
-	"entry":   "e332b283d0a73354aba0d075753acc7448fe833da30353905e39d2d96eb7fc09",
 	"renewal": "75c5e7409913257a6f582603a357fc25473c8f087b032bb25c60fe89eb5d03ae",
 }
 

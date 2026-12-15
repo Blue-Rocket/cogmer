@@ -982,7 +982,10 @@ stamp that user again.
 
 Every passkey identity depends on the name of its service's domain. Whoever serves the signing page
 sees the user's network address each time the user signs and supplies the script that
-chooses what is signed, and if the name is lost no passkey made under it signs again.
+chooses what is signed, so the user trusts that service as they trust an email provider not to
+send mail as them: its script could have the passkey vouch for a machine of the service's own,
+which speaks as the user until the user removes it from their machines. If the name is lost no
+passkey made under it signs again.
 The page that makes the passkey tells the user so before it is made, so that a user
 accepts the dependence knowing it.
 
@@ -1009,8 +1012,6 @@ line that installs cogmer from the same place as the user's own plugin to copy, 
 a computer has what to type there and a staging or operator's plugin installs its own release.
 
 When none of the user's machines answers, the new machine's page says so and offers to try again or to go on without them, taking the user's lists from the first of their machines to answer later, so that a user whose other machines are off is not left waiting without knowing why.
-
-A machine that goes on without them shows the user, in one notice, the machines it found in the user's name and asks which are still theirs, offering to remove each one the user does not claim, so that a machine added in the user's name by anyone else is brought to the user even when none of the user's machines is there to point it out.
 
 A machine the user removed is never added again under its old key, so that a machine the user gave up on does not come back without the user asking.
 
@@ -1272,10 +1273,9 @@ what it last had, says that the machine is asleep and keeps trying, and a reques
 on it wakes the machine, so that a user who never closes the page does not keep a machine running
 all day and night.
 
-A user's cloud session shows the machines certified in the user's name and points out
-one the user did not add, and a colleague's view shows each guest's machines, so that a
-machine added in a user's name by anyone else is seen from somewhere its operator does
-not control.
+A user's cloud session shows the machines certified in the user's name, and a colleague's
+view shows each guest's machines, so that the user and their colleagues can see which
+machines speak as the user.
 
 ## What a user's machines share
 
@@ -1365,10 +1365,6 @@ machine can remove itself from its own page, each time with one tap of the user'
 so that a lost or stolen machine stops speaking as the
 user.
 
-The page removing a machine names the machines it added, which stay the user's, and a machine
-that whoever holds the removed machine adds afterward is brought to the user as one they did not
-add, so that a stolen machine cannot quietly give the thief another.
-
 Removing a machine marks every turn it sent after the last turn the user names as
 counting. A marked turn is shown in the room view as from a removed machine and is
 never given to an assistant, so that a thief's turns never reach a model as the user's.
@@ -1448,9 +1444,7 @@ so that a user whose colleagues cannot reach the machine learns why and what to 
 The line at the start of a session is shown to the user and never given the model, so that a
 session the user started for something else carries nothing of the restore in its context.
 
-The user's passkey vouches for each of their machines by itself, and no machine holds a key that can vouch for another, so that a stolen machine, or a hosted machine's operator, cannot add a machine that speaks as the user.
-
-Each of the user's machines tells the user, in the room view and once in each Claude Code session, when it learns of a machine of theirs it has not been told of, with a way to remove it or to say the user added it, so that a machine a hostile page had the passkey vouch for is seen wherever the user works.
+The user's passkey vouches for each of their machines by itself, and no machine holds a key that can vouch for another, so that neither a stolen machine nor the operator of a hosted machine, through the machine it hosts, can add a machine that speaks as the user.
 
 A user who has no machine left adds a new one with their passkey, and the new machine finds them from the copy of the user's records that the user's service keeps. Colleagues recognize the user's new machine with no new comparison, so that losing every machine does not cost a user their colleagues.
 

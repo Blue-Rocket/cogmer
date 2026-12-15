@@ -18,10 +18,9 @@ import (
 // one, signs the custody record of the new machine's key (D-373, the user's passkey attests where
 // each of their machines runs). The new machine then dials one of the user's machines, presenting in
 // its TLS certificate that record in place of a chain, and the machine it reaches, finding its own
-// user's passkey and the new machine's key behind the record, puts the new machine on the user's
-// machine list under its own signature and sends it, over the same pinned connection, the user's
-// machines with their addresses and every record of the user, the machine list and the copied lists
-// among them (D-222, a machine tells every machine it knows of each machine it adds, until each has acknowledged; D-228, a user's colleagues, verifications, labels and rooms belong to the user). A user with no passkey makes one on the same visit to the signing page
+// user's passkey and the new machine's key behind the record, keeps that record and sends the new
+// machine, over the same pinned connection, the user's machines with their addresses and every
+// record of the user, the copied lists among them (D-222, a machine tells every machine it knows of each machine it adds, until each has acknowledged; D-228, a user's colleagues, verifications, labels and rooms belong to the user). A user with no passkey makes one on the same visit to the signing page
 // instead (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 
 // joinWithin bounds how long the new machine spends reaching the user's machines.
@@ -43,15 +42,14 @@ type machineDelivery struct {
 
 // acceptDelivery makes this machine one of the user's from what adder, the machine that added it,
 // sent, with cust, this machine's custody record: the record must certify this machine's own key
-// for the user whose machine ran the exchange. This machine takes the adder's machine list whole,
-// by putting the adder on its own list under its own signature, so that it takes every entry the
-// adder's list holds (D-222, a machine tells every machine it knows of each machine it adds, until
-// each has acknowledged; D-398, a machine is added with the user's passkey alone).
+// for the user whose machine ran the exchange. This machine keeps every record of the user the adder
+// sent (D-222, a machine tells every machine it knows of each machine it adds, until each has
+// acknowledged; D-398, a machine is added with the user's passkey alone).
 func (d *Daemon) acceptDelivery(del machineDelivery, adderUser, adder string, cust MachineCustody) error {
 	if del.User == "" || del.User != adderUser {
 		return errors.New("the delivery is for a user other than the one whose machine ran the exchange")
 	}
-	chain := Chain{Custody: &cust, Stamp: del.Stamp}
+	chain := Chain{Stamp: del.Stamp}.withCustody(del.User, cust)
 	if _, err := chain.Verify(del.User, d.id.PeerID); err != nil {
 		return fmt.Errorf("the custody record of this machine does not verify: %w", err)
 	}
@@ -59,9 +57,6 @@ func (d *Daemon) acceptDelivery(del machineDelivery, adderUser, adder string, cu
 		if _, _, err := d.members.PutIdentityRecord(rec.Kind, del.User, rec.Body); err != nil {
 			log.Printf("add: a record of the user was not kept: %v", err)
 		}
-	}
-	if err := d.members.putEntry(SignMachineEntry(d.id.private, del.User, adder)); err != nil {
-		return err
 	}
 	err := d.becomeUser(del.User, sanitizeName(del.DisplayName), chain)
 	if err == nil && del.Passkey != "" {
@@ -87,8 +82,8 @@ type joinRequest struct {
 }
 
 // handleSelfJoin answers a new machine whose certificate carries a custody record that this
-// machine's own user's passkey and the certificate's key signed: it puts the machine on the user's
-// machine list under this machine's signature and sends it what it needs (D-398, a machine is added with the user's passkey alone). A key the user's
+// machine's own user's passkey and the certificate's key signed: it keeps that record and sends the
+// machine what it needs (D-398, a machine is added with the user's passkey alone). A key the user's
 // records remove or retire is refused.
 func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
@@ -131,14 +126,10 @@ func (d *Daemon) handleSelfJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The record the passkey signed is kept as one from the new machine's chain would be, so that
-	// this machine knows at once the new one and where it runs, and the new machine goes on the list
-	// before the list is sent.
+	// this machine knows at once the new one and where it runs, before the user's records are sent.
 	body, err := json.Marshal(cust)
 	if err == nil {
 		_, _, err = d.members.PutIdentityRecord(RecordCustody, d.id.User, body)
-	}
-	if err == nil {
-		err = d.members.putEntry(SignMachineEntry(d.id.private, d.id.User, machine))
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -203,8 +194,8 @@ var joinEndpoint = func(d *Daemon, machine string) string {
 // presenting cust, and gives what it sent. When hosted names the machine's public name, the
 // machine is woken first (D-350, a sender wakes a hosted machine before a request that must
 // reach it), since this machine holds none of its user's records to find the name in.
-func (d *Daemon) joinThrough(machine, endpoint, name string, cust MachineCustody, hosted *HostedLink) (machineDelivery, error) {
-	conf, err := d.joiningClientConfig(machine, cust)
+func (d *Daemon) joinThrough(machine, endpoint, user, name string, cust MachineCustody, hosted *HostedLink) (machineDelivery, error) {
+	conf, err := d.joiningClientConfig(machine, user, cust)
 	if err != nil {
 		return machineDelivery{}, err
 	}
@@ -282,7 +273,7 @@ func (d *Daemon) handlePasskeyJoined(w http.ResponseWriter, r *http.Request) {
 		if _, dom, err := splitUserID(c); err != nil || dom != d.domain() || !IsP256ID(c) {
 			continue
 		}
-		signed, err := signedCustody(NewCustody(c, machineKey, pc.machine, pc.serial, pc.where), req.passkeySigned, c, nil, pc.machinePriv)
+		signed, err := signedCustody(NewCustody("", machineKey, pc.machine, pc.serial, pc.where), req.passkeySigned, c, nil, pc.machinePriv)
 		if err == nil {
 			cust, user = signed, c
 			break
@@ -357,7 +348,7 @@ func (d *Daemon) joinUser(user string, cust MachineCustody, name string, pageMac
 		if l, ok := hosted[m]; ok {
 			link = &l
 		}
-		del, err := d.joinThrough(m, endpoint, name, cust, link)
+		del, err := d.joinThrough(m, endpoint, user, name, cust, link)
 		if err != nil {
 			reasons = append(reasons, PeerName(m)+": "+err.Error())
 			continue

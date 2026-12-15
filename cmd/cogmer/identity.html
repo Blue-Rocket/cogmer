@@ -505,20 +505,13 @@ function machines(msg){
 // machine the user says is in their hands is asked to erase its key when it next answers (D-252, a
 // removed machine the user holds is asked to erase its key when it next answers). The machine the
 // user is using is in their hands, so it is asked nothing, and erases its own key once the removal
-// has reached the machines it tells. The removal names the machines the removed one added, which
-// stay (D-222, a machine tells every machine it knows of each machine it adds, until each has
-// acknowledged), and the page shows them.
-function addedLine(m){
-  return (m.added||[]).length ? `<p class="hint">Machines it added, which stay: ${esc(m.added.join(', '))}</p>` : '';
-}
-
+// has reached the machines it tells.
 function removeAsk(machine){
   const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
   if(m.self){
     show(`<p class="lead">Remove ${esc(m.name)}?</p>
       <div class="card"><p style="margin:0 0 6px">This is the machine you are using. Your passkey signs its removal, after which it no
         longer speaks as you, and once your other machines and your colleagues have the removal it erases its key.</p>
-        ${addedLine(m)}
         <div class="row"><button class="no" id="plain">Remove this machine</button><button id="back">Back</button></div></div>`);
     el('plain').onclick = () => removeSign(machine, '');
     el('back').onclick = () => machines();
@@ -533,8 +526,7 @@ function removeAsk(machine){
         <button id="held">No: it is in my hands</button>
         <button id="back">Back</button>
       </div>
-      <p class="hint">A machine in your hands is asked to erase its key the next time it answers.</p>
-      ${addedLine(m)}</div>`);
+      <p class="hint">A machine in your hands is asked to erase its key the next time it answers.</p></div>`);
   el('could').onclick = () => removeSign(machine, 'others');
   el('wiped').onclick = () => removeSign(machine, 'wiped');
   el('held').onclick = () => removeSign(machine, 'held');

@@ -192,134 +192,6 @@ func TestAnEventChainWithNoCustodyRecordTakesTheOneHeld(t *testing.T) {
 	}
 }
 
-// A machine takes from the entries of the user's machine list only those a machine it lists signed,
-// itself first, and an entry whose signer it does not yet list waits until the signer's own entry is
-// taken (D-222, a machine tells every machine it knows of each machine it adds, until each has
-// acknowledged).
-func TestAMachineListsOnlyWhatAMachineItListsPutThere(t *testing.T) {
-	u := newPasskeyUser(t, "list")
-	a, b, c, hostile := stateKeyFrom("list/a"), stateKeyFrom("list/b"), stateKeyFrom("list/c"), stateKeyFrom("list/hostile")
-	custody := []MachineCustody{u.custody(t, a, "a", 1), u.custody(t, b, "b", 1), u.custody(t, c, "c", 1), u.custody(t, hostile, "h", 1)}
-	entry := func(by stateKey, m stateKey) MachineEntry { return SignMachineEntry(by.priv, u.id(t), m.id) }
-	rs := RecordSet{Custody: custody, Entries: []MachineEntry{
-		entry(a, a), entry(b, b), entry(c, c), entry(hostile, hostile), entry(hostile, a),
-		entry(b, c), // waits until a lists b
-	}}
-	got := Resolve(u.id(t), rs).Listed(a.id)
-	if !reflect.DeepEqual(got, map[string]bool{a.id: true}) {
-		t.Fatalf("a lists %v before it adds b, want itself alone", got)
-	}
-	rs.Entries = append(rs.Entries, entry(a, b))
-	got = Resolve(u.id(t), rs).Listed(a.id)
-	if !reflect.DeepEqual(got, map[string]bool{a.id: true, b.id: true, c.id: true}) {
-		t.Fatalf("a lists %v once it adds b, want a, b and the c that b added", got)
-	}
-	if got[hostile.id] {
-		t.Fatal("a machine that listed itself and a was taken onto a's list")
-	}
-	forged := entry(a, hostile)
-	forged.Signer = b.id
-	if err := forged.Verify(); err == nil {
-		t.Fatal("an entry that names a signer other than the key that signed it verified")
-	}
-}
-
-// An entry a removed machine signed counts only for a machine that every notice removing it names
-// among the machines it added, so a machine it added while it counted stays on the list, and one
-// that whoever holds it afterwards puts there is a machine of the user's on no list, which D-446
-// (each of the user's machines tells the user of a machine of theirs it does not know) brings to the
-// user (D-222, a machine tells every machine it knows of each machine it adds, until each has
-// acknowledged).
-func TestAnEntryOfARemovedMachineCountsOnlyForAMachineItsRemovalNames(t *testing.T) {
-	u := newPasskeyUser(t, "named")
-	a, b, c, late := stateKeyFrom("named/a"), stateKeyFrom("named/b"), stateKeyFrom("named/c"), stateKeyFrom("named/late")
-	entry := func(by stateKey, m stateKey) MachineEntry { return SignMachineEntry(by.priv, u.id(t), m.id) }
-	rs := RecordSet{
-		Custody: []MachineCustody{u.custody(t, a, "a", 1), u.custody(t, b, "b", 1), u.custody(t, c, "c", 1), u.custody(t, late, "late", 1)},
-		Entries: []MachineEntry{entry(a, a), entry(a, b), entry(b, b), entry(b, a), entry(b, c)},
-	}
-	before := Resolve(u.id(t), rs)
-	if got := before.AddedBy(b.id, a.id); !reflect.DeepEqual(got, sortedKeys([]string{a.id, c.id})) {
-		t.Fatalf("a removal of b would name %v, want a and c", got)
-	}
-	if got := before.AddedBy(late.id, a.id); got != nil {
-		t.Fatalf("a removal of a machine a does not list would name %v", got)
-	}
-	unlisted := func(s *UserState, m stateKey) bool { return s.Current(m.id) && !s.Listed(a.id)[m.id] }
-
-	rs.Entries = append(rs.Entries, entry(b, late)) // signed by whoever holds b after its removal
-	rs.Removals = []Removal{u.remove(t, b.id, before.AddedBy(b.id, a.id)...)}
-	s := Resolve(u.id(t), rs)
-	if got := s.Listed(a.id); !reflect.DeepEqual(got, map[string]bool{a.id: true, c.id: true}) {
-		t.Fatalf("a lists %v once b is removed, want a and the c its removal names", got)
-	}
-	if !unlisted(s, late) {
-		t.Fatal("a machine the removed machine put on the list after its removal is not one a machine tells the user of")
-	}
-
-	rs.Removals = []Removal{u.remove(t, b.id)}
-	if s := Resolve(u.id(t), rs); !unlisted(s, c) {
-		t.Fatalf("a lists %v under a removal that names none of b's machines, want c off it", s.Listed(a.id))
-	}
-	// Every notice of the signer has to name the machine: one that names c beside one that does not
-	// leaves c off.
-	rs.Removals = []Removal{u.remove(t, b.id, c.id), u.retire(t, b.id)}
-	if s := Resolve(u.id(t), rs); !unlisted(s, c) {
-		t.Fatal("c stayed listed though one of b's notices does not name it")
-	}
-	rs.Removals = []Removal{u.remove(t, b.id, c.id), u.retire(t, b.id, c.id)}
-	if s := Resolve(u.id(t), rs); !s.Listed(a.id)[c.id] {
-		t.Fatal("c left the list though every notice of b names it")
-	}
-	// A second notice of b, built where b's retirement is held, names what the retirement names, and
-	// not the machine whoever holds b put on the list afterwards, so it drops nothing the first kept.
-	rs.Removals = []Removal{u.retire(t, b.id, c.id)}
-	if got := Resolve(u.id(t), rs).AddedBy(b.id, a.id); !reflect.DeepEqual(got, []string{c.id}) {
-		t.Fatalf("a second notice of b would name %v, want the c its retirement names", got)
-	}
-	rs.Removals = []Removal{u.remove(t, b.id, a.id, c.id), u.remove(t, b.id, c.id)}
-	if got := Resolve(u.id(t), rs).AddedBy(b.id, a.id); !reflect.DeepEqual(got, []string{c.id}) {
-		t.Fatalf("a third notice of b would name %v, want the c both notices name", got)
-	}
-}
-
-// The passkey signs the machines a removal notice names among those the removed machine added, so a
-// notice whose list was altered after the passkey signed it fails, and so does one whose list is out
-// of order, names a machine twice or names the removed machine.
-func TestARemovalWhoseAddedMachinesWereAlteredDoesNotVerify(t *testing.T) {
-	u := newPasskeyUser(t, "altered")
-	b, c, d := stateKeyFrom("altered/b"), stateKeyFrom("altered/c"), stateKeyFrom("altered/d")
-	r := u.remove(t, b.id, c.id)
-	if err := r.Verify(); err != nil {
-		t.Fatalf("the notice as signed: %v", err)
-	}
-	for name, added := range map[string][]string{
-		"a machine added":   sortedKeys([]string{c.id, d.id}),
-		"a machine dropped": nil,
-		"a machine swapped": {d.id},
-	} {
-		altered := r
-		altered.Added = added
-		if err := altered.Verify(); err == nil {
-			t.Errorf("a notice with %s after the passkey signed verified", name)
-		}
-		if s := Resolve(u.id(t), RecordSet{Removals: []Removal{altered}}); len(s.Removals) != 0 {
-			t.Errorf("a notice with %s after the passkey signed was taken", name)
-		}
-	}
-	sorted := sortedKeys([]string{c.id, d.id})
-	for name, added := range map[string][]string{
-		"out of order":        {sorted[1], sorted[0]},
-		"twice":               {c.id, c.id},
-		"the removed machine": {b.id},
-		"something not a key": {"laptop"},
-	} {
-		if err := (Removal{Scheme: removalScheme, User: u.id(t), Machine: b.id, Added: added}).checkShape(); err == nil {
-			t.Errorf("a notice naming %s among the machines added has a shape", name)
-		}
-	}
-}
-
 func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
 	u := newPasskeyUser(t, "order")
 	m1, m2, m3 := stateKeyFrom("order/m1"), stateKeyFrom("order/m2"), stateKeyFrom("order/m3")
@@ -331,7 +203,6 @@ func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
 			u.custody(t, m3, "m3", 3), u.custody(t, m3, "m3 renamed", 6),
 			other.custody(t, m3, "theirs", 9),
 		},
-		Entries:  []MachineEntry{SignMachineEntry(m1.priv, u.id(t), m2.id), SignMachineEntry(m2.priv, u.id(t), m3.id)},
 		Removals: []Removal{u.remove(t, m2.id)},
 	}
 	want := Resolve(u.id(t), rs)
@@ -342,13 +213,9 @@ func TestResolveDoesNotDependOnTheOrderOfRecords(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		var shuffled RecordSet
 		shuffled.Custody = append([]MachineCustody{}, rs.Custody...)
-		shuffled.Entries = append([]MachineEntry{}, rs.Entries...)
 		shuffled.Removals = append([]Removal{}, rs.Removals...)
 		rng.Shuffle(len(shuffled.Custody), func(i, j int) {
 			shuffled.Custody[i], shuffled.Custody[j] = shuffled.Custody[j], shuffled.Custody[i]
-		})
-		rng.Shuffle(len(shuffled.Entries), func(i, j int) {
-			shuffled.Entries[i], shuffled.Entries[j] = shuffled.Entries[j], shuffled.Entries[i]
 		})
 		if got := Resolve(u.id(t), shuffled); !reflect.DeepEqual(got, want) {
 			t.Fatalf("order %d resolved differently:\n got %+v\nwant %+v", i, got, want)

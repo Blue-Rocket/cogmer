@@ -382,12 +382,12 @@ func (d *Daemon) clientConfig(expect string) (*tls.Config, error) {
 
 // joiningClientConfig is the client configuration of a machine with no user that joins one: it
 // presents cust in its certificate and pins the key of the user's machine it dials (D-398).
-func (d *Daemon) joiningClientConfig(machine string, cust MachineCustody) (*tls.Config, error) {
+func (d *Daemon) joiningClientConfig(machine, user string, cust MachineCustody) (*tls.Config, error) {
 	cert, err := peerCertWith(d.id, &cust)
 	if err != nil {
 		return nil, err
 	}
-	trust := pinTrust{self: cust.User, live: func(user, signer string, c Chain) error { return nil },
+	trust := pinTrust{self: user, live: func(user, signer string, c Chain) error { return nil },
 		knows: func(k string) bool { return k == machine }}
 	return &tls.Config{
 		Certificates:          []tls.Certificate{cert},

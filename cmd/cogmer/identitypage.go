@@ -122,10 +122,6 @@ type machineView struct {
 	// machine last found it.
 	Reach  string `json:"reach,omitempty"`
 	Trying string `json:"trying,omitempty"`
-	// Added is the name of each machine this one put on the user's machine list, which a notice
-	// removing it names, so that the removal page shows the machines that stay (D-222, a machine
-	// tells every machine it knows of each machine it adds, until each has acknowledged).
-	Added []string `json:"added,omitempty"`
 }
 
 type identityState struct {
@@ -250,7 +246,7 @@ func (d *Daemon) identityState() identityState {
 	id := d.id
 	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isTask()}
 	st.Kind = machineKind(runtime.GOOS, st.Cloud || hostingStamp(d.homeDirectory()) != "")
-	st.WakeHost, st.RelayHost = wakeHostOf(d.fetchDomain()), relayHostOf(relayBaseURL(d.fetchDomain()))
+	st.WakeHost, st.RelayHost = wakeHostOf(d.domain()), relayHostOf(relayBaseURL(d.domain()))
 	st.Install = installLine(os.Getenv(distributionVar))
 	if !st.Cloud {
 		st.Pending = d.pendingView()
@@ -320,16 +316,8 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 func (d *Daemon) machineViews() []machineView {
 	id := d.id
 	var out []machineView
-	st := d.members.UserState(id.User, nil)
 	for key, c := range d.members.countingMachines(id.User) {
 		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID}
-		for _, k := range st.AddedBy(key, id.PeerID) {
-			name := PeerName(k)
-			if m := st.Machines[k]; m != nil && m.Custody.Name != "" {
-				name = m.Custody.Name
-			}
-			v.Added = append(v.Added, name)
-		}
 		if !v.Self {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
@@ -390,10 +378,9 @@ type identityResult struct {
 // room).
 const cloudNoPhrase = "This is a cloud task, which speaks for you once you approve it with your passkey on the link a cogmer command prints there, and never makes an identity."
 
-// becomeUser makes this machine one of user's: the chain in identity.json and membership.db, this
-// machine on its own machine list under its own signature (D-222, a machine tells every machine it
-// knows of each machine it adds, until each has acknowledged), and the daemon presenting the chain
-// from its next handshake. It is the last step of creating a user and of adding a machine.
+// becomeUser makes this machine one of user's: the chain in identity.json and membership.db, and the
+// daemon presenting the chain from its next handshake. It is the last step of creating a user and of
+// adding a machine.
 func (d *Daemon) becomeUser(user, display string, chain Chain) error {
 	d.withStamp(&chain)
 	if _, err := chain.Verify(user, d.id.PeerID); err != nil {
@@ -401,9 +388,6 @@ func (d *Daemon) becomeUser(user, display string, chain Chain) error {
 	}
 	home := d.homeDirectory()
 	if err := d.members.StoreChain(chain); err != nil {
-		return err
-	}
-	if err := d.members.putEntry(SignMachineEntry(d.id.private, user, d.id.PeerID)); err != nil {
 		return err
 	}
 	d.mu.Lock()
@@ -546,7 +530,7 @@ func (d *Daemon) finishRename(c MachineCustody) (any, error) {
 	signed, err := d.askToSignCustody(c)
 	var lower errCustodySerial
 	if errors.As(err, &lower) && lower.got < lower.next {
-		again := NewCustody(c.User, c.Machine, c.Name, lower.next, c.Where)
+		again := NewCustody(d.id.User, c.Machine, c.Name, lower.next, c.Where)
 		act := &passkeyAct{created: time.Now(), queue: []any{again}, finish: func(signed []any) (any, error) {
 			return d.finishRename(signed[0].(MachineCustody))
 		}}
@@ -602,8 +586,7 @@ func (d *Daemon) refreshOwnChain() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	next := *d.id
-	chain := *next.Chain
-	chain.Custody = &held
+	chain := next.Chain.withCustody(next.User, held)
 	next.Chain = &chain
 	next.MachineID = chain.MachineName()
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {

@@ -302,7 +302,7 @@ func TestAHostedCertificateMustNameTheChainsMachineUserAndOperator(t *testing.T)
 	// A cloud task is never hosted.
 	task := stateKeyFrom("hosted-user/task")
 	rec := taskRecord(t, f.user.p.key, task.id, now.Add(time.Hour), "", "")
-	c := Chain{Task: &rec, TaskUser: f.user.id(),
+	c := Chain{Task: &rec, User: f.user.id(),
 		Hosting: &Hosting{Operator: f.chain.Hosting.Operator,
 			Machine: CertifyHosted(f.opKey.priv, testDomain, f.user.id(), task.pub, "k3x9q."+testDomain)}}
 	if _, err := c.Verify(f.user.id(), task.id); err == nil {
@@ -599,14 +599,14 @@ func TestAnOperatorHostsMachinesOnlyForUsersOfItsOwnDomain(t *testing.T) {
 			t.Errorf("refused for another reason: %v", err)
 		}
 	}
-	// A user whose master key comes from a recovery phrase belongs to no domain, so no
-	// operator hosts a machine for them (D-357, a hosted machine is marked by a certificate
-	// from its operator's key), however good the operator's certificates are.
+	// A key that is not a passkey user's belongs to no domain, so no operator hosts a machine for
+	// it (D-357, a hosted machine is marked by a certificate from its operator's key), however good
+	// the operator's certificates are.
 	phrase := newStateUser("phrase-user").id()
 	op0 := signOperator(t, root, testDomain, opKey, now.Add(-time.Hour), now.Add(time.Hour))
 	h := Hosting{Operator: op0, Machine: CertifyHosted(opKey.priv, testDomain, phrase, machine.pub, "k3x9q."+testDomain)}
-	if _, err := h.Verify(phrase, machine.id); err == nil || !strings.Contains(err.Error(), "recovery phrase") {
-		t.Errorf("a machine hosted for a recovery-phrase user was taken, or refused for another reason: %v", err)
+	if _, err := h.Verify(phrase, machine.id); err == nil || !strings.Contains(err.Error(), "only for its own users") {
+		t.Errorf("a machine hosted for a key that is no passkey user's was taken, or refused for another reason: %v", err)
 	}
 	// An operator at a subdomain hosts its own users under it, and neither a user of the parent
 	// domain nor a name directly under the parent.

@@ -21,14 +21,13 @@ import (
 
 // testUser is a user made as the identity page makes one: a passkey of the test domain as the
 // master key, and a custody record for each machine the user adds. A user made with
-// newPhraseTestUser has a master key derived from a recovery phrase instead, as an identity of a
-// release before this one has, which this release refuses (D-372, a state directory from a release
-// before passkey identities is never run by the general release), and whose machines carry no
-// record a passkey signed.
+// newPhraseTestUser is an Ed25519 key instead, as an identity a release before passkey identities
+// made from a recovery phrase is, which this release refuses (D-372, a state directory from a
+// release before passkey identities is never run by the general release), and whose machines
+// carry no record a passkey signed.
 type testUser struct {
-	master ed25519.PrivateKey
-	id     string
-	// passkey is the user's master key, unless master is set.
+	id string
+	// passkey is the user's master key, and nil for a user made with newPhraseTestUser.
 	passkey *passkeyUser
 	t       testing.TB
 }
@@ -57,15 +56,15 @@ func newTestUser(t *testing.T) *testUser {
 	return newPasskeyTestUser(t, "user-"+randomID())
 }
 
-// newPhraseTestUser is a testUser whose master key is derived from a recovery phrase, as an
-// identity made by a release before this one is.
+// newPhraseTestUser is a testUser whose identifier is an Ed25519 key, as that of an identity a
+// release before passkey identities made from a recovery phrase is.
 func newPhraseTestUser(t *testing.T) *testUser {
 	t.Helper()
-	p, err := NewPhrase()
+	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testUser{master: p.MasterKey(), id: p.UserID(), t: t}
+	return &testUser{id: PeerIDFromPublic(pub), t: t}
 }
 
 // remove is the user's passkey's notice that removes machine (D-220, a removal is a notice, and
@@ -78,7 +77,7 @@ func (u *testUser) remove(t testing.TB, machine string) Removal {
 // chainFor is the chain of a machine key named name: its custody record, which the user's passkey
 // and the machine signed, and the user's stamp. A phrase user's machine carries neither.
 func (u *testUser) chainFor(priv ed25519.PrivateKey, name string) Chain {
-	if u.master != nil {
+	if u.passkey == nil {
 		return Chain{}
 	}
 	return Chain{Stamp: testStamp(u.t, u.id), Custody: testCustodyNamed(u.t, u.passkey.key, u.id, priv, name)}

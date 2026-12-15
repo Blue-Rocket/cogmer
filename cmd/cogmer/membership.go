@@ -73,9 +73,8 @@ CREATE TABLE IF NOT EXISTS naming_asked (
 -- a machine the peer, and then they are dropped, so that an address is stored in
 -- one place (D-103, an address belongs to a machine and is stored in one place).
 
--- Every identity record of any user this machine knows: machines' custody records, entries of
--- the user's machine list, removals, a task's records, and changes to a user's copied lists
--- (D-219, a user is a master key that certifies each of their machines; D-228, a
+-- Every identity record of any user this machine knows: machines' custody records, removals,
+-- a task's records, and changes to a user's copied lists (D-219, a user is a master key that certifies each of their machines; D-228, a
 -- user's lists are copied between the user's machines). body is the record's JSON,
 -- as it travels (D-238, identity records are signed over length-prefixed fields and
 -- carried as JSON), and hash is the hex of the SHA-256 of its signing bytes, which
@@ -1689,10 +1688,6 @@ func copyPeerEndpointsToMachines(db *sql.DB) error {
 
 // Identity record kinds, as stored in identity_records.kind.
 const (
-	// RecordMachine is an entry of the user's machine list, signed by the machine that put it
-	// there (D-222, a machine tells every machine it knows of each machine it adds, until each has
-	// acknowledged).
-	RecordMachine = "machine"
 	RecordRemoval = "removal"
 	RecordList    = "list"
 	// RecordHosting is a hosted machine's two certificates, its operator's and the
@@ -1735,12 +1730,6 @@ func decodeExactly(body []byte, v any) error {
 func identityRecordHash(kind string, body []byte) (user string, hash [32]byte, err error) {
 	var schemeErr error
 	switch kind {
-	case RecordMachine:
-		var e MachineEntry
-		if err = decodeExactly(body, &e); err == nil {
-			_, schemeErr = e.signingBytes()
-			user, hash = e.User, e.Hash()
-		}
 	case RecordRemoval:
 		var r Removal
 		if err = decodeExactly(body, &r); err == nil {
@@ -1803,7 +1792,10 @@ func (m *Membership) PutIdentityRecord(kind, user string, body []byte) (hash [32
 	if err != nil {
 		return [32]byte{}, false, err
 	}
-	if user == "" || named != user {
+	// A custody record signed with its user left empty is its user's when its user's passkey made
+	// its assertion, which Resolve checks (D-373, the user's passkey attests where each of their
+	// machines runs).
+	if user == "" || (named != user && !(kind == RecordCustody && named == "")) {
 		return [32]byte{}, false, errors.New("the identity record names a user other than the one it is stored for")
 	}
 	res, err := m.db.Exec(`INSERT OR IGNORE INTO identity_records (hash, user, kind, body, received_at)
@@ -1856,11 +1848,6 @@ func (m *Membership) IdentityRecords(user string) (RecordSet, []ListChange, erro
 			var c MachineCustody
 			if json.Unmarshal(raw, &c) == nil {
 				rs.Custody = append(rs.Custody, c)
-			}
-		case RecordMachine:
-			var e MachineEntry
-			if json.Unmarshal(raw, &e) == nil {
-				rs.Entries = append(rs.Entries, e)
 			}
 		case RecordRemoval:
 			var r Removal

@@ -133,9 +133,14 @@ test('with nothing remembered, the page asks whether the user is new, and a new 
 test('a user who says they have a passkey and cancels its request is brought back to the choices, and nothing is made', async () => {
   const page = await load(browser({ get: cancelled, create: cancelled }));
   await page.press('I already have a cogmer passkey');
+  // The page shows the record, which names no user, and the passkey signs it with one tap (D-373).
+  assert.deepEqual(page.calls, []);
+  assert.deepEqual(labels(page), ['Sign with my passkey']);
+  await page.press('Sign with my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
+  assert.equal(page.calls[0][1].publicKey.allowCredentials, undefined);
   assert.deepEqual(labels(page), ['I am new to cogmer', 'I already have a cogmer passkey']);
-  assert.match(page.ids.out.textContent, /No passkey was chosen/);
+  assert.match(page.ids.out.textContent, /did not sign/);
   // A user with a passkey is never asked a name.
   assert.equal(page.field('name'), undefined);
 });
@@ -316,9 +321,11 @@ test('join mode with nothing remembered asks only for the user\'s passkey', asyn
   const page = await load(browser({ get: cancelled, create: cancelled, hash: joinHash() }));
   assert.deepEqual(labels(page), ['Continue with my passkey']);
   await page.press('Continue with my passkey');
+  assert.deepEqual(labels(page), ['Sign with my passkey']);
+  await page.press('Sign with my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
   assert.deepEqual(labels(page), ['Continue with my passkey']);
-  assert.match(page.ids.out.textContent, /No passkey was chosen/);
+  assert.match(page.ids.out.textContent, /did not sign/);
 });
 
 test('join mode returns only to the account service of the domain it is served at', async () => {

@@ -222,7 +222,7 @@ func (d *Daemon) handlePasskeyAlone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := pa.user
-	chain := Chain{Custody: &pa.custody}
+	chain := Chain{}.withCustody(user, pa.custody)
 	for _, f := range pa.filed {
 		if f.User != user {
 			continue

@@ -55,7 +55,7 @@ func TestChromeAddsAHostedMachineToAnIdentityWithOneTap(t *testing.T) {
 	account.HandleFunc("POST /api/add/finish", func(w http.ResponseWriter, r *http.Request) {
 		var got map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&got)
-		c := NewCustody(got["user"], n.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
+		c := NewCustody("", n.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
 		c.Assertion = &Assertion{AuthenticatorData: got["authenticatorData"], ClientDataJSON: got["clientDataJSON"], Signature: got["signature"]}
 		if err := c.verifyPasskey(got["user"], n.d.id.PeerID); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
@@ -63,7 +63,7 @@ func TestChromeAddsAHostedMachineToAnIdentityWithOneTap(t *testing.T) {
 		}
 		finished++
 		raw, _ := json.Marshal(c)
-		frag := url.Values{"claim": {token}, "custody": {base64.RawURLEncoding.EncodeToString(raw)}, "credential": {got["id"]}, "machines": {got["machines"]}}
+		frag := url.Values{"claim": {token}, "custody": {base64.RawURLEncoding.EncodeToString(raw)}, "user": {got["user"]}, "credential": {got["id"]}, "machines": {got["machines"]}}
 		_ = json.NewEncoder(w).Encode(map[string]string{"page": "https://" + chromePageHost + "/#" + frag.Encode()})
 	})
 	site.serve("account."+testDomain, account)

@@ -43,10 +43,10 @@ var b64Strict = base64.RawURLEncoding.Strict()
 // IsP256ID reports whether id is written as a P-256 key, without checking the key.
 func IsP256ID(id string) bool { return strings.HasPrefix(id, p256Prefix) }
 
-// CheckUserID reports whether id names a key a user can be: an Ed25519 master key, or
-// the P-256 key of a passkey with its domain (D-309, a user's master key is a passkey for
-// their domain's site). A machine's key and a task's key are only ever Ed25519, and
-// are read with PublicFromPeerID.
+// CheckUserID reports whether id names a key a peer can be: the P-256 key of a passkey with its
+// domain (D-309, a user's master key is a passkey for their domain's site), or the Ed25519 key of a
+// machine that speaks for no user, which names itself by its own key (Identity.Peer). Only a
+// passkey user takes part with another machine (refuseColleagueWithoutPasskey).
 func CheckUserID(id string) error {
 	if IsP256ID(id) {
 		_, _, err := UserKey(id)
@@ -57,7 +57,8 @@ func CheckUserID(id string) error {
 }
 
 // keyBody is an identifier as written without the prefix that names its kind of key and
-// without a passkey user's domain, which is the part that tells two keys apart.
+// without a passkey user's domain, which is the part that tells two keys apart: a user's, or a
+// machine's or a task's Ed25519 key.
 func keyBody(id string) string {
 	if IsP256ID(id) {
 		key, _, _ := strings.Cut(strings.TrimPrefix(id, p256Prefix), "@")

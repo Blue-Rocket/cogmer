@@ -100,25 +100,14 @@ func guardEarlierState(sub string) {
 	os.Exit(0)
 }
 
-// guestChangeRefusal says why a change to a guest list asked of this machine is refused, and is
-// empty when it is not. No machine invites an identity made from a recovery phrase, which takes
-// part in no room (D-372, a state directory from a release before passkey identities is never run by the general release).
-func (d *Daemon) guestChangeRefusal(op, user string) string {
-	if op == "invite" && user != "" && !IsP256ID(user) && CheckUserID(user) == nil {
-		return "That colleague's identity was made from a recovery phrase, which takes part in no room: they start fresh with a passkey identity, which you invite instead, so nothing was changed.\n"
-	}
-	return ""
-}
-
 // refuseColleagueWithoutPasskey refuses a colleague's identifier that is not a passkey user's,
 // for a connection between machines, a sync request, a verification step, a pairing and an
-// offer: an identity made from a recovery phrase takes part in nothing the general release
-// runs (D-372, a state directory from a release before passkey identities is never run by the general release), and a machine key that speaks for no user carries no stamp, so the general
-// release meets only users of a domain whose operator cogmer's root certified (D-370, a passkey
-// user counts only with a stamp from cogmer's stamp service).
+// offer: a key that speaks for no user carries no stamp, so cogmer meets only users of a domain
+// whose operator cogmer's root certified (D-370, a passkey user counts only with a stamp from
+// cogmer's stamp service).
 func refuseColleagueWithoutPasskey(user string) error {
 	if IsP256ID(user) {
 		return nil
 	}
-	return errors.New("that colleague is not a passkey user, and only a passkey user takes part; an identity made from a recovery phrase takes part in nothing, and its user starts fresh with a passkey identity")
+	return errors.New("that colleague is not a passkey user, and only a passkey user takes part")
 }

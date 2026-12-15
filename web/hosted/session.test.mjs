@@ -404,18 +404,19 @@ test('a page claims a new machine: it makes the identity with a passkey and has 
   const start = await claimStep(token, key, '/identity/passkey/create', { displayName: 'Ann', machineName: 'hosted' });
   assert.equal(start.status, 'create', JSON.stringify(start));
   // What the signing page does in mode=create: the authenticator makes a P-256 key, the page fills
-  // the new user into each record the machine sent, and the passkey signs the first-run record that
-  // names them, with one assertion, in the same visit (D-397).
-  assert.equal((start.templates || []).length, 2, JSON.stringify(start));
+  // the new user into the custody record the machine sent, and the passkey signs the first-run
+  // record that names it, with one assertion, in the same visit (D-397).
+  assert.equal((start.templates || []).length, 1, JSON.stringify(start));
   const passkey = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
   const spki = new Uint8Array(await subtle.exportKey('spki', passkey.publicKey));
   const user = userFromSPKI(spki, 'example.test');
-  const [cert, custody] = start.templates.map((t) => completeTemplate(t, user));
-  const s = await softAssert(await recordHash(await firstRun(cert, custody, null)), passkey.privateKey);
+  const custody = completeTemplate(start.templates[0], user);
+  assert.equal(custody.scheme, 14, JSON.stringify(custody));
+  const s = await softAssert(await recordHash(await firstRun(custody, null, null)), passkey.privateKey);
   const signedAll = [{ id: 'Y3JlZA', authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON, signature: s.signature }];
   const done = await claimStep(token, key, '/identity/passkey/created', { id: 'Y3JlZA', publicKey: b64u(spki), signed: signedAll });
   assert.equal(done.status, 'created', JSON.stringify(done));
-  assert.ok(done.chain && done.chain.shared && done.chain.machine);
+  assert.ok(done.chain && done.chain.custody && done.chain.custody.machine === custody.machine, JSON.stringify(done));
   assert.ok(done.custody && done.credential === 'Y3JlZA', JSON.stringify(done));
 
   assert.deepEqual(await claimMachine(env.COGMER_TEST_ACCOUNT, token, done), { status: 'claimed' });

@@ -22,7 +22,9 @@ type fakeDirectory struct {
 func newFakeDirectory() *fakeDirectory { return &fakeDirectory{filed: map[string][]filedChain{}} }
 
 func (f *fakeDirectory) Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error {
-	if machine == nil || machine.Custody.User != user || machine.Custody.VerifyFor(user, machine.Custody.Machine) != nil {
+	// A record signed with its user left empty is filed under the user whose passkey signed it
+	// (D-373, the user's passkey attests where each of their machines runs).
+	if machine == nil || (machine.Custody.User != "" && machine.Custody.User != user) || machine.Custody.VerifyFor(user, machine.Custody.Machine) != nil {
 		return errors.New("the machine's custody record does not verify")
 	}
 	var hosted []Hosting
@@ -95,10 +97,8 @@ func (f *fakeDirectory) Lookup(credential string) ([]filedChain, error) {
 
 // A machine whose custody record the user's passkey signed, which none of the user's machines
 // answers, goes on as the user's by that record alone: it asks the name colleagues will see again,
-// takes the user's other machines and stamp from the domain's copy, puts itself on its own machine
-// list and files its own record, and lists none of the machines it found until a machine of the
-// user's lists it in turn (D-398, a machine is added with the user's passkey alone; D-222, a machine
-// tells every machine it knows of each machine it adds, until each has acknowledged).
+// takes the user's other machines and stamp from the domain's copy, and files its own record (D-398,
+// a machine is added with the user's passkey alone).
 func TestAMachineNoneOfTheUsersMachinesAnswersGoesOnByItsCustodyRecordAlone(t *testing.T) {
 	dir := newFakeDirectory()
 	a, b := newMachine(t), newMachine(t)
@@ -120,7 +120,6 @@ func TestAMachineNoneOfTheUsersMachinesAnswersGoesOnByItsCustodyRecordAlone(t *t
 	raw, _ := json.Marshal(start.Templates[0])
 	var c MachineCustody
 	_ = json.Unmarshal(raw, &c)
-	c.User = user
 	h := c.Hash()
 	as := p.assert(t, h[:])
 	var res identityResult
@@ -145,9 +144,6 @@ func TestAMachineNoneOfTheUsersMachinesAnswersGoesOnByItsCustodyRecordAlone(t *t
 	}
 	if _, ok := b.d.members.countingMachines(user)[a.d.id.PeerID]; !ok {
 		t.Error("the machine did not take the user's other machine from the copy")
-	}
-	if got := b.d.members.listedMachines(b.d.id); len(got) != 1 || !got[b.d.id.PeerID] {
-		t.Errorf("the machine lists %v, not itself alone", got)
 	}
 	if e, _ := b.d.members.MachineEndpoint(a.d.id.PeerID); e == "" {
 		t.Error("the machine records nowhere to reach the machine it found")

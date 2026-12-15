@@ -7,8 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"slices"
-	"sort"
 	"time"
 )
 
@@ -47,12 +45,6 @@ const removalScheme = 13
 // counting (D-367, a machine restored from a copy taken while it ran is given a new key, and
 // its old key is retired with every event it signed still counting). It names no room and no
 // cutoff.
-//
-// Added names, sorted, the machines the removed machine had put on the user's machine list, as the
-// machine that built the notice held its entries. An entry the removed machine signed counts only
-// for a machine every notice removing it names, so that whoever holds the machine after its removal
-// can put no new machine on the list, and the passkey's signature fixes which do count (D-222, a
-// machine tells every machine it knows of each machine it adds, until each has acknowledged).
 type Removal struct {
 	Scheme       int        `json:"scheme"`
 	User         string     `json:"user"`
@@ -61,7 +53,6 @@ type Removal struct {
 	ChoseCutoffs bool       `json:"choseCutoffs"`
 	ServedBy     string     `json:"servedBy,omitempty"`
 	Retirement   bool       `json:"retirement"`
-	Added        []string   `json:"added,omitempty"`
 	Assertion    *Assertion `json:"assertion,omitempty"`
 }
 
@@ -96,28 +87,39 @@ type Chain struct {
 	// receiver needs before an act of the session in that room.
 	Joins []CloudJoin `json:"joins,omitempty"`
 	// Task is the passkey's certificate of a cloud task's key, and Renewal a later expiry one of the
-	// user's machines gave it, which carries that machine's custody record. TaskUser is the user a
-	// task's chain speaks for, which the task's record does not name and whose key its assertion
-	// verifies under (D-386, a cloud task is certified by one passkey assertion that also approves it
-	// for its first room; D-387, the user's machines renew a cloud task's certificate for three days
-	// at a time, and a task none renews pauses its sharing).
-	Task     *CloudTask   `json:"task,omitempty"`
-	Renewal  *TaskRenewal `json:"renewal,omitempty"`
-	TaskUser string       `json:"taskUser,omitempty"`
+	// user's machines gave it, which carries that machine's custody record (D-386, a cloud task is
+	// certified by one passkey assertion that also approves it for its first room; D-387, the user's
+	// machines renew a cloud task's certificate for three days at a time, and a task none renews
+	// pauses its sharing).
+	Task    *CloudTask   `json:"task,omitempty"`
+	Renewal *TaskRenewal `json:"renewal,omitempty"`
+	// User is the user the chain speaks for when its record names none: a task's, whose record never
+	// names its user, and a machine's whose custody record was signed with its user left empty, as a
+	// machine added with the passkey alone is. Its record's assertion verifies under that user's key
+	// (D-373, the user's passkey attests where each of their machines runs; D-386).
+	User string `json:"user,omitempty"`
 }
 
 // IsTask reports whether the chain is a cloud task's, which its user's passkey approved.
 func (c *Chain) IsTask() bool { return c != nil && c.Task != nil }
 
-// UserID is the user the chain speaks for: its custody record's, or a task's.
+// UserID is the user the chain speaks for: the one its custody record names, or else the one the
+// chain names beside its record.
 func (c Chain) UserID() string {
-	if c.IsTask() {
-		return c.TaskUser
-	}
-	if c.Custody != nil {
+	if c.Custody != nil && c.Custody.User != "" {
 		return c.Custody.User
 	}
-	return ""
+	return c.User
+}
+
+// withCustody is c carrying cust as its machine's custody record, with user, the user c speaks for,
+// named beside the record when the record names none.
+func (c Chain) withCustody(user string, cust MachineCustody) Chain {
+	c.Custody, c.User = &cust, ""
+	if cust.User == "" {
+		c.User = user
+	}
+	return c
 }
 
 // MachineKey is the key the chain certifies: its custody record's machine, or a task's key.
@@ -214,31 +216,19 @@ func HashString(h [32]byte) string { return b64Strict.EncodeToString(h[:]) }
 
 // NewRemoval is the notice that removes machine from user's machines, with no assertion yet:
 // its Hash is the challenge the passkey signs. othersCanUse says whether someone other than
-// the user could still use the machine, and added is the machines it had put on the user's
-// machine list (UserState.AddedBy). No cutoff is chosen on a removal page here, so the
+// the user could still use the machine. No cutoff is chosen on a removal page here, so the
 // notice says so and names no machine that served one.
-func NewRemoval(user, machine string, othersCanUse bool, added []string) (Removal, error) {
-	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse, Added: sortedKeys(added)}
+func NewRemoval(user, machine string, othersCanUse bool) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse}
 	return r, r.checkShape()
 }
 
 // NewRetirement is the notice that retires machine, a restored machine's old key, for which no
 // cutoff is posted and every event it signed counts (D-367). The operator restores a machine in
-// its own custody, so the notice says that nobody other than the user could still use it. added
-// is the machines the old key had put on the user's machine list, as for any removal.
-func NewRetirement(user, machine string, added []string) (Removal, error) {
-	r := Removal{Scheme: removalScheme, User: user, Machine: machine, Retirement: true, Added: sortedKeys(added)}
+// its own custody, so the notice says that nobody other than the user could still use it.
+func NewRetirement(user, machine string) (Removal, error) {
+	r := Removal{Scheme: removalScheme, User: user, Machine: machine, Retirement: true}
 	return r, r.checkShape()
-}
-
-// sortedKeys is keys sorted, each once, or nil for none.
-func sortedKeys(keys []string) []string {
-	if len(keys) == 0 {
-		return nil
-	}
-	out := append([]string(nil), keys...)
-	sort.Strings(out)
-	return slices.Compact(out)
 }
 
 // Retires reports whether r is a retirement, which leaves every event of its machine counting.
@@ -266,17 +256,6 @@ func (r Removal) checkShape() error {
 	if r.Retirement && (r.OthersCanUse || r.ChoseCutoffs) {
 		return errors.New("a retirement says that someone other than the user could use the machine, or that the user chose cutoffs, which no page asks of a retirement")
 	}
-	for i, k := range r.Added {
-		if _, err := PublicFromPeerID(k); err != nil {
-			return fmt.Errorf("a machine the removed machine added: %w", err)
-		}
-		if k == r.Machine {
-			return errors.New("a removal notice names the removed machine among the machines it added")
-		}
-		if i > 0 && r.Added[i-1] >= k {
-			return errors.New("a removal notice names the machines the removed machine added out of order or twice")
-		}
-	}
 	return nil
 }
 
@@ -302,10 +281,6 @@ func (r Removal) signingBytes() ([]byte, error) {
 	b.flag(r.ChoseCutoffs)
 	b.str(r.ServedBy)
 	b.flag(r.Retirement)
-	b.num(uint64(len(r.Added)))
-	for _, k := range r.Added {
-		b.str(k)
-	}
 	return b, nil
 }
 
@@ -348,11 +323,15 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 	if c.Task != nil {
 		return c.verifyTask(user, signer)
 	}
-	if c.Renewal != nil || c.TaskUser != "" {
-		return ChainLink{}, errors.New("a task's renewal or user in a chain that is not a task's")
+	if c.Renewal != nil {
+		return ChainLink{}, errors.New("a task's renewal in a chain that is not a task's")
 	}
 	if c.Custody == nil {
 		return ChainLink{}, errors.New("the chain carries no custody record, signed by its user's passkey, of the machine")
+	}
+	// The user is named once: in the custody record, or beside a record that names none.
+	if c.User != "" && (c.Custody.User != "" || c.User != user) {
+		return ChainLink{}, errors.New("the chain names a user beside a custody record that names one, or another user")
 	}
 	cust := *c.Custody
 	if err := cust.VerifyFor(user, signer); err != nil {
@@ -482,63 +461,6 @@ func (c ListChange) VerifyBy(pub ed25519.PublicKey) error {
 		return errors.New("list change names a signer other than the key checking it")
 	}
 	return checkID(pub, msg, c.Signature, "the signer the list change names")
-}
-
-// MachineEntry is one entry of a user's machine list: the machine it puts on the list, and the
-// signature of the machine that put it there (D-222, a machine tells every machine it knows of each
-// machine it adds, until each has acknowledged). Each machine puts itself on its own list, and
-// another machine there when it adds that machine. Whether the signer is a machine the receiver
-// lists, and whether the machine named counts, are the receiver's questions, which listedMachines
-// answers.
-type MachineEntry struct {
-	Scheme    int    `json:"scheme"`
-	User      string `json:"user"`
-	Machine   string `json:"machine"`
-	Signer    string `json:"signer"`
-	Signature string `json:"signature"`
-}
-
-// SignMachineEntry is signer's entry that puts machine on user's machine list.
-func SignMachineEntry(signer ed25519.PrivateKey, user, machine string) MachineEntry {
-	e := MachineEntry{
-		Scheme:  idRecordScheme,
-		User:    user,
-		Machine: machine,
-		Signer:  PeerIDFromPublic(signer.Public().(ed25519.PublicKey)),
-	}
-	msg, _ := e.signingBytes()
-	e.Signature = signID(signer, msg)
-	return e
-}
-
-func (e MachineEntry) signingBytes() ([]byte, error) {
-	if e.Scheme != idRecordScheme {
-		return nil, unknownScheme("machine list entry", e.Scheme)
-	}
-	var b idBytes
-	b.str(protocolNamespace + "/machine-entry/v1")
-	b.str(e.User)
-	b.str(e.Machine)
-	b.str(e.Signer)
-	return b, nil
-}
-
-func (e MachineEntry) Hash() [32]byte { return recordHash(e.signingBytes()) }
-
-// Verify checks that the key the entry names as its signer made it.
-func (e MachineEntry) Verify() error {
-	msg, err := e.signingBytes()
-	if err != nil {
-		return err
-	}
-	if _, err := PublicFromPeerID(e.Machine); err != nil {
-		return fmt.Errorf("the machine listed: %w", err)
-	}
-	pub, err := PublicFromPeerID(e.Signer)
-	if err != nil {
-		return fmt.Errorf("the signer: %w", err)
-	}
-	return checkID(pub, msg, e.Signature, "the signer the list entry names")
 }
 
 // ListsHeader is what one of a user's machines signs over its answer when a cloud

@@ -44,6 +44,12 @@ const (
 // (D-224, a conflict between identity records goes to the higher serial, then to the lowest
 // hash). Signature is the machine key's signature over the record's hash, and Assertion the
 // passkey's.
+//
+// User is empty in the record of a machine added with the passkey alone, which the signing page
+// has the passkey sign before it knows whose passkey answers: its user is the passkey whose key
+// verifies its assertion, which whatever carries the record names beside it, as a chain does in
+// Chain.User (D-373, the user's passkey attests where each of their machines runs; D-330, a record
+// the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among them).
 type MachineCustody struct {
 	Scheme    int        `json:"scheme"`
 	User      string     `json:"user"`
@@ -97,8 +103,10 @@ func (c MachineCustody) checkShape() error {
 	if _, err := PublicFromPeerID(c.Machine); err != nil {
 		return fmt.Errorf("machine key: %w", err)
 	}
-	if _, _, err := UserKey(c.User); err != nil {
-		return fmt.Errorf("user: %w", err)
+	if c.User != "" {
+		if _, _, err := UserKey(c.User); err != nil {
+			return fmt.Errorf("user: %w", err)
+		}
 	}
 	if c.Name == "" || sanitizeName(c.Name) != c.Name {
 		return fmt.Errorf("the machine's name %.64q is empty or not one a user can give", c.Name)
@@ -111,13 +119,16 @@ func (c MachineCustody) checkShape() error {
 
 // verifyPasskey checks that the record is the passkey of user's word on machine, whether or not
 // the machine has signed it yet, as a rename prepared for another machine is before that machine
-// signs it.
+// signs it. A record that names no user is user's when user's passkey made its assertion.
 func (c MachineCustody) verifyPasskey(user, machine string) error {
 	if _, err := c.signingBytes(); err != nil {
 		return err
 	}
-	if c.User != user {
+	if c.User != "" && c.User != user {
 		return errors.New("the custody record is for another user")
+	}
+	if _, _, err := UserKey(user); err != nil {
+		return fmt.Errorf("user: %w", err)
 	}
 	if c.Machine != machine {
 		return errors.New("the custody record is for another machine")
@@ -152,10 +163,11 @@ func (c MachineCustody) VerifyFor(user, machine string) error {
 	return nil
 }
 
-// Text is the record's answer as the user gave it and as a colleague is shown it.
-func (c MachineCustody) Text() string {
+// Text is the record's answer as the user gave it and as a colleague is shown it, for the record of
+// user's machine.
+func (c MachineCustody) Text(user string) string {
 	if c.Where == CustodyHosted {
-		if _, domain, err := splitUserID(c.User); err == nil {
+		if _, domain, err := splitUserID(user); err == nil {
 			return "a computer hosted by " + domain
 		}
 		return "a computer hosted by the user's domain"
@@ -273,8 +285,7 @@ func (d *Daemon) setOwnCustody(c MachineCustody) error {
 		}
 	}
 	next := *d.id
-	chain := *next.Chain
-	chain.Custody = &c
+	chain := next.Chain.withCustody(next.User, c)
 	next.Chain = &chain
 	next.MachineID = c.Name
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
@@ -374,7 +385,7 @@ func (d *Daemon) handleSelfCustody(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the record says this machine runs where it does not", http.StatusForbidden)
 		return
 	}
-	signed, err := d.signHandedCustody(c)
+	signed, err := d.signHandedCustody(d.id.User, c)
 	var serial errCustodySerial
 	if errors.As(err, &serial) && serial.got < serial.next {
 		writeJSON(w, custodySignAnswer{Next: serial.next})

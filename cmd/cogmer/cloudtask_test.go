@@ -37,7 +37,7 @@ func newTaskFixture(t *testing.T) *taskFixture {
 
 func (f *taskFixture) chain(t *testing.T, expires time.Time, room string) Chain {
 	rec := taskRecord(t, f.u.p.key, f.task.id, expires, room, "")
-	return Chain{Task: &rec, TaskUser: f.u.id(), Stamp: testStamp(t, f.u.id())}
+	return Chain{Task: &rec, User: f.u.id(), Stamp: testStamp(t, f.u.id())}
 }
 
 // A task's certificate verifies only as the user's passkey's word on that task's key: one signed by
@@ -81,14 +81,14 @@ func TestATaskCertificateVerifiesOnlyAsItsUsersPasskeysWordOnItsKey(t *testing.T
 		t.Errorf("a certificate under a later scheme was read: %v", err)
 	}
 	for name, bad := range map[string]Chain{
-		"for another user":      {Task: good.Task, TaskUser: other.id(t)},
-		"with a custody record": {Task: good.Task, TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)},
+		"for another user":      {Task: good.Task, User: other.id(t)},
+		"with a custody record": {Task: good.Task, User: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)},
 	} {
 		if _, err := bad.Verify(f.u.id(), f.task.id); err == nil {
 			t.Errorf("a task's chain %s verified", name)
 		}
 	}
-	if _, err := (Chain{TaskUser: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)}).Verify(f.u.id(), f.task.id); err == nil {
+	if _, err := (Chain{User: f.u.id(), Custody: testCustody(t, f.u.p.key, f.u.id(), f.task.priv)}).Verify(f.u.id(), f.task.id); err == nil {
 		t.Error("a machine's chain naming a task's user verified")
 	}
 }
@@ -128,7 +128,7 @@ func TestAReceiverTakesATaskInTheRoomItsCertificateApprovesWhileItRuns(t *testin
 	if !st.CountsTask(f.task.id, "room-a", 9) {
 		t.Error("a task's event did not count")
 	}
-	rem, err := NewRemoval(f.u.id(), f.task.id, true, nil)
+	rem, err := NewRemoval(f.u.id(), f.task.id, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestARenewalByAMachineOfTheUserExtendsATasksCertificate(t *testing.T) {
 	laptop := stateKeyFrom("task-user/laptop")
 	cust := *testCustody(t, f.u.p.key, f.u.id(), laptop.priv)
 	until := time.Now().Add(taskCertTTL)
-	r := RenewTask(laptop.priv, cust, f.task.id, until)
+	r := RenewTask(laptop.priv, f.u.id(), cust, f.task.id, until)
 	renewed := c
 	renewed.Renewal = &r
 	link, err := renewed.Verify(f.u.id(), f.task.id)
@@ -171,13 +171,13 @@ func TestARenewalByAMachineOfTheUserExtendsATasksCertificate(t *testing.T) {
 	}
 	stranger := stateKeyFrom("not-the-users-machine")
 	other := newPasskeyUser(t, "someone-else")
-	byStranger := RenewTask(stranger.priv, cust, f.task.id, until)
+	byStranger := RenewTask(stranger.priv, f.u.id(), cust, f.task.id, until)
 	byStranger.Machine = laptop.id
 	for name, bad := range map[string]TaskRenewal{
 		"by another key than the one it names": byStranger,
-		"by a machine of another user":         RenewTask(stranger.priv, *testCustody(t, other.key, other.id(t), stranger.priv), f.task.id, until),
-		"for another task":                     RenewTask(laptop.priv, cust, stateKeyFrom("x").id, until),
-		"past a renewal's end":                 RenewTask(laptop.priv, cust, f.task.id, first.Add(taskRenewSpan+time.Hour)),
+		"by a machine of another user":         RenewTask(stranger.priv, other.id(t), *testCustody(t, other.key, other.id(t), stranger.priv), f.task.id, until),
+		"for another task":                     RenewTask(laptop.priv, f.u.id(), cust, stateKeyFrom("x").id, until),
+		"past a renewal's end":                 RenewTask(laptop.priv, f.u.id(), cust, f.task.id, first.Add(taskRenewSpan+time.Hour)),
 	} {
 		b := renewed
 		b.Renewal = &bad

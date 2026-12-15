@@ -21,7 +21,7 @@ import (
 // hands it back to the account service.
 func hostedCustody(t *testing.T, p *softPasskey, machine, where string) MachineCustody {
 	t.Helper()
-	c := NewCustody(p.ID(t), machine, hostedMachineName, 1, where)
+	c := NewCustody("", machine, hostedMachineName, 1, where)
 	h := c.Hash()
 	a := p.assert(t, h[:])
 	c.Assertion = &a
@@ -74,7 +74,7 @@ func TestAHostedJoinRefusesARecordForAnotherKeyOrThatSaysControlled(t *testing.T
 	reachOnly(t, map[string]string{e.d.id.PeerID: e.addr})
 	k := newPageKey(t)
 
-	unsigned := NewCustody(p.ID(t), h.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
+	unsigned := NewCustody("", h.d.id.PeerID, hostedMachineName, 1, CustodyHosted)
 	other := newPasskeyUserKey(t)
 	for name, c := range map[string]MachineCustody{
 		"another key":  hostedCustody(t, p, other, CustodyHosted),
@@ -83,7 +83,7 @@ func TestAHostedJoinRefusesARecordForAnotherKeyOrThatSaysControlled(t *testing.T
 		"another user": hostedCustody(t, newSoftPasskey(t), h.d.id.PeerID, CustodyHosted),
 	} {
 		status, body := h.claimed(t, ctx, "the right token", k).postJSON("/identity/passkey/join",
-			hostedJoinRequest{Custody: c, Credential: "Y3JlZA", Machines: []string{e.d.id.PeerID}})
+			hostedJoinRequest{Custody: c, User: p.ID(t), Credential: "Y3JlZA", Machines: []string{e.d.id.PeerID}})
 		var res identityResult
 		_ = json.Unmarshal(body, &res)
 		if status != "200" || res.Error == "" || res.Status == "joined" {
@@ -118,7 +118,7 @@ func TestAHostedJoinMakesTheMachineTheUsersAndEndsItsClaim(t *testing.T) {
 	h.d.directory = newHTTPDirectory(copyAt.URL)
 	k := newPageKey(t)
 	cust := hostedCustody(t, p, h.d.id.PeerID, CustodyHosted)
-	req := hostedJoinRequest{Custody: cust, Credential: "Y3JlZA", Machines: []string{e.d.id.PeerID}}
+	req := hostedJoinRequest{Custody: cust, User: p.ID(t), Credential: "Y3JlZA", Machines: []string{e.d.id.PeerID}}
 
 	reachOnly(t, map[string]string{})
 	status, body := h.claimed(t, ctx, "the right token", k).postJSON("/identity/passkey/join", req)
@@ -224,7 +224,7 @@ func TestTheIdentityPageOffersAHostedMachineOnlyWhenItCanBeHad(t *testing.T) {
 	h := newUnclaimedMachine(t, "the right token")
 	reachOnly(t, map[string]string{e.d.id.PeerID: e.addr})
 	status, body := h.claimed(t, ctx, "the right token", newPageKey(t)).postJSON("/identity/passkey/join",
-		hostedJoinRequest{Custody: hostedCustody(t, p, h.d.id.PeerID, CustodyHosted), Credential: "Y3JlZA", Machines: []string{e.d.id.PeerID}})
+		hostedJoinRequest{Custody: hostedCustody(t, p, h.d.id.PeerID, CustodyHosted), User: p.ID(t), Credential: "Y3JlZA", Machines: []string{e.d.id.PeerID}})
 	if status != "200" || !h.d.id.HasUser() {
 		t.Fatalf("the hosted machine did not join: %s %s", status, body)
 	}

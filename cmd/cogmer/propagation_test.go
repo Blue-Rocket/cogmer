@@ -701,7 +701,7 @@ func TestARemovedMachineIsOwedNothingAndWhatWasOwedItIsDropped(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keep := b.d.id.PeerID
 	// A removal of another machine is what the user's machines are owed.
-	other, err := NewRemoval(a.d.id.User, stateKeyFrom("owed/other").id, true, nil)
+	other, err := NewRemoval(a.d.id.User, stateKeyFrom("owed/other").id, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,9 +19,8 @@ import (
 
 // --- the exchange of records between a user's own machines (D-222, D-228) ---
 //
-// Any two of a user's machines exchange the user's identity records, the entries of the
-// user's machine list and the changes to the user's copied lists among them, and where each
-// of the user's machines listens.
+// Any two of a user's machines exchange the user's identity records, the changes to the user's
+// copied lists among them, and where each of the user's machines listens.
 // Each machine sends every record to each of the user's other machines until that
 // machine has acknowledged it, and a record is acknowledged by the answer to the
 // request that carried it (D-222, a machine tells every machine it knows of each
@@ -52,7 +51,7 @@ type machineAddr struct {
 
 // selfListsPayload is what each side sends: the records the other has not
 // acknowledged, the hashes of every record the sender holds, so the answer carries
-// only what the sender lacks, and the machines on the sender's list with their addresses.
+// only what the sender lacks, and the user's machines with their addresses.
 type selfListsPayload struct {
 	Records  []selfRecord  `json:"records,omitempty"`
 	Have     []string      `json:"have,omitempty"`
@@ -96,10 +95,9 @@ func selfRequestBytes(tag, user, signer, ts, nonce, endpoint string, payload []b
 }
 
 // selfRecordKinds are the kinds of record a user's machines exchange: the custody records of the
-// user's machines, the entries of the machine list, the removal notices and the changes to the
-// copied lists. A task's certificate travels in the chain of the event it came with, and is not
-// exchanged.
-var selfRecordKinds = []string{RecordCustody, RecordMachine, RecordRemoval, RecordList}
+// user's machines, the removal notices and the changes to the copied lists. A task's certificate
+// travels in the chain of the event it came with, and is not exchanged.
+var selfRecordKinds = []string{RecordCustody, RecordRemoval, RecordList}
 
 // storedRecord is a record with the hash it is stored under.
 type storedRecord struct {
@@ -108,8 +106,8 @@ type storedRecord struct {
 }
 
 func (m *Membership) storedSelfRecords(user string) []storedRecord {
-	rows, err := m.db.Query(`SELECT hash, kind, body FROM identity_records WHERE user = ? AND kind IN (?,?,?,?) ORDER BY hash`,
-		user, selfRecordKinds[0], selfRecordKinds[1], selfRecordKinds[2], selfRecordKinds[3])
+	rows, err := m.db.Query(`SELECT hash, kind, body FROM identity_records WHERE user = ? AND kind IN (?,?,?) ORDER BY hash`,
+		user, selfRecordKinds[0], selfRecordKinds[1], selfRecordKinds[2])
 	if err != nil {
 		return nil
 	}
@@ -135,30 +133,30 @@ func (m *Membership) selfRecords(user string) []selfRecord {
 	return out
 }
 
-// ownMachineAddrs is where each machine on this machine's list listens, this one included
-// (D-222, a machine tells every machine it knows of each machine it adds, until each has
-// acknowledged).
+// ownMachineAddrs is where each of the user's machines that counts listens, this one included.
 func (d *Daemon) ownMachineAddrs() []machineAddr {
 	out := []machineAddr{{Machine: d.id.PeerID, Endpoint: d.advertised()}}
-	listed := d.members.listedMachines(d.id)
+	counting := d.members.countingMachines(d.id.User)
 	ms, _ := d.members.UserMachines(d.id.User)
 	for _, m := range ms {
-		if m.MachineKey != d.id.PeerID && m.Endpoint != "" && listed[m.MachineKey] {
+		_, counts := counting[m.MachineKey]
+		if m.MachineKey != d.id.PeerID && m.Endpoint != "" && counts {
 			out = append(out, machineAddr{Machine: m.MachineKey, Endpoint: m.Endpoint})
 		}
 	}
 	return out
 }
 
-// recordMachineAddrs keeps the addresses of the machines on this machine's list that another of
-// the user's machines sent, so that an exchange puts the address of no machine on the list that no
-// add of a machine on it put there (D-222, a machine tells every machine it knows of each machine it adds, until each has acknowledged). An address is kept for a machine this machine has none
-// for, since the sender's knowledge is no fresher than this machine's own (D-108, pairing is not
-// how an address is updated; each exchange of machine lists repairs the addresses it carries).
+// recordMachineAddrs keeps the addresses that another of the user's machines sent of the user's
+// machines that count here, a custody record of each verifying and no removal naming it (D-445, a
+// machine's certificate is the custody record its user's passkey signs, and a user has no shared
+// key). An address is kept for a machine this machine has none for, since the sender's knowledge is
+// no fresher than this machine's own (D-108, pairing is not how an address is updated; each
+// exchange of machine lists repairs the addresses it carries).
 func (d *Daemon) recordMachineAddrs(addrs []machineAddr) {
-	listed := d.members.listedMachines(d.id)
+	counting := d.members.countingMachines(d.id.User)
 	for _, a := range addrs {
-		if a.Machine == d.id.PeerID || a.Endpoint == "" || !listed[a.Machine] {
+		if _, counts := counting[a.Machine]; a.Machine == d.id.PeerID || a.Endpoint == "" || !counts {
 			continue
 		}
 		if _, err := PublicFromPeerID(a.Machine); err != nil {
@@ -409,24 +407,6 @@ func (d *Daemon) exchangeWith(machine, addr string) error {
 	d.flows.mu.Unlock()
 	d.ingestSelfRecords(answer)
 	return nil
-}
-
-// putEntry keeps an entry of the user's machine list with the user's records.
-func (m *Membership) putEntry(e MachineEntry) error {
-	raw, err := json.Marshal(e)
-	if err != nil {
-		return err
-	}
-	_, _, err = m.PutIdentityRecord(RecordMachine, e.User, raw)
-	return err
-}
-
-// listedMachines is the machine list of id's user as id's machine takes it (UserState.Listed).
-func (m *Membership) listedMachines(id *Identity) map[string]bool {
-	if !id.HasUser() {
-		return nil
-	}
-	return m.UserState(id.User, nil).Listed(id.PeerID)
 }
 
 // RunSelfLists exchanges records with the user's other machines on a slow cycle. A

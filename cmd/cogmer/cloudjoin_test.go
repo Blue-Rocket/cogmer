@@ -47,7 +47,7 @@ func newJoinFixture(t *testing.T) *joinFixture {
 	u := &hostedUser{p: newPasskeyUser(t, "cloud-user"), t: t}
 	session := stateKeyFrom("cloud-user/task")
 	rec := taskRecord(t, u.p.key, session.id, time.Now().Add(time.Hour), "", "")
-	chain := Chain{Task: &rec, TaskUser: u.id(), Stamp: testStamp(t, u.id())}
+	chain := Chain{Task: &rec, User: u.id(), Stamp: testStamp(t, u.id())}
 	return &joinFixture{u: u, session: session, chain: chain, m: testMembership(t)}
 }
 
@@ -150,7 +150,7 @@ func TestAMachineRefusesATasksRequestForARoomUntilItIsJoined(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	session := PeerIDFromPublic(pub)
 	rec := taskRecord(t, p, session, time.Now().Add(time.Hour), "", "")
-	chain := Chain{Task: &rec, TaskUser: user, Stamp: a.d.id.Chain.Stamp}
+	chain := Chain{Task: &rec, User: user, Stamp: a.d.id.Chain.Stamp}
 	ask := func(c Chain) error {
 		creds, err := signRequestAs(&Identity{PeerID: session, private: priv, User: user, Chain: &c}, room.RoomID, "")
 		if err != nil {

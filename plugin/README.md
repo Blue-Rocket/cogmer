@@ -236,7 +236,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   organization gives its users names that organization's domain, which serves its own page, copy
   and relay in place of cogmer's for each item below, and its users share rooms with cogmer's. Whoever serves it sees
   your network address each time you sign, and supplies the script that chooses what your passkey
-  signs. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
+  signs, so you trust it, as you trust an email provider not to send mail as you, not to have your
+  passkey sign for a machine of its own, which would speak as you until you removed it on your
+  machines page. If cogmer ever loses the name `cogmer.ai`, no passkey made for it can sign again, so you
   could no longer add, rename or remove a machine, though everything signed before still verifies. The
   gain is that nobody, cogmer included, can copy your identity's key.
 - Each of your machines sends `id.cogmer.ai` the record your passkey and the machine signed of where

@@ -46,14 +46,6 @@ function hashField(s) {
   return b;
 }
 
-// addedList is the machines a removal notice names among those the removed machine added, or null
-// when they are not a list of strings.
-function addedList(r) {
-  const added = r.added == null ? [] : r.added;
-  if (!Array.isArray(added) || added.some((k) => typeof k !== "string" || !k)) return null;
-  return added;
-}
-
 // signingBytes is the bytes of a record under one of the passkey's schemes, or throws
 // for any other record, which the page refuses to sign.
 export function signingBytes(r) {
@@ -62,16 +54,12 @@ export function signingBytes(r) {
     case 13:
       // A removal notice: the machine it removes, whether someone other than the user could still
       // use it, whether the user chose cutoffs and the machine that served the page, and whether it
-      // retires a restored machine's old key, each yes or no as the number 1 or 0, then the number
-      // of machines the removed machine added and each of them (D-220; D-222).
+      // retires a restored machine's old key, each yes or no as the number 1 or 0 (D-220).
       if (typeof r.machine !== "string" || !r.machine || !!r.choseCutoffs !== !!r.servedBy) break;
-      if (!addedList(r)) break;
       b.str(NS + "/removal-notice/v13");
       b.num(13);
       b.str(r.user); b.str(r.machine); b.num(r.othersCanUse ? 1 : 0); b.num(r.choseCutoffs ? 1 : 0);
       b.str(r.servedBy || ""); b.num(r.retirement ? 1 : 0);
-      b.num(addedList(r).length);
-      for (const k of addedList(r)) b.str(k);
       return b.done();
     case 5:
       // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).
@@ -144,14 +132,14 @@ export async function describe(r) {
     lines.push(["You", r.user]);
     lines.push([r.retirement ? "Old key" : "Machine it removes", r.machine]);
     if (!r.retirement) lines.push(["Someone else could still use it", r.othersCanUse ? "yes, or you do not know" : "no"]);
-    lines.push(["Machines it added, which stay", (addedList(r) || []).length ? addedList(r).join(", ") : "none"]);
   } else if (r.scheme === 14) {
     lines.push(["What", "one of your machines and where it runs"]);
-    lines.push(["You", r.user]);
+    // A record that names no user is the user's whose passkey signs it (D-373).
+    lines.push(["You", r.user || "whoever's passkey signs it"]);
     lines.push(["Machine", r.machine]);
     lines.push(["Its name", r.name]);
     // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
-    lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + String(r.user || "").split("@").pop() : "a computer you control"]);
+    lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + (r.user ? String(r.user).split("@").pop() : "your domain") : "a computer you control"]);
   } else if (r.scheme === 7) {
     lines.push(["What", "a cloud task taking part in one of your rooms, where it speaks as you"]);
     lines.push(["You", r.user]);
