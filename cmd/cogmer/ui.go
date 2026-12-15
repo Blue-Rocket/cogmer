@@ -133,9 +133,13 @@ type uiState struct {
 	// whom this machine's user has not acknowledged, from whom the user's turns are held (D-377).
 	Enclave   bool         `json:"enclave,omitempty"`
 	Newcomers []uiNewcomer `json:"newcomers,omitempty"`
-	// EnclaveNote says why this machine holds none of the enclave, or, in a cloud session of a
-	// user with a hosted machine the enclave does not allow, that the enclave keeps no copy there
-	// (D-374; D-371, a hosted user's cloud session in an enclave syncs with the machines the enclave admits).
+	// EnclaveNote says why this machine holds none of the enclave; on a machine of the user's that
+	// holds it, which removed machines it waits for a cutoff for (D-444, each machine of the user
+	// that finds no cutoff following from a removal notice in a room whose structure it holds posts
+	// one); and in a cloud session, that none of the user's machines keeps the enclave, or that a
+	// hosted machine of the user's the enclave does not allow keeps no copy (D-374, an enclave is a
+	// room type fixed at creation; D-371, a hosted user's cloud session in an enclave syncs with the
+	// machines the enclave admits).
 	EnclaveNote string `json:"enclaveNote,omitempty"`
 	// Custodians are the domains whose operators may hold the enclave's machines (D-374).
 	Custodians []string `json:"custodians,omitempty"`

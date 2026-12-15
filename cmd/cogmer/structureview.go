@@ -30,6 +30,10 @@ type structureView struct {
 	// enclave only where the page's machine holds it). Enclave says the room is one.
 	Readable bool `json:"readable,omitempty"`
 	Enclave  bool `json:"enclave,omitempty"`
+	// Waits says, for an enclave, which removed machines of the user's it waits for a cutoff for,
+	// which only the user's machines the enclave admits post (D-444, each machine of the user that
+	// finds no cutoff following from a removal notice in a room whose structure it holds posts one).
+	Waits string `json:"waits,omitempty"`
 }
 
 // structureGuest is one guest of the room, or one writer the guest list does not name, with how
@@ -147,5 +151,8 @@ func (d *Daemon) structureSnapshot(cur Room) (uiState, error) {
 		}
 	}
 	sv.Readable = len(sv.Keepers) > 0 && !sv.Enclave && d.readsElsewhere(cur.RoomName)
+	if sv.Enclave {
+		sv.Waits = d.cutoffWaitNote(cur.RoomID)
+	}
 	return uiState{Room: cur.RoomID, RoomName: cur.RoomName, SelfPeerID: self, Structure: sv}, nil
 }
