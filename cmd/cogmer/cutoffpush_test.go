@@ -408,7 +408,7 @@ func putNoticeOn(t *testing.T, p *offlinePeer, notice Removal) {
 }
 
 // A cutoff owed to a colleague the user has not verified is sent nothing until the user verifies
-// them, and is sent then, since nothing of a room crosses to an unverified colleague (D-054,
+// them, and is sent then, since no event of a room is served to an unverified colleague (D-054,
 // verification gates synchronization and injection).
 func TestAPushedCutoffWaitsForTheColleagueToBeVerified(t *testing.T) {
 	ben := newTestUser(t)
