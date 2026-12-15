@@ -1753,7 +1753,10 @@ func runJoin(args []string) {
 // quirk.
 //
 // It leaves the room's history alone, so the browser view keeps the accumulated
-// transcript at the moment a person stops adding to it (D-071).
+// transcript at the moment a person stops adding to it (D-071). A machine whose last
+// session leaves keeps the room's turns and stays named on the user's room list as one
+// that joined it (D-449, a machine whose last session leaves a room keeps its turns and
+// its place on the user's room list).
 func runLeave() {
 	sid := sessionID()
 	if sid == "" {
@@ -1762,18 +1765,11 @@ func runLeave() {
 		fmt.Println("there is nothing at a terminal to leave.")
 		return
 	}
-	withMembership(func(m *Membership, id *Identity) {
+	withMembership(func(m *Membership, _ *Identity) {
 		room, err := m.LeaveSession(sid)
 		if err != nil {
 			fmt.Printf("%v\n", err)
 			return
-		}
-		// With no session of this machine left in the room, the user's room list no
-		// longer names this machine as one that joined it (D-228).
-		if m.SessionsInRoom(room.RoomID) == 0 {
-			if err := m.RecordRoomOnList(id, room.RoomID, room.RoomName, withoutMachine(id.PeerID)); err != nil {
-				fmt.Printf("left here, but your other machines were not told: %v\n", err)
-			}
 		}
 		fmt.Printf("this session has left %s. It stops capturing and stops receiving.\n", room.RoomName)
 		fmt.Println("Nothing is hidden or undone: the room's history is unchanged, still readable")

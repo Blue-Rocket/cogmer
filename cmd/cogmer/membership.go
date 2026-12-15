@@ -213,6 +213,10 @@ CREATE TABLE IF NOT EXISTS rooms (
   -- peers named, so a uniqueness rule here is not a rule about the world -- it is
   -- this machine refusing to record something that has already happened.
   room_name       TEXT NOT NULL,
+  -- 'joined' for a room a session here created or joined, whose turns this machine
+  -- holds, and 'structure' for a room on the user's lists that another of the user's
+  -- machines joined and no session here has, of which this machine holds the
+  -- structure and none of the turns (D-442).
   state           TEXT NOT NULL,
   issued_sequence INTEGER NOT NULL DEFAULT 0,
   -- The key issued_sequence counts for. A key numbers its own events, so a cloud
@@ -225,9 +229,13 @@ CREATE TABLE IF NOT EXISTS rooms (
   -- Chosen when the room is created or joined here and fixed from then on (D-200).
   show_only       INTEGER NOT NULL DEFAULT 0
 );
-CREATE TRIGGER IF NOT EXISTS rooms_show_only_is_fixed
-BEFORE UPDATE OF show_only ON rooms
-WHEN OLD.show_only <> NEW.show_only
+-- A room held only for its structure has had no session here, so its setting is
+-- made when a session first joins it, and fixed from then on (D-200). The trigger is
+-- made afresh at each open, so that every store holds this form of it.
+DROP TRIGGER IF EXISTS rooms_show_only_is_fixed;
+CREATE TRIGGER rooms_show_only_is_fixed
+BEFORE UPDATE OF show_only, state ON rooms
+WHEN OLD.state <> 'structure' AND (OLD.show_only <> NEW.show_only OR NEW.state = 'structure')
 BEGIN
   SELECT RAISE(ABORT, 'a room''s show-only setting is fixed when the room is created or joined');
 END;
@@ -1019,8 +1027,27 @@ func (m *Membership) dropRoomRecord(roomID string) error {
 	return err
 }
 
+// roomHeldForTurns selects the rooms a session here created or joined, leaving out
+// those held only for their structure. Every reader of the rooms a session can be in,
+// that sync asks for, or whose turns this machine keeps, reads only these.
+const roomHeldForTurns = `state <> 'structure'`
+
+// Rooms lists the rooms a session here created or joined, oldest first. A room held
+// only for its structure is not among them (StructureRooms lists those).
 func (m *Membership) Rooms() ([]Room, error) {
-	rows, err := m.db.Query(`SELECT ` + roomCols + ` FROM rooms ORDER BY created_at`)
+	return m.roomsWhere(roomHeldForTurns)
+}
+
+// StructureRooms lists the rooms this machine holds only for their structure: rooms
+// on the user's lists that another of the user's machines joined and no session here
+// has (D-442, every non-cloud machine of a user holds the structure of the user's
+// ordinary rooms).
+func (m *Membership) StructureRooms() ([]Room, error) {
+	return m.roomsWhere(`state = 'structure'`)
+}
+
+func (m *Membership) roomsWhere(cond string) ([]Room, error) {
+	rows, err := m.db.Query(`SELECT ` + roomCols + ` FROM rooms WHERE ` + cond + ` ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -1047,7 +1074,7 @@ var errNoSuchRoom = errors.New("no such room")
 // came back first would pick on their behalf without saying so.
 func (m *Membership) FindRoom(nameOrID string) (Room, error) {
 	rows, err := m.db.Query(`SELECT `+roomCols+` FROM rooms
-		WHERE room_id = ? OR room_name = ? ORDER BY created_at`, nameOrID, nameOrID)
+		WHERE (room_id = ? OR room_name = ?) AND `+roomHeldForTurns+` ORDER BY created_at`, nameOrID, nameOrID)
 	if err != nil {
 		return Room{}, err
 	}
@@ -1188,14 +1215,29 @@ func (m *Membership) RoomMachineUsers(roomID string) []string {
 // RecordRoom stores a room learned from an invitation. The guest did not create it
 // and cannot invent its identity, so both come from the invitation.
 //
-// showOnly is the choice of the person on this machine, and it applies only when the
-// room is new here. A room already recorded keeps what it was recorded with (D-200),
-// so the conflict clause leaves it alone.
+// showOnly is the choice of the person on this machine, and it applies only when no
+// session here has joined the room before: when the room is new here, or held only for
+// its structure. A room a session here created or joined keeps what it was recorded
+// with (D-200), so the conflict clause leaves its setting alone.
 func (m *Membership) RecordRoom(roomID, roomName string, showOnly bool) error {
 	_, err := m.db.Exec(`
 		INSERT INTO rooms (room_id, room_name, state, created_at, show_only) VALUES (?,?,'joined',?,?)
-		ON CONFLICT(room_id) DO UPDATE SET state = 'joined'`,
+		ON CONFLICT(room_id) DO UPDATE SET
+		  show_only = CASE WHEN rooms.state = 'structure' THEN excluded.show_only ELSE rooms.show_only END,
+		  created_at = CASE WHEN rooms.state = 'structure' THEN excluded.created_at ELSE rooms.created_at END,
+		  state = 'joined'`,
 		roomID, roomName, time.Now().UTC().Format(time.RFC3339), boolInt(showOnly))
+	return err
+}
+
+// RecordStructure records a room on the user's lists as held here for its structure,
+// when this machine does not hold it already (D-442). The row makes no choice of
+// show-only, which the first session here to join the room makes (D-200).
+func (m *Membership) RecordStructure(roomID, roomName string) error {
+	_, err := m.db.Exec(`
+		INSERT INTO rooms (room_id, room_name, state, created_at) VALUES (?,?,'structure',?)
+		ON CONFLICT(room_id) DO NOTHING`,
+		roomID, roomName, time.Now().UTC().Format(time.RFC3339))
 	return err
 }
 
@@ -1350,8 +1392,16 @@ func (m *Membership) RoomByID(roomID string) (Room, bool) {
 	if roomID == "" {
 		return Room{}, false
 	}
-	r, err := scanRoom(m.db.QueryRow(`SELECT `+roomCols+` FROM rooms WHERE room_id = ?`, roomID))
+	r, err := scanRoom(m.db.QueryRow(`SELECT `+roomCols+` FROM rooms WHERE room_id = ? AND `+roomHeldForTurns, roomID))
 	return r, err == nil
+}
+
+// holdsRoom reports whether this machine holds a room at all, for its turns or only
+// for its structure.
+func (m *Membership) holdsRoom(roomID string) bool {
+	var n int
+	err := m.db.QueryRow(`SELECT COUNT(*) FROM rooms WHERE room_id = ?`, roomID).Scan(&n)
+	return err == nil && n > 0
 }
 
 // RoomForSession reports the room a session was put in, and never puts it in one.
@@ -1657,7 +1707,7 @@ func (m *Membership) DropOffer(roomID string) error {
 func (m *Membership) RoomsAdmitting(peerID string) []Room {
 	rows, err := m.db.Query(`
 		SELECT r.room_id, r.room_name, r.state, r.created_at, r.show_only FROM rooms r
-		WHERE r.room_id IN (`+admittingRooms+`)`, peerID, peerID)
+		WHERE r.room_id IN (`+admittingRooms+`) AND `+roomHeldForTurns, peerID, peerID)
 	if err != nil {
 		return nil
 	}
@@ -1688,7 +1738,7 @@ func (m *Membership) WithheldFor(peerID string) int {
 		return 0
 	}
 	var n int
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM rooms WHERE room_id IN (`+admittingRooms+`)`, peerID, peerID).Scan(&n); err != nil {
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM rooms WHERE room_id IN (`+admittingRooms+`) AND `+roomHeldForTurns, peerID, peerID).Scan(&n); err != nil {
 		return 0
 	}
 	return n

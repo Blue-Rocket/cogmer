@@ -7,8 +7,10 @@ made when a session there first joins the room, by creating it or by joining it,
 the same user's machines makes its own choice when a session there first joins. The user's default
 machine, which joins every ordinary room with no session (D-443, the user's first machine is their
 default machine, which joins every ordinary room and keeps its turns until the user designates
-another), records no choice by joining, so a later session there still chooses, since a session
-was never told anything about a room it had not joined. A room created
+another), records no choice by joining, and neither does a machine that holds a room only for its
+structure (D-442, every non-cloud machine of a user holds the structure of the user's ordinary rooms), so
+a later session there still chooses, since a session was never told anything about a room it had not
+joined. A room created
 or first joined on this machine with it gives none of its conversation to this machine's Claude
 sessions: the prompt hook captures the session's prompt and offers nothing. The setting is stored
 with the room on this machine. A request for the other setting for a room recorded earlier is

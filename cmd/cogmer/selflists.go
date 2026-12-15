@@ -316,8 +316,8 @@ func (m *Membership) roomEntryOf(user, roomID string) (roomEntry, bool) {
 
 // RecordRoomOnList writes the changes that put a room on the user's room list, or
 // change it there: change edits the room as the lists hold it now, and one change is
-// written for each field it alters, a machine's joining or leaving being a field of
-// that machine's own (D-228, each room on the list carries the user's machines that
+// written for each field it alters, a machine's joining being a field of that
+// machine's own (D-228, each room on the list carries the user's machines that
 // have joined it).
 func (m *Membership) RecordRoomOnList(id *Identity, roomID, name string, change func(*roomEntry)) error {
 	if !id.HasUser() {
@@ -352,23 +352,14 @@ func (m *Membership) RecordRoomOnList(id *Identity, roomID, name string, change 
 	return errors.Join(errs...)
 }
 
-// withMachine and withoutMachine are the changes for a machine joining and leaving.
+// withMachine is the change for a machine joining a room. A machine stays on the room's
+// entry once it has joined, whether or not a session there is still in the room (D-449, a
+// machine whose last session leaves a room keeps its turns and its place on the user's
+// room list).
 func withMachine(machine string) func(*roomEntry) {
 	return func(v *roomEntry) {
 		v.Machines = append(v.Machines, machine)
 		v.OfferedBy, v.Endpoint = "", ""
-	}
-}
-
-func withoutMachine(machine string) func(*roomEntry) {
-	return func(v *roomEntry) {
-		var keep []string
-		for _, k := range v.Machines {
-			if k != machine {
-				keep = append(keep, k)
-			}
-		}
-		v.Machines = keep
 	}
 }
 
@@ -409,10 +400,11 @@ type listedRoom struct {
 	Name   string
 }
 
-// RoomsToJoin lists the rooms on the user's room list that this machine neither holds
-// nor has been offered, by name, so that a machine where no session has joined one
-// says it is there to join rather than that there are no rooms (D-228, a session on
-// another of the user's machines joins such a room by name).
+// RoomsToJoin lists the rooms on the user's room list that no session here has joined
+// and that this machine has not been offered, by name, so that a machine where no
+// session has joined one says it is there to join rather than that there are no rooms
+// (D-228, a session on another of the user's machines joins such a room by name). A
+// room held here only for its structure is among them.
 func (m *Membership) RoomsToJoin(user string) []listedRoom {
 	here := map[string]bool{}
 	if rooms, err := m.Rooms(); err == nil {
@@ -601,6 +593,9 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 				return m.RecordOffer(Offer{RoomID: roomID, RoomName: firstNonEmpty(v.Name, roomID), Host: v.OfferedBy, Endpoint: v.Endpoint, Enclave: v.Enclave})
 			}
 		}
+		if m.holdsStructureOf(id, roomID, v) {
+			return m.RecordStructure(roomID, firstNonEmpty(v.Name, roomID))
+		}
 		return nil
 	}
 	for _, k := range v.Machines {
@@ -612,6 +607,30 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 		}
 	}
 	return m.recordColleagueRoomMachines(id, roomID)
+}
+
+// holdsStructureOf reports whether this machine holds, for its structure, a room on the
+// user's lists that no session here has joined (D-442, every non-cloud machine of a user
+// holds the structure of the user's ordinary rooms). It holds a room one of the user's
+// machines joined, and not one only offered, since no machine of the user's holds an
+// offer's structure to exchange. A cloud session holds none (D-245, a cloud session takes
+// its user's lists only from one of the user's machines), and an enclave is held only on
+// a machine the enclave admits (D-374, an enclave admits only machines on computers their
+// users control or hosted by operators it allows).
+func (m *Membership) holdsStructureOf(id *Identity, roomID string, v roomEntry) bool {
+	if len(v.Machines) == 0 || id.Chain.IsTask() || inCloudContainer() {
+		return false
+	}
+	var custodians []string
+	switch {
+	case v.Enclave.founds(roomID):
+		custodians = v.Enclave.Custodians
+	case m.IsEnclave(roomID):
+		custodians = m.EnclaveCustodians(roomID)
+	default:
+		return true
+	}
+	return enclaveRefusalOf(id, false, custodians) == ""
 }
 
 // recordColleagueRoomMachines makes, in a cloud session, each colleague the user's

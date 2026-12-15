@@ -386,8 +386,8 @@ func TestTwoMachinesJoiningOneRoomAtOnceBothAppearJoinedOnBoth(t *testing.T) {
 	a, b := twoMachines(t)
 	room := foundAndSay(t, a, "SAID BEFORE THE SECOND JOIN")
 	a.d.exchangeSelfLists()
-	// The first machine leaves and joins again while the second joins, so both
-	// write their joining before either hears of the other's.
+	// The first machine's entry is taken off and written again while the second
+	// joins, so both write their joining before either hears of the other's.
 	if err := a.d.members.RecordRoomOnList(a.d.id, room.RoomID, room.RoomName, withoutMachine(a.d.id.PeerID)); err != nil {
 		t.Fatal(err)
 	}
@@ -699,5 +699,19 @@ func TestARoomOnTheUsersListNotJoinedHereIsListedToJoin(t *testing.T) {
 	joinByName(t, b, room.RoomName, "b-session")
 	if got := b.d.members.RoomsToJoin(b.d.id.User); len(got) != 0 {
 		t.Errorf("a room joined here is still listed to join: %+v", got)
+	}
+}
+
+// withoutMachine takes a machine off a room's entry, as no command does, so that a test
+// can write a machine's joining again.
+func withoutMachine(machine string) func(*roomEntry) {
+	return func(v *roomEntry) {
+		var keep []string
+		for _, k := range v.Machines {
+			if k != machine {
+				keep = append(keep, k)
+			}
+		}
+		v.Machines = keep
 	}
 }

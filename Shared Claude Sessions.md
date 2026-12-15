@@ -2182,6 +2182,10 @@ are immutable, and a user who leaves does not unsay what they said.
 A session that has already left a room, and leaves again, is told that it left that room,
 and not that it was never in one.
 
+A machine whose last session leaves a room keeps the room's turns and is still named on the
+user's room list as one of the user's machines that joined it, so that the user's other machines
+can fetch the room from it and a session that rejoins there finds the conversation in place.
+
 ## Joining and rejoining
 
 A session joins a room by accepting an invitation, or, when the room is already in the
@@ -2915,8 +2919,9 @@ archive is what lets membership end without discarding the conversation.
 ## The membership index
 
 The membership index is kept outside every room's database, and holds, for each room
-a session on this machine has joined, the room's identifier and name, whether this
-machine is in it, has left it, or the room is archived, the highest sequence this
+a session on this machine has joined and each room the machine holds only for its structure,
+the room's identifier and name, which of the two it is, whether this machine is in it, has left
+it, or the room is archived, the highest sequence this
 machine has issued in it, and the room's guests.
 
 The index shares the fate of the machine's key, not of the rooms, because a room's

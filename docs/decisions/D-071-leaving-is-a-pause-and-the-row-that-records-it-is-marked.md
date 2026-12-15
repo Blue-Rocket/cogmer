@@ -25,5 +25,6 @@ may rejoin the room it was in and no other, so its `session_rooms` row is marked
 
 **Limits.** Leaving does not touch the guest list, since withdrawing admission is a
 guest's revocation with `revoke` (D-235, a room's one guest list, changed by any guest through
-events in the room, decides whose events count), and it does not stop synchronization. Whether a machine should stop
-serving a room its sessions have left is not decided here.
+events in the room, decides whose events count), and it does not stop synchronization. What a machine
+holds once its last session has left a room is D-449 (a machine whose last session leaves a room keeps its
+turns and its place on the user's room list).
