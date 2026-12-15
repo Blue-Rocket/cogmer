@@ -476,7 +476,7 @@ function machines(msg){
       one of your own machines.</p></div>`);
     return;
   }
-  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b></td>
+  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b>${m.default ? ' <span class="hint">default machine</span>' : ''}</td>
       <td class="hint">${esc(reachText(m))}</td>
       <td><button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');

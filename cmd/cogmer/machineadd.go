@@ -69,6 +69,7 @@ func (d *Daemon) acceptDelivery(del machineDelivery, adderUser, adder string, cu
 	if err := d.members.ApplyUserLists(d.id); err != nil {
 		log.Printf("add: the user's lists were not all applied: %v", err)
 	}
+	d.settleDefault()
 	d.notify()
 	return nil
 }

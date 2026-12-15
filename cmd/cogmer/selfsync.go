@@ -189,6 +189,7 @@ func (d *Daemon) ingestSelfRecords(p selfListsPayload) {
 	if err := d.members.ApplyUserLists(d.id); err != nil {
 		log.Printf("lists: the user's lists were not all applied: %v", err)
 	}
+	d.settleDefault()
 	if len(p.Records) > 0 {
 		d.notify()
 	}
@@ -415,5 +416,15 @@ func (d *Daemon) RunSelfLists(every time.Duration) {
 	for {
 		d.exchangeSelfLists()
 		time.Sleep(every)
+	}
+}
+
+// settleDefault has this machine take itself as the user's default while the lists hold no
+// designation of a machine that counts, and sign again a designation of itself that another
+// machine made (D-443, the user's first machine is their default machine until the user designates
+// another).
+func (d *Daemon) settleDefault() {
+	if err := d.members.settleDefault(d.id); err != nil {
+		log.Printf("lists: the default machine was not settled: %v", err)
 	}
 }

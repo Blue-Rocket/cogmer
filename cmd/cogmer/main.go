@@ -553,6 +553,9 @@ func runDaemon() {
 	// and the removals its events name include its own custody record, whatever wrote
 	// identity.json (D-219, a user is a master key that certifies each of their machines).
 	d.storeOwnChain()
+	// A machine that holds no designation of the user's default takes itself (D-443, the user's
+	// first machine is their default machine until the user designates another).
+	d.settleDefault()
 	// The newest revocation list of operators this release carries, and then cogmer's,
 	// fetched now and once a day (D-358, the root signs a numbered list of revoked operator
 	// keys, which every daemon fetches daily and takes only when newer).

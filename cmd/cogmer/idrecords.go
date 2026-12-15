@@ -455,7 +455,10 @@ func (c ListChange) Hash() [32]byte { return recordHash(c.signingBytes()) }
 
 // VerifyBy checks that pub, the key the change names as its signer, made it. A
 // counter of 0 is refused because every counter is one more than one already
-// seen, so 0 comes only from a change that skipped that rule.
+// seen, so 0 comes only from a change that skipped that rule, except in a machine's
+// designation of itself as the user's default, which a machine that holds no
+// designation writes at 0 so that any designation the user recorded outranks it (D-443,
+// the user's first machine is their default machine until the user designates another).
 func (c ListChange) VerifyBy(pub ed25519.PublicKey) error {
 	msg, err := c.signingBytes()
 	if err != nil {
@@ -464,8 +467,8 @@ func (c ListChange) VerifyBy(pub ed25519.PublicKey) error {
 	if c.Entry == "" {
 		return errors.New("list change names no entry")
 	}
-	if c.Counter == 0 {
-		return errors.New("list change has counter 0; counters start at 1")
+	if c.Counter == 0 && !c.designatesItsSigner() {
+		return errors.New("list change has counter 0, which only a machine's designation of itself as the default carries")
 	}
 	if c.Signer != PeerIDFromPublic(pub) {
 		return errors.New("list change names a signer other than the key checking it")

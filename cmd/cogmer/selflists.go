@@ -31,13 +31,22 @@ import (
 // The entries of the user's lists. A colleague's are colleague:<id>:label,
 // colleague:<id>:verified, colleague:<id>:forgotten and colleague:<id>:endpoints; a
 // room's are room:<id>:name, room:<id>:offer, room:<id>:cloud and
-// room:<id>:machine:<machine-key>.
+// room:<id>:machine:<machine-key>. The user's default machine is the entry default, whose
+// value is the machine's key, and a hosted machine the user declined as the default is
+// declined-default:<machine-key> (D-443, the user's first machine is their default machine
+// until the user designates another; D-439, a user with an identity gets a hosted machine
+// through the account service, whose add page offers it as the default).
 // A peer identifier holds a colon (ed25519:...) and a room identifier does not, so
 // a colleague's entry splits at its last colon, since no field of a colleague holds
 // one, and a room's at the first colon after room:, since a machine's field does.
 const (
 	entryColleague = "colleague:"
 	entryRoom      = "room:"
+	// entryDefault holds the key of the user's default machine.
+	entryDefault = "default"
+	// entryDeclinedDefault is followed by a machine's key, and holds true once the user declined
+	// that machine as the default, so that no page offers it as the default again.
+	entryDeclinedDefault = "declined-default:"
 
 	fieldLabel     = "label"
 	fieldVerified  = "verified"
@@ -112,12 +121,23 @@ type roomOffer struct {
 type userLists struct {
 	colleagues map[string]colleagueEntry
 	rooms      map[string]roomEntry
+	// designated is the machine the settled designation names, whether or not that machine
+	// counts; defaultMachine is the default as the user's machines resolve it.
+	designated string
+	// declined holds each machine the user declined as the default.
+	declined map[string]bool
 }
 
 // splitEntry parses an entry into its kind, the colleague or room it belongs to, and
 // the field. An entry in another form, such as one written by a build that held a
 // whole colleague in one entry, gives ok false and is ignored.
 func splitEntry(entry string) (kind, id, field string, ok bool) {
+	if entry == entryDefault {
+		return entryDefault, "", "", true
+	}
+	if rest, found := strings.CutPrefix(entry, entryDeclinedDefault); found {
+		return entryDeclinedDefault, rest, "", rest != ""
+	}
 	if rest, found := strings.CutPrefix(entry, entryColleague); found {
 		i := strings.LastIndex(rest, ":")
 		if i <= 0 || i == len(rest)-1 {
@@ -135,13 +155,20 @@ func splitEntry(entry string) (kind, id, field string, ok bool) {
 // rebuildLists makes each colleague and room from its settled fields. A value that
 // does not parse leaves its field as if it had never been written.
 func rebuildLists(merged map[string]ListChange) userLists {
-	l := userLists{colleagues: map[string]colleagueEntry{}, rooms: map[string]roomEntry{}}
+	l := userLists{colleagues: map[string]colleagueEntry{}, rooms: map[string]roomEntry{}, declined: map[string]bool{}}
 	for entry, c := range merged {
 		kind, id, field, ok := splitEntry(entry)
 		if !ok {
 			continue
 		}
 		switch kind {
+		case entryDefault:
+			l.designated = c.designee()
+		case entryDeclinedDefault:
+			var declined bool
+			if _, err := PublicFromPeerID(id); err == nil && json.Unmarshal([]byte(c.Value), &declined) == nil && declined {
+				l.declined[id] = true
+			}
 		case entryColleague:
 			v := l.colleagues[id]
 			switch field {
@@ -252,6 +279,15 @@ func (m *Membership) listCounter(user, entry string) uint64 {
 // machine sends its records to every machine of the user until each has
 // acknowledged).
 func (m *Membership) writeListChange(id *Identity, entry string, v any) error {
+	if !id.HasUser() {
+		return nil
+	}
+	return m.writeListChangeAt(id, entry, v, m.listCounter(id.User, entry)+1)
+}
+
+// writeListChangeAt signs and keeps a change with the counter given, which only a
+// designation of the default sets other than as one more than the highest seen.
+func (m *Membership) writeListChangeAt(id *Identity, entry string, v any, counter uint64) error {
 	// A cloud session writes no change to the user's lists, since no machine takes one
 	// from it (D-245).
 	if !id.HasUser() || id.private == nil || id.Chain.IsTask() {
@@ -261,7 +297,7 @@ func (m *Membership) writeListChange(id *Identity, entry string, v any) error {
 	if err != nil {
 		return err
 	}
-	c := SignListChange(id.private, id.User, entry, string(raw), m.listCounter(id.User, entry)+1)
+	c := SignListChange(id.private, id.User, entry, string(raw), counter)
 	body, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -781,4 +817,105 @@ func listOrder(l userLists) []string {
 		return peers[i] < peers[j]
 	})
 	return peers
+}
+
+// --- the user's default machine, an entry of the user's lists (D-443) ---
+//
+// The default is the entry default, whose value is a machine's key (D-443, the user's first
+// machine is their default machine until the user designates another). The first run designates
+// the first machine with counter 1. A machine that is not a cloud session and holds no
+// designation designates itself with counter 0, which every designation the user recorded
+// outranks, and a cloud session designates nothing. Designations settle as every entry does, on
+// the highest counter and then the lowest hash (D-228, a user's colleagues, verifications, labels
+// and rooms belong to the user and are copied between the user's machines).
+
+// designee is the machine key a designation names, or "" for a value that is no key.
+func (c ListChange) designee() string {
+	var k string
+	if json.Unmarshal([]byte(c.Value), &k) != nil {
+		return ""
+	}
+	if _, err := PublicFromPeerID(k); err != nil {
+		return ""
+	}
+	return k
+}
+
+// designatesItsSigner reports whether the change is a designation of its own signer as the
+// default, the one change that may carry counter 0.
+func (c ListChange) designatesItsSigner() bool {
+	return c.Entry == entryDefault && c.Signer != "" && c.designee() == c.Signer
+}
+
+// defaultDesignation is the designation the user's default rests on, and the machine it names.
+// Only the trusted designations that name a machine of the user's that counts, a custody record of
+// it verifying and no removal naming it, are settled, so that a designation naming a removed
+// machine never outranks one naming a machine the user holds. A cloud session has no custody
+// record, so no designation of one counts (D-230, a cloud task or a cloud session is never a
+// machine of the user's own).
+func (m *Membership) defaultDesignation(user string) (ListChange, string, bool) {
+	rs, changes, err := m.IdentityRecords(user)
+	if err != nil {
+		return ListChange{}, "", false
+	}
+	st := Resolve(user, rs)
+	var named []ListChange
+	for _, c := range changes {
+		if c.Entry == entryDefault && st.Current(c.Signer) && st.Current(c.designee()) {
+			named = append(named, c)
+		}
+	}
+	c, ok := MergeListChanges(user, named)[entryDefault]
+	if !ok {
+		return ListChange{}, "", false
+	}
+	return c, c.designee(), true
+}
+
+// defaultMachine is the key of the user's default machine, or "" while the user has none.
+func (m *Membership) defaultMachine(user string) string {
+	_, k, _ := m.defaultDesignation(user)
+	return k
+}
+
+// designateDefault records machine as the user's default, outranking every designation this
+// machine holds.
+func (m *Membership) designateDefault(id *Identity, machine string) error {
+	return m.writeListChange(id, entryDefault, machine)
+}
+
+// settleDefault has this machine, when it is one of the user's that counts and not a cloud
+// session, take itself as the default while the user's lists hold no designation of a machine
+// that counts, with counter 0, so that a user who lost every machine has the machine they add hold
+// their rooms. When the default this machine finds is itself under a designation another machine
+// signed, it signs the designation again under its own key with the same counter, so that the
+// designation outlives the removal of the machine that made it, whose changes no longer count, and
+// a designation the user makes later, one higher, still outranks it. A cloud session takes no
+// designation, since it holds no room's structure (D-442, every non-cloud machine of a user holds
+// the structure of the user's ordinary rooms; D-245, a cloud session takes its user's lists only
+// from one of the user's machines).
+func (m *Membership) settleDefault(id *Identity) error {
+	if !id.HasUser() || id.private == nil || id.Chain.IsTask() || inCloudContainer() {
+		return nil
+	}
+	rs, changes, err := m.IdentityRecords(id.User)
+	if err != nil {
+		return err
+	}
+	if !Resolve(id.User, rs).Current(id.PeerID) {
+		return nil
+	}
+	c, k, ok := m.defaultDesignation(id.User)
+	switch {
+	case !ok:
+		return m.writeListChangeAt(id, entryDefault, id.PeerID, 0)
+	case k != id.PeerID || c.Counter == 0 || c.Signer == id.PeerID:
+		return nil
+	}
+	for _, o := range changes {
+		if o.Entry == entryDefault && o.Signer == id.PeerID && o.Counter == c.Counter && o.designee() == id.PeerID {
+			return nil
+		}
+	}
+	return m.writeListChangeAt(id, entryDefault, id.PeerID, c.Counter)
 }

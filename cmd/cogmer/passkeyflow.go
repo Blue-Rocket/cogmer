@@ -387,6 +387,13 @@ func (d *Daemon) handlePasskeyCreated(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
+	// The first machine is the user's default, recorded with counter 1 (D-443, the user's first
+	// machine is their default machine until the user designates another).
+	if !d.isTask() {
+		if err := d.members.designateDefault(d.id, d.id.PeerID); err != nil {
+			log.Printf("identity: this machine was not recorded as the default: %v", err)
+		}
+	}
 	d.publishChain()
 	log.Printf("identity: made user %.24s with a passkey", user)
 	d.notify()

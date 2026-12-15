@@ -270,6 +270,11 @@ func (d *Daemon) handlePasskeyAlone(w http.ResponseWriter, r *http.Request) {
 	d.flows.mu.Lock()
 	d.flows.passkeyAlone, d.flows.passkeyCreate = nil, nil
 	d.flows.mu.Unlock()
+	// With none of the user's machines answering, this machine holds no designation of the
+	// default and takes itself, which any designation the user recorded outranks once one of
+	// their machines answers (D-443, the user's first machine is their default machine until the
+	// user designates another).
+	d.settleDefault()
 	d.publishChain()
 	log.Printf("identity: this machine went on as %.24s's with none of the user's machines answering", user)
 	d.notify()

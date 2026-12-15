@@ -119,6 +119,9 @@ type machineView struct {
 	Machine string `json:"machine"`
 	Name    string `json:"name"`
 	Self    bool   `json:"self,omitempty"`
+	// Default is true for the user's default machine (D-443, the user's first machine is their
+	// default machine until the user designates another).
+	Default bool `json:"default,omitempty"`
 	// Reach is "reachable", "not reachable", "not tried" or "checking", as this
 	// machine last found it.
 	Reach  string `json:"reach,omitempty"`
@@ -317,8 +320,9 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 func (d *Daemon) machineViews() []machineView {
 	id := d.id
 	var out []machineView
+	def := d.members.defaultMachine(id.User)
 	for key, c := range d.members.countingMachines(id.User) {
-		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID}
+		v := machineView{Machine: key, Name: c.Name, Self: key == id.PeerID, Default: key == def}
 		if !v.Self {
 			v.Reach = "not tried"
 			if ep, _ := d.members.MachineEndpoint(key); ep != "" {
