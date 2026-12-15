@@ -637,8 +637,8 @@ func sessionRead(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // hostedMux is the routes a signed-in page reaches: the view's reads, polled as the static page
-// polls them (D-307, D-308), and the actions the user takes on the page, pairing among them. A
-// hosted machine runs no sessions, so no hook route is here.
+// polls them (D-307, D-308), and the actions the user takes on the page, pairing and the user's
+// machines among them. A hosted machine runs no sessions, so no hook route is here.
 func (d *Daemon) hostedMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", sessionRead(d.health))
@@ -659,7 +659,32 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/pair/offers", sessionAction(d.handlePairOffers))
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
 	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))
+	// The user's machines, which the page renames, removes and chooses the default among through the
+	// handlers a computer's page uses, each record going to the signing page and its signature coming
+	// back on this session (D-231, a user's machines are managed from one command that opens the
+	// view; D-220, a removal is a notice, and every removal is made from a machine's page).
+	mux.HandleFunc("/identity/state", sessionRead(d.handleHostedMachines))
+	mux.HandleFunc("/machines/rename", sessionAction(d.handleMachineRename))
+	mux.HandleFunc("/machines/default", sessionAction(d.handleDesignateDefault))
+	mux.HandleFunc("/machines/remove", sessionAction(d.handleRemove))
+	mux.HandleFunc("/machines/remove/propose", sessionAction(d.handleRemovePropose))
+	mux.HandleFunc("/identity/passkey/signed", sessionAction(d.handlePasskeySigned))
 	return mux
+}
+
+// hostedMachinesState is the part of the identity page's state that the hosted page's machines card
+// shows: the user as colleagues see them and the user's machines, this one marked as the page's own.
+type hostedMachinesState struct {
+	User        string        `json:"user"`
+	UserName    string        `json:"userName"`
+	DisplayName string        `json:"displayName,omitempty"`
+	Machines    []machineView `json:"machines"`
+}
+
+// handleHostedMachines answers the hosted page's machines card.
+func (d *Daemon) handleHostedMachines(w http.ResponseWriter, r *http.Request) {
+	id := d.id
+	writeJSON(w, hostedMachinesState{User: id.User, UserName: PeerName(id.User), DisplayName: id.UserDisplayName, Machines: d.machineViews()})
 }
 
 // readSessionRequest reads one request of a signed-in session: a path, which is a read, or

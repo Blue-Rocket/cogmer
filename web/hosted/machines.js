@@ -1,0 +1,267 @@
+// The user's machines on a hosted user's page, for a user with no computer whose own page lists them
+// (D-231, a user's machines are managed from one command that opens the view). The card lists each
+// machine, marks the default, and renames, removes and makes a machine the default over the routes
+// the session serves, which are the handlers the identity page of a computer uses, so that the machine
+// decides everything the two pages ask: which records the passkey signs, whether removing the default
+// asks for the next one first, and which rooms offer a choice of where a removed machine's turns stop
+// counting. The screens follow the identity page's (cmd/cogmer/identity.html) step for step, as a copy
+// rather than a shared script, since that page's script is inline and writes its screens as markup
+// with style attributes, which the hosted page's policy refuses (D-348, a hosted user's page is the
+// view built as static files whose policy runs only the page's own scripts), so these build every
+// name and turn as text.
+//
+// api.get(path) and api.post(path, body) are the session's read and action, and api.toSigningPage(res)
+// sends the user to the signing page with the record res names, to come back to this page, which then
+// opens the card with what the passkey gave.
+
+function el(tag, text, css) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (css) e.style.cssText = css;
+  return e;
+}
+const BUTTON = 'font:inherit;padding:6px 14px;margin:6px 8px 0 0;cursor:pointer';
+const FIELD = 'display:block;width:100%;font:inherit;padding:6px;margin:4px 0 10px;box-sizing:border-box';
+const DIM = 'color:var(--dim,#666);font-size:13px';
+const P = 'margin:0 0 8px';
+
+// reachText is how the card says whether this page's machine reaches another machine of the user's.
+export function reachText(m) {
+  if (m.self) return 'this page\'s machine';
+  if (m.reach === 'not reachable') return 'not reachable' + (m.trying ? ' (tried for ' + m.trying + ')' : '');
+  return m.reach || '';
+}
+
+// shownTurn is the index of the listed turn that a cutoff at seq names, the newest at or before it,
+// or -1 when it names none of them. turnValue is the cutoff that picking listed turn k sets: the
+// proposal for the turn the proposal names, so that picking that turn again changes nothing.
+export function shownTurn(r, seq) { return seq > 0 ? (r.turns || []).findIndex((t) => t.sequence <= seq) : -1; }
+export function turnValue(r, k) { return k === shownTurn(r, r.proposed) ? r.proposed : r.turns[k].sequence; }
+
+function turnTime(at) {
+  const d = new Date(at);
+  return isNaN(d) ? at : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// cutoffSentence says, for a room, which of the removed machine's turns is the last that counts at
+// seq, by when it was written and how it begins, and how many of its later turns will not count.
+export function cutoffSentence(r, seq) {
+  const k = shownTurn(r, seq);
+  if (k < 0) return seq > 0 ? 'none of its turns are held here.' : 'none of its turns count.';
+  const t = r.turns[k];
+  const later = k ? ` ${k} later turn${k === 1 ? '' : 's'} won't count.` : '';
+  return `counts up to ${turnTime(t.at)}: ${t.outline ? 'text not yet on this machine' : '\'' + t.text + '\''}.${later}`;
+}
+
+// openMachines shows the card over the page. signed is what the signing page handed back for a
+// record one of the card's acts sent it, which the card gives the machine first.
+export function openMachines(api, signed) {
+  const shade = el('div', undefined, 'position:fixed;inset:0;z-index:20;background:#0006;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 16px');
+  shade.id = 'cogmerMachines';
+  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:38rem;width:100%;border-radius:8px;padding:18px 20px;font:15px/1.5 system-ui,sans-serif');
+  shade.appendChild(card);
+  document.body.appendChild(shade);
+  const close = () => shade.remove();
+  const button = (text, onclick) => { const b = el('button', text, BUTTON); b.type = 'button'; b.onclick = onclick; return b; };
+  const show = (title, ...nodes) => {
+    const x = button('Close', close);
+    x.style.float = 'right';
+    card.replaceChildren(x, el('h2', title, 'margin:0 0 12px;font-size:16px'), ...nodes);
+  };
+  const errorLine = (msg) => (msg ? [el('p', msg, 'color:var(--stop,#9b2226);margin:8px 0 0')] : []);
+  let state = { machines: [] };
+  const named = (machine) => (state.machines || []).find((m) => m.machine === machine) || { machine, name: machine };
+
+  // sign sends the user to the signing page with what the machine answered, or shows its error.
+  function sign(res, onError) {
+    if (res.status === 'sign') { api.toSigningPage(res); return; }
+    if (res.error) { onError(res.error); return; }
+    list(res.status === 'renamed' ? 'Renamed.' : res.status === 'removed' ? 'Removed.' : '');
+  }
+
+  async function list(msg) {
+    show('Your machines', el('p', 'Reading your machines…'));
+    try {
+      state = await api.get('/identity/state');
+      if (state.error) throw new Error(state.error);
+    } catch (err) {
+      show('Your machines', el('p', 'Could not read your machines: ' + err.message), button('Try again', () => list()));
+      return;
+    }
+    const rows = (state.machines || []).map((m) => {
+      const row = el('div', undefined, 'border-bottom:1px solid var(--line,#ddd);padding:8px 0');
+      row.dataset.machine = m.machine;
+      const head = el('p', undefined, 'margin:0');
+      head.append(el('b', m.name));
+      if (m.default) head.append(el('span', ' default machine', DIM));
+      head.append(el('span', ' · ' + (m.hosted ? 'hosted' : 'computer') + (reachText(m) ? ' · ' + reachText(m) : ''), DIM));
+      row.append(head);
+      if (!m.default) row.append(button('Make default', () => chooseDefault(m.machine)));
+      row.append(button('Rename', () => rename(m.machine)), button('Remove', () => removeAsk(m.machine)));
+      return row;
+    });
+    const ok = msg === 'Renamed.' || msg === 'Removed.';
+    show('Your machines',
+      el('p', `Your machines, as ${state.displayName || ''} (${state.userName || ''}). Renaming or removing one takes your passkey, on the signing page of your domain.`, P),
+      ...rows, ...(ok ? [el('p', msg, 'margin:8px 0 0')] : errorLine(msg)));
+  }
+
+  // A new name is a new custody record of the machine, which the passkey signs on the signing page
+  // (D-445, a machine's certificate is the custody record its user's passkey signs).
+  function rename(machine, msg) {
+    const m = named(machine);
+    const name = el('input', undefined, FIELD);
+    name.type = 'text';
+    name.maxLength = 32;
+    name.value = m.name;
+    const go = button('Rename with my passkey', async () => {
+      go.disabled = true;
+      if (!name.value.trim()) { rename(machine, 'Give the machine a name.'); return; }
+      sign(await api.post('/machines/rename', { machine, name: name.value }), (e) => rename(machine, e));
+    });
+    show('Rename ' + m.name, el('p', 'What should this machine be called?', 'margin:0'), name, go, button('Back', () => list()), ...errorLine(msg));
+  }
+
+  // The default machine keeps every ordinary room the user is in, so the card says so before the user
+  // chooses one, and says for a computer that it serves the rooms only while it is awake (D-443, the
+  // user's first machine is their default machine until the user designates another).
+  function chooseDefault(machine) {
+    const m = named(machine);
+    const was = (state.machines || []).find((x) => x.default);
+    const nodes = [el('p', 'Your default machine keeps a copy of every ordinary room you are in, your colleagues\' turns included, so that your cloud sessions have each room\'s history and your colleagues\' new turns while your other machines are off. Enclaves are not affected.', P)];
+    if (!m.hosted) nodes.push(el('p', `${m.name} is a computer, so it serves your rooms only while it is awake. A cloud session that starts while it sleeps has no history of a room from your own machines.`, P));
+    if (was) nodes.push(el('p', `${was.name} then keeps only the rooms a session joined on it, once ${m.name} holds the others.`, P));
+    const go = button(`Make ${m.name} the default`, async () => {
+      go.disabled = true;
+      const res = await api.post('/machines/default', { machine });
+      list(res.error);
+    });
+    show(`Make ${m.name} your default machine?`, ...nodes, go, button('Back', () => list()));
+  }
+
+  // Every removal is a notice the user's passkey signs on the signing page (D-220, a removal is a
+  // notice, and each room's cutoff is an event the user's machines post). Removing the default first
+  // asks which machine becomes the default (D-443). The card then asks whether someone other than the
+  // user could still use the machine, except of this page's own machine, which is in the user's
+  // hands, and offers a choice of cutoffs in the rooms the machine proposes, which it proposes none of
+  // for its own removal.
+  let removeNext = '';
+  async function removeAsk(machine, msg) {
+    removeNext = '';
+    const m = named(machine);
+    if (!m.default) { removeQuestion(machine); return; }
+    const p = await api.post('/machines/remove/propose', { machine });
+    if (p.error) { list(p.error); return; }
+    if (!p.asksNextDefault) { removeQuestion(machine); return; }
+    const choices = p.nextDefaults || [];
+    if (!choices.length) {
+      show(`Remove ${p.name}, your default machine?`,
+        el('p', 'You have no other machine to make your default, so you will have no default machine until you add one. Your cloud sessions then have a room\'s history only from your colleagues\' machines.', P),
+        button('Continue', () => removeQuestion(machine)), button('Back', () => list()));
+      return;
+    }
+    const radios = choices.map((c) => {
+      const label = el('label', undefined, 'display:block;margin:4px 0');
+      const r = el('input');
+      r.type = 'radio';
+      r.name = 'nextDefault';
+      r.value = c.machine;
+      r.checked = c.machine === p.nextDefault;
+      label.append(r, ' ', el('b', c.name), el('span', ' ' + (c.hosted ? 'hosted' : 'computer'), DIM));
+      return label;
+    });
+    show(`${p.name} is your default machine. Which machine becomes your default?`,
+      el('p', 'Your default machine keeps a copy of every ordinary room you are in, so that your cloud sessions have each room\'s history while your other machines are off. A computer serves your rooms only while it is awake.', P),
+      ...radios,
+      button('Continue', () => {
+        const picked = radios.map((l) => l.querySelector('input')).find((r) => r.checked);
+        if (!picked) { removeAsk(machine, 'Choose which machine becomes your default.'); return; }
+        removeNext = picked.value;
+        removeQuestion(machine);
+      }),
+      button('Back', () => list()), ...errorLine(msg));
+  }
+
+  function removeQuestion(machine) {
+    const m = named(machine);
+    if (m.self) {
+      show(`Remove ${m.name}?`,
+        el('p', 'This is the machine this page belongs to. Your passkey signs its removal, after which it no longer speaks as you, and once your other machines and your colleagues have the removal it erases its key. Your other machines mark where its turns stop counting in each room they hold: after the last of its turns they hold.', P),
+        button('Remove this machine', () => removeSign(machine, '')), button('Back', () => list()));
+      return;
+    }
+    show(`Could someone other than you still use ${m.name}?`,
+      el('p', 'It could if it works or could be made to work, it has not been wiped, and it is not in your hands. Your passkey signs the removal, and from then on your machines and your colleagues refuse it.', P),
+      button('Yes, or I do not know', () => removePropose(machine, 'others')),
+      button('No: it was wiped or destroyed', () => removePropose(machine, 'wiped')),
+      button('No: it is in my hands', () => removePropose(machine, 'held')),
+      button('Back', () => list()),
+      el('p', 'A machine in your hands is asked to erase its key the next time it answers.', DIM));
+  }
+
+  // Each room the machine proposes says which of the removed machine's turns is the last that counts
+  // and lists its newest turns there, newest first, with none of them as the earliest choice (D-220).
+  async function removePropose(machine, answer, msg) {
+    const p = await api.post('/machines/remove/propose', { machine, answer });
+    if (p.error) { list(p.error); return; }
+    const rooms = p.rooms || [];
+    if (!rooms.length) { removeSign(machine, answer); return; }
+    const picked = rooms.map((r) => r.proposed);
+    const blocks = rooms.map((r, i) => {
+      const block = el('div', undefined, 'margin:0 0 12px');
+      const says = el('span', cutoffSentence(r, r.proposed));
+      const head = el('p', undefined, P);
+      head.append(el('b', r.roomName), ': ', says);
+      block.append(head);
+      const choice = (value, checked, text) => {
+        const label = el('label', undefined, 'display:block;margin:2px 0');
+        const x = el('input');
+        x.type = 'radio';
+        x.name = 'cut' + i;
+        x.value = String(value);
+        x.checked = checked;
+        x.onchange = () => { picked[i] = value; says.textContent = cutoffSentence(r, value); };
+        label.append(x, ' ', text);
+        return label;
+      };
+      const at = shownTurn(r, r.proposed);
+      (r.turns || []).forEach((t, k) => {
+        block.append(choice(turnValue(r, k), k === at, `${turnTime(t.at)} · ${t.kind === 'USER_PROMPT' ? 'prompt' : 'assistant'} ${t.outline ? 'text not yet on this machine' : t.text}`));
+      });
+      block.append(choice(0, r.proposed <= 0, 'None of its turns'));
+      return block;
+    });
+    show(`Remove ${p.name}: where its turns stop counting, room by room.`,
+      el('p', (answer === 'others'
+        ? 'Someone other than you could be using it, so none of its turns count unless you pick one. Pick a turn only if you are sure that turn and every one before it were yours.'
+        : 'Each room counts its turns up to the last one held here. You can pick an earlier turn, but never a later one.')
+        + ' If you change none, each of your machines marks the rooms it holds this way.', DIM),
+      ...blocks,
+      button(`Remove ${p.name}`, () => {
+        const cutoffs = {};
+        let changed = false;
+        rooms.forEach((r, i) => { cutoffs[r.room] = picked[i]; changed = changed || picked[i] !== r.proposed; });
+        removeSign(machine, answer, changed ? cutoffs : null, (e) => removePropose(machine, answer, e));
+      }),
+      button('Back', () => list()), ...errorLine(msg));
+  }
+
+  async function removeSign(machine, answer, cutoffs, onError) {
+    const body = { machine, answer };
+    if (cutoffs) body.cutoffs = cutoffs;
+    if (removeNext) body.nextDefault = removeNext;
+    sign(await api.post('/machines/remove', body), onError || ((e) => list(e)));
+  }
+
+  // The signing page sent the user back with the passkey's signature, which the machine checks
+  // against the record it waits on, and either asks for the next record or finishes the act.
+  async function signedNow(s) {
+    show('Your machines', el('p', 'Giving your machine your passkey\'s signature…'));
+    const res = await api.post('/identity/passkey/signed', {
+      id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON, signature: s.signature,
+    });
+    sign(res, (e) => list(e));
+  }
+
+  if (signed) signedNow(signed); else list();
+}
