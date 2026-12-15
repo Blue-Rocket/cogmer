@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The page that removes the user's default first asks which of the user's other machines becomes
 // the default, proposing a hosted machine when the user has one and otherwise the computer that
-// last wrote a turn, never one the user declined, and records the choice before it makes the
-// removal (D-443, the user's first machine is their default machine until the user designates
-// another).
+// last wrote a turn, never one the user declined, and the removal notice names the choice (D-443,
+// the user's first machine is their default machine until the user designates another).
 
 // proposeOn is what m's removal page is told before it asks anything about removing machine.
 func proposeOn(t *testing.T, m *machine, machine string) removeProposeResponse {
@@ -46,68 +46,156 @@ func recordOrder(t *testing.T, m *machine) (kinds []string, bodies []string) {
 	return kinds, bodies
 }
 
-// Removing the default from another machine's page with the next default chosen records a
-// designation of that machine one above the highest seen, before the removal notice, so that the
-// designation reaches the user's other machines no later than the notice, and the default is then
-// the chosen machine. A removal of the default that names no next default is refused while another
-// machine could be the default.
-func TestRemovingTheDefaultRecordsTheChosenNextDefaultBeforeTheNotice(t *testing.T) {
+// removeDefaultOn has m's page remove machine, the user's default, with next as the next default
+// and answer as whether someone other than the user could still use it, and gives the notice the
+// page sent to the signing page and what the page is told once the passkey signed it.
+func removeDefaultOn(t *testing.T, m *machine, p *softPasskey, machine, answer, next string) (Removal, identityResult) {
+	t.Helper()
+	var page passkeyPage
+	m.local(t, "/machines/remove", removeRequest{Machine: machine, Answer: answer, NextDefault: next}, &page)
+	if page.Status != "sign" || page.Error != "" {
+		t.Fatalf("the page was not sent to the signing page to remove the default: %+v", page)
+	}
+	raw, _ := json.Marshal(page.Record)
+	var notice Removal
+	if err := json.Unmarshal(raw, &notice); err != nil {
+		t.Fatal(err)
+	}
+	var res identityResult
+	m.localSign(t, p, page.Credential, page, &res)
+	return notice, res
+}
+
+// Removing the default with the next default chosen puts the next default in the notice the
+// passkey signs, so that a notice whose next default is changed after the tap does not verify, and
+// records no designation beside it, and the default is then the chosen machine. A removal of the
+// default that names no next default is refused while another machine could be the default (D-443,
+// the user's first machine is their default machine until the user designates another; D-220, a
+// removal is a notice, and each room's cutoff is an event the user's machines post).
+func TestRemovingTheDefaultCarriesTheNextDefaultInTheSignedNotice(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keepAddresses(t, a, b)
 	exchangeOn(t, b)
 	b.d.settleDefault()
-	if def := b.d.members.defaultMachine(b.d.id.User); def != a.d.id.PeerID {
+	user, laptop, desk := b.d.id.User, a.d.id.PeerID, b.d.id.PeerID
+	if def := b.d.members.defaultMachine(user); def != laptop {
 		t.Fatalf("the desk finds the default %s, not the laptop, so this test shows nothing", PeerName(def))
 	}
-	got := proposeOn(t, b, a.d.id.PeerID)
-	if !got.AsksNextDefault || len(got.NextDefaults) != 1 || got.NextDefaults[0].Machine != b.d.id.PeerID {
+	got := proposeOn(t, b, laptop)
+	if !got.AsksNextDefault || len(got.NextDefaults) != 1 || got.NextDefaults[0].Machine != desk {
 		t.Fatalf("the page is not asked for the next default, with the desk its one choice: %+v", got)
 	}
-
 	var refused passkeyPage
-	b.local(t, "/machines/remove", removeRequest{Machine: a.d.id.PeerID, Answer: removeHeld}, &refused)
+	b.local(t, "/machines/remove", removeRequest{Machine: laptop, Answer: removeHeld}, &refused)
 	if refused.Error == "" || refused.Status == "sign" {
 		t.Fatalf("a removal of the default naming no next default was sent to the signing page: %+v", refused)
 	}
 
-	before := b.d.members.listCounter(b.d.id.User, entryDefault)
-	var page passkeyPage
-	b.local(t, "/machines/remove", removeRequest{Machine: a.d.id.PeerID, Answer: removeHeld, NextDefault: b.d.id.PeerID}, &page)
-	if page.Status != "sign" || page.Error != "" {
-		t.Fatalf("the page was not sent to the signing page to remove the default: %+v", page)
+	before := len(designations(t, b.d.members, user))
+	sent, res := removeDefaultOn(t, b, p, laptop, removeHeld, desk)
+	if sent.NextDefault != desk {
+		t.Fatalf("the notice sent to the signing page names the next default %q, not the desk", sent.NextDefault)
 	}
-	var res identityResult
-	b.localSign(t, p, page.Credential, page, &res)
 	if res.Status != "removed" {
 		t.Fatalf("the removal was answered %+v", res)
 	}
 	b.d.background.Wait()
-
-	kinds, bodies := recordOrder(t, b)
-	designated, removed := -1, -1
-	for i := range kinds {
-		switch kinds[i] {
-		case RecordList:
-			var c ListChange
-			if json.Unmarshal([]byte(bodies[i]), &c) == nil && c.Entry == entryDefault && c.Signer == b.d.id.PeerID &&
-				c.Counter == before+1 && c.designee() == b.d.id.PeerID && designated < 0 {
-				designated = i
-			}
-		case RecordRemoval:
-			var n Removal
-			if json.Unmarshal([]byte(bodies[i]), &n) == nil && n.Machine == a.d.id.PeerID {
-				removed = i
-			}
+	var kept Removal
+	for _, r := range b.d.members.UserState(user, nil).Removals {
+		if r.Machine == laptop {
+			kept = r
 		}
 	}
-	if designated < 0 {
-		t.Fatalf("no designation of the desk with counter %d was recorded: %+v", before+1, designations(t, b.d.members, b.d.id.User))
+	if kept.NextDefault != desk || kept.Verify() != nil {
+		t.Fatalf("the notice kept does not verify naming the desk as the next default: %+v", kept)
 	}
-	if removed < 0 || designated > removed {
-		t.Errorf("the designation was stored at %d and the removal notice at %d, not the designation first", designated, removed)
+	forged := kept
+	forged.NextDefault = stateKeyFrom("someone/else").id
+	if forged.Verify() == nil {
+		t.Error("a notice whose next default was changed after the passkey signed it verified")
 	}
-	if def := b.d.members.defaultMachine(b.d.id.User); def != b.d.id.PeerID {
+	if n := len(designations(t, b.d.members, user)); n != before {
+		t.Errorf("the removal recorded %d designations beside the notice", n-before)
+	}
+	if def := b.d.members.defaultMachine(user); def != desk {
 		t.Errorf("after the removal the default is %s, not the desk", PeerName(def))
+	}
+	// A designation the user makes later outranks the notice's next default.
+	if c := b.d.members.listCounter(user, entryDefault); c < 2 {
+		t.Errorf("the highest counter seen for the default is %d, below the notice's next default", c)
+	}
+}
+
+// When the default removes itself on its own page, the notice names the machine the user chose,
+// and every machine that takes the notice settles the default on it whatever order the notice and
+// the designations reach it: with three machines, the desk, which holds a designation of itself
+// that still counts, never becomes the default in place of the spare the user chose (D-443, the
+// user's first machine is their default machine until the user designates another).
+func TestADefaultThatRemovesItselfLeavesTheChosenMachineTheDefaultEverywhere(t *testing.T) {
+	a, b, p := twoPasskeyMachines(t)
+	c := newMachine(t)
+	addMachine(t, a, c, "spare")
+	keepAddresses(t, a, b, c)
+	exchangeOn(t, b)
+	exchangeOn(t, c)
+	a.d.afterRetire = func() {}
+	user, laptop, desk, spare := a.d.id.User, a.d.id.PeerID, b.d.id.PeerID, c.d.id.PeerID
+	if a.d.members.defaultMachine(user) != laptop {
+		t.Fatal("the laptop is not the default, so this test shows nothing")
+	}
+	// The desk holds a designation of itself, as a machine that once held none writes, which
+	// counts after the laptop's removal and would make it the default.
+	if err := b.d.members.writeListChangeAt(b.d.id, entryDefault, desk, 0); err != nil {
+		t.Fatal(err)
+	}
+	notice, res := removeDefaultOn(t, a, p, laptop, "", spare)
+	if res.Status != "removed" || notice.NextDefault != spare {
+		t.Fatalf("the laptop's removal of itself naming the spare was answered %+v with %+v", res, notice)
+	}
+	a.d.background.Wait()
+
+	kinds, bodies := recordOrder(t, a)
+	_, deskChanges, _ := b.d.members.IdentityRecords(user)
+	var custody, lists, removals [][2]string
+	for i, k := range kinds {
+		switch k {
+		case RecordCustody:
+			custody = append(custody, [2]string{k, bodies[i]})
+		case RecordList:
+			lists = append(lists, [2]string{k, bodies[i]})
+		case RecordRemoval:
+			removals = append(removals, [2]string{k, bodies[i]})
+		}
+	}
+	for _, ch := range deskChanges {
+		if ch.Signer == desk && ch.Entry == entryDefault {
+			raw, _ := json.Marshal(ch)
+			lists = append(lists, [2]string{RecordList, string(raw)})
+		}
+	}
+	for name, order := range map[string][][][2]string{
+		"the notice first":       {custody, removals, lists},
+		"the designations first": {custody, lists, removals},
+	} {
+		m := testMembership(t)
+		for _, group := range order {
+			for _, r := range group {
+				if _, _, err := m.PutIdentityRecord(r[0], user, []byte(r[1])); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+		}
+		if def := m.defaultMachine(user); def != spare {
+			t.Errorf("with %s the default settles on %s, not the spare", name, PeerName(def))
+		}
+	}
+
+	a.d.pushIdentityRecords(time.Now())
+	for _, m := range []*machine{b, c} {
+		m.d.settleDefault()
+		if def := m.d.members.defaultMachine(user); def != spare {
+			t.Errorf("on %s the default is %s, not the spare", m.d.id.MachineID, PeerName(def))
+		}
 	}
 }
 
@@ -162,39 +250,47 @@ func TestTheRemovalPageProposesAHostedMachineThenTheComputerThatLastWroteAndNeve
 	}
 }
 
-// A user removing their last machine that counts is told that they will have no default until they
-// add a machine, and the removal is made with no designation recorded.
-func TestRemovingTheLastMachineThatCountsLeavesNoDefault(t *testing.T) {
+// A user whose default is their only machine that counts cannot remove it: the page is told to
+// have the user add a machine first, and the removal is refused, until another machine is added,
+// which the page then offers as the next default. The user, on 2026-12-15, of a stolen laptop that
+// is their only machine: "no, they should add a new machine" (D-443, the user's first machine is
+// their default machine until the user designates another).
+func TestRemovingTheOnlyMachineThatCountsIsRefusedUntilAnotherIsAdded(t *testing.T) {
 	a, p := newMachine(t), newSoftPasskey(t)
 	user := makePasskeyUser(t, a, p)
 	if a.d.members.defaultMachine(user) != a.d.id.PeerID {
 		t.Fatal("the only machine is not the default, so this test shows nothing")
 	}
-	got := proposeOn(t, a, a.d.id.PeerID)
-	if !got.AsksNextDefault || len(got.NextDefaults) != 0 || got.NextDefault != "" {
-		t.Fatalf("the page is not told that no machine could be the next default: %+v", got)
+	var told removeProposeResponse
+	a.local(t, "/machines/remove/propose", removeRequest{Machine: a.d.id.PeerID}, &told)
+	if !strings.Contains(told.Error, "Add a machine first") {
+		t.Fatalf("the page is not told to have the user add a machine first: %+v", told)
 	}
-	shown := removeOnPage(t, a, got, a.d.id.PeerID)
-	if !strings.Contains(shown.Shown, "you will have no default machine until you add one") {
-		t.Errorf("the page does not say the user will have no default:\n%s", shown.Shown)
+	shown := removeOnPage(t, a, told, a.d.id.PeerID)
+	if !strings.Contains(shown.Shown, "Add a machine first") {
+		t.Errorf("the page does not tell the user to add a machine first:\n%s", shown.Shown)
 	}
-	before := len(designations(t, a.d.members, user))
-	body := shown.removal(t)
+	for _, x := range shown.Posted {
+		if x.Path == "/machines/remove" {
+			t.Errorf("the page posted a removal: %s", x.Body)
+		}
+	}
 	var page passkeyPage
-	a.local(t, "/machines/remove", body, &page)
-	if page.Status != "sign" || page.Error != "" {
-		t.Fatalf("the page was not sent to the signing page to remove the last machine: %+v", page)
+	a.local(t, "/machines/remove", removeRequest{Machine: a.d.id.PeerID}, &page)
+	if page.Error == "" || page.Status == "sign" {
+		t.Fatalf("the removal of the only machine was sent to the signing page: %+v", page)
 	}
-	var res identityResult
-	a.localSign(t, p, page.Credential, page, &res)
-	if res.Status != "removed" {
-		t.Fatalf("the removal was answered %+v", res)
+
+	b := newMachine(t)
+	addMachine(t, a, b, "desk")
+	got := proposeOn(t, a, a.d.id.PeerID)
+	if !got.AsksNextDefault || len(got.NextDefaults) != 1 || got.NextDefaults[0].Machine != b.d.id.PeerID {
+		t.Fatalf("once a machine is added the page is not offered it as the next default: %+v", got)
 	}
-	if n := len(designations(t, a.d.members, user)); n != before {
-		t.Errorf("the removal recorded %d designations", n-before)
-	}
-	if def := a.d.members.defaultMachine(user); def != "" {
-		t.Errorf("after the last machine's removal the default is %s", PeerName(def))
+	var added passkeyPage
+	a.local(t, "/machines/remove", removeRequest{Machine: a.d.id.PeerID, NextDefault: b.d.id.PeerID}, &added)
+	if added.Status != "sign" || added.Error != "" {
+		t.Errorf("once a machine is added the removal naming it was not sent to the signing page: %+v", added)
 	}
 }
 
@@ -259,6 +355,7 @@ const tick = () => new Promise(r => setTimeout(r, 50));
 vm.runInThisContext(script);
 (async () => {
   await tick();
+  const listed = els.stage.innerHTML;
   const buttons = els['[data-remove]'] || {};
   buttons[machine].onclick();
   await tick();
@@ -267,13 +364,15 @@ vm.runInThisContext(script);
   await tick();
   for (const b of ['plain', 'held']) if (els[b] && els.stage.innerHTML.includes('id="' + b + '"')) { els[b].onclick(); break; }
   await tick();
-  process.stdout.write(JSON.stringify({ shown, offered: Object.keys(buttons), posted }), () => process.exit(0));
+  process.stdout.write(JSON.stringify({ listed, shown, offered: Object.keys(buttons), posted }), () => process.exit(0));
 })();
 `
 
-// removalPage is what the removal page showed first and what it posted.
+// removalPage is what the machines page listed, what the removal page showed first and what it
+// posted.
 type removalPage struct {
 	choosePage
+	Listed string `json:"listed"`
 }
 
 // removal is the body the page posted to make the removal.
@@ -320,5 +419,6 @@ func removeOnPage(t *testing.T, m *machine, propose removeProposeResponse, machi
 		t.Fatalf("%v in %s", err, out)
 	}
 	got.Shown = strings.Join(strings.Fields(got.Shown), " ")
+	got.Listed = strings.Join(strings.Fields(got.Listed), " ")
 	return got
 }

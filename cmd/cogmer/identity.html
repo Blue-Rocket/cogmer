@@ -467,15 +467,26 @@ function reachText(m){
   return m.reach || '';
 }
 
+// A cloud session's page lists the user's machines with Remove alone: a cloud session is none of
+// the user's machines, so it adds, renames and makes the default none of them (D-230, a cloud task
+// or a cloud session is never a machine of the user's own), and its removal page offers no choice of
+// where a machine's turns stop counting, since it holds no room's structure (D-220, a removal is a
+// notice, and each room's cutoff is an event the user's machines post).
+function cloudMachines(msg){
+  const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b>${m.default ? ' <span class="hint">default machine</span>' : ''}</td>
+      <td class="hint">${esc(reachText(m))}</td>
+      <td><button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
+  show(`<p class="lead">This is a cloud session of ${esc(state.displayName)} (${esc(state.userName)}).</p>
+    <div class="card"><p style="margin:0">A cloud task speaks for you once you approve it with your passkey, and
+      takes your colleagues, rooms and machines from one of your own machines. You can remove a machine here. Add,
+      rename and choose your default machine on one of your own machines.</p></div>
+    <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>`);
+  document.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => removeAsk(b.dataset.remove));
+}
+
 function machines(msg){
   shownStep = '';
-  if(state.cloud){
-    show(`<p class="lead">This is a cloud session of ${esc(state.displayName)} (${esc(state.userName)}).</p>
-      <div class="card"><p style="margin:0">A cloud task speaks for you once you approve it with your passkey, and
-      takes your colleagues, rooms and machines from one of your own machines. Add, rename and remove machines on
-      one of your own machines.</p></div>`);
-    return;
-  }
+  if(state.cloud){ cloudMachines(msg); return; }
   const rows = (state.machines||[]).map(m => `<tr><td><b>${esc(m.name)}</b>${m.default ? ' <span class="hint">default machine</span>' : ''}</td>
       <td class="hint">${esc(reachText(m))}</td>
       <td>${m.default ? '' : `<button data-default="${esc(m.machine)}">Make default</button>
@@ -556,22 +567,13 @@ function removeAsk(machine){
 // machines, proposing a hosted machine when the user has one and otherwise the computer that last
 // wrote a turn, never one the user declined as the default, which is listed all the same (D-443,
 // the user's first machine is their default machine until the user designates another). With no
-// other machine, the page says the user will have no default until they add one. The choice is
-// recorded as the default just before the removal is made.
+// other machine, the daemon refuses the removal and the page says to add a machine first. The
+// removal notice names the choice, which the passkey signs with the rest of it.
 async function nextDefaultAsk(machine, msg){
   const p = await post('/machines/remove/propose', {machine}).catch(e => ({error:e.message}));
   if(p.error){ machines(p.error); return; }
   if(!p.asksNextDefault){ removeQuestion(machine); return; }
   const choices = p.nextDefaults || [];
-  if(!choices.length){
-    show(`<p class="lead">Remove ${esc(p.name)}, your default machine?</p>
-      <div class="card"><p style="margin:0 0 6px">You have no other machine to make your default, so you will have no default
-        machine until you add one. Your cloud sessions then have a room's history only from your colleagues' machines.</p>
-        <div class="row"><button id="nextOn">Continue</button><button id="back">Back</button></div></div>`);
-    el('nextOn').onclick = () => removeQuestion(machine);
-    el('back').onclick = () => machines();
-    return;
-  }
   const rows = choices.map(c => `<label class="turn"><input type="radio" name="nextDefault" value="${esc(c.machine)}"${c.machine === p.nextDefault ? ' checked' : ''}><span><b>${esc(c.name)}</b>
       <span class="hint">${c.hosted ? 'hosted' : 'computer'}</span></span></label>`).join('');
   show(`<p class="lead">${esc(p.name)} is your default machine. Which machine becomes your default?</p>

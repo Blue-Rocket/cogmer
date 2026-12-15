@@ -758,6 +758,11 @@ func (d *Daemon) handleIdentityPush(w http.ResponseWriter, r *http.Request) {
 	}
 	if isNew {
 		log.Printf("identity: %s of %s pushed by %s", req.Kind, PeerName(user), PeerName(req.PeerID))
+		// A notice of this machine's user can name the next default, which settles here at once
+		// (D-443, the user's first machine is their default machine until the user designates another).
+		if user == d.id.User {
+			d.settleDefault()
+		}
 		d.notify()
 	}
 	writeJSON(w, identityPushResponse{Protocol: wireVersion, Ack: hex.EncodeToString(hash[:])})

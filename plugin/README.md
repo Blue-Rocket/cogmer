@@ -203,7 +203,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - A cloud session you approve holds its own key. It fetches from your machines your list of
   colleagues with their labels, addresses and whether you verified them, your list of rooms, and
   your machines' names and addresses. Anything that runs in that session,
-  including the model's shell, can read its key and these lists.
+  including the model's shell, can read its key and these lists. When you remove one of your
+  machines on its page and say the machine is in your hands, it sends your default machine the
+  removal and that answer, so that your default machine asks the removed machine to erase its key.
 - A passkey identity's cloud session prints a link to a page that `cogmer.ai` serves beside the
   signing page, at `sign.cogmer.ai/sign/cloud.html`. On it you approve the session for the room with your
   passkey, and until you do, neither your colleagues' machines nor your own take part with the

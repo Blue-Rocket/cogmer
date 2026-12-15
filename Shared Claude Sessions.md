@@ -1383,8 +1383,9 @@ see what a room holds from any of their machines.
 
 ## Removing a machine, and recovering
 
-A user can remove any of their machines from the daemon's page on another one, and a
-machine can remove itself from its own page, each time with one tap of the user's passkey,
+A user can remove any of their machines from the daemon's page on another one or from a cloud
+session's page, and a machine can remove itself from its own page, each time with one tap of the
+user's passkey,
 so that a lost or stolen machine stops speaking as the
 user.
 
@@ -1408,14 +1409,24 @@ user's other machines, every colleague the removing machine knows, and the copy 
 records that the user's service keeps. Where the machine's turns stop counting is marked in each
 room as part of that room, so that a colleague learns of no room they are not in.
 
-The page that removes the user's default first has the user choose the next default among their
-other machines, proposing their hosted machine if they have one and otherwise the computer that
+Every page that removes the user's default, a cloud session's included, first has the user choose
+the next default among their other machines that are not cloud sessions, proposing their hosted machine if they have one and otherwise the computer that
 last wrote a turn, and never proposing a hosted machine the user declined as the default, though
 it lists it, so that the user's rooms stay held by one of their machines.
 
-When the user has no other machine that could be the default, the page that removes the default
-says that the user will have no default until they add a machine, so that the user knows their
-cloud sessions then have a room's history only from their colleagues' machines.
+The user's passkey signs the next default with the removal, and every one of the user's machines
+that learns of the removal takes the machine the user chose as the default, in whatever order it
+learns of the removal and of the user's other choices of default, so that the user's rooms settle
+on the machine the user chose and not on one that happened to hear first.
+
+When the user has no other machine that could be the default, no page removes the default, and the
+page tells the user to add a machine first, so that the user always has a machine that holds their
+rooms.
+
+A machine the user says is in their hands when they remove it is asked to erase its key when it
+next answers, by the machine whose page removed it or, when a cloud session's page removed it, by
+the user's default machine, so that a machine the user removed and still holds signs nothing once
+it answers.
 
 Each of the user's machines that holds a room's structure marks, when it learns of a removal, where
 the removed machine's turns stop counting there if no machine has marked it for that removal, and the
