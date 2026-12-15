@@ -534,10 +534,12 @@ const CAN_ACT = !VIEW || !!VIEW.post;
       // since a page shows an enclave only where the machine serving it holds it (D-375).
       const others=(r.machines||[]).filter(m=>!m.here).map(m=>m.name);
       const on=others.length?'your '+others.join(', your '):'';
-      if(r.elsewhere&&r.enclave){
+      // A room only the user's cloud sessions joined is held on none of the user's machines, so
+      // no page reads it.
+      if(r.elsewhere&&(r.enclave||r.cloud)){
         const d=node('div','closed');
         d.appendChild(node('div','top')).appendChild(node('span','rname',r.name));
-        d.appendChild(node('div','line','an enclave on '+on+', which shows it'));
+        d.appendChild(node('div','line',r.cloud?'joined from a cloud session, and held on none of your machines':'an enclave on '+on+', which shows it'));
         list.appendChild(d);
         continue;
       }

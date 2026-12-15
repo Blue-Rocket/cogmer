@@ -30,7 +30,8 @@ import (
 
 // The entries of the user's lists. A colleague's are colleague:<id>:label,
 // colleague:<id>:verified, colleague:<id>:forgotten and colleague:<id>:endpoints; a
-// room's are room:<id>:name, room:<id>:offer and room:<id>:machine:<machine-key>.
+// room's are room:<id>:name, room:<id>:offer, room:<id>:cloud and
+// room:<id>:machine:<machine-key>.
 // A peer identifier holds a colon (ed25519:...) and a room identifier does not, so
 // a colleague's entry splits at its last colon, since no field of a colleague holds
 // one, and a room's at the first colon after room:, since a machine's field does.
@@ -54,6 +55,12 @@ const (
 	fieldName       = "name"
 	fieldOffer      = "offer"
 	fieldMachine    = "machine:"
+	// fieldCloud is true for a room that only the user's cloud sessions have joined, which the
+	// machine that answered a session's fetch of the lists writes (D-450, the machine that answers
+	// a cloud task's fetch of the lists writes the task's rooms onto them). A cloud session is
+	// not one of the user's machines (D-230, a cloud task or a cloud session is never a machine of
+	// the user's own), so the field names no machine.
+	fieldCloud = "cloud"
 )
 
 // colleagueEntry is a colleague as their fields leave them: the label the user gave
@@ -82,8 +89,11 @@ type colleagueEntry struct {
 // list as offered, so the user can join from any machine). It holds nothing of the
 // room's guests or turns, which stay on the machines that joined (D-228).
 type roomEntry struct {
-	Name      string
-	Machines  []string
+	Name     string
+	Machines []string
+	// Cloud is whether only the user's cloud sessions have joined the room (D-450, the machine
+	// that answers a cloud task's fetch of the lists writes the task's rooms onto them).
+	Cloud     bool
 	OfferedBy string
 	Endpoint  string
 	Enclave   *EnclaveFounding
@@ -165,6 +175,8 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				var name string
 				json.Unmarshal([]byte(c.Value), &name)
 				v.Name = sanitizeRoomName(name)
+			case field == fieldCloud:
+				json.Unmarshal([]byte(c.Value), &v.Cloud)
 			case field == fieldOffer:
 				var o roomOffer
 				if json.Unmarshal([]byte(c.Value), &o) == nil {
@@ -336,6 +348,7 @@ func (m *Membership) RecordRoomOnList(id *Identity, roomID, name string, change 
 	pre := entryRoom + roomID + ":"
 	errs := []error{
 		m.writeFieldIfChanged(id, pre+fieldName, was.Name, now.Name),
+		m.writeFieldIfChanged(id, pre+fieldCloud, was.Cloud, now.Cloud),
 		m.writeFieldIfChanged(id, pre+fieldOffer, roomOffer{was.OfferedBy, was.Endpoint, was.Enclave}, roomOffer{now.OfferedBy, now.Endpoint, now.Enclave}),
 	}
 	joined := func(list []string) map[string]bool {
@@ -617,13 +630,20 @@ func (m *Membership) applyRoom(id *Identity, roomID string, v roomEntry) error {
 // holdsStructureOf reports whether this machine holds, for its structure, a room on the
 // user's lists that no session here has joined (D-442, every non-cloud machine of a user
 // holds the structure of the user's ordinary rooms). It holds a room one of the user's
-// machines joined, and not one only offered, since no machine of the user's holds an
-// offer's structure to exchange. A cloud session holds none (D-245, a cloud session takes
+// machines or cloud sessions joined (D-450, the machine that answers a cloud task's fetch of
+// the lists writes the task's rooms onto them), and not one only offered, since no machine
+// of the user's holds an offer's structure to exchange. A cloud session holds none (D-245, a cloud session takes
 // its user's lists only from one of the user's machines), and an enclave is held only on
 // a machine the enclave admits (D-374, an enclave admits only machines on computers their
 // users control or hosted by operators it allows).
 func (m *Membership) holdsStructureOf(id *Identity, roomID string, v roomEntry) bool {
-	if len(v.Machines) == 0 || id.Chain.IsTask() || inCloudContainer() {
+	if (len(v.Machines) == 0 && !v.Cloud) || id.Chain.IsTask() || inCloudContainer() {
+		return false
+	}
+	// An enclave that only the user's cloud sessions joined is held for its structure nowhere, since
+	// its structure reaches no machine of the user's until one joins it (D-442, every non-cloud
+	// machine of a user holds the structure of the user's ordinary rooms).
+	if len(v.Machines) == 0 && (v.Enclave != nil || m.IsEnclave(roomID)) {
 		return false
 	}
 	var custodians []string

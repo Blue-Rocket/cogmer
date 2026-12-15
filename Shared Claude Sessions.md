@@ -686,6 +686,10 @@ A cloud session learns its user's colleagues and rooms from one of the
 user's machines, and shares nothing until it reaches one, so that the user's lists are kept
 only on the user's own machines.
 
+A room a cloud session creates or joins goes on the user's room list when the session first
+reaches one of the user's machines after creating or joining it, so that the user's machines know
+the room after the session ends.
+
 A user is told that a colleague's cloud session holds that colleague's list of colleagues, with the
 label the colleague gave the user and the addresses at which the user's machines are reached, and
 that anything running in the session, its model's shell included, can read it, so that a user knows
@@ -1307,7 +1311,8 @@ Renaming a colleague changes nothing about whether they are verified or which ro
 are in, so that a name never grants or removes trust.
 
 A user's room list holds each room the user is a guest of, with its name, its
-identifier and which of the user's machines have joined it, and holds none of its
+identifier, and which of the user's machines have joined it or that only the user's cloud
+sessions have, and holds none of its
 guests or turns, so that a session on any of the user's machines can join the room by
 name while its conversation is on the machines that joined it and on the user's default.
 

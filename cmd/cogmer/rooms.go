@@ -43,6 +43,10 @@ type roomSummary struct {
 	Elsewhere bool   `json:"elsewhere,omitempty"`
 	RoomID    string `json:"roomId,omitempty"`
 	Enclave   bool   `json:"enclave,omitempty"`
+	// Cloud says such a room was joined only from the user's cloud sessions, and no machine of the
+	// user's holds its turns, so the page cannot read it (D-450, the machine that answers a cloud
+	// task's fetch of the user's lists writes the task's rooms onto them).
+	Cloud bool `json:"cloud,omitempty"`
 }
 
 // roomMachine is one of the user's machines that joined a room: the name its user gave it, its key
@@ -54,7 +58,7 @@ type roomMachine struct {
 }
 
 // roomSummaries lists every room on this machine, and every other room on the user's room list
-// that another of the user's machines joined, the most recently active first and rooms with no
+// that another of the user's machines or a cloud session of the user's joined, the most recently active first and rooms with no
 // turn last, by name among equals. A cloud session's daemon lists only the rooms it holds, since
 // its page is the session's own (D-382).
 func (d *Daemon) roomSummaries() ([]roomSummary, error) {
@@ -80,11 +84,11 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 		out = append(out, s)
 	}
 	for id, v := range listed {
-		if held[id] || len(v.Machines) == 0 {
+		if held[id] || (len(v.Machines) == 0 && !v.Cloud) {
 			continue
 		}
 		out = append(out, roomSummary{Name: firstNonEmpty(v.Name, id), RoomID: id, Elsewhere: true,
-			Enclave: v.Enclave != nil, Machines: d.roomMachines(v.Machines, machines)})
+			Enclave: v.Enclave != nil, Machines: d.roomMachines(v.Machines, machines), Cloud: v.Cloud && len(v.Machines) == 0})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].LastAt != out[j].LastAt {

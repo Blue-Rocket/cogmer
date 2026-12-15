@@ -109,6 +109,10 @@ type cloudSession struct {
 	refused      bool
 	refusedSince time.Time
 	told         map[string]bool
+	// sentRooms is the rooms the last fetch named, so that a room the task founds or joins is
+	// sent at the next round rather than at the next fetch due (D-450, the machine that answers a
+	// cloud task's fetch of the user's lists writes the task's rooms onto them).
+	sentRooms string
 }
 
 // ensureCloudLoop starts the loop that asks for the user's lists, once: when the daemon
@@ -146,8 +150,9 @@ func (d *Daemon) cloudRound(now time.Time) {
 	}
 	c.paused = paused
 	c.mu.Unlock()
+	rooms := taskRoomsKey(d.heldTaskRooms())
 	c.mu.Lock()
-	due := !now.Before(c.nextFetch)
+	due := !now.Before(c.nextFetch) || rooms != c.sentRooms
 	c.mu.Unlock()
 	if !due {
 		return
@@ -155,6 +160,9 @@ func (d *Daemon) cloudRound(now time.Time) {
 	from, err := d.fetchUserLists()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// Taken whether or not the fetch succeeded, so that a failing round is tried again at the
+	// rate for a failure.
+	c.sentRooms = rooms
 	if err != nil {
 		var le *listsError
 		all := errors.As(err, &le) && le.allRefused
@@ -264,6 +272,48 @@ const selfFetchTag = protocolNamespace + "/user-lists-fetch/v1"
 
 type selfFetchPayload struct {
 	Have []string `json:"have,omitempty"`
+	// Rooms are the rooms a cloud task holds, which the answering machine names on the user's
+	// lists when the task's chain approves the task for them (D-450, the machine that answers a
+	// cloud task's fetch of the lists writes the task's rooms onto them).
+	Rooms []taskRoom `json:"rooms,omitempty"`
+}
+
+// taskRoom is a room a cloud task holds: its identifier, its name, and for an enclave the founding
+// that proves it one (D-374, an enclave is a room type fixed at creation).
+type taskRoom struct {
+	Room    string           `json:"room"`
+	Name    string           `json:"name,omitempty"`
+	Enclave *EnclaveFounding `json:"enclave,omitempty"`
+}
+
+// taskRoomsKey is the identifiers of rooms, which a task compares with the last it sent.
+func taskRoomsKey(rooms []taskRoom) string {
+	ids := make([]string, 0, len(rooms))
+	for _, r := range rooms {
+		ids = append(ids, r.Room)
+	}
+	return strings.Join(uniqueSorted(ids), " ")
+}
+
+// heldTaskRooms is each room this task holds, as its fetch of the lists names it. An enclave whose
+// founding the task's store does not yet hold is left out, so that no machine takes it for an
+// ordinary room.
+func (d *Daemon) heldTaskRooms() []taskRoom {
+	rooms, err := d.members.Rooms()
+	if err != nil {
+		return nil
+	}
+	var out []taskRoom
+	for _, r := range rooms {
+		t := taskRoom{Room: r.RoomID, Name: r.RoomName}
+		if d.members.IsEnclave(r.RoomID) {
+			if t.Enclave = d.enclaveFounding(r.RoomID); t.Enclave == nil {
+				continue
+			}
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // selfFetchResponse is a machine's answer: the header it signs, the chain by which it
@@ -290,6 +340,9 @@ func (d *Daemon) fetchListsFrom(m cloudMachine) error {
 	var p selfFetchPayload
 	for _, r := range d.members.storedSelfRecords(id.User) {
 		p.Have = append(p.Have, r.Hash)
+	}
+	if id.Chain.IsTask() {
+		p.Rooms = d.heldTaskRooms()
 	}
 	payload, err := json.Marshal(p)
 	if err != nil {
@@ -507,6 +560,16 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.markPeerHeardFrom(req.Signer)
+	var renewal *TaskRenewal
+	if req.Chain.IsTask() {
+		if link, err := d.members.UserState(id.User, req.Chain).Check(*req.Chain, req.Signer); err == nil {
+			renewal = d.renewalFor(link, time.Now())
+			// Written before the lists are counted, so that the answer carries the change.
+			if err := d.recordTaskRooms(*req.Chain, req.Signer, p.Rooms); err != nil {
+				log.Printf("lists: the rooms of a cloud task of yours were not all written to your room list: %v", err)
+			}
+		}
+	}
 	version, err := d.members.listsVersion(id.User)
 	if err != nil {
 		http.Error(w, "the lists could not be read", http.StatusInternalServerError)
@@ -523,12 +586,89 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Machines = d.ownMachinesForCloud()
-	if req.Chain.IsTask() {
-		if link, err := d.members.UserState(id.User, req.Chain).Check(*req.Chain, req.Signer); err == nil {
-			out.Renewal = d.renewalFor(link, time.Now())
-		}
-	}
+	out.Renewal = renewal
 	writeJSON(w, out)
+}
+
+// recordTaskRooms writes onto the user's lists, with this machine's key, each room that the
+// chain of signer, a cloud task of this machine's user, approves it for and that the lists do
+// not name as joined: the room its passkey's certificate founds or joins, and each room a join
+// record names (D-450, the machine that answers a cloud task's fetch of the lists writes the
+// task's rooms onto them; D-386, a cloud task is certified by one passkey assertion that also
+// approves it for its first room; D-381, a passkey user's cloud session takes part in a room only
+// with a record their passkey signs for that session and room). The entry marks the room as
+// joined only from the user's cloud sessions and names no machine, since a task is none of the
+// user's machines (D-230, a cloud task or a cloud session is never a machine of the user's own),
+// so that every machine of the user's that is not a cloud session records an ordinary room as one
+// it holds for its structure (D-442, every non-cloud machine of a user holds the structure of the
+// user's ordinary rooms). A task whose certificate has run out gets no room written. A room is written only once the task names it among the rooms it holds, so that a
+// room whose founding failed is never written, and an enclave only with the founding that proves
+// it one. A room the task founds is ordinary, since a task founds no enclave. The task fetches the
+// lists at its next round once it founds or joins a room (cloudRound).
+// A chain of another user, one that does not verify and one whose key the user removed write
+// nothing.
+func (d *Daemon) recordTaskRooms(chain Chain, signer string, held []taskRoom) error {
+	id := d.id
+	if !id.HasUser() || id.Chain.IsTask() {
+		return nil
+	}
+	link, err := d.members.UserState(id.User, &chain).Check(chain, signer)
+	if err != nil || link.Kind != KindTask {
+		return err
+	}
+	// A task whose certificate has run out is paused, and gets no room written (D-387, the
+	// user's machines renew a cloud task's certificate for three days at a time, and a task none
+	// renews pauses its sharing).
+	if link.LiveAt(time.Now()) != nil {
+		return nil
+	}
+	holds := map[string]taskRoom{}
+	for _, t := range held {
+		holds[t.Room] = t
+	}
+	founded := ""
+	if chain.Task.Founds != "" {
+		founded = chain.Task.RoomFor(id.User)
+	}
+	rooms := []string{chain.Task.RoomFor(id.User)}
+	for _, j := range chain.Joins {
+		rooms = append(rooms, j.Room)
+	}
+	listed := d.members.lists(id.User).rooms
+	wrote := false
+	var errs []error
+	for _, room := range uniqueSorted(rooms) {
+		t, ok := holds[room]
+		if !ok {
+			continue
+		}
+		if t.Enclave != nil && (room == founded || !t.Enclave.founds(room)) {
+			continue
+		}
+		v := listed[room]
+		name := ""
+		if v.Name == "" && t.Name != "" && sanitizeRoomName(t.Name) == t.Name {
+			name = t.Name
+		}
+		joined := len(v.Machines) > 0 || v.Cloud
+		if joined && name == "" && (v.Enclave != nil || t.Enclave == nil) {
+			continue
+		}
+		wrote = true
+		errs = append(errs, d.members.RecordRoomOnList(id, room, name, func(e *roomEntry) {
+			if len(e.Machines) == 0 {
+				e.Cloud = true
+			}
+			e.OfferedBy, e.Endpoint = "", ""
+			if e.Enclave == nil && t.Enclave != nil {
+				e.Enclave = t.Enclave
+			}
+		}))
+	}
+	if wrote {
+		errs = append(errs, d.members.ApplyUserLists(id))
+	}
+	return errors.Join(errs...)
 }
 
 // cloudSchema is membership.db's record of the version of the user's lists: on a
