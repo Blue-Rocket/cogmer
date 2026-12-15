@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
@@ -32,14 +33,16 @@ import (
 // signing page returns a signature to a hosted machine's page for a passkey made elsewhere (D-309, a user's master key is a passkey for their domain's site),
 // and the user's stamp, which the copy files only when it stamps the user, so that a machine that
 // goes on with none of the user's machines answering takes it from the copy (D-370, a passkey user
-// counts only with a stamp from cogmer's stamp service).
+// counts only with a stamp from cogmer's stamp service). A filing may instead carry removal notices
+// the filing machine made, retirements included, which the copy files only when each verifies
+// under the user's key, and after which it leaves the machine each removes out of every lookup.
 //
 // The copy keeps at most 64 machines under a user, the custody record of each machine key with the
 // highest serial (D-224, a conflict between identity records goes to the higher serial, then to the
 // lowest hash), drops no machine a filing leaves out, and answers a lookup with every machine it
 // holds. A reader keeps only the machines whose custody record verifies (machineKeys).
 type chainDirectory interface {
-	Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine) error
+	Publish(user, credential string, hosting []Hosting, stamp *UserStamp, machine *FiledMachine, removals []Removal) error
 	Lookup(credential string) ([]filedChain, error)
 }
 
@@ -122,11 +125,49 @@ func (d *Daemon) publishChain() {
 	if h := d.id.Chain.Hosting; h != nil {
 		hosting = []Hosting{*h}
 	}
-	if err := d.directory.Publish(d.id.User, d.id.Passkey, hosting, own.Stamp, machine); err != nil {
+	if err := d.directory.Publish(d.id.User, d.id.Passkey, hosting, own.Stamp, machine, nil); err != nil {
 		log.Printf("identity: the copy of your keys at %s was not updated: %v", d.domain(), err)
 		return
 	}
 	d.markFiled(machine)
+}
+
+// oweFiling records that the removal notice with hash h, which this machine made, is owed to the
+// domain's copy of chains, so that the operator of the user's domain learns that the machine is
+// removed and leaves it out of every lookup (D-402, every machine's custody record is filed with
+// the domain's copy of chains). The notice is sent at the intervals, and for no more than the week
+// of failed attempts, that bound every record (D-268, a record is owed to no removed machine and
+// for no more than a week of failed attempts). A machine that files nothing, having no copy or no
+// passkey's credential, owes nothing.
+func (d *Daemon) oweFiling(h [32]byte) error {
+	if d.directory == nil || !d.id.HasUser() || !IsP256ID(d.id.User) || d.id.Passkey == "" {
+		return nil
+	}
+	if _, err := d.members.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind)
+		VALUES (?, ?, ?, ?)`, hex.EncodeToString(h[:]), RecordRemoval, d.domain(), pushToCopy); err != nil {
+		return err
+	}
+	return d.members.stampQueued(time.Now())
+}
+
+// fileNotice files the removal notice p owes with the domain's copy of chains, and reports whether
+// the copy took it, which a 2xx answer says.
+func (d *Daemon) fileNotice(p owedPush) bool {
+	if d.directory == nil || !d.id.HasUser() || d.id.Passkey == "" {
+		return false
+	}
+	var h [32]byte
+	b, err := hex.DecodeString(p.Hash)
+	if err != nil || len(b) != 32 {
+		return false
+	}
+	copy(h[:], b)
+	_, body, ok, err := d.members.IdentityRecordByHash(h)
+	var notice Removal
+	if err != nil || !ok || json.Unmarshal(body, &notice) != nil {
+		return false
+	}
+	return d.directory.Publish(d.id.User, d.id.Passkey, nil, nil, nil, []Removal{notice}) == nil
 }
 
 // ownFiling is this machine's custody record, or nil for a cloud session or a machine whose chain

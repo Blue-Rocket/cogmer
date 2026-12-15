@@ -190,7 +190,7 @@ func TestAClaimMakesAHostedMachinesFirstIdentityOnce(t *testing.T) {
 }
 
 // chainCopy is the copy at cogmer.ai as the hosting service serves it: POST /chains/<credential>
-// with a body of exactly user, chain and hosting files a chain, and GET answers every chain filed
+// with a body of no fields but user, hosting, stamp, machines and removals files them, and GET answers every chain filed
 // under the credential as a JSON array, 404 when there is none, with a refusal as {"error"}. It
 // files with fakeDirectory's checks.
 type chainCopy struct {
@@ -216,7 +216,7 @@ func newChainCopy(t *testing.T) *chainCopy {
 			return
 		}
 		for k := range raw {
-			if k != "user" && k != "hosting" && k != "stamp" && k != "machines" {
+			if k != "user" && k != "hosting" && k != "stamp" && k != "machines" && k != "removals" {
 				refuse(w, http.StatusBadRequest, "the body has a field "+k)
 				return
 			}
@@ -226,14 +226,15 @@ func newChainCopy(t *testing.T) *chainCopy {
 			Hosting  []Hosting      `json:"hosting"`
 			Stamp    *UserStamp     `json:"stamp"`
 			Machines []FiledMachine `json:"machines"`
+			Removals []Removal      `json:"removals"`
 		}
 		b, _ := json.Marshal(raw)
 		_ = json.Unmarshal(b, &req)
 		c.mu.Lock()
 		c.posts = append(c.posts, r.PathValue("credential"))
 		c.mu.Unlock()
-		if err := store.Publish(req.User, r.PathValue("credential"), req.Hosting, req.Stamp, firstFiled(req.Machines)); err != nil {
-			refuse(w, http.StatusForbidden, "the custody record does not verify under its user's passkey: "+err.Error())
+		if err := store.Publish(req.User, r.PathValue("credential"), req.Hosting, req.Stamp, firstFiled(req.Machines), req.Removals); err != nil {
+			refuse(w, http.StatusForbidden, "the filing does not verify under its user's passkey: "+err.Error())
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -278,7 +279,7 @@ func TestTheChainCopyClientFilesInTheCopysEncoding(t *testing.T) {
 	}
 	unsigned := *m.d.id.Chain.Custody
 	unsigned.Signature = ""
-	if err := dir.Publish(user, "Y3JlZA", nil, nil, &FiledMachine{Custody: unsigned}); err == nil || !strings.Contains(err.Error(), "does not verify") {
+	if err := dir.Publish(user, "Y3JlZA", nil, nil, &FiledMachine{Custody: unsigned}, nil); err == nil || !strings.Contains(err.Error(), "does not verify") {
 		t.Errorf("a refused filing gave %v", err)
 	}
 }

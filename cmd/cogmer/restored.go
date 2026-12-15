@@ -264,15 +264,19 @@ func (d *Daemon) retirementFor() (Removal, bool) {
 	return r, err == nil
 }
 
-// keepRestore keeps the retirement the passkey signed and then puts the custody record into this
-// machine's chain, which ends the wait, so that the mark that names the old key stays until the
-// retirement is kept.
+// keepRestore keeps the retirement the passkey signed, owes it to the domain's copy of chains, which
+// then leaves the old key out of every lookup (D-402, every machine's custody record is filed with
+// the domain's copy of chains), and then puts the custody record into this machine's chain, which
+// ends the wait, so that the mark that names the old key stays until the retirement is kept.
 func (d *Daemon) keepRestore(p restorePair) error {
 	raw, err := json.Marshal(p.Retirement)
 	if err != nil {
 		return err
 	}
 	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, d.id.User, raw); err != nil {
+		return err
+	}
+	if err := d.oweFiling(p.Retirement.Hash()); err != nil {
 		return err
 	}
 	return d.setOwnCustody(p.Custody)

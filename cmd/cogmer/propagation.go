@@ -49,8 +49,9 @@ CREATE TABLE IF NOT EXISTS identity_wants (
   PRIMARY KEY (user, want)
 );
 -- A record owed to a target until the target acknowledges it. target is a colleague's
--- user identifier, for whom one machine acknowledging counts, or one of this user's
--- own machines, each of which must (D-225). A removal notice is owed by its hash, and a
+-- user identifier, for whom one machine acknowledging counts, one of this user's
+-- own machines, each of which must (D-225), or, for a removal notice this machine made,
+-- the user's domain, whose copy of chains files it (D-402). A removal notice is owed by its hash, and a
 -- cutoff of kind cutoff by its event identifier, with the room it is an event of in
 -- room_id, which is empty for a notice (D-444, each machine of the user that finds no
 -- cutoff following from a removal notice in a room whose structure it holds posts one).
@@ -88,6 +89,10 @@ CREATE TABLE IF NOT EXISTS identity_scanned (
 const (
 	pushToUser    = "user"
 	pushToMachine = "machine"
+	// pushToCopy is a removal notice owed to the copy of chains that the user's domain keeps,
+	// whose target is the domain, which the machine that made the removal files there (D-402,
+	// every machine's custody record is filed with the domain's copy of chains).
+	pushToCopy = "copy"
 
 	// The signed request carries a room identifier, and these stand in its place for
 	// the two routes that serve no room, so that a signature made for one route, or
@@ -913,7 +918,11 @@ func (d *Daemon) pushIdentityRecords(now time.Time) int {
 			continue
 		}
 		if p.Attempts%5 == 0 {
-			log.Printf("identity: %s %.12s has not reached %s yet (attempt %d)", p.Kind, p.Hash, PeerName(p.Target), p.Attempts+1)
+			to := PeerName(p.Target)
+			if p.TargetKind == pushToCopy {
+				to = "the copy of chains at " + p.Target
+			}
+			log.Printf("identity: %s %.12s has not reached %s yet (attempt %d)", p.Kind, p.Hash, to, p.Attempts+1)
 		}
 		_ = d.members.pushFailed(p, now)
 	}
@@ -927,10 +936,14 @@ func (d *Daemon) pushIdentityRecords(now time.Time) int {
 }
 
 // pushOne sends one record to its target's machines in turn until one acknowledges it: a
-// cutoff to the colleague's machines in its room, and a removal notice to the identity route.
+// cutoff to the colleague's machines in its room, a removal notice to the identity route, and a
+// notice owed to the domain's copy of chains to the copy, whose answer of success acknowledges it.
 func (d *Daemon) pushOne(p owedPush) bool {
 	if p.Kind == pushKindCutoff {
 		return d.pushCutoff(p)
+	}
+	if p.TargetKind == pushToCopy {
+		return d.fileNotice(p)
 	}
 	var h [32]byte
 	b, err := hex.DecodeString(p.Hash)

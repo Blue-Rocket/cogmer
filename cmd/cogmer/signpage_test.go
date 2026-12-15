@@ -238,7 +238,7 @@ func signingPageReturnsOnlyWhenCertified(t *testing.T, node string) {
 	if f := dir.filed[m.d.id.Passkey]; len(f) != 1 || len(f[0].Hosting) != 0 {
 		t.Fatalf("the computer published %+v", f)
 	}
-	if err := dir.Publish(user, m.d.id.Passkey, []Hosting{ann, bob}, nil, m.d.ownFiling()); err != nil {
+	if err := dir.Publish(user, m.d.id.Passkey, []Hosting{ann, bob}, nil, m.d.ownFiling(), nil); err != nil {
 		t.Fatal(err)
 	}
 	m.d.publishChain()
