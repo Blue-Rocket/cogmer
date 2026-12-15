@@ -173,15 +173,18 @@ func TestARetirementLeavesEveryEventCountingAndCountsOnlyThroughARestore(t *test
 	}
 	next := stateKeyFrom("me/next").id
 	for name, r := range map[string]Removal{
-		"a retirement naming a next default":      {Scheme: removalScheme, User: u.id(t), Machine: m.id, Retirement: true, NextDefault: next},
-		"a next default that is the removed one":  {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefault: m.id},
-		"a next default that is no machine's key": {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefault: "laptop"},
+		"a retirement naming a next default":      {Scheme: removalScheme, User: u.id(t), Machine: m.id, Retirement: true, NextDefault: next, NextDefaultCounter: 2},
+		"a next default that is the removed one":  {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefault: m.id, NextDefaultCounter: 2},
+		"a next default that is no machine's key": {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefault: "laptop", NextDefaultCounter: 2},
+		"a next default with no counter":          {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefault: next},
+		"a counter with no next default":          {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefaultCounter: 2},
+		"a counter at the bound":                  {Scheme: removalScheme, User: u.id(t), Machine: m.id, NextDefault: next, NextDefaultCounter: maxListCounter},
 	} {
 		if r.checkShape() == nil {
 			t.Errorf("%s has a shape", name)
 		}
 	}
-	if _, err := NewChosenRemoval(u.id(t), m.id, false, "", next); err != nil {
+	if _, err := NewChosenRemoval(u.id(t), m.id, false, "", next, 2); err != nil {
 		t.Errorf("a removal naming another machine as the next default: %v", err)
 	}
 }
@@ -281,7 +284,7 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := NewChosenRemoval(user, shared, false, "", "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")
+	next, err := NewChosenRemoval(user, shared, false, "", "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,10 +296,10 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 }
 
 var frozenPasskeyHashes = map[string]string{
-	"r13":       "d5a4ef55ad3b225fcc72782739feefada8b1407b7924421b09a56403e7c3fb23",
-	"r13chose":  "c308fc5bab4c311442fb1c3c8da786efb215e26f3f29cb3012c8be07d7f8f541",
-	"r13retire": "46c67cebd5df7ff7601de98cc57727a10a18156d0db992f8d622ceb91eaf4530",
-	"r13next":   "ffc384f55c0ae6e397c6ca1b76651bc913747992cad6e885f5cf9e4ed2606c06",
+	"r13":       "23398e69c71a6160e6cdb79088c4c286afbb0977f5c8ffd083aa6183bb87f244",
+	"r13chose":  "b5fb6891fcd414c6cb61bb3e0946d731420169285f822f4ef50f88f3212bb439",
+	"r13retire": "b532ec876c00c23b2dccc7a8fce97af156e771301a1c8b73414b082dbc026f7c",
+	"r13next":   "30e66a8a6eac29558e9396a92526fa92810b835e77a23e4a8846a9f007d34c93",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to

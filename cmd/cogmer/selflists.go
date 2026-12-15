@@ -274,8 +274,8 @@ func (m *Membership) listCounter(user, entry string) uint64 {
 		}
 	}
 	if entry == entryDefault {
-		if rs, changes, err := m.IdentityRecords(user); err == nil {
-			for _, n := range noticeDesignations(user, Resolve(user, rs), changes) {
+		if rs, _, err := m.IdentityRecords(user); err == nil {
+			for _, n := range noticeDesignations(user, Resolve(user, rs)) {
 				top = max(top, n.Counter)
 			}
 		}
@@ -906,13 +906,11 @@ func listOrder(l userLists) []string {
 //
 // A removal notice that names a next default is a designation of that machine too, which the
 // user's passkey made with the removal (D-220, a removal is a notice, and each room's cutoff is an
-// event the user's machines post). Its counter is one more than the highest counter of any
-// designation naming the machine the notice removes, a list change or another notice's next
-// default, and at an equal counter it outranks a list change. Every designation that made the
-// removed machine the default stops counting with the removal, and every designation that still
-// counts and lost to one of them has a counter no higher than it, so the notice's next default
-// wins over each of them, on every machine holding the same records whatever order they came in,
-// and a designation the user makes later, one above the highest counter seen, outranks it.
+// event the user's machines post). Its counter, which the passkey signs with the notice, is one
+// more than the highest the machine serving the removal page had seen for the default, and at an
+// equal counter it outranks a list change, so the notice's next default settles alike on every
+// machine holding the same notice whatever designations reach it, and a designation the user makes
+// later, one above the highest counter seen, outranks it.
 
 // designee is the machine key a designation names, or "" for a value that is no key.
 func (c ListChange) designee() string {
@@ -959,7 +957,7 @@ func (m *Membership) defaultDesignationCounting(user string, also map[string]boo
 		}
 	}
 	c, ok := MergeListChanges(user, named)[entryDefault]
-	for _, n := range noticeDesignations(user, st, changes) {
+	for _, n := range noticeDesignations(user, st) {
 		if !counts(n.designee()) {
 			continue
 		}
@@ -975,14 +973,12 @@ func (m *Membership) defaultDesignationCounting(user string, also map[string]boo
 }
 
 // noticeDesignations is the next default of each removal notice in st that names one, as a
-// designation with no signer whose counter is one more than the highest counter of any
-// designation naming the machine the notice removes: a list change whose signature verifies, or
-// another notice's next default (D-443, the user's first machine is their default machine until
-// the user designates another). They are in the order that settles them, the higher counter first
-// and at an equal counter the notice with the lower hash, so that the first one whose machine
-// counts is the one that settles. A notice whose counter would reach maxListCounter takes the
-// highest counter below it, which nothing a machine signs outranks.
-func noticeDesignations(user string, st *UserState, changes []ListChange) []ListChange {
+// designation with no signer at the counter the notice carries, which the user's passkey signed
+// with it (D-443, the user's first machine is their default machine until the user designates
+// another). They are in the order that settles them, the higher counter first and at an equal
+// counter the notice with the lower hash, so that the first one whose machine counts is the one
+// that settles.
+func noticeDesignations(user string, st *UserState) []ListChange {
 	type notice struct {
 		hash [32]byte
 		r    Removal
@@ -993,56 +989,17 @@ func noticeDesignations(user string, st *UserState, changes []ListChange) []List
 			notices = append(notices, notice{h, r})
 		}
 	}
-	if len(notices) == 0 {
-		return nil
-	}
-	sort.Slice(notices, func(i, j int) bool { return bytes.Compare(notices[i].hash[:], notices[j].hash[:]) < 0 })
-	listed := map[string]uint64{}
-	for _, c := range changes {
-		if c.Entry != entryDefault || c.User != user || c.Counter >= maxListCounter {
-			continue
+	sort.Slice(notices, func(i, j int) bool {
+		if a, b := notices[i].r.NextDefaultCounter, notices[j].r.NextDefaultCounter; a != b {
+			return a > b
 		}
-		pub, err := PublicFromPeerID(c.Signer)
-		if err != nil || c.VerifyBy(pub) != nil {
-			continue
-		}
-		if k := c.designee(); k != "" && c.Counter > listed[k] {
-			listed[k] = c.Counter
-		}
-	}
-	counter := map[int]uint64{}
-	busy := map[int]bool{}
-	// counterOf is one more than the highest designation naming the machine notice i removes. A
-	// notice met again while its own counter is being worked out, which only notices that remove
-	// each other's next default could cause, adds nothing.
-	var counterOf func(i int) uint64
-	counterOf = func(i int) uint64 {
-		if c, ok := counter[i]; ok {
-			return c
-		}
-		if busy[i] {
-			return 0
-		}
-		busy[i] = true
-		top := listed[notices[i].r.Machine]
-		for j, o := range notices {
-			if o.r.NextDefault == notices[i].r.Machine {
-				if c := counterOf(j); c > top {
-					top = c
-				}
-			}
-		}
-		busy[i] = false
-		c := min(top+1, maxListCounter-1)
-		counter[i] = c
-		return c
-	}
+		return bytes.Compare(notices[i].hash[:], notices[j].hash[:]) < 0
+	})
 	out := make([]ListChange, len(notices))
 	for i, n := range notices {
 		value, _ := json.Marshal(n.r.NextDefault)
-		out[i] = ListChange{User: user, Entry: entryDefault, Value: string(value), Counter: counterOf(i)}
+		out[i] = ListChange{User: user, Entry: entryDefault, Value: string(value), Counter: n.r.NextDefaultCounter}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Counter > out[j].Counter })
 	return out
 }
 

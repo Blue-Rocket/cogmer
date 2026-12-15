@@ -374,7 +374,13 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	} else {
 		chosen = nil
 	}
-	notice, err := NewChosenRemoval(id.User, req.Machine, othersCanUse, servedBy, next)
+	// The next default settles one above every designation this machine has seen, as one the user
+	// makes on the machines page does (D-443).
+	var counter uint64
+	if next != "" {
+		counter = min(d.members.listCounter(id.User, entryDefault)+1, maxListCounter-1)
+	}
+	notice, err := NewChosenRemoval(id.User, req.Machine, othersCanUse, servedBy, next, counter)
 	if err != nil {
 		return passkeyPage{}, err
 	}

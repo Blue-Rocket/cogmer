@@ -33,7 +33,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	m := stateKeyFrom("ann/lost")
 	r3, _ := NewRemoval(u.id(t), m.id, true)
 	spare := stateKeyFrom("ann/spare")
-	rNext, _ := NewChosenRemoval(u.id(t), m.id, false, "", spare.id)
+	rNext, _ := NewChosenRemoval(u.id(t), m.id, false, "", spare.id, 3)
 	old := stateKeyFrom("ann/old")
 	ret, _ := NewRetirement(u.id(t), old.id)
 	newCustody := NewCustody(u.id(t), m.id, "server", 2, CustodyHosted).SignedBy(m.priv)

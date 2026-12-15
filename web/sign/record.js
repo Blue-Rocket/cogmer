@@ -54,14 +54,17 @@ export function signingBytes(r) {
     case 13:
       // A removal notice: the machine it removes, whether someone other than the user could still
       // use it, whether the user chose cutoffs and the machine that served the page, the machine
-      // that becomes the default in place of a removed default (D-443), and whether it retires a
-      // restored machine's old key, each yes or no as the number 1 or 0 (D-220).
+      // that becomes the default in place of a removed default and the counter it settles at
+      // (D-443), and whether it retires a restored machine's old key, each yes or no as the number
+      // 1 or 0 (D-220).
       if (typeof r.machine !== "string" || !r.machine || !!r.choseCutoffs !== !!r.servedBy) break;
       if (r.nextDefault !== undefined && typeof r.nextDefault !== "string") break;
+      if (r.nextDefaultCounter !== undefined && !Number.isSafeInteger(r.nextDefaultCounter)) break;
       b.str(NS + "/removal-notice/v13");
       b.num(13);
       b.str(r.user); b.str(r.machine); b.num(r.othersCanUse ? 1 : 0); b.num(r.choseCutoffs ? 1 : 0);
-      b.str(r.servedBy || ""); b.str(r.nextDefault || ""); b.num(r.retirement ? 1 : 0);
+      b.str(r.servedBy || ""); b.str(r.nextDefault || ""); b.num(r.nextDefaultCounter || 0);
+      b.num(r.retirement ? 1 : 0);
       return b.done();
     case 5:
       // A hosted page's sign-in to its machine, which admits the key the page keeps (D-345).

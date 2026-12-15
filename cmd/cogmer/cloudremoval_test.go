@@ -189,7 +189,7 @@ func TestTheDefaultTakesAnEraseHandOffOnlyFromItsOwnUsersCloudSession(t *testing
 		t.Fatal(err)
 	}
 	forged := held
-	forged.NextDefault = desk
+	forged.NextDefault, forged.NextDefaultCounter = desk, 9
 	for name, req := range map[string]selfListsRequest{
 		"from another of the user's machines": eraseHandOffFrom(t, b, held, removeHeld),
 		"from another user's cloud session":   eraseHandOffFrom(t, stranger, strangers, removeHeld),

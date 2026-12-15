@@ -303,7 +303,19 @@ func TestANudgeIsNotSentAgainToAnAddressNoLongerPolledForTheRoom(t *testing.T) {
 	if err := b.d.members.RecordMachineAddress(a.d.id.PeerID, a.d.id.Peer(), "a-moved-here"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	// The receiver answers again only once the nudge has stopped being sent, so that a try
+	// slowed by a loaded machine cannot reach it before the move is seen.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b.d.nudges.mu.Lock()
+		sending := b.d.nudges.sending[a.addr]
+		b.d.nudges.mu.Unlock()
+		if !sending {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the nudge was still being sent 5s after the address it went to stopped being polled")
+		}
+	}
 	a.up.Store(true)
 	time.Sleep(100 * time.Millisecond)
 	a.d.pace.mu.Lock()

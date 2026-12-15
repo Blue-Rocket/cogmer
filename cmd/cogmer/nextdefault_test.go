@@ -422,3 +422,51 @@ func removeOnPage(t *testing.T, m *machine, propose removeProposeResponse, machi
 	got.Listed = strings.Join(strings.Fields(got.Listed), " ")
 	return got
 }
+
+// A machine added after a removal of the default settles on the same default as the machine that
+// made it, though it holds a designation of the removed machine that the other does not hold yet:
+// one the removed machine signed before it learned of its removal, which reached the new machine
+// from a machine that took it from the removed one. The notice's counter is the one the passkey
+// signed, so a designation of the removed machine that arrives late neither raises it nor lets it
+// outrank the designation the user made after the removal (D-443, the user's first machine is
+// their default machine until the user designates another).
+func TestAMachineAddedAfterARemovalSettlesOnTheSameDefault(t *testing.T) {
+	a, b, p := twoPasskeyMachines(t)
+	c := newMachine(t)
+	addMachine(t, a, c, "spare")
+	keepAddresses(t, a, b, c)
+	exchangeOn(t, b)
+	exchangeOn(t, c)
+	user, laptop, desk, spare := a.d.id.User, a.d.id.PeerID, b.d.id.PeerID, c.d.id.PeerID
+	if b.d.members.defaultMachine(user) != laptop {
+		t.Fatal("the laptop is not the default, so this test shows nothing")
+	}
+	// The laptop, not yet knowing it is removed, designates itself one above what it has seen.
+	late := SignListChange(a.d.id.private, user, entryDefault, `"`+laptop+`"`, a.d.members.listCounter(user, entryDefault)+1)
+
+	if _, res := removeDefaultOn(t, b, p, laptop, removeHeld, desk); res.Status != "removed" {
+		t.Fatalf("the desk's removal of the laptop was answered %+v", res)
+	}
+	b.d.background.Wait()
+	if err := b.d.members.designateDefault(b.d.id, spare); err != nil {
+		t.Fatal(err)
+	}
+	if def := b.d.members.defaultMachine(user); def != spare {
+		t.Fatalf("after the user chose the spare the desk finds the default %s", PeerName(def))
+	}
+
+	added := testMembership(t)
+	kinds, bodies := recordOrder(t, b)
+	for i, k := range kinds {
+		if _, _, err := added.PutIdentityRecord(k, user, []byte(bodies[i])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, _ := json.Marshal(late)
+	if _, _, err := added.PutIdentityRecord(RecordList, user, raw); err != nil {
+		t.Fatal(err)
+	}
+	if def := added.defaultMachine(user); def != spare {
+		t.Errorf("the machine added after the removal settles on %s, not the spare the user chose", PeerName(def))
+	}
+}
