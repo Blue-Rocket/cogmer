@@ -221,7 +221,9 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	if out, code := run("s4", "join", invitation("misty-canyon", bare), "Bo"); code == 0 || !strings.Contains(out, "not a passkey user") {
 		t.Errorf("a room was taken from a machine's key: exit %d\n%s", code, out)
 	}
-	if out, _ := run("s4", "peers"); strings.Contains(out, "Bo") {
+	// The listing prints each peer's random key, which can hold the letters "Bo", so the
+	// name is looked for as a word and the key in full.
+	if out, _ := run("s4", "peers"); strings.Contains(out, " Bo ") || strings.Contains(out, bare) {
 		t.Errorf("a refused machine's key was recorded:\n%s", out)
 	}
 }
