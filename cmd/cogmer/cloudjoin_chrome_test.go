@@ -95,6 +95,7 @@ func TestChromeApprovesACloudSessionsJoiningOnItsPage(t *testing.T) {
 		t.Fatalf("the session's link is %+v", link)
 	}
 	b.open(link.URL)
+	b.click("the page's sign-in button", `//button[normalize-space()="Sign in with my passkey"]`)
 	b.waitFor("the session's turn read through the relay", `document.body.innerText.includes("WRITTEN BEFORE THE APPROVAL")`)
 	b.waitFor("the panel asking to approve the session",
 		`document.body.innerText.includes("This cloud session wants to join the room "+`+jsString(room.RoomName)+`)`+
@@ -124,8 +125,8 @@ func TestChromeApprovesACloudSessionsJoiningOnItsPage(t *testing.T) {
 	}
 	t.Logf("Chrome's client data: %s", cd)
 	held, err := webauthnUses(b)
-	if err != nil || held != 1 {
-		t.Errorf("Chrome's authenticator gave %d assertions, want 1: the join record (%v)", held, err)
+	if err != nil || held != 2 {
+		t.Errorf("Chrome's authenticator gave %d assertions, want 2: the sign-in and the join record (%v)", held, err)
 	}
 
 	// The laptop serves the session the room and stores its turns, the one written while it waited
