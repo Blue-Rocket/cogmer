@@ -44,6 +44,21 @@ type removeRequest struct {
 	// posts as for any notice (D-220, a removal is a notice, and each room's cutoff is an event
 	// the user's machines post).
 	Cutoffs map[string]int64 `json:"cutoffs,omitempty"`
+	// NextDefault is the machine the user chose to become their default when the machine being
+	// removed is the default, which the page records as a designation before it makes the removal
+	// (D-443, the user's first machine is their default machine until the user designates another).
+	NextDefault string `json:"nextDefault,omitempty"`
+}
+
+// nextDefaultChoice is one of the user's machines the removal page lists as the next default.
+type nextDefaultChoice struct {
+	Machine string `json:"machine"`
+	Name    string `json:"name"`
+	Hosted  bool   `json:"hosted,omitempty"`
+	// Declined is true for a hosted machine the user declined as the default when it was added,
+	// which the page lists and never proposes (D-439, a user with an identity gets a hosted machine
+	// through the account service, whose add page offers it as the default).
+	Declined bool `json:"declined,omitempty"`
 }
 
 // removalRoom is one room's cutoff as the removal page proposes it: the last of the machine's
@@ -65,7 +80,133 @@ type removeProposeResponse struct {
 	// Rooms is empty for a page that offers no choice of cutoffs: one removing the machine
 	// serving it, and a cloud session's (D-444).
 	Rooms []removalRoom `json:"rooms"`
-	Error string        `json:"error,omitempty"`
+	// AsksNextDefault is true when the machine being removed is the user's default, so that the
+	// page first asks which of NextDefaults becomes the default, proposing NextDefault, or says
+	// when NextDefaults is empty that the user will have no default until they add a machine
+	// (D-443, the user's first machine is their default machine until the user designates another).
+	AsksNextDefault bool                `json:"asksNextDefault,omitempty"`
+	NextDefaults    []nextDefaultChoice `json:"nextDefaults,omitempty"`
+	NextDefault     string              `json:"nextDefault,omitempty"`
+	Error           string              `json:"error,omitempty"`
+}
+
+// asksNextDefault reports whether this machine's removal page asks for the next default before a
+// removal of machine: when machine is the user's settled default, and not on a cloud session,
+// which chooses no default (D-443, the user's first machine is their default machine until the
+// user designates another; D-230, a cloud task or a cloud session is never a machine of the user's
+// own).
+func (d *Daemon) asksNextDefault(machine string) bool {
+	id := d.id
+	return id.HasUser() && d.cloud == nil && id.Chain != nil && id.Chain.Task == nil && d.members.defaultMachine(id.User) == machine
+}
+
+// nextDefaultChoices is each of the user's machines that counts other than machine, the one being
+// removed, as the removal page lists them for the next default, and the one it proposes: a hosted
+// machine when the user has one, and otherwise the computer whose newest turn this machine holds
+// was written last, never a machine the user declined as the default (D-443, the user's first
+// machine is their default machine until the user designates another). A cloud session is none of
+// the user's machines and is never listed (D-230). The proposal is "" when no machine qualifies, as
+// when no computer's turn is held here, and the user then picks one.
+func (d *Daemon) nextDefaultChoices(machine string) ([]nextDefaultChoice, string) {
+	user := d.id.User
+	declined := d.members.lists(user).declined
+	var out []nextDefaultChoice
+	for k, c := range d.members.countingMachines(user) {
+		if k == machine {
+			continue
+		}
+		hosted := c.Where == CustodyHosted || (k == d.id.PeerID && d.id.Chain != nil && d.id.Chain.Hosting != nil)
+		out = append(out, nextDefaultChoice{Machine: k, Name: c.Name, Hosted: hosted, Declined: declined[k]})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name+out[i].Machine < out[j].Name+out[j].Machine })
+	last := d.lastTurns()
+	proposed, at := "", time.Time{}
+	for _, hosted := range []bool{true, false} {
+		for _, c := range out {
+			if c.Declined || c.Hosted != hosted {
+				continue
+			}
+			t, wrote := last[c.Machine]
+			switch {
+			case hosted && proposed == "":
+				proposed, at = c.Machine, t
+			case wrote && t.After(at):
+				proposed, at = c.Machine, t
+			}
+		}
+		if proposed != "" {
+			break
+		}
+	}
+	return out, proposed
+}
+
+// lastTurns is, for each machine whose turn this machine holds in a room whose structure it holds,
+// when it stated it wrote the newest of them, a prompt or an answer, whole or as an outline.
+func (d *Daemon) lastTurns() map[string]time.Time {
+	out := map[string]time.Time{}
+	rooms, err := d.heldRooms()
+	if err != nil {
+		return out
+	}
+	for _, r := range rooms {
+		store, err := d.storeFor(r.RoomID)
+		if err != nil {
+			continue
+		}
+		for k, t := range store.lastTurnsIn(r.RoomID) {
+			if t.After(out[k]) {
+				out[k] = t
+			}
+		}
+	}
+	return out
+}
+
+// lastTurnsIn is, for each signer of a turn in room, when it stated it wrote the turn with its
+// highest sequence there.
+func (s *Store) lastTurnsIn(room string) map[string]time.Time {
+	out := map[string]time.Time{}
+	rows, err := s.db.Query(`SELECT e.signer, e.timestamp FROM events e
+		WHERE e.room_id = ? AND e.event_type IN (?, ?) AND e.peer_sequence = (SELECT MAX(peer_sequence) FROM events
+			WHERE room_id = e.room_id AND signer = e.signer AND event_type IN (?, ?))`,
+		room, EventUserPrompt, EventAssistantMessage, EventUserPrompt, EventAssistantMessage)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var signer, at string
+		if rows.Scan(&signer, &at) != nil {
+			return out
+		}
+		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+			out[signer] = t
+		}
+	}
+	return out
+}
+
+// chosenNextDefault checks the next default the user chose against the page's choices: a removal
+// of the default names one of them when there are any, and none when the user has no other machine
+// that could be the default, who then has no default until they add one (D-443).
+func (d *Daemon) chosenNextDefault(machine, chosen string) (string, error) {
+	if !d.asksNextDefault(machine) {
+		return "", nil
+	}
+	choices, _ := d.nextDefaultChoices(machine)
+	if len(choices) == 0 {
+		return "", nil
+	}
+	for _, c := range choices {
+		if c.Machine == chosen {
+			return chosen, nil
+		}
+	}
+	if chosen == "" {
+		return "", errors.New("choose which of your machines becomes your default")
+	}
+	return "", errors.New("that machine cannot become your default")
 }
 
 // offersCutoffs reports whether this machine's removal page offers a choice of cutoffs for a
@@ -127,7 +268,12 @@ func (d *Daemon) handleRemovePropose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, removeProposeResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, removeProposeResponse{Name: c.Name, Rooms: d.proposeRemoval(req.Machine, req.Answer == removeOthersCanUse)})
+	res := removeProposeResponse{Name: c.Name, Rooms: d.proposeRemoval(req.Machine, req.Answer == removeOthersCanUse)}
+	if d.asksNextDefault(req.Machine) {
+		res.AsksNextDefault = true
+		res.NextDefaults, res.NextDefault = d.nextDefaultChoices(req.Machine)
+	}
+	writeJSON(w, res)
 }
 
 // chosenCutoffs checks the cutoffs the user sent against the proposals, and returns every room's
@@ -204,6 +350,10 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	case req.Answer != removeOthersCanUse && req.Answer != removeWiped && req.Answer != removeHeld:
 		return passkeyPage{}, errors.New("say whether someone other than you could still use the machine")
 	}
+	next, err := d.chosenNextDefault(req.Machine, req.NextDefault)
+	if err != nil {
+		return passkeyPage{}, err
+	}
 	othersCanUse := req.Answer == removeOthersCanUse
 	chosen, chose, err := chosenCutoffs(d.proposeRemoval(req.Machine, othersCanUse), req.Cutoffs)
 	if err != nil {
@@ -220,6 +370,11 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 		return passkeyPage{}, err
 	}
 	act := &passkeyAct{created: time.Now(), queue: []any{notice}, finish: func(signed []any) (any, error) {
+		if next != "" {
+			if err := d.designateNextDefault(next); err != nil {
+				return identityResult{}, err
+			}
+		}
 		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld, chosen)
 	}}
 	return d.awaitPasskey(act, id.Passkey)
@@ -260,6 +415,20 @@ func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64)
 	d.notify()
 	d.inBackground(func() { d.pushIdentityRecords(time.Now()) })
 	return identityResult{Status: "removed"}, nil
+}
+
+// designateNextDefault records the next default the user chose on the removal page as a
+// designation, as the machines page does, before the removal is kept, so that the designation
+// reaches the user's other machines no later than the notice (D-443, the user's first machine is
+// their default machine until the user designates another). The user's other machines take it at
+// the next exchange of the lists, which this machine starts at once.
+func (d *Daemon) designateNextDefault(machine string) error {
+	if err := d.members.designateDefault(d.id, machine); err != nil {
+		return err
+	}
+	d.settleDefault()
+	d.inBackground(d.exchangeSelfLists)
+	return nil
 }
 
 // markRemovedItself records in identity.json the notice with which this machine removed itself.

@@ -544,7 +544,51 @@ function chooseDefault(machine){
 // removed machine the user holds is asked to erase its key when it next answers). The machine the
 // user is using is in their hands, so it is asked nothing, offers no choice of where its turns stop
 // counting, and erases its own key once the removal has reached the machines it tells.
+let removeNext = '';
 function removeAsk(machine){
+  const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
+  removeNext = '';
+  if(m.default){ nextDefaultAsk(machine); return; }
+  removeQuestion(machine);
+}
+
+// Removing the default machine first asks which machine becomes the default, among the user's other
+// machines, proposing a hosted machine when the user has one and otherwise the computer that last
+// wrote a turn, never one the user declined as the default, which is listed all the same (D-443,
+// the user's first machine is their default machine until the user designates another). With no
+// other machine, the page says the user will have no default until they add one. The choice is
+// recorded as the default just before the removal is made.
+async function nextDefaultAsk(machine, msg){
+  const p = await post('/machines/remove/propose', {machine}).catch(e => ({error:e.message}));
+  if(p.error){ machines(p.error); return; }
+  if(!p.asksNextDefault){ removeQuestion(machine); return; }
+  const choices = p.nextDefaults || [];
+  if(!choices.length){
+    show(`<p class="lead">Remove ${esc(p.name)}, your default machine?</p>
+      <div class="card"><p style="margin:0 0 6px">You have no other machine to make your default, so you will have no default
+        machine until you add one. Your cloud sessions then have a room's history only from your colleagues' machines.</p>
+        <div class="row"><button id="nextOn">Continue</button><button id="back">Back</button></div></div>`);
+    el('nextOn').onclick = () => removeQuestion(machine);
+    el('back').onclick = () => machines();
+    return;
+  }
+  const rows = choices.map(c => `<label class="turn"><input type="radio" name="nextDefault" value="${esc(c.machine)}"${c.machine === p.nextDefault ? ' checked' : ''}><span><b>${esc(c.name)}</b>
+      <span class="hint">${c.hosted ? 'hosted' : 'computer'}</span></span></label>`).join('');
+  show(`<p class="lead">${esc(p.name)} is your default machine. Which machine becomes your default?</p>
+    <div class="card"><p style="margin:0 0 6px">Your default machine keeps a copy of every ordinary room you are in, so that your
+      cloud sessions have each room's history while your other machines are off. A computer serves your rooms only while it is awake.</p>
+      <div class="turns">${rows}</div>
+      <div class="row"><button id="nextOn">Continue</button><button id="back">Back</button></div>${errorBox(msg)}</div>`);
+  el('nextOn').onclick = () => {
+    const picked = document.querySelector('input[name="nextDefault"]:checked');
+    if(!picked){ nextDefaultAsk(machine, 'Choose which machine becomes your default.'); return; }
+    removeNext = picked.value;
+    removeQuestion(machine);
+  };
+  el('back').onclick = () => machines();
+}
+
+function removeQuestion(machine){
   const m = (state.machines||[]).find(x => x.machine === machine) || {name: machine};
   if(m.self){
     show(`<p class="lead">Remove ${esc(m.name)}?</p>
@@ -661,6 +705,7 @@ async function removePropose(machine, answer, msg){
 async function removeSign(machine, answer, cutoffs, onError){
   const body = {machine, answer};
   if(cutoffs) body.cutoffs = cutoffs;
+  if(removeNext) body.nextDefault = removeNext;
   const res = await post('/machines/remove', body).catch(e => ({error:e.message}));
   if(res.error){ onError ? onError(res.error) : machines(res.error); return; }
   afterPasskey(res);
