@@ -300,7 +300,7 @@ func TestAFirstRunAcceptsAnInvitationOnceOnTheMachineItMade(t *testing.T) {
 // from a colleague the words verified leaves that so (D-404).
 func TestTheWordsOutrankALink(t *testing.T) {
 	a := newMachine(t)
-	peer := testIdentity(t).PeerID
+	peer := testUserID(t)
 	if err := a.d.members.Allow(peer, "Cai"); err != nil {
 		t.Fatal(err)
 	}

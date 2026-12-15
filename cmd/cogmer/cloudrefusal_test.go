@@ -87,7 +87,7 @@ func TestATaskAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.T) {
 func TestMachinesThatDoNotAnswerAreNotARefusal(t *testing.T) {
 	_, c := taskWithOneMachine(t)
 	// the machines the task knows are not listening
-	c.d.cloud.setup.machines = []cloudMachine{{Machine: testIdentity(t).PeerID, Name: "gone", Endpoint: "127.0.0.1:1"}}
+	c.d.cloud.setup.machines = []cloudMachine{{Machine: testMachine(t).PeerID, Name: "gone", Endpoint: "127.0.0.1:1"}}
 	c.d.cloudRound(time.Now())
 	v := c.d.cloudListsView()
 	if v == nil || v.Refused || v.Waiting == "" {

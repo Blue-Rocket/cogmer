@@ -39,7 +39,8 @@ func newMachine(t *testing.T) *machine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.Close() })
-	id := testIdentity(t)
+	// A machine before its user signs in, which a test makes the user's with makePasskeyUser.
+	id := bareMachine(t)
 	d := &Daemon{id: id, members: m, stores: map[string]*Store{}, home: filepath.Join(home, stateDirName)}
 	d.askRooms = func(_ string, rooms []Room) []Room { return rooms }
 	t.Cleanup(d.closeStores)
@@ -177,7 +178,7 @@ func TestAddingAMachineGivesItTheUsersRecordsAndColleagues(t *testing.T) {
 	a, b, p := newMachine(t), newMachine(t), newSoftPasskey(t)
 	makePasskeyUser(t, a, p)
 	a.pk = p
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +287,7 @@ func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 
 func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *testing.T) {
 	a, b := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	// Recorded under her name when the pairing starts (D-313).
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
@@ -318,7 +319,7 @@ func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *
 
 func TestTwoConcurrentLabelChangesOnTwoMachinesSettleToTheSameValueOnBoth(t *testing.T) {
 	a, b := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	for _, m := range []*machine{a, b} {
 		if err := m.d.members.Allow(carol, ""); err != nil {
 			t.Fatal(err)
@@ -346,7 +347,7 @@ func TestTwoConcurrentLabelChangesOnTwoMachinesSettleToTheSameValueOnBoth(t *tes
 // stand on both machines, where one entry per colleague kept only one of them.
 func TestALabelOnOneMachineAndAVerificationOnAnotherBothSurvive(t *testing.T) {
 	a, b := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +412,7 @@ func TestTwoMachinesJoiningOneRoomAtOnceBothAppearJoinedOnBoth(t *testing.T) {
 // forgetting a colleague does not win over a later change).
 func TestForgettingAndThenPairingAgainLeavesTheColleagueKnown(t *testing.T) {
 	a, b := twoMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}

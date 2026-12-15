@@ -50,7 +50,7 @@ func TestAListChangeFromARemovedMachineIsTakenBack(t *testing.T) {
 	u := newTestUser(t)
 	here, old := u.machine(t, "laptop"), u.machine(t, "old")
 	m := listsMachine(t, here, old)
-	colleague := testIdentity(t).PeerID
+	colleague := testUserID(t)
 	const room = "room-offered"
 
 	at := time.Now().UTC().Format(time.RFC3339)
@@ -92,7 +92,7 @@ func TestAListChangeWithAnUnreachableCounterIsIgnored(t *testing.T) {
 	u := newTestUser(t)
 	here, other := u.machine(t, "laptop"), u.machine(t, "desk")
 	m := listsMachine(t, here, other)
-	entry := entryColleague + testIdentity(t).PeerID + ":" + fieldLabel
+	entry := entryColleague + testUserID(t) + ":" + fieldLabel
 
 	putChange(t, m, other, entry, "pinned", ^uint64(0))
 	putChange(t, m, other, entry, "also pinned", maxListCounter)
@@ -123,7 +123,7 @@ func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
 	u := newTestUser(t)
 	here, old := u.machine(t, "laptop"), u.machine(t, "old")
 	m := listsMachine(t, here, old)
-	colleague, held := testIdentity(t).PeerID, testIdentity(t).PeerID
+	colleague, held := testUserID(t), testUserID(t)
 	if err := m.Allow(held, "Pat"); err != nil {
 		t.Fatal(err)
 	}

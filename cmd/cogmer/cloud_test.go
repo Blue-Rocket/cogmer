@@ -124,7 +124,7 @@ func removeTask(t *testing.T, a, c *machine) {
 
 func TestATaskTakesItsUsersListsFromAMachine(t *testing.T) {
 	a, b := twoCloudMachines(t)
-	carol := testIdentity(t).PeerID
+	carol := testUserID(t)
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestAMachinesListsVersionRisesOnlyWhenTheListsChange(t *testing.T) {
 	if v, _ := a.d.members.listsVersion(a.d.id.User); v != v1 {
 		t.Errorf("the version rose from %d to %d with nothing changed", v1, v)
 	}
-	if err := a.d.members.writeListChange(a.d.id, "colleague:"+testIdentity(t).PeerID+":label", "erin"); err != nil {
+	if err := a.d.members.writeListChange(a.d.id, "colleague:"+testUserID(t)+":label", "erin"); err != nil {
 		t.Fatal(err)
 	}
 	if v, _ := a.d.members.listsVersion(a.d.id.User); v != v1+1 {

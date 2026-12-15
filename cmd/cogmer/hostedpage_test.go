@@ -917,8 +917,8 @@ func TestReleaseWritesTheHashesOfThePagesDomainsServe(t *testing.T) {
 	}
 }
 
-// pairingColleague is a colleague's machine with no user identity of its own, reachable at its
-// peer address, which a hosted user pairs with on the page.
+// pairingColleague is a colleague's machine, a machine of a passkey user of its own, reachable at
+// its peer address, which a hosted user pairs with on the page.
 func pairingColleague(t *testing.T) (*Daemon, string) {
 	t.Helper()
 	return verifiableDaemon(t)

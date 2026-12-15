@@ -101,7 +101,7 @@ func TestAHostedJoinRefusesARecordForAnotherKeyOrThatSaysControlled(t *testing.T
 // newPasskeyUserKey is a machine key no machine of the test holds.
 func newPasskeyUserKey(t *testing.T) string {
 	t.Helper()
-	return testIdentity(t).PeerID
+	return testMachine(t).PeerID
 }
 
 // The passkey's record of where the new machine runs is enough for the user's machine to add it:

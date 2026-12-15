@@ -151,7 +151,7 @@ func TestACloudSessionNeverTakesItselfTheDefault(t *testing.T) {
 		t.Fatalf("a daemon in a cloud container recorded %+v", ds)
 	}
 	t.Setenv("CLAUDE_CODE_REMOTE", "")
-	putChange(t, m, here, entryDefault, testIdentity(t).PeerID, 5)
+	putChange(t, m, here, entryDefault, testMachine(t).PeerID, 5)
 	if got := m.defaultMachine(u.id); got != "" {
 		t.Errorf("a designation of a key no custody record certifies is the default %q", got)
 	}

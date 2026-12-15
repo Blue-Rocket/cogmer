@@ -107,7 +107,7 @@ func TestAnEnclaveNoneOfTheUsersMachinesKeepsSaysSoOnTheCloudSessionsPage(t *tes
 		t.Fatal("the enclave does not admit the user's machine, so this test shows nothing")
 	}
 	nonce := []byte("sixteen bytes!!!")
-	founding := &EnclaveFounding{Founder: testIdentity(t).PeerID, Nonce: nonce}
+	founding := &EnclaveFounding{Founder: testUserID(t), Nonce: nonce}
 	id := RoomIDForEnclave(founding.Founder, nonce, nil)
 	room := Room{RoomID: id, RoomName: "misty-canyon"}
 	c := approvedTask(t, a, id)

@@ -39,7 +39,7 @@ func TestEveryOrdinaryRoomOnTheListsIsHeldAsStructureWhereNoSessionJoinedIt(t *t
 	// any machine of the user's holds, so it waits as an offer.
 	offered := "an-offered-room"
 	if err := a.d.members.RecordRoomOnList(a.d.id, offered, "offered-room", func(v *roomEntry) {
-		v.OfferedBy, v.Endpoint = testIdentity(t).PeerID, "127.0.0.1:1"
+		v.OfferedBy, v.Endpoint = testUserID(t), "127.0.0.1:1"
 	}); err != nil {
 		t.Fatal(err)
 	}

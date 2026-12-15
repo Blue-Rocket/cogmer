@@ -366,7 +366,7 @@ func TestTheInjectedBlockCarriesTheMachineNameAsItsOwnFieldAndAnOwnTurnUnderYou(
 		t.Errorf("the machine's name is joined to the speaker: %q", s)
 	}
 	// A colleague's turn is not the user's own.
-	block2 := FormatTeamContext([]Event{{PeerID: testIdentity(t).PeerID, EventType: EventUserPrompt, Content: "theirs", MachineID: "studio"}},
+	block2 := FormatTeamContext([]Event{{PeerID: testUserID(t), EventType: EventUserPrompt, Content: "theirs", MachineID: "studio"}},
 		receivingFacts{m: a.d.members, self: a.d.id.Peer()})
 	if strings.Contains(block2, `"yourUser":true`) || !strings.Contains(block2, `"machine":{"name":"studio","assertedByUser":true}`) {
 		t.Errorf("a colleague's turn is injected as %s", block2)

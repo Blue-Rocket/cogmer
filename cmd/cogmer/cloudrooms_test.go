@@ -255,7 +255,7 @@ func TestATasksEnclaveIsWrittenOnlyWithTheFoundingThatProvesIt(t *testing.T) {
 	user := a.d.id.User
 	nonce := []byte("sixteen bytes!!!")
 	custodians := []string{"example.com"}
-	founding := &EnclaveFounding{Founder: testIdentity(t).PeerID, Nonce: nonce, Custodians: custodians}
+	founding := &EnclaveFounding{Founder: testUserID(t), Nonce: nonce, Custodians: custodians}
 	room := RoomIDForEnclave(founding.Founder, nonce, custodians)
 	c := approvedTask(t, a, room)
 	a.use(t)
