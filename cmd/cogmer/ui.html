@@ -71,6 +71,13 @@
   #kept{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #kept p{margin:0;padding:8px 12px;border-left:3px solid var(--line);background:var(--card)}
   #kept[hidden]{display:none}
+  #structure{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
+  #structure>p{margin:0 0 12px;padding:8px 12px;border-left:3px solid var(--line);background:var(--card)}
+  #structure h2{margin:18px 0 6px;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  #structure ul{margin:0;padding-left:1.2em}
+  #structure .none{color:var(--dim)}
+  #structure a{color:var(--them)}
+  #structure[hidden]{display:none}
   #notice code{background:var(--code);padding:1px 5px;border-radius:3px;white-space:nowrap}
   .machine{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:3px;padding:0 4px}
   .marked{font-size:10px;color:var(--warn);border:1px dashed var(--warn);border-radius:3px;padding:0 4px}
@@ -141,6 +148,7 @@
 <details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
 <div id="notice" hidden></div>
 <div id="kept" hidden></div>
+<div id="structure" hidden></div>
 <main id="feed"><div class="empty">Waiting for the room…</div></main>
 <button id="jump" hidden></button>
 <!-- cogmer:view-hooks -->
@@ -148,7 +156,8 @@
 // The page the daemon serves has no cogmerView. The static page that reads a cloud session's room
 // defines one before this script runs (D-302): the room, the stream of a path, and the link to a room.
 const VIEW = window.cogmerView || null;
-const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6)) : '');
+const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decodeURIComponent(location.pathname.slice(6))
+  : location.pathname.startsWith('/structure/') ? decodeURIComponent(location.pathname.slice(11)) : '');
 // An action is a POST that carries the header no other site's page can send (D-087), and a hosted
 // user's page carries it over its session with the machine (D-345). The page that reads a cloud
 // session's room has no actions.
@@ -399,8 +408,53 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     kept.replaceChildren(p);
   }
 
+  // The page of a room this machine holds only for its structure: the room's guests and whether each
+  // is verified, when each last wrote and how many turns, every removal and revocation, and which of
+  // the user's machines keeps its turns, with a link that reads them there, and no turn's text, which
+  // the stream does not send (D-442, every non-cloud machine of a user holds the structure of the
+  // user's ordinary rooms). Built from text nodes, since names come from other machines.
+  const structureEl=document.getElementById('structure');
+  function showStructure(state){
+    const s=state.structure;
+    const el=(tag,text,cls)=>{ const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e; };
+    document.title=roomTitle;
+    document.getElementById('export').hidden=true;
+    feed.replaceChildren();
+    const where=el('p');
+    const on=(s.keepers||[]).map(m=>'your '+m.name).join(', ');
+    where.append('This machine holds who is in this room and when each turn was written, and none of the turns\u2019 text. ');
+    if(!on) where.append('None of your machines keeps its turns yet.');
+    else if(s.enclave) where.append('Its turns are kept on '+on+', which shows them, since an enclave is shown only where it is held.');
+    else{
+      where.append('Its turns are kept on '+on+'. ');
+      if(s.readable){ const a=el('a','Read them there'); a.href='/room/'+encodeURIComponent(state.roomName); where.append(a); }
+    }
+    const guests=el('ul');
+    (s.guests||[]).forEach(g=>{
+      const li=el('li');
+      li.append(el('b',g.name));
+      if(g.peerName&&g.peerName!==g.name) li.append(' ',el('span',g.peerName,'peer'));
+      const bits=[g.self?'you':(g.verified?'verified':'not verified')];
+      bits.push(g.turns?g.turns+(g.turns===1?' turn':' turns')+', the last at '+g.lastWrote:'no turns');
+      if(g.state==='removed') bits.push('not a guest now');
+      if(g.state==='unsettled') bits.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
+      li.append(' \u2014 '+bits.join('; '));
+      guests.append(li);
+    });
+    const changes=el('ul');
+    (s.changes||[]).forEach(c=>changes.append(el('li',c.at+' \u2014 '+c.by+' '+c.text)));
+    if(!(s.changes||[]).length) changes.append(el('li','none','none'));
+    structureEl.replaceChildren(where,el('h2','Guests'),guests,el('h2','Removals and revocations'),changes);
+    structureEl.hidden=false;
+  }
+
   function draw(state){
     roomTitle=state.roomName||state.room;
+    if(state.structure){
+      document.getElementById('room').textContent=roomTitle;
+      showStructure(state);
+      return;
+    }
     showLists(state);
     showNotice(state);
     showKept(state);
@@ -534,9 +588,14 @@ const CAN_ACT = !VIEW || !!VIEW.post;
       // since a page shows an enclave only where the machine serving it holds it (D-375).
       const others=(r.machines||[]).filter(m=>!m.here).map(m=>m.name);
       const on=others.length?'your '+others.join(', your '):'';
+      // A room this machine holds only for its structure links to the daemon's page of that
+      // structure, which says which machine keeps its turns (D-442, every non-cloud machine of a
+      // user holds the structure of the user's ordinary rooms). A hosted user's page reads the room
+      // where it is held.
+      const structure=r.structure&&!VIEW;
       // A room only the user's cloud sessions joined is held on none of the user's machines, so
       // no page reads it.
-      if(r.elsewhere&&(r.enclave||r.cloud)){
+      if(r.elsewhere&&(r.enclave||r.cloud)&&!structure){
         const d=node('div','closed');
         d.appendChild(node('div','top')).appendChild(node('span','rname',r.name));
         d.appendChild(node('div','line',r.cloud?'joined from a cloud session, and held on none of your machines':'an enclave on '+on+', which shows it'));
@@ -544,14 +603,15 @@ const CAN_ACT = !VIEW || !!VIEW.post;
         continue;
       }
       const a=node('a',r.name===ROOM?'here':'');
-      a.href=VIEW ? VIEW.roomHref(r.name) : '/room/'+encodeURIComponent(r.name);
+      a.href=structure?'/structure/'+encodeURIComponent(r.name):(VIEW ? VIEW.roomHref(r.name) : '/room/'+encodeURIComponent(r.name));
       const top=node('div','top');
       top.appendChild(node('span','rname',r.name));
       const n=fresh(r);
       if(n) top.appendChild(node('span','new',String(n)));
       a.appendChild(top);
       if(r.elsewhere){
-        a.appendChild(node('div','line','held on '+on));
+        a.appendChild(node('div','line',r.cloud?'joined from a cloud session, and held on none of your machines'
+          :r.enclave?'an enclave on '+on+', which shows it':'held on '+on));
         list.appendChild(a);
         continue;
       }

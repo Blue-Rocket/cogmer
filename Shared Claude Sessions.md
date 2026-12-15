@@ -1372,8 +1372,9 @@ machine of a guest's that the enclave admits is on.
 
 A machine that holds a room's structure and not its turns shows the room's name, its guests and
 whether each is verified, when each guest's machines last wrote and how many turns, every
-removal and revocation, and which machine keeps its turns, with a link to that machine's page,
-and no turn's text, so that a user can see what a room holds from any of their machines.
+removal and revocation, and which of the user's machines keep its turns, or that none does yet,
+with a link that reads an ordinary room's turns from them, and no turn's text, so that a user can
+see what a room holds from any of their machines.
 
 ## Removing a machine, and recovering
 

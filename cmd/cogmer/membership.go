@@ -1494,6 +1494,26 @@ func (m *Membership) StructureRoomByID(roomID string) (Room, bool) {
 	return r, err == nil
 }
 
+// FindStructureRoom resolves a room this machine holds only for its structure (D-442, every
+// non-cloud machine of a user holds the structure of the user's ordinary rooms) by its name or
+// its identity, when exactly one such room answers to it.
+func (m *Membership) FindStructureRoom(nameOrID string) (Room, bool) {
+	rooms, err := m.StructureRooms()
+	if err != nil {
+		return Room{}, false
+	}
+	var found []Room
+	for _, r := range rooms {
+		if nameOrID != "" && (r.RoomID == nameOrID || r.RoomName == nameOrID) {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 {
+		return Room{}, false
+	}
+	return found[0], true
+}
+
 // holdsRoom reports whether this machine holds a room at all, for its turns or only
 // for its structure.
 func (m *Membership) holdsRoom(roomID string) bool {

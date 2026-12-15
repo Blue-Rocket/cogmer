@@ -176,6 +176,9 @@ func sessionFacingOf(t *testing.T, m *machine, room Room) sessionFacing {
 		t.Fatal(err)
 	}
 	for _, s := range sums {
+		// The pane links a room held for its structure to the page of that structure, which is the
+		// one thing holding it changes on the page.
+		s.Structure = false
 		b, _ := json.Marshal(s)
 		f.Summary = append(f.Summary, string(b))
 	}
@@ -184,7 +187,8 @@ func sessionFacingOf(t *testing.T, m *machine, room Room) sessionFacing {
 }
 
 // A session in no room is never made noisy by cogmer, so a machine that holds a room only for
-// its structure tells its sessions, its commands and its page what it would without it.
+// its structure tells its sessions and its commands what it would without it, and its page lists
+// the room as it would, linked to the page of the room's structure.
 func TestASessionInNoRoomOnAMachineHoldingStructureIsToldNothingNew(t *testing.T) {
 	a, b := twoMachines(t)
 	room := foundAndSay(t, a, "SAID ON THE FIRST MACHINE")

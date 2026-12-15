@@ -174,6 +174,10 @@ type uiState struct {
 	// are not here: that this machine deleted them under its retention and which colleagues'
 	// machines hold them, or that they have not reached it (D-364).
 	Kept *keptView `json:"kept,omitempty"`
+	// Structure is the page of a room this machine holds only for its structure, sent in place of
+	// the room's turns, of which it carries none (D-442, every non-cloud machine of a user holds the
+	// structure of the user's ordinary rooms).
+	Structure *structureView `json:"structure,omitempty"`
 }
 
 // subscribe registers a channel woken whenever the room changes.
@@ -553,6 +557,19 @@ func (d *Daemon) handleUI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		_, _ = w.Write(uiPage)
 		return
+	case strings.HasPrefix(r.URL.Path, "/structure/"):
+		// The page of a room this machine holds only for its structure is the room page, whose
+		// stream sends the structure in place of the turns (D-442, every non-cloud machine of a user
+		// holds the structure of the user's ordinary rooms).
+		if _, ok := d.structureRoomFromPath(r.URL.Path); !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", roomPagePolicy)
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		_, _ = w.Write(uiPage)
+		return
 	}
 	http.NotFound(w, r)
 }
@@ -576,20 +593,27 @@ func (d *Daemon) handleStream(w http.ResponseWriter, r *http.Request) {
 
 	// The room comes from the request, so two tabs stream two rooms and neither
 	// changes identity when somebody creates a third.
+	snap := d.viewSnapshot
 	room, ok := d.roomFromPath("/room/" + r.URL.Query().Get("room"))
-	if !ok {
+	if ok {
+		// Somebody opening the room is about to read it, so its addresses are polled at
+		// once (D-305, an address is polled less often while its rooms are quiet).
+		d.roomOpened(room.RoomID)
+	} else if room, ok = d.structureRoomFromPath("/structure/" + r.URL.Query().Get("room")); ok {
+		// A room held only for its structure is sent as its structure, and opening it polls no
+		// address sooner, since nobody waits on it (D-442, every non-cloud machine of a user holds
+		// the structure of the user's ordinary rooms).
+		snap = d.structureSnapshot
+	} else {
 		http.Error(w, "no such room", http.StatusNotFound)
 		return
 	}
-	// Somebody opening the room is about to read it, so its addresses are polled at
-	// once (D-305, an address is polled less often while its rooms are quiet).
-	d.roomOpened(room.RoomID)
 
 	ch := d.subscribe()
 	defer d.unsubscribe(ch)
 
 	send := func() bool {
-		st, err := d.viewSnapshot(room)
+		st, err := snap(room)
 		if err != nil {
 			return false
 		}

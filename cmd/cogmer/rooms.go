@@ -47,6 +47,10 @@ type roomSummary struct {
 	// user's holds its turns, so the page cannot read it (D-450, the machine that answers a cloud
 	// task's fetch of the user's lists writes the task's rooms onto them).
 	Cloud bool `json:"cloud,omitempty"`
+	// Structure says this machine holds the room only for its structure, and the pane links to its
+	// page of the room's structure (D-442, every non-cloud machine of a user holds the structure of
+	// the user's ordinary rooms).
+	Structure bool `json:"structure,omitempty"`
 }
 
 // roomMachine is one of the user's machines that joined a room: the name its user gave it, its key
@@ -87,8 +91,10 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 		if held[id] || (len(v.Machines) == 0 && !v.Cloud) {
 			continue
 		}
+		_, structure := d.members.StructureRoomByID(id)
 		out = append(out, roomSummary{Name: firstNonEmpty(v.Name, id), RoomID: id, Elsewhere: true,
-			Enclave: v.Enclave != nil, Machines: d.roomMachines(v.Machines, machines), Cloud: v.Cloud && len(v.Machines) == 0})
+			Enclave: v.Enclave != nil, Machines: d.roomMachines(v.Machines, machines), Cloud: v.Cloud && len(v.Machines) == 0,
+			Structure: structure})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].LastAt != out[j].LastAt {
