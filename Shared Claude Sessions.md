@@ -1403,9 +1403,14 @@ user's other machines, every colleague the removing machine knows, and the copy 
 records that the user's service keeps. Where the machine's turns stop counting is marked in each
 room as part of that room, so that a colleague learns of no room they are not in.
 
-The page that removes the user's default first has the user choose the next default, proposing
-their hosted machine if they have one and otherwise the computer that last wrote a turn, so that
-the user's rooms are always held by one of their machines.
+The page that removes the user's default first has the user choose the next default among their
+other machines, proposing their hosted machine if they have one and otherwise the computer that
+last wrote a turn, and never proposing a hosted machine the user declined as the default, though
+it lists it, so that the user's rooms stay held by one of their machines.
+
+When the user has no other machine that could be the default, the page that removes the default
+says that the user will have no default until they add a machine, so that the user knows their
+cloud sessions then have a room's history only from their colleagues' machines.
 
 Each of the user's machines that holds a room's structure marks, when it learns of a removal, where
 the removed machine's turns stop counting there if no machine has marked it for that removal, and the
