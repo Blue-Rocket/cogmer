@@ -206,7 +206,7 @@ the maintainer's test of the candidate passes, fast-forward `main` to `staging`,
   build, so a build must be reproducible from the commit, which needs the same compiler (D-421,
   a release is built only with the Go toolchain go.mod pins).
   `TestTheReleaseScriptBuildsOnlyWithThePinnedToolchain` and
-  `TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesTwoFiles` check both.
+  `TestThePublishedPluginIsTheCommitsPluginWithItsBuildsAndStagingChangesOnlyWhatNamesItsRepositoryAndDomain` check both.
 - **Change how a release program is built only in `scripts/build-program.sh`.** It holds every flag
   and variable besides the toolchain that enters the bytes, and `TestAReleaseProgramBuiltInTwoDirectoriesHasTheSameBytes`
   fails when a build in another directory makes other bytes.
