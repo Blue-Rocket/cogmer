@@ -318,9 +318,11 @@ func TestAPausedTasksFetchWritesNoRoom(t *testing.T) {
 }
 
 // The rooms pane of a machine that is not the default lists a room only the user's cloud sessions
-// joined, which the room list names no machine for, as one the page cannot read, since every page
-// lists every room on the user's room list.
-func TestTheRoomsPaneListsARoomOnlyACloudSessionJoined(t *testing.T) {
+// joined, which the room list names no machine for, as kept on the user's default machine, from
+// which the page reads it (D-443, the user's first machine is their default machine, which joins
+// every ordinary room and keeps its turns; D-375, a user's page reads each ordinary room of theirs
+// from a machine of theirs that holds it).
+func TestTheRoomsPaneListsARoomOnlyACloudSessionJoinedAsKeptOnTheDefault(t *testing.T) {
 	a, b := twoCloudMachines(t)
 	c := approvedTask(t, a, "room-of-the-task")
 	c.use(t)
@@ -331,6 +333,9 @@ func TestTheRoomsPaneListsARoomOnlyACloudSessionJoined(t *testing.T) {
 	keepAddresses(t, a, b)
 	b.use(t)
 	b.d.exchangeSelfLists()
+	if def := b.d.members.defaultMachine(b.d.id.User); def != a.d.id.PeerID {
+		t.Fatalf("the default is %s, not the user's first machine, so this test shows nothing", PeerName(def))
+	}
 	rooms, err := b.d.roomSummaries()
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +344,8 @@ func TestTheRoomsPaneListsARoomOnlyACloudSessionJoined(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("the pane lists %+v, without the room a cloud session joined", rooms)
 	}
-	if r := rooms[i]; !r.Elsewhere || !r.Cloud || r.Name != "misty-canyon" || len(r.Machines) != 0 {
-		t.Errorf("the pane lists the room as %+v", r)
+	r := rooms[i]
+	if !r.Elsewhere || r.Cloud || r.Name != "misty-canyon" || len(r.Machines) != 1 || r.Machines[0].Key != machineKeyOf(a) || r.Machines[0].Here {
+		t.Errorf("the pane lists the room as %+v, want it kept on the default", r)
 	}
 }

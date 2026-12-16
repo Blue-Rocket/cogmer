@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,7 +98,8 @@ func (d *Daemon) cloudPageOnly() bool {
 }
 
 // signRoomRead signs a read request for the page's session with another machine of the user's, for
-// an ordinary room on the user's room list that the machine joined.
+// an ordinary room on the user's room list that the machine keeps the turns of, having joined it or
+// as the user's default (roomKeepers).
 func (d *Daemon) signRoomRead(ask roomReadAsk, now time.Time) (*roomReadRequest, error) {
 	if !d.id.HasUser() {
 		return nil, errors.New("this machine has no user identity yet")
@@ -120,11 +122,7 @@ func (d *Daemon) signRoomRead(ask roomReadAsk, now time.Time) (*roomReadRequest,
 	if machine == d.id.PeerID {
 		return nil, errors.New("that is this machine")
 	}
-	joined := false
-	for _, k := range v.Machines {
-		joined = joined || k == machine
-	}
-	if !joined {
+	if !slices.Contains(d.roomKeepers(roomID, v), machine) {
 		return nil, errors.New("that machine of yours has not joined the room")
 	}
 	if h, err := base64.RawURLEncoding.DecodeString(ask.Session); err != nil || len(h) != 32 {

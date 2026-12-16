@@ -1,6 +1,6 @@
 # D-224 — A conflict between identity records goes to the higher serial, then to the lowest hash
 
-**Date:** 2026-10-19 · **Status:** not built · **Areas:** identity, sync
+**Date:** 2026-10-19 · **Status:** active · **Areas:** identity, sync
 
 **Decision.** Of two custody records of one machine (D-445, a machine's certificate is the custody record its user's passkey signs, and a user has no shared key), the one with the higher serial wins, then the one with the lower hash, so that a machine renamed under a new record with the next serial takes that name, and every receiver holding the same records picks the same one, with no clock and no server. The serial is a counter the machine the record names keeps, and that machine signs each of its own custody records beside the passkey (D-445, a machine's certificate is the custody record its user's passkey signs), so only that machine sets the order of its records. A removal and the certificate of the machine or cloud task it removes do not conflict, since the removal presupposes that certificate, so every valid removal takes effect, a machine's removal of itself included (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 

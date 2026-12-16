@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 )
@@ -33,9 +34,10 @@ type roomSummary struct {
 	Reachable  int `json:"reachable"`
 	// Removed says the room's list expels this user (D-241).
 	Removed bool `json:"removed,omitempty"`
-	// Machines is the user's machines that joined the room, as the user's room list holds them,
-	// this one marked, so that the pane says where each room is held (D-375, a user's page reads
-	// each ordinary room of theirs from a machine of theirs that holds it).
+	// Machines is the user's machines that keep the room's turns, this one marked: those the user's
+	// room list names as having joined it, and the user's default machine for an ordinary room
+	// (roomKeepers), so that the pane says where each room is held (D-375, a user's page reads each
+	// ordinary room of theirs from a machine of theirs that holds it).
 	Machines []roomMachine `json:"machines,omitempty"`
 	// Elsewhere says this machine does not hold the room, which another of the user's machines
 	// does, and RoomID is then its identifier, by which the page asks to read it there. Enclave
@@ -43,9 +45,9 @@ type roomSummary struct {
 	Elsewhere bool   `json:"elsewhere,omitempty"`
 	RoomID    string `json:"roomId,omitempty"`
 	Enclave   bool   `json:"enclave,omitempty"`
-	// Cloud says such a room was joined only from the user's cloud sessions, and no machine of the
-	// user's holds its turns, so the page cannot read it (D-450, the machine that answers a cloud
-	// task's fetch of the user's lists writes the task's rooms onto them).
+	// Cloud says such a room was joined only from the user's cloud sessions, and no other machine of
+	// the user's keeps its turns, not even a default, so the page cannot read it (D-450, the machine
+	// that answers a cloud task's fetch of the user's lists writes the task's rooms onto them).
 	Cloud bool `json:"cloud,omitempty"`
 	// Structure says this machine holds the room only for its structure, and the pane links to its
 	// page of the room's structure (D-442, every non-cloud machine of a user holds the structure of
@@ -83,7 +85,7 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 			return nil, err
 		}
 		s := summarize(r, st)
-		s.Machines = d.roomMachines(listed[r.RoomID].Machines, machines)
+		s.Machines = d.roomMachines(d.roomKeepers(r.RoomID, listed[r.RoomID]), machines)
 		held[r.RoomID] = true
 		out = append(out, s)
 	}
@@ -92,8 +94,9 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 			continue
 		}
 		_, structure := d.members.StructureRoomByID(id)
+		keepers := d.roomKeepers(id, v)
 		out = append(out, roomSummary{Name: firstNonEmpty(v.Name, id), RoomID: id, Elsewhere: true,
-			Enclave: v.Enclave != nil, Machines: d.roomMachines(v.Machines, machines), Cloud: v.Cloud && len(v.Machines) == 0,
+			Enclave: v.Enclave != nil, Machines: d.roomMachines(keepers, machines), Cloud: v.Cloud && !d.keptElsewhere(keepers),
 			Structure: structure})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -103,6 +106,28 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// roomKeepers is the keys of the user's machines that keep the turns of the room roomID, whose entry
+// on the user's room list is v: those the entry names as having joined it, and, for an ordinary
+// room, the user's default machine, which keeps the turns of every ordinary room the user is in
+// (D-443, the user's first machine is their default machine, which joins every ordinary room and
+// keeps its turns until the user designates another). A cloud session's daemon names no default,
+// since it lists only the rooms it holds (D-382).
+func (d *Daemon) roomKeepers(roomID string, v roomEntry) []string {
+	keys := slices.Clone(v.Machines)
+	if !d.id.HasUser() || d.cloudPageOnly() || v.Enclave != nil || d.members.IsEnclave(roomID) {
+		return keys
+	}
+	if def := d.members.defaultMachine(d.id.User); def != "" && !slices.Contains(keys, def) {
+		keys = append(keys, def)
+	}
+	return keys
+}
+
+// keptElsewhere reports whether keys names a machine other than this one.
+func (d *Daemon) keptElsewhere(keys []string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool { return k != d.id.PeerID })
 }
 
 // ownMachineNames is the name of each current machine of the user, by key.

@@ -525,13 +525,14 @@ var elsewherePage = bytes.Replace(uiPage, []byte("<!-- cogmer:view-hooks -->"),
 	[]byte("<script src=\"/script/poll.js\"></script>\n<script src=\"/script/elsewhere-page.js\"></script>"), 1)
 
 // readsElsewhere reports whether name is an ordinary room on the user's room list that this
-// machine does not hold and another machine of the user's joined, which the page reads there.
+// machine does not hold and another machine of the user's keeps the turns of, having joined it or
+// as the user's default (roomKeepers), which the page reads there.
 func (d *Daemon) readsElsewhere(name string) bool {
 	if !d.id.HasUser() || d.cloudPageOnly() {
 		return false
 	}
 	id, v, ok := d.members.RoomOnList(d.id.User, name)
-	return ok && len(v.Machines) > 0 && v.Enclave == nil && !d.members.IsEnclave(id)
+	return ok && v.Enclave == nil && !d.members.IsEnclave(id) && d.keptElsewhere(d.roomKeepers(id, v))
 }
 
 func (d *Daemon) handleUI(w http.ResponseWriter, r *http.Request) {

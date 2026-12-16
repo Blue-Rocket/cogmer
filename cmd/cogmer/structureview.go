@@ -18,11 +18,11 @@ type structureView struct {
 	// that counts; D-220, a removal is a notice, and each room's cutoff is an event the user's
 	// machines post).
 	Changes []structureChange `json:"changes,omitempty"`
-	// Keepers is the user's machines that the user's room list names as having joined the room,
-	// which keep its turns (D-449, a machine whose last session leaves a room keeps its turns and its
-	// place on the user's room list), and is empty when the list names none, as for a room only the
-	// user's cloud sessions joined (D-450, the machine that answers a cloud task's fetch of the
-	// user's lists writes the task's rooms onto them).
+	// Keepers is the user's machines that keep the room's turns: those the user's room list names as
+	// having joined the room (D-449, a machine whose last session leaves a room keeps its turns and
+	// its place on the user's room list), and the user's default machine for an ordinary room, a
+	// room only the user's cloud sessions joined among them (roomKeepers; D-443, the user's first
+	// machine is their default machine, which joins every ordinary room and keeps its turns).
 	Keepers []roomMachine `json:"keepers,omitempty"`
 	// Readable says this machine's page reads the room's turns from one of the keepers, at the
 	// room's own address, which it does for an ordinary room and never for an enclave (D-375, a
@@ -146,7 +146,7 @@ func (d *Daemon) structureSnapshot(cur Room) (uiState, error) {
 	sv.Enclave = d.members.IsEnclave(cur.RoomID)
 	if d.id.HasUser() {
 		if v, ok := d.members.lists(d.id.User).rooms[cur.RoomID]; ok {
-			sv.Keepers = d.roomMachines(v.Machines, d.ownMachineNames())
+			sv.Keepers = d.roomMachines(d.roomKeepers(cur.RoomID, v), d.ownMachineNames())
 			sv.Enclave = sv.Enclave || v.Enclave != nil
 		}
 	}

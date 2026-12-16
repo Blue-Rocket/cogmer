@@ -1,6 +1,6 @@
 # D-238 — Identity records are signed over length-prefixed fields and carried as JSON
 
-**Date:** 2026-10-24 · **Status:** not built · **Areas:** identity, sync
+**Date:** 2026-10-24 · **Status:** active · **Areas:** identity, sync
 
 **Decision.** An identity record that a machine's own key signs, such as a cloud task's renewal (D-387, the user's machines renew a cloud task's certificate for three days at a time) or a change to the user's lists (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines), is signed with Ed25519 over a length-prefixed encoding of their fields behind a purpose tag of their own, as an event is (D-152, events are signed at origin over length-prefixed fields), and carries the number of its signing scheme outside the signature and is verified under that scheme (D-058, a released signature scheme is current while its records are read). On the wire and in storage a record is JSON, with keys and signatures in base64url. A record's hash, which names it in lists, fetches and acknowledgements, is the SHA-256 of its signing bytes, so a record has one hash whoever holds it.
 

@@ -595,8 +595,8 @@ const CAN_ACT = !VIEW || !!VIEW.post;
       // user holds the structure of the user's ordinary rooms). A hosted user's page reads the room
       // where it is held.
       const structure=r.structure&&!VIEW;
-      // A room only the user's cloud sessions joined is held on none of the user's machines, so
-      // no page reads it.
+      // A room only the user's cloud sessions joined, while the user has no default machine to keep
+      // it, is held on none of the user's machines, so no page reads it.
       if(r.elsewhere&&(r.enclave||r.cloud)&&!structure){
         const d=node('div','closed');
         d.appendChild(node('div','top')).appendChild(node('span','rname',r.name));

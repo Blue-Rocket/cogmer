@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A machine that holds a room's structure and not its turns shows the room's name, its guests and
@@ -114,9 +115,11 @@ func TestAStructureOnlyRoomsPageShowsItsGuestsTurnCountsAndWhereItsTurnsAreKept(
 	}
 }
 
-// A room only the user's cloud sessions joined is held for its structure, on a machine that is not
-// the default, with no machine the room list names keeping its turns, and its page says so.
-func TestThePageOfAStructureOnlyRoomNoMachineOfTheUsersKeepsSaysNoneKeepsItsTurns(t *testing.T) {
+// A room only the user's cloud sessions joined is held for its structure on a machine that is not
+// the default, with no machine the room list names, and its page names the user's default machine as
+// keeping its turns and reads them there (D-443, the user's first machine is their default machine,
+// which joins every ordinary room and keeps its turns).
+func TestThePageOfARoomOnlyCloudSessionsJoinedNamesTheDefaultAsKeepingItsTurns(t *testing.T) {
 	a, b := twoCloudMachines(t)
 	c := approvedTask(t, a, "room-of-the-task")
 	c.use(t)
@@ -127,12 +130,33 @@ func TestThePageOfAStructureOnlyRoomNoMachineOfTheUsersKeepsSaysNoneKeepsItsTurn
 	keepAddresses(t, a, b)
 	b.use(t)
 	b.d.exchangeSelfLists()
-	st, _ := streamOnce(t, b, "misty-canyon")
-	if st.Structure == nil || len(st.Structure.Keepers) != 0 || st.Structure.Readable {
-		t.Errorf("the page of a room no machine of the user's keeps is %+v", st.Structure)
+	if def := b.d.members.defaultMachine(b.d.id.User); def != a.d.id.PeerID {
+		t.Fatalf("the default is %s, not the user's first machine, so this test shows nothing", PeerName(def))
 	}
-	// With no machine named, the page says so and offers no link to read the turns, which it draws
-	// only beside the machines that keep them.
+	if v, _ := b.d.members.roomEntryOf(b.d.id.User, "room-of-the-task"); len(v.Machines) != 0 {
+		t.Fatalf("the room list names %v as having joined the room, so this test shows nothing", v.Machines)
+	}
+	st, _ := streamOnce(t, b, "misty-canyon")
+	s := st.Structure
+	if s == nil || len(s.Keepers) != 1 || s.Keepers[0].Key != machineKeyOf(a) || s.Keepers[0].Here || !s.Readable {
+		t.Fatalf("the page of a room only the default keeps is %+v", s)
+	}
+	if !b.d.readsElsewhere("misty-canyon") {
+		t.Error("the room's own address does not read its turns from the default")
+	}
+	// The page's machine signs a read of the room from the default, and the default, which keeps the
+	// room, takes it.
+	hash, now := [32]byte{4, 5, 6}, time.Now()
+	q, err := b.d.signRoomRead(roomReadAsk{Room: "misty-canyon", Machine: machineKeyOf(a), Session: sessionOf(hash)}, now)
+	if err != nil {
+		t.Fatalf("the page's machine did not sign a read of the room from the default: %v", err)
+	}
+	a.use(t)
+	if room, err := a.d.checkRoomRead(*q, hash, now); err != nil || room.RoomID != "room-of-the-task" {
+		t.Errorf("the default refused the read of the room it keeps: %v", err)
+	}
+	// When no machine keeps the turns, the page says so and offers no link to read them, which it
+	// draws only beside the machines that keep them.
 	page := string(uiPage)
 	none := strings.Index(page, "if(!on) where.append('None of your machines keeps its turns yet.');\n    else if(s.enclave)")
 	link := strings.Index(page, "if(s.readable){ const a=el('a','Read them there');")
