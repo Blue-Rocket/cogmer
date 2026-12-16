@@ -220,3 +220,88 @@ func pinnedProgram(t *testing.T) []byte {
 	}
 	return mustRead(t, out)
 }
+
+// stage.sh pushes only the head of origin's staging branch and publish.sh only the head of
+// origin's main, read from origin, so that staging never tests, and production never receives, a
+// commit that is not what its servers build. These run copies of the two scripts in a clone of a
+// bare repository made for the test, whose origin is that repository, with no builds, so that a
+// commit the check accepts stops at the missing builds and nothing is pushed.
+func TestAReleaseIsPublishedOnlyFromTheHeadOfOriginsBranch(t *testing.T) {
+	for _, tool := range []string{"bash", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	dir := t.TempDir()
+	origin, work := filepath.Join(dir, "origin.git"), filepath.Join(dir, "work")
+	env := append(os.Environ(),
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid",
+		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid")
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = work, env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if out, err := exec.Command("git", "init", "-q", "--bare", "-b", "main", origin).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "init", "-q", "-b", "main", work).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	git("remote", "add", "origin", origin)
+	for _, path := range []string{"scripts/publish.sh", "scripts/stage.sh", "plugin/VERSION", "plugin/distribution.txt", "plugin/service-domain.txt", "go.mod"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(work, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(work, path), mustRead(t, filepath.Join("../..", path)))
+	}
+	for _, script := range []string{"scripts/publish.sh", "scripts/stage.sh"} {
+		if err := os.Chmod(filepath.Join(work, script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "a release for the test")
+	released := git("rev-parse", "HEAD")
+	git("push", "-q", "origin", "main", "main:staging")
+	git("commit", "-q", "--allow-empty", "-m", "a commit pushed to neither branch")
+	unpushed := git("rev-parse", "HEAD")
+
+	refused := func(script, commit, branch string) {
+		t.Helper()
+		cmd := exec.Command(filepath.Join(work, script), commit)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "is not the head of origin's "+branch) {
+			t.Errorf("%s took %s, which is not the head of origin's %s: %v\n%s", script, commit[:12], branch, err, out)
+		}
+	}
+	accepted := func(script, commit string) {
+		t.Helper()
+		cmd := exec.Command(filepath.Join(work, script), commit)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "no dist/builds") {
+			t.Errorf("%s did not take %s to its builds: %v\n%s", script, commit[:12], err, out)
+		}
+	}
+
+	// The local main is at the unpushed commit, which neither script takes.
+	refused("scripts/publish.sh", unpushed, "main")
+	refused("scripts/stage.sh", unpushed, "staging")
+	accepted("scripts/publish.sh", released)
+	accepted("scripts/stage.sh", released)
+
+	// Once main moves on, publish.sh takes its new head and refuses the old one, and stage.sh
+	// still takes only staging's.
+	git("push", "-q", "origin", "main")
+	accepted("scripts/publish.sh", unpushed)
+	refused("scripts/publish.sh", released, "main")
+	refused("scripts/stage.sh", unpushed, "staging")
+	accepted("scripts/stage.sh", released)
+}

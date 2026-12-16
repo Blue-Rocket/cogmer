@@ -177,12 +177,24 @@ index is old", a failure grep cannot have. `.codegraph/` is gitignored and belon
 one machine. `codegraph sync` takes about 0.2s, and `codegraph status` says what the
 index holds. Hooks keep it fresh, but only for edits the current session made.
 
-**Releasing is four steps in one order.** Bump `plugin/VERSION` and run
-`scripts/release.sh <that same version>`, and commit what it rewrites. Run
-`scripts/stage.sh` on that commit, and install from `Blue-Rocket/cogmer-staging` as
-`README.md` says for the distribution repository. Then push the commit to `main`, and run
-`scripts/publish.sh` on it.
+**Releasing is four steps in one order, on the `staging` branch.** Feature work stays on
+its own branch and merges into `staging` when it is ready for a candidate. On `staging`,
+bump `plugin/VERSION`, run `scripts/release.sh <that same version>`, commit what it
+rewrites, and push `staging`. Run `scripts/stage.sh` on that commit, and install from
+`Blue-Rocket/cogmer-staging` as `README.md` says for the distribution repository. Once
+the maintainer's test of the candidate passes, fast-forward `main` to `staging`, push
+`main`, and run `scripts/publish.sh` on that commit.
 
+- **`main` is what production runs, and `staging` is what staging runs.** The hosting
+  repository has a `staging` and a `main` of its own, which move with this repository's:
+  its staging servers are built from the two `staging` heads, and production from the two
+  `main` heads, and its build refuses any other pair. `staging` only moves forward, so a
+  failed candidate is fixed by new commits on `staging` and the next version, and `main`
+  only fast-forwards to a `staging` head whose test passed.
+- **`stage.sh` pushes only the head of origin's `staging`, and `publish.sh` only the head
+  of origin's `main`.** Each reads the head with `git ls-remote`, so a local branch that
+  was never pushed, or is behind, cannot pass, and a commit made on any other branch is
+  refused. `TestAReleaseIsPublishedOnlyFromTheHeadOfOriginsBranch` checks both refusals.
 - **`release.sh` builds five targets, compresses each into `dist/builds/`, and
   rewrites every file that names the version:** `plugin/checksums.txt`, computed from
   the bytes it just built, `plugin/VERSION`, and the `version` in both manifests. The

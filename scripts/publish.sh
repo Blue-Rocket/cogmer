@@ -5,7 +5,7 @@
 # Usage: scripts/publish.sh [commit]                 (default HEAD)
 #        scripts/publish.sh --where [commit]
 #        scripts/publish.sh --tree <dir> [commit]
-#        scripts/publish.sh --to <repository> --domain <domain> [--tree <dir>] [commit]
+#        scripts/publish.sh --to <repository> --domain <domain> --branch <branch> [--tree <dir>] [commit]
 #        scripts/publish.sh --builds <dir> ...
 #
 # A distribution repository holds only the latest release: its main branch is one commit whose tree
@@ -24,21 +24,33 @@
 # the install script, which is how scripts/stage.sh publishes to the staging repository (D-292). --where prints the repository and the version and publishes nothing. --tree writes the
 # commit into <dir>, a new repository, and pushes nothing. --builds takes the builds from a
 # directory other than dist/builds, for a test.
+#
+# A push publishes only the commit at the head of origin's main, or of the branch --branch names,
+# which is staging for scripts/stage.sh, read from origin itself so that a local branch that has
+# not been pushed, or that is behind, cannot pass. main is what production runs and staging what
+# staging runs, so a release is published only from the branch whose head the servers of the same
+# environment build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-where="" tree="" to="" domain="" builds=dist/builds
+where="" tree="" to="" domain="" branch=main builds=dist/builds
 while [ $# -gt 0 ]; do
   case "$1" in
     --where) where=1; shift ;;
     --tree) tree="${2:?--tree takes a directory}"; shift 2 ;;
     --to) to="${2:?--to takes a repository}"; shift 2 ;;
     --domain) domain="${2:?--domain takes a domain}"; shift 2 ;;
+    --branch) branch="${2:?--branch takes a branch}"; shift 2 ;;
     --builds) builds="${2:?--builds takes a directory}"; shift 2 ;;
     *) break ;;
   esac
 done
 commit="$(git rev-parse --verify "${1:-HEAD}^{commit}")"
+if [ -z "$where" ] && [ -z "$tree" ]; then
+  head="$(git ls-remote origin "refs/heads/$branch" | awk '{print $1}')"
+  [ "$head" = "$commit" ] ||
+    { echo "$commit is not the head of origin's $branch, which is ${head:-missing}; push it to $branch first" >&2; exit 1; }
+fi
 version="$(git show "$commit:plugin/VERSION" | tr -d '[:space:]')"
 repo="${to:-$(git show "$commit:plugin/distribution.txt" | grep -v '^#' | head -1 | tr -d '[:space:]')}"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "the distribution repository '$repo' is not owner/name" >&2; exit 1; }
