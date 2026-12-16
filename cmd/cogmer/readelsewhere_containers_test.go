@@ -16,19 +16,22 @@ import (
 )
 
 // TestContainerAPageReadsARoomOnlyAnotherMachineOfItsUserHolds runs this tree's binary on two
-// machines of one user, both registered with the relay of the user's domain. The laptop creates a room and
-// says a turn in it, and the desk never joins it. The desk's page lists the room as held on the
-// laptop, and reads the turn from the laptop through the relay, as the page does: it dials the
-// laptop's key with the page's Noise handshake, has the desk sign a read request for that session,
-// and opens the session with it (D-375, a user's page reads each ordinary room of theirs from a
-// machine of theirs that holds it). The desk holds none of the room afterwards.
+// machines of one user, both registered with the relay of the user's domain. The laptop is the user's
+// first machine, and so their default machine, which keeps the turns of every ordinary room (D-443, the
+// user's first machine is their default machine). The laptop creates a room and says a turn in it, and
+// the desk holds only the room's structure (D-442, every non-cloud machine of a user holds the
+// structure of the user's ordinary rooms). The desk's page lists the room as held on the laptop,
+// and reads the turn from the laptop through the relay, as the page does: it dials the laptop's key
+// with the page's Noise handshake, has the desk sign a read request for that session, and opens the
+// session with it (D-375, a user's page reads each ordinary room of theirs from a
+// machine of theirs that holds it). The desk holds none of the room's turns afterwards.
 func TestContainerAPageReadsARoomOnlyAnotherMachineOfItsUserHolds(t *testing.T) {
 	c := newCluster(t)
 	img := harnessImage(t, imageWork)
-	desk := c.start("ann-desk", img)
-	desk.createUser("Ann", "ann-desk")
 	laptop := c.start("ann-laptop", img)
-	addBoxMachine(t, desk, laptop, "ann-laptop")
+	laptop.createUser("Ann", "ann-laptop")
+	desk := c.start("ann-desk", img)
+	addBoxMachine(t, laptop, desk, "ann-desk")
 	room := laptop.createRoom("laptop-1")
 	laptop.turn("laptop-1", "SAID ON THE LAPTOP ALONE", "noted")
 

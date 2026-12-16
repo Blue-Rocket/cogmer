@@ -321,9 +321,9 @@ func TestContainerAHostedUsersCloudSessionTakesPartInAnEnclave(t *testing.T) {
 	mustSee(t, "bob", got, "ALICE FROM THE CLOUD")
 	got = handOver(t, room, bob, "bob-1", cloud, cloudS, "BOB ANSWERS THE CLOUD")
 	mustSee(t, "the cloud session", got, "BOB ANSWERS THE CLOUD")
-	eventually(t, 60*time.Second, "the cloud session's view saying alice's hosted machine keeps no copy", func() (bool, string) {
+	eventually(t, 60*time.Second, "the cloud session's view saying none of alice's machines keeps a copy", func() (bool, string) {
 		snap := cloud.snapshotOf(room)
-		return strings.Contains(snap, "keeps no copy of this enclave"), snap
+		return strings.Contains(snap, noMachineKeepsText), snap
 	})
 	for _, e := range alice.view(room) {
 		if strings.HasPrefix(e.Content, "BOB") || strings.HasPrefix(e.Content, "ALICE") {
