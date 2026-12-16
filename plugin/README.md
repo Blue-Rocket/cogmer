@@ -202,7 +202,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
   cogmer's commitments, so that colleagues of other domains are shown it.
 - A cloud session you approve holds its own key. It fetches from your machines your list of
   colleagues with their labels, addresses and whether you verified them, your list of rooms, and
-  your machines' names and addresses. Anything that runs in that session,
+  your machines' names and addresses. It sends your machine the rooms it is in and, for each room
+  that is not an enclave, the keys and addresses of the colleagues' machines it syncs with there,
+  which go onto your list of rooms, so that your default machine can fetch the room from those
+  machines after the session ends. Anything that runs in that session,
   including the model's shell, can read its key and these lists. When you remove one of your
   machines on its page and say the machine is in your hands, it sends your default machine the
   removal and that answer, so that your default machine asks the removed machine to erase its key.

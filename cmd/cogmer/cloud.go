@@ -15,6 +15,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -278,19 +280,103 @@ type selfFetchPayload struct {
 	Rooms []taskRoom `json:"rooms,omitempty"`
 }
 
-// taskRoom is a room a cloud task holds: its identifier, its name, and for an enclave the founding
-// that proves it one (D-374, an enclave is a room type fixed at creation).
+// taskRoom is a room a cloud task holds: its identifier, its name, for an enclave the founding
+// that proves it one (D-374, an enclave is a room type fixed at creation), and for an ordinary room
+// the colleagues' machines the task syncs with there, which the answering machine writes onto the
+// room's entry so that the user's default machine can fetch the room from them (D-450, the machine
+// that answers a cloud task's fetch of the lists writes the task's rooms onto them).
 type taskRoom struct {
 	Room    string           `json:"room"`
 	Name    string           `json:"name,omitempty"`
 	Enclave *EnclaveFounding `json:"enclave,omitempty"`
+	Guests  []guestMachine   `json:"guests,omitempty"`
 }
 
-// taskRoomsKey is the identifiers of rooms, which a task compares with the last it sent.
+// guestMachine is a colleague's machine that holds a room's turns: its key, the colleague it
+// speaks for, and the address it was last known at, empty when it is reached at its domain's relay
+// by its key.
+type guestMachine struct {
+	Machine  string `json:"machine"`
+	User     string `json:"user"`
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+// maxRoomGuestMachines bounds the colleagues' machines a task reports for a room, and a room's entry
+// on the user's lists holds, so that neither grows with the machines a room has seen.
+const maxRoomGuestMachines = 8
+
+// maxGuestEndpoint bounds the address of a guest machine on the user's lists.
+const maxGuestEndpoint = 512
+
+// cleanGuestMachines is the guest machines of a room held by any user but own, each a machine's key
+// that names a user, with no address longer than maxGuestEndpoint, once each, in the order of their
+// keys, and at most maxRoomGuestMachines of them, the first of guests winning.
+func cleanGuestMachines(own string, guests []guestMachine) []guestMachine {
+	seen := map[string]bool{}
+	var out []guestMachine
+	for _, g := range guests {
+		if len(out) == maxRoomGuestMachines {
+			break
+		}
+		if seen[g.Machine] || g.Machine == g.User || g.User == own || CheckUserID(g.User) != nil ||
+			len(g.Endpoint) > maxGuestEndpoint {
+			continue
+		}
+		if _, err := PublicFromPeerID(g.Machine); err != nil {
+			continue
+		}
+		seen[g.Machine] = true
+		out = append(out, g)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Machine < out[j].Machine })
+	return out
+}
+
+// guestMachinesOf is the colleagues' machines this machine records as holding a room's turns:
+// each of another user's that joined the room or asked for it and was admitted, that counts for
+// its user, being certified by a custody record held here and not removed, and, once the room's
+// guest list is computed from its events, whose user the list admits. A row that names a colleague
+// before their machine has named itself is no machine, and is left out.
+func (m *Membership) guestMachinesOf(roomID, own string) []guestMachine {
+	rows, err := m.db.Query(`SELECT rm.machine_key, rm.user, COALESCE(mc.endpoint, '') FROM room_machines rm
+		LEFT JOIN machines mc ON mc.machine_key = rm.machine_key
+		WHERE rm.room_id = ? AND rm.user <> ? AND rm.machine_key <> rm.user ORDER BY rm.machine_key`, roomID, own)
+	if err != nil {
+		return nil
+	}
+	var all []guestMachine
+	for rows.Next() {
+		var g guestMachine
+		if rows.Scan(&g.Machine, &g.User, &g.Endpoint) == nil {
+			all = append(all, g)
+		}
+	}
+	rows.Close()
+	listed := m.EventListed(roomID)
+	var out []guestMachine
+	for _, g := range all {
+		if listed && !m.IsGuest(roomID, g.User) {
+			continue
+		}
+		if !m.UserState(g.User, nil).Current(g.Machine) {
+			continue
+		}
+		out = append(out, g)
+	}
+	return cleanGuestMachines(own, out)
+}
+
+// taskRoomsKey is the identifiers of rooms, each with the keys of its guest machines, which a task
+// compares with the last it sent, so that a colleague's machine first syncing with the task reaches
+// the lists as soon as a room the task founds or joins does.
 func taskRoomsKey(rooms []taskRoom) string {
 	ids := make([]string, 0, len(rooms))
 	for _, r := range rooms {
-		ids = append(ids, r.Room)
+		id := r.Room
+		for _, g := range r.Guests {
+			id += "," + g.Machine
+		}
+		ids = append(ids, id)
 	}
 	return strings.Join(uniqueSorted(ids), " ")
 }
@@ -310,6 +396,10 @@ func (d *Daemon) heldTaskRooms() []taskRoom {
 			if t.Enclave = d.enclaveFounding(r.RoomID); t.Enclave == nil {
 				continue
 			}
+		} else {
+			// An enclave's colleagues are not reported, since the default joins no enclave for
+			// being the default (D-443, the user's first machine is their default machine).
+			t.Guests = d.members.guestMachinesOf(r.RoomID, d.id.User)
 		}
 		out = append(out, t)
 	}
@@ -650,8 +740,14 @@ func (d *Daemon) recordTaskRooms(chain Chain, signer string, held []taskRoom) er
 		if v.Name == "" && t.Name != "" && sanitizeRoomName(t.Name) == t.Name {
 			name = t.Name
 		}
+		// An enclave's entry carries no guest machines, since the default joins no enclave for being
+		// the default (D-443, the user's first machine is their default machine).
+		var guests []guestMachine
+		if v.Enclave == nil && t.Enclave == nil {
+			guests = mergeGuestMachines(id.User, t.Guests, v.Guests)
+		}
 		joined := len(v.Machines) > 0 || v.Cloud
-		if joined && name == "" && (v.Enclave != nil || t.Enclave == nil) {
+		if joined && name == "" && (v.Enclave != nil || t.Enclave == nil) && sameGuestMachines(guests, v.Guests) {
 			continue
 		}
 		wrote = true
@@ -663,12 +759,40 @@ func (d *Daemon) recordTaskRooms(chain Chain, signer string, held []taskRoom) er
 			if e.Enclave == nil && t.Enclave != nil {
 				e.Enclave = t.Enclave
 			}
+			e.Guests = guests
 		}))
 	}
 	if wrote {
 		errs = append(errs, d.members.ApplyUserLists(id))
 	}
 	return errors.Join(errs...)
+}
+
+// mergeGuestMachines is the guest machines a room's entry holds once a task reports its own: each
+// the task reports, at the address the entry already holds for it when it holds one, so that two
+// tasks that know a machine at different addresses do not rewrite the entry in turn, and then each
+// the entry held that the task does not report, up to maxRoomGuestMachines, those the task reports
+// first. Two tasks in one room thus leave the entry holding the machines of both while they number
+// no more than the bound.
+func mergeGuestMachines(own string, reported, listed []guestMachine) []guestMachine {
+	at := map[string]string{}
+	for _, g := range listed {
+		at[g.Machine] = g.Endpoint
+	}
+	all := make([]guestMachine, 0, len(reported)+len(listed))
+	for _, g := range cleanGuestMachines(own, reported) {
+		if e, ok := at[g.Machine]; ok && e != "" {
+			g.Endpoint = e
+		}
+		all = append(all, g)
+	}
+	return cleanGuestMachines(own, append(all, listed...))
+}
+
+// sameGuestMachines reports whether two lists of guest machines hold the same machines at the same
+// addresses in the same order.
+func sameGuestMachines(a, b []guestMachine) bool {
+	return slices.Equal(a, b)
 }
 
 // cloudSchema is membership.db's record of the version of the user's lists: on a

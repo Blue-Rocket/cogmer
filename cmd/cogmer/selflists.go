@@ -71,6 +71,12 @@ const (
 	// not one of the user's machines (D-230, a cloud task or a cloud session is never a machine of
 	// the user's own), so the field names no machine.
 	fieldCloud = "cloud"
+	// fieldGuests is the colleagues' machines that the user's cloud sessions in a room reported
+	// syncing with there, which the machine that answered a session's fetch of the lists writes, so
+	// that the user's default machine can fetch the room from them (D-450, the machine that answers
+	// a cloud task's fetch of the lists writes the task's rooms onto them). They are none of the
+	// user's machines, and only the default reads them.
+	fieldGuests = "guests"
 )
 
 // colleagueEntry is a colleague as their fields leave them: the label the user gave
@@ -107,6 +113,9 @@ type roomEntry struct {
 	OfferedBy string
 	Endpoint  string
 	Enclave   *EnclaveFounding
+	// Guests are colleagues' machines that hold the room's turns, as the user's cloud sessions
+	// there reported them, which only the default reads (recordGuestMachines).
+	Guests []guestMachine
 }
 
 // roomOffer is the value of a room's offer field; both empty is no offer. Enclave is an
@@ -205,6 +214,13 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				v.Name = sanitizeRoomName(name)
 			case field == fieldCloud:
 				json.Unmarshal([]byte(c.Value), &v.Cloud)
+			case field == fieldGuests:
+				// Held to the same bound and form as the machine that wrote them, whatever another
+				// machine's change carries.
+				var guests []guestMachine
+				if json.Unmarshal([]byte(c.Value), &guests) == nil {
+					v.Guests = cleanGuestMachines("", guests)
+				}
 			case field == fieldOffer:
 				var o roomOffer
 				if json.Unmarshal([]byte(c.Value), &o) == nil {
@@ -394,6 +410,7 @@ func (m *Membership) RecordRoomOnList(id *Identity, roomID, name string, change 
 	errs := []error{
 		m.writeFieldIfChanged(id, pre+fieldName, was.Name, now.Name),
 		m.writeFieldIfChanged(id, pre+fieldCloud, was.Cloud, now.Cloud),
+		m.writeFieldIfChanged(id, pre+fieldGuests, nonEmpty(was.Guests), nonEmpty(now.Guests)),
 		m.writeFieldIfChanged(id, pre+fieldOffer, roomOffer{was.OfferedBy, was.Endpoint, was.Enclave}, roomOffer{now.OfferedBy, now.Endpoint, now.Enclave}),
 	}
 	joined := func(list []string) map[string]bool {
@@ -419,6 +436,15 @@ func withMachine(machine string) func(*roomEntry) {
 		v.Machines = append(v.Machines, machine)
 		v.OfferedBy, v.Endpoint = "", ""
 	}
+}
+
+// nonEmpty is guests, or nil when there are none, so that an empty list and none are the same
+// value of the field.
+func nonEmpty(guests []guestMachine) []guestMachine {
+	if len(guests) == 0 {
+		return nil
+	}
+	return guests
 }
 
 func uniqueSorted(in []string) []string {
@@ -603,7 +629,69 @@ func (m *Membership) recordListedMachines(id *Identity, roomID string) error {
 			return err
 		}
 	}
+	if err := m.recordGuestMachines(id, roomID, v.Guests); err != nil {
+		return err
+	}
 	return m.recordDefaultInRoom(id, roomID)
+}
+
+// recordGuestMachines has the user's default machine record, as an ordinary room's machines, the
+// colleagues' machines the user's cloud sessions there reported syncing with, so that its poll
+// fetches the room from them, a room only those sessions wrote in included, after every session
+// has ended (D-443, the user's first machine is their default machine, which fetches each room's
+// turns from the user's machines that hold them or from the room's guests; D-450, the machine that
+// answers a cloud task's fetch of the lists writes the task's rooms onto them). A machine is
+// recorded at the address the entry gives, or else at its domain's relay by its key, and only when
+// this machine holds no address of it. Only a colleague this machine knows is recorded, since a
+// cloud session's report adds no colleague, and while the room's guest list has not arrived the
+// colleague is recorded as its guest, as the colleague who offered a room is (JoinFromList), and
+// the guest list replaces that once it arrives. Every other machine of the user's, a cloud session
+// included, leaves them alone: they are none of the user's machines (D-230), and a machine that
+// holds a room only for its structure asks only the user's own machines (D-442, every non-cloud
+// machine of a user holds the structure of the user's ordinary rooms). An enclave records none,
+// since the default joins no enclave for being the default.
+func (m *Membership) recordGuestMachines(id *Identity, roomID string, guests []guestMachine) error {
+	if !id.HasUser() || len(guests) == 0 || id.Chain.IsTask() || inCloudContainer() || m.IsEnclave(roomID) ||
+		m.defaultMachine(id.User) != id.PeerID {
+		return nil
+	}
+	if _, ok := m.RoomByID(roomID); !ok {
+		return nil
+	}
+	listed := m.EventListed(roomID)
+	var errs []error
+	for _, g := range cleanGuestMachines(id.User, guests) {
+		if !m.Knows(g.User) || m.IsRoomMachine(roomID, g.Machine) {
+			continue
+		}
+		// A machine recorded here for another user stays that user's, whatever the report says.
+		if u := m.machineUser(g.Machine); u != "" && u != g.User {
+			continue
+		}
+		if e, _ := m.MachineEndpoint(g.Machine); e == "" {
+			addr := g.Endpoint
+			if addr == "" {
+				_, domain, err := splitUserID(g.User)
+				pub, perr := PublicFromPeerID(g.Machine)
+				if err != nil || perr != nil {
+					continue
+				}
+				addr = relayEndpoint(pub, domain)
+			}
+			if err := m.setMachineEndpointIfOwned(g.Machine, g.User, addr); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		if !listed {
+			if err := m.Invite(roomID, g.User); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		errs = append(errs, m.RecordRoomMachine(roomID, g.Machine, g.User))
+	}
+	return errors.Join(errs...)
 }
 
 // recordDefaultInRooms records the user's default machine in every room whose turns this machine

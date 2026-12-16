@@ -1355,6 +1355,11 @@ from a cloud session reaches colleagues though the session stops before they fet
 colleague's turn waits there for the user's next session, and a new cloud session has the
 room's history while every colleague's machine is off.
 
+A room the user is in only from cloud sessions is fetched by the default from the colleagues'
+machines those sessions synced with there, which each session reports to the user's machines,
+so that the user's machines keep the room, and can mark a removed session's turns there, though
+the default was off while every session ran.
+
 The default serves the user's rooms only while it is on, which for a hosted machine is all the
 time and for a computer is while it is awake, and the machines page says so when the user
 chooses a computer, so that a user knows what choosing a computer gives up.
