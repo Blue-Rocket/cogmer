@@ -212,7 +212,9 @@ func pinnedProgram(t *testing.T) []byte {
 	writeFile(t, filepath.Join(dir, "go.mod"), []byte("module example.invalid/pinned\n\ngo 1.21\n"))
 	writeFile(t, filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"))
 	out := filepath.Join(dir, "program")
-	cmd := exec.Command("go", "build", "-o", out, ".")
+	// The program's directory is in no repository of ours, so -buildvcs=false keeps go from
+	// stamping it from whatever repository a directory above the temporary one may hold.
+	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", out, ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN="+pinnedToolchain(t), "CGO_ENABLED=0", "GOFLAGS=")
 	if b, err := cmd.CombinedOutput(); err != nil {
