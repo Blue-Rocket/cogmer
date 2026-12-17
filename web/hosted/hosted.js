@@ -193,9 +193,11 @@ const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
 
 // ---- what the page says ----------------------------------------------------------------------
 
+// The banner is the first thing on the page and takes its own space above the header, so that it
+// covers none of the page's controls at any width.
 const banner = document.createElement('div');
 banner.id = 'cogmerHostedBanner';
-banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9;padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center';
+banner.style.cssText = 'padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center';
 banner.hidden = true;
 const bannerText = document.createElement('span');
 const signInButton = document.createElement('button');
@@ -213,23 +215,29 @@ custodyButton.type = 'button';
 custodyButton.textContent = 'Sign with my passkey';
 custodyButton.style.cssText = signInButton.style.cssText;
 custodyButton.hidden = true;
-banner.append(bannerText, signInButton, finishButton, custodyButton);
+const wakeButton = document.createElement('button');
+wakeButton.type = 'button';
+wakeButton.textContent = 'Wake your machine';
+wakeButton.style.cssText = signInButton.style.cssText;
+wakeButton.hidden = true;
+banner.append(bannerText, signInButton, finishButton, custodyButton, wakeButton);
 // custodyOffer is what the banner says while the machine waits for the passkey to sign where it
 // runs, which stays in place of an empty banner or an offer to sign in, since signing it needs no
 // sign-in.
 let custodyOffer = null;
-// say shows text in the banner, with the button offer names, 'signin', 'finish' or 'custody', after
-// it.
+// say shows text in the banner, with the button offer names, 'signin', 'finish', 'custody' or 'wake',
+// after it.
 function say(text, offer) {
   if (custodyOffer && (!text || offer === 'signin')) { text = custodyOffer; offer = 'custody'; }
   bannerText.textContent = text || '';
   signInButton.hidden = offer !== 'signin';
   finishButton.hidden = offer !== 'finish';
   custodyButton.hidden = offer !== 'custody';
+  wakeButton.hidden = offer !== 'wake';
   banner.hidden = !text;
 }
 document.addEventListener('DOMContentLoaded', () => {
-  document.body.appendChild(banner);
+  document.body.prepend(banner);
   const exp = document.getElementById('export');
   if (exp) exp.hidden = true;
 });
@@ -242,6 +250,9 @@ let asleepUntil = 0;
 // A wake ping outlives the page that sent it, since opening a room loads the page again.
 let wakingUntil = Number((() => { try { return sessionStorage.getItem('cogmer.waking'); } catch { return 0; } })()) || 0;
 let needsSignIn = false;
+// asleep is true from the moment the machine refuses the page until a session opens, and the rooms
+// pane, which has nothing to show before that, says so in place of loading.
+let asleep = false;
 
 class AsleepError extends Error {}
 class SignInError extends Error {}
@@ -266,8 +277,10 @@ function open() {
       conn = await dialMachine();
     } catch (err) {
       if (err instanceof RefusedError) {
+        asleep = true;
         asleepUntil = Date.now() + (Date.now() < wakingUntil ? WAKING_EVERY : retryDelay());
-        say(Date.now() < wakingUntil ? 'Waking your machine…' : 'Your machine is asleep. This page shows what it last had and tries again every minute or so.');
+        if (Date.now() < wakingUntil) say('Waking your machine…');
+        else say('Your machine is asleep. This page checks on it every minute or so.', 'wake');
         throw new AsleepError('asleep');
       }
       say('Could not reach your machine (' + err.message + '). This page tries again.');
@@ -293,6 +306,7 @@ function open() {
       throw new SignInError('sign in');
     }
     say('');
+    asleep = false;
     http = vc;
     setTimeout(checkSetUp, 0);
     return vc;
@@ -324,6 +338,13 @@ async function wakeUp() {
   asleepUntil = 0;
   await wake(WAKE, location.host);
 }
+
+// wakeNow is the user asking for the machine from the page while it sleeps.
+function wakeNow() {
+  say('Waking your machine…');
+  wakeUp();
+}
+wakeButton.addEventListener('click', wakeNow);
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -746,10 +767,28 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });
 
+// roomsPending is what the rooms pane shows before its first list in place of loading: that the
+// machine is asleep, with the way to wake it, or that the browser has to sign in. Each is one node,
+// which the pane shows again each time it draws, so that a click on its button is not lost.
+const pendingNote = (text) => Object.assign(document.createElement('div'), { className: 'none', textContent: text });
+const signInNote = pendingNote('Sign in with your passkey, at the top of the page, to see your rooms.');
+const wakingNote = pendingNote('Waking your machine…');
+const asleepNote = pendingNote('Your machine is asleep, so this page has no rooms to show until it wakes.');
+const asleepWake = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Wake your machine' });
+asleepWake.style.cssText = 'display:block;margin-top:8px;font:inherit';
+asleepWake.addEventListener('click', wakeNow);
+asleepNote.append(asleepWake);
+function roomsPending() {
+  if (needsSignIn) return signInNote;
+  if (!asleep) return null;
+  return Date.now() < wakingUntil ? wakingNote : asleepNote;
+}
+
 window.cogmerView = {
   room,
   stream,
   post,
+  roomsPending,
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
   },

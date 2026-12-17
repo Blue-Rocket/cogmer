@@ -1299,6 +1299,10 @@ what it last had, says that the machine is asleep and keeps trying, and a reques
 on it wakes the machine, so that a user who never closes the page does not keep a machine running
 all day and night.
 
+A page opened while its machine sleeps says so in place of its rooms and offers a button that
+wakes the machine, and covers none of its controls with what it says, so that a user who returns
+after the machine stopped can wake it with one tap.
+
 A user's cloud session shows the machines certified in the user's name, and a colleague's
 view shows each guest's machines, so that the user and their colleagues can see which
 machines speak as the user.

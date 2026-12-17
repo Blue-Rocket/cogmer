@@ -72,6 +72,10 @@ type chromeSite struct {
 	claims []string
 	// hosts are further names under the domain a test serves, such as the account service's.
 	hosts map[string]http.Handler
+	// asleep has the site refuse the page's session, as the proxy in front of a stopped machine does,
+	// until a wake ping arrives, and wakes counts the pings.
+	asleep bool
+	wakes  int
 }
 
 // serve has the site answer at host with h.
@@ -110,10 +114,21 @@ func newChromeSite(t *testing.T, m *hostedMachine) *chromeSite {
 				w.Header().Set("Cache-Control", "no-store")
 				_ = json.NewEncoder(w).Encode(map[string]string{"machine": m.d.ownMachineKey(), "name": r.Host})
 			case "/session":
+				s.mu.Lock()
+				asleep := s.asleep
+				s.mu.Unlock()
+				if asleep {
+					http.Error(w, "the machine is stopped", http.StatusServiceUnavailable)
+					return
+				}
 				socket.ServeHTTP(w, r)
 			case "/.cogmer/account/api/claim":
 				s.account(w, r)
-			case "/.cogmer/wake":
+			case "/.cogmer/wake", "/.cogmer/wake/" + chromePageHost:
+				s.mu.Lock()
+				s.wakes++
+				s.asleep = false
+				s.mu.Unlock()
 				w.WriteHeader(http.StatusOK)
 			default:
 				if strings.HasPrefix(r.URL.Path, "/.cogmer/") {
