@@ -397,10 +397,10 @@ func handlePageScript(w http.ResponseWriter, r *http.Request) {
 // fontTypes is the content type of each font the daemon serves, by the name's extension.
 var fontTypes = map[string]string{".ttf": "font/ttf", ".woff2": "font/woff2"}
 
-// handlePageFont serves, at /font/<name>, the typefaces the identity page names, from the daemon's own
-// origin, which is the only one that page's policy loads a font from (D-430, the passkey pages load
-// their typefaces from their own origin). They are the files a domain serves beside the signing page,
-// embedded with the binary as the page is.
+// handlePageFont serves, at /font/<name>, the typefaces the identity page and the room page name,
+// from the daemon's own origin, which is the only one those pages' policies load a font from (D-430,
+// pages load the brand's typefaces from their own origin). They are the files a domain serves beside
+// the signing page, embedded with the binary as the pages are.
 func handlePageFont(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/font/")
 	typ, ok := fontTypes[path.Ext(name)]

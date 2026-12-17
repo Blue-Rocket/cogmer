@@ -197,13 +197,13 @@ const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
 // covers none of the page's controls at any width.
 const banner = document.createElement('div');
 banner.id = 'cogmerHostedBanner';
-banner.style.cssText = 'padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center';
+banner.style.cssText = 'padding:.6em 1em;background:var(--note-bg,#fff3cd);color:var(--note-fg,#664d03);font:14px/1.5 var(--body,system-ui);text-align:center';
 banner.hidden = true;
 const bannerText = document.createElement('span');
 const signInButton = document.createElement('button');
 signInButton.type = 'button';
 signInButton.textContent = 'Sign in with your passkey';
-signInButton.style.cssText = 'margin-left:.75em;font:inherit';
+signInButton.style.cssText = 'margin-left:.75em;font:inherit;padding:2px 12px';
 signInButton.hidden = true;
 const finishButton = document.createElement('button');
 finishButton.type = 'button';
@@ -578,20 +578,26 @@ async function claimStep(path, body) {
   }
 }
 
+// claimCard is the dialog in which the page makes the user's identity, which opens, as the daemon's
+// identity page does, with its heading, then what it asks of the user, and keeps what it discloses
+// inside one control that is closed when it opens (D-428, the passkey pages put the action first,
+// and what they disclose below it behind one control).
 function claimCard() {
-  const el = (tag, text, css) => {
+  const el = (tag, text, className) => {
     const e = document.createElement(tag);
     if (text !== undefined) e.textContent = text;
-    if (css) e.style.cssText = css;
+    if (className) e.className = className;
     return e;
   };
-  const shade = el('div', undefined, 'position:fixed;inset:0;z-index:20;background:#0006;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 16px');
-  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:34rem;width:100%;border-radius:8px;padding:18px 20px;font:15px/1.5 system-ui,sans-serif');
+  const shade = el('div', undefined, 'dialogShade');
+  const card = el('div', undefined, 'dialog');
+  card.role = 'dialog';
   shade.appendChild(card);
   document.body.appendChild(shade);
-  const show = (...nodes) => card.replaceChildren(el('h2', 'Make your identity', 'margin:0 0 12px;font-size:16px'), ...nodes);
-  const button = (text, onclick) => {
-    const b = el('button', text, 'font:inherit;padding:6px 14px;margin:6px 8px 0 0;cursor:pointer');
+  const title = el('h1', 'Make your cogmer identity');
+  const show = (...nodes) => card.replaceChildren(title, ...nodes);
+  const button = (text, onclick, className) => {
+    const b = el('button', text, className);
     b.type = 'button';
     b.onclick = onclick;
     return b;
@@ -631,18 +637,38 @@ async function claimMachineNow() {
     location.reload();
   }
   function form() {
-    const name = el('input', undefined, 'display:block;width:100%;font:inherit;padding:6px;margin:4px 0 10px;box-sizing:border-box');
+    const name = el('input');
     name.type = 'text';
+    name.id = 'cogmerClaimName';
     name.maxLength = 32;
+    const label = el('label', 'The name your colleagues will see');
+    label.htmlFor = name.id;
     const go = button('Make my passkey', async () => {
       go.disabled = true;
       show(el('p', 'Asking your machine…'));
       next(await claimStep('/identity/passkey/create', { displayName: name.value, machineName: 'hosted' }));
-    });
+    }, 'yes');
+    // The advice the identity page gives a user about to make a passkey, between the field and the
+    // button as that page places it, since a passkey kept on one computer alone can never add another
+    // machine (D-428, the passkey pages put the action first, and what they disclose below it behind
+    // one control).
+    const save = el('p', 'If your browser asks where to save your passkey, choose a store that syncs to all your devices, such as Google Password Manager, iCloud Keychain or another password manager that syncs.', 'save');
+    const action = el('div', undefined, 'card');
+    action.append(label, name, save, go);
+    // Everything the dialog discloses, under the headings the identity page uses, inside one control
+    // that is closed when the dialog opens.
+    const about = el('details', undefined, 'about');
+    about.append(
+      el('summary', 'About this step: who serves the passkey page and what they can see'),
+      el('h2', 'Your passkey'),
+      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' once, where your passkey is made and then signs, with one tap, that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. If ' + DOMAIN + ' is ever lost, no passkey made under it can sign again.'),
+      el('h2', 'Who sees your network address'),
+      el('p', 'Whoever runs ' + DOMAIN + ' serves that page and sees your network address.'),
+      el('h2', 'What this page sends'),
+      el('p', 'Your machine sends ' + DOMAIN + ' the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, that record and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'));
     show(
-      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' once, where your passkey is made and then signs, with one tap, that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. Whoever runs ' + DOMAIN + ' serves that page and sees your network address, and if ' + DOMAIN + ' is ever lost no passkey made under it can sign again.'),
-      el('p', 'Your machine sends ' + DOMAIN + ' the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, that record and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'),
-      el('p', 'The name your colleagues will see:', 'margin:0'), name, go);
+      el('p', 'Your passkey shows your colleagues that this machine is really you. A tap or two on the next page, and you\'re ready to share sessions.', 'sub'),
+      action, about);
   }
   // join has the machine join the identity the user has, with the record the account service handed
   // this page, and is tried again with the same record when none of the user's machines answers.
@@ -739,7 +765,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pair.type = 'button';
     pair.id = 'cogmerPair';
     pair.textContent = 'Pair with a colleague';
-    pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--line);border-radius:4px;padding:1px 8px;cursor:pointer';
+    pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--edge,var(--line));border-radius:8px;padding:2px 10px;cursor:pointer';
     pair.addEventListener('click', () => openPairing(pairingAPI));
     const mine = document.createElement('button');
     mine.type = 'button';
@@ -775,7 +801,7 @@ const signInNote = pendingNote('Sign in with your passkey, at the top of the pag
 const wakingNote = pendingNote('Waking your machine…');
 const asleepNote = pendingNote('Your machine is asleep, so this page has no rooms to show until it wakes.');
 const asleepWake = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Wake your machine' });
-asleepWake.style.cssText = 'display:block;margin-top:8px;font:inherit';
+asleepWake.style.cssText = 'display:block;margin-top:8px;font:inherit;padding:4px 12px';
 asleepWake.addEventListener('click', wakeNow);
 asleepNote.append(asleepWake);
 function roomsPending() {

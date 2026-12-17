@@ -224,7 +224,7 @@
     const b = document.createElement('button');
     b.id = 'cogmerViewEarlier';
     b.type = 'button';
-    b.style.cssText = 'display:none;margin:12px auto;padding:8px 14px;font:13px system-ui;cursor:pointer';
+    b.style.cssText = 'display:none;margin:12px auto;padding:8px 14px;font:13px var(--body,system-ui);cursor:pointer';
     b.addEventListener('click', onClick);
     document.addEventListener('DOMContentLoaded', () => {
       const feed = document.getElementById('feed');

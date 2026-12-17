@@ -111,7 +111,7 @@ func (d *Daemon) handleIdentityPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // identityPagePolicy lets the identity page load a font only from this daemon, which serves the
-// brand's typefaces at /font/ (D-430, the passkey pages load their typefaces from their own origin),
+// brand's typefaces at /font/ (D-430, pages load the brand's typefaces from their own origin),
 // and lets no page show it in a frame.
 const identityPagePolicy = "font-src 'self'; " + framedByNone
 

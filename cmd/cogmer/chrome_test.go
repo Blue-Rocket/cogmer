@@ -537,6 +537,86 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.logWhatThePasskeyGave()
 }
 
+// The dialog in which a new hosted machine's page makes the user's identity opens with its heading,
+// one sentence, the name field, the advice on where to save the passkey and the button, and keeps
+// every fact it discloses inside one control that is closed when it opens and opens on a click
+// (D-428, the passkey pages put the action first, and what they disclose below it behind one control).
+func TestChromeTheClaimDialogPutsTheActionFirstAndItsDisclosuresBehindOneControl(t *testing.T) {
+	const token = "the token from the sign-up"
+	m := newUnclaimedMachine(t, token)
+	site := newChromeSite(t, m)
+	b := openChrome(t, site)
+
+	b.open("https://" + chromePageHost + "/#claim=" + url.QueryEscape(token))
+	b.waitFor("the claim's form", `!!document.querySelector('.dialog input[type=text]')`)
+	order, err := eval[[]string](b, `[...document.querySelector('.dialog').children].map(e => e.tagName + (e.className ? '.' + e.className : ''))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(order, " ") != "H1 P.sub DIV.card DETAILS.about" {
+		t.Errorf("the dialog holds %v, want its heading, one sentence, the form and then the control", order)
+	}
+	form, err := eval[[]string](b, `[...document.querySelector('.dialog .card').children].map(e => e.tagName + ':' + e.textContent)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The form holds the name field, the identity page's advice on where to save the passkey and the
+	// button, and nothing else.
+	const save = "If your browser asks where to save your passkey, choose a store that syncs to all your devices, such as Google Password Manager, iCloud Keychain or another password manager that syncs."
+	if strings.Join(form, "|") != "LABEL:The name your colleagues will see|INPUT:|P:"+save+"|BUTTON:Make my passkey" {
+		t.Errorf("the dialog's form holds %q, want the name field, the advice on where to save the passkey and the button alone", form)
+	}
+
+	d := testDomain
+	disclosed := []string{
+		"Your identity is a passkey for " + d + ", which your device makes and keeps, and syncs to your other devices.",
+		"Nobody, cogmer included, can copy it.",
+		"You will go to a page at " + d + " once, where your passkey is made and then signs, with one tap, that this machine runs on a computer " + d + " holds, which your colleagues are shown.",
+		"If " + d + " is ever lost, no passkey made under it can sign again.",
+		"Whoever runs " + d + " serves that page and sees your network address.",
+		"Your machine sends " + d + " the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone.",
+		"Once your identity is made, this page sends the account service of " + d + " the code from your sign-up, that record and your passkey's identifier, so that its operator certifies this machine as one it hosts for you.",
+	}
+	// shown is the text a user sees in the dialog, which leaves out what a closed control holds.
+	shown := func() string {
+		t.Helper()
+		s, err := eval[string](b, `document.querySelector('.dialog').innerText`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	held, err := eval[string](b, `document.querySelector('.dialog details.about').textContent`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := shown()
+	if !strings.Contains(before, "About this step: who serves the passkey page and what they can see") {
+		t.Errorf("the dialog does not show the control that holds what it discloses: %q", before)
+	}
+	for _, s := range disclosed {
+		if !strings.Contains(held, s) {
+			t.Errorf("the dialog's control does not hold %q", s)
+		}
+		if strings.Contains(before, s) {
+			t.Errorf("the dialog shows %q before its control is opened", s)
+		}
+	}
+
+	b.click("the control that holds what the dialog discloses", `//div[contains(@class,"dialog")]//summary`)
+	after := shown()
+	for _, s := range disclosed {
+		if !strings.Contains(after, s) {
+			t.Errorf("the opened control does not show %q", s)
+		}
+	}
+	for _, h := range []string{"Your passkey", "Who sees your network address", "What this page sends"} {
+		if !strings.Contains(after, h) {
+			t.Errorf("the opened control has no heading %q", h)
+		}
+	}
+}
+
 // A hosted page signs in with a passkey Chrome holds, here the user's key put into the
 // authenticator, and then reads its room's turns and begins a pairing in its session (D-345).
 func TestChromeSignsInToAHostedPageAndReadsAndActsInItsSession(t *testing.T) {

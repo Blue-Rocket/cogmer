@@ -71,7 +71,7 @@ export function cutoffSentence(r, seq) {
 export function openMachines(api, signed) {
   const shade = el('div', undefined, 'position:fixed;inset:0;z-index:20;background:#0006;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 16px');
   shade.id = 'cogmerMachines';
-  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:38rem;width:100%;border-radius:8px;padding:18px 20px;font:15px/1.5 system-ui,sans-serif');
+  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:38rem;width:100%;border-radius:14px;padding:24px;font:15px/1.6 var(--body,system-ui)');
   shade.appendChild(card);
   document.body.appendChild(shade);
   const close = () => shade.remove();
@@ -79,7 +79,7 @@ export function openMachines(api, signed) {
   const show = (title, ...nodes) => {
     const x = button('Close', close);
     x.style.float = 'right';
-    card.replaceChildren(x, el('h2', title, 'margin:0 0 12px;font-size:16px'), ...nodes);
+    card.replaceChildren(x, el('h2', title, 'margin:0 0 12px;font:600 19px/26px var(--display,system-ui)'), ...nodes);
   };
   const errorLine = (msg) => (msg ? [el('p', msg, 'color:var(--stop,#9b2226);margin:8px 0 0')] : []);
   let state = { machines: [] };

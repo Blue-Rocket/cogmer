@@ -347,8 +347,8 @@ func buildSignPage(t *testing.T) string {
 
 // Two builds of the signing page and the cloud session's page in different places are the same
 // bytes, so the hashes a release publishes of them name files anyone can rebuild (D-349), the fonts
-// and their licenses under fonts/ included (D-430, the passkey pages load their typefaces from their
-// own origin).
+// and their licenses under fonts/ included (D-430, pages load the brand's typefaces from their own
+// origin).
 func TestTheSigningPagesBuildToTheSameBytesInAnotherPlace(t *testing.T) {
 	a, b := buildSignPage(t), buildSignPage(t)
 	files := func(dir string) map[string]string {

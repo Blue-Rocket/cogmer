@@ -76,7 +76,7 @@ export function joinInClaude(line) {
 // openPairing shows the pairing screens over the page.
 export function openPairing(api) {
   const shade = el('div', undefined, 'position:fixed;inset:0;z-index:20;background:#0006;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 16px');
-  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:34rem;width:100%;border-radius:8px;padding:18px 20px;font:15px/1.5 system-ui,sans-serif');
+  const card = el('div', undefined, 'background:var(--card,#fff);color:var(--fg,#111);max-width:34rem;width:100%;border-radius:14px;padding:24px;font:15px/1.6 var(--body,system-ui)');
   shade.appendChild(card);
   document.body.appendChild(shade);
   const close = () => shade.remove();
@@ -84,7 +84,7 @@ export function openPairing(api) {
     const x = el('button', 'Close', BUTTON + ';float:right');
     x.type = 'button';
     x.onclick = close;
-    card.replaceChildren(x, el('h2', 'Pair with a colleague', 'margin:0 0 12px;font-size:16px'), ...nodes);
+    card.replaceChildren(x, el('h2', 'Pair with a colleague', 'margin:0 0 12px;font:600 19px/26px var(--display,system-ui)'), ...nodes);
   };
   const button = (text, onclick) => { const b = el('button', text, BUTTON); b.type = 'button'; b.onclick = onclick; return b; };
   const failed = (msg, retry) => show(el('p', msg), ...(retry ? [button('Try again', retry)] : []));

@@ -917,9 +917,9 @@ first-time user is not asked again and again on one page for records they accept
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 
-Before a new passkey is made, the daemon's page and the page where the passkey signs each ask the
-user to choose a store that syncs to all their devices when the browser asks where to save the
-passkey, and name stores that do, so that the user's passkey can add each of their other machines and
+Before a new passkey is made, the daemon's page, a new hosted machine's page and the page where the
+passkey signs each ask the user to choose a store that syncs to all their devices when the browser
+asks where to save the passkey, and name stores that do, so that the user's passkey can add each of their other machines and
 survives the loss of one computer.
 
 When the passkey the device makes can be used on that computer alone, because the passkey neither
@@ -958,6 +958,12 @@ and the button that continues with the passkey. What the passkey is, who sees th
 address and what the machine fetches come below that, behind one control, and name the hosts of the
 user's own service, so that the user sees first what they are asked to do and why, while everything
 the page discloses is on it and true for the service they use.
+
+A new hosted machine's page, where the user makes their identity, opens with a heading and one
+sentence saying what the passkey does for the user, then the name colleagues will see and the button
+that makes the passkey. What the passkey is, who sees the user's network address and what the page
+sends the service that hosts the machine come below that, behind one control, so that the user sees
+first what they are asked to do while everything the page discloses is on it.
 
 A page of the service that asks the user to show that they hold the passkey, as the service's
 sign-in does, has the passkey answer the service's challenge on that page, and the service takes

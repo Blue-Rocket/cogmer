@@ -506,8 +506,8 @@ func TestTheMachinesPageGivesTheInstallLineOfItsOwnDistributionInNode(t *testing
 
 // The signing pages and the daemon's identity page load nothing from another origin, the logo
 // included, so that no other service sees the user's network address when a page opens (D-428). The
-// one thing a page's styles load is a font, at a path of the page's own origin (D-430, the passkey
-// pages load their typefaces from their own origin).
+// one thing a page's styles load is a font, at a path of the page's own origin (D-430, pages load
+// the brand's typefaces from their own origin).
 func TestThePasskeyPagesLoadNothingFromElsewhere(t *testing.T) {
 	for _, c := range []struct{ name, page, fonts string }{
 		{"the signing page", string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html"))), "fonts/"},
@@ -532,8 +532,8 @@ func TestThePasskeyPagesLoadNothingFromElsewhere(t *testing.T) {
 }
 
 // The signing pages' policies and the identity page's let a font load from the page's own origin
-// and from nowhere else, and change nothing else the pages' policies allow (D-430, the passkey pages
-// load their typefaces from their own origin).
+// and from nowhere else, and change nothing else the pages' policies allow (D-430, pages load the
+// brand's typefaces from their own origin).
 func TestThePasskeyPagesLoadFontsOnlyFromTheirOwnOrigin(t *testing.T) {
 	const signing = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'"
 	for _, f := range []string{"index.html", "link.html"} {
@@ -551,8 +551,8 @@ func TestThePasskeyPagesLoadFontsOnlyFromTheirOwnOrigin(t *testing.T) {
 }
 
 // The daemon serves the identity page's fonts at /font/, as the bytes a domain serves beside the
-// signing page, each with its font type and no sniffing, and serves nothing else there (D-430, the
-// passkey pages load their typefaces from their own origin).
+// signing page, each with its font type and no sniffing, and serves nothing else there (D-430, pages
+// load the brand's typefaces from their own origin).
 func TestTheDaemonServesTheIdentityPagesFonts(t *testing.T) {
 	d, _ := testDaemon(t)
 	for name, typ := range map[string]string{"quicksand.ttf": "font/ttf", "inter-latin.woff2": "font/woff2"} {

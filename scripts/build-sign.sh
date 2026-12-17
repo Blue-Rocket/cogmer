@@ -25,8 +25,8 @@ mkdir -p "$out"
 for f in index.html sign.js record.js hosting.js memory.js cloud.js cloud-join.js cloud-task.js cloud-signin.js link.html link.js link-confirm.js; do
   cp "$root/web/sign/$f" "$out/$f"
 done
-# The pages' typefaces, served beside them from the same origin, each with its license (D-430, the
-# passkey pages load their typefaces from their own origin).
+# The pages' typefaces, served beside them from the same origin, each with its license (D-430, pages
+# load the brand's typefaces from their own origin).
 mkdir -p "$out/fonts"
 for f in quicksand.ttf inter-latin.woff2 OFL-Quicksand.txt OFL-Inter.txt; do
   cp "$root/web/sign/fonts/$f" "$out/fonts/$f"

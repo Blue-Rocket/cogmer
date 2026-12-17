@@ -11,9 +11,9 @@ import "embed"
 //go:embed view/poll.js view/relay-client.js view/elsewhere.js view/elsewhere-page.js
 var View embed.FS
 
-// Fonts is the brand's typefaces, which the daemon serves at /font/ to its identity page from its own
-// origin, as each domain serves the same files beside the signing page (D-430, the passkey pages load
-// their typefaces from their own origin).
+// Fonts is the brand's typefaces, which the daemon serves at /font/ to its identity page and its room
+// page from its own origin, as each domain serves the same files beside the signing page (D-430,
+// pages load the brand's typefaces from their own origin).
 //
 //go:embed sign/fonts/quicksand.ttf sign/fonts/inter-latin.woff2
 var Fonts embed.FS

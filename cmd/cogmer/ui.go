@@ -497,17 +497,18 @@ func (d *Daemon) roomFromPath(path string) (Room, bool) {
 	return r, true
 }
 
-// roomPagePolicy lets the room page run its own script and style, and read this daemon's
-// stream, and nothing else. Its images are none, so an address a colleague put in a turn
-// cannot be fetched even if the renderer let one through (D-212).
+// roomPagePolicy lets the room page run its own script and style, read this daemon's stream and
+// load the brand's fonts the daemon serves at /font/, and nothing else. Its images are the daemon's
+// alone, so an address a colleague put in a turn cannot be fetched even if the renderer let one
+// through (D-212; D-430, pages load the brand's typefaces from their own origin).
 const roomPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-	"connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; " + framedByNone
+	"connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; " + framedByNone
 
 // roomElsewherePolicy is roomPagePolicy for the page of a room another machine of the user's
 // holds (D-375): it also runs the view's scripts the daemon serves, which reach that machine through
 // the daemon, and shows a pasted image from the bytes the page fetched from that machine.
 const roomElsewherePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
-	"connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; " + framedByNone
+	"connect-src 'self'; img-src 'self' blob:; font-src 'self'; base-uri 'none'; form-action 'none'; " + framedByNone
 
 // framedByNone tells the browser that no page may show this one in a frame, so a site the user
 // visits cannot lay its own content over one of the daemon's buttons and have the user press it.

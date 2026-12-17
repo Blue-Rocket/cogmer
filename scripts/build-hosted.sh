@@ -29,7 +29,14 @@ done
 policy=$(sed -E "s/; *frame-ancestors [^;]*//" "$root/web/hosted/policy.txt")
 
 mkdir -p "$out"
-awk '$0 == "</style>" { on = 0 } on { print } $0 == "<style>" { on = 1 }' "$ui" > "$out/view.css"
+# The view loads the brand's typefaces from the daemon at /font/, and this page from the copies
+# beside view.css, which the signing page's domain also serves beside the cloud session's page
+# (D-430, pages load the brand's typefaces from their own origin).
+awk '$0 == "</style>" { on = 0 } on { print } $0 == "<style>" { on = 1 }' "$ui" | sed 's|url("/font/|url("fonts/|' > "$out/view.css"
+mkdir -p "$out/fonts"
+for f in quicksand.ttf inter-latin.woff2 OFL-Quicksand.txt OFL-Inter.txt; do
+  cp "$root/web/sign/fonts/$f" "$out/fonts/$f"
+done
 awk '$0 == "</script>" { on = 0 } on { print } $0 == "<script>" { on = 1 }' "$ui" > "$out/view.js"
 awk -v policy="$policy" '
   NR == 1 {

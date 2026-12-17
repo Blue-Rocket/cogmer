@@ -677,18 +677,35 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 // (D-369, a hosted page reaches every service through its own origin).
 func TestTheHostedPagesFilesNameNoDomain(t *testing.T) {
 	dir := buildHostedPage(t)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		b := string(mustRead(t, filepath.Join(dir, e.Name())))
+	for name, b := range hostedPageFiles(t, dir) {
 		for _, domain := range []string{"cogmer.ai", "cogmer.dev"} {
-			if i := strings.Index(b, domain); i >= 0 {
-				t.Errorf("%s names %s: %.80q", e.Name(), domain, b[max(0, i-40):])
+			if i := strings.Index(string(b), domain); i >= 0 {
+				t.Errorf("%s names %s: %.80q", name, domain, string(b)[max(0, i-40):])
 			}
 		}
 	}
+}
+
+// hostedPageFiles is every file of the hosted page built in dir, by its path there, its fonts
+// under fonts/ among them.
+func hostedPageFiles(t *testing.T, dir string) map[string][]byte {
+	t.Helper()
+	out := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		out[filepath.ToSlash(rel)] = mustRead(t, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // The hosted page carries a policy that runs only its own scripts, loads no image from an address,
@@ -754,18 +771,13 @@ func TestTheHostedPageBuildsToTheSameBytesInAnotherPlace(t *testing.T) {
 	a, b := buildHostedPage(t), buildHostedPage(t)
 	files := func(dir string) map[string]string {
 		out := map[string]string{}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range entries {
-			sum := sha256.Sum256(mustRead(t, filepath.Join(dir, e.Name())))
-			out[e.Name()] = fmt.Sprintf("%x", sum)
+		for name, body := range hostedPageFiles(t, dir) {
+			out[name] = fmt.Sprintf("%x", sha256.Sum256(body))
 		}
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 10 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 14 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
 	}
 }
