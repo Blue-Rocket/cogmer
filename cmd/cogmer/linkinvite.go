@@ -35,7 +35,7 @@ import (
 // passkey, which signs a record naming the link and a challenge from the opener's machine
 // (LinkConfirm), or accepts an invitation with their first run's tap. A command given a link opens
 // that page, or prints its address, and confirms nothing (D-163, only a person's confirmation
-// records a verification, and a mismatch records nothing). The colleague's confirmation records the inviting user
+// of a link records a verification, and a refused link records nothing). The colleague's confirmation records the inviting user
 // as verified by link and the room as awaiting their reply, and gives them the reply; the
 // inviting user's confirmation of the reply, on the machine that made the invitation, records the
 // colleague as verified by link and puts them on the room's guest list, and the offer then reaches
@@ -971,7 +971,7 @@ func linkPageFor(domain, link string) (string, error) {
 // records nothing: it opens the link's page on the user's domain in a browser on a computer, and
 // prints its address in a cloud task, where the user's passkey confirms it (D-404, an invitation
 // link and its reply verify two colleagues over a channel they trust, with no call; D-163, only a
-// person's confirmation records a verification, and a mismatch records nothing). A session that a
+// person's confirmation of a link records a verification, and a refused link records nothing). A session that a
 // room's content manipulates can therefore open the page and never confirm what it shows.
 func runLinkCommand(link string) {
 	var domain string

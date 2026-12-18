@@ -963,8 +963,9 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 		// in an interface, since the model is the reader that reasons about who
 		// said a thing.
 		//
-		// The marker is a fact rather than a constant: a peer verified over a
-		// recognizing channel (D-163) is not marked. It should never appear at all
+		// The marker is a fact rather than a constant: a peer verified by a
+		// person's confirmation of a link (D-163, only a person's confirmation of a link records
+		// a verification) is not marked. It should never appear at all
 		// now that verification gates synchronization (D-054); if it does, a filter
 		// has failed, and saying so where the model can read it is the point.
 		// Nothing of ours is concatenated onto their text any more. The verified

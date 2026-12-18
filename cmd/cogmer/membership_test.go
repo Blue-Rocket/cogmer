@@ -427,6 +427,49 @@ func TestMigrationDropsTheInjectedColumn(t *testing.T) {
 	}
 }
 
+// A store that recorded when a colleague's key failed a verification loses that column and keeps
+// the colleague (D-166, a column that encodes a rule the system does not hold is dropped by
+// migration).
+func TestMigrationDropsTheMismatchedColumn(t *testing.T) {
+	setHome(t, t.TempDir())
+	if err := os.MkdirAll(homeDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", filepath.Join(homeDir(), "membership.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE known_peers (
+	  peer_id       TEXT PRIMARY KEY,
+	  name          TEXT NOT NULL,
+	  added_at      TEXT NOT NULL,
+	  mismatched_at TEXT
+	);
+	INSERT INTO known_peers (peer_id, name, added_at, mismatched_at)
+	  VALUES ('p1','sam','2026-09-01T00:00:00Z','2026-09-02T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	m, err := OpenMembership()
+	if err != nil {
+		t.Fatalf("opening a database that has the column: %v", err)
+	}
+	t.Cleanup(func() { m.Close() })
+
+	var n int
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('known_peers') WHERE name = 'mismatched_at'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Error("the mismatched_at column survived migration")
+	}
+	var name string
+	if err := m.db.QueryRow(`SELECT name FROM known_peers WHERE peer_id = 'p1'`).Scan(&name); err != nil || name != "sam" {
+		t.Errorf("the colleague did not survive: %q, %v", name, err)
+	}
+}
+
 // The hazard D-064 removes, stated as a test so it cannot come back: a room that
 // was created and forgotten must not collect sessions.
 func TestAForgottenRoomDoesNotCollectSessions(t *testing.T) {
@@ -973,7 +1016,7 @@ func TestAllowWithNoNameKeepsTheLabel(t *testing.T) {
 // MarkVerified records peerID as verified with no record of how, as a test needs a verified
 // colleague without confirming an invitation link and its reply.
 func (m *Membership) MarkVerified(peerID string) error {
-	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL, verified_by = NULL WHERE peer_id = ?`,
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, verified_by = NULL WHERE peer_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), peerID)
 	if err != nil {
 		return err

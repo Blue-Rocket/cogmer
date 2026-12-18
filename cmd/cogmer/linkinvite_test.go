@@ -367,7 +367,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 // which the opener's passkey signs it on the link's page and a first run's acceptance, which the
 // passkey also signs, and no route lets a command, a page of the daemon's or a cloud session's
 // request act on one (D-404, an invitation link and its reply verify two colleagues over a channel
-// they trust, with no call; D-163, only a person's confirmation records a verification).
+// they trust, with no call; D-163, only a person's confirmation of a link records a verification).
 func TestNoCommandPathConfirmsALink(t *testing.T) {
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)

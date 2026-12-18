@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS known_peers (
   name        TEXT NOT NULL,
   added_at    TEXT NOT NULL,
   -- When the user confirmed that this key is the colleague's (D-163, only a person's
-  -- confirmation records a verification). NULL until they have. Without this the "unverified" marker §25 requires inside injected
+  -- confirmation of a link records a verification). NULL until they have. Without this the "unverified" marker §25 requires inside injected
   -- text is true of every peer forever, and a marker that can never change is one
   -- a reader learns to stop seeing.
   verified_at TEXT,
@@ -44,15 +44,11 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- address is a snapshot of where a machine was, so age is the only thing that
   -- distinguishes one worth trying from one worth trying last (§4).
   endpoint_at TEXT,
-  -- Where this colleague came from, in words the user reads: their pairing, the
-  -- invitation to a room, or which of the user's machines their record was copied
-  -- from. Shown beside keys the user gave one name, so the user can tell which is which
+  -- Where this colleague came from, in words the user reads: an invitation link, the
+  -- invitation to a room, the offer of a room, or which of the user's machines their record
+  -- was copied from. Shown beside keys the user gave one name, so the user can tell which is which
   -- (D-315, a name the user gave more than one key is shown with the end of each key).
   origin TEXT,
-  -- When a verification of this key failed while it was never verified, as the user's
-  -- lists may carry it. Until a link verifies it, the view never asks the user to name
-  -- it (D-184).
-  mismatched_at TEXT,
   -- How the user verified this colleague: 'link' for an invitation and its reply sent over a
   -- channel the two trust, and NULL for a colleague verified with no record of how (D-404).
   verified_by TEXT,
@@ -395,7 +391,6 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "endpoint", "TEXT"},
 		{"known_peers", "endpoint_at", "TEXT"},
 		{"known_peers", "origin", "TEXT"},
-		{"known_peers", "mismatched_at", "TEXT"},
 		{"known_peers", "clash_noticed_at", "TEXT"},
 		{"known_peers", "verified_by", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
@@ -411,6 +406,13 @@ func migrateMembership(db *sql.DB) error {
 	// and nothing writes it -- but a column encoding a rule that was removed is a
 	// rule somebody will later find and reinstate (D-166).
 	if err := dropColumnIfPresent(db, "session_rooms", "injected"); err != nil {
+		return err
+	}
+	// When a colleague's key failed a verification, which nothing records, since only an
+	// invitation link and its reply verify a colleague and a link that is refused records nothing
+	// (D-166, a column that encodes a rule the system does not hold is dropped by migration;
+	// D-451, a colleague is verified only by an invitation link and its reply).
+	if err := dropColumnIfPresent(db, "known_peers", "mismatched_at"); err != nil {
 		return err
 	}
 	// An address belongs to a machine (D-103, an address belongs to a machine). This table held addresses with no peer
@@ -742,7 +744,8 @@ func (m *Membership) MachineAt(endpoint string) string {
 // verification apparatus exists to prevent (D-074).
 //
 // An invitation by link checks the name the colleague is invited under when it is
-// made, so a clash is found while the person is there to choose another (D-093).
+// made, so a clash is found while the user is there to choose another (D-404, an
+// invitation link and its reply verify two colleagues over a channel they trust).
 // Label is the name this person gave one peer, or empty if they gave none.
 //
 // A label equal to the derived name is a placeholder rather than a choice, and
@@ -890,7 +893,7 @@ func (m *Membership) MarkVerifiedByLink(peerID string) error {
 	if m.IsVerified(peerID) && m.VerifiedBy(peerID) == verifiedByWords {
 		return nil
 	}
-	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL, verified_by = ? WHERE peer_id = ?`,
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, verified_by = ? WHERE peer_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), verifiedByLink, peerID)
 	if err != nil {
 		return err

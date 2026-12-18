@@ -19,8 +19,8 @@ import (
 // with it, and this machine's records of the user the chain ends at, and answers the
 // one question the caller asks: whether the key speaks for that user now.
 //
-// Every path here is taken only when a chain is presented. A connection, a sync request, a
-// verification step or an offer that presents none is refused before it reaches them (D-370, a
+// Every path here is taken only when a chain is presented. A connection, a sync request, an
+// offer or an exchange of lists that presents none is refused before it reaches them (D-370, a
 // passkey user counts only with a stamp from cogmer's stamp service). An event a key signed
 // before user identities, which carries no chain, is still read in a room that holds one.
 
@@ -124,8 +124,8 @@ func (m *Membership) RemovalsSeen(user string) []string {
 	return out
 }
 
-// checkLiveChain is the check for a live act, which is a connection, a sync request
-// or a verification step: the chain verifies to user and ends at signer, and the
+// checkLiveChain is the check for a live act, which is a connection, a sync request, an offer
+// of a room or an exchange of lists between the user's machines: the chain verifies to user and ends at signer, and the
 // machine is not removed in what this machine holds for the user,
 // a hosted machine's operator certificate is current and its key not revoked (D-356,
 // the root certifies an operator's domain and key for a period; D-358, the
@@ -164,10 +164,10 @@ func (m *Membership) checkLiveChainFor(user, signer string, c Chain, now time.Ti
 	if err := m.checkStamped(user, link); err != nil {
 		return ChainLink{}, err
 	}
-	// The stamp a chain carries is kept from the first live act that passes, a pairing's
-	// verification among them, so that the user's chains that carry none, such as a task's
-	// whose domain's copy of chains could not be read, count here afterwards (D-370, each
-	// machine keeps the stamps of the users whose chains it has verified).
+	// The stamp a chain carries is kept from the first live act that passes, so that the user's
+	// chains that carry none, such as a task's whose domain's copy of chains could not be read,
+	// count here afterwards (D-370, each machine keeps the stamps of the users whose chains it has
+	// verified).
 	if link.Stamped && c.Stamp != nil {
 		if err := m.HoldStamp(user, *c.Stamp); err != nil {
 			log.Printf("identity: the stamp of %.24s was not kept: %v", user, err)

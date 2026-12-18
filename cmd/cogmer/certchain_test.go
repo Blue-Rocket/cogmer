@@ -106,10 +106,10 @@ func TestAFirstRunRecordCoversARecordOnlyInItsOwnSlot(t *testing.T) {
 }
 
 // A user whose identity was made from a recovery phrase is refused in the general release for a
-// verification step and an offer, and a machine of theirs is refused a connection though this
+// reply to an invitation link and an offer, and a machine of theirs is refused a connection though this
 // machine knows the user (D-372, a state directory from a release before passkey identities is
 // never run by the general release).
-func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *testing.T) {
+func TestAPhraseIdentityIsRefusedForAConnectionALinkReplyAndAnOffer(t *testing.T) {
 	m := testMembership(t)
 	trust := pinTrust{knows: func(string) bool { return true }, live: func(string, string, Chain) error { return nil }}
 	u := newPhraseTestUser(t)
@@ -119,7 +119,7 @@ func TestAPhraseIdentityIsRefusedForAConnectionAVerificationStepAndAnOffer(t *te
 		t.Error("a phrase identity's machine, which no passkey certifies, passed a live act")
 	}
 	if err := refuseColleagueWithoutPasskey(u.id); err == nil {
-		t.Error("a phrase identity may take a verification step or make an offer")
+		t.Error("a phrase identity may reply to an invitation link or make an offer")
 	}
 	if err := pinChain(trust, "", PeerIDFromPublic(pub), c); err == nil {
 		t.Error("a phrase identity's machine may connect")

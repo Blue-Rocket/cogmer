@@ -217,7 +217,7 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	// and this machine's own user is its own (D-219, a user is a master key that certifies each of their machines).
 	if roomID != "" && !d.authorVerified(req.PeerID) {
 		return fmt.Errorf("%s is a guest but is UNVERIFIED — nothing has confirmed this key is theirs; "+
-			"both of you run `"+invocation()+" verify`", PeerName(req.PeerID))
+			"only an invitation link and its reply verify a colleague, so forget them and invite them again by link", PeerName(req.PeerID))
 	}
 	return nil
 }

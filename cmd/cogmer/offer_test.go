@@ -79,8 +79,9 @@ func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
 	guestAddr := servePeerTLS(t, guest)
 
 	// Each records the other — enough to connect, since the pin is on recorded
-	// rather than verified (D-101) — but the guest never verifies the host, which
-	// is the state an abandoned pairing leaves behind (D-184).
+	// rather than verified (D-101) — but the guest never verifies the host, as a guest
+	// that recorded the host and confirmed no link from them has not (D-054,
+	// verification gates synchronization and injection, not just a marker).
 	if err := host.members.Allow(guest.id.Peer(), "g"); err != nil {
 		t.Fatal(err)
 	}

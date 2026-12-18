@@ -306,7 +306,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
   stops trusting a revoked operator sooner. cogmer can also still revoke an operator, and certify
   operators, after losing either key, since an AWS account fails by lockout or suspension and a
   security key by loss.
-- Before your daemon sends a turn, an invitation or a verification step to a machine that an
+- Before your daemon sends a turn or an invitation to a machine that an
   operator hosts, it sends an empty request naming that machine to the operator's wake host,
   `wake.cogmer.ai` for cogmer, so that a hosted machine stopped while nobody needs it starts. The
   operator sees your network address, when you did so, and which hosted machine you reached, and

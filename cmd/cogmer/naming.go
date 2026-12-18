@@ -311,7 +311,8 @@ type UnnamedPeer struct {
 }
 
 // UnnamedToAsk lists the colleagues the user has not named and the view has not yet
-// asked about, leaving out a key recorded as mismatched (D-184).
+// asked about (D-316, a colleague the user has not named is shown by their claim with the end
+// of their key, and the view asks once to name them).
 func (m *Membership) UnnamedToAsk() []UnnamedPeer {
 	known, err := m.KnownPeers()
 	if err != nil {
@@ -320,7 +321,7 @@ func (m *Membership) UnnamedToAsk() []UnnamedPeer {
 	var out []UnnamedPeer
 	var ids []string
 	for _, p := range known {
-		if p.Name != "" || m.mismatched(p.PeerID) {
+		if p.Name != "" {
 			continue
 		}
 		var n int
@@ -394,20 +395,6 @@ func originText(origin string) string {
 		return "recorded before cogmer noted where a colleague came from"
 	}
 	return "from " + origin
-}
-
-// mismatchedAt is when a verification of a key failed, as the user's lists may carry it, or
-// empty when none did or a link has verified it since.
-func (m *Membership) mismatchedAt(peer string) string {
-	var at string
-	_ = m.db.QueryRow(`SELECT COALESCE(mismatched_at, '') FROM known_peers WHERE peer_id = ?`, peer).Scan(&at)
-	return at
-}
-
-// mismatched reports whether a verification of a key failed and no link has verified it
-// since.
-func (m *Membership) mismatched(peer string) bool {
-	return m.mismatchedAt(peer) != ""
 }
 
 // clearName takes back a colleague's name when a label is taken back from a removed machine

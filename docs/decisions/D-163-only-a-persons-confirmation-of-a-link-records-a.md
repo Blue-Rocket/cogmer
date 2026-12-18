@@ -1,4 +1,4 @@
-# D-163 — Only a person's confirmation records a verification, and a mismatch records nothing
+# D-163 — Only a person's confirmation of a link records a verification, and a refused link records nothing
 
 **Date:** 2026-09-17 · **Status:** active · **Areas:** pairing
 

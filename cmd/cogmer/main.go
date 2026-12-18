@@ -2281,7 +2281,7 @@ func postLocalWithin(path string, body, out any, timeout time.Duration) error {
 //
 // The name is a claim by whoever sent the link, and a substituted link carries a substituted
 // name. That is safe because nothing is recorded until the receiver confirms the link with
-// their passkey (D-163, only a person's confirmation records a verification).
+// their passkey (D-163, only a person's confirmation of a link records a verification).
 func pairingString(peerID, endpoint, name string) string {
 	out := peerID
 	if endpoint != "" {

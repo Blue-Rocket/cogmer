@@ -10,9 +10,9 @@ belong to the user and are copied between the user's machines). The user's machi
 stop recognizing the colleague, and the colleague's turns stop reaching that user, since a
 colleague the user does not know is unverified to them (D-054, verification gates
 synchronization and injection, not just a marker), while the other guests keep working with
-the colleague. Taking somebody out of a room is a revocation. A colleague the user pairs
-with again is known again and unverified again, as at a first meeting, and is a guest of
-every room they were never revoked from. Forgetting acts on the colleague as a user and
+the colleague. Taking somebody out of a room is a revocation. A forgotten colleague is verified again only as at a first meeting, by being invited again by
+link (D-451, a colleague is verified only by an invitation link and its reply), and is a guest
+of every room they were never revoked from. Forgetting acts on the colleague as a user and
 covers every machine of theirs, and it never stands for removing one machine, which only
 the user whose machine it is can do (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A room's list shows a guest the user has forgotten by the name they claim with the end of their key and the derived name beside it, or by the derived name alone, once, when no claim is known, marked unverified (D-316, a colleague the user has not named is shown by their claim with the end of their key; D-317, a derived name is a fingerprint that nobody types; D-139, a name is shown as itself only for a verified peer).
 
@@ -23,8 +23,8 @@ the user whose machine it is can do (D-220, a removal is a notice, and each room
   first guest. `cmd/cogmer/membership_test.go`, `TestForgettingIsNarrow`.
 
 **Rejected.**
-- *Forgetting discarding the colleague's admissions.* A colleague paired again is in the
-  rooms they never left because a guest invited them and nobody revoked them, which the
+- *Forgetting discarding the colleague's admissions.* A colleague invited again by link is in
+  the rooms they never left because a guest invited them and nobody revoked them, which the
   room's list records, and with one list per room, discarding the admissions would take the
   colleague away from every other guest.
 - *Forgetting revoking the colleague from every room the two share.* It removes the

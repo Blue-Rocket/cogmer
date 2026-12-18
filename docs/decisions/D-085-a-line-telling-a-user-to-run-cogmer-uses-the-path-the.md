@@ -8,7 +8,7 @@ the command files relay that line without shortening it.
 
 **Support.**
 - The installer puts the binary in `~/.cogmer/bin`, which is not on the path, because
-  installing edits no shell profile, so a line that says `cogmer pair` is `command not found`
+  installing edits no shell profile, so a line that says `cogmer stop` is `command not found`
   for every user who installed the plugin. §29 (installation), `plugin/cli.sh`.
 - A path the binary reports about itself cannot go stale, and it is right for an install from
   source and for a plugin install alike. `cmd/cogmer/main.go`, `invocation`.

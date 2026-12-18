@@ -316,7 +316,8 @@ func (h Hosting) Verify(user, machine string) (HostedLink, error) {
 }
 
 // LiveAt refuses a hosted machine whose operator's certificate has not started or has
-// ended, for a connection, a sync request or a verification step.
+// ended, for a live act: a connection, a sync request, an offer of a room or an exchange of
+// lists between the user's machines.
 func (l HostedLink) LiveAt(now time.Time) error {
 	if now.Before(l.NotBefore) {
 		return fmt.Errorf("the certificate of its operator %s starts at %s", l.Domain, l.NotBefore.Format(time.RFC3339))

@@ -101,8 +101,8 @@ func guardEarlierState(sub string) {
 }
 
 // refuseColleagueWithoutPasskey refuses a colleague's identifier that is not a passkey user's,
-// for a connection between machines, a sync request, a verification step, a pairing and an
-// offer: a key that speaks for no user carries no stamp, so cogmer meets only users of a domain
+// for a connection between machines, a sync request, an offer, the reply to an invitation link,
+// an invitation to a room and the allow command: a key that speaks for no user carries no stamp, so cogmer meets only users of a domain
 // whose operator cogmer's root certified (D-370, a passkey user counts only with a stamp from
 // cogmer's stamp service).
 func refuseColleagueWithoutPasskey(user string) error {
