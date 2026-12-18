@@ -19,10 +19,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -618,7 +616,8 @@ var invitationLinkLine = regexp.MustCompile(`https://sign\.\S+/i#[A-Za-z0-9_-]+`
 // pairBoxes has the users of a and b become verified colleagues the one way there is, an
 // invitation link and its reply (D-451, a colleague is verified only by an invitation link and
 // its reply): a's user invites b's to a room of its own, made in a session for the purpose, b's
-// user confirms the invitation with their passkey on its page, and a's user confirms the reply.
+// user confirms the invitation with their passkey on its page, and a's user confirms the reply,
+// whose room's offer then reaches b's machine.
 // aCallsB is what a's user calls b's, and b's user then calls a's bCallsA.
 func pairBoxes(t *testing.T, a, b *box, aCallsB, bCallsA string) {
 	t.Helper()
@@ -645,6 +644,17 @@ func pairBoxes(t *testing.T, a, b *box, aCallsB, bCallsA string) {
 	}
 	inviter, _, _ := parsePairing(p.Peer)
 	b.mustCLI("", "rename", inviter, bCallsA)
+	// The reply's confirmation sends the room's offer once. A hosted machine's chain carries its
+	// operator's certificates only once its daemon has read the file hostBox writes, and until then
+	// neither machine connects to the other, so the offer is sent again until it arrives, as the
+	// user would invite again.
+	eventually(t, 90*time.Second, a.name+"'s offer reaching "+b.name, func() (bool, string) {
+		out, err := a.cli(session, "invite", aCallsB)
+		if err != nil {
+			return false, err.Error()
+		}
+		return strings.Contains(out, "Told them"), out
+	})
 }
 
 // confirmLink has m's user confirm link on its page, as a browser does: the page reaches m through
@@ -656,18 +666,18 @@ func (m *box) confirmLink(t *testing.T, link, kind string, out *linkResult) {
 	if m.passkey == nil {
 		t.Fatalf("%s's user has no passkey to confirm a link with", m.name)
 	}
-	key := machineKeyOn(t, m)
-	raw, err := base64.RawURLEncoding.DecodeString(key)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		t.Fatalf("%s names its machine by %q", m.name, key)
+	machine := machineKeyOn(t, m)
+	pub, err := PublicFromPeerID(machine)
+	if err != nil {
+		t.Fatalf("%s names its machine by %q: %v", m.name, machine, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, m.c.relayDialURL(m.passkey.domain, key, relayProtoNoise), dialOptions())
+	ws, _, err := websocket.Dial(ctx, m.c.relayDialURL(m.passkey.domain, relayKey(pub), relayProtoNoise), dialOptions())
 	if err != nil {
 		t.Fatalf("dialing %s through the relay: %v", m.name, err)
 	}
-	page := openPageSession(t, ctx, ws, ed25519.PublicKey(raw))
+	page := openPageSession(t, ctx, ws, pub)
 	open, _ := json.Marshal(linkOpenLine{Credential: boxCredential, Link: link})
 	page.line("link " + string(open))
 	status, body := page.reply()
