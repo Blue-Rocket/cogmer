@@ -273,8 +273,6 @@ func TestSigningNamespacesCarryNoProductName(t *testing.T) {
 	// constants, because a digest cannot be inspected for the string that made it.
 	for name, tag := range map[string]string{
 		"sync-request": authTagV5,
-		"sas":          sasTag,
-		"sas-commit":   sasCommit,
 	} {
 		if strings.Contains(tag, "cogmer") {
 			t.Errorf("the %s tag still carries the product name: %s", name, tag)

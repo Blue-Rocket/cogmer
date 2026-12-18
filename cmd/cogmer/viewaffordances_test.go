@@ -346,23 +346,17 @@ func TestThePageSaysOnceAboveTheTurnsWhatToDoAboutTurnsNotGiven(t *testing.T) {
 }
 
 // A font a person installed by hand can be missing its regular weight, which made every word of
-// the room page bold on a machine with Roboto installed. The pairing pages take the system's own
-// font, and the room page the brand's Inter, which it loads itself, with the system's font after it
-// (D-430, pages load the brand's typefaces from their own origin).
+// the room page bold on a machine with Roboto installed. The room page takes the brand's Inter,
+// which it loads itself, with the system's font after it (D-430, pages load the brand's typefaces
+// from their own origin).
 func TestThePagesTakeTheSystemFontAndNameNoInstalledOne(t *testing.T) {
-	expired := string(pairExpiredPage())
 	room := string(uiPage)
 	if !strings.Contains(room, "font:15px/1.6 var(--body)") || !strings.Contains(room, "--body:Inter,system-ui,") ||
 		!strings.Contains(room, `@font-face{font-family:Inter;src:url("/font/inter-latin.woff2")`) {
 		t.Error("the room page does not set its font from the Inter it loads, with the system's after it")
 	}
-	for name, src := range map[string]string{"room page": room, "pairing page": pairPageSrc, "expired pairing page": expired} {
-		if name != "room page" && !strings.Contains(src, "font:15px/1.6 system-ui,") {
-			t.Errorf("the %s does not set its font from the system's", name)
-		}
-		if strings.Contains(src, "Roboto") || strings.Contains(src, "ui-sans-serif") {
-			t.Errorf("the %s names a font that is not on every machine", name)
-		}
+	if strings.Contains(room, "Roboto") || strings.Contains(room, "ui-sans-serif") {
+		t.Error("the room page names a font that is not on every machine")
 	}
 }
 

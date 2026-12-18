@@ -99,8 +99,6 @@ func main() {
 		runForget(os.Args[2:])
 	case "rename":
 		runRename(os.Args[2:])
-	case "verify":
-		runVerify(os.Args[2:])
 	case "rooms":
 		runRooms()
 	case "start":
@@ -181,10 +179,9 @@ func usage() {
   cogmer name [text]     Show or set the name other people see for you
   cogmer conflicts [room] Show quarantined events (sequence conflicts)
 
-Peers — durable, above any room. Done once with each colleague:
-  cogmer pair <string>   Record a peer AND verify it, on a call with them
+Peers — durable, above any room. A colleague is verified by an invitation link and its reply:
+  cogmer pair <reply>    Open a colleague's reply link, to confirm it with your passkey
   cogmer peers           List peers this machine knows
-  cogmer verify <peer>   Re-run just the two-word check
   cogmer allow <id> [nm] Record a peer WITHOUT verifying (scripts, tests)
   cogmer rename <peer> <name> Change what you call a peer
   cogmer forget <id>     Discard a peer entirely
@@ -831,7 +828,7 @@ func runHook(kind string, host Host) {
 		fmt.Fprintf(os.Stderr, "cogmer: daemon unreachable (%v); continuing without collaboration\n", err)
 		// A daemon that was just started is not listening yet, and the prompt is kept for it
 		// (D-294). Only a request that found nothing listening is kept, since one that timed
-		// out may have been handled, and never a command, whose text can hold a pairing string
+		// out may have been handled, and never a command, whose text can hold an invitation link
 		// or an invitation that should not sit on disk (D-209).
 		if text, _ := payload["prompt"].(string); kind == "prompt" && isDialError(err) {
 			if _, isCommand := parseTypedCommand(text, host.CommandPrefix()); !isCommand {
@@ -1103,20 +1100,15 @@ func runPeers() {
 			log.Fatalf("peers: %v", err)
 		}
 		if len(known) == 0 {
-			// The first thing a new user sees, so it has to point at the ordinary
-			// path. It used to name `allow`, which D-165 reserves for scripts and
-			// tests: it records a peer WITHOUT verifying, which lands somebody in
-			// exactly the state D-054 refuses to sync, with no hint why. It also
-			// printed a bare key rather than the pairing string, so the colleague
-			// received no address and could not reach them.
-			// A prefix names its target (D-096), so this does not print your own
-			// string: /cogmer:peer-list is about other people, and there are none.
-			fmt.Println("No peers yet. Pairing is how somebody becomes one, and it takes the")
-			fmt.Println("string your colleague sends you plus a name for them:")
+			// The first thing a new user sees, so it points at the ordinary path, an
+			// invitation by link (D-404), and never at `allow`, which D-165 reserves for
+			// scripts and tests.
+			fmt.Println("No colleagues yet. A colleague is added by inviting them to a room, from")
+			fmt.Println("the session that is in it:")
 			fmt.Println()
-			fmt.Println(commandText("  /cogmer:peer-pair <their string> <what you call them>"))
+			fmt.Println(commandText("  /cogmer:room-invite <what you call them>"))
 			fmt.Println()
-			fmt.Println(commandText("Your own string, to send them, is in /cogmer:self-status."))
+			fmt.Println("That gives you a link to send them, and you confirm their reply with your passkey.")
 			return
 		}
 		var unfinished []string
@@ -1140,9 +1132,7 @@ func runPeers() {
 		// always one and says nothing; what a person can act on is which
 		// colleague it is and what to type (D-188).
 		for _, who := range unfinished {
-			fmt.Printf("\nThere is still work to do with %s — nothing passes between you until\n", who)
-			fmt.Printf("you finish pairing. Two words, on a call, both at once:\n\n")
-			fmt.Printf(commandText("  /cogmer:peer-pair %s\n"), who)
+			fmt.Print(unverifiedAdvice(who))
 		}
 	})
 }
@@ -1177,9 +1167,18 @@ func runAllow(args []string) {
 		called := m.calledOrKey(args[0])
 		fmt.Printf("recorded %s — UNVERIFIED.\n", called)
 		fmt.Println("nothing yet says this key is theirs rather than someone who intercepted it.")
-		fmt.Printf("finish with:  %s verify %s\n", invocation(), called)
-		fmt.Println(commandText("(/cogmer:peer-pair does both at once, in a browser, and is the ordinary way.)"))
+		fmt.Print(unverifiedAdvice(called))
 	})
+}
+
+// unverifiedAdvice says how a colleague recorded but not verified becomes verified: an
+// invitation link and its reply verify a colleague (D-404), and /cogmer:room-invite makes one
+// only for a name no colleague of the user's has, so the recorded one is forgotten first.
+func unverifiedAdvice(who string) string {
+	return fmt.Sprintf(commandText("\nNothing passes between you and %[1]s until they are verified, which an\n"+
+		"invitation link and its reply do. Forget them with /cogmer:peer-forget %[1]s, then\n"+
+		"invite them with /cogmer:room-invite %[1]s from the session that is in your room,\n"+
+		"which gives you a link to send them.\n"), who)
 }
 
 func runRename(args []string) {
@@ -1600,7 +1599,7 @@ func runJoin(args []string) {
 		if full && !hostKnown {
 			if hostName == "" {
 				claim := reportedNames([]string{host})[host]
-				fmt.Println("This invitation is from somebody you have not paired with, so it needs a name")
+				fmt.Println("This invitation is from somebody who is not your colleague yet, so it needs a name")
 				fmt.Println("for them as well, which is what you will call them:")
 				fmt.Println()
 				if claim != "" && claim != PeerName(host) {
@@ -1739,8 +1738,8 @@ func runJoin(args []string) {
 		if host != "" {
 			fmt.Printf("admitted %s, who invited you.\n", m.calledOrKey(host))
 			if !m.IsVerified(host) {
-				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet. On a call with\n")
-				fmt.Printf("%s", commandText("them, both run /cogmer:peer-pair — it opens the two-word check in a browser.\n"))
+				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet.\n")
+				fmt.Print(unverifiedAdvice(m.calledOrKey(host)))
 			}
 		}
 		if peers := m.RoomPeers(r.RoomID, id.PeerID); len(peers) > 0 {
@@ -1998,7 +1997,7 @@ func runInvite(args []string) {
 		pid, err := resolvePeer(m, strings.Join(args, " "))
 		var none *noPeerCalledError
 		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
-			// A colleague the user has not paired with is invited by a link the user sends over a
+			// A colleague the user does not know yet is invited by a link the user sends over a
 			// channel the two trust, which completes when the colleague's reply comes back the
 			// same way (D-404).
 			writeLinkInvitation(os.Stdout, r, sanitizeName(strings.Join(args, " ")))
@@ -2030,10 +2029,9 @@ func runInvite(args []string) {
 		// send them away to do an errand instead of finishing (D-106).
 		if !m.IsVerified(pid) {
 			who := m.calledOrKey(pid)
-			fmt.Printf("\nThey have not been told yet — you and %s have not finished pairing,\n", who)
-			fmt.Printf("and until you do nothing would pass between you in either direction.\n\n")
-			fmt.Printf(commandText("  /cogmer:peer-pair %s\n\n"), who)
-			fmt.Printf("Two words, on a call, both at once. The invitation goes when you finish.\n")
+			fmt.Printf("\nThey have not been told yet: %s is not verified, and until they are\n", who)
+			fmt.Printf("nothing would pass between you in either direction. The invitation goes once they are.\n")
+			fmt.Print(unverifiedAdvice(who))
 			return
 		}
 
@@ -2166,16 +2164,11 @@ func runWhoami() {
 		"identity": id, "peerName": id.PeerName, "room": room, "addr": addr(),
 	}, "", "  ")
 	fmt.Println(string(buf))
-	if id.NameChosen {
-		// An unchosen name is said where the identity first travels, so it is not
-		// said twice.
-		fmt.Printf("\n%s\n", nameLine(id))
-	}
-	// A first pairing string needs the user identity, since the string names the
-	// user (D-230, a user identity is made in the daemon's page the first time the
-	// user needs one).
+	fmt.Printf("\n%s\n", nameLine(id))
+	// Whether colleagues can reach this machine matters once there is a user to invite them
+	// (D-230, a user identity is made in the daemon's page the first time the user needs one).
 	if id.HasUser() {
-		printPairingInvitation(id)
+		writeReachability(os.Stdout, AdvertisedEndpoint())
 	} else {
 		fmt.Println()
 		writeIdentityNeeded(os.Stdout)
@@ -2241,33 +2234,11 @@ func versionReport(plugin, binary, daemon string, answering bool) string {
 	return b.String()
 }
 
-// runVerify is the two-word check (D-048). Both people run it, at the same time,
-// on a call where each can recognize the other's voice.
-//
-// The recognition is the point and cannot be automated: the exchange proves both
-// sides hold the keys they named, and only a person can say that the voice saying
-// the words is the colleague rather than somebody in their place (§25).
-func runVerify(args []string) {
-	args, terminal := takeFlag(args, "--terminal")
-	if len(args) == 0 {
-		log.Fatalf("usage: %s verify <peer> [--terminal]   (both of you, on a call, at the same time)", invocation())
-	}
-	var peerID, name, mine string
-	withMembership(func(m *Membership, id *Identity) {
-		pid, err := resolvePeer(m, args[0])
-		if err != nil {
-			log.Fatal(err)
-		}
-		peerID, name, mine = pid, m.calledOrKey(pid), id.PeerName
-	})
-
-	beginCeremony(peerID, name, mine, "", "", terminal)
-}
+// postLocalTimeout bounds a request a command makes of the local daemon, its answer included.
+const postLocalTimeout = 2 * time.Minute
 
 func postLocal(path string, body, out any) error {
-	// The exchange waits up to verifyTimeout for the other person to type the
-	// command, so the client must outlast it.
-	return postLocalWithin(path, body, out, verifyTimeout+30*time.Second)
+	return postLocalWithin(path, body, out, postLocalTimeout)
 }
 
 // postLocalWithin is postLocal for a caller whose own bound is shorter: the request, reading
@@ -2290,26 +2261,22 @@ func postLocalWithin(path string, body, out any, timeout time.Duration) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// --- pairing: a durable act between two machines, above any room ---
+// --- the sender's identity, as an invitation link and its reply carry it ---
 
-// pairingString is what one person sends another, once, ever. It is an identifier
-// and a bootstrap address, and it is not a secret: an identifier is a public key,
-// and an address is where a daemon listens. Interception yields both and admits
-// nobody (D-042, D-026).
-// pairingString is what one person sends another, once, ever.
+// pairingString is the sender's identifier, the address its machine listens at and the name
+// the sender chose, as an invitation link and its reply carry them (D-404, an invitation link
+// and its reply verify two colleagues over a channel they trust). It is not a secret: an
+// identifier is a public key, and an address is where a daemon listens. Interception yields
+// both and admits nobody (D-042, D-026).
 //
-// It carries the sender's chosen name when there is one, so the receiver has a
-// sensible default for the label they must supply (D-097) rather than being asked
-// to invent one for somebody whose name they obviously know. A GUESSED name is
-// never carried: `Ec2-user` traveling as though somebody picked it is worse than
-// carrying nothing, because the derived name is at least honest about being
-// machine-made (D-097, a pairing string carries a chosen name, never a guessed
-// one).
+// It carries the sender's chosen name when there is one, so the receiver has a sensible
+// default for what to call them (D-097, a pairing string carries a chosen name, never a
+// guessed one). A GUESSED name is never carried: `Ec2-user` traveling as though somebody
+// picked it is worse than carrying nothing.
 //
-// The name is a claim by whoever sent the string, and a substituted string carries
-// a substituted name. That is safe because the colleague it names stays unverified,
-// and so exchanges nothing, until the two words match on a call with the person
-// (D-054, verification gates synchronization and injection, not just a marker).
+// The name is a claim by whoever sent the link, and a substituted link carries a substituted
+// name. That is safe because nothing is recorded until the receiver confirms the link with
+// their passkey (D-163, only a person's confirmation records a verification).
 func pairingString(peerID, endpoint, name string) string {
 	out := peerID
 	if endpoint != "" {
@@ -2351,8 +2318,8 @@ func sanitizeName(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// parsePairing splits a pairing string. The name is optional and older strings do
-// not carry one, so its absence is ordinary rather than an error.
+// parsePairing splits a pairing string. The name is optional, so its absence is ordinary
+// rather than an error.
 func parsePairing(s string) (peerID, endpoint, name string) {
 	if hash := strings.Index(s, "#"); hash >= 0 {
 		name = sanitizeName(s[hash+1:])
@@ -2376,141 +2343,24 @@ func addressAt(s string) int {
 	return strings.LastIndex(s, "@")
 }
 
-// runPair is peer onboarding, and it is deliberately not a room operation.
-//
-// Pairing with someone happens ONCE between two machines and outlasts every room
-// they ever share; inviting them to a room happens repeatedly and means nothing
-// outside that room. §12 already keeps those as two lists -- known peers per
-// machine, guests per room -- and this is the command vocabulary catching up with
-// the data model.
-//
-// It stays a terminal command rather than becoming a slash command because it is
-// interactive, because it blocks on another person, and because the two words must
-// reach your eyes without passing through a model that reads room content from
-// unverified peers.
+// runPair is /cogmer:peer-pair, which takes a colleague's reply link and opens its page, where
+// the user confirms it with their passkey (D-404, an invitation link and its reply verify two
+// colleagues over a channel they trust). A colleague is first reached by an invitation, which
+// /cogmer:room-invite makes, so given anything else this says so.
 func runPair(args []string) {
 	if len(args) > 0 && isLinkArg(args[0], linkKindReply) {
 		runLinkCommand(args[0])
 		return
 	}
-	args, terminal := takeFlag(args, "--terminal")
-	// Re-running the ceremony on a pairing already complete needs the other
-	// person present at the same moment, so it is asked for rather than assumed.
-	args, again := takeFlag(args, "--again")
-	if len(args) == 0 {
-		// A prefix names its target, and what this printed was YOU (D-096). Still
-		// not an error: somebody here is at the first half of pairing and needs
-		// telling what the two halves are, not a usage line.
-		fmt.Println("Pairing takes two things: the string your colleague sends you, and a")
-		fmt.Println("name for them.")
-		fmt.Println()
-		fmt.Println(commandText("  /cogmer:peer-pair <their string> <what you call them>"))
-		fmt.Println()
-		fmt.Println(commandText("Your own string — the one you send THEM — is in /cogmer:self-status."))
-		return
+	fmt.Println(commandText("This takes the reply link a colleague sent back to your invitation:"))
+	fmt.Println()
+	fmt.Println(commandText("  /cogmer:peer-pair <their reply link>"))
+	fmt.Println()
+	fmt.Println(commandText("To add a colleague, invite them from the session that is in your room with"))
+	fmt.Println(commandText("/cogmer:room-invite <what you call them>, which gives you a link to send them."))
+	if len(args) > 0 {
+		os.Exit(1)
 	}
-	peerID, endpoint, theirName := parsePairing(args[0])
-
-	// Pairing is between users, so it needs this user's identity first (D-230).
-	var gated bool
-	withMembership(func(_ *Membership, id *Identity) {
-		gated = needsUserIdentity(id)
-	})
-	if gated {
-		return
-	}
-
-	// A name rather than a pairing string: somebody finishing what they started.
-	// Pairing is the act people recognize, and verifying is our word for a step
-	// inside it, so the same command has to serve both halves — otherwise the
-	// second half has no name anybody would guess, and this one silently hashes
-	// "alice" into a peer nobody has ever met.
-	if err := CheckUserID(peerID); err != nil {
-		var pid, display, mine, since string
-		var done bool
-		withMembership(func(m *Membership, id *Identity) {
-			resolved, rerr := resolvePeer(m, args[0])
-			if rerr != nil {
-				log.Fatal(rerr)
-			}
-			pid, display, mine = resolved, m.calledOrKey(resolved), id.PeerName
-			done, since = m.IsVerified(resolved), m.VerifiedAt(resolved)
-		})
-		if done && !again {
-			reportAlreadyPaired(display, since)
-			return
-		}
-		// No label is passed: they already have one, chosen when they were
-		// recorded, and this is not the moment to rename anybody.
-		beginCeremony(pid, display, mine, "", "", terminal)
-		return
-	}
-
-	// Asked before anything is named, because somebody already paired needs no
-	// name chosen for them and should not be asked about one.
-	var alreadyDone, recorded bool
-	var doneAt, known string
-	withMembership(func(m *Membership, _ *Identity) {
-		alreadyDone, doneAt = m.IsVerified(peerID), m.VerifiedAt(peerID)
-		recorded, known = m.Knows(peerID), m.Label(peerID)
-	})
-	if alreadyDone && !again {
-		// The address in the string is deliberately ignored. Pairing is a
-		// security act and must not quietly write network state, and there is
-		// nothing here to repair: an address matters only when it is used, and
-		// every use repairs itself. A host who cannot reach a guest falls back to
-		// a line the guest pastes, and the guest's first synchronization carries
-		// their current address back (D-108).
-		reportAlreadyPaired(firstNonEmpty(known, peerID), doneAt)
-		return
-	}
-
-	// What to call them is what this person says, offered as what THEY said they are
-	// called, since a colleague has a name only when the user gives one (D-313). The
-	// name is written when the colleague is recorded, before the words are compared,
-	// and they stay unverified until the words match. A colleague already recorded
-	// keeps the name they have, which /cogmer:peer-rename changes (D-257).
-	name := ""
-	if len(args) > 1 {
-		name = sanitizeName(strings.Join(args[1:], " "))
-	}
-	switch {
-	case recorded && known != "":
-		if name != "" && name != known {
-			fmt.Printf(commandText("They are recorded as %s, and pairing keeps that name. /cogmer:peer-rename %s <name> changes it.\n\n"), known, known)
-		}
-		name = ""
-	case name != "":
-	case recorded:
-		// A colleague recorded with no name is paired with none, and named later.
-	case theirName != "":
-		// They said what they are called, which is offered as the name to give, and
-		// given only when this person gives it (D-097).
-		fmt.Printf("They call themselves %s. To call them that:\n\n", theirName)
-		fmt.Printf(commandText("  /cogmer:peer-pair %s %s\n\n"), args[0], theirName)
-		fmt.Println("or give the name you call them in its place.")
-		return
-	default:
-		fmt.Printf("This needs a name for them as well, which is what you will call them in your\n")
-		fmt.Printf(commandText("rooms and peer list:\n\n  /cogmer:peer-pair %s <name>\n\n"), args[0])
-		fmt.Println("They did not include a name of their own in what they sent you.")
-		return
-	}
-
-	var mine string
-	withMembership(func(_ *Membership, id *Identity) { mine = id.PeerName })
-	if endpoint == "" {
-		// Not a dead end. Only ONE side needs a usable address: RunVerification
-		// checks for an inbound exchange before it dials, so if they reach us the
-		// nonce is already here and the same two words come out. Refusing to start
-		// made a working arrangement look broken -- and it is the arrangement a
-		// colleague who sent only their key needs, since this machine's relay address
-		// in the string they hold reaches it.
-		fmt.Println("They sent a key but no address, so you cannot dial them. That still works:")
-		fmt.Println("only one of you needs a reachable address, and they can reach you.")
-		fmt.Printf("If nothing happens within %s, ask them for their whole pairing string.\n\n", verifyTimeout)
-	}
-	beginCeremony(peerID, firstNonEmpty(firstNonEmpty(known, name), peerID), mine, name, endpoint, terminal)
 }
 
 // takeFlag removes a flag from args and reports whether it was there.
@@ -2525,114 +2375,6 @@ func takeFlag(args []string, flag string) ([]string, bool) {
 		out = append(out, a)
 	}
 	return out, found
-}
-
-// beginCeremony puts the two-word comparison somewhere a person can do it.
-//
-// label is what this person calls the peer, and is empty for one already recorded.
-// The daemon writes it when it records the colleague, who stays unverified until the
-// words match (D-313, a colleague has a name only when the user gives one).
-func beginCeremony(peerID, name, mine, label, endpoint string, preferTerminal bool) {
-	// BOTH paths need the daemon: the terminal one posts to /verify/start just as
-	// the page does. Falling back to it when the daemon is down produced a second
-	// failure with a different message, which reads as two problems rather than
-	// one. Say the one true thing instead.
-	if !daemonAlreadyServing(addr()) {
-		log.Fatal(commandText("the cogmer daemon is not running, and pairing needs it.\n" +
-			"  It starts with an agent session, and /cogmer:self-restart starts it without one."))
-	}
-	// One pairing record for both surfaces. What a match, a mismatch and an
-	// abandonment each mean is then decided in one place rather than twice.
-	var res pairNewResponse
-	if err := postLocal("/pair/new", pairNewRequest{Peer: peerID, Name: label, Endpoint: endpoint}, &res); err != nil {
-		log.Fatalf("pair: %v", err)
-	}
-	if res.Error != "" {
-		fmt.Println(res.Error)
-		return
-	}
-	res.URL = localPageURL(res.URL)
-	if !preferTerminal {
-		if err := openInBrowser(res.URL); err != nil {
-			// A machine with no browser. Say so once, then do the thing that works.
-			fmt.Printf("%v, so this is happening here instead.\n\n", err)
-		} else {
-			fmt.Printf("Opened the pairing page:\n  %s\n\n", res.URL)
-			fmt.Printf("Compare the two words there, on a call with %s.\n", name)
-			fmt.Printf("They must do the same at the same time — on their machine you are %s.\n", mine)
-			fmt.Println(commandText("\nAfter the words match, put this session in a room with /cogmer:room-create, or with /cogmer:room-join <invitation> if they invite you."))
-			return
-		}
-	}
-	fmt.Printf("ask %s to run their side now (on their machine you are %s) — this waits %s.\n\n",
-		name, mine, verifyTimeout)
-	verifyWith(pairIDFromURL(res.URL), peerID, name)
-}
-
-// localPageURL joins a page's path, as the daemon answers it, to the address this
-// command reached the daemon at. An address that is already whole, as a daemon of an
-// earlier release answers, is returned as it is.
-func localPageURL(ref string) string {
-	base, err := url.Parse("http://" + addr() + "/")
-	if err != nil {
-		return ref
-	}
-	u, err := base.Parse(ref)
-	if err != nil {
-		return ref
-	}
-	return u.String()
-}
-
-// pairIDFromURL takes the id back off the URL the daemon minted, so the terminal
-// path confirms against the same pairing the page would have.
-func pairIDFromURL(u string) string {
-	if i := strings.LastIndex(u, "/pair/"); i >= 0 {
-		return u[i+len("/pair/"):]
-	}
-	return ""
-}
-
-// verifyWith drives the ceremony and records the answer. Shared by `pair` and
-// `verify`: the first is a first meeting, the second is confirming a key recorded
-// some other way, and the ceremony is identical.
-func verifyWith(pairID, peerID, name string) {
-	var out verifyStartResponse
-	if err := postLocal("/verify/start", verifyStartRequest{PairID: pairID, Peer: peerID}, &out); err != nil {
-		log.Fatalf("verify: %v  (is the daemon running?)", err)
-	}
-	if out.Error != "" {
-		log.Fatalf("verify: %s", out.Error)
-	}
-
-	fmt.Printf("        %s\n\n", out.Words)
-	fmt.Println("say those two words aloud. ask them to say theirs back.")
-	fmt.Print("did they say the same two words? [y/N] ")
-
-	var answer string
-	fmt.Scanln(&answer)
-	matched := answer == "y" || answer == "Y"
-
-	var res map[string]string
-	if err := postLocal("/verify/confirm", verifyConfirmRequest{PairID: pairID, Peer: peerID, Matched: matched}, &res); err != nil {
-		log.Fatalf("verify: %v", err)
-	}
-	if matched {
-		fmt.Printf("\npaired with %s. this holds for every room you ever share,\n", name)
-		fmt.Println("and you will not be asked again. if this key changes, that is an alarm")
-		fmt.Println("rather than a new first meeting.")
-		fmt.Println(commandText("\nNext step: put this session in a room with /cogmer:room-create, or with /cogmer:room-join <invitation> if they invite you."))
-		return
-	}
-
-	fmt.Println()
-	fmt.Println("STOP. different words mean you are not connected to each other:")
-	fmt.Println("something is relaying this exchange and showing each of you a different key.")
-	fmt.Printf("\n  the key you were given for %s:\n    %s\n\n", name, Fingerprint(peerID))
-	fmt.Println("this is not a transient error and running it again will not clear it.")
-	fmt.Println("tell the person on the call what you saw — it is evidence, and it is the")
-	fmt.Println("only place this becomes visible.")
-	os.Exit(1)
 }
 
 // --- a daemon that cannot serve says so where somebody will find it ---
@@ -2920,59 +2662,18 @@ func invocation() string {
 	return exe
 }
 
-// printPairingInvitation says what to send a colleague, and what happens next.
-//
-// The string is safe to send by any means: an identifier is a public key and an
-// address is where a daemon listens, and neither admits anybody (D-026, D-042).
-// What admits somebody is the two-word comparison, which happens in a browser
-// (D-088) rather than at a terminal, because meeting a colleague was never an
-// operator task.
-func printPairingInvitation(id *Identity) {
-	writePairingInvitation(os.Stdout, id, AdvertisedEndpoint())
-}
-
-// writePairingInvitation prints what a user sends a colleague, or says why there is
-// nothing to send. A string whose address nobody can reach is not printed at all: a
-// loopback address in a string that is copied and sent cannot complete a pairing,
-// and a note after it still leaves a string to copy.
-func writePairingInvitation(w io.Writer, id *Identity, endpoint string) {
-	if !id.NameChosen {
-		// Said here because this is the moment the name starts traveling: all
-		// three paths that hand your identity to somebody else come through this
-		// function (D-089 consolidated them), and the name is seen by nobody but
-		// other people.
-		fmt.Fprintf(w, "\n%s\n", nameLine(id))
-	}
+// writeReachability says whether colleagues can reach this machine at the address it advertises,
+// which an invitation link carries, and why not when they cannot (D-089, the reachability warning
+// asks about the advertised address).
+func writeReachability(w io.Writer, endpoint string) {
 	ok, why, note := checkReachable(endpoint)
 	if !ok {
-		fmt.Fprintf(w, "\nThere is no string to send yet: %s\n", why)
+		fmt.Fprintf(w, "\nColleagues cannot reach this machine yet, so no invitation link can be made: %s\n", why)
 		return
 	}
-	fmt.Fprintf(w, "\nSend your colleague this — any channel will do, it is not a secret:\n\n  %s\n",
-		pairingString(id.Peer(), endpoint, chosenName(id)))
 	if note != "" {
 		fmt.Fprintf(w, "\n%s\n", note)
 	}
-	fmt.Fprintf(w, "%s", commandText("\nWhen they send you theirs, run:\n\n  /cogmer:peer-pair <their string> <what you call them>\n"))
-	fmt.Fprintf(w, "\nThe name is yours and is used everywhere you see them. Their key already\n")
-	fmt.Fprintf(w, "gives them a name, but it is a word pair computed from the key and it will\n")
-	fmt.Fprintf(w, "mean nothing to you in three weeks.\n")
-	fmt.Fprintf(w, "\nA page then opens in your browser showing two words. Get on a call, both of\n")
-	fmt.Fprintf(w, "you do this at the same time, and read the words to each other. They must\n")
-	fmt.Fprintf(w, "match. Nothing is recorded until they do.\n")
-}
-
-// pairingReachable reports whether a pairing string is usable by the person who
-// receives it, and says why when it is not.
-//
-// The check this replaces asked isLoopback(peerAddr()) -- the address this daemon
-// BINDS. That is loopback by default and stays loopback even when the relay gives
-// the machine a perfectly routable endpoint, so the warning fired on every pairing
-// string ever printed, including all the ones that worked. A warning that is always
-// on is not a warning; it is noise that trains somebody to ignore the real case.
-func pairingReachable(endpoint string) (bool, string) {
-	ok, why, _ := checkReachable(endpoint)
-	return ok, why
 }
 
 // queryDaemonSelf asks the running daemon whether it can be reached through its
@@ -2995,8 +2696,8 @@ func fetchSelfCheck() (SelfCheck, bool) {
 	return sc, true
 }
 
-// checkReachable is pairingReachable with the sentence to print when the answer is
-// yes. A relay address is not reachable because it has the right shape. It is
+// checkReachable reports whether colleagues can reach this machine at endpoint, and says why
+// when they cannot, or the sentence to print when they can. A relay address is not reachable because it has the right shape. It is
 // reachable when the daemon is attached to its relay and a connection made from
 // outside gets through, and only the running daemon can try (D-196).
 // failingSentence says how long the daemon has been failing the check, when it has
@@ -3057,7 +2758,7 @@ func checkReachable(endpoint string) (ok bool, why, note string) {
 		return false, "the daemon is not running, so nobody can reach you at that address.\n" +
 			commandText("      A new agent session starts one, and so does /cogmer:self-restart."), ""
 	case !sc.Overlay:
-		return false, "this daemon is not running the relay connection, so the address in your string\n" +
+		return false, "this daemon is not running the relay connection, so the address colleagues reach you at\n" +
 			commandText("      leads nowhere. /cogmer:self-restart starts the daemon again."), ""
 	case sc.Relay == "":
 		return false, "the daemon is running but is not attached to a relay, so colleagues cannot reach you.\n" +
@@ -3134,25 +2835,6 @@ func cut10(s string) string {
 		return ""
 	}
 	return s[:10]
-}
-
-// reportAlreadyPaired answers the commonest repeat of this command: somebody
-// checking, or arriving here twice.
-//
-// Running the ceremony again is not harmless and must not be the default. It needs
-// the other person at their machine at the same moment, so an unrequested one
-// leaves somebody watching a page wait ninety seconds for a colleague who was
-// never asked.
-func reportAlreadyPaired(who, since string) {
-	if since != "" && len(since) >= 10 {
-		fmt.Printf("You and %s are already paired — since %s.\n", who, since[:10])
-	} else {
-		fmt.Printf("You and %s are already paired.\n", who)
-	}
-	fmt.Printf("\nNothing to do. Pairing holds for every room you ever share.\n")
-	fmt.Printf("\nIf you have reason to think their key changed — they said two words that\n")
-	fmt.Printf("did not match yours, or you were told to check — compare again with:\n\n")
-	fmt.Printf(commandText("  /cogmer:peer-pair %s --again\n"), who)
 }
 
 // runBridgeGone answers a Claude Desktop entry or an older plugin that still names the Cowork

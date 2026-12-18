@@ -102,11 +102,6 @@ type Daemon struct {
 	opSettings operatorSettings
 	retention  retentionState
 
-	// Verification sessions, one per peer, held only while a person has asked
-	// for one. Nothing here is created by an incoming request (D-162).
-	verifying map[string]*verifySession
-	verifyMu  sync.Mutex
-
 	// Work started on behalf of a request that outlives it, such as delivering what
 	// was waiting for a peer. A test waits on it before it removes the directory the
 	// work writes to; the daemon does not wait, since a stopping daemon should not
@@ -139,9 +134,6 @@ type Daemon struct {
 	// imagePeers chooses the addresses to ask for a room's images, which is every guest's
 	// address unless a test fetches from one directly.
 	imagePeers func(room Room) []string
-
-	// Pairings awaiting their ceremony, one per opened page (D-180).
-	pairs pairRegistry
 
 	// The identity page's flows in progress: a user being created or this machine
 	// joining one, and which of the user's records each of the user's machines has
@@ -271,8 +263,7 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", d.health)
 	// Guarded: these change state. /hook/* publishes into a room, which reaches
-	// teammates' context windows; /verify/* decides whose events are accepted at
-	// all (D-087).
+	// colleagues' context windows (D-087).
 	mux.HandleFunc("/hook/prompt", guardLocal(d.handlePrompt))
 	mux.HandleFunc("/hook/stop", guardLocal(d.handleStop))
 	mux.HandleFunc("/view/link", guardLocal(d.handleViewLink))
@@ -290,7 +281,6 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/rooms/stream", d.handleRoomsStream)
 	mux.HandleFunc("/export", d.handleExport)
 	mux.HandleFunc("/image/", d.handleImage)
-	mux.HandleFunc("/pair/new", guardLocal(d.handlePairNew))
 	mux.HandleFunc("/names/noticed", guardLocal(d.handleNamesNoticed))
 	mux.HandleFunc("/names/name", guardLocal(d.handleNamesName))
 	mux.HandleFunc("/names/later", guardLocal(d.handleNamesLater))
@@ -304,11 +294,6 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/relay/dial", d.handleRelayDial)
 	mux.HandleFunc("/script/", handlePageScript)
 	mux.HandleFunc("/font/", handlePageFont)
-	// The ceremony page itself is a GET somebody navigated to.
-	mux.HandleFunc("/pair/", d.handlePairPage)
-	mux.HandleFunc("/verify/start", guardLocal(d.handleVerifyStart))
-	mux.HandleFunc("/verify/confirm", guardLocal(d.handleVerifyConfirm))
-	mux.HandleFunc("/pair/offers", guardLocal(d.handlePairOffers))
 	// Invitation links and their replies (D-404). The page is a GET somebody navigated to, which
 	// does nothing until its button sends the guarded request.
 	mux.HandleFunc("/link/invite", guardLocal(d.handleLinkInvite))
@@ -337,7 +322,6 @@ func (d *Daemon) PeerRoutes() *http.ServeMux {
 	mux.HandleFunc("/sync", d.handleSync)
 	mux.HandleFunc("/nudge", d.handleNudge)
 	mux.HandleFunc("/blob", d.handleBlob)
-	mux.HandleFunc("/verify", d.handleVerify)
 	mux.HandleFunc("/offer", d.handleOffer)
 	// Identity records, fetched by hash and pushed until acknowledged (D-221, D-225).
 	mux.HandleFunc("/identity/fetch", d.handleIdentityFetch)

@@ -23,4 +23,4 @@ it fails.
 **Limits.** It does not decide whether a request may arrive when the host is not
 expecting one.
 
-**Revisit when** colleagues are found to need first contact without a pairing string.
+**Revisit when** colleagues are found to need first contact without an invitation link.

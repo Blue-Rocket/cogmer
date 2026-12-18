@@ -31,9 +31,6 @@ type frozenVectors struct {
 	Offer   struct {
 		RoomID, RoomName, Endpoint, Timestamp, Nonce, Signature string
 	} `json:"offer"`
-	VerifyStep struct{ Step, Payload, Signature string } `json:"verifyStep"`
-	SAS        struct{ NonceA, NonceB, Words string }    `json:"sas"`
-	Commitment string                                    `json:"commitment"`
 	// SyncResponses holds a whole sync response for each wire version this build
 	// reads, as text, because decoding it is the thing under test.
 	SyncResponses map[string]string `json:"syncResponses"`
@@ -177,24 +174,10 @@ func verifyFrozen(t *testing.T, what, peerID, sig string, msg []byte) {
 	}
 }
 
-func TestFrozenOfferAndVerificationSignaturesStillVerify(t *testing.T) {
+func TestFrozenOfferSignatureStillVerifies(t *testing.T) {
 	v := loadVectors(t)
 	o := v.Offer
 	verifyFrozen(t, "offer", v.PeerID, o.Signature, offerBytes(v.PeerID, o.RoomID, o.RoomName, o.Endpoint, o.Timestamp, o.Nonce))
-	s := v.VerifyStep
-	verifyFrozen(t, "verification step", v.PeerID, s.Signature, verifyBytes(s.Step, v.PeerID, []byte(s.Payload)))
-}
-
-func TestFrozenWordsAndCommitmentAreWhatTwoVersionsMustAgreeOn(t *testing.T) {
-	v := loadVectors(t)
-	na, _ := base64.RawURLEncoding.DecodeString(v.SAS.NonceA)
-	nb, _ := base64.RawURLEncoding.DecodeString(v.SAS.NonceB)
-	if got := SAS(v.PeerID, na, "ed25519:other", nb); got != v.SAS.Words {
-		t.Errorf("the words for a frozen exchange are %q, were %q; two people on different versions would read each other different words and refuse a genuine pairing", got, v.SAS.Words)
-	}
-	if got := base64.RawURLEncoding.EncodeToString(sasCommitment(v.PeerID, na)); got != v.Commitment {
-		t.Errorf("the frozen commitment changed to %s", got)
-	}
 }
 
 // A sync response at each wire version this build reads must decode, be accepted by

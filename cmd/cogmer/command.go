@@ -58,7 +58,7 @@ func parseTypedCommand(prompt, prefix string) (typedCommand, bool) {
 }
 
 // commandPrompts remembers the prompts that were commands, so that the stop call of the
-// same turn does not publish the model's account of one: it can hold a pairing string, an
+// same turn does not publish the model's account of one: it can hold an
 // invitation or a room's guests, which the user typed a command to see and did not mean
 // to share.
 type commandPrompts struct {

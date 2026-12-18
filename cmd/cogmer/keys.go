@@ -273,11 +273,11 @@ func (e *Event) Verify() error {
 // Fingerprint groups an identifier so a person can read it. It is a DISPLAY, not
 // a ceremony, and nothing about looking at one marks a peer verified.
 //
-// There is exactly one way to verify a peer (§25): the two-word comparison in
-// sas.go, over a live exchange. A second method would be a weaker way to satisfy
-// the same gate, and a gate is only as strong as the weakest ceremony that
-// satisfies it. This exists for the one place a person genuinely reads an
-// identifier -- when a key has changed and there are two of them side by side.
+// A peer is verified only by an invitation link and its reply, each confirmed with a
+// passkey (§25, D-451). Comparing a rendered key would be a weaker way to satisfy the
+// same gate, and a gate is only as strong as the weakest ceremony that satisfies it.
+// This exists for the one place a person genuinely reads an identifier -- when a key
+// has changed and there are two of them side by side.
 func Fingerprint(peerID string) string {
 	body := keyBody(peerID)
 	var out []string

@@ -24,7 +24,7 @@ If the section above shows cogmer's output, run nothing.
 Report what the output says, in one or two lines.
 
 This name is seen only by other people — it travels with every turn they receive and
-with the pairing string handed to a colleague. The user never sees it on their own
+with every invitation link handed to a colleague. The user never sees it on their own
 turns, which is why it can sit wrong for weeks without anybody noticing.
 
 If the output says the name is the computer's username rather than one anybody

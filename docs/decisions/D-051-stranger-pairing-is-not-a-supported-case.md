@@ -8,9 +8,9 @@ presents it as intended, and no claim is made that verification protects it.
 **Support.**
 - Verification needs a channel on which the other party can be recognized, and people
   who have never met have none. §25 (security).
-- A match between strangers shows that two parties hold the same key and says nothing
-  about whose, so the ceremony would give the appearance of assurance, and people act on
-  the appearance. §25.
+- A confirmed link between strangers shows that a key came over the channel and says
+  nothing about whose, so the confirmation would give the appearance of assurance, and
+  people act on the appearance. §25.
 - A room carries a working session, and admission sends a member's turns to another
   person's provider under that person's account. §28 (configuration).
 - People who know one another and whose machines have not met are the ordinary first
@@ -18,14 +18,14 @@ presents it as intended, and no claim is made that verification protects it.
   §12 (forming a room).
 
 **Rejected.**
-- *Designing the host-approval path as the way two strangers pair.* The ceremony takes
-  nothing from verification when the two have never met, and the situations that want it,
-  such as mentoring, an interview or a contractor's first day, almost always have a call
-  available, so it buys convenience and not capability.
+- *Designing the host-approval path as the way two strangers pair.* Verification adds
+  nothing when the two have never met, and the situations that want it, such as mentoring,
+  an interview or a contractor's first day, almost always have a channel the two share, so
+  it buys convenience and not capability.
 
 **Limits.** The mechanism does not forbid it. A host who approves a request from someone
 unknown has paired with a stranger, and that is the host's judgment.
 
-**Revisit when** there is a concrete use for pairing with someone unknown that a call
-cannot serve, or a verification channel exists that does not depend on recognizing the
+**Revisit when** there is a concrete use for pairing with someone unknown that a
+shared channel cannot serve, or a verification channel exists that does not depend on recognizing the
 other party.

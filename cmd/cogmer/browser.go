@@ -27,8 +27,8 @@ func inTestBinary() bool { return flag.Lookup("test.v") != nil }
 //
 // It returns an error instead of failing quietly, because every caller has a
 // fallback and choosing it requires knowing this did not work. A machine reached
-// over SSH, a container, a server has no browser, and pairing has to remain possible
-// there -- so the terminal ceremony is not dead code, it is the other branch.
+// over SSH, a container, a server has no browser, and the caller then prints the
+// address for the person to open elsewhere.
 func openInBrowser(url string) error {
 	if noBrowser != "" || inTestBinary() {
 		return fmt.Errorf("could not open a browser (%w)", errNoPersonAtTheScreen)

@@ -183,7 +183,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	if code == 0 || !strings.Contains(out, "needs a name") {
 		t.Fatalf("joining from an unknown inviter with no name: exit %d\n%s", code, out)
 	}
-	if out, _ := run("s1", "peers"); !strings.Contains(out, "No peers yet") {
+	if out, _ := run("s1", "peers"); !strings.Contains(out, "No colleagues yet") {
 		t.Errorf("a refused join recorded a peer:\n%s", out)
 	}
 	if out, code := run("s1", "join", invitation("misty-canyon", stranger), "Hal"); code != 0 || !strings.Contains(out, "admitted Hal") {
@@ -257,71 +257,6 @@ func TestAnUnnamedGuestIsShownByTheirClaimWithTheFingerprint(t *testing.T) {
 		if g.PeerID == ben.id && (g.Name != "Ben\u00b7"+keyEnd(ben.id, 4) || g.PeerName != PeerName(ben.id)) {
 			t.Errorf("the unnamed guest is shown as %+v", g)
 		}
-	}
-}
-
-// A key whose pairing ended in words that did not match is never asked about, until a
-// later pairing verifies it (D-184, D-316).
-func TestAKeyThatFailedItsPairingIsNotAskedAbout(t *testing.T) {
-	d, _ := testDaemon(t)
-	m := d.members
-	peer := newTestUser(t).id
-	startPairing(t, d, peer, "alice")
-	confirm(t, d, startPairing(t, d, peer, ""), false)
-	if m.Label(peer) != "" || !m.mismatched(peer) {
-		t.Fatalf("after the mismatch: name %q, recorded %v", m.Label(peer), m.mismatched(peer))
-	}
-	chooseName(t, peer, "Alice", 1)
-	if v := d.namesView(); v != nil && len(v.Unnamed) != 0 {
-		t.Errorf("the view asks the user to name the intercepted key: %+v", v.Unnamed)
-	}
-	// A later pairing that matches ends it.
-	confirm(t, d, startPairing(t, d, peer, "alice"), true)
-	if !m.IsVerified(peer) || m.mismatched(peer) || m.Label(peer) != "alice" {
-		t.Errorf("after a matching pairing: verified %v, mismatch %v, name %q", m.IsVerified(peer), m.mismatched(peer), m.Label(peer))
-	}
-}
-
-// A mismatch on one of the user's machines takes the name back on every one of them:
-// the other machine clears the name and never asks about the key, until a pairing
-// verifies it (D-184, D-228).
-func TestAMismatchTakesTheNameBackOnEveryMachine(t *testing.T) {
-	a, b, _ := twoPasskeyMachines(t)
-	peer := newTestUser(t).id
-	a.use(t)
-	startPairing(t, a.d, peer, "alice")
-	for i := 0; i < 2; i++ {
-		a.d.exchangeSelfLists()
-		b.d.exchangeSelfLists()
-	}
-	if b.d.members.Label(peer) != "alice" {
-		t.Fatalf("setup: the other machine calls the key %q", b.d.members.Label(peer))
-	}
-	confirm(t, a.d, startPairing(t, a.d, peer, ""), false)
-	for i := 0; i < 2; i++ {
-		a.d.exchangeSelfLists()
-		b.d.exchangeSelfLists()
-	}
-	m := b.d.members
-	if m.Label(peer) != "" || !m.mismatched(peer) {
-		t.Fatalf("on the other machine: name %q, mismatch recorded %v", m.Label(peer), m.mismatched(peer))
-	}
-	b.use(t)
-	chooseName(t, peer, "Alice", 1)
-	if v := b.d.namesView(); v != nil && len(v.Unnamed) != 0 {
-		t.Errorf("the other machine asks the user to name the key: %+v", v.Unnamed)
-	}
-	// A later name the user gives the key on another machine is applied, by the lists'
-	// order, as any label is.
-	if _, err := renamePeer(a.d.members, a.d.id, peer, "maybe alice"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		a.d.exchangeSelfLists()
-		b.d.exchangeSelfLists()
-	}
-	if m.Label(peer) != "maybe alice" || !m.mismatched(peer) {
-		t.Errorf("a later name: %q, mismatch recorded %v", m.Label(peer), m.mismatched(peer))
 	}
 }
 
@@ -654,28 +589,6 @@ func TestNamesGivenOnTwoMachinesToTwoKeysShowBothSuffixes(t *testing.T) {
 		m := mc.d.members
 		if m.Called(x) != "Sam\u00b7"+keyEnd(x, 4) || m.Called(y) != "Sam\u00b7"+keyEnd(y, 4) {
 			t.Errorf("%s shows %q and %q", name, m.Called(x), m.Called(y))
-		}
-	}
-}
-
-// A mismatch keeps the key recorded with no name and marked, on every machine of the
-// user's, even where this machine never knew it and another named it (D-184).
-func TestAMismatchOnAKeyNewHereKeepsItMismatchedEverywhere(t *testing.T) {
-	a, b, _ := twoPasskeyMachines(t)
-	x := newTestUser(t).id
-	if err := b.d.members.RecordGiven(b.d.id, x, "Sam", "the allow command"); err != nil {
-		t.Fatal(err)
-	}
-	a.use(t)
-	confirm(t, a.d, startPairing(t, a.d, x, "Sam"), false)
-	for i := 0; i < 3; i++ {
-		a.d.exchangeSelfLists()
-		b.d.exchangeSelfLists()
-	}
-	for name, mc := range map[string]*machine{"A": a, "B": b} {
-		m := mc.d.members
-		if !m.Knows(x) || m.Label(x) != "" || !m.mismatched(x) {
-			t.Errorf("%s: known %v, name %q, mismatched %v", name, m.Knows(x), m.Label(x), m.mismatched(x))
 		}
 	}
 }

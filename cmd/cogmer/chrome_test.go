@@ -521,12 +521,12 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.signInOnTheSigningPage()
 	b.waitFor("the signed-in page's rooms", signedInShowing("No rooms yet"))
 	peer := newTestUser(t).id
-	answer, err := eval[map[string]string](b, `window.cogmerView.post('/pair/new', {peer: `+jsString(peer)+`, name: 'Bob'})`)
+	answer, err := eval[map[string]string](b, `window.cogmerView.post('/names/later', {peer: `+jsString(peer)+`})`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(answer["url"], "/pair/") || m.d.members.Label(peer) != "Bob" {
-		t.Errorf("the signed-in page began a pairing and was answered %v; the machine calls the colleague %q", answer, m.d.members.Label(peer))
+	if answer["status"] != "later" {
+		t.Errorf("the signed-in page put off naming a colleague and was answered %v", answer)
 	}
 	b.mu.Lock()
 	made, used := b.made, b.used
@@ -618,7 +618,7 @@ func TestChromeTheClaimDialogPutsTheActionFirstAndItsDisclosuresBehindOneControl
 }
 
 // A hosted page signs in with a passkey Chrome holds, here the user's key put into the
-// authenticator, and then reads its room's turns and begins a pairing in its session (D-345).
+// authenticator, and then reads its room's turns and takes an action in its session (D-345).
 func TestChromeSignsInToAHostedPageAndReadsAndActsInItsSession(t *testing.T) {
 	h := newHostedMachine(t)
 	h.post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn Chrome reads on the hosted page"})
@@ -631,12 +631,12 @@ func TestChromeSignsInToAHostedPageAndReadsAndActsInItsSession(t *testing.T) {
 	b.signInOnTheSigningPage()
 	b.waitFor("the room's turn", signedInShowing("a turn Chrome reads on the hosted page"))
 	peer := newTestUser(t).id
-	answer, err := eval[map[string]string](b, `window.cogmerView.post('/pair/new', {peer: `+jsString(peer)+`, name: 'Bob'})`)
+	answer, err := eval[map[string]string](b, `window.cogmerView.post('/names/later', {peer: `+jsString(peer)+`})`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(answer["url"], "/pair/") || h.d.members.Label(peer) != "Bob" {
-		t.Errorf("the signed-in page began a pairing and was answered %v; the machine calls the colleague %q", answer, h.d.members.Label(peer))
+	if answer["status"] != "later" {
+		t.Errorf("the signed-in page put off naming a colleague and was answered %v", answer)
 	}
 	b.mu.Lock()
 	used := b.used

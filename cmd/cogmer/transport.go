@@ -149,7 +149,7 @@ func peerURL(path string) string { return "https://peer" + path }
 // anything -- print the same endpoint the daemon is actually listening on.
 const endpointFile = "endpoint"
 
-// AdvertisedEndpoint is what goes into an invitation, a pairing string, and the
+// AdvertisedEndpoint is what goes into an invitation, an invitation link, and the
 // Endpoint field of a sync request: the relay address the daemon recorded when it started, or ""
 // when no daemon has recorded one, since no other address reaches this machine (D-342, a machine
 // is reached through its domain's relay or at a hosted machine's certified public name).

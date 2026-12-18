@@ -16,7 +16,6 @@ import {
   RefusedError, makePageKey, keyLine, signInRecord, signURL, signInLine, openMachine, wake, retryDelay,
   claimLine, createURL, createdSignatures, claimMachine, finishClaim, CertifiedError, pageMachine,
 } from './session.js';
-import { openPairing } from './pairing.js';
 import { openMachines } from './machines.js';
 import { elsewhereReader, where } from './elsewhere.js';
 
@@ -36,8 +35,6 @@ function signPage(user) {
   return 'https://sign.' + (at >= 0 ? user.slice(at + 1) : DOMAIN) + '/sign/';
 }
 const REQUEST_WITHIN = 10000;
-// The two-word exchange waits up to 90 seconds for the colleague.
-const EXCHANGE_WITHIN = 150000;
 const POLL_EVERY = 3000;
 // After a wake ping the page tries every few seconds for this long, since the machine is starting.
 const WAKING_FOR = 60000;
@@ -376,31 +373,6 @@ async function post(path, body) {
 }
 
 const parse = (r) => { try { return JSON.parse(dec.decode(r.body)); } catch { return { error: dec.decode(r.body).trim() || 'status ' + r.status }; } };
-
-// postLong carries an action that waits for someone, the two-word exchange, on a session of its own,
-// so that the room's polling on the page's session is not held behind it.
-async function postLong(path, body) {
-  await wakeUp();
-  let vc = null;
-  try {
-    const conn = await whileWaking(dialMachine);
-    vc = new ViewConn(conn, null);
-    const r = await vc.ask(new TextEncoder().encode(await keyLine(await pageKey(), conn.handshakeHash) + '\n'));
-    if (r.status !== 200) return { error: dec.decode(r.body).trim() };
-    return parse(await withTimeout(vc.post(path, JSON.stringify(body)), EXCHANGE_WITHIN));
-  } catch (err) {
-    return { error: err instanceof RefusedError ? 'your machine is asleep; try again in a moment' : err.message };
-  } finally {
-    if (vc) vc.close();
-  }
-}
-
-// The calls the pairing screens make.
-const pairingAPI = {
-  get: (path) => request(path).then(parse),
-  post,
-  postLong,
-};
 
 // The calls the machines card makes, in the signed-in session, and its trip to the signing page with
 // a record the machine made, which comes back to this page (D-231, a user's machines are managed from
@@ -758,23 +730,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const feed = document.getElementById('feed');
   if (feed) new MutationObserver(() => window.cogmerPoll.showImages(feed, roomRequest)).observe(feed, { childList: true, subtree: true });
   if (feed && feed.parentNode) feed.parentNode.insertBefore(elsewhereNote, feed);
-  // Pairing happens on the page, since a hosted user may have no computer to run a command on.
+  // The user's machines are managed on the page, since a hosted user may have no computer to run a
+  // command on.
   const status = document.querySelector('header .status');
   if (status) machineKnown.then(() => {
-    const pair = document.createElement('button');
-    pair.type = 'button';
-    pair.id = 'cogmerPair';
-    pair.textContent = 'Pair with a colleague';
-    pair.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--edge,var(--line));border-radius:8px;padding:2px 10px;cursor:pointer';
-    pair.addEventListener('click', () => openPairing(pairingAPI));
     const mine = document.createElement('button');
     mine.type = 'button';
     mine.id = 'cogmerMachinesButton';
     mine.textContent = 'Your machines';
-    mine.style.cssText = pair.style.cssText;
+    mine.style.cssText = 'font:inherit;font-size:12px;background:none;color:inherit;border:1px solid var(--edge,var(--line));border-radius:8px;padding:2px 10px;cursor:pointer';
     mine.addEventListener('click', () => { wakeUp(); openMachines(machinesAPI); });
-    status.prepend(mine, pair);
-  }, () => { /* no machine, so nothing to pair */ });
+    status.prepend(mine);
+  }, () => { /* no machine, so nothing to manage */ });
   // Opening a room is a request the user makes, so it wakes the machine on its way.
   const list = document.getElementById('roomList');
   if (list) list.addEventListener('click', (ev) => { if (ev.target.closest('a')) wakeUp(); });

@@ -51,7 +51,6 @@ var outboundCalls = map[site]struct {
 	{"sync.go", "http.Client"}:                          {3, "the peer client it is handed, which is the one above, passed on to each page of a poll"},
 	{"peerconns.go", "http.Client"}:                     {2, "the peer client above, kept from one poll of an address to the next (D-303)"},
 	{"nudge.go", "http.NewRequestWithContext"}:          {1, "a nudge to a machine this machine polls, on the peer client above, carrying a room's identifier and this machine's signature (D-306, a machine nudges the machines it shares a room with when it writes an event)"},
-	{"verify.go", "http.Client"}:                        {1, "the peer client it is handed, which is the one above"},
 	{"localguard.go", "http.Client"}:                    {1, "the daemon on loopback, with the guard header attached in one place"},
 	{"localguard.go", "http.NewRequest"}:                {1, "the same request"},
 	{"transport.go", "http.Transport"}:                  {1, "the same client"},
@@ -184,7 +183,7 @@ func TestEveryDependencyIsOneWeKnowTheReachOf(t *testing.T) {
 // every time somebody looked at their room.
 func TestTheEmbeddedPagesReachOnlyTheDaemon(t *testing.T) {
 	external := regexp.MustCompile(`(?i)(https?:)?//[a-z0-9.-]+\.[a-z]{2,}|@import|<link\b|\bsrc\s*=\s*["']?(https?:)?//|url\(\s*["']?(https?:)?//|\bWebSocket\b|sendBeacon|XMLHttpRequest`)
-	for _, name := range []string{"ui.html", "pair.html"} {
+	for _, name := range []string{"ui.html"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -255,11 +254,10 @@ func TestEveryFetchInThePluginScriptsIsAccountedFor(t *testing.T) {
 // about this one, so it has to be looked at.
 func TestWhatAPeerReceivesIsTheseFieldsAndNoOthers(t *testing.T) {
 	want := map[string][]string{
-		"syncRequest":   {"Protocol", "RoomID", "Have", "PeerID", "Timestamp", "Nonce", "Signature", "Endpoint", "Signer", "Chain", "Window", "Skip", "Outlines"},
-		"syncResponse":  {"Protocol", "RoomID", "Events", "More", "Dropped", "Outside", "Before", "HoldsNoTurns"},
-		"wireEvent":     {"EventID", "PeerID", "PeerSequence", "RoomID", "Timestamp", "UserID", "UserDisplayName", "MachineID", "OriginSessionID", "EventType", "Content", "Metadata", "Signature", "SigVersion", "Signer", "RemovalsSeen", "Chain", "Digest"},
-		"offerRequest":  {"Protocol", "PeerID", "RoomID", "RoomName", "Endpoint", "Timestamp", "Nonce", "Signature", "Signer", "Chain", "Enclave"},
-		"verifyMessage": {"Step", "PeerID", "Payload", "Signature", "Signer", "Chain"},
+		"syncRequest":  {"Protocol", "RoomID", "Have", "PeerID", "Timestamp", "Nonce", "Signature", "Endpoint", "Signer", "Chain", "Window", "Skip", "Outlines"},
+		"syncResponse": {"Protocol", "RoomID", "Events", "More", "Dropped", "Outside", "Before", "HoldsNoTurns"},
+		"wireEvent":    {"EventID", "PeerID", "PeerSequence", "RoomID", "Timestamp", "UserID", "UserDisplayName", "MachineID", "OriginSessionID", "EventType", "Content", "Metadata", "Signature", "SigVersion", "Signer", "RemovalsSeen", "Chain", "Digest"},
+		"offerRequest": {"Protocol", "PeerID", "RoomID", "RoomName", "Endpoint", "Timestamp", "Nonce", "Signature", "Signer", "Chain", "Enclave"},
 	}
 	fields := map[string][]string{}
 	for _, f := range parseSources(t) {

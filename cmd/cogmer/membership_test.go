@@ -3,11 +3,13 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testDaemon builds a daemon the way the real one is now built: no room of its
@@ -298,7 +300,7 @@ func TestPairingOutlivesTheRoomsItEnables(t *testing.T) {
 // A paired peer who is in no room is not asked for anything, since a request for a room
 // goes only to a guest of it (D-103), and verification still reaches the peer at the
 // address recorded for it, which is how it precedes admission.
-func TestAPairedPeerInNoRoomIsVerifiedAtItsAddressAndNotPolled(t *testing.T) {
+func TestAPeerInNoRoomIsNotPolled(t *testing.T) {
 	m := testMembership(t)
 	alice := testMachine(t)
 	if err := m.Allow(alice.Peer(), "alice"); err != nil {
@@ -315,10 +317,6 @@ func TestAPairedPeerInNoRoomIsVerifiedAtItsAddressAndNotPolled(t *testing.T) {
 		if a == "198.51.100.7:4783" {
 			t.Error("a peer in no room is asked for a room's turns")
 		}
-	}
-	targets := d.verifyTargets(alice.Peer())
-	if len(targets) == 0 || targets[0] != "198.51.100.7:4783" {
-		t.Errorf("verification does not reach a paired peer at its address: %v", targets)
 	}
 }
 
@@ -970,4 +968,18 @@ func TestAllowWithNoNameKeepsTheLabel(t *testing.T) {
 	if got := m.Label(p.Peer()); got != "robert" {
 		t.Fatalf("a name given replaced nothing: %q", got)
 	}
+}
+
+// MarkVerified records peerID as verified with no record of how, as a test needs a verified
+// colleague without confirming an invitation link and its reply.
+func (m *Membership) MarkVerified(peerID string) error {
+	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL, verified_by = NULL WHERE peer_id = ?`,
+		time.Now().UTC().Format(time.RFC3339), peerID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%s is not a peer this machine knows", PeerName(peerID))
+	}
+	return nil
 }

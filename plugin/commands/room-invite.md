@@ -1,5 +1,5 @@
 ---
-description: Admit a peer you have paired with to this room
+description: Invite a colleague to this room, or make a link that invites one you have not verified
 argument-hint: <peer>
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" invite:*)
 disable-model-invocation: true
@@ -34,11 +34,12 @@ There is nothing to copy.
 
 **Not told yet, because the two have not verified each other.** This is not a
 refusal and must not be relayed as one: the admission is recorded and the
-invitation goes the moment they verify. Relay the step offered, which opens the
-two-word check in a browser. Their wanting to start a room is exactly why the check
-is worth doing now, so present it as one step remaining rather than an obstacle.
+invitation goes the moment they are verified. Relay the step offered, which is to forget
+them and invite them again, which gives a link. Their wanting to start a room is exactly
+why verifying is worth doing now, so present it as one step remaining rather than an
+obstacle.
 
-**A link, for a colleague they have not paired with.** Give the link whole, on a line of
+**A link, for a colleague they have not verified.** Give the link whole, on a line of
 its own, and say in a sentence that they send it to that colleague themselves in a chat or
 email they already share, that the colleague sends a reply link back the same way, and that
 opening the reply and confirming it admits the colleague. Do not shorten or rewrite the link.

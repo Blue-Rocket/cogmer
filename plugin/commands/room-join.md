@@ -43,18 +43,15 @@ undo what happened, and the useful parts are the reason and the way forward — 
 starting a second session works, and that this one can still rejoin the room it was
 in. A one-line "cannot join" leaves them stuck with a rule and no route.
 
-If the output asks for a name for whoever sent the invitation, they have not paired
-with that person. Ask what they want to call that person, offering the name the output
+If the output asks for a name for whoever sent the invitation, they do not know that
+person yet. Ask what they want to call that person, offering the name the output
 says that person calls themselves, if it says one, and do not choose a name for them. Then run the command again with the invitation and that name.
 
 If it says the inviting peer is unverified, say so plainly and say that **nothing
-will synchronize until both people verify each other, in a terminal, on a call
-with each other**. That is not a warning to soften: an unverified peer is refused,
-so the room will look empty and silent rather than broken.
-
-Do not invent the command for that. `/cogmer:peer-pair` prints it with the correct path
-filled in; point them there rather than writing `cogmer verify`, which will not
-resolve for anybody who installed this as a plugin.
+will synchronize until the two verify each other**, which an invitation link and its
+reply do. That is not a warning to soften: an unverified peer is refused, so the room
+will look empty and silent rather than broken. Relay the step the output gives, in its
+words, and do not invent a command for it.
 
 If the output has a line that begins "Read this room in your browser", give the link whole, on a line
 of its own, and say in a sentence that the page shows the room once their passkey signs them in on that browser, so

@@ -311,7 +311,7 @@ type UnnamedPeer struct {
 }
 
 // UnnamedToAsk lists the colleagues the user has not named and the view has not yet
-// asked about, leaving out a key whose pairing ended in a mismatch (D-184).
+// asked about, leaving out a key recorded as mismatched (D-184).
 func (m *Membership) UnnamedToAsk() []UnnamedPeer {
 	known, err := m.KnownPeers()
 	if err != nil {
@@ -396,34 +396,22 @@ func originText(origin string) string {
 	return "from " + origin
 }
 
-// markMismatched takes back the name of a key never verified whose pairing ended in
-// words that did not match, and records the mismatch, so that until a later pairing
-// verifies the key the view never asks the user to name it (D-184).
-func (m *Membership) markMismatched(peer string) error {
-	if err := m.clearName(peer); err != nil {
-		return err
-	}
-	_, err := m.db.Exec(`UPDATE known_peers SET mismatched_at = ? WHERE peer_id = ?`,
-		time.Now().UTC().Format(time.RFC3339), peer)
-	return err
-}
-
-// mismatchedAt is when a key's pairing ended in a mismatch, or empty when it did not
-// or a pairing has verified it since.
+// mismatchedAt is when a verification of a key failed, as the user's lists may carry it, or
+// empty when none did or a link has verified it since.
 func (m *Membership) mismatchedAt(peer string) string {
 	var at string
 	_ = m.db.QueryRow(`SELECT COALESCE(mismatched_at, '') FROM known_peers WHERE peer_id = ?`, peer).Scan(&at)
 	return at
 }
 
-// mismatched reports whether a key's pairing ended in a mismatch and no pairing has
-// verified it since.
+// mismatched reports whether a verification of a key failed and no link has verified it
+// since.
 func (m *Membership) mismatched(peer string) bool {
 	return m.mismatchedAt(peer) != ""
 }
 
-// clearName takes back a colleague's name when the words did not match on a key never
-// verified (D-184, a pairing's three endings leave different state), or a label is taken back from a removed machine (D-228, a user's colleagues, verifications, labels and rooms belong to the user).
+// clearName takes back a colleague's name when a label is taken back from a removed machine
+// (D-228, a user's colleagues, verifications, labels and rooms belong to the user).
 func (m *Membership) clearName(peer string) error {
 	_, err := m.db.Exec(`UPDATE known_peers SET name = '', clash_noticed_at = NULL WHERE peer_id = ?`, peer)
 	return err

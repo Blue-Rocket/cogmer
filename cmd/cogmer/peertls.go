@@ -28,7 +28,8 @@ import (
 // There is no PKI here and nothing to manage. The burden people mean by
 // "certificates" is a certificate authority, issuance, trust stores, expiry and
 // revocation, and pinning removes all of it: a `peerId` IS an Ed25519 public key
-// (D-042), already confirmed to be that person's by the two-word comparison (D-055).
+// (D-042), already confirmed to be that person's by an invitation link and its reply
+// (D-451, a colleague is verified only by an invitation link and its reply).
 // The certificate is a container for a key we hold, and verification is one
 // comparison against it. Dates and chains are never consulted.
 //
@@ -218,12 +219,8 @@ func pinChain(trust pinTrust, expect, got string, c Chain) error {
 		return fmt.Errorf("expected %s and reached a machine of %s: the address answers for a different user",
 			PeerName(expect), PeerName(user))
 	}
-	// RECORDED, not verified, and the difference is the whole ceremony. Verification is how
-	// a recorded peer becomes a verified one, and it happens over this connection, so
-	// requiring verification here would make it permanently unreachable and nobody could
-	// ever be verified at all. Tightening this to IsVerified looks like hardening and is a
-	// deadlock. What keeps an unverified peer harmless is D-054: its events are refused at
-	// the layer above, and no transcript crosses.
+	// RECORDED, not verified. What keeps an unverified peer harmless is D-054: its events
+	// are refused at the layer above, and no transcript crosses.
 	known := (trust.self != "" && user == trust.self) || (trust.knows != nil && (trust.knows(user) || trust.knows(got)))
 	if !known {
 		return fmt.Errorf("%s speaks for %s, who is not a peer this machine knows", PeerName(got), PeerName(user))

@@ -8,8 +8,8 @@ in the daemon's page the first time the user needs one). On the user's own compu
 page asks for it once the user says they are new to cogmer (D-426, the signing page asks whether
 the user is new to cogmer before it asks for a passkey), so that a user adding a machine to the
 identity they have is asked for none. That comes
-before the user's identity first travels, so no pairing string carries an identity whose
-name was not offered. `whoami` shows the name plainly and adds the line that it was guessed
+before the user's identity first travels, so no invitation link or reply carries an identity
+whose name was not offered. `whoami` shows the name plainly and adds the line that it was guessed
 only while it is.
 
 **Support.**
@@ -17,10 +17,9 @@ only while it is.
   the background by a hook, and a hook must not delay a session or speak to the person.
   D-150 (the session-start hook starts the daemon, and never delays the session). The user
   identity waits for an act of the user's, so a person is at the page when it is made.
-- Every path that hands a user's identity to somebody else comes through one function,
-  `printPairingInvitation`, and each needs the user identity, so the name is chosen before
-  any of them runs. D-089 (the reachability warning asks about the advertised address, and
-  travels with the pairing string).
+- A user's identity reaches somebody else only in an invitation link or its reply, and each
+  needs the user identity, so the name is chosen before either is made. D-404 (an invitation
+  link and its reply verify two colleagues over a channel they trust, with no call).
 - The name is the literal answer to who the user is, so it is shown always, and saying that
   the user chose it is noise about something they know. `cmd/cogmer/main.go`, `nameLine`.
 

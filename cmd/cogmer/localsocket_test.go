@@ -100,8 +100,8 @@ func TestTheSocketGivesAConnectionNothingOfTheUsers(t *testing.T) {
 	for _, path := range []string{
 		"/", "/room/" + room.RoomName, "/events?room=" + room.RoomID, "/export?room=" + room.RoomID,
 		"/stream", "/rooms", "/rooms/stream", "/peers", "/self", "/image/x", "/identity",
-		"/hook/prompt", "/hook/stop", "/cloud/take", "/view/link", "/pair/new", "/offer/send",
-		"/room/guests", "/verify/start", "/verify/confirm", "/identity/state",
+		"/hook/prompt", "/hook/stop", "/cloud/take", "/view/link", "/offer/send",
+		"/room/guests", "/identity/state",
 		"/machines/cloud/add", "/machines/remove", "/identity/passkey/joined",
 		"/identity/passkey/create", "/identity/passkey/created", "/identity/passkey/signed",
 		"/machines/newkey/passkey", "/identity/notice/dismiss", "/identity/passkey/recover", "/identity/passkey/identified",
@@ -377,7 +377,7 @@ func TestACommandReachesAHostedDaemonThroughItsAccountsSocket(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("/peers on the command socket answered %d", resp.StatusCode)
 	}
-	resp, err = c.Post("http://"+hooks+"/verify/confirm", "text/plain", strings.NewReader("{}"))
+	resp, err = c.Post("http://"+hooks+"/offer/send", "text/plain", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,9 +15,9 @@ import (
 // -- and can publish into a room, which reaches teammates' context windows.
 //
 // Demonstrated before this existed: a page served from another port marked an
-// unverified peer verified with one POST. No ceremony, no two words, no call. Its
-// Content-Type was text/plain, which is a "simple request" and so is sent without
-// the browser asking permission first.
+// unverified peer verified with one POST, with no ceremony. Its Content-Type was
+// text/plain, which is a "simple request" and so is sent without the browser asking
+// permission first.
 //
 // The rule is REQUIRE, not refuse: a request must positively present a header only
 // our own code sends. A browser cannot send a custom header to another origin

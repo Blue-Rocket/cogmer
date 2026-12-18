@@ -1059,11 +1059,11 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	}
 	if unverified > 0 {
 		// Said once per poll and made actionable: this is not a fault, it is the
-		// gate doing its job, and the only thing that clears it is two people on a
-		// call. Silence here would look like an empty room.
+		// gate doing its job, and the only thing that clears it is the user verifying
+		// the colleague. Silence here would look like an empty room.
 		log.Printf("sync: %d event(s) held back — their origin peer is UNVERIFIED. "+
-			"Both of you run /cogmer:peer-pair, which opens the two-word check in a browser; "+
-			"their turns arrive in full once you have.", unverified)
+			"An invitation link and its reply verify them; "+
+			"their turns arrive in full once they do.", unverified)
 	}
 	if rejected > 0 {
 		log.Printf("sync: %d event(s) from %s failed verification and were not stored", rejected, addr)

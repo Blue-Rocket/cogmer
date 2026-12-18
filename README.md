@@ -69,7 +69,7 @@ the plugin browser.
 
 Use the cogmer skill in your session, such as `$cogmer room-create` or
 `$cogmer self-status`. In the desktop app, select the cogmer skill from the skill
-picker and give it the same command. Room names and pairing strings work across
+picker and give it the same command. Room names and links work across
 Claude Code and Codex, and both hosts can share the same daemon on one machine.
 
 When testing an unpublished build, run `go build -o bin/cogmer ./cmd/cogmer`, set
@@ -130,7 +130,7 @@ cogmer command or asks for a shell, and nothing before that turn is shared.
 
 ## Your identity is a passkey
 
-When you run `/cogmer:start`, or first pair or create a room, cogmer makes your identity with a
+When you run `/cogmer:start`, or first create or join a room, cogmer makes your identity with a
 passkey for the site `cogmer.ai`, which your device makes and keeps and nobody, cogmer included, can copy. The
 passkey signs only on a page cogmer serves at `cogmer.ai`, which sees your network address when
 you sign and supplies the script that chooses what is signed, so you trust cogmer not to have
@@ -184,60 +184,41 @@ a clone of this repository, `scripts/check-page.sh v<version> https://<your addr
 page from that release and compares it, and what your address serves, with those hashes. The page
 has no loader and cannot be installed, so what your address serves is the code that runs.
 
-## Pair, once, on a call
+## Make a room and invite a colleague by link
 
-Send your colleague your pairing string, which this command prints:
-
-```
-/cogmer:self-status
-```
-
-The string is your identifier, which names your passkey's key, and your machine's relay
-address. Holding it admits nobody, so you can send it any way you like. If the command says nobody can reach your address, a colleague
-given the string cannot finish pairing with you.
-
-Then, both at the same time, each run this with the other's string:
+Make a room, and in a session in the room name the colleague you want to invite:
 
 ```
-/cogmer:peer-pair p256:AuYF…3vM9@cogmer.ai@cr://GoR7…IWPU David
-```
-
-A page opens in each of your browsers showing two words, and you read them to each
-other on the call. That comparison is what shows the key each of you received is the
-other's, and not one substituted on the way, so the words never pass through the
-model: two words the model told you would prove nothing. §25 (security) explains why two words are enough, and why a mismatch
-must never be retried. On a machine with no browser, such as over SSH or in a
-container, the comparison happens in the terminal instead.
-
-Nothing is exchanged with a colleague until both of you confirm the words matched. A
-room whose other member is unverified looks quiet rather than broken.
-
-## Or invite by link, with no call
-
-In a session in the room, name the colleague you have not paired with:
-
-```
+/cogmer:room-create            → misty-canyon
 /cogmer:room-invite Ben
 ```
 
 It prints a link to `sign.cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
 share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
 page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
-opens the same page, or prints its address in a cloud task, and confirms nothing by itself. When you open the reply and
-confirm it came from Ben, Ben is verified and admitted, and the room is offered to Ben's machines.
-Someone new to cogmer starts from the same link: the page sets up their identity first, and the
-same tap accepts the invitation.
+opens the same page, or prints its address in a cloud task, and confirms nothing by itself. When
+you open the reply, or give it to `/cogmer:peer-pair`, and confirm with your passkey that it came
+from Ben, Ben is verified and admitted, and the room is offered to Ben's machines. Someone new to
+cogmer starts from the same link: the page sets up their identity first, and the same tap accepts
+the invitation.
+
+This is how you and a colleague verify each other, once: it shows the key each of you received
+is the other's, and not one substituted on the way. Your passkey confirms each link on its page,
+never the model, since a link the model confirmed for you would prove nothing. Nothing is
+exchanged with a colleague until both links are confirmed, and a room whose other member is
+unverified looks quiet rather than broken.
 
 Neither link is a secret or admits anybody. They trust the chat or email to show who sent each,
-as the words trust a call, so a channel that could swap both links would not be noticed;
-compare the two words instead with anyone you would rather not trust a channel for. A link
-never takes a new key for a colleague you already have. An invitation can be answered for 30
-days. Everything after the `#` in a link stays in your browser, and the page `cogmer.ai` serves
-for it sees your network address when you open it.
+so a channel that could swap both links would not be noticed. A link never takes a new key for a
+colleague you already have: to take a new key, forget the old one with `/cogmer:peer-forget` and
+invite them again. An invitation can be answered for 30 days. Everything after the `#` in a link
+stays in your browser, and the page `cogmer.ai` serves for it sees your network address when you
+open it.
 
 ## Work in one room
 
-One of you makes a room and admits the other:
+Once you have verified each other, either of you makes a room and invites the other by name,
+with no link:
 
 ```
 /cogmer:room-create            → misty-canyon
@@ -269,8 +250,8 @@ to anywhere else.
 
 ## What it does not do
 
-It does not find anybody on your local network. Pairing needs a string exchanged by
-some other means, because nothing a stranger could obtain admits them to a room.
+It does not find anybody on your local network. Inviting a colleague needs a link sent
+by some other means, because nothing a stranger could obtain admits them to a room.
 
 It does not let somebody you have not invited ask to join a room.
 

@@ -20,10 +20,9 @@ func identityPageURL(section string) string {
 	return u
 }
 
-// needsUserIdentity is the gate a command that needs the user identity passes first:
-// printing a first pairing string, pairing, and creating or joining a room. Until the
-// identity exists the command says that it is made in the daemon's page, opens the
-// page as pairing opens the view (D-088), and does nothing else, because the phrase is
+// needsUserIdentity is the gate a command that needs the user identity passes first,
+// such as creating or joining a room. Until the identity exists the command says that
+// it is made in the daemon's page, opens the page, and does nothing else, because the phrase is
 // shown and typed only there and a person is there only once they have acted (D-230, a
 // user identity is made in the daemon's page the first time the user needs one). It
 // reports whether the command must stop, and the command then exits 0, as every

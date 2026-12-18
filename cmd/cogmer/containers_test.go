@@ -17,15 +17,15 @@ package main
 //	go test -tags docker -run Container ./cmd/cogmer
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +34,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // --- images ---
@@ -611,133 +613,82 @@ func eventually(t *testing.T, within time.Duration, what string, cond func() (bo
 
 // --- acts a person does ---
 
-var pairingLine = regexp.MustCompile(`Send your colleague this[^\n]*\n\s*\n\s*(\S+)`)
+var invitationLinkLine = regexp.MustCompile(`https://sign\.\S+/i#[A-Za-z0-9_-]+`)
 
-// pairingString is what the machine's user sends a colleague, as self-status prints it.
-func (m *box) pairingString() string {
-	m.c.t.Helper()
-	out := m.mustCLI("", "whoami")
-	match := pairingLine.FindStringSubmatch(out)
-	if match == nil {
-		m.c.t.Fatalf("%s printed no pairing string:\n%s", m.name, out)
-	}
-	return match[1]
-}
-
-// pair has the users of a and b pair, both at once as on a call: each runs the pair
-// command with the other's string, reads the two words their own machine shows, and
-// says yes only when the words are the same. aCallsB is what a's user calls b's.
+// pairBoxes has the users of a and b become verified colleagues the one way there is, an
+// invitation link and its reply (D-451, a colleague is verified only by an invitation link and
+// its reply): a's user invites b's to a room of its own, made in a session for the purpose, b's
+// user confirms the invitation with their passkey on its page, and a's user confirms the reply.
+// aCallsB is what a's user calls b's, and b's user then calls a's bCallsA.
 func pairBoxes(t *testing.T, a, b *box, aCallsB, bCallsA string) {
 	t.Helper()
-	sa, sb := a.pairingString(), b.pairingString()
-	pa := startContainerPairing(t, a, sb, aCallsB)
-	pb := startContainerPairing(t, b, sa, bCallsA)
-	wa, wb := pa.words(t), pb.words(t)
-	if wa == "" || wa != wb {
-		pa.answer("n")
-		pb.answer("n")
-		t.Fatalf("the two words differ: %s shows %q and %s shows %q", a.name, wa, b.name, wb)
+	session := "pairing-" + aCallsB
+	a.createRoom(session)
+	out := a.mustCLI(session, "invite", aCallsB)
+	invitation := invitationLinkLine.FindString(out)
+	if invitation == "" {
+		t.Fatalf("%s's invitation printed no link:\n%s", a.name, out)
 	}
-	pa.answer("y")
-	pb.answer("y")
-	for _, p := range []*boxPairing{pa, pb} {
-		out := p.wait(t)
-		if !strings.Contains(out, "paired with") {
-			t.Fatalf("%s did not record the pairing:\n%s", p.m.name, out)
-		}
+	var res linkResult
+	b.confirmLink(t, invitation, linkKindInvitation, &res)
+	if res.Error != "" || res.Reply == "" {
+		t.Fatalf("%s's confirmation of the invitation gave %+v", b.name, res)
 	}
-}
-
-// pairing is a pair command running in a container, waiting for its person's answer.
-type boxPairing struct {
-	m      *box
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	lines  chan string
-	output strings.Builder
-	mu     sync.Mutex
-	done   chan error
-}
-
-func startContainerPairing(t *testing.T, m *box, theirs, name string) *boxPairing {
-	t.Helper()
-	cmd := exec.Command("docker", "exec", "-i", m.container, "/cogmer", "pair", theirs, name, "--terminal")
-	stdin, err := cmd.StdinPipe()
+	var added linkResult
+	a.confirmLink(t, res.Reply, linkKindReply, &added)
+	if added.Error != "" || added.Added != aCallsB {
+		t.Fatalf("%s's confirmation of the reply gave %+v", a.name, added)
+	}
+	p, _, err := parseLink(invitation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	inviter, _, _ := parsePairing(p.Peer)
+	b.mustCLI("", "rename", inviter, bCallsA)
+}
+
+// confirmLink has m's user confirm link on its page, as a browser does: the page reaches m through
+// its domain's relay, m says what to ask and gives a challenge, and the user's passkey signs the
+// confirmation (D-404, an invitation link and its reply verify two colleagues over a channel they
+// trust). The machine's answer is decoded into out.
+func (m *box) confirmLink(t *testing.T, link, kind string, out *linkResult) {
+	t.Helper()
+	if m.passkey == nil {
+		t.Fatalf("%s's user has no passkey to confirm a link with", m.name)
+	}
+	key := machineKeyOn(t, m)
+	raw, err := base64.RawURLEncoding.DecodeString(key)
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		t.Fatalf("%s names its machine by %q", m.name, key)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, m.c.relayDialURL(m.passkey.domain, key, relayProtoNoise), dialOptions())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("dialing %s through the relay: %v", m.name, err)
 	}
-	cmd.Stderr = cmd.Stdout
-	p := &boxPairing{m: m, cmd: cmd, stdin: stdin, lines: make(chan string, 100), done: make(chan error, 1)}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	page := openPageSession(t, ctx, ws, ed25519.PublicKey(raw))
+	open, _ := json.Marshal(linkOpenLine{Credential: boxCredential, Link: link})
+	page.line("link " + string(open))
+	status, body := page.reply()
+	var ask linkOpenAnswer
+	if status != "200" || json.Unmarshal(body, &ask) != nil || ask.Challenge == "" || ask.Ask.Refused != "" {
+		t.Fatalf("%s answered the link's page %s %s", m.name, status, body)
 	}
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			p.mu.Lock()
-			p.output.WriteString(sc.Text() + "\n")
-			p.mu.Unlock()
-			p.lines <- sc.Text()
-		}
-		close(p.lines)
-		p.done <- cmd.Wait()
-	}()
-	return p
-}
-
-// words reads the two words the command shows, which it prints on a line of their
-// own before asking whether they match.
-func (p *boxPairing) words(t *testing.T) string {
-	t.Helper()
-	timeout := time.After(2 * time.Minute)
-	prev := ""
-	for {
-		select {
-		case line, ok := <-p.lines:
-			if !ok {
-				t.Fatalf("%s: pairing ended without showing words:\n%s", p.m.name, p.text())
-			}
-			if strings.HasPrefix(line, "say those two words aloud") {
-				return strings.TrimSpace(prev)
-			}
-			if strings.TrimSpace(line) != "" {
-				prev = line
-			}
-		case <-timeout:
-			t.Fatalf("%s: no words within 2m:\n%s", p.m.name, p.text())
-		}
+	conf := LinkConfirm{Scheme: linkConfirmScheme, Kind: kind, Link: linkFragment(link), Challenge: ask.Challenge}
+	h := conf.Hash()
+	signed := m.passkey.assert(t, h[:])
+	conf.Assertion = &signed
+	line, _ := json.Marshal(conf)
+	page.line(string(line))
+	status, body = page.reply()
+	if status != "200" || json.Unmarshal(body, out) != nil {
+		t.Fatalf("%s answered the confirmation %s %s", m.name, status, body)
 	}
 }
 
-func (p *boxPairing) answer(a string) {
-	_, _ = io.WriteString(p.stdin, a+"\n")
-	_ = p.stdin.Close()
-}
-
-func (p *boxPairing) text() string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.output.String()
-}
-
-func (p *boxPairing) wait(t *testing.T) string {
-	t.Helper()
-	go func() {
-		for range p.lines {
-		}
-	}()
-	select {
-	case <-p.done:
-	case <-time.After(time.Minute):
-		_ = p.cmd.Process.Kill()
-		t.Fatalf("%s: pairing did not finish:\n%s", p.m.name, p.text())
-	}
-	return p.text()
-}
+// boxCredential is the credential of the passkey each machine's user makes on its identity page.
+const boxCredential = "Y3JlZA"
 
 // createUser makes the machine's user identity on the identity page with a passkey, the
 // software authenticator standing in for the browser and the signing page: the page makes
@@ -771,7 +722,7 @@ func (m *box) createUserAs(p *softPasskey, req createRequest) string {
 	}
 	_ = spki
 	var res identityResult
-	m.mustPost("/identity/passkey/created", createdBy(t, p, "Y3JlZA", start), &res)
+	m.mustPost("/identity/passkey/created", createdBy(t, p, boxCredential, start), &res)
 	if res.Error != "" || res.User == "" {
 		t.Fatalf("%s: the identity page made no user: %s", m.name, res.Error)
 	}

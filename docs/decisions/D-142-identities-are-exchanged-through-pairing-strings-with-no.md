@@ -2,13 +2,15 @@
 
 **Date:** 2026-09-16 · **Status:** active · **Areas:** identity, pairing
 
-**Decision.** A peer learns another's identity from the pairing string that other peer
-sends, and there is no directory of peers to consult.
+**Decision.** A peer learns another's identity from the pairing string that other peer's
+invitation link or reply carries (D-404, an invitation link and its reply verify two
+colleagues over a channel they trust, with no call), and there is no directory of peers to
+consult.
 
 **Support.**
 - A pairing string carries an identifier, an address and a name, none of which is a
   secret. §12 (forming a room).
-- Pairing happens once with each colleague and outlasts every room. §12.
+- A colleague's verification happens once and outlasts every room. §12.
 
 **Rejected.**
 - *A directory of peer identifiers.* Needing one to be set up before two people could

@@ -4,8 +4,8 @@
 
 **Decision.** An offer waiting to be accepted is listed apart from the rooms that are joined. An
 invitation withheld for want of a verification is shown beside the peer who can release it. It
-names the colleague and what to type, `/peer-pair <name>`, and does not count rooms, and it stops
-being said once pairing completes.
+names the colleague and what to do, forget them and invite them again by link, and does not count
+rooms, and it stops being said once the colleague is verified.
 
 **Support.**
 - Accepting an offer is the act that has not happened, so it belongs with rooms and apart from
@@ -14,8 +14,10 @@ being said once pairing completes.
 - An ordinary room holds two people, so a count of withheld rooms is always one and carries
   nothing, where the colleague who is unfinished and the command to type are what a user can act
   on. `cmd/cogmer/main.go`, `cmd/cogmer/offer_test.go`.
-- Pairing is the act a person recognizes and verifying is the word for a step inside it, so the
-  prompt says there is work to do with the colleague and offers `/peer-pair`. D-107 (pairing again with a peer who is paired does nothing, loudly).
+- An invitation link is what verifies a colleague, and `/cogmer:room-invite` makes one only for
+  a name no colleague of the user's has, so the line says to forget the recorded colleague first.
+  D-451 (a colleague is verified only by an invitation link and its reply),
+  `cmd/cogmer/main.go`, `unverifiedAdvice`.
 
 **Rejected.**
 - *A tally of withheld rooms.* It is always one.

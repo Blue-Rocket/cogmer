@@ -17,19 +17,18 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		want string // a phrase the line holds, or "" for no line
 	}{
 		"no identity yet, which the command that needs one handles": {journey{}, ""},
-		"no peer":                          {journey{HasUser: true}, "/cogmer:peer-pair <their string>"},
-		"a peer not verified":              {journey{HasUser: true, Peers: 1, Unverified: "Bob"}, "finish pairing with Bob"},
+		"a peer not verified":              {journey{HasUser: true, Peers: 1, Unverified: "Bob"}, "/cogmer:peer-forget Bob and inviting them again with /cogmer:room-invite Bob"},
 		"a peer, no room":                  {journey{HasUser: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
 		"a room of one":                    {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true}, "/cogmer:room-invite"},
 		"a room with a colleague":          {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true, Others: true}, ""},
-		"a passkey user with no colleague": {journey{HasUser: true, Links: true}, "make a room with /cogmer:room-create."},
-		"a passkey user alone in a room":   {journey{HasUser: true, Links: true, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},
-		"a passkey user's room, asked from another session": {journey{HasUser: true, Links: true, MachineRoom: true},
+		"a passkey user with no colleague": {journey{HasUser: true}, "make a room with /cogmer:room-create."},
+		"a passkey user alone in a room":   {journey{HasUser: true, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},
+		"a passkey user's room, asked from another session": {journey{HasUser: true, MachineRoom: true},
 			"/cogmer:room-invite <what you call them> in the session that is in your room"},
-		"a passkey user awaiting a reply":  {journey{HasUser: true, Links: true, InRoom: true, Awaiting: "Bob"}, "when Bob accepts, open the reply link they send back"},
-		"a reply awaited from no room":     {journey{HasUser: true, Links: true, Awaiting: "Bob"}, "when Bob accepts"},
-		"a reply awaited in a shared room": {journey{HasUser: true, Links: true, InRoom: true, Others: true, Awaiting: "Bob"}, ""},
-		"a passkey user with a colleague":  {journey{HasUser: true, Links: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
+		"a passkey user awaiting a reply":  {journey{HasUser: true, InRoom: true, Awaiting: "Bob"}, "when Bob accepts, open the reply link they send back"},
+		"a reply awaited from no room":     {journey{HasUser: true, Awaiting: "Bob"}, "when Bob accepts"},
+		"a reply awaited in a shared room": {journey{HasUser: true, InRoom: true, Others: true, Awaiting: "Bob"}, ""},
+		"a passkey user with a colleague":  {journey{HasUser: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
 	} {
 		got := nextStep(c.j)
 		if c.want == "" && got != "" {
@@ -38,8 +37,8 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		if c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q does not hold %q", name, got, c.want)
 		}
-		if c.j.Links && strings.Contains(got, "pair") {
-			t.Errorf("%s: a passkey user is told to pair: %q", name, got)
+		if strings.Contains(got, "pair") || strings.Contains(got, "words") {
+			t.Errorf("%s: a user is told to pair: %q", name, got)
 		}
 		// The identity page never puts opening a colleague's invitation link beside making a room
 		// (D-429), and neither does the line.
@@ -107,8 +106,8 @@ func TestTheNextStepIsReadFromThisMachinesState(t *testing.T) {
 	if err := m.Allow(bob, "Bob"); err != nil {
 		t.Fatal(err)
 	}
-	if got := nextStepLine(m, id); !strings.Contains(got, "finish pairing with Bob") {
-		t.Errorf("a peer whose words were not compared: %q", got)
+	if got := nextStepLine(m, id); !strings.Contains(got, "verify Bob") {
+		t.Errorf("a peer not verified: %q", got)
 	}
 	if err := m.MarkVerified(bob); err != nil {
 		t.Fatal(err)

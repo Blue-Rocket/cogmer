@@ -288,13 +288,16 @@ func TestAJoiningMachineReachesOnlyTheRouteThatAddsIt(t *testing.T) {
 func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *testing.T) {
 	a, b := twoMachines(t)
 	carol := testUserID(t)
-	// Recorded under her name when the pairing starts (D-313).
+	// Recorded under her name, and verified as a confirmed link verifies her (D-404).
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
-	// The pairing's confirmation, as the page sends it.
-	pid := a.d.newPairing(carol)
-	a.local(t, "/verify/confirm", verifyConfirmRequest{PairID: pid, Matched: true}, nil)
+	if err := a.d.members.MarkVerifiedByLink(carol); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.RecordColleague(a.d.id, carol); err != nil {
+		t.Fatal(err)
+	}
 	if b.d.members.IsVerified(carol) {
 		t.Fatal("the second machine knew of the verification before any exchange")
 	}

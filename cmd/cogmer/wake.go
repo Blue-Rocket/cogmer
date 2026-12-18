@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -261,4 +262,11 @@ func (m *Membership) hostedLinkOf(user, key string, now time.Time) (HostedLink, 
 		}
 	}
 	return best, found
+}
+
+// isReachErr distinguishes "that address is not answering" from a refusal, so a
+// candidate list containing dead addresses does not abort the attempt.
+func isReachErr(err error) bool {
+	var ue *url.Error
+	return errors.As(err, &ue)
 }

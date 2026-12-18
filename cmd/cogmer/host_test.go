@@ -367,7 +367,7 @@ func TestCreateAndJoinRefuseBeforeWritingWhenTheHostCannotBeTold(t *testing.T) {
 		if out, _ := run(nil, "rooms"); !strings.Contains(out, "no rooms") {
 			t.Errorf("%s: a refused command left a room behind:\n%s", name, out)
 		}
-		if out, _ := run(nil, "peers"); !strings.Contains(out, "No peers yet") {
+		if out, _ := run(nil, "peers"); !strings.Contains(out, "No colleagues yet") {
 			t.Errorf("%s: a refused join recorded a peer:\n%s", name, out)
 		}
 	}

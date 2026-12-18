@@ -60,6 +60,6 @@ awk -v policy="$policy" '
   $0 == "</script>" { skip = 0; next }
   !skip { print }
 ' "$ui" > "$out/index.html"
-cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/view/elsewhere.js" "$root/web/hosted/session.js" "$root/web/hosted/pairing.js" \
+cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/view/elsewhere.js" "$root/web/hosted/session.js" \
   "$root/web/hosted/machines.js" "$root/web/hosted/hosted.js" "$out/"
 echo "built the hosted page in $out"

@@ -9,7 +9,7 @@ The line shown when an install finishes (D-282, the person is shown one line whe
 On a computer whose identity exists, the command opens the same page, which shows the step the user is on until a colleague has joined them, and a cloud container, which has no page of its own for the steps, names the commands that make and join a room.
 
 **Rejected.**
-- *Sending a new user to `/cogmer:self-status` first.* It prints a pairing string, which a passkey user needs for none of the page's steps, and its name says nothing of setting up.
+- *Sending a new user to `/cogmer:self-status` first.* Its name says nothing of setting up.
 - *Telling the model where setup stands at every session start, finished or not.* Every session of a user who has set up would carry text about setup that none of their questions needs.
 - *Showing the setup line on the screen alone, as D-419 (a machine given a new key after a restore waits for its user's passkey to sign where it runs) shows a restored machine's line, so that the model reads none of it.* D-419 keeps its line from the model because a model that reads it raises cogmer in sessions started for something else. A user who asks their assistant how to start with cogmer is answered by the model, which a line on the screen does not reach, so the sentence goes to the model with the instruction that the model mention cogmer only when the user asks about cogmer, which answers that reason. A user who never asks is told nothing in the session, and the line shown when the install finished named the command.
 - *Asking the program or the daemon at session start which step the user is on.* The session start would wait on a program or a request for a sentence the model needs only while there is no identity, which reading one file answers.

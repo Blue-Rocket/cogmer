@@ -7,8 +7,9 @@ identifier, the P-256 key of the user's passkey (D-309, a user's master key is a
 passkey for their domain's site). `Allow` refuses a name a different key holds,
 returning a `NameTakenError` that carries both keys. Its explanation says
 that a changed key is indistinguishable from somebody else's key sent in their name, so the
-user should check on a call before recording it, and that the way to record a new key is to
-`forget` the old one first. When the key that holds the name was never verified, the
+user should check with the colleague before recording it, and that the way to record a new key
+is to `forget` the old one first and invite the colleague again by link (D-451, a colleague is
+verified only by an invitation link and its reply). When the key that holds the name was never verified, the
 explanation says so instead and offers to forget it, since nothing has passed between the
 user and it (D-054, verification gates synchronization and injection, not just a marker).
 A colleague's new machine is no key change,

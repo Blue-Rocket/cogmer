@@ -8,7 +8,7 @@ belong to more than one. These are the areas a decision may name, and what each 
 | rooms | what a room is, its identifier and name, its life, and which session is in it |
 | admission | who may enter a room: guest lists, invitations, joining and forgetting a peer |
 | identity | a peer's key, its name, and what its signatures cover |
-| pairing | pairing two machines and verifying a peer with the two words |
+| pairing | verifying a colleague, by an invitation link and its reply |
 | sync | replicating events between peers: sequences, the wire format and recovery from loss |
 | transport | addresses, reachability, the relay and the connections between peers |
 | capture | reading a session's transcript, delivery state, and injecting colleagues' turns |

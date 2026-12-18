@@ -5,16 +5,18 @@
 **Decision.** Every connection between machines is TLS with a required client certificate,
 through a relay and at a hosted machine's public name alike. Each side accepts only a machine key whose
 certificates end at a master key this machine has recorded, the user's own included (D-219,
-a user is a master key that certifies each of their machines): the named peer's master
-key when verifying, and any recorded peer's or the user's own when syncing. Each side refuses
+a user is a master key that certifies each of their machines): the named user's master
+key when it dials a named user, as a machine dialing one of its own user's machines does, and any
+recorded peer's or the user's own when syncing. Each side refuses
 a machine that has been removed (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). No setting turns the encryption off.
 
 **Support.**
 - Room content is a person's prompts and whatever their Claude said back, so confidentiality
   is a requirement, and a signature proves authorship and does nothing to stop a third party
   reading. §25 (security).
-- A peer's identifier is the user's master public key confirmed by the two-word comparison, so
-  there is no stranger for an authority to vouch for. The check disables the authority
+- A peer's identifier is the user's master public key confirmed by an invitation link and its
+  reply (D-451, a colleague is verified only by an invitation link and its reply), so there is
+  no stranger for an authority to vouch for. The check disables the authority
   machinery and runs one of its own, whether the chain of the key in the certificate ends at a
   key known, which is stricter than the machinery it leaves out. `cmd/cogmer/peertls.go`, `pinnedVerifier`.
 - The certificate is a container that the format requires, generated self-signed at startup
@@ -23,12 +25,11 @@ a machine that has been removed (D-220, a removal is a notice, and each room's c
 - A client certificate is required, since a machine with nothing to pin has no business
   completing a handshake and refusing there is earlier and clearer than refusing after a body
   is read. `cmd/cogmer/peertls.go`.
-- The test is that the master key is recorded and not that it is verified. Verification happens over
-  this connection, so requiring it to connect would make the only route to verification
-  unreachable. D-054 (verification gates synchronization and injection) stops an unverified
-  peer's events a layer up. `cmd/cogmer/peertls_test.go`, `TestARecordedButUnverifiedPeerCanConnect`.
-- When verifying, the named peer's master key is demanded, since an address can change hands and
-  without the demand a ceremony could begin with a stranger. When syncing, a machine of any
+- The test is that the master key is recorded and not that it is verified. D-054 (verification
+  gates synchronization and injection) stops an unverified peer's events a layer up, where the
+  refusal names the peer and what to do. `cmd/cogmer/peertls_test.go`, `TestARecordedButUnverifiedPeerCanConnect`.
+- When dialing a named user, that user's master key is demanded, since an address can change
+  hands and without the demand the request could reach a stranger. When syncing, a machine of any
   recorded peer is accepted, and the signature inside the request says which one. D-044 (sync requests are signed),
   `cmd/cogmer/peertls_test.go`, `TestAnAddressAnsweringForAnotherKeyIsRefused`.
 - Go decides whether to encrypt by the URL scheme and not by the TLS config, so the URLs that
@@ -44,7 +45,8 @@ a machine that has been removed (D-220, a removal is a notice, and each room's c
 - *A key exchange built directly on the identity keys.* It avoids a reviewed implementation and
   not certificates, and means writing a handshake, nonce discipline, a replay window and
   rekeying, where the primitives are sound and the composition fails silently.
-- *Pinning to verified keys.* It deadlocks, since nobody could ever be verified.
+- *Pinning to verified keys.* An unverified peer's machine would fail at the handshake, before
+  the refusal of D-054 (verification gates synchronization and injection) says why.
 - *A guard that refuses bare-TCP connections to other machines, with a setting to turn it off.*
   A bare TCP connection carries a TLS session, so the guard would refuse the connections TLS made
   safe, and a security property with an off switch is one somebody eventually switches off.

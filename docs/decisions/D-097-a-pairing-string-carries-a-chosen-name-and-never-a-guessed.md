@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** pairing, identity
 
-**Decision.** A pairing string carries the user's identifier and the address of one of the
+**Decision.** A pairing string, which an invitation link and its reply carry for their sender (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call), carries the user's identifier and the address of one of the
 user's machines, and may end in `#<name>`, as in `p256:POINT@cogmer.ai@cr://KEY#Alice`, carrying the
 name its sender chose when the user identity was made (D-230, a user identity is made in
 the daemon's page the first time the user needs one). `p256:POINT@cogmer.ai` is the user's
@@ -18,23 +18,21 @@ nothing until they give it (D-313, a colleague has a name only when the user giv
 **Support.**
 - `#` matches the invitation format's use of the same character for a trailing identifier. A
   string without a name is ordinary, and the endpoint is untouched, `tc://` included, since
-  the name is stripped before the address is split. `cmd/cogmer/main.go`, `parsePairing`, and
-  `cmd/cogmer/sas_test.go`, `TestPairingStringsWithoutANameStillParse`.
+  the name is stripped before the address is split. `cmd/cogmer/main.go`, `parsePairing`.
 - A username presented as a name is a claim about a person that nobody made, where the derived
   name is plain about being made by a machine, so `chosenName` returns nothing while
   `NameChosen` is false. D-095 (whether a name was chosen is recorded, and never inferred),
-  `cmd/cogmer/sas_test.go`, `TestAPairingStringCarriesAChosenNameOnly`.
+  `cmd/cogmer/main.go`, `chosenName`.
 - The name is a claim by whoever sent the string, and a substituted string carries a
   substituted name, which is safe because the colleague it names is unverified, and
-  exchanges nothing, until the two words match on a call or the user confirms an invitation link or its reply. D-313 (a colleague has a name only when the user gives one).
+  exchanges nothing, until the user confirms an invitation link or its reply. D-313 (a colleague has a name only when the user gives one).
 - The name arrives from another machine and becomes a unique key and an argument to
   `resolvePeer`, so `sanitizeName` strips what would break the format, span lines or be
   invisible, collapses whitespace and caps the length, and whatever it does the endpoint
-  survives. `cmd/cogmer/main.go`, `sanitizeName`, `cmd/cogmer/sas_test.go`,
-  `TestANameFromAnotherMachineIsReduced`.
+  survives. `cmd/cogmer/main.go`, `sanitizeName`.
 - The name is offered for the user to give, and written only when the user gives it, since
   somebody's description of themselves becomes the user's own label only by the user's act
-  (D-313, a colleague has a name only when the user gives one). `cmd/cogmer/main.go`, `runPair`.
+  (D-313, a colleague has a name only when the user gives one). `cmd/cogmer/linkinvite.go`.
 
 **Revisit when** the string carries a third thing, since `#` would then be a separator with
 two jobs and want a real encoding.

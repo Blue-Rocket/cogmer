@@ -4,8 +4,7 @@
 
 **Decision.** A command prefix names what the command is about: `peer-` for another user,
 `room-` for a room and `self-` for the user, so `/self-name` sets the user's own name. The
-user's own identity and pairing string are shown by `/self-status`, and no `peer-` command
-prints them.
+user's own identity is shown by `/self-status`, and no `peer-` command prints it.
 
 **Support.**
 - The existing prefixes name what is acted on, as `peer-list`, `peer-forget`, `room-create`
@@ -14,12 +13,11 @@ prints them.
 - "Status" means the current state of this thing in this set, and a user reads it for the same
   reason in `room-status` and `self-status`: what am I, where am I, can anybody reach me.
   `plugin/commands/self-status.md`.
-- `/peer-pair` with nothing and `/peer-list` with no peers both explain and point at
-  `/self-status`, and neither prints a string that is not about its target.
-  `plugin/commands/peer-pair.md`.
+- `/peer-list` with no peers explains how a colleague is added, and prints nothing about the
+  user. `cmd/cogmer/main.go`, `runPeers`.
 - The terminal is not a surface to rely on, so a user's own identity needs a slash command.
   D-086 (the terminal is not a user experience, and the view is the surface).
 
 **Rejected.**
-- *A prefix that names the activity.* It excuses `/peer-pair` printing the user's own string,
-  which is about the user and not about a peer, so the exception was the defect.
+- *A prefix that names the activity.* It excuses a `peer-` command printing what is about the
+  user and not about a peer, so the exception is the defect.

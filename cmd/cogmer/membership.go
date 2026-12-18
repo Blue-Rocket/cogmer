@@ -31,15 +31,14 @@ CREATE TABLE IF NOT EXISTS known_peers (
   peer_id     TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
   added_at    TEXT NOT NULL,
-  -- When two people compared a SAS and said it matched (D-048/D-163). NULL until
-  -- they have. Without this the "unverified" marker §25 requires inside injected
+  -- When the user confirmed that this key is the colleague's (D-163, only a person's
+  -- confirmation records a verification). NULL until they have. Without this the "unverified" marker §25 requires inside injected
   -- text is true of every peer forever, and a marker that can never change is one
   -- a reader learns to stop seeing.
   verified_at TEXT,
   -- Where this peer was last known to listen. A bootstrap hint in §12's sense,
-  -- held at MACHINE scope because pairing precedes any room: without it there is
-  -- nowhere to reach a peer until a room already exists, which would force
-  -- verification to follow admission rather than precede it.
+  -- held at MACHINE scope because a colleague outlasts any room: without it there is
+  -- nowhere to reach a peer outside a room both are in.
   endpoint TEXT,
   -- When this address was last advertised by the peer whose address it is. An
   -- address is a snapshot of where a machine was, so age is the only thing that
@@ -50,12 +49,12 @@ CREATE TABLE IF NOT EXISTS known_peers (
   -- from. Shown beside keys the user gave one name, so the user can tell which is which
   -- (D-315, a name the user gave more than one key is shown with the end of each key).
   origin TEXT,
-  -- When a pairing with this key ended in words that did not match, while it was
-  -- never verified. Until a later pairing verifies it, the view never asks the user
-  -- to name it (D-184, a pairing's three endings leave different state).
+  -- When a verification of this key failed while it was never verified, as the user's
+  -- lists may carry it. Until a link verifies it, the view never asks the user to name
+  -- it (D-184).
   mismatched_at TEXT,
   -- How the user verified this colleague: 'link' for an invitation and its reply sent over a
-  -- channel the two trust, and NULL for the two words, the only way before links (D-404).
+  -- channel the two trust, and NULL for a colleague verified with no record of how (D-404).
   verified_by TEXT,
   -- When the user dismissed, on this machine, the notice that they gave this key's
   -- name to another key as well. A change of name clears it (D-315).
@@ -742,9 +741,8 @@ func (m *Membership) MachineAt(endpoint string) string {
 // would then admit whichever came back first, which is the failure the whole
 // verification apparatus exists to prevent (D-074).
 //
-// A pairing records the colleague under the name before spending ninety seconds on
-// a ceremony, so a clash is found while the person is there to choose another
-// (D-093).
+// An invitation by link checks the name the colleague is invited under when it is
+// made, so a clash is found while the person is there to choose another (D-093).
 // Label is the name this person gave one peer, or empty if they gave none.
 //
 // A label equal to the derived name is a placeholder rather than a choice, and
@@ -884,26 +882,10 @@ func (m *Membership) Knows(peerID string) bool {
 	return n > 0
 }
 
-// MarkVerified records that two people compared a SAS and it matched. It is
-// recorded only on a human saying so: the exchange proves both sides hold the keys
-// they named, and only a person can say that the voice on the call was the
-// colleague rather than somebody in their place (§25).
-func (m *Membership) MarkVerified(peerID string) error {
-	res, err := m.db.Exec(`UPDATE known_peers SET verified_at = ?, mismatched_at = NULL, verified_by = NULL WHERE peer_id = ?`,
-		time.Now().UTC().Format(time.RFC3339), peerID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%s is not a peer this machine knows", PeerName(peerID))
-	}
-	return nil
-}
-
 // MarkVerifiedByLink records that the user confirmed an invitation link or its reply that came
 // from this colleague over a channel the two trust (D-404, an invitation link and its reply
-// verify two colleagues over a channel they trust). A colleague the words verified keeps that,
-// since the words do not trust the channel.
+// verify two colleagues over a channel they trust). A colleague verified with no record of how
+// keeps that, and a link never changes how a verified colleague was verified.
 func (m *Membership) MarkVerifiedByLink(peerID string) error {
 	if m.IsVerified(peerID) && m.VerifiedBy(peerID) == verifiedByWords {
 		return nil
@@ -919,14 +901,14 @@ func (m *Membership) MarkVerifiedByLink(peerID string) error {
 	return nil
 }
 
-// How a colleague was verified: by the two words, or by links over a channel the two trust.
+// How a colleague was verified: with no record of how, or by links over a channel the two trust.
 const (
 	verifiedByWords = "words"
 	verifiedByLink  = "link"
 )
 
-// VerifiedBy is how a verified colleague was verified, verifiedByWords or verifiedByLink, or
-// empty for one not verified.
+// VerifiedBy is how a verified colleague was verified, verifiedByLink, or verifiedByWords for
+// one verified with no record of how, or empty for one not verified.
 func (m *Membership) VerifiedBy(peerID string) string {
 	var at, by string
 	if err := m.db.QueryRow(`SELECT COALESCE(verified_at,''), COALESCE(verified_by,'') FROM known_peers WHERE peer_id = ?`,

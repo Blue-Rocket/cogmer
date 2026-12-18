@@ -6,7 +6,7 @@
 
 **Support.**
 - A project command typed in `claude -p` reached the prompt hook with its text as typed, so the prompt would be captured as any other when its session is in a room. `a2f6dde`, B33 (a project or plugin command reaches UserPromptSubmit with the text as typed), B18 (built-in slash commands do not reach UserPromptSubmit).
-- What a command prints and what the model says about it can hold an invitation, a pairing string or a room's guests, which the user typed the command to see and did not mean to share. `plugin/commands/room-invite.md`, `plugin/commands/self-status.md`.
+- What a command prints and what the model says about it can hold an invitation or a room's guests, which the user typed the command to see and did not mean to share. `plugin/commands/room-invite.md`, `plugin/commands/self-status.md`.
 - A command is an instruction to cogmer, and its text is of no use to a colleague's model. `cmd/cogmer/command_test.go`, `TestACommandTypedInAnotherHostIsHeldBackFromTheRoomAndNotRun`.
 
 **Rejected.**

@@ -452,15 +452,15 @@ func TestACertificateCarriesItsMachinesChain(t *testing.T) {
 
 // --- pairing by user ---
 
-// Two users pair: each machine names its user, the two words are computed over the
-// two users' identifiers and match, and the verification then covers a machine one of
-// them adds later (D-048, verification is a live commit-then-reveal exchange; D-052, the two-word comparison is its own act, run by both users at once).
-func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachine(t *testing.T) {
+// A verification of a user covers each of their machines, so a machine they add later is
+// trusted with no further act (D-219, a user is a master key that certifies each of their
+// machines).
+func TestAVerificationOfAUserCoversAMachineTheyAddLater(t *testing.T) {
 	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
 	b := newUserPeer(t, trustRoom, trustRoomName, ben.machine(t, "desktop"))
 
-	// What each sends the other is the user's identifier and this machine's address.
+	// What a link carries of its sender is the user's identifier and this machine's address.
 	peer, addr, _ := parsePairing(pairingString(a.d.id.Peer(), a.addr, ""))
 	if peer != ana.id || addr != a.addr {
 		t.Fatalf("the pairing string names %s at %s", peer, addr)
@@ -475,43 +475,15 @@ func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachi
 		if err := p.d.members.SetPeerEndpoint(p.user, p.addr); err != nil {
 			t.Fatal(err)
 		}
-	}
-
-	type result struct {
-		words string
-		err   error
-	}
-	done := make(chan result, 2)
-	go func() {
-		w, err := a.d.RunVerification(ben.id, a.d.verifyTargets(ben.id))
-		done <- result{w, err}
-	}()
-	go func() {
-		w, err := b.d.RunVerification(ana.id, b.d.verifyTargets(ana.id))
-		done <- result{w, err}
-	}()
-	first, second := <-done, <-done
-	if first.err != nil || second.err != nil {
-		t.Fatalf("the exchange failed: %v / %v", first.err, second.err)
-	}
-	if first.words != second.words || len(strings.Fields(first.words)) != sasWords {
-		t.Fatalf("the two users saw %q and %q", first.words, second.words)
-	}
-	// Each side computed the words over its own user's identifier and the one it was
-	// asked to verify, and they match, so both were computed over the two users'.
-	if a.d.members.Knows(b.d.id.PeerID) || b.d.members.Knows(a.d.id.PeerID) {
-		t.Error("a machine key was recorded as a peer")
-	}
-	for _, p := range []struct {
-		d    *Daemon
-		user string
-	}{{a.d, ben.id}, {b.d, ana.id}} {
-		if err := p.d.members.MarkVerified(p.user); err != nil {
+		if err := p.d.members.MarkVerifiedByLink(p.user); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.d.members.Invite(trustRoom, p.user); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if a.d.members.Knows(b.d.id.PeerID) || b.d.members.Knows(a.d.id.PeerID) {
+		t.Error("a machine key was recorded as a peer")
 	}
 
 	third := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "tablet"))
@@ -522,30 +494,6 @@ func TestTwoUsersPairOverTheirUserIdentifiersAndTheVerificationCoversAThirdMachi
 	}
 	if n, err := third.d.pullFrom(b.addr); err != nil {
 		t.Fatalf("the third machine's request was refused: %d, %v", n, err)
-	}
-}
-
-// A verification step signed by a machine and carrying a chain to another user, or no
-// chain at all for a user's identifier, is refused.
-func TestAVerificationStepMustBeSignedByAMachineOfTheUserItNames(t *testing.T) {
-	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
-	a := userDaemon(t, ana.machine(t, "laptop"))
-	b := userDaemon(t, ben.machine(t, "desktop"))
-	msg := a.signedVerifyMessage("commit", []byte("payload"))
-	payload, _ := b64url(msg.Payload)
-	sig, _ := b64url(msg.Signature)
-	if err := b.checkVerifyMessage(msg, payload, sig); err != nil {
-		t.Fatalf("a step from a machine of the user it names was refused: %v", err)
-	}
-	stripped := msg
-	stripped.Chain, stripped.Signer = nil, ""
-	if b.checkVerifyMessage(stripped, payload, sig) == nil {
-		t.Error("a step naming a user and signed by a machine passed with no chain")
-	}
-	other := msg
-	other.Chain = b.id.Chain
-	if b.checkVerifyMessage(other, payload, sig) == nil {
-		t.Error("a step carrying another user's chain passed")
 	}
 }
 

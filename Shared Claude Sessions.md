@@ -439,16 +439,15 @@ since every user of such a program backs up its data and installs the general pr
 
 Everything an address is built from, the machine key, is persisted with the identity, so the
 address survives both moving and restarting. An address assembled afresh at each start would silently invalidate
-every pairing string and invitation the machine had issued.
+every invitation link, reply and invitation the machine had issued.
 
-A change to the servers that carry cogmer's traffic asks nothing of a user. No pairing
-string, invitation or colleague's record of a machine stops working because a relay
+A change to the servers that carry cogmer's traffic asks nothing of a user. No link,
+invitation or colleague's record of a machine stops working because a relay
 moved, closed or was replaced, because a user who cannot weigh what a server is meets
 such a change only as cogmer breaking.
 
-An address contains no secret. A pairing string is pasted into chat and read aloud,
-and who may enter a room is decided by who is on its guest list, never by who holds a
-string.
+An address contains no secret. A link is pasted into a chat, and who may enter a room
+is decided by who is on its guest list, never by who holds a link.
 
 A public address names a place reachable from anywhere. It is true of one position
 on the network, and a machine that moves has left it.
@@ -473,8 +472,8 @@ machine holding none of the room is never asked for it.
 An address enters in one of four ways, and each says something different about how
 far it can be trusted:
 
-- from a pairing string a user typed in, which is a colleague's claim about where
-  their machine listened when they sent it;
+- from an invitation link or its reply that a user confirmed, which is a colleague's
+  claim about where their machine listened when they sent it;
 - from an invitation, which carries the room and where the inviting machine can be
   reached;
 - from a synchronization request, which carries the address the calling machine
@@ -488,7 +487,7 @@ A hosted machine's public name enters by none of these, since it is read from th
 certificate and not recorded as an address.
 
 Only an address that identifies a machine is advertised. A relay address may appear in a
-pairing string, an invitation or a stored record. A private address may
+link, an invitation or a stored record. A private address may
 not appear in any of them, because an advertisement outlives the network it was true
 on.
 
@@ -517,20 +516,13 @@ later meeting is a first meeting.
 
 ### What a failed key check means
 
-Pairing is pinned to the key the pairing string carries, so a stale address makes a
-pairing fail and never connects it to the wrong machine.
-
-Verifying a colleague again uses the addresses on file for their machines, which may
-be months old, and is pinned just as strictly.
-
 Synchronization accepts at the connection any machine vouched for by a user this
 machine knows, its own user included, and the signed request inside the connection
 says which machine it is, because a room records where its members' machines listen
 rather than which machine listens where.
 
 During synchronization, an address that answers with an unexpected key has changed
-hands, which is routine. While verifying a named colleague, the same event is what
-substitution looks like, and the user is told rather than the attempt being retried.
+hands, which is routine.
 
 A connection is abandoned when the key on the other side belongs to no machine a
 known user vouches for, before this machine presents anything of its own, so whoever
@@ -756,11 +748,12 @@ label, and show the derived name beside it for a peer who is not verified, besid
 peer who has no label, so that no peer is shown by its own claim alone, and in the list
 of colleagues.
 
-A colleague has a name only when the user gives one, at a pairing, when recording them,
-when joining a room they offered, when the view asks, or by renaming them. Nothing names a
-colleague from what they claim, so that every name the user reads is one they chose. Every
-colleague is unverified until the user and the colleague compare words. An unverified
-colleague exchanges nothing, so a name on one names nothing the user relies on.
+A colleague has a name only when the user gives one, when inviting them, when confirming
+a link from them, when joining a room they offered, when the view asks, or by renaming them.
+Nothing names a colleague from what they claim, so that every name the user reads is one
+they chose. Every colleague is unverified until an invitation link and its reply between the
+user and the colleague are confirmed. An unverified colleague exchanges nothing, so a name on
+one names nothing the user relies on.
 
 A colleague the user has not named is shown by the name they claim followed by the last
 four characters of their key, such as Sam·3f9A, and by their derived name when no claim of
@@ -768,15 +761,8 @@ theirs is known, so that the user can tell two colleagues who claim one name apa
 asks the user once to name each, offering the name they claim, so that naming them is one
 action.
 
-Where the user is present and the colleague claims a name, as a pairing string or an
-invitation carries, it is offered as the name to give, and nothing is written until the
-user gives it.
-
-A key whose pairing ended in words that did not match stays on the list with no name and is
-never offered a name, until a later pairing verifies it, so that a key that stood in for a
-colleague is not offered the colleague's name. This holds on every machine of the user's, so that a substitution caught
-on one machine is not left wearing the colleague's name on another; a name the user gives
-the key later, on any of them, is used as any name is.
+Where the user is present and the colleague claims a name, as a link or an invitation
+carries, it is offered as the name to give, and nothing is written until the user gives it.
 
 A label means one key. Recording a second key under a label already in use is
 refused, and the refusal says so in full, because it is the one moment at which a
@@ -806,8 +792,8 @@ mark is typed as a full stop and the result also reads as a name the user gave, 
 names nobody until the user types the mark as shown or gives the key.
 
 The end of a key proves nothing, since a key can be made until it ends in any characters.
-Verification by comparing words is unchanged, and the derived name is shown beside every
-colleague not verified, so that the user never takes the characters for a check.
+Verification never rests on it, and the derived name is shown beside every colleague not
+verified, so that the user never takes the characters for a check.
 
 Each of the user's machines says once in the view, and in the list of colleagues whenever
 it is asked for, that the user gave one name to more than one key,
@@ -869,7 +855,7 @@ A machine's key is made on the machine's first use of cogmer, and persists from 
 on.
 
 A user's identity is made the first time the user does something that needs it:
-running the start command, printing a first pairing string, pairing, creating or joining a room, or
+running the start command, creating, joining or inviting to a room, confirming a link, or
 adding a machine. It is not created per room, per session or per invitation, and it outlives
 all of them, so a colleague recognizes the user on a later occasion rather than
 meeting them afresh.
@@ -1146,9 +1132,9 @@ breaks into a server cogmer runs can make an operator that machines trust.
 
 Each operator says, in its own words that cogmer's root signs into its certificate, where it
 departs from cogmer's commitments, and a user is shown what a colleague's operator says beside the
-colleague in a room and at pairing, before the two words are compared, and what their own operator
+colleague in a room, and what their own operator
 says on their own page, so that a user knows how the operator holding a colleague's machines, and
-so the turns those machines keep, departs from what cogmer promises before trusting the colleague.
+so the turns those machines keep, departs from what cogmer promises.
 A colleague whose operator's certificate never reached the user's machine is shown with no
 disclosure from that domain, which is not the same as departing from nothing.
 
@@ -1195,7 +1181,7 @@ operator beside that guest, so that a colleague can decline to join, or leave, a
 an operator's server keeps.
 
 A user is shown each of a colleague's machines that the colleague's passkey says is hosted,
-with the domain whose operator hosts it, when the two pair and when the colleague joins an
+with the domain whose operator hosts it, when the colleague joins an
 enclave the user is in, so that a user knows where what they share is kept.
 
 A user who creates a room can make it an enclave, whose turns are kept only on machines
@@ -1291,10 +1277,6 @@ Anyone can rebuild the code of the hosted user's page from a release of cogmer a
 with what the page's address serves, so that a hosted user need not take cogmer's word for the
 script that reads their rooms in their browser.
 
-A hosted user pairs with a colleague on that page: it shows the user's own pairing string, takes
-the colleague's, and runs the comparison of two words, so that a user with no computer that runs
-cogmer can pair at all.
-
 A hosted user manages their machines on that page as a computer's page does: it lists each
 machine with its default mark, renames and removes a machine with the user's passkey on the
 signing page, and makes a machine the default, so that a user with no computer that runs cogmer
@@ -1317,7 +1299,7 @@ machines speak as the user.
 
 A user's colleagues, their verifications, the labels the user gave them and the
 user's room list are the same on every one of the user's machines, so that a colleague
-paired, verified or labeled from one machine is known the same way on all of them.
+verified or labeled from one machine is known the same way on all of them.
 
 Forgetting a colleague on one machine forgets them on every machine of the user, so
 that a colleague the user meant to drop is not still trusted on a machine they forgot
@@ -1515,7 +1497,7 @@ session the user started for something else carries nothing of the restore in it
 
 The user's passkey vouches for each of their machines by itself, and no machine holds a key that can vouch for another, so that neither a stolen machine nor the operator of a hosted machine, through the machine it hosts, can add a machine that speaks as the user.
 
-A user who has no machine left adds a new one with their passkey, and the new machine finds them from the copy of the user's records that the user's service keeps. Colleagues recognize the user's new machine with no new comparison, so that losing every machine does not cost a user their colleagues.
+A user who has no machine left adds a new one with their passkey, and the new machine finds them from the copy of the user's records that the user's service keeps. Colleagues recognize the user's new machine with no new verification, so that losing every machine does not cost a user their colleagues.
 
 The copy the service keeps holds the records the user's passkey signed, the certificates that the operators of the user's hosted machines signed for those machines, and cogmer's stamp on the user, and holds no key that signs for the user, so that whoever keeps it can refuse a new machine its records and can never make a key speak for the user.
 
@@ -1774,20 +1756,16 @@ joining is the guest's own act, and reading the room waits on verification
 
 When the host cannot reach the guest, inviting says so at once and produces a line
 the guest can be sent by any means, which they present in place of a room name. A guest
-who presents a line from somebody they have not paired with gives a name for them with
+who presents a line from somebody they do not know gives a name for them with
 it, offered the name that person claims, since a colleague has a name only when the user
 gives one.
 
 When the guest is not yet verified, the admission is recorded and nothing is sent,
 because a guest who joined before verification would find the room silent
-(section 25). The host is told to finish verifying, and the invitation is delivered
-when they do. The output presents this as one step remaining, never as a refusal,
-because trying to start a room is the moment a user is willing to verify.
-
-Once the two words of a pairing match, the page the user paired on shows each room the
-colleague has invited the user to as the invitation arrives, an enclave with what the user
-is told of it before joining, so that a user invited before pairing learns of the room where
-they are already looking.
+(section 25). The host is told to verify them, by forgetting them and inviting them again
+by link, and the invitation is delivered once they are verified. The output presents this as
+one step remaining, never as a refusal, because trying to start a room is the moment a user
+is willing to verify.
 
 A name locates a room, and a guest list admits a user.
 
@@ -1799,106 +1777,49 @@ that it knows who is in the room before it fetches the room's turns.
 
 ## Two acts, at two scopes, with two names
 
-Pairing is between two users. It happens once with each colleague, from any of each
-user's machines, outlasts every room the two will ever share, and is where a
+Admission by guest list needs the host to hold the guest's key already, which takes one
+verification with each colleague, ever.
+
+Verifying a colleague is between two users. It happens once with each colleague, from any
+of each user's machines, outlasts every room the two will ever share, and is where a
 user's key is recorded and confirmed.
 
-A pairing covers every machine either user has or adds later, so that a user who
-works from several machines, or replaces one, pairs with each colleague only once.
+A verification covers every machine either user has or adds later, so that a user who
+works from several machines, or replaces one, verifies each colleague only once.
 
 Inviting is into one room. It happens as often as rooms do, means nothing outside the
-room it names, and is withdrawn by revoking, without touching the pairing.
+room it names, and is withdrawn by revoking, without touching the verification.
 
-Known peers belong to the user, on all of the user's machines, and a room's guests
-belong to the room. The commands say which they act on: `pair` names the lasting act,
-and `invite` the one scoped to a room.
+A colleague is verified by the invitation link that first invites them to a room and the
+reply they send back (section "Inviting a colleague by link" below), so that neither user
+waits for the other. Each confirmation records at its own scope: the colleague on the
+user's known peers, on all of the user's machines, and the guest on the room's guest list.
+The commands say which they act on: `peer-` commands act on the lasting list, and `room-`
+commands on one room.
 
-Pairing is interactive, waits on another user, and ends with two words that must
-reach the user's eyes unaltered, so it happens in the view the daemon serves and never
-by way of the model (section 29). Inviting is a single act whose output only informs,
-so it is a command inside an agent session like any other.
-
-A pairing string carries the address of the machine it was printed on as well as the
-user's identifier, so that verification can happen before any room exists. The
+A link carries the address of the machine that made it as well as its sender's
+identifier, so that the two machines can reach each other once the link is confirmed. The
 address need only be correct once (section 4).
 
-A pairing string also carries the name its sender chose, so that the user who receives
-it is offered the name they must supply. The name is a claim by
-whoever sent the string, so the colleague it names is unverified, and exchanges nothing,
-until the two words match.
+A link also carries the name its sender chose, so that the user who confirms it is
+offered the name they must supply. The name is a claim by whoever sent the link.
 
-No part of a pairing string is a secret. An identifier is a public key, an address is
-where a daemon listens, and a name is what somebody calls themselves, so an
-interceptor learns that a user exists and gains no way in. What interception
-threatens is substitution, which the two-word comparison is for.
+No part of a link is a secret. An identifier is a public key, an address is where a
+daemon listens, and a name is what somebody calls themselves, so an interceptor learns
+that a user exists and gains no way in.
 
-## Pairing, which happens once
-
-Admission by guest list needs the host to hold the guest's key already, which takes one
-exchange with each colleague, ever:
-
-```
-Each prints their own string and sends it to the other:
-
-Alice:   /cogmer:self-status
-         → p256:A2xQ…9fVk@cogmer.ai@cr://M7Kd…4Fq2#Alice
-
-David:   /cogmer:self-status
-         → p256:Aw3T…kR8s@cogmer.ai@cr://GoR7…IWPU#David
-
-Then, on a call, both at the same time, each pasting the OTHER's:
-
-David:   /cogmer:peer-pair p256:A2xQ…9fVk@cogmer.ai@cr://M7Kd…4Fq2#Alice
-Alice:   /cogmer:peer-pair p256:Aw3T…kR8s@cogmer.ai@cr://GoR7…IWPU#David
-
-         → a page opens on each machine: ribcage tambourine
-         → each says whether the other read the same two words
-```
-
-Two strings cross, and both users run the command. What pairing establishes is
-symmetric, that the key David holds for Alice is Alice's and the key Alice holds for
-David is David's, and one direction alone would leave the other user trusting a key
-nothing had checked.
-
-A daemon refuses an incoming verification when its own side has not been run. It
-refuses a peer whose identifier it has never recorded, and it refuses a verification
-its user did not ask for, even from a known peer with a signature that checks, because
-only the user at a machine may start a comparison on it.
-
-A pairing string may be pasted into a chat, mailed, printed or read aloud.
-
-Pairing takes the name for the peer before the comparison, and records the peer under
-it, unverified. It is the name this user will call that colleague from then on, and a
-name another key holds is refused then, while the user is there to choose another.
-
-A pairing ends in one of three ways. Abandoned leaves the key recorded, unverified and
-under the name given, so that the attempt can be resumed. Matched records the
-verification. Differed keeps a key that was never verified on the list with no name,
-marked as mismatched on every machine of the user's, so that a key nobody established
-anything about does not stay under the name meant for somebody else, and is never offered
-that name again.
-
-Verifying an existing peer again is different. Different words there are an alarm
-about a relationship, not grounds for discarding it and the admissions it holds.
-
-Pairing needs integrity and no privacy. An interceptor who reads a pairing string
-learns nothing, but one who replaces it is recorded as the guest, under the name the
-host expected, with nothing appearing wrong, and the two-word comparison is what
-catches that (section 25).
-
-Only one of the two users needs an address that works. Both hold the other's
-identifier and both run the command, and the exchange completes as soon as either side
-reaches the other: a daemon looks for an exchange that has already arrived before it
-dials, and derives the same two words from what it received. So a pairing string that
-carries no address still lets its sender pair, and is never treated as a dead end.
+Verification needs integrity and no privacy. An interceptor who reads a link learns
+nothing, but one who replaces it would be recorded as the colleague, under the name the
+user expected, so a link counts only once the person it reaches confirms that it came
+from the colleague it names (section 25).
 
 ## The guest list
 
 Knowing someone and admitting them to a particular conversation are different
 decisions, so they are two lists, at different scopes.
 
-A user's known peers are the colleagues the user has paired with and the names the
-user knows them by. The list is durable, outlasts every room and is the same on every
+A user's known peers are the colleagues the user has verified or recorded and the names
+the user knows them by. The list is durable, outlasts every room and is the same on every
 one of the user's machines, which is why a colleague is recognized on a later
 occasion, from any machine, rather than met afresh.
 
@@ -1941,12 +1862,12 @@ Both lists can be inspected and changed:
 
 ```
 /cogmer:peer-list                    list known peers
-/cogmer:peer-pair <string> [name]    record a peer and verify it
+/cogmer:peer-pair <reply link>       confirm a colleague's reply to an invitation
 /cogmer:peer-rename <peer> <name>    change what you call a peer
 /cogmer:peer-forget <peer>           discard a peer
 
 /cogmer:room-status                  this room, and who is in it
-/cogmer:room-invite <peer>           admit a known peer
+/cogmer:room-invite <peer>           admit a known peer, or invite a colleague by link
 /cogmer:room-revoke <peer>           withdraw admission
 ```
 
@@ -1963,7 +1884,7 @@ name, with whether this machine can reach each, so that a user can tell which of
 own machines is out of step with the room.
 
 A peer can be recorded without being verified, for scripts and tests, and such a peer
-cannot collaborate until the comparison happens.
+cannot collaborate while it is unverified.
 
 A room's creator is its first guest, admitted by inviting themselves when the room is
 founded, so every machine of the creating user may join the room, and the creator can be
@@ -1993,7 +1914,7 @@ undoing a mistaken revocation also restores what the colleague wrote in the mean
 
 Revoking withdraws a colleague's admission to one room, for every guest, and leaves the
 colleague known to every user who knows them, so that taking somebody out of one room
-costs nobody a pairing.
+costs nobody a verification.
 
 A user removed from a room is told so, by whom and from which of their turns on, in the
 room's page, in the room status and in each of their sessions in the room, so that a room
@@ -2010,8 +1931,8 @@ because a colleague the user does not know is unverified to them. It changes no 
 guest list, so that one user's forgetting never takes a colleague away from the other
 guests, or out of a room the user has half forgotten.
 
-A forgotten colleague who pairs with the user again is met as at a first meeting,
-unverified until the two compare words, and is a guest of every room they were never
+A forgotten colleague is met again as at a first meeting, unverified until a new
+invitation link and its reply between the two are confirmed, and is a guest of every room they were never
 revoked from, so that the other guests, who never took the colleague out, have nothing
 to do.
 
@@ -2041,7 +1962,7 @@ A user who is not a guest is refused, and the refusal is more than silence.
 
 The host is told that a user asked to enter, and shown the identifier and derived name
 presented. The host may admit them, which makes that user known and a guest in one
-act. The case this serves is two colleagues who have not paired, which is an absence
+act. The case this serves is two colleagues who have not verified each other, which is an absence
 of a recorded key, not of trust.
 
 Approval is a person's act. What a host approves is an identifier, and the name beside
@@ -2055,8 +1976,9 @@ entry later without the host's attention.
 
 ## Inviting a colleague by link
 
-A user who has not paired with a colleague invites them by sending a link, so that two
-colleagues who cannot be on a call at the same moment can still start working together:
+A user invites a colleague they have not verified by sending a link, which verifies the
+two of them as it admits the colleague, so that neither has to be present when the other
+acts:
 
 ```
 Alice, in a session in the room:
@@ -2097,20 +2019,20 @@ An invitation can be answered for 30 days, long enough for a colleague back from
 and short enough that a link found months later brings no reply the inviting user has forgotten
 asking for.
 
-## Pairing with someone you do not know is not a supported case
+## Verifying someone you do not know is not a supported case
 
-Pairing with a stranger is not designed for. Section 25 requires verification over a
-channel on which the other party can be recognized, and two people who have never met
-have none, so the comparison would run and establish that two parties hold the same
-key while saying nothing about whose. An appearance of assurance is worse than none,
+Verifying a stranger is not designed for. Section 25 requires verification over a
+channel on which the sender can be recognized, and two people who have never met
+have none, so confirming a link would establish that some party holds the key while
+saying nothing about whose. An appearance of assurance is worse than none,
 because it is what people act on.
 
 What a room carries is a working session, and admission sends a member's turns to
 another user's model provider under that user's account (section 28). The situations
-that would want pairing with a stranger almost always have a call or a message
+that would want verifying a stranger almost always have a call or a message
 available anyway.
 
-A host who approves a request from someone unknown to them has paired with a stranger,
+A host who approves a request from someone unknown to them has admitted a stranger,
 and that is the host's judgment to make. Nothing presents it as intended, and nothing
 claims that verification protects it.
 
@@ -2127,7 +2049,7 @@ know and then leave, and the guest joins whenever they like. Only a host that is
 has never recorded the guest would need a token, and such a host has to act before
 that guest can enter under any scheme.
 
-So pairing with someone entirely unknown requires a host present to approve it, which
+So admitting someone entirely unknown requires a host present to approve it, which
 is the moment a user should be deciding.
 
 ## The endpoint is a bootstrap hint
@@ -2400,7 +2322,7 @@ machines when they next synchronize.
 
 A command that David types to cogmer, such as `/cogmer:room-status`, is not a turn of the
 room. The daemon does not store it, offers no colleague's turn with it, and does not store
-what David's agent says about it, since that can hold an invitation or a pairing string.
+what David's agent says about it, since that can hold an invitation or a link.
 
 An image David pastes into a prompt is sent to the room with the prompt, so a colleague sees what David
 asked about.
@@ -3080,29 +3002,20 @@ channel they trust. Every exchange after that one needs nothing further, because
 once verified is durable.
 
 A colleague verifies a user once, and that verification covers every machine the user
-has or adds later, so that a user's new machine needs no new comparison with anyone.
+has or adds later, so that a user's new machine needs no new verification with anyone.
 
-A peer becomes verified in one of two ways: a comparison of two words, spoken aloud,
-derived from a live exchange between the two daemons, as "The two-word comparison" below
-describes, or an invitation link and its reply, each sent over a channel the two users
-already share and confirmed by its receiver, as "Verifying by link" below describes. The
-links serve two colleagues who cannot be on a call at the same moment, and the words serve
-a user who would rather not trust the channel.
+A peer becomes verified in one way: an invitation link and its reply, each sent over a
+channel the two users already share and confirmed by its receiver with their passkey, as
+"Verifying by link" below describes, so that every verification rests on the same check and
+neither user has to be present when the other acts.
 
 Comparing a rendering of the whole identifier is not offered, because people check a long
-string badly: shown forty-three characters on a call, a reader compares the first group
-and the last, and skims the middle.
+string badly: shown forty-three characters, a reader compares the first group and the last,
+and skims the middle.
 
 Rendering an identifier for a user to read is still useful, such as when a key has
 changed and somebody is looking at two of them. That is a display, and nothing about
 looking at it marks a peer verified.
-
-A short string is sound where a standing value is not. An attacker who has intercepted
-a long-term identifier can search offline for a key of their own whose rendering
-matches, at a cost set by how much of the rendering is compared: sixteen characters
-are out of reach, and three fall in under a second. A value derived from a fresh
-exchange cannot be aimed at in advance, so the attacker commits blind, gets one guess,
-and a wrong guess is a mismatch the two users hear.
 
 A peer's derived name is a mnemonic for an identity already verified, never a
 verification in itself, because it covers too few bits and can be ground by anyone who
@@ -3110,94 +3023,29 @@ wants a particular one (section 6).
 
 ## Learning a peer's identity
 
-A peer's identity is learned at pairing (section 12), from the pairing string a
-colleague sends, or from an invitation link or its reply, which carries the same string.
-There is no directory to consult. An identifier is a public key, so
+A peer's identity is learned from an invitation link or its reply (section 12), which
+carries the sender's identifier, the address of the machine that made it and the name the
+sender chose. There is no directory to consult. An identifier is a public key, so
 learning one needs no confidentiality.
 
-An identifier proves possession of a key, and never which person holds it. Until the
-two words are compared, whoever's pairing string was received is the peer recorded,
-and a string that was replaced on the way enrolls the wrong peer, durably, under a name
-the user will treat as familiar. Verifying once, when pairing, is what establishes
-whose key it is, and it never needs doing again.
-
-## What the second channel actually provides
-
-The comparison protects nothing by itself. What protects the user is the channel the
-two words are compared over, through two properties of it:
-
-- diversity: an attacker has to compromise two paths instead of one, so a comparison
-  over the path the pairing string arrived on accomplishes nothing;
-- recognition: the user comparing can tell who they are talking to.
-
-Recognition matters most. It is why a voice call works and a second written channel
-does not: two written channels are both text, and whoever controls the delivery of one
-may control the other, while a voice adds a fact no interception supplies, that this
-is the colleague and not somebody in their place.
-
-So the channel is one the pairing string did not travel on, and one on which the other
-party can be recognized. A comparison with a stranger, however careful, establishes
-that two parties hold the same key and says nothing about whose it is.
-
-## The two-word comparison
-
-Verification is two words, said aloud on a call, by both users at once. It happens at
-pairing, not at joining or admission, because pairing happens once between two users
-and outlasts every room they share (section 12).
-
-People read forty-three characters of base64 over a telephone badly, or skip it, and
-skipping leaves no trace. Two words are compared as units: somebody either says
-"badger" or does not.
-
-Two properties make the short form sound, and without either the ceremony looks the
-same and protects nothing:
-
-- commitment: each side sends a hash of its contribution before either reveals one,
-  so an attacker relaying between them has to fix what they present to each side
-  before learning what the other will present, and is reduced to one blind guess;
-- freshness: the words derive from randomness chosen for this exchange together with
-  both identities, so there is nothing to compute in advance.
-
-Together they turn an offline search into a single guess made during the exchange, at
-odds set by the length of the string.
-
-A failed comparison is conspicuous, because nothing blocks a retry. A wrong guess
-produces two different strings, and the two users hear it, so a mismatch refuses, says
-plainly that something intercepted the exchange, and never presents itself as a
-passing error worth repeating. Nothing about a failed comparison is recorded, because
-a stored failure invites an interface that offers to try again.
-
-The exchange meets these requirements:
-
-- both sides commit before either reveals, and a reveal that arrives before a
-  commitment, or does not open the commitment already held, is refused;
-- the words derive from both identities and both nonces, ordered so that each side
-  computes the same string without either being the initiator;
-- the words are phonetically distinct and alternate between two lists, so that words
-  said in the wrong order are not a valid rendering of anything;
-- those lists are not the ones used for peer names or room names, so that the words
-  cannot be mistaken for a derived peer name beside them;
-- only a user records the result, because the exchange proves both sides hold the keys
-  they named and cannot establish that the voice on the call is the colleague.
-
-Both users ask for the verification. A daemon answers a step in the exchange only when
-its own user has started one, so nobody can use the exchange to make something appear
-on somebody else's screen.
-
-A commitment step implemented incorrectly leaves a value that can be ground while
-still looking like a ceremony, which is worse than none, because it gives the
-confidence without the protection.
+An identifier proves possession of a key, and never which person holds it. A link
+replaced on the way would enroll the wrong peer, durably, under a name the user will
+treat as familiar, so a link is recorded only once the person it reaches confirms that it
+came from the colleague it names. Verifying once is what establishes whose key it is, and
+it never needs doing again.
 
 ## Verifying by link
 
 An invitation link and its reply verify two colleagues because each travels over a channel
-the two already share, such as a chat or an email, where each can see who sent what. The
-links trust that channel as a call is trusted for the words, so a channel that substitutes
+the two already share, such as a chat or an email, where each can see who sent what. What
+protects the user is that recognition: the person confirming a link can tell that the
+colleague it names sent it. The links trust that channel, so a channel that substitutes
 both links is not found out, as with anything else said on it.
 
-Each link is confirmed by the person who receives it, never by the link arriving, so that
-a link somebody else made or forwarded does nothing until its receiver says it came from
-the colleague it names.
+Each link is confirmed by the person who receives it, with their passkey on the link's
+page, never by the link arriving or by a command, so that a link somebody else made or
+forwarded does nothing until its receiver says it came from the colleague it names, and a
+session whose model a room's content steers cannot confirm one.
 
 Confirming a reply shows the name the inviting user gave the colleague, the name the colleague
 chose, and how long ago the invitation was made, and says so in a sentence when the two names
@@ -3208,12 +3056,12 @@ unusual about it.
 A link establishes a colleague who is new and never replaces the key of one the user has,
 because a message saying "I set up again, here is my new link" is the one a channel carries
 unchanged for an attacker, to a user whose guard is down because they know the colleague. A
-changed key is taken only by forgetting the old one and comparing the two words on a call.
+changed key is taken only by forgetting the old one and inviting the colleague again, so that
+taking a new key is an act the user chooses knowing that the key changed.
 
-The colleague list says which colleagues links verified and which the words did, so that a
-user who learns a chat account was taken over can find the colleagues to verify again with
-the words. Comparing the words later records the words. Nothing else treats the two
-differently.
+The colleague list shows each colleague a link verified as verified by link, so that a user
+who learns a chat account was taken over can find the colleagues it may have verified,
+forget them, and invite them again over a channel they trust.
 
 ## Verification is a gate, not a label
 
@@ -3224,8 +3072,8 @@ requirements, and both must hold.
 Admission says a key may enter a room, and is a decision about a key. Verification says
 the key belongs to the person it is meant to, and is a decision about a person. Every
 cryptographic check here passes as well for a key substituted on the way, because the
-substituted key is a real key held by whoever substituted it, and only the comparison
-over a channel where the other party can be recognized tells them apart.
+substituted key is a real key held by whoever substituted it, and only a confirmation
+over a channel where the sender can be recognized tells them apart.
 
 Marking an unverified peer inside injected text is necessary, and not enough. A step
 that is optional and costs nothing to skip will be skipped, and afterwards nothing
@@ -3291,7 +3139,7 @@ refused, so a copied session's key stops working on its own once nobody renews i
 with nothing to pin has no business completing a handshake.
 
 So the transport's identity and the event's identity are the same machine key, vouched
-for by the same user, confirmed by the same comparison.
+for by the same user, confirmed by the same verification.
 
 Encryption in transit does not protect content at rest, and does not protect a room
 from its own members. A member is entitled to read what the room carries, which is
@@ -3299,9 +3147,9 @@ what admission means.
 
 ## The local API is not reachable from a web page
 
-A user acts through the local API: the view the daemon serves runs the comparison
-above, and the API can mark a peer verified and publish a turn into a room, which
-reaches colleagues' context windows. Binding to loopback keeps other machines out and
+A user acts through the local API: the view the daemon serves changes rooms and their
+guest lists, and the API can publish a turn into a room, which reaches colleagues' context
+windows. Binding to loopback keeps other machines out and
 does nothing about a page open in this machine's own browser, which can send a request
 with a simple content type to 127.0.0.1 without the browser asking first.
 
@@ -3406,7 +3254,7 @@ user who writes the same file on their own computer gets the same behavior.
 
 # 29\. The Experience We Want
 
-A user sets up once, pairs once with each colleague, adds each further machine from
+A user sets up once, verifies each colleague once by inviting them, adds each further machine from
 one they already have, and then works in rooms from inside a session on any of their
 machines. These examples use Claude Code commands; in Codex, use the same command names
 and arguments with `$cogmer`, such as `$cogmer room-create`:
@@ -3418,11 +3266,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 → no passkey yet: give your name, then make your passkey and sign where this machine runs on cogmer.ai, or on your service's domain
 → the page then shows each next step: make a room, invite a colleague, let them in
 
-# once with each colleague, on a call with them, both at the same time
-/cogmer:peer-pair p256:A2xQ…9fVk@cogmer.ai@cr://M7Kd…4Fq2#David
-→ a page opens: ribcage tambourine   → both say yes → verified
-
-# or with no call, by links in a chat you both use
+# once with each colleague, by links in a chat you both use, from a session in a room
 /cogmer:room-invite David   → a link you send David → David taps, sends a reply → you tap → verified
 
 # once for each further machine, on that machine
@@ -3553,7 +3397,7 @@ Three homes, and the command decides which it belongs in.
 
 Inside an agent session, as commands it already loads, is everything a user does
 in the ordinary course: listing rooms and peers, creating a room, inviting a known peer,
-joining, leaving, reading the room, pairing with a colleague, listing their own
+joining, leaving, reading the room, confirming a colleague's reply, listing their own
 machines, and choosing the name others see. Each either needs nothing beyond its
 arguments or hands off to a surface that does, and its output is something a user reads once, so it can reach them by way
 of the model, as everything from an extension point does (section 3.8).
@@ -3563,33 +3407,16 @@ session can name the session it means, and a command outside one cannot. Nothing
 machine picks a room on a session's behalf, so a room command typed at a terminal is
 refused rather than answered with a guess.
 
-The two-word comparison lives in the local view, a page the daemon serves, and never
-passes through the model, for three reasons, any one of which would be enough:
+Confirming an invitation link or its reply happens on the link's page, where the user's
+passkey signs, and never by way of the model, because recording a verification is a
+person's act and the model reads room content from peers. A command given a link opens
+that page and records nothing.
 
-- it is interactive, and waits on another user for as long as they take to start
-  their side;
-- its output must reach the user's eyes unaltered, and least of all by way of the model
-  that reads room content from peers;
-- recording its result is a person's act, and that person is on a call rather than at
-  a prompt.
-
-Those reasons rule out the model and not a browser. A terminal is a surface for
-operating cogmer, and asking a user to open one in order to meet a colleague is not a
-user experience.
-
-So a slash command performs the comparison rather than pointing at it. It records the
-peer, creates a page, opens it, and returns without waiting, and the waiting and the
-comparison happen on the page. Every pairing gets its own address, so a second pairing
-arrives as a new tab, and a page left from an earlier attempt can never become a
-different pairing.
-
-Only the user at the machine can reach the page. The daemon serves it on loopback, and
-refuses any request that changes something unless it carries the header a page from
-another origin cannot send (section 25).
+A terminal is a surface for operating cogmer, and asking a user to open one in order to
+meet a colleague is not a user experience.
 
 Making the user's identity and adding a machine happen in the daemon's
-page, because each has the user's passkey sign or ends in a
-two-word comparison, and none of these may pass through the model.
+page, because each has the user's passkey sign, which may not pass through the model.
 
 Removing and renaming a machine happen in the same page, so that a user manages all
 their machines in one place. `/cogmer:self-machines` opens it.
@@ -3606,26 +3433,20 @@ subscription, and it starts it in the background so that the session is never he
 
 A user who runs `/cogmer:self-status` or `/cogmer:self-doctor` is told the one step to take next on
 the way to a first shared room: to create or join a room, to invite a colleague, to open the reply
-link an invited colleague sends back, to pair with a colleague, or to finish a pairing. A user who can
-invite a colleague by link is told the step the daemon's page shows open, and is never told to pair
-first. A user whose room already has a colleague in it is
+link an invited colleague sends back. A user is told the step the daemon's page shows open. A
+user whose room already has a colleague in it is
 told nothing, so that a fresh install never leaves a user guessing what comes next, and a user past
 it is never nagged.
 
 At a terminal, as a separate program, is what operates cogmer rather than what a user
 does: diagnostics that must work when the plugin path is broken, the daemon's own
-lifecycle, this machine's own state, and testing. The comparison also runs at a terminal
-on a machine that cannot open a browser, such as one reached over SSH or in a
-container.
-
-Pairing and inviting are separate verbs (section 12) because they live in different
-homes.
+lifecycle, this machine's own state, and testing.
 
 ## Command names
 
 A command's prefix names what it acts on: `peer-` acts on somebody else, `room-` on a
 room, and `self-` on you and your machines. The prefix names the target, not the
-activity, so the command that prints your own pairing string is `self-`, however much it is about pairing.
+activity, so the command that confirms a colleague's reply is `peer-`, however much it is about a room.
 
 Commands are prefixed at all because a plugin shares one namespace with every other
 plugin a user has installed, and an unprefixed `create` or `status` would collide.

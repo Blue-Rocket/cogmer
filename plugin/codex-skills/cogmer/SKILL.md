@@ -22,7 +22,7 @@ commands and ask which the user wants.
 | `self-restart` | `restart` |
 | `self-doctor` | `health [extended]` |
 | `peer-list` | `peers` |
-| `peer-pair` | `pair <pairing-string> [label]` |
+| `peer-pair` | `pair <reply link>` |
 | `peer-rename` | `rename <peer> <new name>` |
 | `peer-forget` | `forget <peer>` |
 | `room-create` | `create [--show-only] [--another]` |
@@ -38,8 +38,9 @@ commands and ask which the user wants.
 If the output begins with a line saying cogmer's hooks have not run in this session, give
 that line to the user as it is, then relay the rest. Relay the command's result. If it says installation is in progress or a command
 failed, report that result and stop. Do not repeat a command that creates a room
-or changes membership. Pairing opens a browser where the users compare the words
-on their call; never read, compare or confirm those words through the model.
+or changes membership. A command given an invitation or reply link opens the link's page,
+where the user confirms it with their passkey; never confirm a link, or say that one was
+confirmed, through the model.
 
 `create` refuses a session that already has a room and says which. Ask the user before adding
 `--another`, which makes a second room anyway, and never add it yourself.

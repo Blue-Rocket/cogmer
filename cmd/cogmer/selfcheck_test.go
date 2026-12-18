@@ -62,25 +62,24 @@ func TestARelayAddressIsReachableOnlyWhenTheDaemonCanBeReachedThroughItsRelay(t 
 			}
 		}
 		if !c.ok && note != "" {
-			t.Errorf("%s: a note is printed beside a string nobody can use: %q", c.name, note)
+			t.Errorf("%s: a note is printed for an address nobody can reach: %q", c.name, note)
 		}
 	}
 }
 
-func TestNoStringIsPrintedForARelayAddressNobodyCanReach(t *testing.T) {
+func TestReachabilityIsSaidForARelayAddressNobodyCanReachAndOneThatAnswers(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
-	id := testMachine(t)
 	overlayAnswers(t, SelfCheck{Overlay: true}, true)
 	var out bytes.Buffer
-	writePairingInvitation(&out, id, "cr://"+strings.Repeat("A", 43))
-	if strings.Contains(out.String(), id.Peer()) || !strings.Contains(out.String(), "no string to send yet") {
-		t.Errorf("a string was printed for a daemon that is not attached to a relay:\n%s", out.String())
+	writeReachability(&out, "cr://"+strings.Repeat("A", 43))
+	if !strings.Contains(out.String(), "cannot reach this machine") || !strings.Contains(out.String(), "not attached to a relay") {
+		t.Errorf("a daemon that is not attached to a relay is not said to be unreachable:\n%s", out.String())
 	}
 	overlayAnswers(t, healthyOverlay, true)
 	out.Reset()
-	writePairingInvitation(&out, id, "cr://"+strings.Repeat("A", 43))
-	if !strings.Contains(out.String(), id.Peer()) || !strings.Contains(out.String(), "Checked just now") {
-		t.Errorf("a reachable string is not printed with the check:\n%s", out.String())
+	writeReachability(&out, "cr://"+strings.Repeat("A", 43))
+	if strings.Contains(out.String(), "cannot reach") || !strings.Contains(out.String(), "Checked just now") {
+		t.Errorf("a reachable address is not said with the check:\n%s", out.String())
 	}
 }
 

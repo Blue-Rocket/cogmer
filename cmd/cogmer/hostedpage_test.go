@@ -277,10 +277,10 @@ func TestAHostedPageSignsInWithItsPasskeyAndReadsAndActsInItsSession(t *testing.
 	if status != "200" || !bytes.Contains(body, []byte("a turn a hosted page reads")) {
 		t.Fatalf("a signed-in page asked for the room and got %s %.200s", status, body)
 	}
-	if status, body := s.postJSON("/pair/new", pairNewRequest{Peer: newTestUser(t).id, Name: "Bob"}); status != "200" || !bytes.Contains(body, []byte(`"/pair/`)) {
-		t.Errorf("a signed-in page that began a pairing was answered %s %s", status, body)
+	if status, body := s.postJSON("/names/later", namesRequest{Peer: newTestUser(t).id}); status != "200" {
+		t.Errorf("a signed-in page that took an action was answered %s %s", status, body)
 	}
-	if status, _ := s.get("/pair/new"); status != "405" {
+	if status, _ := s.get("/names/later"); status != "405" {
 		t.Errorf("an action asked for as a read was answered %s", status)
 	}
 	if status, _ := s.get("/hook/prompt"); status != "404" {
@@ -311,7 +311,7 @@ func TestAnUnauthenticatedHostedSessionGetsNothing(t *testing.T) {
 		for _, first := range []string{
 			"/snapshot?room=" + url.QueryEscape(h.room.RoomName),
 			"/rooms",
-			"POST /pair/new 2",
+			"POST /names/later 2",
 			"key",
 			"signin {}",
 			"",
@@ -493,7 +493,6 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		t.Skip("no node on PATH")
 	}
 	var mu sync.Mutex
-	b, bAddr := pairingColleague(t)
 	// A new machine its operator has just made, which the page claims, and the account service the
 	// page then sends the claim, the chains and the credential to, or, for a claim whose answer was
 	// lost, the chains and the credential with an assertion the passkey made on the page over the
@@ -568,8 +567,6 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	t.Cleanup(account.Close)
 	h := newHostedMachine(t)
 	h.post(promptReq{Host: "claude", SessionID: "s", PromptID: "p1", Prompt: "a turn the hosted page reads in node"})
-	theirWords := colleagueRunsTheirSide(t, b, h.d)
-	wordsFile := filepath.Join(t.TempDir(), "words")
 	direct := httptest.NewServer(h.d.SocketHandler())
 	t.Cleanup(direct.Close)
 	// dead is an address where no WebSocket opens: a listener that closes every connection it takes.
@@ -638,16 +635,13 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 		"COGMER_TEST_ROOM="+h.room.RoomName,
 		"COGMER_TEST_PEER="+newTestUser(t).id,
 		"COGMER_TEST_TEXT=a turn the hosted page reads in node",
-		"COGMER_TEST_SELF="+h.d.id.Peer(),
-		"COGMER_TEST_PAIR_STRING="+pairingString(b.id.Peer(), bAddr, "Bob"),
-		"COGMER_TEST_WORDS="+wordsFile,
 		"COGMER_TEST_CLAIM_DIRECT=ws"+strings.TrimPrefix(freshDirect.URL, "http")+"/session",
 		"COGMER_TEST_CLAIM_KEY="+fresh.d.ownMachineKey(),
 		"COGMER_TEST_CLAIM_TOKEN=the token from the sign-up",
 		"COGMER_TEST_ACCOUNT="+account.URL,
 		"COGMER_TEST_CLAIM_PAGE="+freshPage)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 17") {
+	if err != nil || !strings.Contains(string(out), "# pass 15") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 	mu.Lock()
@@ -657,12 +651,6 @@ func TestTheHostedPagesScriptsSignInReadAndActInNode(t *testing.T) {
 	}
 	if len(wakes) != 1 || wakes[0] != "POST /"+machine {
 		t.Errorf("the wake endpoint was sent %q, want one POST naming the machine", wakes)
-	}
-	if got, want := string(mustRead(t, wordsFile)), <-theirWords; got != want {
-		t.Errorf("the page compared %q and the colleague %q", got, want)
-	}
-	if !h.d.members.IsVerified(b.id.Peer()) {
-		t.Error("the colleague the page paired with is not verified")
 	}
 	if len(claims) != 1 || claims[0] != "the token from the sign-up" || !fresh.d.id.HasUser() {
 		t.Errorf("the account service was sent the claims %q, and the new machine has a user: %v", claims, fresh.d.id.HasUser())
@@ -777,7 +765,7 @@ func TestTheHostedPageBuildsToTheSameBytesInAnotherPlace(t *testing.T) {
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 14 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 13 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
 	}
 }
@@ -811,7 +799,7 @@ func checkPageAgainstARelease(t *testing.T, flag, build, sums, under, script, so
 	repo := t.TempDir()
 	for _, f := range []string{
 		"scripts/build-hosted.sh", "scripts/build-sign.sh", "scripts/check-page.sh", "scripts/page-checksums.sh", "cmd/cogmer/ui.html",
-		"web/view/poll.js", "web/view/relay-client.js", "web/view/elsewhere.js", "web/hosted/session.js", "web/hosted/pairing.js", "web/hosted/machines.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
+		"web/view/poll.js", "web/view/relay-client.js", "web/view/elsewhere.js", "web/hosted/session.js", "web/hosted/machines.js", "web/hosted/hosted.js", "web/hosted/policy.txt",
 		"web/sign/index.html", "web/sign/sign.js", "web/sign/record.js", "web/sign/hosting.js", "web/sign/cloud.js", "web/sign/cloud-join.js", "web/sign/cloud-task.js", "web/sign/cloud-signin.js", "web/sign/memory.js",
 		"web/sign/link.html", "web/sign/link.js", "web/sign/link-confirm.js",
 		"web/sign/fonts/quicksand.ttf", "web/sign/fonts/inter-latin.woff2", "web/sign/fonts/OFL-Quicksand.txt", "web/sign/fonts/OFL-Inter.txt",
@@ -926,74 +914,6 @@ func TestReleaseWritesTheHashesOfThePagesDomainsServe(t *testing.T) {
 	}
 	if !strings.Contains(string(mustRead(t, "../../scripts/page-checksums.sh")), `diff -r "$work/one" "$work/a/second/place"`) {
 		t.Error("page-checksums.sh does not compare two builds")
-	}
-}
-
-// pairingColleague is a colleague's machine, a machine of a passkey user of its own, reachable at
-// its peer address, which a hosted user pairs with on the page.
-func pairingColleague(t *testing.T) (*Daemon, string) {
-	t.Helper()
-	return verifiableDaemon(t)
-}
-
-// colleagueRunsTheirSide runs the colleague's half of the two-word exchange, as the colleague does
-// on the call, and gives the words they see.
-func colleagueRunsTheirSide(t *testing.T, b *Daemon, hosted *Daemon) <-chan string {
-	t.Helper()
-	if err := b.members.Allow(hosted.id.Peer(), "Hosted"); err != nil {
-		t.Fatal(err)
-	}
-	words := make(chan string, 1)
-	go func() {
-		w, err := b.RunVerification(hosted.id.Peer(), nil)
-		if err != nil {
-			t.Errorf("the colleague's side of the exchange: %v", err)
-		}
-		words <- w
-	}()
-	return words
-}
-
-// A hosted user pairs on the page: the session serves their own pairing string, reads a
-// colleague's with the name the user gives them, and runs the two-word comparison (D-345).
-func TestAHostedUserPairsInTheSession(t *testing.T) {
-	b, bAddr := pairingColleague(t)
-	h := newHostedMachine(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	k := newPageKey(t)
-	s := h.dialSocket(t, ctx)
-	if status, body := s.get(signInLine(t, h.challenge(t, ctx), h.passkey, k, s.hash)); status != "200" {
-		t.Fatalf("sign-in: %s %s", status, body)
-	}
-	var mine struct{ String string }
-	_, body := s.get("/pair/mine")
-	if json.Unmarshal(body, &mine); !strings.HasPrefix(mine.String, h.d.id.Peer()) {
-		t.Errorf("the user's own pairing string is %q", body)
-	}
-	theirs := pairingString(b.id.Peer(), bAddr, "Bob")
-	var r pairStringResponse
-	_, body = s.postJSON("/pair/string", pairStringRequest{String: theirs})
-	if json.Unmarshal(body, &r); !r.NeedName || r.Claim != "Bob" {
-		t.Errorf("a string with no name given was answered %s", body)
-	}
-	_, body = s.postJSON("/pair/string", pairStringRequest{String: mine.String, Name: "me"})
-	if json.Unmarshal(body, &r); r.Error == "" {
-		t.Errorf("the user's own string was taken as a colleague's: %s", body)
-	}
-	r = pairStringResponse{}
-	_, body = s.postJSON("/pair/string", pairStringRequest{String: theirs, Name: "Bob"})
-	if json.Unmarshal(body, &r); r.PairID == "" || r.Peer != "Bob" {
-		t.Fatalf("a colleague's string was answered %s", body)
-	}
-	theirWords := colleagueRunsTheirSide(t, b, h.d)
-	var started verifyStartResponse
-	_, body = s.postJSON("/verify/start", map[string]string{"pairId": r.PairID})
-	if json.Unmarshal(body, &started); started.Words == "" || started.Words != <-theirWords {
-		t.Fatalf("the exchange was answered %s", body)
-	}
-	if _, body = s.postJSON("/verify/confirm", map[string]any{"pairId": r.PairID, "matched": true}); !h.d.members.IsVerified(b.id.Peer()) {
-		t.Errorf("a match was answered %s and recorded nothing", body)
 	}
 }
 

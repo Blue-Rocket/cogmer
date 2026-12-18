@@ -21,7 +21,7 @@ func guarded(t *testing.T) (http.HandlerFunc, *bool) {
 
 func call(t *testing.T, h http.HandlerFunc, method string, headers map[string]string) (int, bool) {
 	t.Helper()
-	req := httptest.NewRequest(method, "/verify/confirm", strings.NewReader(`{"peer":"x","matched":true}`))
+	req := httptest.NewRequest(method, "/offer/send", strings.NewReader(`{"peer":"x"}`))
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -118,7 +118,7 @@ func TestLocalGuardAdmitsOurOwnClients(t *testing.T) {
 func TestLocalGuardDoesNotAnswerPreflight(t *testing.T) {
 	t.Setenv("COGMER_ADDR", "127.0.0.1:4782")
 	h, reached := guarded(t)
-	req := httptest.NewRequest(http.MethodOptions, "/verify/confirm", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/offer/send", nil)
 	req.Header.Set("Origin", "http://127.0.0.1:4799")
 	req.Header.Set("Access-Control-Request-Method", "POST")
 	req.Header.Set("Access-Control-Request-Headers", "x-cogmer")
@@ -145,7 +145,7 @@ func TestTheLocalListenerRefusesAHostThatIsNotLoopback(t *testing.T) {
 		{"evil.example:4782", "GET", "/healthz", http.StatusForbidden},
 		{"evil.example:4782", "GET", "/events", http.StatusForbidden},
 		{"evil.example:4782", "GET", "/", http.StatusForbidden},
-		{"evil.example:4782", "POST", "/verify/confirm", http.StatusForbidden},
+		{"evil.example:4782", "POST", "/offer/send", http.StatusForbidden},
 		{"127.0.0.1:4799", "GET", "/healthz", http.StatusForbidden},
 		{"127.0.0.1", "GET", "/healthz", http.StatusForbidden},
 		{"127.0.0.1:4782", "GET", "/healthz", http.StatusOK},

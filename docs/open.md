@@ -80,7 +80,7 @@ hook that runs at every session start.
 **NAT to NAT, with a real colleague on a real home router.** The last unknown in the
 transport, and not testable alone.
 
-**Say when your own address changes.** Every pairing string and invitation already
+**Say when your own address changes.** Every invitation link and invitation already
 handed out is then stale, and only the daemon can know.
 
 **Nothing independent of the repositories vouches for a release.** On 2026-10-27 the GitHub API
@@ -108,16 +108,17 @@ in, so a rebuild elsewhere does not match their hashes.
 was not checked. Somebody who finds a fault would open a public issue. A `SECURITY.md` naming a
 channel, with private reporting enabled, fixes it at the cost of a channel the maintainer reads.
 
-**A colleague's pairing string reaches a shell command line, and Claude Code's permission check is
-the only thing in the way.** `/cogmer:peer-pair` takes a string a colleague sent, and Claude Code
-substitutes it into the line `"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS` before bash runs it.
-The name after `#` can hold `;`, `$` and backticks, because `sanitizeName` strips only `#`, `@`, control
-and unprintable characters. A throwaway plugin of the same shape, run on Claude Code 2.1.312 in
+**Text a colleague sends reaches a shell command line, and Claude Code's permission check is
+the only thing in the way.** `/cogmer:room-join` and `/cogmer:peer-pair` take an invitation or a
+link a colleague sent, and Claude Code substitutes it into the command's shell line, such as
+`"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS`, before bash runs it. Text sent in place of a link
+can hold `;`, `$` and backticks, and a name the user gives beside an invitation can too, because
+`sanitizeName` strips only `#`, `@`, control and unprintable characters. A throwaway plugin of the same shape, run on Claude Code 2.1.312 in
 default permission mode on 2026-10-27, had both `x;touch <file>` and `x$(touch <file>)` refused by the
 permission check and no file created. Not tried: a user who has allowed other commands, a mode that
 skips the check, other Claude Code versions, and the Codex skill. `cli.sh` cannot check the string,
 since the substitution happens before it runs. Two things can limit it. Cogmer can limit the characters
-in the name its own pairing string carries, which costs names with other characters and stops no
+in the names the lines it prints carry, which costs names with other characters and stops no
 attacker. The prompt hook the daemon already runs on every prompt sees a command as typed (B33, a
 project or plugin command reaches UserPromptSubmit with the text as typed) and could exit 2 for a
 `/cogmer:` command whose text holds a character outside an alphabet. On 2026-10-28 on a Mac, such a hook
@@ -155,18 +156,17 @@ turned off, which is their own decision.
 **No Codex session has run on the `user-identity` branch.** The container tests and the
 cloud run drive Claude Code, and the Codex hooks and commands are covered by
 tests that call the daemon directly. A Codex session making an identity,
-pairing with a colleague, joining a room, renaming the colleague and removing a machine would show
+inviting a colleague, joining a room, renaming the colleague and removing a machine would show
 what the tests do not. The removal of a machine is the least likely to have been seen, since it ends
 the daemon that a host's hook starts again.
 
 **A machine with no browser cannot make a user identity, and whether a Codex command can open the
-page is not known.** The identity page is where the user's passkey is asked for, and every pairing and
+page is not known.** The identity page is where the user's passkey is asked for, and every
 room command stops at it until an identity exists (D-230, a user identity is made in the daemon's
 page the first time the user needs one). `openInBrowser` runs in the command's own process
 (`cmd/cogmer/selfcommands.go:77` and `main.go:2144`, read on 2026-10-27), which for Codex is a `bash
 codex-cli.sh` run in its shell tool, where a sandbox may refuse a window, and a Codex user on a
-machine with no browser has no other route, since pairing's terminal fallback sits behind the same
-gate. Printing
+machine with no browser has no other route. Printing
 the page's address for the user to open themselves, which holds no secret, costs the user opening
 it, and having the daemon open it costs a route on the daemon and the window of a daemon with a
 display (B23, a detached daemon can open a window). The item on details left undecided under "Cloud
@@ -231,19 +231,18 @@ The options, each with its cost:
 
 ## Somebody else uses it
 
-A colleague who did not write cogmer installs it, pairs, joins a room and works in it.
+A colleague who did not write cogmer installs it, is invited to a room, joins it and works in it.
 
 **Somebody who did not write cogmer uses it.** The
 plugin is published from a public repository that carries the marketplace manifest beside it
 and the programs inside it (D-393, a release is published as the one commit of a distribution
-repository). What it needs is a colleague installing, pairing,
+repository). What it needs is a colleague installing, being invited,
 joining, working, and saying what they hit in the order they hit it. It is the only
 remaining work that can fail in a way nothing else detects, and the failure looks like
 somebody quietly not using it again.
 
-Two things to watch for, because both have been argued about without evidence:
-whether the two-word comparison is performed or skipped, and whether the browser view
-is consulted or forgotten.
+One thing to watch for, because it has been argued about without evidence:
+whether the browser view is consulted or forgotten.
 
 **What a person actually notices in the view.** D-090 left this open: the display
 name and the derived name are separate elements but carry similar weight, and
@@ -272,7 +271,7 @@ The container tests run a relay for each of three test domains, each certified b
 
 ## First contact without a paste
 
-A host can admit somebody who asks to join, without a pairing string being sent first.
+A host can admit somebody who asks to join, without a link being sent first.
 
 **An invitation link opens nothing yet, because no domain serves the link's page at `/i` and `/r`.** D-404 (an invitation link and its reply verify two colleagues over a channel they trust, with no call) is written and needs its page served. As of 2026-12-02, its page was tested in headless Chrome against a page served from loopback under a test domain, and `scripts/build-sign.sh` builds the page as `link.html` beside the signing page. The domain has to serve those bytes at `https://sign.cogmer.ai/i`, `https://sign.cogmer.ai/r` and `https://sign.cogmer.ai/sign/link.html` (D-411, a passkey's assertion counts only when made at `sign.` under the user's domain), with the relay at `/.cogmer/relay` as for the cloud session's page; the hosting side's edge does that. Until then no link can be confirmed at all, since the passkey's tap on that page is the only confirmation, and `/cogmer:room-join` or `/cogmer:peer-pair` given a link only opens it. No run has confirmed a link with a real passkey on a phone.
 
@@ -292,9 +291,9 @@ the host has said they are expecting someone. That is not a token and does not r
 D-026 (no join token): arriving in such a window admits nobody, it only earns the
 right to ask, and the host still approves.
 
-**A colleague reaches a user only through a pairing string of random characters, where §6 (identity) says what a user gives a colleague reads as a name and stays the same.** A pairing string carries an identifier, an address and a name. D-142 (identities are exchanged through pairing strings, with no directory) rejected a directory because needing one before two people could work together would defeat an invitation, and because it is a central component. D-142's revisit condition is users needing to find a colleague's identity without the colleague sending it.
+**A colleague reaches a user only through an invitation link of random characters that the user sends, where §6 (identity) says what a user gives a colleague reads as a name and stays the same.** A link carries an identifier, an address and a name. D-142 (identities are exchanged through pairing strings, with no directory) rejected a directory because needing one before two people could work together would defeat an invitation, and because it is a central component. D-142's revisit condition is users needing to find a colleague's identity without the colleague sending it.
 
-An email address the user has proved they receive mail at would be the handle a colleague knows already, and a Cowork user's Claude account has one. The handle would name the user's key and never be the identity: the key stays the identity, and the recovery phrase stays the only way back to it once every machine is gone (§6, identity). A user can attach more than one address and detach one that is lost or reassigned without the identity changing. A handle says where to find a key and not whose it is, so the two words are still checked at pairing (D-054, verification gates synchronization and injection, not just a marker). An address never restores an identity, because whoever controls the mailbox would then hold the identity.
+An email address the user has proved they receive mail at would be the handle a colleague knows already, and a Cowork user's Claude account has one. The handle would name the user's key and never be the identity: the key stays the identity, and the recovery phrase stays the only way back to it once every machine is gone (§6, identity). A user can attach more than one address and detach one that is lost or reassigned without the identity changing. A handle says where to find a key and not whose it is, so an invitation link and its reply are still confirmed (D-054, verification gates synchronization and injection, not just a marker). An address never restores an identity, because whoever controls the mailbox would then hold the identity.
 
 Who vouches that an address belongs to a key, each with its cost:
 
@@ -302,7 +301,7 @@ Who vouches that an address belongs to a key, each with its cost:
 - A one-time code that a service at cogmer.ai sends to the address, for every other user. It is a directory cogmer runs, which reverses D-142 and needs the benefit to the user that D-115 (a centralized component must trace to a disclosed tradeoff that benefits the users it affects) asks for, here reaching a colleague by an address the colleague knows. Anyone can ask it whether an address uses cogmer. Answering only an exact address and limiting how often one caller asks narrows that and does not remove it. The service holds a list of addresses.
 - A name at cogmer.ai that is not an email address, for a user who wants a handle not tied to an employer. cogmer decides who may hold a name and what happens to a name given up.
 
-Every form leaves pairing strings working, so no directory is needed before two people can work together. An address changes when its user changes jobs, and a former employer can give it to somebody else, so how long a vouching lasts and how a colleague learns it was withdrawn is not decided. How a handle relates to the display name, which is not unique, and to the label a colleague gives, is not decided either.
+Every form leaves invitation links working, so no directory is needed before two people can work together. An address changes when its user changes jobs, and a former employer can give it to somebody else, so how long a vouching lasts and how a colleague learns it was withdrawn is not decided. How a handle relates to the display name, which is not unique, and to the label a colleague gives, is not decided either.
 
 ## Three peers
 
@@ -403,11 +402,6 @@ move it resembles.
 interactive session and leaves this open. Addressing another person's Claude
 would need it, and it raises its own questions — whose subscription, what tool
 access, what was agreed to — none of them answered.
-
-An item on **idempotency** was in `residual-concerns.md` and is gone: the file was
-deleted on the strength of a reading from earlier in the session, and being
-untracked there is no copy. `/cogmer:peer-pair` repeated on a completed pairing was
-worked in D-107 and D-108, which may or may not be what it said.
 
 ## Claude Cowork as a host
 
@@ -584,10 +578,10 @@ A decision would choose among three. Showing an enclave on the page only when it
 **The decisions that make the user the peer leave details undecided.** Each is needed by a
 slice of the second run, and none has a choice taken yet:
 
-- Adding a machine or pairing on a machine with no browser, which the second run leaves out,
+- Adding a machine on a machine with no browser, which the second run leaves out,
   since every machine a user adds has had a browser.
 - How a user who has lost every machine reaches colleagues, since the user could reach each
-  colleague only by sending a new pairing string.
+  colleague only by sending a new invitation link.
 - How a cloud session's hooks load.
 
 **How a colleague's room page marks the turns of a cloud task in a room is not shown.**
@@ -661,10 +655,6 @@ documentation calls `commands/` legacy and says the two are loaded identically. 
 deliberately did not do it in the same pass, because a directory restructure is a bad
 thing to bury a §3.1 fix inside. `TestNoCommandIsModelInvocable` reads the old path
 and would need to follow.
-
-**Whether `verify` still earns its place.** `/cogmer:peer-pair <name> --again` now
-does the same job, and `verify` has no slash command, so it may be a subcommand
-nobody has a route to.
 
 ## Pasted images
 

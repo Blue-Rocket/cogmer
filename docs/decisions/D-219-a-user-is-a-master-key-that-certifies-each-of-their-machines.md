@@ -6,7 +6,7 @@
 
 **Rejected.**
 - *An identity that belongs to one machine, so that a user with two machines is two peers.* A colleague verifies each machine separately, and a user who has lost every machine cannot be recognized again.
-- *Receivers that accept only a machine's own key.* Each machine a user adds would need its own two-word comparison with every colleague, and a connection, an admission proof, a sync request or an event from the new machine would be refused until it had one.
+- *Receivers that accept only a machine's own key.* Each machine a user adds would need its own invitation link and reply with every colleague, and a connection, an admission proof, a sync request or an event from the new machine would be refused until it had one.
 - *Copying one machine's private key to every machine.* Two writers under one key issue the same sequence numbers, which a receiver sets aside as conflicts (D-027, a sequence conflict is quarantined), and nothing can remove one machine.
 - *A login from a provider such as Google.* The user becomes a name the provider controls and can take away, and the provider takes part in every machine the user adds.
 - *Machines that certify one another, with no master key.* A new machine needs an existing machine to approve it, so a user who has lost every machine cannot add one.

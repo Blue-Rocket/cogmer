@@ -2,11 +2,11 @@
 
 **Date:** 2026-09-20 · **Status:** active · **Areas:** transport, pairing
 
-**Decision.** `printPairingInvitation` asks whether the address in a pairing string can be
-reached, and when it cannot it prints no string and says why. `writeLinkInvitation` asks the
-same before `/cogmer:room-invite` makes an invitation link, which carries the pairing string
-(D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no
-call). It asks about `AdvertisedEndpoint()`,
+**Decision.** `writeLinkInvitation` asks whether the address in the pairing string an
+invitation link carries can be reached before `/cogmer:room-invite` makes the link (D-404, an
+invitation link and its reply verify two colleagues over a channel they trust, with no call),
+and when it cannot it makes no link and says why, and `/cogmer:self-status` says the same of
+this machine. It asks about `AdvertisedEndpoint()`,
 the address the machine advertises, and not the address the daemon binds. A relay address, which
 every machine advertises (D-342, a machine is reached through
 its domain's relay or at a hosted machine's certified public name), is reachable when the running
@@ -23,26 +23,23 @@ and otherwise says why there is none.
 
 **Support.**
 - The bind address is loopback by default and remains so while the machine advertises its
-  relay address, which is the ordinary case, so a warning on it fired under every string
+  relay address, which is the ordinary case, so a warning on it fired under every address
   including the working ones, and a warning that is always on trains somebody to ignore the real one.
-  `cmd/cogmer/main.go`, `pairingReachable`, `cmd/cogmer/pairview_test.go`,
-  `TestPairingReachabilityWarnsOnlyWhenItShould`.
-- Every path that hands a user's identity to somebody else comes through one function, so a
-  check kept there travels with the string. `cmd/cogmer/main.go`, `printPairingInvitation`.
+  `cmd/cogmer/main.go`, `checkReachable`.
+- An invitation link is made only through one function, so a check kept there travels with
+  the pairing string the link carries. `cmd/cogmer/linkinvite.go`, `writeLinkInvitation`.
 - "No daemon has recorded an address" is fixed by starting a session, and "the daemon could not
   start" is fixed by whatever holds its address, which the daemon wrote down. An address of
   another kind, recorded by an older release, is fixed by restarting the daemon, which records
   its relay address at every start. Sending a user to start a session that has started wastes
-  their time. `cmd/cogmer/main.go`, `checkReachable`, `daemonBlockedReason` and `runDaemon`,
-  `cmd/cogmer/pairview_test.go`, `TestPairingReachabilityDistinguishesItsTwoCauses` and
-  `TestPairingReachabilityNamesABlockedDaemon`.
-- A string with an unreachable address is useless to a colleague, and a note printed after it
-  still leaves a string to copy and send, so none is printed.
-  `cmd/cogmer/pairview_test.go`, `TestNoPairingStringIsPrintedWhenNobodyCanReachIt`.
+  their time. `cmd/cogmer/main.go`, `checkReachable`, `daemonBlockedReason` and `runDaemon`.
+- A link with an unreachable address is useless to a colleague, and a note printed after it
+  still leaves a link to copy and send, so none is made. `cmd/cogmer/linkinvite.go`,
+  `writeLinkInvitation`.
 
 **Rejected.**
-- *A warning on the address the daemon binds.* It fired on every string.
-- *Printing the string with a note after it.* The string goes out looking sendable.
+- *A warning on the address the daemon binds.* It fired on every address, the working ones included.
+- *Making the link with a note after it.* The link goes out looking sendable.
 
 **Limits.** What a machine advertises is D-342 (a machine is reached through its domain's relay
 or at a hosted machine's certified public name).

@@ -21,7 +21,7 @@ import (
 
 // --- invitation links and their replies ---
 //
-// A user invites a colleague they have not paired with by sending a link over a channel the two
+// A user invites a colleague they do not know yet by sending a link over a channel the two
 // already trust, such as a chat they share, and the invitation completes only when the colleague
 // sends a reply link back over that channel (D-404, an invitation link and its reply verify two
 // colleagues over a channel they trust, with no call). Both links carry everything after `#`, so
@@ -449,7 +449,7 @@ func (d *Daemon) linkNameFree(name, peer string, claimedOnly bool) error {
 	err := d.members.NameFree(name, peer)
 	var taken *NameTakenError
 	if errors.As(err, &taken) {
-		return fmt.Errorf("you already have a colleague called %s with another key. A new key cannot be told from somebody else's sent in %s's name, so a link never replaces one: to take a new key for %s, forget the old one and compare the two words with %s on a call", name, name, name, name)
+		return fmt.Errorf("you already have a colleague called %s with another key. A new key cannot be told from somebody else's sent in %s's name, so a link never replaces one: to take a new key for %s, forget the old one and invite them again", name, name, name)
 	}
 	return err
 }
@@ -900,7 +900,7 @@ func writeLinkInvitation(w io.Writer, r Room, name string) {
 		fmt.Fprintf(w, "No invitation link was made: %s.\n", strings.TrimSuffix(res.Error, "."))
 		return
 	}
-	fmt.Fprintf(w, "You have not paired with anyone you call %s, so here is an invitation link for them to %s.\n", name, r.RoomName)
+	fmt.Fprintf(w, "You have no colleague called %s, so here is an invitation link for them to %s.\n", name, r.RoomName)
 	fmt.Fprintf(w, "Send it to %s yourself, in a chat or email you already share with them, where you know it is them:\n\n", name)
 	fmt.Fprintf(w, "  %s\n\n", res.URL)
 	fmt.Fprintf(w, "It is no secret, and it admits nobody by itself. When %s opens it they get a reply link to send back\n", name)
