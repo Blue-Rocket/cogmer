@@ -24,6 +24,28 @@ import (
 func newCloudPageSite(t *testing.T, base string) *chromeSite {
 	t.Helper()
 	cert, spki := chromeCertificate(t)
+	signing := signPagesHandler(t, base)
+	s := &chromeSite{spki: spki}
+	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "sign."+testDomain {
+			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
+			return
+		}
+		signing.ServeHTTP(w, r)
+	}))
+	// The relay's WebSocket is HTTP/1.1.
+	s.srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}
+	s.srv.StartTLS()
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// signPagesHandler serves what https://sign.<the test users' domain> serves: the signing page's
+// directory as scripts/build-sign.sh builds it under /sign/, the page of an invitation link and of
+// its reply at /i and /r, each with the hosted page's policy as its header, and the relay at base
+// under /.cogmer/relay/, with the prefix taken off as the domain's edge proxy does.
+func signPagesHandler(t *testing.T, base string) http.Handler {
+	t.Helper()
 	dir := buildSignPage(t)
 	policy := strings.TrimSpace(string(mustRead(t, "../../web/hosted/policy.txt")))
 	files := http.StripPrefix("/sign/", http.FileServer(http.Dir(dir)))
@@ -36,11 +58,8 @@ func newCloudPageSite(t *testing.T, base string) *chromeSite {
 		r.Out.URL.Path = strings.TrimPrefix(r.In.URL.Path, "/.cogmer/relay")
 		r.Out.Header.Del("Cookie")
 	}}
-	s := &chromeSite{spki: spki}
-	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Host != "sign."+testDomain:
-			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
 		case strings.HasPrefix(r.URL.Path, "/.cogmer/relay/"):
 			proxy.ServeHTTP(w, r)
 		case r.URL.Path == "/i" || r.URL.Path == "/r":
@@ -54,12 +73,7 @@ func newCloudPageSite(t *testing.T, base string) *chromeSite {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	// The relay's WebSocket is HTTP/1.1.
-	s.srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}
-	s.srv.StartTLS()
-	t.Cleanup(s.srv.Close)
-	return s
+	})
 }
 
 // A passkey user's cloud session's link opens its page on the user's domain in Chrome, which reaches

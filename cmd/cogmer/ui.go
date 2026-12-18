@@ -928,17 +928,24 @@ func (d *Daemon) handleSelf(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, SelfCheck{})
 		return
 	}
+	writeJSON(w, d.currentSelfCheck(r.Context()))
+}
+
+// currentSelfCheck is whether a connection from outside reaches this daemon through the relay,
+// checked again when the last check failed or is older than 20 seconds. Only a daemon with a
+// relay registration has a check to run.
+func (d *Daemon) currentSelfCheck(ctx context.Context) SelfCheck {
 	d.selfMu.Lock()
 	defer d.selfMu.Unlock()
 	if !d.selfLast.Reached || time.Since(d.selfAt) > 20*time.Second {
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		d.selfLast, d.selfAt = d.selfCheck(ctx), time.Now()
 		d.noteSelfResult(d.selfLast)
 	}
 	out := d.selfLast
 	out.FailingFor = d.failingFor()
-	writeJSON(w, out)
+	return out
 }
 
 // handlePeers answers with the state of every peer this daemon tries, for the

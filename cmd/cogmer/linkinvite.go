@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -834,12 +835,26 @@ type linkInviteResponse struct {
 	Error string `json:"error,omitempty"`
 }
 
-// handleLinkInvite makes an invitation link for a command or the room's page.
+// handleLinkInvite makes an invitation link for a command or the room's page, on a computer or a
+// hosted machine. The link carries this machine's pairing string, so none is made while a
+// connection from outside does not reach this machine through its relay, as the command checks
+// before it asks (D-089, the reachability warning asks about the advertised address, and travels
+// with the pairing string).
 func (d *Daemon) handleLinkInvite(w http.ResponseWriter, r *http.Request) {
 	var req linkInviteRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
+	}
+	if d.selfCheck != nil && !d.isTask() {
+		if sc := d.currentSelfCheck(r.Context()); !sc.Reached {
+			why := "this machine is not attached to a relay"
+			if sc.Relay != "" {
+				why = "a test connection from outside did not get through the relay at " + sc.Relay + " (" + shortReason(sc.Error) + ")"
+			}
+			writeJSON(w, linkInviteResponse{Error: "the link tells your colleague's machine where to reach yours, and " + why + ", so colleagues cannot reach it now"})
+			return
+		}
 	}
 	u, err := d.makeLinkInvitation(req.Room, req.Name, time.Now())
 	if err != nil {
@@ -906,6 +921,39 @@ func writeLinkInvitation(w io.Writer, r Room, name string) {
 	fmt.Fprintf(w, "It is no secret, and it admits nobody by itself. When %s opens it they get a reply link to send back\n", name)
 	fmt.Fprintln(w, "the same way; open their reply, check it came from them, and they join the room. The invitation")
 	fmt.Fprintln(w, "can be answered for 30 days. Someone new to cogmer starts from the same link.")
+}
+
+// hostedRoomPage is the address of the room named roomName on the page of a hosted machine of
+// user's that counts, the user's default first, or "" when the user has none.
+func hostedRoomPage(m *Membership, user, roomName string, now time.Time) string {
+	keys := []string{m.defaultMachine(user)}
+	for k := range m.countingMachines(user) {
+		keys = append(keys, k)
+	}
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
+		if link, ok := m.hostedLinkOf(user, k, now); ok {
+			return "https://" + link.PublicName + "/#" + url.Values{"r": {roomName}}.Encode()
+		}
+	}
+	return ""
+}
+
+// writeCloudLinkAdvice is /cogmer:room-invite in a cloud session given a name no colleague of the
+// user's has. The session makes no link, since the colleague's reply has to come back to a machine
+// of the user's that keeps the invitation, and a cloud session is none of the user's machines
+// (D-230), so it gives the room's address on the page of the user's hosted machine, where the user
+// makes the link, or says where else to make it (D-453, a cloud session sends the user to their
+// hosted machine's page to invite by link).
+func writeCloudLinkAdvice(w io.Writer, m *Membership, user string, r Room, name string) {
+	fmt.Fprintf(w, "A cloud session makes no invitation link: %s's reply has to come back to a machine of yours that keeps the invitation.\n", name)
+	if page := hostedRoomPage(m, user, r.RoomName, time.Now()); page != "" {
+		fmt.Fprintf(w, "Make the link on your hosted machine's page, with Invite a colleague by link in %s there:\n\n  %s\n", r.RoomName, page)
+		return
+	}
+	fmt.Fprintf(w, "Make it on a computer of yours that runs cogmer, with Invite a colleague by link on %s's page there, or with /cogmer:room-invite %s in a session in the room there.\n", r.RoomName, name)
 }
 
 // linkPageFor is the address of the page that confirms link for a user of domain: the link's own

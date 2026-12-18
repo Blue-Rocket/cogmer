@@ -10,7 +10,7 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readLink, question, askOrder, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 
 const { ViewConn } = window.cogmerPoll;
 const SITE = siteOf(location.hostname);
@@ -46,10 +46,10 @@ function showReply(res) {
   for (const id of ['passkey', 'new']) $(id).hidden = true;
 }
 
-// ask opens a session with each machine this browser remembers, the latest first, until one tells
+// ask opens a session with each machine this browser remembers, in askOrder's order, until one tells
 // the page what to ask, and resolves to the open session and the answer, or null.
-async function ask(mem) {
-  for (const m of mem.machines.slice(-MACHINES).reverse()) {
+async function ask(mem, link) {
+  for (const m of askOrder(mem.machines, link, MACHINES)) {
     if (!m.startsWith('ed25519:')) continue;
     let vc = null;
     let timer;
@@ -120,7 +120,7 @@ async function main() {
     }
     return;
   }
-  const session = await ask(mem);
+  const session = await ask(mem, link);
   if (!session) {
     note('None of the machines this browser has signed for answered. Open this link in a browser where you have signed for one of your machines with your passkey, such as the one /cogmer:self-machines opens, while that machine is on.');
     return;

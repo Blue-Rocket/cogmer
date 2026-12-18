@@ -1277,10 +1277,16 @@ Anyone can rebuild the code of the hosted user's page from a release of cogmer a
 with what the page's address serves, so that a hosted user need not take cogmer's word for the
 script that reads their rooms in their browser.
 
+A hosted user's page offers what the pages of a computer of the user's own offer, apart from
+what serves the sessions on that computer, making the user's identity and adding the page's own
+machine, which the hosted page does when its machine is claimed, and a room's export, so that a
+user whose only machine is hosted has no other page to find an act on.
+
 A hosted user manages their machines on that page as a computer's page does: it lists each
 machine with its default mark, renames and removes a machine with the user's passkey on the
-signing page, and makes a machine the default, so that a user with no computer that runs cogmer
-can still shut out a machine they lost.
+signing page, makes a machine the default, shows where the operator of the user's domain departs
+from cogmer's commitments, and says how to add a computer of theirs, so that a user with no
+computer that runs cogmer can still shut out a machine they lost and add one they get.
 
 A page left open does not keep its machine running. While the machine sleeps, the page shows
 what it last had, says that the machine is asleep and keeps trying, and a request the user makes
@@ -1996,6 +2002,15 @@ An invitation names the room and the colleague the inviting user means it for, a
 completes only when that colleague's reply comes back over the same channel and the
 inviting user confirms it.
 
+The room's page makes the same invitation for the room it shows, given the name the user
+calls the colleague, on a computer and on a hosted machine's page alike, so that a user
+whose only machine is hosted invites a colleague as a user with a computer does.
+
+A cloud session makes no invitation link, since the reply has to come back to a machine of
+the user's that keeps the invitation, and its room invite gives the address of the room on
+the user's hosted machine's page, where the user makes the link, so that a user who works
+only in the cloud is never left without a way to invite.
+
 Neither link carries a secret or admits anybody, so a link read by somebody else gains
 them nothing: an invitation answered by somebody else brings a reply the inviting user
 does not confirm, and a reply to an invitation the user did not make is refused.
@@ -2010,10 +2025,15 @@ Somebody new to cogmer who opens an invitation is offered an identity first, and
 signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the
 invitation itself.
 
-While a reply is awaited, the inviting user's room status says that the colleague was invited by
-link and the reply is awaited, and the colleague's room list shows the room as waiting for the
-inviting user to open the reply, with the reply to copy again, so that neither wonders whether
-the other has acted.
+While a reply is awaited, the inviting user's room status and the room's page say that the
+colleague was invited by link and the reply is awaited, the page with a button that cancels the
+invitation, and the colleague's room list shows the room as waiting for the inviting user to open
+the reply, with the reply to copy again, so that neither wonders whether the other has acted and
+the inviting user can withdraw a link sent to the wrong place.
+
+The reply's page asks first the machine of the inviting user's that made the invitation, when
+the browser remembers it, so that a user with a computer and a hosted machine confirms a reply
+wherever they made the invitation.
 
 An invitation can be answered for 30 days, long enough for a colleague back from two weeks away,
 and short enough that a link found months later brings no reply the inviting user has forgotten

@@ -653,6 +653,13 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/offer/send", sessionAction(d.handleSendOffer))
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
 	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))
+	// Invitations by link, made and cancelled on the room's page as on a computer's, whose replies
+	// come back to this machine through the link's page (D-404, an invitation link and its reply
+	// verify two colleagues over a channel they trust; D-452, the hosted machine's page offers what a
+	// computer's pages offer).
+	mux.HandleFunc("/link/invite", sessionAction(d.handleLinkInvite))
+	mux.HandleFunc("/link/cancel", sessionAction(d.handleLinkCancel))
+	mux.HandleFunc("/link/waiting", sessionRead(d.handleLinksWaiting))
 	// The user's machines, which the page renames, removes and chooses the default among through the
 	// handlers a computer's page uses, each record going to the signing page and its signature coming
 	// back on this session (D-231, a user's machines are managed from one command that opens the
@@ -667,18 +674,29 @@ func (d *Daemon) hostedMux() http.Handler {
 }
 
 // hostedMachinesState is the part of the identity page's state that the hosted page's machines card
-// shows: the user as colleagues see them and the user's machines, this one marked as the page's own.
+// shows: the user as colleagues see them, the user's machines, this one marked as the page's own,
+// where the operator of the user's domain departs from cogmer's commitments, and the line that
+// installs cogmer on a computer the user adds, as the identity page shows them (D-452, the hosted
+// machine's page offers what a computer's pages offer).
 type hostedMachinesState struct {
 	User        string        `json:"user"`
 	UserName    string        `json:"userName"`
 	DisplayName string        `json:"displayName,omitempty"`
 	Machines    []machineView `json:"machines"`
+	Domain      string        `json:"domain"`
+	Statement   string        `json:"statement,omitempty"`
+	Install     string        `json:"install,omitempty"`
 }
 
 // handleHostedMachines answers the hosted page's machines card.
 func (d *Daemon) handleHostedMachines(w http.ResponseWriter, r *http.Request) {
 	id := d.id
-	writeJSON(w, hostedMachinesState{User: id.User, UserName: PeerName(id.User), DisplayName: id.UserDisplayName, Machines: d.machineViews()})
+	st := hostedMachinesState{User: id.User, UserName: PeerName(id.User), DisplayName: id.UserDisplayName, Machines: d.machineViews(),
+		Domain: d.domain(), Install: installLine(os.Getenv(distributionVar))}
+	if id.Chain != nil && id.Chain.Domain != nil {
+		st.Statement = id.Chain.Domain.Statement
+	}
+	writeJSON(w, st)
 }
 
 // readSessionRequest reads one request of a signed-in session: a path, which is a read, or

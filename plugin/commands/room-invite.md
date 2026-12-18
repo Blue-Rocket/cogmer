@@ -26,7 +26,7 @@ it acts on is the one this session is in. The same command at a terminal is refu
 outright — membership belongs to a session, so a terminal has no room to admit
 anybody to.
 
-The output is one of four things and says which.
+The output is one of five things and says which.
 
 **Told them.** The invitation reached their machine over the connection the two
 already share. Say so in a line, and that they accept it with the room name shown.
@@ -43,6 +43,12 @@ obstacle.
 its own, and say in a sentence that they send it to that colleague themselves in a chat or
 email they already share, that the colleague sends a reply link back the same way, and that
 opening the reply and confirming it admits the colleague. Do not shorten or rewrite the link.
+
+**No link, in a cloud session.** A cloud session makes no invitation link, and the output
+says where the user makes one: their hosted machine's page, with an address for this room
+there, or a computer of theirs. Give an address whole, on a line of its own, and say in a
+sentence that the user makes the link there with Invite a colleague by link and sends it to
+the colleague themselves. Do not shorten or rewrite the address.
 
 **Could not reach them.** Then there is a line to send, and it should be given
 exactly as printed, unaltered. Do not rewrite it or explain its parts unless asked

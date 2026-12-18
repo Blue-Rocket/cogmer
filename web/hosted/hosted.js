@@ -781,6 +781,9 @@ window.cogmerView = {
   room,
   stream,
   post,
+  // read is a read the view asks for once, such as the invitations by link that await a reply, in
+  // the signed-in session.
+  read: (path) => request(path).then(parse),
   roomsPending,
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ r: name }).toString();

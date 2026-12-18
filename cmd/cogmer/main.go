@@ -1999,7 +1999,12 @@ func runInvite(args []string) {
 		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
 			// A colleague the user does not know yet is invited by a link the user sends over a
 			// channel the two trust, which completes when the colleague's reply comes back the
-			// same way (D-404).
+			// same way (D-404). A cloud session sends the user to the page of a machine of theirs that
+			// makes one (D-453).
+			if self.Chain.IsTask() {
+				writeCloudLinkAdvice(os.Stdout, m, self.User, r, sanitizeName(strings.Join(args, " ")))
+				return
+			}
 			writeLinkInvitation(os.Stdout, r, sanitizeName(strings.Join(args, " ")))
 			return
 		}

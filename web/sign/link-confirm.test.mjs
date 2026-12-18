@@ -3,7 +3,7 @@
 // links a daemon made in the environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readLink, question, confirmation, checkAcceptance } from './link-confirm.js';
+import { readLink, question, askOrder, confirmation, checkAcceptance } from './link-confirm.js';
 
 const env = process.env;
 const frag = (u) => u.slice(u.indexOf('#') + 1);
@@ -34,4 +34,13 @@ test('the signing page signs with a first run only the acceptance of an invitati
   ]) {
     assert.throws(() => checkAcceptance(r), Error, why);
   }
+});
+
+test('the page asks the machine a reply names first, when the browser remembers it', () => {
+  const reply = readLink(frag(env.COGMER_TEST_REPLY));
+  const inv = readLink(frag(env.COGMER_TEST_INVITATION));
+  const others = ['ed25519:a', 'ed25519:b', 'ed25519:c', 'ed25519:d', 'ed25519:e'];
+  assert.deepEqual(askOrder(others, reply), ['ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
+  assert.deepEqual(askOrder([reply.machine, ...others], reply), [reply.machine, 'ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
+  assert.deepEqual(askOrder([...others, inv.machine], inv), [inv.machine, 'ed25519:e', 'ed25519:d', 'ed25519:c']);
 });

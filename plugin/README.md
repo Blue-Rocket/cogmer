@@ -67,7 +67,7 @@ stop.
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
 | `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back |
 | `room-leave` | take this session out of its room; it may rejoin the same room later |
-| `room-invite <peer>` | admit a colleague you have verified to this room; given a name no colleague of yours has, print an invitation link for them |
+| `room-invite <peer>` | admit a colleague you have verified to this room; given a name no colleague of yours has, print an invitation link for them, which the room's page also makes with Invite a colleague by link; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
 | `room-revoke <peer>` | withdraw a peer's admission to this room |
 | `room-status` | the room this session is in, and who is in it |
 | `room-log` | the room's conversation so far |

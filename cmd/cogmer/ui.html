@@ -111,6 +111,13 @@
   #guests[hidden]{display:none}
   #guests summary{cursor:pointer}
   #guests ul{margin:6px 0 0;padding-left:1.2em}
+  #invite{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
+  #invite[hidden]{display:none}
+  #invite p{margin:6px 0}
+  #invite button{font:inherit;font-size:13px;padding:2px 10px;margin:0 6px 0 0}
+  #invite input{font:inherit;font-size:13px;padding:2px 6px;margin:0 6px 0 0}
+  #invite .link{display:block;margin:6px 0;padding:6px 8px;background:var(--code);color:var(--fg);border-radius:5px;font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+  #invite .err{color:var(--warn)}
   .empty{color:var(--dim);text-align:center;padding:60px 20px}
   .empty code{background:var(--code);padding:2px 6px;border-radius:3px;font-size:13px}
   /* The rooms pane: every room on the user's room list, beside whichever room is shown (D-289). */
@@ -188,6 +195,7 @@
 <div id="names" hidden></div>
 <div id="newcomers" hidden></div>
 <details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
+<div id="invite" hidden></div>
 <div id="notice" hidden></div>
 <div id="kept" hidden></div>
 <div id="structure" hidden></div>
@@ -209,6 +217,11 @@ function post(path,body){
     .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
 }
 const CAN_ACT = !VIEW || !!VIEW.post;
+// A read the page asks for once, outside the room's stream, over the hosted page's session there.
+function read(path){
+  if(VIEW&&VIEW.read) return VIEW.read(path).catch(()=>({error:'your machine did not answer'}));
+  return fetch(path).then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
+}
 (function(){
   const feed=document.getElementById('feed');
 
@@ -391,6 +404,62 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     nc.hidden=!state.enclave;
   }
 
+  // A colleague the user has not verified is invited by a link the user sends them over a chat or an
+  // email the two share, and the colleague's reply comes back the same way to be confirmed with the
+  // user's passkey on the reply's page (D-404, an invitation link and its reply verify two colleagues
+  // over a channel they trust, with no call). The room says which of its invitations await a reply,
+  // each with a button that cancels it. A hosted user's page does all of it over its session with the
+  // machine, which keeps the invitation and takes the reply (D-452, the hosted machine's page offers
+  // what a computer's pages offer). Built from text nodes, since a name is text the user typed.
+  const inviteEl=document.getElementById('invite');
+  let inviteRoom='', inviteOpen=false, inviteMade=null, inviteError='', waiting=[], waitingAt=0;
+  const node=(tag,text,cls)=>{ const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e; };
+  const button=(text,onclick)=>{ const b=node('button',text); b.type='button'; b.onclick=onclick; return b; };
+  function refreshWaiting(){
+    waitingAt=Date.now();
+    return read('/link/waiting').then(r=>{
+      waiting=((r&&r.made)||[]).filter(w=>w.room===inviteRoom);
+      renderInvite();
+    });
+  }
+  function renderInvite(){
+    const parts=[];
+    if(inviteMade){
+      parts.push(node('p','Send this link to '+inviteMade.name+' yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. When '+inviteMade.name+' opens it, they get a reply link to send back the same way. Open their reply, check it came from them, and confirm it with your passkey, and they join the room. The invitation can be answered for 30 days.'));
+      const code=node('code',inviteMade.url,'link');
+      const copy=button('Copy link',()=>navigator.clipboard.writeText(inviteMade.url).then(()=>{copy.textContent='Copied';},()=>{copy.textContent='Select the link to copy it';}));
+      parts.push(code,copy,button('Done',()=>{inviteMade=null; renderInvite();}));
+    }else if(inviteOpen){
+      const p=node('p','What do you call the colleague you are inviting? The link is made for that name.');
+      const name=document.createElement('input'); name.type='text'; name.maxLength=32; name.id='inviteName';
+      const go=button('Make the link',()=>{
+        go.disabled=true; inviteError='';
+        post('/link/invite',{room:inviteRoom,name:name.value}).then(r=>{
+          go.disabled=false;
+          if(r.error||!r.url){ inviteError=r.error||'No link was made.'; renderInvite(); return; }
+          inviteMade={name:name.value.trim(),url:r.url}; inviteOpen=false;
+          refreshWaiting();
+        });
+      });
+      parts.push(p,name,go,button('Cancel',()=>{inviteOpen=false; inviteError=''; renderInvite();}));
+      if(inviteError) parts.push(node('p','No link was made: '+inviteError,'err'));
+    }else{
+      parts.push(button('Invite a colleague by link',()=>{inviteOpen=true; renderInvite(); const f=document.getElementById('inviteName'); if(f) f.focus();}));
+    }
+    waiting.forEach(w=>{
+      const p=node('p','Invited '+w.for+' by link, waiting for their reply. ');
+      p.append(button('Cancel the invitation',()=>post('/link/cancel',{invitation:w.invitation}).then(refreshWaiting)));
+      parts.push(p);
+    });
+    inviteEl.replaceChildren(...parts);
+  }
+  function showInvite(state){
+    inviteEl.hidden=!CAN_ACT||!!state.removed;
+    if(inviteEl.hidden) return;
+    if(inviteRoom!==state.room){ inviteRoom=state.room; inviteOpen=false; inviteMade=null; waiting=[]; renderInvite(); }
+    if(Date.now()-waitingAt>15000) refreshWaiting();
+  }
+
   // What the person can do about turns their assistant has not been given is said once, above the
   // turns. Injection waits for their own next prompt, which most people do not know, so the notice
   // says that, and says how to join the room when no session of theirs is in it. It is built from
@@ -505,6 +574,7 @@ const CAN_ACT = !VIEW || !!VIEW.post;
     showRemoved(state);
     showNames(state);
     showGuests(state);
+    showInvite(state);
     document.getElementById('room').textContent=roomTitle;
     document.getElementById('export').href='/export?room='+encodeURIComponent(ROOM);
     if(state.enclave) document.getElementById('export').hidden=true;
@@ -515,7 +585,7 @@ const CAN_ACT = !VIEW || !!VIEW.post;
       const n=roomTitle;
       feed.innerHTML=state.sessionsInRoom>0||!CAN_ACT
         ?'<div class="empty">No conversation yet. Start a Claude Code or Codex session with the hooks enabled.</div>'
-        :'<div class="empty">No conversation yet. Join this room from a session with <code>/cogmer:room-join '+esc(n)+'</code> in Claude Code or <code>$cogmer room-join '+esc(n)+'</code> in Codex, and invite a colleague from there with <code>/cogmer:room-invite &lt;name&gt;</code>.</div>';
+        :'<div class="empty">No conversation yet. Join this room from a session with <code>/cogmer:room-join '+esc(n)+'</code> in Claude Code or <code>$cogmer room-join '+esc(n)+'</code> in Codex, and invite a colleague with Invite a colleague by link above.</div>';
       return;
     }
     const empty=feed.querySelector('.empty'); if(empty) empty.remove();

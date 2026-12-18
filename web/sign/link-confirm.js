@@ -34,6 +34,16 @@ export function question(link) {
   return 'Add ' + (link.name || 'a colleague') + ' to your room?';
 }
 
+// askOrder is the order in which the page asks the machines a browser remembers, the latest first
+// and at most four of them, with the machine a reply names first when the browser remembers it,
+// since a reply is confirmed only on the machine that made its invitation, whether that is a
+// computer or a hosted machine.
+export function askOrder(machines, link, most = 4) {
+  const order = machines.slice(-most).reverse();
+  if (link.kind !== 'r' || !machines.includes(link.machine)) return order;
+  return [link.machine, ...order.filter((m) => m !== link.machine)];
+}
+
 // linkOpening is the first line of the session with one of the user's machines.
 export function linkOpening(credential, fragment) {
   return 'link ' + JSON.stringify({ credential, link: fragment });

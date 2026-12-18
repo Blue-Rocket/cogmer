@@ -117,7 +117,35 @@ export function openMachines(api, signed) {
     const ok = ['renamed', 'unconfirmed', 'removed'].some((status) => msg && doneText({ status }) === msg);
     show('Your machines',
       el('p', `Your machines, as ${state.displayName || ''} (${state.userName || ''}). Renaming or removing one takes your passkey, on the signing page of your domain.`, P),
-      ...rows, ...(ok ? [el('p', msg, 'margin:8px 0 0')] : errorLine(msg)));
+      ...rows, ...(ok ? [el('p', msg, 'margin:8px 0 0')] : errorLine(msg)),
+      ...statementPart(), ...addPart());
+  }
+
+  // Where the operator of the user's domain departs from cogmer's commitments, in the operator's own
+  // words, as the identity page shows it.
+  function statementPart() {
+    if (!state.statement) return [];
+    return [
+      el('h3', `Where ${state.domain} departs from cogmer's commitments`, 'margin:16px 0 6px;font:600 15px/22px var(--display,system-ui)'),
+      el('p', state.statement, P + ';white-space:pre-wrap'),
+      el('p', 'Your domain\'s operator wrote this, and your colleagues are shown it too.', DIM),
+    ];
+  }
+
+  // How the user adds a computer of theirs, as the identity page says it, with the line that installs
+  // cogmer there when the machine knows it (D-437, the machines page gives the line that installs the
+  // plugin from its own distribution repository).
+  function addPart() {
+    const parts = [
+      el('h3', 'Add a computer of yours', 'margin:16px 0 6px;font:600 15px/22px var(--display,system-ui)'),
+      el('p', 'Install cogmer there, send /cogmer:start in Claude Code there, and continue with your passkey on the page it opens. A machine of yours that is on lets the new one in, and it then shows up in your machines above.', P),
+    ];
+    if (state.install) {
+      const line = el('code', state.install, 'display:block;margin:4px 0;overflow-wrap:anywhere;font-size:12px');
+      const copy = button('Copy install line', () => navigator.clipboard.writeText(state.install).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Select the line to copy it'; }));
+      parts.push(line, copy);
+    }
+    return parts;
   }
 
   // A new name is a new custody record of the machine, which the passkey signs on the signing page
