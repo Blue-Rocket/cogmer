@@ -4,8 +4,8 @@
 # commands). On Windows, run it in the Git Bash that Git for Windows provides (D-277).
 #
 # It runs the commands the README gives, and, when neither host is on PATH, the operating
-# system's opener for the page that explains your choices. The program cogmer runs comes
-# inside the plugin, and the plugin's first hook checks it against the hashes the plugin
+# system's opener for the part of the start page that fits this computer. The program cogmer
+# runs comes inside the plugin, and the plugin's first hook checks it against the hashes the plugin
 # carries (D-392), so this script fetches, checks and writes nothing of its own. It changes
 # no setting and no shell profile, registers no service, and never trusts Codex's hooks for
 # you: Codex leaves that to you, in its /hooks command.
@@ -47,14 +47,36 @@ open_page() {
   fi
 }
 
+# has_app says whether a macOS app of that name is in either folder macOS installs apps to. The
+# script only looks: it never runs a program an app carries inside it, which is the app's own
+# copy, at a path the app may change with any update.
+has_app() {
+  [ -d "/Applications/$1.app" ] || [ -d "${HOME:-/nonexistent}/Applications/$1.app" ]
+}
+
 # cogmer on a computer of your own runs in Claude Code or Codex, so one of them comes first. With
-# neither, the page explains the choices: a machine cogmer hosts for you, or one of the two on
-# this computer.
+# neither command, a computer with Claude's desktop app runs cogmer from the plugin added in the
+# app's own settings, so the script names those steps; a computer with the ChatGPT or Codex app is
+# sent to the start page's steps for Codex; and any other computer to the page that explains the
+# choices: a machine cogmer hosts for you, or one of the two on this computer.
 if ! has claude && ! has codex; then
-  printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, so cogmer has nowhere
-to go on this computer. $start_page explains your choices: install one of them and run this
+  if has_app Claude; then
+    page="$start_page#claude-desktop"
+    printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, but Claude's desktop
+app is on this computer, and cogmer runs in it without either. In Claude, open Settings, then
+Customize, then Plugins, add the marketplace $marketplace and add Cogmer from it. Then send
+/cogmer:start in the app's Code tab. $page has these steps." >&2
+  elif has_app ChatGPT || has_app Codex; then
+    page="$start_page#codex"
+    printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, but the ChatGPT or
+Codex app is on this computer. $page says how to add cogmer to Codex." >&2
+  else
+    page="$start_page"
+    printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, so cogmer has nowhere
+to go on this computer. $page explains your choices: install one of them and run this
 again, or have cogmer host a machine for you." >&2
-  open_page "$start_page" || true
+  fi
+  open_page "$page" || true
   exit 1
 fi
 

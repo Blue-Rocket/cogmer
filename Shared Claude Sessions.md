@@ -3353,9 +3353,17 @@ the machine, so that a damaged or incomplete copy of the plugin is never run.
 The repository a user installs from holds only the newest release, so that installing fetches one
 release's files however many releases there have been.
 
+A user with Claude's desktop app alone makes that computer their machine by adding the plugin in the
+app's own plugin settings and sending `/cogmer:start` in its Code tab, so that a user who works in
+the desktop app needs no terminal command installed beside it.
+
 A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the
 computer has, and starts cogmer, so that the user installs without typing each host's commands.
+
+On a computer with neither command, the line installs nothing and sends the user to the start page's
+steps for the desktop app the computer has, or to the start page's choices when it has neither app,
+so that a user who tried the line learns the way that works on that computer.
 
 The script that line runs is published with each release beside the plugin, so that the script a
 user runs always installs the plugin published with it.

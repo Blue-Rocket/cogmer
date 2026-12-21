@@ -323,6 +323,62 @@ func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing
 	r.leftNothing(t)
 }
 
+// With neither host on PATH, the script looks for the desktop apps in ~/Applications and sends a
+// user with Claude's desktop app to the steps that add cogmer in its settings, and a user with
+// the ChatGPT or Codex app to the start page's steps for Codex, opening that part of the page. It
+// runs nothing an app carries inside it and still installs nothing (D-425, the install script runs
+// only the hosts' own commands).
+func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	repo, _ := installNames(t)
+	for _, c := range []struct {
+		apps   []string
+		anchor string
+		says   []string
+	}{
+		{[]string{"Claude"}, "#claude-desktop", []string{"Claude's desktop", "Settings, then\nCustomize, then Plugins", repo, "/cogmer:start in the app's Code tab"}},
+		{[]string{"Claude", "ChatGPT"}, "#claude-desktop", []string{"Claude's desktop"}},
+		{[]string{"ChatGPT"}, "#codex", []string{"ChatGPT or\nCodex app"}},
+		{[]string{"Codex"}, "#codex", []string{"ChatGPT or\nCodex app"}},
+	} {
+		r := newInstallRun(t)
+		opener := strings.Replace(installStub, "#!/bin/sh\n", "#!/bin/sh\nSTUB_HOST=xdg-open\n", 1)
+		if err := writeExecutable(filepath.Join(r.stubs, "xdg-open"), []byte(opener), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, app := range c.apps {
+			// An app's own copy of a host's command, which the script must never run.
+			bundled := filepath.Join(r.home, "Applications", app+".app", "Contents", "MacOS", strings.ToLower(app))
+			if err := os.MkdirAll(filepath.Dir(bundled), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stub := strings.Replace(installStub, "#!/bin/sh\n", "#!/bin/sh\nSTUB_HOST=bundled-"+app+"\n", 1)
+			if err := writeExecutable(bundled, []byte(stub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, errOut, err := r.run(t, bash, true)
+		if err == nil {
+			t.Fatalf("%v: the script succeeded with no host:\n%s%s", c.apps, out, errOut)
+		}
+		page := startPage(t) + c.anchor
+		for _, s := range append(c.says, page) {
+			if !strings.Contains(errOut, s) {
+				t.Errorf("%v: the script did not say %q:\n%s", c.apps, s, errOut)
+			}
+		}
+		if got, _ := r.calls(t); strings.Join(got, "\n") != "xdg-open "+page {
+			t.Errorf("%v: the script ran %v; want only the opener, for %s", c.apps, got, page)
+		}
+		if entries, _ := os.ReadDir(r.home); len(entries) != 1 || entries[0].Name() != "Applications" {
+			t.Errorf("%v: the script left something in the home: %v", c.apps, entries)
+		}
+	}
+}
+
 // The script in the source names the distribution repository plugin/distribution.txt names and the
 // start page of the domain plugin/service-domain.txt names, the values scripts/publish.sh writes
 // into the released copy, so the released copy is the source's and a reader of either reads the same
