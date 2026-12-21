@@ -112,8 +112,8 @@ ownComputer.onclick = (e) => { e.preventDefault(); computerSteps.hidden = false;
 taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, firstTime);
 
 // The line that says the session's plugin is older than the newest release, which the session reads
-// from its domain, with where the user updates it (D-395, a cloud session says when its plugin is
-// older than the newest release). It is on this page, which only the user who holds the link sees.
+// from its domain, with where the user updates it (D-455, a cloud session or a user's own computer
+// says when its plugin is older than the newest release). It is on this page, which only the user who holds the link sees.
 const outdated = element('p', 'max-width:40em;margin:16px auto;padding:8px 16px;border:1px solid #b58900;border-radius:8px;font:14px/1.5 system-ui;background:#fffdf3;color:#1b1b1b');
 outdated.hidden = true;
 

@@ -324,22 +324,22 @@ func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing
 }
 
 // With neither host on PATH, the script looks for the desktop apps in ~/Applications and sends a
-// user with Claude's desktop app to the steps that add cogmer in its settings, and a user with
-// the ChatGPT or Codex app to the start page's steps for Codex, opening that part of the page. It
-// runs nothing an app carries inside it and still installs nothing (D-425, the install script runs
-// only the hosts' own commands).
+// user with Claude's desktop app to the start page's button that installs cogmer from the app's Code
+// tab (D-454, Claude's desktop app installs cogmer from a prompt that a start page's button fills in
+// a new Code tab session), and a user with the ChatGPT or Codex app to the start page's steps for
+// Codex, opening that part of the page. It runs nothing an app carries inside it and still installs
+// nothing (D-425, the install script runs only the hosts' own commands).
 func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
 	}
-	repo, _ := installNames(t)
 	for _, c := range []struct {
 		apps   []string
 		anchor string
 		says   []string
 	}{
-		{[]string{"Claude"}, "#claude-desktop", []string{"Claude's desktop", "Settings, then\nCustomize, then Plugins", repo, "/cogmer:start in the app's Code tab"}},
+		{[]string{"Claude"}, "#claude-desktop", []string{"Claude's desktop", "The button at", "opens a session in the app's Code tab that installs cogmer"}},
 		{[]string{"Claude", "ChatGPT"}, "#claude-desktop", []string{"Claude's desktop"}},
 		{[]string{"ChatGPT"}, "#codex", []string{"ChatGPT or\nCodex app"}},
 		{[]string{"Codex"}, "#codex", []string{"ChatGPT or\nCodex app"}},
@@ -365,6 +365,9 @@ func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *
 			t.Fatalf("%v: the script succeeded with no host:\n%s%s", c.apps, out, errOut)
 		}
 		page := startPage(t) + c.anchor
+		if strings.Contains(errOut, "Settings") {
+			t.Errorf("%v: the script sends the user to the app's settings:\n%s", c.apps, errOut)
+		}
 		for _, s := range append(c.says, page) {
 			if !strings.Contains(errOut, s) {
 				t.Errorf("%v: the script did not say %q:\n%s", c.apps, s, errOut)

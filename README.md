@@ -37,9 +37,13 @@ Then, in the same session, run `/cogmer:start`. It opens a page in your browser 
 makes your identity, or adds this computer to the one you have, and the page then shows each step
 to working with a colleague: making a room, inviting them and letting them in.
 
-In Claude's desktop app, with no `claude` command in a terminal, open Settings, then Customize,
-then Plugins, add the marketplace `Blue-Rocket/cogmer-plugin` and add Cogmer from it. Then send
-`/cogmer:start` in the app's Code tab, which opens the same page.
+In Claude's desktop app, with no `claude` command in a terminal, press "Install cogmer in Claude" in
+the start page's section for the desktop app, https://cogmer.ai/start#claude-desktop. It opens a new
+session in the app's Code tab with a prompt, unsent, that asks Claude to run one command. The command
+downloads the newest release from GitHub into `~/.cogmer-plugin`, with no git, installs cogmer from
+that folder with Claude Code's own plugin commands, and opens a second new session with
+`/cogmer:start` in it. Send both, and `/cogmer:start` opens the same page. Claude Code loads cogmer
+from that folder, so leave it where it is.
 
 The plugin carries cogmer's program for each platform it runs on, compressed, which is about
 36MB in all. The first session that starts, or the first `/cogmer:` command you run, unpacks the

@@ -3353,17 +3353,29 @@ the machine, so that a damaged or incomplete copy of the plugin is never run.
 The repository a user installs from holds only the newest release, so that installing fetches one
 release's files however many releases there have been.
 
-A user with Claude's desktop app alone makes that computer their machine by adding the plugin in the
-app's own plugin settings and sending `/cogmer:start` in its Code tab, so that a user who works in
-the desktop app needs no terminal command installed beside it.
+A user with Claude's desktop app alone installs cogmer from the start page's button, which opens a
+new session in the app's Code tab with a prompt that installs the plugin, and then sends
+`/cogmer:start` in a second new session, so that a user who works in the desktop app needs no
+terminal, no git and no visit to the app's settings.
+
+The button's prompt is filled in and never sent, and it names the one command it asks Claude to run,
+so that nothing runs on the user's computer until the user has read it and pressed send.
+
+The plugin installed from that button is kept in a folder of its own outside cogmer's state, so that
+removing cogmer's state to start again leaves the plugin working.
+
+On a user's own computer, the status and the page say when the plugin is older than the newest
+release, and how to update it, with a button that fills in the update in a new Code tab session, so
+that a user whose plugin does not update itself learns of a release before something breaks.
 
 A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the
 computer has, and starts cogmer, so that the user installs without typing each host's commands.
 
 On a computer with neither command, the line installs nothing and sends the user to the start page's
-steps for the desktop app the computer has, or to the start page's choices when it has neither app,
-so that a user who tried the line learns the way that works on that computer.
+button for Claude's desktop app or its steps for Codex, whichever app the computer has, or to the
+start page's choices when it has neither app, so that a user who tried the line learns the way that
+works on that computer.
 
 The script that line runs is published with each release beside the plugin, so that the script a
 user runs always installs the plugin published with it.

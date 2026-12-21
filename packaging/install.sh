@@ -55,17 +55,17 @@ has_app() {
 }
 
 # cogmer on a computer of your own runs in Claude Code or Codex, so one of them comes first. With
-# neither command, a computer with Claude's desktop app runs cogmer from the plugin added in the
-# app's own settings, so the script names those steps; a computer with the ChatGPT or Codex app is
-# sent to the start page's steps for Codex; and any other computer to the page that explains the
-# choices: a machine cogmer hosts for you, or one of the two on this computer.
+# neither command, a computer with Claude's desktop app is sent to the start page's button, which
+# installs cogmer from a session in the app's Code tab (D-454, Claude's desktop app installs cogmer
+# from a prompt that a start page's button fills in a new Code tab session); a computer with the
+# ChatGPT or Codex app is sent to the start page's steps for Codex; and any other computer to the
+# page that explains the choices: a machine cogmer hosts for you, or one of the two on this computer.
 if ! has claude && ! has codex; then
   if has_app Claude; then
     page="$start_page#claude-desktop"
     printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, but Claude's desktop
-app is on this computer, and cogmer runs in it without either. In Claude, open Settings, then
-Customize, then Plugins, add the marketplace $marketplace and add Cogmer from it. Then send
-/cogmer:start in the app's Code tab. $page has these steps." >&2
+app is on this computer, and cogmer runs in it without either. The button at $page
+opens a session in the app's Code tab that installs cogmer, with no terminal command." >&2
   elif has_app ChatGPT || has_app Codex; then
     page="$start_page#codex"
     printf '%s\n' "Neither Claude Code (claude) nor Codex (codex) is on your PATH, but the ChatGPT or

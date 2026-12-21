@@ -289,11 +289,11 @@ not be unpacked, so that a session asked why a command does not work answers fro
   invitation emailed when your turn comes opens the same steps. Until you tap the link
   emailed to that address, your hosted machine holds no images, and 14 days after it was made it
   stops sharing until you do.
-- In a cloud session, your daemon fetches the newest release's version from `id.` and your domain,
-  such as `https://id.cogmer.ai/release.json`, when it starts and every six hours after, so that
-  `/cogmer:self-status` and the session's page can tell you when your Claude account's copy of the
-  plugin is older. Your domain sees the sandbox's network address at each fetch and learns nothing
-  else.
+- On your own computer and in a cloud session, your daemon fetches the newest release's version from
+  `id.` and your domain, such as `https://id.cogmer.ai/release.json`, when it starts and every six
+  hours after, so that `/cogmer:self-status` and the page can tell you when your plugin is older. Your
+  domain sees the network address of your computer or of the session's sandbox at each fetch and
+  learns nothing else. A machine cogmer hosts for you fetches it too, and shows it nowhere.
 - cogmer's root key, which signs that list and the certificate of each hosting operator, is a key
   in cogmer's AWS account, with a security key cogmer keeps offline as its backup. cogmer's
   maintainer is that account's only administrator, the key signs only for a role that needs the
@@ -368,6 +368,15 @@ two steps are `claude plugin marketplace update blue-rocket` and
 `claude plugin update cogmer@blue-rocket`. Asking Claude in a session to update the
 cogmer plugin also works, because it can run those two commands, provided `claude`
 is installed as a command on the machine.
+
+If you installed cogmer with the start page's button in Claude's desktop app, cogmer is in the
+folder `~/.cogmer-plugin`, which Claude Code adds as the `blue-rocket` marketplace and loads cogmer
+from, so leave that folder where it is. A new release reaches it only when the folder is replaced.
+When your plugin is older than the newest release, `/cogmer:self-status` says so, and this computer's
+cogmer page gives an "Update cogmer" button. The button opens a new session in the app's Code tab
+with a prompt, unsent, whose one command downloads the newest release into the folder and runs
+Claude Code's `plugin marketplace update blue-rocket` and `plugin update cogmer@blue-rocket`. A
+session started after that runs the new release.
 
 To have new versions arrive by themselves, turn on auto-update for the marketplace.
 The Claude Code desktop app has no switch for it. In a terminal, run `claude`, then `/plugin`,

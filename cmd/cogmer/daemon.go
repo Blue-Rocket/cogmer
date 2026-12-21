@@ -73,8 +73,8 @@ func envInt(name string, def int) int {
 type Daemon struct {
 	id      *Identity
 	members *Membership
-	// newest is the newest release's version, which a cloud session's daemon reads from its
-	// domain (D-395).
+	// newest is the newest release's version, which the daemon of a cloud session or of a user's
+	// own computer reads from its domain (D-455).
 	newest newestRelease
 	// newcomerShown is each session, enclave and newcomer whose arrival a session's prompt
 	// hook has told the user of, so that it is told once in each session (D-377). Guarded by mu.
@@ -268,8 +268,8 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 	mux.HandleFunc("/hook/stop", guardLocal(d.handleStop))
 	mux.HandleFunc("/view/link", guardLocal(d.handleViewLink))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
-	// The newest release's version, which a cloud session's status compares with its plugin's
-	// (D-395).
+	// The newest release's version, which the status compares with its plugin's, and the prompt that
+	// updates a plugin installed from a folder (D-455).
 	mux.HandleFunc("/release", guardLocal(d.handleRelease))
 	mux.HandleFunc("/egress", guardLocal(d.handleEgress))
 	mux.HandleFunc("/events", d.handleEvents)

@@ -8,21 +8,24 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 )
 
-// A cloud session runs the plugin its user's Claude account last synced, which can be older than
-// the newest release, so its daemon reads the newest release's version from a small document its
-// user's domain publishes, and /cogmer:self-status and the session's page say when the plugin is
-// older, with where the user updates it (D-395, a cloud session says when its plugin is older than
-// the newest release, read from a document its domain publishes).
+// A cloud session runs the plugin its user's Claude account last synced, and a computer whose plugin
+// was installed from a folder receives a release only when the folder is replaced, so either can run
+// a plugin older than the newest release. Their daemons read the newest release's version from a
+// small document the user's domain publishes, as every daemon does (D-365, a daemon's behavior never
+// depends on whether it is hosted), and /cogmer:self-status and the daemon's page say when the plugin
+// is older, with how the user updates it (D-455, a cloud session or a user's own computer
+// says when its plugin is older than the newest release, read from a document its domain publishes).
 
 // releaseDocPath is the document's path on the host id.<domain>, the host the cloud session also
 // fetches its user's records from, so that one allowlist entry for the domain's names covers it.
 const releaseDocPath = "/release.json"
 
-// releaseCheckEvery is how often a cloud session's daemon reads the document.
+// releaseCheckEvery is how often a daemon reads the document.
 const releaseCheckEvery = 6 * time.Hour
 
 // maxReleaseDoc bounds the document, which is one short field.
@@ -114,17 +117,63 @@ func (d *Daemon) RunReleaseCheck(ctx context.Context, url string, every time.Dur
 }
 
 // releaseState is what /release answers: the version of the plugin's program this daemon runs,
-// the newest release's, and whether the first is older.
+// the newest release's, and whether the first is older. On a user's own computer whose plugin is
+// older, Update is the prompt that updates a plugin installed from a folder, which the page's
+// "Update cogmer" button fills in a new Claude Code session.
 type releaseState struct {
 	Version  string `json:"version"`
 	Newest   string `json:"newest,omitempty"`
 	Outdated bool   `json:"outdated,omitempty"`
+	Update   string `json:"update,omitempty"`
 }
 
 func (d *Daemon) releaseState() releaseState {
 	st := releaseState{Version: version, Newest: d.newest.get()}
 	st.Outdated = st.Newest != "" && pluginOlderThan(st.Version, st.Newest)
+	if st.Outdated && !d.isTask() {
+		st.Update = updatePrompt(os.Getenv(distributionVar))
+	}
 	return st
+}
+
+// folderMarketplace and folderPlugin are the names the distribution repository's marketplace manifest
+// and plugin manifest declare, the same for a folder install as for one from GitHub (D-190, the
+// repository carries the marketplace manifest beside the plugin it lists).
+const (
+	folderMarketplace = "blue-rocket"
+	folderPlugin      = "cogmer@" + folderMarketplace
+)
+
+// updateCommand is the one shell command that updates a plugin installed from a folder (D-454,
+// Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code
+// tab session). As the start page's install command does, it downloads the archive of repo's main
+// branch from GitHub into ~/.cogmer-plugin.new, puts it in place of ~/.cogmer-plugin only once the
+// download is whole, and finds the Claude Code that runs the session as its shell's parent process;
+// that Claude Code then updates the marketplace and the plugin. It is "" when repo is not a
+// repository's name.
+func updateCommand(repo string) string {
+	if !distributionRepo.MatchString(repo) {
+		return ""
+	}
+	return `d="$HOME/.cogmer-plugin" && rm -rf "$d.new" && mkdir -p "$d.new" && ` +
+		`curl -fsSL https://codeload.github.com/` + repo + `/tar.gz/refs/heads/main | tar xz -C "$d.new" --strip-components=1 && ` +
+		`rm -rf "$d" && mv "$d.new" "$d" && c="$(ps -o comm= -p $PPID)" && ` +
+		`"$c" plugin marketplace update ` + folderMarketplace + ` && "$c" plugin update ` + folderPlugin
+}
+
+// updatePrompt is the prompt around updateCommand that the daemon's page fills in a new Claude Code
+// session: the one command, to run unchanged, and to stop if it fails, so that the session runs that
+// command and tries no other way. It is "" when repo is not a repository's name.
+func updatePrompt(repo string) string {
+	cmd := updateCommand(repo)
+	if cmd == "" {
+		return ""
+	}
+	return "Update the cogmer plugin on this computer. Run this one command in your shell as it is written, " +
+		"without changing it, and tell me what it printed. If it fails, tell me what it said and stop: do " +
+		"not try another way.\n\n" + cmd + "\n\n" +
+		"It downloads cogmer's newest release from GitHub into ~/.cogmer-plugin, and updates it with Claude Code's own " +
+		"plugin commands. A session started after it runs the new release.\n"
 }
 
 // pluginOlderThan says whether version have is older than newest, both dotted numbers.
@@ -137,28 +186,35 @@ func (d *Daemon) handleRelease(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d.releaseState())
 }
 
-// outdatedPluginText is what /cogmer:self-status says in a cloud session whose plugin is older than
-// the newest release, or "" when it is not or nothing is known.
-func outdatedPluginText(plugin, newest string) string {
+// outdatedPluginText is what /cogmer:self-status says when the plugin is older than the newest
+// release, or "" when it is not or nothing is known: in a cloud session, where on claude.ai the user
+// updates the account's copy; on a user's own computer, the page's "Update cogmer" button for a
+// plugin installed from Claude's desktop app and the host's own commands for one installed from
+// GitHub, since the daemon cannot tell the two apart.
+func outdatedPluginText(plugin, newest string, cloud bool) string {
 	if !pluginOlderThan(plugin, newest) {
 		return ""
 	}
-	return fmt.Sprintf("This cloud session's cogmer plugin is %s, and the newest release is %s. Your Claude account's copy\n"+
-		"of the plugin has not updated. On claude.ai, under Settings, Customize, Plugins, open Manage marketplaces\n"+
-		"and choose Check for updates on cogmer's marketplace; a task started after that runs %s.\n", plugin, newest, newest)
+	if cloud {
+		return fmt.Sprintf("This cloud session's cogmer plugin is %s, and the newest release is %s. Your Claude account's copy\n"+
+			"of the plugin has not updated. On claude.ai, under Settings, Customize, Plugins, open Manage marketplaces\n"+
+			"and choose Check for updates on cogmer's marketplace; a task started after that runs %s.\n", plugin, newest, newest)
+	}
+	return fmt.Sprintf("cogmer on this computer is %s, and the newest release is %s. If you installed cogmer from\n"+
+		"Claude's desktop app, press Update cogmer on this computer's cogmer page, http://%s/. If you\n"+
+		"installed it in a terminal, run `claude plugin marketplace update %s` and then\n"+
+		"`claude plugin update %s`, or update cogmer in Codex's plugin controls. A session started\n"+
+		"after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, newest)
 }
 
-// writeOutdatedPlugin asks a cloud session's daemon for the newest release's version and says when
-// the plugin that ran this command is older.
+// writeOutdatedPlugin asks the daemon for the newest release's version and says when the plugin
+// that ran this command is older.
 func writeOutdatedPlugin(w io.Writer) {
-	if !inCloudContainer() {
-		return
-	}
 	var st releaseState
 	if err := postLocalWithin("/release", struct{}{}, &st, 2*time.Second); err != nil || st.Newest == "" {
 		return
 	}
-	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest); text != "" {
+	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest, inCloudContainer()); text != "" {
 		fmt.Fprintf(w, "\n%s", text)
 	}
 }

@@ -557,11 +557,11 @@ func runDaemon() {
 	// keys, which every daemon fetches daily and takes only when newer).
 	d.holdReleasedRevocations()
 	go d.RunRevocations(context.Background(), revocationsURL(d.domain()), revocationsEvery)
-	// A cloud session runs the plugin its user's account last synced, so it reads the newest
-	// release's version from its domain, now and every few hours (D-395).
-	if d.isTask() {
-		go d.RunReleaseCheck(context.Background(), releaseDocURL(d.domain()), releaseCheckEvery)
-	}
+	// A cloud session runs the plugin its user's account last synced, and a computer's plugin
+	// installed from a folder moves only when the folder is downloaded again, so the daemon reads the
+	// newest release's version from its domain, now and every few hours (D-455, a cloud session or a
+	// user's own computer says when its plugin is older than the newest release).
+	go d.RunReleaseCheck(context.Background(), releaseDocURL(d.domain()), releaseCheckEvery)
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
 	// nothing on loopback, which every account on its server reaches (D-325).
 	var local, commands net.Listener

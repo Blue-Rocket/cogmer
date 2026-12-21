@@ -100,6 +100,12 @@
   .marked{font-size:10px;color:var(--warn);border:1px dashed var(--warn);border-radius:3px;padding:0 4px}
   .turn.marked-turn .body{opacity:.55}
   #removed{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
+  #update{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
+  #update>div{padding:10px 12px;border-left:3px solid var(--warn);background:var(--card)}
+  #update p{margin:0 0 8px}
+  #update pre{margin:0 0 8px;padding:8px;background:var(--code);border-radius:6px;white-space:pre-wrap;word-break:break-all;font:12px/1.5 var(--mono)}
+  #update a.button{display:inline-block;margin:0 0 8px;padding:6px 14px;border-radius:8px;background:var(--primary);color:var(--on-primary);text-decoration:none}
+  #update[hidden]{display:none}
   #removed p{margin:0;padding:10px 12px;border-left:3px solid var(--warn);background:var(--card)}
   #removed[hidden]{display:none}
   #names{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
@@ -191,6 +197,7 @@
     <a class="export" id="export" download>Export</a>
   </div>
 </header>
+<div id="update" hidden></div>
 <div id="removed" hidden></div>
 <div id="names" hidden></div>
 <div id="newcomers" hidden></div>
@@ -810,5 +817,35 @@ function read(path){
   setInterval(render,60000);
   render();
   connect();
+})();
+// On a user's own computer whose plugin is older than the newest release, the page says so, with an
+// "Update cogmer" button that opens a new Claude Code session in Claude's desktop app with the update
+// prompt filled in and unsent, the prompt to copy, and Claude Code's own commands for a plugin
+// installed in a terminal (D-455, a cloud session or a user's own computer says when its plugin is
+// older than the newest release; D-406, a next step a cogmer page asks of the user opens Claude with
+// the command filled in). Only the daemon's own page asks: the page of a hosted machine or a cloud
+// session, which defines VIEW, shows nothing of it.
+(function(){
+  if(VIEW) return;
+  const box=document.getElementById('update');
+  post('/release',{}).then(st=>{
+    if(!st||!st.outdated) return;
+    const div=document.createElement('div');
+    const p=(t)=>{ const e=document.createElement('p'); e.textContent=t; return e; };
+    const pre=(t)=>{ const e=document.createElement('pre'); e.textContent=t; return e; };
+    div.append(p('cogmer on this computer is '+st.version+', and the newest release is '+st.newest+'.'));
+    if(st.update){
+      div.append(p('If you installed cogmer from Claude\u2019s desktop app, this button opens a new Claude Code session there with the update filled in, for you to read and send. Claude may show a caution about running a prompt from a link.'));
+      const a=document.createElement('a');
+      a.className='button'; a.textContent='Update cogmer';
+      a.href='claude://code/new?q='+encodeURIComponent(st.update);
+      div.append(a,p('Or paste this into a new Claude Code session:'),pre(st.update));
+    }
+    div.append(p('If you installed cogmer in a terminal, run these, or update cogmer in Codex\u2019s plugin controls:'),
+      pre('claude plugin marketplace update blue-rocket\nclaude plugin update cogmer@blue-rocket'),
+      p('A session started after the update runs '+st.newest+'.'));
+    box.replaceChildren(div);
+    box.hidden=false;
+  });
 })();
 </script>
