@@ -32,7 +32,8 @@ type roomLogTurn struct {
 	Text   string `json:"text"`
 }
 
-// roomLogChars is how much of each turn room-log prints.
+// roomLogChars is how many characters of each turn room-log prints. They are counted as runes, so a cut
+// never splits a character's bytes and leaves a replacement character in what the model reads.
 const roomLogChars = 400
 
 // formatRoomLog writes a room's turns as room-log prints them. judge says how each
@@ -55,8 +56,8 @@ func formatRoomLog(room Room, evs []Event, judge func(Event) standing, fence str
 			at = t.Local().Format("2006-01-02 15:04:05")
 		}
 		content := e.Content
-		if len(content) > roomLogChars {
-			content = content[:roomLogChars] + " …"
+		if r := []rune(content); len(r) > roomLogChars {
+			content = string(r[:roomLogChars]) + " …"
 		}
 		turns = append(turns, roomLogTurn{
 			Speaker: strip(shownName(e.UserDisplayName)), PeerName: PeerName(e.PeerID), Sequence: e.PeerSequence,

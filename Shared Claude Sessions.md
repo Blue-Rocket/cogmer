@@ -3410,8 +3410,9 @@ outside a chat's folder. Whether that is allowed is up to the chat's permissions
 request itself, asks the user, or refuses it. A command that
 Codex runs without that access anyway does nothing, and says in one line to allow the request or to
 give the chat permissions that allow it, so that a user is never left with an error about cogmer's
-files. A page a command cannot open from the sandbox is given as an address for the user to open in
-their own browser.
+files. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
+outside it, and only when that fails too is it given as an address for the user to open in their own
+browser.
 
 ## Claude Cowork installation
 

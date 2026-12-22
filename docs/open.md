@@ -52,8 +52,8 @@ What exploring it would answer:
 - File, then New Chat, opened a ChatGPT chat, with no permissions mode shown and ChatGPT's model. Codex answered `$cogmer start` with "this session's managed permissions prohibit that escalation", and no hook ran: `~/.cogmer` was never made.
 - A new Codex chat on the computer, reached by switching the app to Codex, in its "Ask for approval" mode: the hooks ran and started cogmer. The request to run the command outside the sandbox was refused by the chat's policy without reaching the user ("you cannot ask for escalated permissions if the approval policy is Granular"). The model then asked for named access instead, and the app showed "Allow ChatGPT to connect to the internet and edit the contents of .cogmer?" with Allow once. Once allowed, the command ran in the sandbox and said the identity was needed, but could not open the browser ("could not open a browser (exit status 1)"), and the model asked to open the page itself ("Allow ChatGPT to access http://127.0.0.1:4782?"), which was declined.
 
-D-457 (a Codex command asks Codex each time for the access cogmer needs beyond the sandbox) has the skill ask for that access first, and a command give a page it cannot open as an address. Earlier the same day, a Codex chat in the "Ask for approval" mode with hooks not yet trusted ran the command inside the sandbox and failed with "attempt to write a readonly database", and the same Codex run headless over SSH, with hooks trusted, ran its hooks outside the sandbox. On 2026-12-21 a chat that `codex://new?prompt=` or `codex://threads/new?prompt=` opened, with the prompt filled in and unsent, refused to write outside its sandbox and refused to ask to leave it ("This session's permission policy blocks execution outside the sandbox and automatically rejects approval requests"), with no permissions control beside its message box, which is why D-456 (a user of the ChatGPT or Codex app alone installs cogmer from a terminal with the app's Codex) installs from a terminal. Not seen:
-- Whether a user who opens the identity page's address in their own browser from a Codex chat finishes making their identity, and what the chat shows next.
+D-457 (a Codex command asks Codex each time for the access cogmer needs beyond the sandbox) has the skill ask for that access first, and cogmer's program open a page a command cannot, giving its address only when that fails too. Earlier the same day, a Codex chat in the "Ask for approval" mode with hooks not yet trusted ran the command inside the sandbox and failed with "attempt to write a readonly database", and the same Codex run headless over SSH, with hooks trusted, ran its hooks outside the sandbox. On 2026-12-21 a chat that `codex://new?prompt=` or `codex://threads/new?prompt=` opened, with the prompt filled in and unsent, refused to write outside its sandbox and refused to ask to leave it ("This session's permission policy blocks execution outside the sandbox and automatically rejects approval requests"), with no permissions control beside its message box, which is why D-456 (a user of the ChatGPT or Codex app alone installs cogmer from a terminal with the app's Codex) installs from a terminal. Not seen:
+- Whether the identity page opens from a Codex chat in the app now that cogmer's program opens it, whether the user then finishes making their identity, and what the chat shows next.
 - What a Codex chat in the app's default mode for a new install, "Approve for me", shows for the access request.
 - Whether allowing the access for the session, rather than once, spares the user a request at each later command.
 - Whether running the line again updates a plugin installed in the app's Codex. The offer to update that D-455 (every daemon reads the newest release's version) makes gives a Codex user the line to run again, which replaces the folder and adds the marketplace and the plugin again, and whether Codex then takes the new version is not seen.
@@ -191,17 +191,13 @@ inviting a colleague, joining a room, renaming the colleague and removing a mach
 what the tests do not. The removal of a machine is the least likely to have been seen, since it ends
 the daemon that a host's hook starts again.
 
-**A machine with no browser cannot make a user identity, and whether a Codex command can open the
-page is not known.** The identity page is where the user's passkey is asked for, and every
-room command stops at it until an identity exists (D-230, a user identity is made in the daemon's
-page the first time the user needs one). `openInBrowser` runs in the command's own process
-(`cmd/cogmer/selfcommands.go:77` and `main.go:2144`, read on 2026-10-27), which for Codex is a `bash
-codex-cli.sh` run in its shell tool, where a sandbox may refuse a window, and a Codex user on a
-machine with no browser has no other route. Printing
-the page's address for the user to open themselves, which holds no secret, costs the user opening
-it, and having the daemon open it costs a route on the daemon and the window of a daemon with a
-display (B23, a detached daemon can open a window). The item on details left undecided under "Cloud
-sessions in a room" already names a machine with no browser for adding a machine.
+**A machine with no browser cannot make a user identity.** The identity page is where the user's
+passkey is asked for, and every room command stops at it until an identity exists (D-230, a user
+identity is made in the daemon's page the first time the user needs one). A command that cannot open
+the page itself, as one Codex runs in its sandbox cannot, asks the daemon to open it, and gives the
+address only when the daemon cannot either, so a machine with no browser has no other route. The
+item on details left undecided under "Cloud sessions in a room" already names a machine with no
+browser for adding a machine.
 
 On the droplet on 2026-10-28, `cogmer machines` on a machine with no screen printed "could not open
 a browser (exit status 3). Open this address in a browser on this machine", though `xdg-open` is

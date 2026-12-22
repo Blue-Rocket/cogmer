@@ -75,6 +75,9 @@ func (d *Daemon) selfLocalRoutes(mux *http.ServeMux) {
 	// script asks the guarded routes below.
 	mux.HandleFunc("/identity", d.handleIdentityPage)
 	mux.HandleFunc("/identity/state", guardLocal(d.handleIdentityState))
+	// The daemon opens its own identity page for a command that could not, such as one Codex runs in
+	// its sandbox, since the daemon runs outside it (D-082, the daemon opens the view itself).
+	mux.HandleFunc("/identity/open", guardLocal(d.handleIdentityOpen))
 	// A command typed before the identity exists, which the daemon runs once it is made (D-394).
 	mux.HandleFunc("/identity/pending", guardLocal(d.handlePendingCommand))
 	mux.HandleFunc("/machines/rename", guardLocal(d.handleMachineRename))
@@ -791,4 +794,38 @@ func (d *Daemon) userHasHosted() bool {
 		return true
 	}
 	return len(d.members.HostedMachines(id.User)) > 0
+}
+
+// identityPageSections are the parts of the identity page a command opens it at.
+var identityPageSections = map[string]bool{"": true, "machines": true}
+
+// handleIdentityOpen opens the identity page in the browser for a command whose own attempt failed.
+// Codex's sandbox refuses a command the system's opener, and the daemon, which a hook started outside
+// the sandbox, keeps the person's screen (D-082, the daemon opens the view itself, from a detached
+// process). The request names a section of the page, never an address, so the daemon opens only its
+// own page, and the route is guarded like every route that acts (D-087, the local API requires a
+// header that a web page cannot send), so a web page cannot make it open even that.
+func (d *Daemon) handleIdentityOpen(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Section string `json:"section"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "the request is not JSON", http.StatusBadRequest)
+		return
+	}
+	if !identityPageSections[req.Section] {
+		http.Error(w, "the identity page has no such section", http.StatusBadRequest)
+		return
+	}
+	open := d.opener
+	if open == nil {
+		open = openInBrowser
+	}
+	if err := open(identityPageURL(req.Section)); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, struct {
+		Opened bool `json:"opened"`
+	}{true})
 }

@@ -73,6 +73,8 @@ func envInt(name string, def int) int {
 type Daemon struct {
 	id      *Identity
 	members *Membership
+	// opener opens a page of the daemon in the browser; nil is openInBrowser, and a test sets its own.
+	opener func(url string) error
 	// newest is the newest release's version, which the daemon of a cloud session or of a user's
 	// own computer reads from its domain (D-455).
 	newest newestRelease

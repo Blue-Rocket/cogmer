@@ -21,9 +21,10 @@ network, which the sandbox does not allow, so every cogmer command needs that ac
 3. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
    is and stop.
 
-Never open a page the command prints yourself, in Codex's browser or a web preview: give the
-user its address as a link on a line of its own, for them to open in their own browser, where
-their passkey is.
+Never open a page the command prints yourself, in Codex's browser or a web preview. When the
+command says it opened the page, tell the user it is open in their browser. When it gives an
+address instead, give the user that address as a link on a line of its own, for them to open in
+their own browser, where their passkey is.
 
 Use this mapping for the command name. Pass only arguments the user supplied,
 as separate quoted shell arguments. If no command was supplied, show the available
