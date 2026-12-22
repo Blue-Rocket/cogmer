@@ -2873,7 +2873,8 @@ Injection has limits, which can be configured:
 - on the characters in the whole block, the only one of the three that bounds what
   reaches a context window.
 
-
+A turn longer than its limit keeps its beginning and its end, and says in their place how
+much of its middle was left out and that the room's page in the browser shows it whole.
 
 The limits are a safety valve, not the ordinary path. Exceeding them means an unusually
 long or busy pairing.
