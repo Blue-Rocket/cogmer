@@ -3354,8 +3354,8 @@ The repository a user installs from holds only the newest release, so that insta
 release's files however many releases there have been.
 
 A user with Claude's desktop app alone installs cogmer from the start page's button, which opens a
-new session in the app's Code tab with a prompt that installs the plugin, and then sends
-`/cogmer:start` in a second new session, so that a user who works in the desktop app needs no
+new session in the app's Code tab with a prompt that installs the plugin, and then types
+`/cogmer:start` in a second new session the install opens, so that a user who works in the desktop app needs no
 terminal, no git and no visit to the app's settings.
 
 The button's prompt is filled in and never sent, and it names the one command it asks Claude to run,
