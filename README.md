@@ -70,18 +70,19 @@ codex plugin marketplace add Blue-Rocket/cogmer-plugin
 codex plugin add cogmer@blue-rocket
 ```
 
-Then run `/hooks` in Codex, review cogmer's hooks and trust them, start a new session, and
-send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
+Then review cogmer's hooks and trust them, with `/hooks` in the Codex CLI or under Settings, then
+Hooks, in the ChatGPT or Codex app, start a new session, and send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
 them nothing in a session is captured or shared. `$cogmer start` opens the same page as
-`/cogmer:start` in Claude Code. Each cogmer command asks Codex to run it outside its sandbox,
-since cogmer keeps its files in `~/.cogmer` and talks to its program on your computer: allow it
-when Codex asks.
+`/cogmer:start` in Claude Code. Each cogmer command asks Codex for access to `~/.cogmer` and the
+network, or to run it outside its sandbox, since cogmer keeps its files there and talks to its
+program on your computer: allow it when Codex asks.
 
 With the ChatGPT or Codex app and no `codex` command, install from a terminal with the line in the
 next section. It finds the Codex the app carries, downloads the newest release from GitHub into
 `~/.cogmer-plugin`, with no git, and installs cogmer from that folder with that Codex. A chat the
 app opens cannot install cogmer: it runs commands in a sandbox that refuses the install and refuses
-to ask to leave it.
+to ask to leave it. Then use a Codex chat on this computer, which you reach by switching the app to
+Codex: a ChatGPT chat runs its tools in OpenAI's cloud, where cogmer cannot run.
 
 Use the cogmer skill in your session, such as `$cogmer room-create` or
 `$cogmer self-status`. In the desktop app, select the cogmer skill from the skill

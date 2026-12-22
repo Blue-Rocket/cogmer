@@ -73,6 +73,8 @@ func envInt(name string, def int) int {
 type Daemon struct {
 	id      *Identity
 	members *Membership
+	// opener opens a page of the daemon in the browser; nil is openInBrowser, and a test sets its own.
+	opener func(url string) error
 	// newest is the newest release's version, which the daemon of a cloud session or of a user's
 	// own computer reads from its domain (D-455).
 	newest newestRelease
@@ -873,6 +875,29 @@ func FormatTeamContext(evs []Event, facts PeerFacts) string {
 	return out
 }
 
+// cutTurn shortens a turn longer than max characters by leaving out its middle, and says
+// how much it left out and where the whole turn can be read. The beginning keeps two thirds
+// of what is kept, because it holds what the turn is about, a question's subject or an
+// answer's opening claim, and the end keeps the rest, because an answer usually ends with
+// its conclusion or the code that matters, which a cut keeping only the beginning lost.
+// Characters are counted as runes, so a cut never splits a character's bytes. The block's
+// budget is measured on the block as written (D-170, injected context has a character budget
+// for the whole block), so the marker counts against it like the turn's own text.
+func cutTurn(content string, max int) string {
+	r := []rune(content)
+	if len(r) <= max {
+		return content
+	}
+	head := max * 2 / 3
+	tail := max - head
+	left := len(r) - head - tail
+	return string(r[:head]) + fmt.Sprintf(cutMarker, left) + string(r[len(r)-tail:])
+}
+
+// cutMarker stands where cutTurn left a turn's middle out. The room's page in the browser
+// shows every turn whole, and room-status prints its link.
+const cutMarker = "\n[%d characters left out here; the whole turn is on this room's page in the browser, which room-status links to]\n"
+
 // minInjectedChars is the least of a turn that is kept when the budget is very small.
 const minInjectedChars = 500
 
@@ -978,10 +1003,7 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 			label = facts.Label(e.PeerID)
 		}
 
-		content := e.Content
-		if len(content) > perEvent {
-			content = content[:perEvent] + "\n[truncated]"
-		}
+		content := cutTurn(e.Content, perEvent)
 		// Still stripped, belt and braces: the fence is what the framing points at,
 		// so no turn should contain it even escaped.
 		content = strings.ReplaceAll(content, fence, "")
@@ -1157,11 +1179,7 @@ func (d *Daemon) reportLostState(room Room, store *Store) {
 func renderedSize(evs []Event, perEvent int) int {
 	n := 0
 	for _, e := range evs {
-		c := len(e.Content)
-		if c > perEvent {
-			c = perEvent
-		}
-		n += c + len(e.UserDisplayName) + len(e.PeerID) + len(turnMachine(e)) + 96 // framing per turn
+		n += len(cutTurn(e.Content, perEvent)) + len(e.UserDisplayName) + len(e.PeerID) + len(turnMachine(e)) + 96 // framing per turn
 	}
 	return n
 }

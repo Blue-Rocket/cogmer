@@ -142,7 +142,7 @@ If this changes, a room command cannot identify the session that invoked it. The
 
 ### B38: Codex marks a command it runs in its sandbox in the command's environment
 
-If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, goes on to fail with a raw database or connection error instead of saying to allow it outside the sandbox (D-457). Nothing breaks that worked; the user is told less.
+If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, goes on to fail with a raw database or connection error instead of saying to allow its request for access (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), and a page a command could not open is given with an exit status instead of saying the sandbox kept the browser closed. Nothing breaks that worked; the user is told less.
 
 ### B39: Codex runs a plugin's hooks outside the sandbox its model's commands run in
 

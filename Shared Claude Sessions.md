@@ -2873,7 +2873,8 @@ Injection has limits, which can be configured:
 - on the characters in the whole block, the only one of the three that bounds what
   reaches a context window.
 
-
+A turn longer than its limit keeps its beginning and its end, and says in their place how
+much of its middle was left out and that the room's page in the browser shows it whole.
 
 The limits are a safety valve, not the ordinary path. Exceeding them means an unusually
 long or busy pairing.
@@ -3394,19 +3395,24 @@ the same program and daemon startup. Users review and trust Codex hooks
 through the host's own controls before those hooks can capture or inject anything.
 Codex commands use the cogmer skill with the room, peer and self command names.
 They bind the session that invoked them, never a session selected for the machine.
+In the ChatGPT or Codex app, cogmer runs in a Codex chat on the user's computer. A ChatGPT chat runs its
+tools in OpenAI's cloud, where a plugin's hooks do not run, so cogmer cannot run there, and the
+start page and the install script say which chat to use.
 
 A cogmer command run in a Codex session whose cogmer hooks have not run, because the user has not
 trusted them, still runs, and first says in one line that nothing in the session is captured or
 shared and how to trust the hooks and start again with the start command, so that a user who skipped
 the trust step learns why nothing is shared.
 
-Each cogmer command in Codex asks Codex to run it outside the sandbox Codex keeps the model's
-commands in, with a reason the user can read, since cogmer keeps its own files and its program
+Each cogmer command in Codex asks Codex for access to cogmer's own files and the network, or to run
+it outside the sandbox Codex keeps the model's commands in, with a reason the user can read, since cogmer keeps its own files and its program
 outside a chat's folder. Whether that is allowed is up to the chat's permissions: Codex approves such a
 request itself, asks the user, or refuses it. A command that
-Codex runs inside its sandbox anyway does nothing, and says in one line to allow the request or to
+Codex runs without that access anyway does nothing, and says in one line to allow the request or to
 give the chat permissions that allow it, so that a user is never left with an error about cogmer's
-files.
+files. A page a command cannot open from the sandbox is opened by cogmer's program, which runs
+outside it, and only when that fails too is it given as an address for the user to open in their own
+browser.
 
 ## Claude Cowork installation
 

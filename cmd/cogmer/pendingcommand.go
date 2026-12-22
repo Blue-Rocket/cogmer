@@ -166,7 +166,7 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
 	fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
 	fmt.Fprintln(w)
-	openPage(w, identityPageURL(""))
+	openPage(w, "")
 	fmt.Fprintln(w)
 	if kept {
 		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. Once your identity")

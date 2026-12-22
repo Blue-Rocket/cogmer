@@ -15,17 +15,18 @@ case "$CODEX_THREAD_ID" in
   *[!A-Za-z0-9_-]*) ;;
   *)
     if [ ! -e "${COGMER_HOME:-$HOME/.cogmer}/codex-hooks/$CODEX_THREAD_ID" ]; then
-      echo "cogmer's hooks have not run in this Codex session, so nothing in it is captured or shared: run /hooks, trust cogmer's hooks, start a new session, and send \$cogmer start there."
+      echo "cogmer's hooks have not run in this Codex session, so nothing in it is captured or shared: trust cogmer's hooks (in the ChatGPT or Codex app under Settings > Hooks, in the Codex CLI with /hooks), start a new session, and send \$cogmer start there."
       echo
     fi ;;
 esac
-# A command Codex ran inside its sandbox can neither write cogmer's state nor reach its program on
-# this computer, so it does nothing and says how to let it out (D-457, a Codex command runs outside
-# Codex's sandbox, and asks Codex for that each time). Codex marks a command it sandboxes in its
-# environment: with CODEX_SANDBOX on a Mac, and with CODEX_SANDBOX_NETWORK_DISABLED wherever the
-# sandbox cuts the network (B38, Codex marks a command it runs in its sandbox in the command's
-# environment). A sandbox that lets the command write the state directory and use the network is
-# left to run it.
+# A command Codex ran inside its sandbox without the access cogmer asks for can neither write
+# cogmer's state nor reach its program on this computer, so it does nothing and says to allow the
+# request (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the
+# sandbox). Codex marks a command it sandboxes in its environment: with CODEX_SANDBOX on a Mac, and
+# with CODEX_SANDBOX_NETWORK_DISABLED wherever the sandbox cuts the network (B38, Codex marks a
+# command it runs in its sandbox in the command's environment). A sandbox that lets the command
+# write the state directory and use the network, as one does once the user grants the access the
+# skill asks for, is left to run it.
 if [ -n "${CODEX_SANDBOX:-}" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
   state="${COGMER_HOME:-$HOME/.cogmer}"
   writable=""
@@ -34,7 +35,7 @@ if [ -n "${CODEX_SANDBOX:-}" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ];
     writable=1
   fi
   if [ -z "$writable" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
-    echo "Codex ran this command inside its sandbox, where cogmer can neither write its own files nor reach its program on this computer, so nothing was done. Run it again and allow cogmer's request to run outside the sandbox, or give this chat permissions that allow it, such as Approve for me or Full access."
+    echo "Codex ran this command inside its sandbox, where cogmer can neither write its own files nor reach its program on this computer, so nothing was done. Run it again and allow cogmer's request for access when Codex asks, or give this chat permissions that allow it, such as Approve for me or Full access."
     exit 0
   fi
 fi

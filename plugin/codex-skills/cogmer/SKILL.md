@@ -8,13 +8,23 @@ the plugin root is two directories above this skill directory. Resolve that path
 from this skill's installed location. Commands identify this session from
 `CODEX_THREAD_ID`; never supply or guess a session identifier.
 
-Run every cogmer command outside the sandbox: ask for escalated sandbox permissions
-(`sandbox_permissions: "require_escalated"`) each time, with this justification: "Let cogmer run
-outside the sandbox, to use its own files in ~/.cogmer, reach its program on this computer and open
-its page in your browser?" cogmer keeps its state outside the chat's folder and talks to its program
-over this computer's network, which the sandbox does not allow. If the output says Codex ran the
-command inside its sandbox and you did not ask for escalation, run it once more the same way with
-escalation, since nothing was done; if you did ask, relay that line to the user as it is and stop.
+cogmer keeps its state outside the chat's folder and talks to its program over this computer's
+network, which the sandbox does not allow, so every cogmer command needs that access first:
+
+1. Before running a cogmer command, ask for the access with the `request_permissions` tool, giving
+   the state folder as an absolute path (`$COGMER_HOME` if it is set, otherwise `$HOME/.cogmer`,
+   expanded): `{"reason": "Let cogmer use its own files in ~/.cogmer and reach its program on this
+   computer, which it needs for every command.", "permissions": {"file_system": {"write":
+   ["<that path>"]}, "network": {"enabled": true}}}`. Once it is granted, run the command as usual.
+2. If that tool is not available, or the request is refused, run the command with escalated sandbox
+   permissions (`sandbox_permissions: "require_escalated"`) and the same reason as its justification.
+3. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
+   is and stop.
+
+Never open a page the command prints yourself, in Codex's browser or a web preview. When the
+command says it opened the page, tell the user it is open in their browser. When it gives an
+address instead, give the user that address as a link on a line of its own, for them to open in
+their own browser, where their passkey is.
 
 Use this mapping for the command name. Pass only arguments the user supplied,
 as separate quoted shell arguments. If no command was supplied, show the available

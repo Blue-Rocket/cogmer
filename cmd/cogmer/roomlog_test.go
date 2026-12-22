@@ -104,3 +104,30 @@ func TestSanitizeNameDropsInvisibleAndSeparatingCharacters(t *testing.T) {
 		t.Errorf("sanitizeName kept %q", got)
 	}
 }
+
+// room-log shortens a long turn by characters, so the cut never splits a character's bytes and
+// leaves a replacement character in what the model reads.
+func TestRoomLogShortensATurnWithoutSplittingACharacter(t *testing.T) {
+	// "é" is two bytes and "€" three, so after the leading "a" a cut at 400 bytes lands inside a
+	// character.
+	long := "a" + strings.Repeat("é€", roomLogChars)
+	evs := []Event{{EventID: "1", PeerID: "ed25519:a", PeerSequence: 1, EventType: EventUserPrompt, Content: long}}
+	out := formatRoomLog(Room{RoomID: "room-1", RoomName: "misty-canyon"}, evs, func(Event) standing { return standingCounts }, "f3nc3f3nc3")
+	var turn roomLogTurn
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "{\"speaker\"") {
+			if err := json.Unmarshal([]byte(line), &turn); err != nil {
+				t.Fatalf("the turn is not JSON: %v\n%s", err, line)
+			}
+		}
+	}
+	if turn.Text == "" {
+		t.Fatalf("no turn in the output:\n%s", out)
+	}
+	if strings.ContainsRune(turn.Text, '�') {
+		t.Errorf("the cut split a character: %q", turn.Text)
+	}
+	if want := string([]rune(long)[:roomLogChars]) + " …"; turn.Text != want {
+		t.Errorf("the turn was not cut at %d characters: got %d characters", roomLogChars, len([]rune(turn.Text)))
+	}
+}

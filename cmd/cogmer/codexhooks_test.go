@@ -15,7 +15,7 @@ import (
 
 // untrustedLine is the line a Codex command gives in a session whose hooks have not run.
 const untrustedLine = "cogmer's hooks have not run in this Codex session, so nothing in it is captured or shared: " +
-	"run /hooks, trust cogmer's hooks, start a new session, and send $cogmer start there."
+	"trust cogmer's hooks (in the ChatGPT or Codex app under Settings > Hooks, in the Codex CLI with /hooks), start a new session, and send $cogmer start there."
 
 // codexCommand runs codex-cli.sh, with cli.sh and a stand-in program that prints what it was given, as
 // the skill runs it in the session sid.

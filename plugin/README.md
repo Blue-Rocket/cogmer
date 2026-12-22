@@ -5,10 +5,12 @@ and how to install it, are in the repository's `README.md`. To install it on ano
 machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer-plugin`, or follow the
 start page, https://cogmer.ai/start, which covers Claude Code, Codex and Cowork.
 
-Right after installing, run `/cogmer:start` in the same Claude Code session. In Codex, run
-`/hooks`, trust cogmer's hooks, start a new session and send `$cogmer start`. Either opens the
-page where your passkey makes your identity or adds this machine, which then shows each next
-step.
+Right after installing, run `/cogmer:start` in the same Claude Code session. In Codex, trust
+cogmer's hooks, with `/hooks` in the Codex CLI or under Settings, then Hooks, in the ChatGPT or
+Codex app, start a new session and send `$cogmer start`. Either opens the page where your passkey
+makes your identity or adds this machine, which then shows each next step. In the app, the session
+is a Codex chat on this computer, reached by switching the app to Codex: a ChatGPT chat runs its
+tools in OpenAI's cloud, where cogmer cannot run.
 
 ## What it adds to a session
 
@@ -41,7 +43,8 @@ on your behalf. Review the hooks when Codex says they need trust; until trusted,
 no prompts or responses are captured and no colleague's turns reach the model, and each
 command says so in one line before its output.
 
-Each command asks Codex to run it outside its sandbox, because cogmer keeps its files in
+Each command first asks Codex for access to `~/.cogmer` and the network, and asks to run outside
+the sandbox only if that request is unavailable or refused, because cogmer keeps its files in
 `~/.cogmer` and talks to its program on this computer, which the sandbox does not allow. Allow it
 when Codex asks; depending on the chat's permissions, Codex may approve it itself. A command Codex runs
 inside the sandbox anyway does nothing and says so.

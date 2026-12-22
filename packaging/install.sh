@@ -12,7 +12,7 @@
 # hook checks it against the hashes the plugin carries (D-392), so this script fetches and checks
 # no program of its own. It changes
 # no setting and no shell profile, registers no service, and never trusts Codex's hooks for
-# you: Codex leaves that to you, in its /hooks command.
+# you: Codex leaves that to you, in its /hooks command or the app's Settings, then Hooks.
 #
 # Every host command reads /dev/null, since `curl ... | sh` gives sh the script itself as its
 # input, and a command that read it would swallow the rest of the script.
@@ -177,6 +177,7 @@ if [ "$codex_bin" = codex ]; then
 elif [ -n "$codex_bin" ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
-  echo "for you. In the app, review cogmer's hooks where Codex lists them and trust them. Then, in"
-  echo "a new Codex chat, run \$cogmer start."
+  echo "for you. In the app, open Settings, then Hooks, review cogmer's hooks and trust them. Then"
+  echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer start there. A"
+  echo "ChatGPT chat cannot run cogmer, since it runs in OpenAI's cloud."
 fi

@@ -51,22 +51,31 @@ func writeIdentityNeeded(w io.Writer) {
 	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
 	fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
 	fmt.Fprintln(w)
-	openPage(w, identityPageURL(""))
+	openPage(w, "")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")
 	fmt.Fprintln(w, "done, run this command again.")
 }
 
-// openPage opens a page of the daemon in the browser, or says why it could not. The
-// address holds nothing secret, so it is printed either way.
-func openPage(w io.Writer, url string) {
+// commandOpener is how a command opens a page itself; a test sets its own.
+var commandOpener = openInBrowser
+
+// openPage opens a section of the daemon's identity page in the browser, or says why it could not.
+// When its own attempt fails it asks the daemon to open the page, and gives the address only when the
+// daemon could not either. The address holds nothing secret, so it is printed either way.
+func openPage(w io.Writer, section string) {
+	url := identityPageURL(section)
 	if !daemonAlreadyServing(addr()) {
 		fmt.Fprint(w, commandText("The cogmer daemon is not running, and the page needs it. It starts with an agent\n"+
 			"session, and /cogmer:self-restart starts it without one.\n"))
 		return
 	}
-	if err := openInBrowser(url); err != nil {
-		fmt.Fprintf(w, "%v. Open this address in a browser on this machine:\n  %s\n", err, url)
+	err := commandOpener(url)
+	if err != nil && askDaemonToOpen(section) {
+		err = nil
+	}
+	if err != nil {
+		writePageAddress(w, err, url)
 		return
 	}
 	fmt.Fprintf(w, "Opened the page in your browser:\n  %s\n", url)
@@ -89,7 +98,7 @@ func runMachines() {
 	fmt.Println("Your machines are managed in a page in your browser, where your passkey adds one")
 	fmt.Println("and nothing passes through this session.")
 	fmt.Println()
-	openPage(os.Stdout, identityPageURL("machines"))
+	openPage(os.Stdout, "machines")
 }
 
 // writeOwnMachines lists the user's machines for self-status, with whether each can be
@@ -261,6 +270,32 @@ func runStart() {
 		fmt.Println("cogmer is set up here and speaks for you. Your identity page shows your next step, and your")
 		fmt.Println("machines once a colleague has joined you.")
 		fmt.Println()
-		openPage(os.Stdout, identityPageURL(""))
+		openPage(os.Stdout, "")
 	})
+}
+
+// askDaemonToOpen asks the daemon to open a section of its identity page, for a command whose own attempt
+// failed, and reports whether it did. A command Codex runs in its sandbox cannot run the system's opener,
+// but with the access cogmer asks for it reaches the daemon, which a hook started outside the sandbox and
+// which keeps the person's screen (D-082, the daemon opens the view itself, from a detached process).
+func askDaemonToOpen(section string) bool {
+	var ans struct {
+		Opened bool `json:"opened"`
+	}
+	err := postLocalWithin("/identity/open", struct {
+		Section string `json:"section"`
+	}{section}, &ans, 5*time.Second)
+	return err == nil && ans.Opened
+}
+
+// writePageAddress says that a page could not be opened, and gives its address for the user to open.
+// The address goes on a line of its own, unindented, so that a chat showing the output makes it a
+// link to click. Codex's sandbox refuses the opener, and the user is told that rather than given an
+// exit status (B38, Codex marks a command it runs in its sandbox in the command's environment).
+func writePageAddress(w io.Writer, err error, url string) {
+	why := fmt.Sprintf("%v.", err)
+	if os.Getenv("CODEX_SANDBOX") != "" {
+		why = "Codex's sandbox kept cogmer from opening your browser."
+	}
+	fmt.Fprintf(w, "%s Open this address in your own browser on this machine, by clicking it or copying it there:\n%s\n", why, url)
 }

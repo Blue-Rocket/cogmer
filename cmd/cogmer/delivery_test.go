@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func testStore(t *testing.T) *Store {
@@ -441,5 +442,87 @@ func TestABlockTheHostStoredAsAPreviewIsNotCountedDeliveredAndIsSaid(t *testing.
 	}
 	if !strings.Contains(logged.String(), "stored a block of session") {
 		t.Errorf("nothing said that the host stored the block as a preview: %q", logged.String())
+	}
+}
+
+// injectedTexts reads back the text of each turn in a block.
+func injectedTexts(t *testing.T, out string) []string {
+	t.Helper()
+	start := strings.Index(out, `{"turns"`)
+	end := strings.Index(out[start:], "}\n</team-conversation")
+	var payload struct {
+		Turns []struct {
+			Text string `json:"text"`
+		} `json:"turns"`
+	}
+	if start < 0 || end < 0 || json.Unmarshal([]byte(out[start:start+end+1]), &payload) != nil {
+		t.Fatalf("the block's turns could not be read back")
+	}
+	var texts []string
+	for _, tr := range payload.Turns {
+		texts = append(texts, tr.Text)
+	}
+	return texts
+}
+
+// A long turn is cut in its middle, since an answer usually ends with its conclusion or the
+// code that matters, which a cut keeping only the beginning lost. The cut says how many
+// characters it left out and where the whole turn can be read.
+func TestALongTurnKeepsItsBeginningAndItsEndAndSaysWhatWasLeftOut(t *testing.T) {
+	t.Setenv("COGMER_MAX_EVENT_CHARS", "300")
+	content := "BEGINNING " + strings.Repeat("m", 1000) + " THE CONCLUSION"
+	out := FormatTeamContext([]Event{{PeerID: "ed25519:x", UserDisplayName: "Alice", EventType: EventAssistantMessage,
+		Timestamp: "2026-12-22T10:00:00Z", Content: content}}, fixedFacts{verified: true})
+	texts := injectedTexts(t, out)
+	if len(texts) != 1 {
+		t.Fatalf("got %d turns, want 1", len(texts))
+	}
+	text := texts[0]
+	if !strings.HasPrefix(text, "BEGINNING ") {
+		t.Errorf("the turn's beginning was lost: %.40q", text)
+	}
+	if !strings.HasSuffix(text, " THE CONCLUSION") {
+		t.Errorf("the turn's end was lost: ...%q", text[max(0, len(text)-40):])
+	}
+	left := len([]rune(content)) - 300
+	if !strings.Contains(text, fmt.Sprintf("[%d characters left out here;", left)) {
+		t.Errorf("the cut does not say that %d characters were left out: %q", left, text)
+	}
+	if !strings.Contains(text, "room-status") {
+		t.Error("the cut does not say where the whole turn can be read")
+	}
+	if got := len([]rune(text)) - len([]rune(fmt.Sprintf(cutMarker, left))); got != 300 {
+		t.Errorf("the cut kept %d characters of the turn, want 300", got)
+	}
+}
+
+// A turn is cut by characters, never inside one: a cut that split a character's bytes would
+// put a replacement character in the colleague's context in place of an accent or an emoji.
+func TestACutNeverSplitsACharacter(t *testing.T) {
+	t.Setenv("COGMER_MAX_EVENT_CHARS", "301")
+	content := strings.Repeat("é", 400) + strings.Repeat("🙂", 400) + strings.Repeat("ü", 400)
+	out := FormatTeamContext([]Event{{PeerID: "ed25519:x", UserDisplayName: "Alice", EventType: EventAssistantMessage,
+		Timestamp: "2026-12-22T10:00:00Z", Content: content}}, fixedFacts{verified: true})
+	text := injectedTexts(t, out)[0]
+	if !utf8.ValidString(text) || strings.ContainsRune(text, utf8.RuneError) {
+		t.Errorf("the cut split a character: %q", text)
+	}
+	if !strings.HasPrefix(text, strings.Repeat("é", 200)) || !strings.HasSuffix(text, strings.Repeat("ü", 101)) {
+		t.Errorf("the cut did not keep whole characters from both ends: %q", text)
+	}
+}
+
+// One turn still over the budget after the older turns are dropped is halved until it fits,
+// and keeps both of its ends at every size.
+func TestAnEnormousTurnIsShortenedUntilItFitsAndKeepsBothEnds(t *testing.T) {
+	content := "BEGINNING " + strings.Repeat("\"\\\n", 20000) + " THE CONCLUSION"
+	out := FormatTeamContext([]Event{{PeerID: "ed25519:x", UserDisplayName: "Alice", EventType: EventAssistantMessage,
+		Timestamp: "2026-12-22T10:00:00Z", Content: content}}, fixedFacts{verified: true})
+	if len(out) > defaultMaxInjectedBlock {
+		t.Errorf("the block is %d characters, over the budget of %d", len(out), defaultMaxInjectedBlock)
+	}
+	text := injectedTexts(t, out)[0]
+	if !strings.HasPrefix(text, "BEGINNING ") || !strings.HasSuffix(text, " THE CONCLUSION") {
+		t.Errorf("an enormous turn lost an end when it was shortened: %.40q ... %q", text, text[max(0, len(text)-40):])
 	}
 }
