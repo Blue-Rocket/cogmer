@@ -8,10 +8,9 @@ import (
 )
 
 // sandboxLine is the line a Codex command gives when Codex ran it inside its sandbox, where it can
-// neither write cogmer's state nor reach its program (D-457, a Codex command runs outside Codex's
-// sandbox, and asks Codex for that each time).
+// neither write cogmer's state nor reach its program (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox).
 const sandboxLine = "Codex ran this command inside its sandbox, where cogmer can neither write its own files nor reach its program on this computer, so nothing was done. " +
-	"Run it again and allow cogmer's request to run outside the sandbox, or give this chat permissions that allow it, such as Approve for me or Full access."
+	"Run it again and allow cogmer's request for access when Codex asks, or give this chat permissions that allow it, such as Approve for me or Full access."
 
 // A Codex command that Codex ran in its sandbox runs nothing and says how to let it out, where the
 // raw failure was a database refusing a write. Codex marks such a command in its environment (B38,
@@ -59,7 +58,9 @@ func TestACodexCommandInCodexsSandboxSaysHowToLetItOutAndRunsNothing(t *testing.
 		t.Errorf("a command in a sandbox with no network got %q", out)
 	}
 
-	// A sandbox that lets the command write the state directory and use the network runs it.
+	// A sandbox that lets the command write the state directory and use the network runs it, as one
+	// does once the user grants the access the skill asks for: Codex still marks the command as
+	// sandboxed, and the network mark is gone.
 	if out := codexCommandIn(t, home, sid, []string{"CODEX_SANDBOX=seatbelt"}, "start"); strings.Contains(out, "sandbox") || !strings.Contains(out, "RAN start") {
 		t.Errorf("a command in a sandbox that allows what cogmer needs got %q", out)
 	}

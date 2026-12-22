@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,5 +68,32 @@ func TestABinaryBuiltByATestOpensNoBrowser(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "needs your cogmer identity") {
 		t.Errorf("the command did not say what the page is for:\n%s", out)
+	}
+}
+
+// A page that could not be opened is given as an address on a line of its own, unindented, so that a
+// chat makes it a link, and in Codex's sandbox the user is told the sandbox kept the browser closed
+// rather than given an exit status.
+func TestAPageThatCouldNotBeOpenedIsGivenAsALinkOnItsOwnLine(t *testing.T) {
+	url := "http://127.0.0.1:4782/identity"
+	cause := errors.New("could not open a browser (exit status 1)")
+
+	t.Setenv("CODEX_SANDBOX", "")
+	var b strings.Builder
+	writePageAddress(&b, cause, url)
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	if lines[len(lines)-1] != url {
+		t.Errorf("the address is not on a line of its own: %q", b.String())
+	}
+	if !strings.Contains(b.String(), "exit status 1") || !strings.Contains(b.String(), "your own browser") {
+		t.Errorf("outside Codex's sandbox the cause and the instruction are missing: %q", b.String())
+	}
+
+	t.Setenv("CODEX_SANDBOX", "seatbelt")
+	b.Reset()
+	writePageAddress(&b, cause, url)
+	lines = strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	if lines[len(lines)-1] != url || strings.Contains(b.String(), "exit status") || !strings.Contains(b.String(), "Codex's sandbox") {
+		t.Errorf("in Codex's sandbox got %q", b.String())
 	}
 }

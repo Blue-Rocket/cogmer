@@ -80,7 +80,7 @@ var CodexBehaviors = []Behavior{
 			return nil
 		}},
 	{ID: "B38", Title: "Codex marks a command it runs in its sandbox in the command's environment",
-		Reliance: "If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, goes on to fail with a raw database or connection error instead of saying to allow it outside the sandbox (D-457). Nothing breaks that worked; the user is told less.", Tier: TierSession,
+		Reliance: "If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, goes on to fail with a raw database or connection error instead of saying to allow its request for access (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), and a page a command could not open is given with an exit status instead of saying the sandbox kept the browser closed. Nothing breaks that worked; the user is told less.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			if !p.ToolRan {
 				return fmt.Errorf("the probe's shell tool did not run, so whether Codex marks a sandboxed command is unknown")

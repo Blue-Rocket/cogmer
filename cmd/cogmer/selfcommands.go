@@ -66,7 +66,7 @@ func openPage(w io.Writer, url string) {
 		return
 	}
 	if err := openInBrowser(url); err != nil {
-		fmt.Fprintf(w, "%v. Open this address in a browser on this machine:\n  %s\n", err, url)
+		writePageAddress(w, err, url)
 		return
 	}
 	fmt.Fprintf(w, "Opened the page in your browser:\n  %s\n", url)
@@ -263,4 +263,16 @@ func runStart() {
 		fmt.Println()
 		openPage(os.Stdout, identityPageURL(""))
 	})
+}
+
+// writePageAddress says that a page could not be opened, and gives its address for the user to open.
+// The address goes on a line of its own, unindented, so that a chat showing the output makes it a
+// link to click. Codex's sandbox refuses the opener, and the user is told that rather than given an
+// exit status (B38, Codex marks a command it runs in its sandbox in the command's environment).
+func writePageAddress(w io.Writer, err error, url string) {
+	why := fmt.Sprintf("%v.", err)
+	if os.Getenv("CODEX_SANDBOX") != "" {
+		why = "Codex's sandbox kept cogmer from opening your browser."
+	}
+	fmt.Fprintf(w, "%s Open this address in your own browser on this machine, by clicking it or copying it there:\n%s\n", why, url)
 }
