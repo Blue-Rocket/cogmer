@@ -3400,6 +3400,14 @@ trusted them, still runs, and first says in one line that nothing in the session
 shared and how to trust the hooks and start again with the start command, so that a user who skipped
 the trust step learns why nothing is shared.
 
+Each cogmer command in Codex asks Codex to run it outside the sandbox Codex keeps the model's
+commands in, with a reason the user can read, since cogmer keeps its own files and its program
+outside a chat's folder. Whether that is allowed is up to the chat's permissions: Codex approves such a
+request itself, asks the user, or refuses it. A command that
+Codex runs inside its sandbox anyway does nothing, and says in one line to allow the request or to
+give the chat permissions that allow it, so that a user is never left with an error about cogmer's
+files.
+
 ## Claude Cowork installation
 
 Every Claude Cowork task runs in a sandbox, whether Claude Desktop runs it on the user's computer or it

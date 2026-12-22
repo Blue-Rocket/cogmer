@@ -140,3 +140,11 @@ If this changes so that Codex offers only a fixed folder of the plugin, or none,
 
 If this changes, a room command cannot identify the session that invoked it. The command refuses rather than choosing another session's room.
 
+### B38: Codex marks a command it runs in its sandbox in the command's environment
+
+If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, goes on to fail with a raw database or connection error instead of saying to allow it outside the sandbox (D-457). Nothing breaks that worked; the user is told less.
+
+### B39: Codex runs a plugin's hooks outside the sandbox its model's commands run in
+
+If this changes, cogmer's hooks can no longer write ~/.cogmer or start and reach the daemon from a session in Codex's default sandbox, so nothing in the session is captured or shared, and a session whose hooks are trusted fails as one whose hooks never ran.
+

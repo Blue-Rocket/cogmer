@@ -161,6 +161,7 @@ var knownDependencies = map[string]string{
 	"golang.org/x/net/publicsuffix":          "a table of public suffixes compiled into the program, which refuses an operator certificate for one; it imports no network package",
 	"github.com/Blue-Rocket/cogmer/web":      "this repository's page scripts, embedded and served to the daemon's own page; it imports only embed",
 	"github.com/coder/websocket":             "WebSockets to cogmer's relay from the daemon (relay.go), and the relay's own, which `cogmer relay` serves on a server (relayserver.go)",
+	"golang.org/x/sys/windows":               "Windows system calls, used on Windows only to lock a file while the state directory is upgraded (upgradelock_windows.go); it opens no connection of its own",
 }
 
 func TestEveryDependencyIsOneWeKnowTheReachOf(t *testing.T) {

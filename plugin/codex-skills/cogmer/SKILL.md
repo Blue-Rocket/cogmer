@@ -8,6 +8,14 @@ the plugin root is two directories above this skill directory. Resolve that path
 from this skill's installed location. Commands identify this session from
 `CODEX_THREAD_ID`; never supply or guess a session identifier.
 
+Run every cogmer command outside the sandbox: ask for escalated sandbox permissions
+(`sandbox_permissions: "require_escalated"`) each time, with this justification: "Let cogmer run
+outside the sandbox, to use its own files in ~/.cogmer, reach its program on this computer and open
+its page in your browser?" cogmer keeps its state outside the chat's folder and talks to its program
+over this computer's network, which the sandbox does not allow. If the output says Codex ran the
+command inside its sandbox and you did not ask for escalation, run it once more the same way with
+escalation, since nothing was done; if you did ask, relay that line to the user as it is and stop.
+
 Use this mapping for the command name. Pass only arguments the user supplied,
 as separate quoted shell arguments. If no command was supplied, show the available
 commands and ask which the user wants.

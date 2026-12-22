@@ -73,7 +73,9 @@ codex plugin add cogmer@blue-rocket
 Then run `/hooks` in Codex, review cogmer's hooks and trust them, start a new session, and
 send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
 them nothing in a session is captured or shared. `$cogmer start` opens the same page as
-`/cogmer:start` in Claude Code.
+`/cogmer:start` in Claude Code. Each cogmer command asks Codex to run it outside its sandbox,
+since cogmer keeps its files in `~/.cogmer` and talks to its program on your computer: allow it
+when Codex asks.
 
 With the ChatGPT or Codex app and no `codex` command, install from a terminal with the line in the
 next section. It finds the Codex the app carries, downloads the newest release from GitHub into

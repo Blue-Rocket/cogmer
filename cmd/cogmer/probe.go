@@ -46,6 +46,13 @@ type Probe struct {
 	// which says nothing about what Codex exports; an empty file means it ran and the
 	// variable was empty.
 	ToolRan bool
+	// ToolSandboxMark is what the Codex probe's shell tool found of Codex's sandbox in its
+	// environment: CODEX_SANDBOX, then "network-disabled" when CODEX_SANDBOX_NETWORK_DISABLED
+	// was 1. Empty means neither was set (B38).
+	ToolSandboxMark string
+	// HookWroteOutside is whether the Codex probe's prompt hook could write a file in a folder
+	// outside the sandbox its model's commands run in (B39).
+	HookWroteOutside bool
 
 	// DetachedSessionManager is the GUI session manager a detached process
 	// reports -- "Aqua" on a logged-in macOS desktop. Empty means the question

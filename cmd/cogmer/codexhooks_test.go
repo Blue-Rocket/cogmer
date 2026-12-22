@@ -21,6 +21,13 @@ const untrustedLine = "cogmer's hooks have not run in this Codex session, so not
 // the skill runs it in the session sid.
 func codexCommand(t *testing.T, home, sid string, args ...string) string {
 	t.Helper()
+	return codexCommandIn(t, home, sid, nil, args...)
+}
+
+// codexCommandIn is codexCommand with env added to the command's environment, as Codex adds its
+// own to a command it runs in its sandbox.
+func codexCommandIn(t *testing.T, home, sid string, env []string, args ...string) string {
+	t.Helper()
 	root, _ := cliHarness(t)
 	src, err := os.ReadFile("../../plugin/codex-cli.sh")
 	if err != nil {
@@ -33,6 +40,7 @@ func codexCommand(t *testing.T, home, sid string, args ...string) string {
 	cmd := exec.Command("bash", append([]string{filepath.Join(root, "codex-cli.sh")}, args...)...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "COGMER_HOME=" + home, "COGMER_BIN=" + bin,
 		"COGMER_ADDR=127.0.0.1:1", "CODEX_THREAD_ID=" + sid}
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)

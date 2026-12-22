@@ -19,4 +19,23 @@ case "$CODEX_THREAD_ID" in
       echo
     fi ;;
 esac
+# A command Codex ran inside its sandbox can neither write cogmer's state nor reach its program on
+# this computer, so it does nothing and says how to let it out (D-457, a Codex command runs outside
+# Codex's sandbox, and asks Codex for that each time). Codex marks a command it sandboxes in its
+# environment: with CODEX_SANDBOX on a Mac, and with CODEX_SANDBOX_NETWORK_DISABLED wherever the
+# sandbox cuts the network (B38, Codex marks a command it runs in its sandbox in the command's
+# environment). A sandbox that lets the command write the state directory and use the network is
+# left to run it.
+if [ -n "${CODEX_SANDBOX:-}" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
+  state="${COGMER_HOME:-$HOME/.cogmer}"
+  writable=""
+  if (umask 077; mkdir -p "$state") 2>/dev/null && check="$(mktemp "$state/.write-check.XXXXXX" 2>/dev/null)"; then
+    rm -f "$check"
+    writable=1
+  fi
+  if [ -z "$writable" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ]; then
+    echo "Codex ran this command inside its sandbox, where cogmer can neither write its own files nor reach its program on this computer, so nothing was done. Run it again and allow cogmer's request to run outside the sandbox, or give this chat permissions that allow it, such as Approve for me or Full access."
+    exit 0
+  fi
+fi
 exec bash "$CLAUDE_PLUGIN_ROOT/cli.sh" "$@"

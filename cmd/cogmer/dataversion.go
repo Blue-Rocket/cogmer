@@ -23,6 +23,10 @@ import (
 // version 0, the data of every program before the version existed.
 const dataVersionFile = "data-version"
 
+// upgradeLockFile is the file an upgrade of the state directory holds a lock on while it runs. It
+// holds nothing; only the lock on it means anything.
+const upgradeLockFile = ".upgrade-lock"
+
 func dataVersionPath() string { return filepath.Join(homeDir(), dataVersionFile) }
 
 // NewerDataError is a state directory this program must not touch: its version is
@@ -71,9 +75,25 @@ func storedDataVersion() (int, error) {
 // program does not read is refused wherever it is opened and is never migrated, so it
 // is left as it is here too. A migration that fails leaves the version as
 // it was, and the next program to start tries again.
+//
+// One upgrade runs at a time. A command that starts the daemon itself, in a session whose hooks
+// have not run, otherwise upgrades a new directory while the daemon upgrades it too, and SQLite
+// refuses one of them as locked. So each takes the directory's upgrade lock and reads the
+// version again once it holds it, and finds the work done when another program did it first.
 func upgradeStateDirectory(stored int) error {
 	if stored >= dataVersion {
 		return nil
+	}
+	if err := ensureStateDir(); err != nil {
+		return err
+	}
+	unlock, err := lockStateUpgrade(filepath.Join(homeDir(), upgradeLockFile))
+	if err != nil {
+		return fmt.Errorf("taking the upgrade lock: %w", err)
+	}
+	defer unlock()
+	if stored, err = storedDataVersion(); err != nil || stored >= dataVersion {
+		return err
 	}
 	if _, err := backupStateDirectory(stored); err != nil {
 		return &backupError{err}

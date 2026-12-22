@@ -41,6 +41,11 @@ on your behalf. Review the hooks when Codex says they need trust; until trusted,
 no prompts or responses are captured and no colleague's turns reach the model, and each
 command says so in one line before its output.
 
+Each command asks Codex to run it outside its sandbox, because cogmer keeps its files in
+`~/.cogmer` and talks to its program on this computer, which the sandbox does not allow. Allow it
+when Codex asks; depending on the chat's permissions, Codex may approve it itself. A command Codex runs
+inside the sandbox anyway does nothing and says so.
+
 The first room command on a Codex version runs one isolated behavior-check turn.
 Run `cogmer doctor --host codex` to repeat it. This checks the local Codex runtime, not
 another machine's installation. Set `COGMER_CODEX_BIN` to an absolute executable

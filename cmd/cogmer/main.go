@@ -129,8 +129,11 @@ func main() {
 	case "probe-bighook":
 		runProbeBigHook(os.Args[2:])
 	case "codex-probe-hook":
-		if len(os.Args) == 4 {
-			runCodexProbeHook(os.Args[2], os.Args[3])
+		switch len(os.Args) {
+		case 4:
+			runCodexProbeHook(os.Args[2], os.Args[3], "")
+		case 5:
+			runCodexProbeHook(os.Args[2], os.Args[3], os.Args[4])
 		}
 	case "behaviors":
 		if len(os.Args) > 2 && os.Args[2] == "--markdown" {

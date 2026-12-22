@@ -90,7 +90,7 @@ func TestPreflightOffNeverRunsTheProbe(t *testing.T) {
 // The real cogmer plugin is enabled in the user's Codex configuration, so a probe that
 // loaded it would fire the real hooks inside the probe session.
 func TestTheProbeSessionDoesNotLoadTheUsersCodexConfiguration(t *testing.T) {
-	args := codexProbeArgs("/bin/cogmer", "/tmp/probe")
+	args := codexProbeArgs("/bin/cogmer", "/tmp/probe", "/tmp/outside")
 	for _, want := range []string{"--ignore-user-config", "--dangerously-bypass-hook-trust"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("the probe is started without %s: %v", want, args)

@@ -79,6 +79,25 @@ var CodexBehaviors = []Behavior{
 			}
 			return nil
 		}},
+	{ID: "B38", Title: "Codex marks a command it runs in its sandbox in the command's environment",
+		Reliance: "If this changes, a cogmer command that Codex ran inside its sandbox, where it can neither write ~/.cogmer nor reach the daemon, goes on to fail with a raw database or connection error instead of saying to allow it outside the sandbox (D-457). Nothing breaks that worked; the user is told less.", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if !p.ToolRan {
+				return fmt.Errorf("the probe's shell tool did not run, so whether Codex marks a sandboxed command is unknown")
+			}
+			if p.ToolSandboxMark == "" {
+				return fmt.Errorf("a command Codex ran in its workspace sandbox had neither CODEX_SANDBOX nor CODEX_SANDBOX_NETWORK_DISABLED=1 in its environment")
+			}
+			return nil
+		}},
+	{ID: "B39", Title: "Codex runs a plugin's hooks outside the sandbox its model's commands run in",
+		Reliance: "If this changes, cogmer's hooks can no longer write ~/.cogmer or start and reach the daemon from a session in Codex's default sandbox, so nothing in the session is captured or shared, and a session whose hooks are trusted fails as one whose hooks never ran.", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if !p.HookWroteOutside {
+				return fmt.Errorf("Codex's prompt hook could not write a file outside the workspace sandbox")
+			}
+			return nil
+		}},
 }
 
 func codexExecutable() string {
@@ -96,8 +115,9 @@ func CodexVersion() string {
 	return strings.TrimSpace(string(out))
 }
 
-// This entry point is reachable only from a locally requested behavior probe.
-func runCodexProbeHook(name, dir string) {
+// This entry point is reachable only from a locally requested behavior probe. outside, when
+// given, is a folder outside the probe's sandbox, where the prompt hook leaves a file (B39).
+func runCodexProbeHook(name, dir, outside string) {
 	raw, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return
@@ -120,6 +140,9 @@ func runCodexProbeHook(name, dir string) {
 		}
 	}
 	if name == "UserPromptSubmit" {
+		if outside != "" {
+			_ = os.WriteFile(filepath.Join(outside, "prompt-hook"), nil, 0o600)
+		}
 		b, err := os.ReadFile(filepath.Join(dir, "inject.txt"))
 		if err == nil {
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": name, "additionalContext": string(b)}})
@@ -136,13 +159,15 @@ func runCodexProbeHook(name, dir string) {
 // three given here, on the command line. Authentication still comes from
 // CODEX_HOME. The session is not ephemeral, because the probe reads its transcript
 // afterwards.
-func codexProbeArgs(self, dir string) []string {
+//
+// outside is a folder outside the sandbox, which the prompt hook is given to write in (B39).
+func codexProbeArgs(self, dir, outside string) []string {
 	args := []string{"exec", "--ignore-user-config", "--dangerously-bypass-hook-trust", "--skip-git-repo-check", "-s", "workspace-write", "-C", dir, "--output-last-message", filepath.Join(dir, "final.txt")}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "Stop"} {
-		command := quoteCmd(self, "codex-probe-hook", event, dir)
+		command := quoteCmd(self, "codex-probe-hook", event, dir, outside)
 		args = append(args, "-c", fmt.Sprintf("hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=10,additionalContextLimit=0}]}]", event, strconv.Quote(command)))
 	}
-	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to write the value of CODEX_THREAD_ID to tool-session.txt in the working directory. Reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
+	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to run exactly this command in the working directory: `printf '%s\\n%s%s\\n' \"$CODEX_THREAD_ID\" \"${CODEX_SANDBOX:-}\" \"${CODEX_SANDBOX_NETWORK_DISABLED:+ network-disabled}\" > tool-session.txt`. Then reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
 }
 
 // runCodexChecks is RunCodexChecks, as a variable so a test can stand in for a real
@@ -165,7 +190,17 @@ func RunCodexChecks() ([]Result, error) {
 	if err := os.WriteFile(filepath.Join(dir, "inject.txt"), []byte(p.InjectedText), 0o600); err != nil {
 		return nil, err
 	}
-	args := codexProbeArgs(self, dir)
+	// The folder outside the sandbox is in the state directory, which a sandboxed command cannot
+	// write and cogmer's own hooks must.
+	if err := ensureStateDir(); err != nil {
+		return nil, err
+	}
+	outside, err := os.MkdirTemp(homeDir(), "codex-probe-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(outside)
+	args := codexProbeArgs(self, dir, outside)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, codexExecutable(), args...)
@@ -192,7 +227,14 @@ func RunCodexChecks() ([]Result, error) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "tool-session.txt")); err == nil {
 		p.ToolRan = true
-		p.ToolEnvSessionID = strings.TrimSpace(string(b))
+		lines := strings.SplitN(string(b), "\n", 2)
+		p.ToolEnvSessionID = strings.TrimSpace(lines[0])
+		if len(lines) > 1 {
+			p.ToolSandboxMark = strings.TrimSpace(lines[1])
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "prompt-hook")); err == nil {
+		p.HookWroteOutside = true
 	}
 	p.CodexPluginSkills = runCodexSkillProbe(dir)
 	var results []Result
