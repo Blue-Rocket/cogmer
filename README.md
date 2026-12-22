@@ -41,8 +41,9 @@ In Claude's desktop app, with no `claude` command in a terminal, press "Install 
 the start page's section for the desktop app, https://cogmer.ai/start#claude-desktop. It opens a new
 session in the app's Code tab with a prompt, unsent, that asks Claude to run one command. The command
 downloads the newest release from GitHub into `~/.cogmer-plugin`, with no git, installs cogmer from
-that folder with Claude Code's own plugin commands, and opens a second new session with
-`/cogmer:start` in it. Send both, and `/cogmer:start` opens the same page. Claude Code loads cogmer
+that folder with Claude Code's own plugin commands, and opens a second new session. Send the prompt,
+and type `/cogmer:start` in the second session, which opens the same page. Your browser may ask
+whether to open Claude, and Claude may stop the command and ask whether to let it run: allow both. Claude Code loads cogmer
 from that folder, so leave it where it is.
 
 The plugin carries cogmer's program for each platform it runs on, compressed, which is about
