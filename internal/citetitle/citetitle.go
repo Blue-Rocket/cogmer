@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // A Head is what a citation of a decision needs to know about the decision.
@@ -291,7 +292,7 @@ func Fix(src string, heads map[string]Head, only map[string]bool) (string, []Cha
 		if len(only) > 0 && !only[p.ID] {
 			continue
 		}
-		title := heads[p.ID].Title
+		title := midSentence(heads[p.ID].Title)
 		ch := Change{Line: p.Line, ID: p.ID, From: p.Gloss, To: title}
 		switch {
 		case p.Kind == KindTombstone:
@@ -320,6 +321,29 @@ func Fix(src string, heads map[string]Head, only map[string]bool) (string, []Cha
 		src = src[:e.from] + e.text + src[e.to:]
 	}
 	return src, changes
+}
+
+// properNames are the words a title may open with that keep their capital in a citation's few
+// words, since a citation sits mid-sentence and every other opening word is written lower-case
+// there.
+var properNames = map[string]bool{
+	"Anthropic": true, "ChatGPT": true, "Chrome": true, "Claude": true, "Codex": true, "Cowork": true,
+	"Git": true, "GitHub": true, "Go": true, "Linux": true, "OpenAI": true, "Safari": true,
+	"SQLite": true, "Windows": true,
+}
+
+// midSentence is a title as the few words of a citation: its first letter lower-case, unless the
+// first word is a name or an abbreviation, which keeps its capitals.
+func midSentence(title string) string {
+	word := strings.FieldsFunc(title, func(r rune) bool { return r == ' ' || r == ',' || r == '\'' || r == '’' })
+	if len(word) == 0 || properNames[word[0]] {
+		return title
+	}
+	first := []rune(word[0])
+	if !unicode.IsUpper(first[0]) || strings.IndexFunc(string(first[1:]), func(r rune) bool { return unicode.IsUpper(r) || unicode.IsDigit(r) }) >= 0 {
+		return title
+	}
+	return string(unicode.ToLower(first[0])) + title[len(string(first[0])):]
 }
 
 // checkTests cite decisions that do not exist, as cases, and are not read.

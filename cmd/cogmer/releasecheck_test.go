@@ -52,14 +52,14 @@ func TestACloudSessionSaysWhenItsPluginIsOlderThanTheNewestRelease(t *testing.T)
 	if st := d.releaseState(); !st.Outdated || st.Newest != "0.11.4" || st.Version != "0.11.2" {
 		t.Errorf("the state is %+v", st)
 	}
-	text := strings.Join(strings.Fields(outdatedPluginText("0.11.2", "0.11.4", true)), " ")
+	text := strings.Join(strings.Fields(outdatedPluginText("0.11.2", "0.11.4", "", true)), " ")
 	for _, want := range []string{"plugin is 0.11.2", "newest release is 0.11.4", "Settings, Customize, Plugins", "Check for updates"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the status lacks %q: %q", want, text)
 		}
 	}
 	for _, plugin := range []string{"0.11.4", "0.12.0", "dev"} {
-		if got := outdatedPluginText(plugin, "0.11.4", true); got != "" {
+		if got := outdatedPluginText(plugin, "0.11.4", "", true); got != "" {
 			t.Errorf("a plugin of %s is called out of date: %q", plugin, got)
 		}
 	}
@@ -107,17 +107,24 @@ func TestAUsersOwnComputerSaysHowToUpdateAnOlderPlugin(t *testing.T) {
 			t.Errorf("the update prompt lacks %q:\n%s", want, st.Update)
 		}
 	}
+	// A plugin the install script put in the Codex an app carries is updated by running the script's
+	// line again (D-456, a user of the ChatGPT or Codex app alone installs cogmer from a terminal with
+	// the app's Codex).
+	reinstall := "curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh | sh"
+	if st.Reinstall != reinstall {
+		t.Errorf("the line to run again is %q, want %q", st.Reinstall, reinstall)
+	}
 	computer.newest.set("0.11.2")
-	if st := computer.releaseState(); st.Outdated || st.Update != "" {
+	if st := computer.releaseState(); st.Outdated || st.Update != "" || st.Reinstall != "" {
 		t.Errorf("a plugin that is the newest release is given an update: %+v", st)
 	}
 	task := &Daemon{home: t.TempDir(), cloud: &cloudSession{}}
 	task.newest.set("0.11.4")
-	if st := task.releaseState(); !st.Outdated || st.Update != "" {
+	if st := task.releaseState(); !st.Outdated || st.Update != "" || st.Reinstall != "" {
 		t.Errorf("a cloud session's state is %+v", st)
 	}
-	text := strings.Join(strings.Fields(outdatedPluginText("0.11.2", "0.11.4", false)), " ")
-	for _, want := range []string{"cogmer on this computer is 0.11.2", "newest release is 0.11.4", "press Update cogmer",
+	text := strings.Join(strings.Fields(outdatedPluginText("0.11.2", "0.11.4", reinstall, false)), " ")
+	for _, want := range []string{reinstall, "ChatGPT or Codex app", "cogmer on this computer is 0.11.2", "newest release is 0.11.4", "press Update cogmer",
 		"http://" + addr() + "/", "claude plugin marketplace update blue-rocket", "claude plugin update cogmer@blue-rocket", "Codex's plugin controls"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the status lacks %q: %q", want, text)
@@ -164,7 +171,7 @@ func TestTheUpdateCommandUpdatesTheFolderWithNoGit(t *testing.T) {
 func TestTheDaemonsPageOffersTheUpdateButton(t *testing.T) {
 	page := string(uiPage)
 	for _, want := range []string{`<div id="update" hidden></div>`, "if(VIEW) return;", "post('/release',{})",
-		"'claude://code/new?q='+encodeURIComponent(st.update)", "Update cogmer", "claude plugin update cogmer@blue-rocket"} {
+		"'claude://code/new?q='+encodeURIComponent(st.update)", "Update cogmer", "claude plugin update cogmer@blue-rocket", "pre(st.reinstall)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}

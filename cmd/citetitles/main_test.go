@@ -35,7 +35,7 @@ func TestRunRewritesTheTreeAndASecondRunChangesNothing(t *testing.T) {
 	if err := run(root, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := read("cmd/cogmer/sync.go"), "package main\n\n// Sync waits for D-054 (Verification gates sync).\n"; got != want {
+	if got, want := read("cmd/cogmer/sync.go"), "package main\n\n// Sync waits for D-054 (verification gates sync).\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if got, want := read("docs/open.md"), "An item, as D-054 (verification gates sync) says.\n"; got != want {

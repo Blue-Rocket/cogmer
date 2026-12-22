@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -109,7 +111,7 @@ func (r installRun) leftNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range entries {
-			t.Errorf("the script left %s in %s; it writes nothing of its own (D-425)", e.Name(), d)
+			t.Errorf("the script left %s in %s; through a host on the PATH it writes nothing of its own", e.Name(), d)
 		}
 	}
 }
@@ -165,8 +167,7 @@ const codexTrustStep = "run /hooks, review cogmer's hooks and trust them"
 // The script runs only each host's own commands for adding the marketplace and installing the
 // plugin, the ones the README gives, and starts cogmer with one Claude Code session in the home
 // folder, where no project's settings or hooks run. It never trusts Codex's hooks: it tells the
-// user to, and gives Codex no other command (D-425, the install script runs only the hosts' own
-// commands).
+// user to, and gives Codex no other command (D-425, the install script installs cogmer only through a host's own plugin commands).
 func TestTheInstallScriptRunsOnlyEachHostsOwnInstallCommands(t *testing.T) {
 	for name, hosts := range map[string][]string{
 		"both hosts":       {"claude", "codex"},
@@ -292,7 +293,7 @@ func TestTheInstallScriptWithNoHostSaysSoAndFails(t *testing.T) {
 
 // With neither host on PATH, the script opens the page that explains the user's choices with the
 // operating system's opener, which reads nothing of a script piped to the shell, and still fails
-// (D-425, the install script runs only the hosts' own commands).
+// (D-425, the install script installs cogmer only through a host's own plugin commands).
 func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -326,9 +327,9 @@ func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing
 // With neither host on PATH, the script looks for the desktop apps in ~/Applications and sends a
 // user with Claude's desktop app to the start page's button that installs cogmer from the app's Code
 // tab (D-454, Claude's desktop app installs cogmer from a prompt that a start page's button fills in
-// a new Code tab session), and a user with the ChatGPT or Codex app to the start page's steps for
-// Codex, opening that part of the page. It runs nothing an app carries inside it and still installs
-// nothing (D-425, the install script runs only the hosts' own commands).
+// a new Code tab session), and a user with the ChatGPT or Codex app, when that app carries no Codex,
+// to the start page's steps for Codex, opening that part of the page. It runs no program an app
+// carries other than a Codex and still installs nothing (D-425, the install script installs cogmer only through a host's own plugin commands).
 func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -341,8 +342,8 @@ func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *
 	}{
 		{[]string{"Claude"}, "#claude-desktop", []string{"Claude's desktop", "The button at", "opens a session in the app's Code tab that installs cogmer"}},
 		{[]string{"Claude", "ChatGPT"}, "#claude-desktop", []string{"Claude's desktop"}},
-		{[]string{"ChatGPT"}, "#codex", []string{"ChatGPT or\nCodex app"}},
-		{[]string{"Codex"}, "#codex", []string{"ChatGPT or\nCodex app"}},
+		{[]string{"ChatGPT"}, "#codex", []string{"the Codex that the\nChatGPT or Codex app carries could not be found"}},
+		{[]string{"Codex"}, "#codex", []string{"the Codex that the\nChatGPT or Codex app carries could not be found"}},
 	} {
 		r := newInstallRun(t)
 		opener := strings.Replace(installStub, "#!/bin/sh\n", "#!/bin/sh\nSTUB_HOST=xdg-open\n", 1)
@@ -350,8 +351,8 @@ func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *
 			t.Fatal(err)
 		}
 		for _, app := range c.apps {
-			// An app's own copy of a host's command, which the script must never run.
-			bundled := filepath.Join(r.home, "Applications", app+".app", "Contents", "MacOS", strings.ToLower(app))
+			// The app's own program, which the script must never run.
+			bundled := filepath.Join(r.home, "Applications", app+".app", "Contents", "MacOS", app)
 			if err := os.MkdirAll(filepath.Dir(bundled), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -408,5 +409,180 @@ func TestTheInstallScriptNamesTheDistributionRepositoryAndItsDomainsStartPage(t 
 	}
 	if want := "https://" + strings.TrimSpace(string(domain)) + "/start"; startPage(t) != want {
 		t.Errorf("the script's start_page is %s, not %s", startPage(t), want)
+	}
+}
+
+// appCodexRun is a machine with the ChatGPT app, and Claude's desktop app when withClaude, and
+// neither host on PATH. The ChatGPT app carries a Codex where the app keeps it, the system's
+// file commands are on PATH, and curl is a stand-in that serves archive, or fails when archive is
+// empty.
+func appCodexRun(t *testing.T, withClaude bool, archive []byte) installRun {
+	t.Helper()
+	r := newInstallRun(t)
+	for _, tool := range []string{"rm", "mkdir", "mv", "tar", "cat", "gzip"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("no %s", tool)
+		}
+		if err := os.Symlink(p, filepath.Join(r.stubs, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	served := filepath.Join(r.log, "served.tar.gz")
+	if err := os.WriteFile(served, archive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	curl := `#!/bin/sh
+printf 'curl\t%s\t%s\n' "$PWD" "$*" >> "$STUB_LOG/calls"
+out=
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+[ -s "$STUB_LOG/served.tar.gz" ] || exit 22
+cat "$STUB_LOG/served.tar.gz" > "$out"
+`
+	if err := writeExecutable(filepath.Join(r.stubs, "curl"), []byte(curl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	apps := map[string]string{"ChatGPT": filepath.Join("Contents", "Resources", "codex-cli", "bin", "codex")}
+	if withClaude {
+		apps["Claude"] = filepath.Join("Contents", "MacOS", "Claude")
+	}
+	for app, inside := range apps {
+		p := filepath.Join(r.home, "Applications", app+".app", inside)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stub := strings.Replace(installStub, "#!/bin/sh\n", "#!/bin/sh\nSTUB_HOST=app-"+app+"\n", 1)
+		if err := writeExecutable(p, []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+// pluginArchive is a gzipped tar of a distribution repository as GitHub serves it, under one
+// folder named for the repository and branch.
+func pluginArchive(t *testing.T, marker string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, body := range map[string]string{
+		"cogmer-plugin-main/.claude-plugin/marketplace.json": `{"name":"blue-rocket"}`,
+		"cogmer-plugin-main/plugin/marker":                   marker,
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// With neither host on PATH and the ChatGPT app on the computer, the script downloads the
+// distribution repository into ~/.cogmer-plugin and installs cogmer from that folder with the
+// Codex the app carries, which it finds by looking through the app (D-456, a user of the ChatGPT or
+// Codex app alone installs cogmer from a terminal with the app's Codex). It never runs Claude's
+// desktop app's programs, points a user who has that app too to its button, trusts no hooks, and
+// a second run gives the same result (D-425, the install script installs cogmer only through a host's own plugin commands).
+func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	repo, plugin := installNames(t)
+	for _, withClaude := range []bool{false, true} {
+		r := appCodexRun(t, withClaude, pluginArchive(t, "release"))
+		codex := filepath.Join(r.home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin", "codex")
+		folder := filepath.Join(r.home, ".cogmer-plugin")
+		for _, piped := range []bool{true, false} {
+			out, errOut, err := r.run(t, bash, piped)
+			if err != nil {
+				t.Fatalf("claude app %v: the script failed: %v\n%s%s", withClaude, err, out, errOut)
+			}
+			for _, s := range []string{codex, "$cogmer start", "trust them"} {
+				if !strings.Contains(out, s) {
+					t.Errorf("claude app %v: the script did not say %q:\n%s", withClaude, s, out)
+				}
+			}
+			if hasLink := strings.Contains(out, startPage(t)+"#claude-desktop"); hasLink != withClaude {
+				t.Errorf("claude app %v: the script's pointer to Claude's button is %v:\n%s", withClaude, hasLink, out)
+			}
+		}
+		got, _ := r.calls(t)
+		once := []string{
+			"app-ChatGPT --version",
+			"curl -fsSL -o " + folder + ".new.tar.gz https://codeload.github.com/" + repo + "/tar.gz/refs/heads/main",
+			"app-ChatGPT plugin marketplace add " + folder,
+			"app-ChatGPT plugin add " + plugin,
+		}
+		want := append(append([]string{}, once...), once...)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("claude app %v: the script ran\n  %s\nwant\n  %s", withClaude, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+		if b, err := os.ReadFile(filepath.Join(folder, "plugin", "marker")); err != nil || string(b) != "release" {
+			t.Errorf("claude app %v: ~/.cogmer-plugin does not hold the download: %q, %v", withClaude, b, err)
+		}
+		if _, err := os.Stat(filepath.Join(folder, ".claude-plugin", "marketplace.json")); err != nil {
+			t.Errorf("claude app %v: the download's top folder was not stripped: %v", withClaude, err)
+		}
+		entries, _ := os.ReadDir(r.home)
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if strings.Join(names, " ") != ".cogmer-plugin Applications" {
+			t.Errorf("claude app %v: the home holds %v; want only the folder and the apps", withClaude, names)
+		}
+		for _, d := range []string{r.cwd, r.tmp} {
+			if entries, _ := os.ReadDir(d); len(entries) > 0 {
+				t.Errorf("claude app %v: the script left %v in %s", withClaude, entries, d)
+			}
+		}
+	}
+}
+
+// A download that fails leaves the folder an earlier install made as it was, and the script fails
+// before Codex is asked to install anything.
+func TestTheInstallScriptKeepsTheInstalledFolderWhenTheDownloadFails(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	r := appCodexRun(t, false, nil)
+	folder := filepath.Join(r.home, ".cogmer-plugin")
+	if err := os.MkdirAll(filepath.Join(folder, "plugin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "plugin", "marker"), []byte("installed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, err := r.run(t, bash, true)
+	if err == nil {
+		t.Fatalf("the script succeeded with a failed download:\n%s%s", out, errOut)
+	}
+	if !strings.Contains(errOut, "could not be downloaded") {
+		t.Errorf("the script did not say the download failed:\n%s", errOut)
+	}
+	if b, err := os.ReadFile(filepath.Join(folder, "plugin", "marker")); err != nil || string(b) != "installed" {
+		t.Errorf("the installed folder changed: %q, %v", b, err)
+	}
+	for _, leftover := range []string{".cogmer-plugin.new", ".cogmer-plugin.new.tar.gz"} {
+		if _, err := os.Stat(filepath.Join(r.home, leftover)); err == nil {
+			t.Errorf("the script left %s", leftover)
+		}
+	}
+	got, _ := r.calls(t)
+	for _, c := range got {
+		if strings.Contains(c, "plugin ") {
+			t.Errorf("the script ran %q after the download failed", c)
+		}
 	}
 }

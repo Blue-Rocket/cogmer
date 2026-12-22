@@ -820,8 +820,10 @@ function read(path){
 })();
 // On a user's own computer whose plugin is older than the newest release, the page says so, with an
 // "Update cogmer" button that opens a new Claude Code session in Claude's desktop app with the update
-// prompt filled in and unsent, the prompt to copy, and Claude Code's own commands for a plugin
-// installed in a terminal (D-455, a cloud session or a user's own computer says when its plugin is
+// prompt filled in and unsent, the prompt to copy, Claude Code's own commands for a plugin
+// installed in a terminal, and the install script's line to run again for a plugin in the Codex the
+// ChatGPT or Codex app carries (D-456, a user of the ChatGPT or Codex app alone installs cogmer from
+// a terminal with the app's Codex; D-455, a cloud session or a user's own computer says when its plugin is
 // older than the newest release; D-406, a next step a cogmer page asks of the user opens Claude with
 // the command filled in). Only the daemon's own page asks: the page of a hosted machine or a cloud
 // session, which defines VIEW, shows nothing of it.
@@ -842,8 +844,12 @@ function read(path){
       div.append(a,p('Or paste this into a new Claude Code session:'),pre(st.update));
     }
     div.append(p('If you installed cogmer in a terminal, run these, or update cogmer in Codex\u2019s plugin controls:'),
-      pre('claude plugin marketplace update blue-rocket\nclaude plugin update cogmer@blue-rocket'),
-      p('A session started after the update runs '+st.newest+'.'));
+      pre('claude plugin marketplace update blue-rocket\nclaude plugin update cogmer@blue-rocket'));
+    if(st.reinstall){
+      div.append(p('If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run this again in Terminal:'),
+        pre(st.reinstall));
+    }
+    div.append(p('A session started after the update runs '+st.newest+'.'));
     box.replaceChildren(div);
     box.hidden=false;
   });

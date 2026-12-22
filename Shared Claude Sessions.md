@@ -3372,10 +3372,13 @@ A user with Claude Code or Codex on their own computer can instead run one line 
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the
 computer has, and starts cogmer, so that the user installs without typing each host's commands.
 
-On a computer with neither command, the line installs nothing and sends the user to the start page's
-button for Claude's desktop app or its steps for Codex, whichever app the computer has, or to the
-start page's choices when it has neither app, so that a user who tried the line learns the way that
-works on that computer.
+On a computer with neither command and the ChatGPT or Codex app, the line installs the plugin in the
+Codex that app carries, from a download that needs no git, so that a user who works in the Codex app
+can install cogmer, which no chat the app opens is allowed to do.
+
+On a computer with neither command and neither of those apps, the line installs nothing and sends the
+user to the start page's button for Claude's desktop app when the computer has it, or to the start
+page's choices, so that a user who tried the line learns the way that works on that computer.
 
 The script that line runs is published with each release beside the plugin, so that the script a
 user runs always installs the plugin published with it.

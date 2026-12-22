@@ -119,12 +119,16 @@ func (d *Daemon) RunReleaseCheck(ctx context.Context, url string, every time.Dur
 // releaseState is what /release answers: the version of the plugin's program this daemon runs,
 // the newest release's, and whether the first is older. On a user's own computer whose plugin is
 // older, Update is the prompt that updates a plugin installed from a folder, which the page's
-// "Update cogmer" button fills in a new Claude Code session.
+// "Update cogmer" button fills in a new Claude Code session, and Reinstall is the install script's
+// line, which updates a plugin the script put in the Codex the ChatGPT or Codex app carries when it
+// is run again (D-456, a user of the ChatGPT or Codex app alone installs cogmer from a terminal with
+// the app's Codex).
 type releaseState struct {
-	Version  string `json:"version"`
-	Newest   string `json:"newest,omitempty"`
-	Outdated bool   `json:"outdated,omitempty"`
-	Update   string `json:"update,omitempty"`
+	Version   string `json:"version"`
+	Newest    string `json:"newest,omitempty"`
+	Outdated  bool   `json:"outdated,omitempty"`
+	Update    string `json:"update,omitempty"`
+	Reinstall string `json:"reinstall,omitempty"`
 }
 
 func (d *Daemon) releaseState() releaseState {
@@ -132,6 +136,7 @@ func (d *Daemon) releaseState() releaseState {
 	st.Outdated = st.Newest != "" && pluginOlderThan(st.Version, st.Newest)
 	if st.Outdated && !d.isTask() {
 		st.Update = updatePrompt(os.Getenv(distributionVar))
+		st.Reinstall = installLine(os.Getenv(distributionVar))
 	}
 	return st
 }
@@ -190,8 +195,9 @@ func (d *Daemon) handleRelease(w http.ResponseWriter, r *http.Request) {
 // release, or "" when it is not or nothing is known: in a cloud session, where on claude.ai the user
 // updates the account's copy; on a user's own computer, the page's "Update cogmer" button for a
 // plugin installed from Claude's desktop app and the host's own commands for one installed from
-// GitHub, since the daemon cannot tell the two apart.
-func outdatedPluginText(plugin, newest string, cloud bool) string {
+// GitHub, since the daemon cannot tell the two apart, and, when reinstall is not "", that line to run
+// again for a plugin installed in the Codex an app carries.
+func outdatedPluginText(plugin, newest, reinstall string, cloud bool) string {
 	if !pluginOlderThan(plugin, newest) {
 		return ""
 	}
@@ -204,7 +210,17 @@ func outdatedPluginText(plugin, newest string, cloud bool) string {
 		"Claude's desktop app, press Update cogmer on this computer's cogmer page, http://%s/. If you\n"+
 		"installed it in a terminal, run `claude plugin marketplace update %s` and then\n"+
 		"`claude plugin update %s`, or update cogmer in Codex's plugin controls. A session started\n"+
-		"after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, newest)
+		"after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, newest) + reinstallText(reinstall)
+}
+
+// reinstallText is the status's line for a plugin installed in the Codex the ChatGPT or Codex app
+// carries, or "" when there is no line to give.
+func reinstallText(line string) string {
+	if line == "" {
+		return ""
+	}
+	return "If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run this again in a\n" +
+		"terminal: " + line + "\n"
 }
 
 // writeOutdatedPlugin asks the daemon for the newest release's version and says when the plugin
@@ -214,7 +230,7 @@ func writeOutdatedPlugin(w io.Writer) {
 	if err := postLocalWithin("/release", struct{}{}, &st, 2*time.Second); err != nil || st.Newest == "" {
 		return
 	}
-	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest, inCloudContainer()); text != "" {
+	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest, st.Reinstall, inCloudContainer()); text != "" {
 		fmt.Fprintf(w, "\n%s", text)
 	}
 }

@@ -62,7 +62,7 @@ match is deleted without being run.
 
 ## Install in Codex
 
-Codex CLI and the desktop app use the same plugin. Add the repository marketplace:
+With Codex's `codex` command in a terminal, add the repository marketplace:
 
 ```sh
 codex plugin marketplace add Blue-Rocket/cogmer-plugin
@@ -72,8 +72,13 @@ codex plugin add cogmer@blue-rocket
 Then run `/hooks` in Codex, review cogmer's hooks and trust them, start a new session, and
 send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
 them nothing in a session is captured or shared. `$cogmer start` opens the same page as
-`/cogmer:start` in Claude Code. In the desktop app, the Blue Rocket marketplace also appears in
-the plugin browser.
+`/cogmer:start` in Claude Code.
+
+With the ChatGPT or Codex app and no `codex` command, install from a terminal with the line in the
+next section. It finds the Codex the app carries, downloads the newest release from GitHub into
+`~/.cogmer-plugin`, with no git, and installs cogmer from that folder with that Codex. A chat the
+app opens cannot install cogmer: it runs commands in a sandbox that refuses the install and refuses
+to ask to leave it.
 
 Use the cogmer skill in your session, such as `$cogmer room-create` or
 `$cogmer self-status`. In the desktop app, select the cogmer skill from the skill
@@ -89,15 +94,16 @@ checkout with `codex plugin marketplace add .`. A checkout's plugin carries no p
 
 On a computer with Claude Code's `claude` or Codex's `codex` command on your PATH, this line takes
 the steps above in each of them, starts cogmer with one Claude Code session, and tells you how
-to trust cogmer's hooks in Codex. On Windows, run it in Git Bash.
+to trust cogmer's hooks in Codex. With neither command and the ChatGPT or Codex app, it installs
+cogmer in the Codex the app carries. On Windows, run it in Git Bash.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh
 ```
 
-The script is published with each release beside the plugin it installs. It runs only the hosts'
-own commands, writes nothing of its own and trusts no hooks for you, and you can read it at that
-address before running it.
+The script is published with each release beside the plugin it installs. It installs cogmer only
+through the hosts' own plugin commands, fetches no program of its own and trusts no hooks for you,
+and you can read it at that address before running it.
 
 ## Use it from Claude Cowork
 

@@ -11,6 +11,8 @@ var heads = map[string]Head{
 	"D-060": {Title: "A title (with a parenthesis)", NewForm: true},
 	"D-076": {Title: "T", Tombstone: true},
 	"D-140": {Title: "Peer names come from 8,280 combinations"},
+	"D-900": {Title: "Claude's desktop app installs cogmer", NewForm: true},
+	"D-901": {Title: "ID tokens are signed", NewForm: true},
 }
 
 // newFormEntry is a decision in the new form whose body is body.
@@ -59,15 +61,17 @@ func TestFixRewritesEachKindTheCheckReports(t *testing.T) {
 		name, src, want string
 		left            int
 	}{
-		{"wrong words", "See D-054 (an old title).", "See D-054 (Verification gates sync on a live exchange).", 0},
-		{"wrong words after a comma", "As decided (D-054, an old title).", "As decided (D-054, Verification gates sync on a live exchange).", 0},
-		{"wrong words wrapped across comment lines", "// as D-054 (an old\n// title) says", "// as D-054 (Verification gates sync on a live exchange) says", 0},
+		{"wrong words", "See D-054 (an old title).", "See D-054 (verification gates sync on a live exchange).", 0},
+		{"wrong words after a comma", "As decided (D-054, an old title).", "As decided (D-054, verification gates sync on a live exchange).", 0},
+		{"wrong words wrapped across comment lines", "// as D-054 (an old\n// title) says", "// as D-054 (verification gates sync on a live exchange) says", 0},
 		{"wrong words in a new-form entry", newFormEntry("See D-001 (the language)."), newFormEntry("See D-001 (Go, not TypeScript/Node or Python)."), 0},
-		{"missing words in a new-form entry", newFormEntry("See D-054."), newFormEntry("See D-054 (Verification gates sync on a live exchange)."), 0},
+		{"missing words in a new-form entry", newFormEntry("See D-054."), newFormEntry("See D-054 (verification gates sync on a live exchange)."), 0},
 		{"a tombstone is left", newFormEntry("See D-076 (T)."), newFormEntry("See D-076 (T)."), 1},
 		{"a quotation is left", `The page says "D-054 (an old title)".`, `The page says "D-054 (an old title)".`, 1},
 		{"a title with a parenthesis is left", "See D-060 (an old title).", "See D-060 (an old title).", 1},
 		{"a title with a number is left in a new-form entry", newFormEntry("See D-140."), newFormEntry("See D-140."), 1},
+		{"a title naming a product keeps its capital", "See D-900 (an old title).", "See D-900 (Claude's desktop app installs cogmer).", 0},
+		{"a title opening with an abbreviation keeps its capitals", "See D-901 (an old title).", "See D-901 (ID tokens are signed).", 0},
 		{"words that pass are left alone", "See D-054 (gates sync), and D-001 (the language).", "See D-054 (gates sync), and D-001 (the language).", 0},
 	}
 	for _, c := range cases {
