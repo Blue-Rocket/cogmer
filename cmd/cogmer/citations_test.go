@@ -2,14 +2,14 @@ package main
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Blue-Rocket/cogmer/internal/citetitle"
 )
 
 // Every D-NNN, §N, BNN and <commit>:<path> cited anywhere in the repository
@@ -26,48 +26,16 @@ var (
 	specNumberedPoint = regexp.MustCompile(`^(\d+)\. `)
 )
 
-var documentCheckTests = map[string]bool{
-	"cmd/cogmer/writing_test.go":   true,
-	"cmd/cogmer/citations_test.go": true,
-	"cmd/cogmer/structure_test.go": true,
-}
-
 // citationSources returns every file that may cite a decision, a section or
 // a behavior, relative to the repository root. The test files for the writing
 // and citation checks are left out, because their cases cite things that do not
 // exist on purpose.
 func citationSources(t *testing.T) []string {
 	t.Helper()
-	var files []string
-	add := func(rel string) {
-		if !documentCheckTests[rel] {
-			files = append(files, rel)
-		}
-	}
-	for _, pattern := range []string{"*.md", "docs/*.md", "docs/decisions/*.md", "docs/work/*.md", "cmd/cogmer/*.go", "scripts/*"} {
-		matches, err := filepath.Glob(filepath.Join("../..", pattern))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range matches {
-			rel, _ := filepath.Rel("../..", m)
-			add(filepath.ToSlash(rel))
-		}
-	}
-	err := filepath.WalkDir("../../plugin", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if ext := filepath.Ext(path); !d.IsDir() && (ext == ".md" || ext == ".sh") {
-			rel, _ := filepath.Rel("../..", path)
-			add(filepath.ToSlash(rel))
-		}
-		return nil
-	})
+	files, err := citetitle.Sources("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(files)
 	return files
 }
 
@@ -191,6 +159,26 @@ func TestCitationProblemsCatchesEachKind(t *testing.T) {
 	for _, c := range cases {
 		if got := citationProblems(c.src, decisions, sections, behaviors, committed); len(got) != c.want {
 			t.Errorf("%q: got %d problems %q, want %d", c.src, len(got), got, c.want)
+		}
+	}
+}
+
+// Every citation of a new-form decision outside the log gives words of its title
+// as its few words (W-45). TestLaterDecisionsFollowTemplate checks the log, and
+// `go run ./cmd/citetitles` rewrites what either reports.
+func TestCitationsOfNewFormDecisionsUseTheirTitles(t *testing.T) {
+	heads := citetitle.Heads(readDecisionLog(t))
+	for _, rel := range citationSources(t) {
+		if strings.HasPrefix(rel, "docs/decisions/") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join("../..", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(data)
+		for _, p := range citetitle.Check(src, citetitle.Scope(src), heads) {
+			t.Errorf("%s:%d: %s; run go run ./cmd/citetitles %s", rel, p.Line, p.Message, p.ID)
 		}
 	}
 }

@@ -12,7 +12,11 @@ and how to run it.
 - **Use the `decisions` skill before proposing a change to how anything here works.**
   It finds the decisions in `docs/decisions/` that govern an area. They record why
   each choice was made, and the alternatives somebody would be likely to propose
-  again, and several choices that look awkward have something depending on them. Add an entry whenever a real choice about the system is made. Never
+  again, and several choices that look awkward have something depending on them. Add an
+  entry only for a choice that clears the bar in `docs/writing.md` (W-43, a new decision
+  clears the bar), and write it in the new form, which names no mechanism (W-44). Edit an
+  older entry only when a change has to, and judge it against the same bar first (W-46,
+  an old-form entry a change must edit is judged against the bar first). Never
   renumber: a reversed decision becomes a tombstone, and the reason for reversing it
   goes in the replacing decision's Rejected field.
 - **Read `docs/writing.md` before writing any document or commit message**, and
@@ -46,7 +50,10 @@ and how to run it.
 - **Corrections are clean replacements.** Leave no superseded text, and do not narrate
   what the old text said.
 - **Give every `§`, `D-NNN` and `B-NN` a few words**, such as "D-054 (verification
-  gates sync)" rather than "D-054", in conversation as well as in files.
+  gates synchronization)" rather than "D-054", in conversation as well as in files. In a
+  file, the few words for a new-form decision, and for any decision a new-form entry
+  cites, are words of its title, in its order, and `go run ./cmd/citetitles D-NNN`
+  rewrites them when a title changes (W-45).
 - **Use the words for people that `docs/writing.md` fixes (W-01).** Say user for
   someone using cogmer, colleague for another user in their room, and person only for
   a human as distinct from the model or a program. Never say developer, since a user
@@ -72,7 +79,7 @@ documents rot.
 | `docs/values.md` | what this project holds itself to |
 | `docs/patterns.md` | general patterns selected because they suit this project, each changing what a maintainer would do by default |
 | `docs/patterns-standard.md` | standard practices selected because they suit this project, read when designing a change |
-| `docs/decisions/` | smaller-grained detail too mundane or technical for the spec, necessary exceptions to it, and why (W-84) |
+| `docs/decisions/` | the choices beneath the spec, too mundane or technical for it, and necessary exceptions to it, each with why, and each new-form entry stated so that the choice outlasts the mechanism carrying it out (W-84) |
 | `docs/writing.md` | how a document is written, where a thing goes, and how the documents are checked |
 | a commit, cited as `<commit>:<path>` or `<commit>` (W-42 in `docs/writing.md`) | what we observed when we tried it, where no test can hold the evidence |
 | `cmd/cogmer/behaviors.go` | what someone else's software does that we rely on |

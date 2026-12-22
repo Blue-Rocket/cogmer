@@ -54,6 +54,10 @@ are grouped by section, with gaps, so that a new rule never renumbers an old one
 | W-40 | an entry records one decision | judgment |
 | W-41 | a decision never points to open work | checked |
 | W-42 | evidence is cited by the commit that recorded it | judgment |
+| W-43 | a new decision clears the bar, and says how in **Why a decision.** | judgment |
+| W-44 | a new-form decision names no mechanism, and its title no count or value | checked |
+| W-45 | a citation's few words are words of the cited decision's title | checked |
+| W-46 | an old-form entry a change must edit is judged against the bar first | judgment |
 | W-50 | an `open.md` item names the problem | judgment |
 | W-51 | a long `open.md` item holds detail of another kind | judgment |
 | W-52 | delete a finished `open.md` item, and say in the deleting commit what it found | judgment |
@@ -134,8 +138,8 @@ W-09. Cite only what you have checked exists.
 W-10. The mark § always names a section of the specification. Refer to a section of
 the same document in words: "section 4", not "§4".
 
-W-11. Give every reference a few words. "D-054 (verification gates sync)", not
-"D-054".
+W-11. Give every reference a few words. "D-054 (verification gates
+synchronization)", not "D-054". W-45 says where a decision's few words have to be words of its title.
 
 W-12. Use bullets only for real lists: options, steps in order, items to compare.
 Do not break an explanation into bullets.
@@ -250,22 +254,39 @@ where a maintainer would otherwise be likely to propose it again, in one sentenc
 
 ### A decision (a file in `docs/decisions/`)
 
-A decision entry reminds a reader what was decided and what persuaded us, in under a
+A decision entry reminds a reader what was chosen and what persuaded us, in under a
 minute. It is not the story of how the decision was reached, and what was observed
 on the way is cited under W-42.
 
 W-84 says how a decision relates to the specification.
 
+The log holds entries in two forms. An entry is in the new form when it holds **Why a
+decision.**, and every entry numbered above 455 is. The new form holds a choice and
+nothing that changes when the code carrying it out changes, because, in the
+maintainer's words on 2026-12-21, "The measure of a decision's fitness is its
+timelessness." An entry in the old form keeps the old form until a change has to edit
+the entry, and W-46 then decides whether the entry is rewritten in the new form, merged
+into another entry, or retired.
+
 ```markdown
-# D-NNN — <what was decided, as a statement>
+# D-NNN — <the choice, as a statement, with no count or value>
 
 **Date:** YYYY-MM-DD · **Status:** active | not built · **Areas:** <one or more>
 
-**Decision.** <Two or three plain sentences: what we do, and the reason that
-persuaded us. The first sentence must make sense on its own.>
+**Decision.** <What is chosen and the reason that persuaded us, in two or three plain
+sentences, in the terms the specification uses. The first sentence must make sense on
+its own.>
+
+**Why a decision.** <Which later changes this governs, and why no test, no code and no
+comment at one place could hold it instead.>
+
+**The maintainer's words.** <Where the choice was the maintainer's: their words, quoted,
+with the date, and the question when the words answer one.>
 
 **Rejected.**
 - *<Alternative.>* <Why not, in one or two sentences.>
+
+**Limits.** <What this does not decide.>
 
 **Revisit when** <a condition somebody could observe>.
 ```
@@ -279,15 +300,21 @@ for users, such as between two machines or at a real domain, is active too, and 
 says what has not been seen. A status read this way changes with the code, and not with the
 step that lets users reach the code.
 
-A new entry has no **Support.** An older entry that has one keeps it until somebody
-rewrites the entry. **Limits.** is rare: an entry has one only when something that
-nothing checks could hurt a reader who did not know it.
+Only an old-form entry has **Support.**, and an old-form entry that has the field keeps
+it until the entry is rewritten.
+**Limits.** is rare: an entry has one only when something that nothing checks could hurt
+a reader who did not know it, and it states only scope, what the entry does not decide.
 
-W-30. An entry follows this template: a **Date:** line whose status is "active" or
-"not built" and which ends with **Areas:**, a comma-separated list of one or more areas
-from `docs/decisions/areas.md`, then **Decision.**, an optional **Rejected.**, an optional
-**Limits.** and an optional **Revisit when**, in that order. An older entry may also have **Support.**
-after **Decision.** Omit an optional field when it has nothing to hold.
+W-30. An entry follows its form's template. Every entry opens with a **Date:** line
+whose status is "active" or "not built" and which ends with **Areas:**, a
+comma-separated list of one or more areas from `docs/decisions/areas.md`, and then has
+**Decision.** An entry in the new form then has **Why a decision.**, an optional **The
+maintainer's words.**, **Rejected.**, an optional **Limits.** and an optional **Revisit
+when**, in that order, and no **Support.** An entry in the old form has, after
+**Decision.**, an optional **Support.**, an optional **Rejected.**, an optional
+**Limits.** and an optional **Revisit when**, in that order. Omit an optional field when it has nothing to hold. Every entry numbered
+above 455 is in the new form, so that a new entry cannot be written in the old form by
+leaving out **Why a decision.**
 
 W-31. The title is the decision, not the topic: "`stop` finds a daemon by the
 addresses it holds", not "Stopping the daemon".
@@ -313,7 +340,9 @@ message under W-91, and cite that commit.
 
 W-36. **Rejected.** names an alternative only where a maintainer would otherwise be
 likely to propose it again, which is the test W-29 sets for a rule. An alternative
-that nobody would propose again is left out, and an entry with none omits the field.
+that nobody would propose again is left out. An old-form entry with none omits the
+field, and a new-form entry always has one, since W-43 records no choice without such
+an alternative.
 
 W-37. When a decision reverses an earlier one, the earlier entry is replaced by a
 tombstone. A tombstone keeps the number and the title, so that references to it
@@ -346,6 +375,22 @@ an order to do things in, becomes a tombstone of a third kind. A plan is ephemer
 **Status:** removed YYYY-MM-DD: a plan for the work, not a decision about the system (W-53).
 ```
 
+An entry that W-46 does not carry into the new form becomes a tombstone of a fourth or
+fifth kind. Neither reverses anything, so neither needs a **Rejected.** elsewhere, and
+each names the commit that holds the entry's last full text, for a reader holding a
+citation written against it:
+
+```markdown
+**Status:** merged YYYY-MM-DD into D-MMM (<words of its title>). Last full text: `<commit>:docs/decisions/<file>`.
+**Status:** retired YYYY-MM-DD to the code and tests that cite it. Last full text: `<commit>:docs/decisions/<file>`.
+```
+
+An entry is merged only into an entry in the new form that holds the merged entry's
+principle. A
+retired entry is cited by the code, the tests, the scripts or the plugin that now hold
+what it decided, each with a comment giving the reason, and a reader of that comment
+reaches the old text through the tombstone.
+
 W-38. When a later decision changes only part of an earlier one, rewrite the earlier
 entry so that it states only what still holds, and name the removed part in the
 later decision's **Rejected.** in the same way. A later decision that makes an
@@ -355,10 +400,14 @@ one. The later entry states only how it departs from the earlier one, and neithe
 restates the earlier one nor says where else it holds. An earlier entry then never has
 to name every exception made after it.
 
-W-39. When rewriting an entry, keep every fact, reference and number from the
-original, either in the entry or in the commit it now cites. Remove one
-only by saying in the commit message what was removed and why. An older entry
-rewritten to the current template drops its **Support.**, and the commit message says so.
+W-39. When rewriting an entry in its own form, keep every fact, reference and number
+from the original, either in the entry or in the commit it now cites. Remove one only
+by saying in the commit message what was removed and why. A rewrite into the new form
+keeps the choice, its reason, every alternative a maintainer would still propose and
+the maintainer's words, and leaves out what W-44 keeps out of the new form, once each
+fact it leaves out is held where W-43 sends it. Its commit message names the kinds of
+text left out and where each went, not each fact. The rewrite drops **Support.**, and the
+commit message names it among the kinds left out.
 
 W-40. An entry records one decision. A second decision, one that has alternatives
 of its own and could be reversed without reversing the first, gets its own entry.
@@ -388,6 +437,83 @@ needs no upkeep, while a retelling is a new set of claims about the run that eve
 edit has to check against the original again. A findings document kept in the tree
 is that retelling. A reader has to run `git show` to read the evidence, and evidence
 has to be committed before anything can cite it.
+
+W-43. A new decision is recorded only when it clears all four of these tests, and its
+**Why a decision.** says how it clears the first and the third:
+
+1. It governs more than one later change. A choice that one change makes and no later
+   change needs to know is that change's, and its commit message holds it.
+2. A maintainer would plausibly propose an alternative again, and **Rejected.** answers
+   it with a reason that still holds (W-36).
+3. Nothing at one place can hold it instead: not a test, not the code, and not a comment
+   beside the code it concerns. What one function, one file or one test carries is held
+   there, where the maintainer about to change it reads it.
+4. It stays true after the mechanism carrying it out is replaced. A statement that
+   changes when a value, a file, a page or a list of places changes is mechanism, which
+   W-44 keeps out.
+
+A choice that fails a test is not lost. It is written where its kind is kept: the reason
+for a value, a name or a step in a comment at the code, citing the decision it serves if
+one does; what the code must keep doing in a test whose name states it; what someone
+else's software does in the behavior registry; what a run showed in the commit that
+recorded it (W-42); a flow walked through step by step in `docs/explanations/`; a plan
+in `docs/open.md`. A choice that applies a decision already recorded, such as a new page
+following a rule the log holds, is an instance of that decision and takes no entry: the
+code that carries it out cites the decision. The bar answers what the maintainer asked
+for on 2026-12-21: "we need more gravity around why a new decision is justified and why
+an old decision's continuance is justified".
+
+W-44. An entry in the new form names no mechanism. Its title and its fields, other than
+the **Date:** line and **The maintainer's words.**, name no file, path, URL, flag, environment variable,
+function or other code, and hold no numeral outside a citation of a section, a decision,
+a behavior or a commit. A count, a value, a version, a date and a list of the places a
+rule covers each change while the choice stands, and each one written in an entry turns
+a change to the mechanism into a change to the decision. A value that is itself the
+choice is described by what it does, and the code holds it. A count spelled out in words
+breaks this rule as a numeral does, although the test cannot see it. The rule answers
+what the maintainer said on 2026-12-21: "I feel like the decisions are too granular,
+too prescriptive, to[o] enumerative."
+
+W-45. The few words of a citation of a decision (W-11) are words of the cited decision's
+title, in its order, with none added: "D-054 (verification gates synchronization)",
+whose title opens with those three words. A reader then finds the entry by its words,
+and a renamed title shows every citation that still glosses the old one. A commit that
+changes a decision's title, or rewrites an entry into the new form, runs
+`go run ./cmd/citetitles D-NNN` for that decision before the change is staged. The
+program replaces the few words of each citation this rule fails with the title itself,
+or adds the title where a new-form entry's first citation of a decision has none,
+reading the files and the citations as the checks below do. It lists each citation it
+leaves for a person: one that names a tombstone, one inside a quotation, one of a title
+holding a parenthesis, and, in a new-form entry, one of a title holding code or a
+number, which W-44 keeps out of it. A second run changes nothing. A
+person edits few words by hand only to shorten a replaced title to fewer of its words.
+The maintainer chose the replacement on 2026-12-22: "let's switch to your recommended
+new approach to decision recording, including use of deterministic replacement of
+citation titles". A new-form entry gives
+the few words at the first citation of each decision it cites, and cites no tombstone,
+but the entry that holds the tombstone's substance. Wherever else a new-form decision is
+cited with few words in parentheses, the same holds. A citation of an old-form decision
+outside a new-form entry answers only to W-11 and W-18 until that decision is rewritten.
+
+W-46. An old-form entry continues only while it would clear W-43 today. When a change
+has to edit one, because the change reverses it or part of it (W-37, W-38), splits it (W-40)
+or contradicts it, the entry is judged against W-43 first:
+
+- If it clears the bar, the same commit rewrites it in the new form under its own
+  number, together with each other decision the change has to edit for the same reason.
+  Entries that state the same principle are merged: the one most citations mean holds the
+  principle, and each other becomes a merged tombstone (W-37).
+- If it fails, what it holds moves where W-43 sends a choice that fails the bar, and the
+  entry becomes a retired tombstone, or a merged one when another entry holds what is
+  left of it (W-37).
+
+The commit says, for each entry judged, which way the judgment went and why. Nothing is
+rewritten only because it is old, and a change rewrites only the entries it has to
+edit. An edit that only keeps a citation resolving, or its few words true, does not
+change the entry and needs no judgment. The rule follows what the maintainer proposed on
+2026-12-21: "change the way we write decisions and the criteria for a new decision but
+only change the existing ones gradually as we run into conflicts that would best be
+solved by rewriting the decisions involved to match newer standards".
 
 ### An item in `docs/open.md`
 
@@ -539,8 +665,9 @@ commit, and a reader cannot tell a requirement from a report.
 W-84. The specification is upstream of the decisions, and cites none of them. It is
 more concerned with describing the system as the user experiences it, constraining
 the system's boundaries, and avoiding negative outcomes. Decisions are smaller
-grained: they fill in what is too mundane for the specification, or too concerned
-with minute technical detail. A decision need not relate to the specification; one
+grained: they record the choices beneath the specification that are too mundane or too
+technical for it, stated so that they outlast the mechanism carrying them out (W-44).
+A decision need not relate to the specification; one
 that does extends a requirement's implementation detail or details a necessary
 exception to it, and cites the requirement's § section. Nothing in this rule requires
 detail to be moved out of the specification. A requirement that pointed to a
@@ -645,7 +772,20 @@ Jira or Linear task. Every tombstone,
 whatever its number, must hold only its status line. A withdrawn entry must name the
 decision that replaced it, and that decision must have a **Rejected.**. A moved
 entry must name a rule or a heading this guide holds. A removed entry must say that it
-was a plan, with W-53.
+was a plan, with W-53. A merged entry must be merged into a new-form entry, with words
+of its title, and a retired entry must be cited by the code, the tests, the scripts or
+the plugin; each must name its own file as its last full text. On a new-form entry the
+test also checks W-44, reading code spans and links as well as prose and leaving out
+**The maintainer's words.**, and W-45. A new-form entry is required to have
+**Rejected.**, and no other part of W-43 is checked.
+
+`TestCitationsOfNewFormDecisionsUseTheirTitles`, in `citations_test.go`, checks W-45
+wherever else the citation check reads, joining a comment's lines so that a citation
+wrapped across them reads whole. Both tests read citations through
+`internal/citetitle`, which `cmd/citetitles` uses to rewrite them, so the program
+rewrites what the tests report and nothing else. The tests of both packages show the
+program rewriting each kind of failure that needs no judgment, and changing nothing on a
+second run.
 
 
 `TestDecisionFilesAreNamedForTheirHeadings`, in `cmd/cogmer/decisionlog_test.go`, checks
@@ -658,6 +798,11 @@ decision's number and a slug of its title, and that no number appears twice.
 the rule index above and the checks agree. Every rule in the index has a paragraph
 starting with its ID. Every rule marked checked is cited by some check's message,
 and every ID a check cites is in the index and marked checked.
+
+The `decision-consistency` skill, which has to run before a push that changes a decision, also reads
+the judgment rules for decisions that no test can: whether a changed old-form entry was
+judged under W-46, and which old-form entries in the changed decisions' areas nothing
+outside the log cites, as candidates for that judgment. It reports and changes nothing.
 
 The rules no test can decide are reviewed by the `writing-review` skill in
 `.claude/skills/writing-review/`, which a maintainer runs. Run it on a document

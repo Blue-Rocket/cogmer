@@ -18,7 +18,7 @@ var (
 )
 
 // ruleCheckFiles hold every check that reports a rule of docs/writing.md.
-var ruleCheckFiles = []string{"writing_test.go", "structure_test.go", "citations_test.go"}
+var ruleCheckFiles = []string{"writing_test.go", "structure_test.go", "citations_test.go", "../../internal/citetitle/citetitle.go"}
 
 func TestWritingRulesAreIndexed(t *testing.T) {
 	guide, err := os.ReadFile("../../docs/writing.md")

@@ -38,7 +38,7 @@ For each changed decision, read it whole, then gather:
 - where the decision is built: `rg -l 'D-NNN\b' cmd plugin scripts`, which finds the code and
   tests that cite it, and the open items that name it, with `rg -n 'D-NNN\b' docs/open.md`.
 
-Read the **Decision.**, **Rejected.** and **Limits.** of each. An area with many
+Read the **Decision.**, **Why a decision.**, **Rejected.** and **Limits.** of each. An area with many
 decisions is read by title first, and in full only where a title bears on the
 changed decision.
 
@@ -61,8 +61,13 @@ changed decision.
    decision, or be rewritten, and never ask whether it should. The question is only
    whether the later entry says it is an exception and cites the earlier one, and
    whether it states only how it departs from it.
-5. **A citation whose words do not match.** A cited decision's few words, or the fact
-   attributed to it, are not what that decision says (W-18).
+5. **A citation whose words do not match.** The fact attributed to a cited decision is
+   not what that decision says (W-18), or the few words of a citation of an old-form
+   decision do not describe that decision. `TestLaterDecisionsFollowTemplate` and
+   `TestCitationsOfNewFormDecisionsUseTheirTitles` check that the few words in a
+   new-form entry, and given for a new-form decision anywhere the citation check reads, are
+   words of the cited
+   title (W-45), so do not report those.
 6. **A limit crossed.** The changed decision relies on something another decision's
    **Limits.** says does not hold.
 7. **A status the code does not bear out.** A changed or cited decision says "not built"
@@ -75,7 +80,18 @@ changed decision.
    bears on is a question and not a finding, since a decision can govern a choice that no
    code names. Whether a decision is built in full is the person's to judge: say what the
    code covers and what the decision says, and stop there.
-8. **A "not built" decision nothing tracks.** A changed decision that is "not built", or a
+8. **An old-form entry edited and left in the old form.** A changed decision that is not
+   a tombstone has no
+   **Why a decision.**, and the change edits more than its citations' numbers and few
+   words. W-46 in `docs/writing.md` has a change that edits an old-form entry judge it
+   against W-43 first and rewrite, merge or retire it. Quote the edited text from
+   `git diff` and the entry's status line.
+9. **A new decision that may not clear the bar.** A decision the push adds, or rewrites in
+   the new form, has a **Why a decision.** that does not say which later changes it
+   governs, or why no test, code or comment at one place could hold it (W-43); or it would
+   change if a page, a value or a list of places changed, in words the test cannot see,
+   such as a count spelled out (W-44). Report it as a question, with the text.
+10. **A "not built" decision nothing tracks.** A changed decision that is "not built", or a
    "not built" decision a changed one cites or relies on, is named by no open item. An
    open item that mentions it only in passing does not track it: the item must say what
    would build it or why it waits. Report it as a question, with the lines of any item
@@ -85,11 +101,33 @@ changed decision.
 Look at only the changed decisions and the "not built" ones they cite or rely on. Do not
 sweep the status of every decision on each run.
 
+## 4. List old-form entries due a continuance judgment
+
+In each area of the changed decisions, list the active old-form entries that nothing outside
+the log cites, since a choice the code, the tests and the other documents never mention may
+not clear W-43 any longer:
+
+```
+for f in $(rg -l 'Status:\*\* (active|not built).*Areas:.*\b<area>\b' docs/decisions); do
+  rg -q '^\*\*Why a decision\.\*\*' "$f" && continue
+  id=$(basename "$f" | cut -c1-5)
+  rg -q --hidden -g '!.git' -g '!docs/decisions/**' -g '!docs/open.md' -g '!docs/work/**' \
+    -g '!internal/citetitle/**' -g '!cmd/cogmer/{writing,citations,structure,pushhook}_test.go' \
+    "\b$id\b" . && continue
+  rg -q -g "!$(basename "$f")" "\b$id\b" docs/decisions && echo "$id cited only by decisions" || echo "$id cited by nothing"
+done
+```
+
+The search leaves out open work, which cites what it concerns and is deleted, and the tests
+that use decision numbers as sample cases. These are candidates, not findings. Name each with its title, and for each say in one
+sentence whether it reads as still clearing W-43. Never rewrite or retire one: a change that
+has to edit an entry judges it (W-46), and the person decides whether to make such a change.
+
 Report a finding only when you can quote both texts. Report a reading that is
 arguable as a question. Do not report wording or style; the writing-review skill
 covers those.
 
-## 4. Record that the check ran, and report
+## 5. Record that the check ran, and report
 
 Record that this check ran for the decisions being pushed, whatever it found, so that
 the push hook lets the push through. The record is named for the tree of
@@ -103,4 +141,5 @@ d="$(git rev-parse --git-common-dir)/decision-consistency" && mkdir -p "$d" &&
 
 Then report, grouped by changed decision: each finding's kind from section 3, the two
 quotes with their files, and one or two sentences on what disagrees. Say which
-decisions were read and how many. End with the questions, if any.
+decisions were read and how many. List the candidates from section 4 after the findings,
+under their own heading. End with the questions, if any.
