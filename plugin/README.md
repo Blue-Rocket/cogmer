@@ -46,8 +46,10 @@ command says so in one line before its output.
 Each command first asks Codex for access to `~/.cogmer` and the network, and asks to run outside
 the sandbox only if that request is unavailable or refused, because cogmer keeps its files in
 `~/.cogmer` and talks to its program on this computer, which the sandbox does not allow. Allow it
-when Codex asks; depending on the chat's permissions, Codex may approve it itself. A command Codex runs
-inside the sandbox anyway does nothing and says so.
+when Codex asks; depending on the chat's permissions, Codex may approve it itself. Codex offers the
+request for access only with its `request_permissions_tool` feature on, which the install turns on;
+if you installed another way, run `codex features enable request_permissions_tool` and start a new
+session. A command Codex runs inside the sandbox anyway does nothing and says so.
 
 The first room command on a Codex version runs one isolated behavior-check turn.
 Run `cogmer doctor --host codex` to repeat it. This checks the local Codex runtime, not

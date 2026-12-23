@@ -49,7 +49,7 @@ func userOnFile() bool {
 
 // keepInstallNoticeVar is set by the install script for the `claude -p` session it runs, which
 // shows the person no hook's line, so that the mark is left for the first session that does
-// (D-425, the install script installs cogmer only through a host's own plugin commands).
+// (D-425, the install script installs cogmer only through a host's own commands).
 const keepInstallNoticeVar = "COGMER_KEEP_INSTALL_NOTICE"
 
 // takeInstallNotice returns the line for a first install that has finished and has not been

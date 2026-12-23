@@ -430,7 +430,7 @@ func TestAProgramThatHangsOnItsVersionDelaysNoSessionStartPastTheBound(t *testin
 
 // The install script's `claude -p` session shows the person no hook's line, so a session whose
 // environment sets COGMER_KEEP_INSTALL_NOTICE leaves the mark for the next session, in the
-// session-start hook and in the program (D-425, the install script installs cogmer only through a host's own plugin commands).
+// session-start hook and in the program (D-425, the install script installs cogmer only through a host's own commands).
 func TestASessionThatKeepsTheInstallNoticeLeavesTheMark(t *testing.T) {
 	bin := noticeStand(t)
 	_, home := cliHarness(t)
