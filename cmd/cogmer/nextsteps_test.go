@@ -21,7 +21,7 @@ func nextFrom(t *testing.T, m *machine) nextStepView {
 		t.Fatalf("the identity state holds no step: %v", err)
 	}
 	for k := range fields {
-		if k != "step" && k != "name" {
+		if k != "step" && k != "name" && k != "room" {
 			t.Errorf("the identity state's step carries %q, which the page does not show", k)
 		}
 	}
@@ -159,5 +159,34 @@ func TestTheIdentityPageShowsTheStepsWhenReloadedWhileTheyAreUnfinished(t *testi
 	// /cogmer:self-machines opens the page for the machines, which stepsOnLoad leaves to them.
 	if got := identityPageURL("machines"); !strings.HasSuffix(got, "/identity#machines") {
 		t.Errorf("the machines command opens %s", got)
+	}
+}
+
+// A user whom a colleague has invited and admitted, and who has no room of their own yet, is shown
+// the room waiting for them, by the name they know the colleague by, instead of the step of making
+// a room of their own.
+func TestTheIdentityStateShowsARoomOfferedToAUserWithNoRoom(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newMachine(t)
+	newCloudUser(t, b)
+	if _, err := b.d.actOnLink(mustParseLink(t, invitation), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.d.members.RecordOffer(Offer{RoomID: room.RoomID, RoomName: room.RoomName, Host: a.d.id.User}); err != nil {
+		t.Fatal(err)
+	}
+	want := nextStepView{Step: "offered", Name: b.d.members.ShownAs(a.d.id.User), Room: room.RoomName}
+	if want.Name == PeerName(a.d.id.User) {
+		t.Fatalf("the invited user knows the inviter only as the word pair %q", want.Name)
+	}
+	if n := nextFrom(t, b); n != want {
+		t.Errorf("with a room offered and none of their own the step is %+v; want %+v", n, want)
 	}
 }

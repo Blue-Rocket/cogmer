@@ -601,3 +601,9 @@ func fileHash(path string) (string, bool) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), true
 }
+
+// inEachHost is a cogmer command written for both hosts, for a line that the daemon or a page writes
+// and no one host's session prints, such as the daemon log or an error the identity page shows too.
+func inEachHost(command string) string {
+	return "/cogmer:" + command + " in Claude Code, or $cogmer " + command + " in Codex"
+}

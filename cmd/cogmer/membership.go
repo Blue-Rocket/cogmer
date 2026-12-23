@@ -321,7 +321,11 @@ func OpenMembership() (*Membership, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(membershipSchema); err != nil {
+	// The schema drops and makes its trigger afresh, so two processes opening the store at once,
+	// such as a command and the daemon it starts, could both drop it and then both make it. One
+	// transaction, which the store begins IMMEDIATE (sqliteWriteLock), makes each open's schema a
+	// single write the others wait for.
+	if err := execInTx(db, membershipSchema); err != nil {
 		return nil, fmt.Errorf("init membership: %w", err)
 	}
 	if err := migrateMembership(db); err != nil {
@@ -2375,4 +2379,17 @@ func (m *Membership) CachedGuestList(room string) (*GuestList, error) {
 	g.Enclave = m.IsEnclave(room)
 	g.Custodians = m.EnclaveCustodians(room)
 	return g, nil
+}
+
+// execInTx runs statements as one transaction, rolled back if any of them fails.
+func execInTx(db *sql.DB, statements string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(statements); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }

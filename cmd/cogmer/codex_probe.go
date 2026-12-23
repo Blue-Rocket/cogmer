@@ -104,8 +104,50 @@ func codexExecutable() string {
 	if path := os.Getenv("COGMER_CODEX_BIN"); path != "" {
 		return path
 	}
+	if _, err := exec.LookPath("codex"); err == nil {
+		return "codex"
+	}
+	if path := appCodex(); path != "" {
+		return path
+	}
 	return "codex"
 }
+
+// appCodexFolders are the app bundles that may carry a Codex of their own: the ChatGPT app and the
+// Codex app, installed for every user or for this one. They are the ones the install script searches
+// (packaging/install.sh, app_codex), so a user the script installed into the app's Codex is checked
+// with that same Codex.
+var appCodexFolders = func() []string {
+	home, _ := os.UserHomeDir()
+	folders := []string{"/Applications/ChatGPT.app", "/Applications/Codex.app"}
+	if home != "" {
+		folders = append(folders, filepath.Join(home, "Applications", "ChatGPT.app"), filepath.Join(home, "Applications", "Codex.app"))
+	}
+	return folders
+}
+
+// appCodex is the first Codex an app bundle carries that answers --version, or "" for none. The
+// layout inside a bundle is the app's own and has moved between releases, so the search is by name
+// under Contents, at the depths the install script also searches.
+func appCodex() string {
+	for _, app := range appCodexFolders() {
+		for _, pattern := range []string{"Contents/*/codex", "Contents/*/*/codex", "Contents/*/*/*/codex"} {
+			matches, _ := filepath.Glob(filepath.Join(app, pattern))
+			for _, c := range matches {
+				if info, err := os.Stat(c); err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
+					continue
+				}
+				if exec.Command(c, "--version").Run() == nil {
+					return c
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// noCodexLine is what the check says when this machine has no Codex to check, on PATH or in an app.
+const noCodexLine = "cogmer: no Codex was found on this machine, on PATH or in the ChatGPT or Codex app, so its behavior check did not run"
 
 func CodexVersion() string {
 	out, err := exec.Command(codexExecutable(), "--version").Output()
@@ -280,6 +322,10 @@ func logCodexProbeFailure(err error) {
 
 func EnsureCodexVerified() {
 	if strings.EqualFold(os.Getenv("COGMER_PREFLIGHT"), "off") {
+		return
+	}
+	if CodexVersion() == "unknown" {
+		fmt.Fprintln(os.Stderr, noCodexLine)
 		return
 	}
 	key := "codex:" + CodexVersion()

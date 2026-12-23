@@ -871,7 +871,9 @@ what it did, so that the user does not type it a second time.
 When the page has made the identity, or added the machine to it, and no such command is waiting, the
 page shows the steps to working with a colleague, making a room, inviting a colleague and letting them
 in, with only the next one open, and moves on by itself as the user takes each, so that a user whose
-identity was made with no session waiting sees only what the next step needs.
+identity was made with no session waiting sees only what the next step needs. A user whom a colleague
+has already invited and let in, and who has no room yet, is shown joining that colleague's room
+instead, by the name they know the colleague by, so that they do not make a room nobody else is in.
 
 The page shows the same steps whenever the user opens or reloads it before a colleague has joined
 them, with a way to the user's machines, and the machines once a colleague has joined, so that a user

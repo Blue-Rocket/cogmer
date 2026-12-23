@@ -331,10 +331,14 @@ async function done(kind){
 // itself as the user takes each step in their session.
 const stepOrder = ['room', 'invite', 'reply', 'joining', 'together'];
 let codex = false, shownStep = '';
-function nextOf(){ const n = (state && state.next) || {}; return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || ''}; }
+function nextOf(){
+  const n = (state && state.next) || {};
+  if(n.step === 'offered' && n.room) return {step: 'offered', name: n.name || '', room: n.room};
+  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || ''};
+}
 function showSteps(kind){
   const n = nextOf();
-  shownStep = n.step + '\n' + n.name;
+  shownStep = n.step + '\n' + n.name + '\n' + (n.room || '');
   show(stepsView(kind, n));
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
@@ -349,7 +353,7 @@ async function followSteps(kind, was){
   if(!document.hidden){
     try { state = await post('/identity/state'); } catch(e){}
     const n = nextOf();
-    if(n.step + '\n' + n.name !== was){ showSteps(kind); return; }
+    if(n.step + '\n' + n.name + '\n' + (n.room || '') !== was){ showSteps(kind); return; }
   }
   setTimeout(() => followSteps(kind, was), 3000);
 }
@@ -359,7 +363,23 @@ function cmdLine(shown, copied){
 }
 const tick = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>';
 function doneLine(what, rest){ return `<div class="doneline">${tick}<span><b>${esc(what)}</b>${rest ? ' ' + esc(rest) : ''}</span></div>`; }
+// offeredView is the step for a user a colleague has invited and admitted, with no room of their
+// own yet: they join the colleague's room from a session, rather than make one.
+function offeredView(n){
+  const Name = n.name || 'Your colleague', host = codex ? 'Codex' : 'Claude Code';
+  const out = [`<h1>${esc(Name)} invited you to ${esc(n.room)}</h1>
+    <p class="sub">A room links sessions, yours and your colleagues’. Each session sees what the others asked and what their assistant answered.</p>
+    <div class="steps"><div class="step"><h2>Join the room</h2>
+      <p>Open ${host} in the folder you are working in, and send:</p>
+      ${cmdLine(command('room-join') + ' ' + n.room, command('room-join') + ' ' + n.room)}
+      <button type="button" class="linkish" id="host">${codex ? 'Using Claude Code instead?' : 'Using Codex instead?'}</button>
+      <p class="hint">This page moves on by itself once a session joins.</p></div></div>`];
+  if(state.offerHosted) out.push(`<div class="card" style="margin-top:16px">${hostedPart('h2')}</div>`);
+  out.push('<button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>');
+  return out.join('');
+}
 function stepsView(kind, n){
+  if(n.step === 'offered') return offeredView(n);
   const at = stepOrder.indexOf(n.step), name = n.name || 'your colleague', Name = n.name || 'Your colleague';
   const host = codex ? 'Codex' : 'Claude Code', assistant = codex ? 'Codex' : 'Claude';
   const heads = {
