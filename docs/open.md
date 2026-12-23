@@ -58,6 +58,7 @@ D-457 (a Codex command asks Codex each time for the access cogmer needs beyond t
 - What a Codex chat in the app's default mode for a new install, "Approve for me", shows for the access request.
 - Whether allowing the access for the session, rather than once, spares the user a request at each later command.
 - Whether running the line again updates a plugin installed in the app's Codex. The offer to update that D-455 (every daemon reads the newest release's version) makes gives a Codex user the line to run again, which replaces the folder and adds the marketplace and the plugin again, and whether Codex then takes the new version is not seen.
+- Whether the notice that no Codex session has run the new version's hooks reaches a user who updated cogmer in Codex's own plugin controls. It appears once a Codex command of the new version has run, since that command records its version, and a user who updates and then sends nothing in Codex sees it only after their first command.
 - Whether Codex in the app reported correctly that the app's message box turned the URL in a filled-in prompt into a Markdown link. A prompt with a URL in it would then fail as a shell command.
 
 On the test Mac, opening the address the command gives in the browser and making the passkey there would answer the first, and a new install of the app would answer the second.

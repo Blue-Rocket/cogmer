@@ -39,4 +39,11 @@ if [ -n "${CODEX_SANDBOX:-}" ] || [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ];
     exit 0
   fi
 fi
+# The version of the plugin this command ran from is recorded, since Codex drops its trust in a
+# plugin's hooks at every update: the status and the daemon's page compare it with the version
+# each Codex hook's mark holds, and say so when no hook of this version has run. It runs no program.
+v=""
+if read -r v 2> /dev/null < "$CLAUDE_PLUGIN_ROOT/VERSION" && [ -n "$v" ] && [ -d "${COGMER_HOME:-$HOME/.cogmer}" ]; then
+  printf '%s\n' "$v" > "${COGMER_HOME:-$HOME/.cogmer}/codex-installed" 2> /dev/null || true
+fi
 exec bash "$CLAUDE_PLUGIN_ROOT/cli.sh" "$@"

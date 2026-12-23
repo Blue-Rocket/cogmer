@@ -2187,6 +2187,7 @@ func runWhoami() {
 	}
 	writeRestoredNotice(os.Stdout, id)
 	writeOutdatedPlugin(os.Stdout)
+	writeCodexHooksNotice(os.Stdout)
 	writeEgressNotice(os.Stdout)
 
 	running, answering := daemonVersionAt(addr())

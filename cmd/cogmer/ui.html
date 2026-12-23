@@ -831,10 +831,19 @@ function read(path){
   if(VIEW) return;
   const box=document.getElementById('update');
   post('/release',{}).then(st=>{
-    if(!st||!st.outdated) return;
+    if(!st) return;
     const div=document.createElement('div');
     const p=(t)=>{ const e=document.createElement('p'); e.textContent=t; return e; };
     const pre=(t)=>{ const e=document.createElement('pre'); e.textContent=t; return e; };
+    // No Codex hook of the version a Codex command last ran from has run, since Codex drops its
+    // trust in a plugin's hooks at every update; the daemon says so only when it applies.
+    if(st.codexHooks) div.append(p(st.codexHooks));
+    if(!st.outdated){
+      if(!div.childNodes.length) return;
+      box.replaceChildren(div);
+      box.hidden=false;
+      return;
+    }
     div.append(p('cogmer on this computer is '+st.version+', and the newest release is '+st.newest+'.'));
     if(st.update){
       div.append(p('If you installed cogmer from Claude\u2019s desktop app, this button opens a new Claude Code session there with the update filled in, for you to read and send. Claude may show a caution about running a prompt from a link.'));
@@ -849,6 +858,7 @@ function read(path){
       div.append(p('If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run this again in Terminal:'),
         pre(st.reinstall));
     }
+    if(st.retrust) div.append(p(st.retrust));
     div.append(p('A session started after the update runs '+st.newest+'.'));
     box.replaceChildren(div);
     box.hidden=false;

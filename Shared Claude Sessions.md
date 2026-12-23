@@ -3395,6 +3395,9 @@ Codex CLI and desktop users install the same cogmer plugin through Codex's plugi
 marketplace. The plugin carries host-specific hooks and a command skill, with
 the same program and daemon startup. Users review and trust Codex hooks
 through the host's own controls before those hooks can capture or inject anything.
+Codex asks the user to trust them again after every update of cogmer, and until they do, the status
+and the computer's own cogmer page say that no Codex session has run the new version's hooks and
+where to trust them.
 Codex commands use the cogmer skill with the room, peer and self command names.
 They bind the session that invoked them, never a session selected for the machine.
 In the ChatGPT or Codex app, cogmer runs in a Codex chat on the user's computer. A ChatGPT chat runs its
