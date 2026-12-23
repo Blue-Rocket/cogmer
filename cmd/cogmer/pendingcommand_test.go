@@ -135,6 +135,11 @@ func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
 	if !strings.Contains(out, "It then shows each next step, and nothing more is typed here.") || strings.Contains(out, "run this command again") {
 		t.Errorf("start with no identity said %q", out)
 	}
+	// start leaves nothing it was asked for undone, so it says where setup goes next, and never that
+	// nothing was done, which read as a failure beside the page it opened.
+	if !strings.HasPrefix(out, "Setup goes on in a page in your browser") || strings.Contains(out, "Nothing was done") {
+		t.Errorf("start with no identity began %q", out)
+	}
 }
 
 // On a computer whose identity exists, /cogmer:start opens the identity page, which shows the step the
