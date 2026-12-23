@@ -115,3 +115,20 @@ func TestB39DetectsACodexThatSandboxesItsHooks(t *testing.T) {
 		t.Error("a hook that could not write outside the sandbox passed")
 	}
 }
+
+func TestB40DetectsACodexThatDropsOrTurnsOnItsFeatureForAsking(t *testing.T) {
+	b := codexBehavior(t, "B40")
+	list := "agent_message_board                      under development  false\nrequest_permissions_tool                 under development  false\n"
+	if err := b.Check(&Probe{CodexAskingFeature: askingFeatureIn(list)}); err != nil {
+		t.Errorf("a Codex that lists the feature under development and off failed the check: %v", err)
+	}
+	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("agent_message_board  under development  false\n")}) == nil {
+		t.Error("a Codex whose list does not name the feature passed")
+	}
+	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("request_permissions_tool   stable   true\n")}) == nil {
+		t.Error("a Codex that turns the feature on by default passed")
+	}
+	if b.Check(&Probe{CodexAskingFeature: askingFeatureIn("request_permissions_tool   under development   true\n")}) == nil {
+		t.Error("a Codex that lists the feature on with no settings passed")
+	}
+}

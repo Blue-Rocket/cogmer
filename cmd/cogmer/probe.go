@@ -77,6 +77,10 @@ type Probe struct {
 	// CodexPluginSkills is the skills Codex offered when it loaded a plugin whose manifest names
 	// a skills folder of its own (B36).
 	CodexPluginSkills []string
+	// CodexAskingFeature is how Codex's command line lists request_permissions_tool with none of
+	// the user's settings: its stage and its state, such as "under development false", or empty
+	// when the list does not name it (B40).
+	CodexAskingFeature string
 	// MarketplaceUpdated is the version of a plugin Claude Code held after its marketplace's one
 	// commit was replaced by an unrelated one and the marketplace and plugin were updated, or why
 	// the probe could not tell (B37).
