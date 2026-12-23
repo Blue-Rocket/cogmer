@@ -3407,7 +3407,9 @@ the trust step learns why nothing is shared.
 Each cogmer command in Codex asks Codex for access to cogmer's own files and the network, or to run
 it outside the sandbox Codex keeps the model's commands in, with a reason the user can read, since cogmer keeps its own files and its program
 outside a chat's folder. Whether that is allowed is up to the chat's permissions: Codex approves such a
-request itself, asks the user, or refuses it. A command that
+request itself, asks the user, or refuses it. Codex offers the request for access only with a
+feature of its own turned on, which it leaves off by default, so the install turns that feature on
+and says so, and a command that can ask in neither way tells the user how to turn it on. A command that
 Codex runs without that access anyway does nothing, and says in one line to allow the request or to
 give the chat permissions that allow it, so that a user is never left with an error about cogmer's
 files. A page a command cannot open from the sandbox is opened by cogmer's program, which runs

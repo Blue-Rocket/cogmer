@@ -163,8 +163,15 @@ func keepCommandForIdentity(in taskIntent) bool {
 // it, and whether the command runs by itself once it is made.
 func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	kept := (in.Op == "create" || in.Op == "join" || in.Op == "link") && daemonAlreadyServing(addr()) && keepCommandForIdentity(in)
-	fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
-	fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
+	if in.Op == "start" {
+		// start is the way in, so nothing it was asked for is left undone: its words say where setup
+		// goes next rather than that nothing was done, which read as a failure beside the page opening.
+		fmt.Fprintln(w, "Setup goes on in a page in your browser, where you make your cogmer identity, once,")
+		fmt.Fprintln(w, "with a passkey.")
+	} else {
+		fmt.Fprintln(w, "Nothing was done yet: this needs your cogmer identity, which you make once, with a")
+		fmt.Fprintln(w, "passkey, in a page in your browser rather than here.")
+	}
 	fmt.Fprintln(w)
 	openPage(w, "")
 	fmt.Fprintln(w)

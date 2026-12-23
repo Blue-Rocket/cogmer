@@ -68,7 +68,12 @@ With Codex's `codex` command in a terminal, add the repository marketplace:
 ```sh
 codex plugin marketplace add Blue-Rocket/cogmer-plugin
 codex plugin add cogmer@blue-rocket
+codex features enable request_permissions_tool
 ```
+
+The third line turns on the Codex feature that lets a cogmer command ask you for the access it
+needs. Codex leaves it off and calls it under development, and without it Codex's default
+approvals refuse every way a cogmer command can ask.
 
 Then review cogmer's hooks and trust them, with `/hooks` in the Codex CLI or under Settings, then
 Hooks, in the ChatGPT or Codex app, start a new session, and send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
@@ -106,8 +111,9 @@ curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/inst
 ```
 
 The script is published with each release beside the plugin it installs. It installs cogmer only
-through the hosts' own plugin commands, fetches no program of its own and trusts no hooks for you,
-and you can read it at that address before running it.
+through the hosts' own commands, fetches no program of its own and trusts no hooks for you, and
+the one setting it changes is that Codex feature, with Codex's own command. You can read it at
+that address before running it.
 
 ## Use it from Claude Cowork
 

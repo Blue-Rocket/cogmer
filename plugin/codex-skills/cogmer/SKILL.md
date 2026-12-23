@@ -20,6 +20,10 @@ network, which the sandbox does not allow, so every cogmer command needs that ac
    permissions (`sandbox_permissions: "require_escalated"`) and the same reason as its justification.
 3. If the output says Codex ran the command inside its sandbox, relay that line to the user as it
    is and stop.
+4. If the `request_permissions` tool was not available and the escalated run was refused, run
+   nothing more. Tell the user that this Codex has its feature for asking turned off, and that
+   running `codex features enable request_permissions_tool` in a terminal, or the install line
+   again, turns it on, after which a new session can run the command.
 
 Never open a page the command prints yourself, in Codex's browser or a web preview. When the
 command says it opened the page, tell the user it is open in their browser. When it gives an

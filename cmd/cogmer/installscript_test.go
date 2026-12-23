@@ -18,7 +18,10 @@ const installScript = "../../packaging/install.sh"
 // installStub is a stand-in for a host's command line. It records where it ran and its
 // arguments, and whatever reached its standard input, using only the shell's builtins so that
 // PATH can hold the stubs alone. Adding a marketplace that is there succeeds, as Claude Code
-// 2.1.328 and Codex 0.163.0 both did on 2026-12-07.
+// 2.1.328 and Codex 0.163.0 both did on 2026-12-07. Its feature list holds Codex's
+// request_permissions_tool as Codex 0.179.0 listed it on 2026-12-23, under development and off
+// until it is enabled; a file "no-features" in the log makes the list fail, as on a Codex with no
+// features command, and "features-unlisted" leaves the feature out, as once Codex finishes it.
 const installStub = `#!/bin/sh
 printf '%s\t%s\t%s\n' "$STUB_HOST" "$PWD" "$*" >> "$STUB_LOG/calls"
 if [ -n "${COGMER_KEEP_INSTALL_NOTICE:-}" ]; then printf '%s %s\n' "$STUB_HOST" "$*" >> "$STUB_LOG/kept"; fi
@@ -27,6 +30,13 @@ case "$*" in
   "plugin marketplace add "*)
     if [ -e "$STUB_LOG/$STUB_HOST-added" ]; then echo "already added"; else : > "$STUB_LOG/$STUB_HOST-added"; fi ;;
   "-p "*) echo "Opened the page in your browser: http://127.0.0.1:4782/identity" ;;
+  "features list")
+    [ -e "$STUB_LOG/no-features" ] && exit 2
+    [ -e "$STUB_LOG/features-unlisted" ] && { echo "apply_patch_freeform                     stable             true"; exit 0; }
+    if [ -e "$STUB_LOG/$STUB_HOST-feature-on" ]; then on=true; else on=false; fi
+    echo "apply_patch_freeform                     stable             true"
+    echo "request_permissions_tool                 under development  $on" ;;
+  "features enable request_permissions_tool") : > "$STUB_LOG/$STUB_HOST-feature-on" ;;
 esac
 exit 0
 `
@@ -155,6 +165,11 @@ func expectedInstallCalls(t *testing.T, hosts ...string) []string {
 		}
 	}
 	for _, h := range hosts {
+		if h == "codex" {
+			want = append(want, "codex features list", "codex features enable request_permissions_tool")
+		}
+	}
+	for _, h := range hosts {
 		if h == "claude" {
 			want = append(want, "claude -p /cogmer:start")
 		}
@@ -167,7 +182,7 @@ const codexTrustStep = "run /hooks, review cogmer's hooks and trust them"
 // The script runs only each host's own commands for adding the marketplace and installing the
 // plugin, the ones the README gives, and starts cogmer with one Claude Code session in the home
 // folder, where no project's settings or hooks run. It never trusts Codex's hooks: it tells the
-// user to, and gives Codex no other command (D-425, the install script installs cogmer only through a host's own plugin commands).
+// user to, and gives Codex no other command but its own one that turns on its feature for asking (D-425, the install script installs cogmer only through a host's own commands).
 func TestTheInstallScriptRunsOnlyEachHostsOwnInstallCommands(t *testing.T) {
 	for name, hosts := range map[string][]string{
 		"both hosts":       {"claude", "codex"},
@@ -220,9 +235,16 @@ func TestTheInstallScriptCanRunAgain(t *testing.T) {
 		}
 	}
 	got, _ := r.calls(t)
-	once := expectedInstallCalls(t, "claude", "codex")
-	if want := append(append([]string{}, once...), once...); strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("two runs ran\n  %s\nwant the same commands twice:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	first := expectedInstallCalls(t, "claude", "codex")
+	// The second run finds Codex's feature on, and only lists it.
+	var again []string
+	for _, c := range first {
+		if c != "codex features enable request_permissions_tool" {
+			again = append(again, c)
+		}
+	}
+	if want := append(append([]string{}, first...), again...); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("two runs ran\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
 	r.leftNothing(t)
 }
@@ -293,7 +315,7 @@ func TestTheInstallScriptWithNoHostSaysSoAndFails(t *testing.T) {
 
 // With neither host on PATH, the script opens the page that explains the user's choices with the
 // operating system's opener, which reads nothing of a script piped to the shell, and still fails
-// (D-425, the install script installs cogmer only through a host's own plugin commands).
+// (D-425, the install script installs cogmer only through a host's own commands).
 func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -329,7 +351,7 @@ func TestTheInstallScriptWithNoHostOpensThePageThatExplainsTheChoices(t *testing
 // tab (D-454, Claude's desktop app installs cogmer from a prompt that a start page's button fills in
 // a new Code tab session), and a user with the ChatGPT or Codex app, when that app carries no Codex,
 // to the start page's steps for Codex, opening that part of the page. It runs no program an app
-// carries other than a Codex and still installs nothing (D-425, the install script installs cogmer only through a host's own plugin commands).
+// carries other than a Codex and still installs nothing (D-425, the install script installs cogmer only through a host's own commands).
 func TestTheInstallScriptWithNoHostSendsADesktopAppUserToTheStepsForTheirApp(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -491,7 +513,7 @@ func pluginArchive(t *testing.T, marker string) []byte {
 // Codex the app carries, which it finds by looking through the app (D-456, a user of the ChatGPT or
 // Codex app alone installs cogmer from a terminal with the app's Codex). It never runs Claude's
 // desktop app's programs, points a user who has that app too to its button, trusts no hooks, and
-// a second run gives the same result (D-425, the install script installs cogmer only through a host's own plugin commands).
+// a second run gives the same result (D-425, the install script installs cogmer only through a host's own commands).
 func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -522,8 +544,11 @@ func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing
 			"curl -fsSL -o " + folder + ".new.tar.gz https://codeload.github.com/" + repo + "/tar.gz/refs/heads/main",
 			"app-ChatGPT plugin marketplace add " + folder,
 			"app-ChatGPT plugin add " + plugin,
+			"app-ChatGPT features list",
 		}
-		want := append(append([]string{}, once...), once...)
+		// The first run turns Codex's feature for asking on, and the second finds it on.
+		first := append(append([]string{}, once...), "app-ChatGPT features enable request_permissions_tool")
+		want := append(first, once...)
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("claude app %v: the script ran\n  %s\nwant\n  %s", withClaude, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
@@ -584,5 +609,50 @@ func TestTheInstallScriptKeepsTheInstalledFolderWhenTheDownloadFails(t *testing.
 		if strings.Contains(c, "plugin ") {
 			t.Errorf("the script ran %q after the download failed", c)
 		}
+	}
+}
+
+// Codex's default approvals refuse every way a cogmer command asks for access, until Codex's
+// request_permissions_tool feature is on (D-457, a Codex command asks Codex each time for the
+// access cogmer needs beyond the sandbox). The script turns it on with Codex's own command, and
+// says so, only when Codex lists it off; says nothing when it is on or no longer listed; and says
+// what to run when Codex has no command to list its features.
+func TestTheInstallScriptTurnsOnCodexsFeatureForAskingOnlyWhenItIsOff(t *testing.T) {
+	const told = "Turning on Codex's request_permissions_tool feature"
+	const update = "Update Codex, then run: codex features enable request_permissions_tool"
+	for name, c := range map[string]struct {
+		marker       string
+		enable, says bool
+		updateLine   bool
+	}{
+		"off":        {"", true, true, false},
+		"on":         {"codex-feature-on", false, false, false},
+		"unlisted":   {"features-unlisted", false, false, false},
+		"no command": {"no-features", false, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInstallRun(t, "codex")
+			if c.marker != "" {
+				if err := os.WriteFile(filepath.Join(r.log, c.marker), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, errOut, err := r.run(t, "/bin/sh", false)
+			if err != nil {
+				t.Fatalf("the script failed: %v\n%s%s", err, out, errOut)
+			}
+			got, _ := r.calls(t)
+			enabled := strings.Contains(strings.Join(got, "\n"), "codex features enable request_permissions_tool")
+			if enabled != c.enable {
+				t.Errorf("with the feature %s, the script turned it on: %v, want %v\n  %s", name, enabled, c.enable, strings.Join(got, "\n  "))
+			}
+			if strings.Contains(out, told) != c.says {
+				t.Errorf("with the feature %s, the script said it turned it on: %v, want %v:\n%s", name, !c.says, c.says, out)
+			}
+			if strings.Contains(out, update) != c.updateLine {
+				t.Errorf("with the feature %s, the script said to update Codex: %v, want %v:\n%s", name, !c.updateLine, c.updateLine, out)
+			}
+			r.leftNothing(t)
+		})
 	}
 }

@@ -12,7 +12,7 @@
 - *Installing from a chat that a Codex link opens with the install prompt filled in, as Claude's desktop app installs from its Code tab (D-454, Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code tab session).* The chat such a link opens refused to write outside its sandbox, and refused to ask to, whatever the prompt said.
 - *Adding cogmer through the app's plugin page and its settings by hand.* It makes the user work through the app's settings, which the maintainer ruled out.
 - *Naming the place the app keeps its Codex.* Nothing documents that place and an update may move it, so the script looks through the app each time it runs and uses a Codex only when it answers.
-- *Telling a user of the Codex app alone to install Codex's command first.* The app carries a Codex, and installing a host for the user is what the install script does not do (D-425, the install script installs cogmer only through a host's own plugin commands).
+- *Telling a user of the Codex app alone to install Codex's command first.* The app carries a Codex, and installing a host for the user is what the install script does not do (D-425, the install script installs cogmer only through a host's own commands).
 
 **Limits.** This covers the apps as they install on macOS only. It does not decide where a Codex user trusts cogmer's hooks, which Codex asks of the user however cogmer is installed, or whether the app's chats run a plugin's hooks.
 
