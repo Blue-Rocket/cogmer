@@ -148,3 +148,7 @@ If this changes, a cogmer command that Codex ran inside its sandbox, where it ca
 
 If this changes, cogmer's hooks can no longer write ~/.cogmer or start and reach the daemon from a session in Codex's default sandbox, so nothing in the session is captured or shared, and a session whose hooks are trusted fails as one whose hooks never ran.
 
+### B40: Codex's command line lists its feature for asking the user for named access, and leaves it off by default
+
+If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for ~/.cogmer and the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.
+
