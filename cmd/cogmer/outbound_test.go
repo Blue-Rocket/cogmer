@@ -38,7 +38,7 @@ var outboundCalls = map[site]struct {
 	{"health.go", "exec.Command"}:                       {1, "starts this binary's doctor subcommand, detached, when the user asks for the whole check"},
 	{"daemonstart.go", "exec.Command"}:                  {1, "starts a daemon of this binary, detached, as the plugin's shell function does"},
 	{"cloudtask.go", "exec.Command"}:                    {1, "runs this binary's own create or join for a cloud task's session once its user approves the task"},
-	{"codex_probe.go", "exec.Command"}:                  {1, "asks the user's own codex for its version"},
+	{"codex_probe.go", "exec.Command"}:                  {2, "asks the user's own codex, on PATH or the one an app carries, for its version"},
 	{"codex_probe.go", "exec.CommandContext"}:           {1, "runs the user's own codex on a fixed behavior probe"},
 	{"codex_skillprobe.go", "exec.CommandContext"}:      {2, "runs the user's own codex to add a probe plugin to a Codex home made for the probe and to ask its app server for the skills it offers"},
 	{"doctor.go", "exec.Command"}:                       {1, "asks the user's own claude for its version"},

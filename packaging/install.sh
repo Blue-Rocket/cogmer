@@ -208,10 +208,12 @@ if [ "$codex_bin" = codex ]; then
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
   echo "for you. Start codex, run /hooks, review cogmer's hooks and trust them. Then, in a new"
   echo "session, run \$cogmer start."
+  echo "Codex asks you to trust them again after each update of cogmer, with /hooks."
 elif [ -n "$codex_bin" ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
   echo "for you. In the app, open Settings, then Hooks, review cogmer's hooks and trust them. Then"
   echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer start there. A"
   echo "ChatGPT chat cannot run cogmer, since it runs in OpenAI's cloud."
+  echo "Codex asks you to trust them again after each update of cogmer, in the same place."
 fi

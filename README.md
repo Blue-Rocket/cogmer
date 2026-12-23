@@ -77,7 +77,8 @@ approvals refuse every way a cogmer command can ask.
 
 Then review cogmer's hooks and trust them, with `/hooks` in the Codex CLI or under Settings, then
 Hooks, in the ChatGPT or Codex app, start a new session, and send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
-them nothing in a session is captured or shared. `$cogmer start` opens the same page as
+them nothing in a session is captured or shared. Codex asks you to trust them again after each update of
+cogmer, and `$cogmer self-status` and your computer's cogmer page say so until you do. `$cogmer start` opens the same page as
 `/cogmer:start` in Claude Code. Each cogmer command asks Codex for access to `~/.cogmer` and the
 network, or to run it outside its sandbox, since cogmer keeps its files there and talks to its
 program on your computer: allow it when Codex asks.

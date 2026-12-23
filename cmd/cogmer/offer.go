@@ -234,8 +234,7 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 			log.Printf("offer: %s was not written to your room list: %v", req.RoomName, err)
 		}
 	}
-	log.Printf("OFFER %s from %s — accept with /cogmer:room-join %s",
-		req.RoomName, PeerName(req.PeerID), req.RoomName)
+	log.Print(offerLogLine(d.members, req.RoomName, req.PeerID))
 	d.notify()
 	writeJSON(w, map[string]string{"status": "offered"})
 }
@@ -351,4 +350,13 @@ func (d *Daemon) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, sendOfferResponse{Delivered: true})
+}
+
+// offerLogLine is the daemon log's line for a room offered to this machine's user. It names the
+// colleague as the user knows them (D-316, a colleague the user has not named is shown by their claim
+// with the end of their key), and gives the command in the form of each host, since the daemon serves
+// sessions of both and the log is read outside any one of them.
+func offerLogLine(m *Membership, room, host string) string {
+	return fmt.Sprintf("OFFER %s from %s — accept it in a session with /cogmer:room-join %s in Claude Code, or $cogmer room-join %s in Codex",
+		room, m.ShownAs(host), room, room)
 }

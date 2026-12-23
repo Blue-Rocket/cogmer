@@ -133,6 +133,11 @@ func TestAUsersOwnComputerSaysHowToUpdateAnOlderPlugin(t *testing.T) {
 	if strings.Contains(text, "claude.ai") {
 		t.Errorf("a computer's status sends the user to claude.ai: %q", text)
 	}
+	// Codex trusts a plugin's hooks for the installed folder as a whole, so every update drops the
+	// trust, and the status says so wherever it tells a Codex user how to update.
+	if !strings.Contains(text, codexHooksAgain) || st.Retrust != codexHooksAgain {
+		t.Errorf("the status or the state does not say Codex asks to trust the hooks again: %q, %+v", text, st)
+	}
 }
 
 // The update command downloads the newest release's archive with no git, replaces the folder only
@@ -171,7 +176,7 @@ func TestTheUpdateCommandUpdatesTheFolderWithNoGit(t *testing.T) {
 func TestTheDaemonsPageOffersTheUpdateButton(t *testing.T) {
 	page := string(uiPage)
 	for _, want := range []string{`<div id="update" hidden></div>`, "if(VIEW) return;", "post('/release',{})",
-		"'claude://code/new?q='+encodeURIComponent(st.update)", "Update cogmer", "claude plugin update cogmer@blue-rocket", "pre(st.reinstall)"} {
+		"'claude://code/new?q='+encodeURIComponent(st.update)", "Update cogmer", "claude plugin update cogmer@blue-rocket", "pre(st.reinstall)", "p(st.retrust)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}

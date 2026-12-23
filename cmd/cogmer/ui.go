@@ -1137,7 +1137,7 @@ func (d *Daemon) watchRelay() {
 	// Said once the absence has lasted three checks, and then at the slow repeat.
 	if time.Since(w.detached) >= 3*w.cheapEvery && time.Since(w.reported) >= downRepeat {
 		w.reported = time.Now()
-		log.Printf("relay: this daemon has not been attached to a relay for %s, so colleagues cannot reach it. /cogmer:self-restart restarts it.", roughDuration(time.Since(w.detached)))
+		log.Printf("relay: this daemon has not been attached to a relay for %s, so colleagues cannot reach it. %s restarts it.", roughDuration(time.Since(w.detached)), inEachHost("self-restart"))
 	}
 }
 
@@ -1181,8 +1181,8 @@ func (d *Daemon) noteSelfResult(sc SelfCheck) {
 	w.failErr = sc.Error
 	if first || time.Since(w.reported) >= downRepeat {
 		w.reported = time.Now()
-		log.Printf("relay: this daemon cannot be reached through its relay (%s), so colleagues cannot reach it. It has failed this check for %s. /cogmer:self-restart restarts it.",
-			shortReason(sc.Error), roughDuration(time.Since(w.failSince)))
+		log.Printf("relay: this daemon cannot be reached through its relay (%s), so colleagues cannot reach it. It has failed this check for %s. %s restarts it.",
+			shortReason(sc.Error), roughDuration(time.Since(w.failSince)), inEachHost("self-restart"))
 	}
 }
 

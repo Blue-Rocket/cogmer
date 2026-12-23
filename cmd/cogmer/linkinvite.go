@@ -267,7 +267,7 @@ func (d *Daemon) makeLinkInvitation(roomID, label string, now time.Time) (string
 	if err := d.members.NameFree(label, ""); err != nil {
 		var taken *NameTakenError
 		if errors.As(err, &taken) {
-			return "", fmt.Errorf("you already call a colleague %s; to invite them, run /cogmer:room-invite %s, which needs no link", label, label)
+			return "", fmt.Errorf("you already call a colleague %s; to invite them, which needs no link, run %s", label, inEachHost("room-invite "+label))
 		}
 		return "", err
 	}
@@ -386,7 +386,9 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 			a.Notes = append(a.Notes, fmt.Sprintf("You call the colleague with this key %s, and the invitation says they call themselves %s.", l, claimed))
 		}
 	}
-	a.Notes = append(a.Notes, "Confirm only an invitation that reached you from "+from+", in a chat or email you share with them. Confirming records them as a colleague you verified by link, and gives you a reply to send back the same way.")
+	// The signing page says before this answer to confirm only an invitation that reached the user from
+	// the colleague (web/sign/link.js), so the note says only what confirming does.
+	a.Notes = append(a.Notes, "Confirming records "+from+" as a colleague you verified by link, and gives you a reply to send back the same way.")
 	return a
 }
 

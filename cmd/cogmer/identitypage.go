@@ -210,12 +210,15 @@ type identityState struct {
 // room, "invite" with a room and nobody invited, "reply" while an invitation by link awaits its
 // reply, "joining" once a colleague is on a room's guest list, and "together" once a machine of a
 // colleague has joined a room (D-429, with no command waiting, the identity page shows the next
-// step of making a room, inviting a colleague and letting them in). Name is whom the invitation is
-// for, or the colleague, as the user sees them. It says nothing else about the rooms, so that the
-// page is given only what it shows.
+// step of making a room, inviting a colleague and letting them in). Before any room, a room a
+// colleague has offered the user is "offered" instead of "room". Name is whom the invitation is
+// for, or the colleague, as the user sees them, and Room is the offered room's name, which the
+// command to join it needs. It says nothing else about the rooms, so that the page is given only
+// what it shows.
 type nextStepView struct {
 	Step string `json:"step"`
 	Name string `json:"name,omitempty"`
+	Room string `json:"room,omitempty"`
 }
 
 // distributionVar names the repository the plugin is published from, which the plugin sets from
@@ -303,6 +306,13 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 	// (D-443, the user's first machine is their default machine until the user designates another).
 	rooms, err := d.members.SessionRooms()
 	if err != nil || len(rooms) == 0 {
+		// A user a colleague has invited and admitted joins that colleague's room rather than making
+		// one of their own, so a room offered to them is the step until a session here joins a room.
+		if offers := d.members.Offers(); err == nil && len(offers) > 0 {
+			sort.Slice(offers, func(i, j int) bool { return offers[i].RoomName < offers[j].RoomName })
+			o := offers[0]
+			return nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName}
+		}
 		return nextStepView{Step: "room"}
 	}
 	own := map[string]bool{d.id.User: true, d.id.PeerID: true}

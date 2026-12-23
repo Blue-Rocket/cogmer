@@ -179,6 +179,10 @@ func expectedInstallCalls(t *testing.T, hosts ...string) []string {
 
 const codexTrustStep = "run /hooks, review cogmer's hooks and trust them"
 
+// codexTrustAgain is what the script says on every Codex route, since Codex drops its trust in a
+// plugin's hooks at every update.
+const codexTrustAgain = "Codex asks you to trust them again after each update of cogmer"
+
 // The script runs only each host's own commands for adding the marketplace and installing the
 // plugin, the ones the README gives, and starts cogmer with one Claude Code session in the home
 // folder, where no project's settings or hooks run. It never trusts Codex's hooks: it tells the
@@ -218,6 +222,10 @@ func TestTheInstallScriptRunsOnlyEachHostsOwnInstallCommands(t *testing.T) {
 			hasCodex := hosts[len(hosts)-1] == "codex"
 			if strings.Contains(out, codexTrustStep) != hasCodex {
 				t.Errorf("with %s, the step to trust Codex's hooks was printed %v, want %v:\n%s",
+					name, !hasCodex, hasCodex, out)
+			}
+			if strings.Contains(out, codexTrustAgain) != hasCodex {
+				t.Errorf("with %s, the line that Codex asks again after an update was printed %v, want %v:\n%s",
 					name, !hasCodex, hasCodex, out)
 			}
 			r.leftNothing(t)
@@ -529,7 +537,7 @@ func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing
 			if err != nil {
 				t.Fatalf("claude app %v: the script failed: %v\n%s%s", withClaude, err, out, errOut)
 			}
-			for _, s := range []string{codex, "$cogmer start", "trust them"} {
+			for _, s := range []string{codex, "$cogmer start", "trust them", codexTrustAgain} {
 				if !strings.Contains(out, s) {
 					t.Errorf("claude app %v: the script did not say %q:\n%s", withClaude, s, out)
 				}

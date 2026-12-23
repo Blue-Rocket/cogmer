@@ -41,7 +41,9 @@ The skill runs only when invoked. It obtains this session's identity from the to
 process environment, so running a command from a terminal cannot choose a session
 on your behalf. Review the hooks when Codex says they need trust; until trusted,
 no prompts or responses are captured and no colleague's turns reach the model, and each
-command says so in one line before its output.
+command says so in one line before its output. Codex asks you to trust the hooks again after each update
+of cogmer, and `$cogmer self-status` and this computer's cogmer page say so until a session runs
+them.
 
 Each command first asks Codex for access to `~/.cogmer` and the network, and asks to run outside
 the sandbox only if that request is unavailable or refused, because cogmer keeps its files in

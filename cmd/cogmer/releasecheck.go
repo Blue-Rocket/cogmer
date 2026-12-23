@@ -9,6 +9,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -124,11 +126,13 @@ func (d *Daemon) RunReleaseCheck(ctx context.Context, url string, every time.Dur
 // is run again (D-456, a user of the ChatGPT or Codex app alone installs cogmer from a terminal with
 // the app's Codex).
 type releaseState struct {
-	Version   string `json:"version"`
-	Newest    string `json:"newest,omitempty"`
-	Outdated  bool   `json:"outdated,omitempty"`
-	Update    string `json:"update,omitempty"`
-	Reinstall string `json:"reinstall,omitempty"`
+	Version    string `json:"version"`
+	Newest     string `json:"newest,omitempty"`
+	Outdated   bool   `json:"outdated,omitempty"`
+	Update     string `json:"update,omitempty"`
+	Reinstall  string `json:"reinstall,omitempty"`
+	Retrust    string `json:"retrust,omitempty"`
+	CodexHooks string `json:"codexHooks,omitempty"`
 }
 
 func (d *Daemon) releaseState() releaseState {
@@ -137,6 +141,10 @@ func (d *Daemon) releaseState() releaseState {
 	if st.Outdated && !d.isTask() {
 		st.Update = updatePrompt(os.Getenv(distributionVar))
 		st.Reinstall = installLine(os.Getenv(distributionVar))
+		st.Retrust = codexHooksAgain
+	}
+	if !d.isTask() {
+		st.CodexHooks = codexHooksNotice(d.home)
 	}
 	return st
 }
@@ -210,8 +218,13 @@ func outdatedPluginText(plugin, newest, reinstall string, cloud bool) string {
 		"Claude's desktop app, press Update cogmer on this computer's cogmer page, http://%s/. If you\n"+
 		"installed it in a terminal, run `claude plugin marketplace update %s` and then\n"+
 		"`claude plugin update %s`, or update cogmer in Codex's plugin controls. A session started\n"+
-		"after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, newest) + reinstallText(reinstall)
+		"after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, newest) + reinstallText(reinstall) + codexHooksAgain + "\n"
 }
+
+// codexHooksAgain is what the status and the page say to a user who updates cogmer in Codex. Codex
+// trusts a plugin's hooks for the installed folder as a whole, and every release changes files in it,
+// so every update drops the trust and Codex asks again.
+const codexHooksAgain = "If you update cogmer in Codex, Codex then asks you to trust cogmer's hooks again: Settings, then Hooks, in the app, or /hooks in the CLI."
 
 // reinstallText is the status's line for a plugin installed in the Codex the ChatGPT or Codex app
 // carries, or "" when there is no line to give.
@@ -232,5 +245,47 @@ func writeOutdatedPlugin(w io.Writer) {
 	}
 	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest, st.Reinstall, inCloudContainer()); text != "" {
 		fmt.Fprintf(w, "\n%s", text)
+	}
+}
+
+// codexInstalledFile is the file in the state directory where a Codex command records the version of
+// the plugin it ran from, and codex-hooks/ holds a mark for each Codex session whose hooks ran, holding
+// the version of the plugin those hooks ran from (D-433, a Codex command tells a session whose cogmer
+// hooks have not run by a mark its prompt hook leaves).
+const codexInstalledFile = "codex-installed"
+
+// codexHooksNotice says, or is "", that no Codex hook of the version a Codex command last ran from has
+// run. Codex trusts a plugin's hooks for its installed folder as a whole, so an update drops the trust
+// until the user gives it again, and every Codex session meanwhile shares nothing. Codex's source shows
+// it in codex-rs/hooks/src/engine/plugin_fingerprint.rs, and the Mac mini showed it on an update from
+// 0.11.23 to 0.11.24; no probe checks it, since a probe cannot trust hooks without the user. The signal is
+// cogmer's own: a user who has run no Codex command has no record and is told nothing, and the notice
+// clears once a hook of that version or a newer one marks its session.
+func codexHooksNotice(home string) string {
+	b, err := os.ReadFile(filepath.Join(home, codexInstalledFile))
+	installed := strings.TrimSpace(string(b))
+	want := versionNumbers(installed)
+	if err != nil || want == nil {
+		return ""
+	}
+	entries, _ := os.ReadDir(filepath.Join(home, "codex-hooks"))
+	for _, e := range entries {
+		m, err := os.ReadFile(filepath.Join(home, "codex-hooks", e.Name()))
+		if err != nil {
+			continue
+		}
+		if have := versionNumbers(strings.TrimSpace(string(m))); have != nil && !versionLess(have, want) {
+			return ""
+		}
+	}
+	return "No Codex session has run cogmer's hooks since cogmer " + installed + " was installed in Codex, so Codex sessions " +
+		"capture and share nothing. Codex asks you to trust a plugin's hooks again after each update: trust cogmer's in " +
+		"Settings, then Hooks, in the app, or with /hooks in the CLI, and start a new session."
+}
+
+// writeCodexHooksNotice is the status's line when no Codex hook of the installed version has run.
+func writeCodexHooksNotice(w io.Writer) {
+	if text := codexHooksNotice(homeDir()); text != "" {
+		fmt.Fprintf(w, "\n%s\n", text)
 	}
 }
