@@ -144,7 +144,7 @@ func (d *Daemon) releaseState() releaseState {
 		st.Retrust = codexHooksAgain
 	}
 	if !d.isTask() {
-		st.CodexHooks = codexHooksNotice(d.home)
+		st.CodexHooks = codexHooksNotice(d.homeDirectory())
 	}
 	return st
 }
@@ -216,9 +216,9 @@ func outdatedPluginText(plugin, newest, reinstall string, cloud bool) string {
 	}
 	return fmt.Sprintf("cogmer on this computer is %s, and the newest release is %s. If you installed cogmer from\n"+
 		"Claude's desktop app, press Update cogmer on this computer's cogmer page, http://%s/. If you\n"+
-		"installed it in a terminal, run `claude plugin marketplace update %s` and then\n"+
-		"`claude plugin update %s`, or update cogmer in Codex's plugin controls. A session started\n"+
-		"after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, newest) + reinstallText(reinstall) + codexHooksAgain + "\n"
+		"installed it in Claude Code in a terminal, run `claude plugin marketplace update %s` and then\n"+
+		"`claude plugin update %s`, and in Codex in a terminal, `codex plugin marketplace upgrade %s`.\n"+
+		"A session started after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, folderMarketplace, newest) + reinstallText(reinstall) + codexHooksAgain + "\n"
 }
 
 // codexHooksAgain is what the status and the page say to a user who updates cogmer in Codex. Codex

@@ -360,8 +360,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
 ## Updating
 
 Manage plugin updates through the host where you installed cogmer. The marketplace
-commands and desktop controls below apply to Claude Code. Codex users manage cogmer
-through Codex’s plugin controls.
+commands and desktop controls below apply to Claude Code. In Codex in a terminal, run
+`codex plugin marketplace upgrade blue-rocket`, which brings cogmer's newest release from its
+marketplace. If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run the
+start page's install line again in Terminal.
 
 Releases are published only to the marketplace `Blue-Rocket/cogmer-plugin`. If you added
 cogmer's source repository, `Blue-Rocket/cogmer`, as a marketplace, remove that marketplace and

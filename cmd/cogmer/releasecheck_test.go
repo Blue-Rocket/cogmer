@@ -42,7 +42,7 @@ func TestACloudSessionSaysWhenItsPluginIsOlderThanTheNewestRelease(t *testing.T)
 	real := version
 	version = "0.11.2"
 	t.Cleanup(func() { version = real })
-	d := &Daemon{}
+	d := &Daemon{home: t.TempDir()}
 	if st := d.releaseState(); st.Outdated || st.Newest != "" {
 		t.Errorf("before any read the state is %+v", st)
 	}
@@ -125,7 +125,7 @@ func TestAUsersOwnComputerSaysHowToUpdateAnOlderPlugin(t *testing.T) {
 	}
 	text := strings.Join(strings.Fields(outdatedPluginText("0.11.2", "0.11.4", reinstall, false)), " ")
 	for _, want := range []string{reinstall, "ChatGPT or Codex app", "cogmer on this computer is 0.11.2", "newest release is 0.11.4", "press Update cogmer",
-		"http://" + addr() + "/", "claude plugin marketplace update blue-rocket", "claude plugin update cogmer@blue-rocket", "Codex's plugin controls"} {
+		"http://" + addr() + "/", "claude plugin marketplace update blue-rocket", "claude plugin update cogmer@blue-rocket", "codex plugin marketplace upgrade blue-rocket"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the status lacks %q: %q", want, text)
 		}
@@ -176,7 +176,7 @@ func TestTheUpdateCommandUpdatesTheFolderWithNoGit(t *testing.T) {
 func TestTheDaemonsPageOffersTheUpdateButton(t *testing.T) {
 	page := string(uiPage)
 	for _, want := range []string{`<div id="update" hidden></div>`, "if(VIEW) return;", "post('/release',{})",
-		"'claude://code/new?q='+encodeURIComponent(st.update)", "Update cogmer", "claude plugin update cogmer@blue-rocket", "pre(st.reinstall)", "p(st.retrust)"} {
+		"'claude://code/new?q='+encodeURIComponent(st.update)", "Update cogmer", "claude plugin update cogmer@blue-rocket", "codex plugin marketplace upgrade blue-rocket", "pre(st.reinstall)", "p(st.retrust)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}

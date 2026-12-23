@@ -852,8 +852,10 @@ function read(path){
       a.href='claude://code/new?q='+encodeURIComponent(st.update);
       div.append(a,p('Or paste this into a new Claude Code session:'),pre(st.update));
     }
-    div.append(p('If you installed cogmer in a terminal, run these, or update cogmer in Codex\u2019s plugin controls:'),
-      pre('claude plugin marketplace update blue-rocket\nclaude plugin update cogmer@blue-rocket'));
+    div.append(p('If you installed cogmer in Claude Code in a terminal, run these:'),
+      pre('claude plugin marketplace update blue-rocket\nclaude plugin update cogmer@blue-rocket'),
+      p('If you installed it in Codex in a terminal, run this:'),
+      pre('codex plugin marketplace upgrade blue-rocket'));
     if(st.reinstall){
       div.append(p('If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run this again in Terminal:'),
         pre(st.reinstall));

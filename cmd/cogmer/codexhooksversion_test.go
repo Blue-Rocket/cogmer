@@ -101,6 +101,19 @@ func TestTheStatusSaysWhenNoCodexHookOfTheInstalledVersionHasRun(t *testing.T) {
 	}
 }
 
+// A daemon as the program builds it names no home of its own and reads the state directory, so the
+// notice on its page comes from the record there. The test below sets the daemon's home, which hid a
+// page that read the empty field and so never showed the notice outside a test.
+func TestTheDaemonsPageReadsTheRecordFromTheStateDirectoryWhenItNamesNoHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COGMER_HOME", home)
+	writeFile(t, filepath.Join(home, codexInstalledFile), []byte("0.11.25\n"))
+	d := &Daemon{}
+	if st := d.releaseState(); st.CodexHooks == "" {
+		t.Errorf("a daemon that names no home of its own leaves the notice off its page: %+v", st)
+	}
+}
+
 // The daemon's answer to its page carries the notice, and the page shows it whether or not the
 // plugin is older than the newest release.
 func TestTheDaemonsPageShowsTheCodexHooksNotice(t *testing.T) {
