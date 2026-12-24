@@ -176,10 +176,27 @@ func (d *Daemon) recordMachineAddrs(addrs []machineAddr) {
 // machine's request, and its tables when the lists changed.
 func (d *Daemon) ingestSelfRecords(p selfListsPayload) {
 	user := d.id.User
+	// Custody records and removals are kept, and each new removal applied to the user's lists,
+	// before the changes to the lists that came with them, so that a change of a removed machine
+	// that arrives with its removal is not carried (D-458, a removed machine's changes to the
+	// user's lists are signed again by the user's other machines).
+	var lists []selfRecord
 	for _, r := range p.Records {
+		if r.Kind == RecordList {
+			lists = append(lists, r)
+			continue
+		}
 		if !knownSelfKind(r.Kind) {
 			continue
 		}
+		if _, _, err := d.members.PutIdentityRecord(r.Kind, user, r.Body); err != nil {
+			log.Printf("lists: a record was not kept: %v", err)
+		}
+	}
+	if err := d.members.applyRemovals(d.id); err != nil {
+		log.Printf("lists: a removal was not applied to the user's lists: %v", err)
+	}
+	for _, r := range lists {
 		if _, _, err := d.members.PutIdentityRecord(r.Kind, user, r.Body); err != nil {
 			log.Printf("lists: a record was not kept: %v", err)
 		}

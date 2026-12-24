@@ -524,7 +524,7 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 		if !knownSelfKind(r.Kind) {
 			continue
 		}
-		if _, _, err := d.members.PutIdentityRecord(r.Kind, id.User, r.Body); err != nil {
+		if _, _, err := d.keepUserRecord(r.Kind, id.User, r.Body); err != nil {
 			log.Printf("cloud: a record of your lists was not kept: %v", err)
 		}
 	}

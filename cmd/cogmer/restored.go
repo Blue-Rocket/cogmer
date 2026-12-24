@@ -273,7 +273,7 @@ func (d *Daemon) keepRestore(p restorePair) error {
 	if err != nil {
 		return err
 	}
-	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, d.id.User, raw); err != nil {
+	if _, _, err := d.keepUserRecord(RecordRemoval, d.id.User, raw); err != nil {
 		return err
 	}
 	if err := d.oweFiling(p.Retirement.Hash()); err != nil {
