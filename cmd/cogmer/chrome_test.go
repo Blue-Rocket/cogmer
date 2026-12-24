@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -76,6 +77,11 @@ type chromeSite struct {
 	// until a wake ping arrives, and wakes counts the pings.
 	asleep bool
 	wakes  int
+	// relayConns are the connections a page holds through a cloud session's page's relay, which
+	// pause ends.
+	relayConns []net.Conn
+	// dialAs is the key a cloud session's page's relay dials in place of the one the page asks for.
+	dialAs string
 }
 
 // serve has the site answer at host with h.
@@ -472,7 +478,9 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
 	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your new machine, hosted by")`)
+	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your new machine, hosted by")`+
+		// The card names the machine on one line.
+		` && /(^|\n)Name: \S/.test(document.body.innerText)`)
 	// One tap signs the first run's records together (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))

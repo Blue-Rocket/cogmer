@@ -31,15 +31,30 @@ export async function askTask(request) {
 // three days away.
 export function checkTaskAsk(ask, now = Date.now()) {
   const r = ask && ask.record;
-  if (!r || r.scheme !== TASK_SCHEME || r.assertion) throw new Error('the task asked to sign something other than its own certificate');
-  if (typeof r.session !== 'string' || !r.session) throw new Error('the task named no key');
+  if (!r || r.scheme !== TASK_SCHEME || r.assertion) throw new Error('the session asked to sign something other than its own certificate');
+  if (typeof r.session !== 'string' || !r.session) throw new Error('the session named no key');
   const until = Date.parse(r.expires);
-  if (!(until > now) || until - now > LONGEST) throw new Error('the task asked for a certificate that does not end within three days');
-  if (r.room && r.founds) throw new Error('the task named a room and a room it creates');
+  if (!(until > now) || until - now > LONGEST) throw new Error('the session asked for a certificate that does not end within three days');
+  if (r.room && r.founds) throw new Error('the session named a room and a room it creates');
   const out = { scheme: r.scheme, session: r.session, expires: r.expires };
   if (r.room) out.room = r.room;
   if (r.founds) out.founds = r.founds;
   return out;
+}
+
+// keptApproval is the approval the signing page's first run signed for this task, as kept, when it
+// still applies to the record the task asks for now: the same task's key, the same room or random value
+// of the room it founds, and an expiry still ahead and no further away than the page signs. The task
+// names a new expiry each time the page asks, so a first run's expiry, signed before the user returns,
+// never equals the one the task names now, and is checked against the time instead. It is null for one
+// that does not apply.
+export function keptApproval(kept, record, now = Date.now()) {
+  const r = kept && kept.record;
+  if (!r || r.scheme !== TASK_SCHEME || !r.assertion || r.session !== record.session) return null;
+  if ((r.room || '') !== (record.room || '') || (r.founds || '') !== (record.founds || '')) return null;
+  const until = Date.parse(r.expires);
+  if (!(until > now) || until - now > LONGEST) return null;
+  return kept;
 }
 
 // roomLookup is the first line of a session with one of the user's machines that asks for the
@@ -135,11 +150,11 @@ export async function signTask(record, site, ask, assert = passkeyAssertion, sig
 // sendTask sends the signed record to the task through post(path, body), with proof, the browser
 // key's signature over the connection's handshake hash, when the record carries a sign-in. It
 // remembers the user the task found, resolves to that user and whether the tap signed the connection
-// in, and throws with the task's reason when the task does not take it.
+// in, and throws with the task's reason, marked refused, when the task does not take it.
 export async function sendTask(post, signed, proof) {
   const body = signed.signIn ? Object.assign({}, signed, { proof }) : signed;
   const r = await post(TASK_SIGNED, JSON.stringify(body));
-  if (r.status !== 200) throw new Error(dec.decode(r.body).trim() || 'the task answered ' + r.status);
+  if (r.status !== 200) throw Object.assign(new Error(dec.decode(r.body).trim() || 'the session answered ' + r.status), { refused: true });
   const { user, signedIn } = JSON.parse(dec.decode(r.body));
   remember(user, signed.credential, '');
   return { user, signedIn: Boolean(signedIn) };

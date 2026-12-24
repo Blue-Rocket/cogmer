@@ -54,12 +54,12 @@ type TaskApproval struct {
 
 func (r TaskApproval) signingBytes() ([]byte, error) {
 	if r.Scheme != taskApprovalScheme {
-		return nil, unknownScheme("cloud task's approval record", r.Scheme)
+		return nil, unknownScheme("cloud session's approval record", r.Scheme)
 	}
 	var b idBytes
 	b.str(protocolNamespace + "/task-approval/v17")
 	b.num(taskApprovalScheme)
-	for _, f := range []struct{ name, value string }{{"task's certificate", r.Task}, {"sign-in", r.SignIn}} {
+	for _, f := range []struct{ name, value string }{{"session's certificate", r.Task}, {"sign-in", r.SignIn}} {
 		raw, err := b64Strict.DecodeString(f.value)
 		if err != nil || len(raw) != 32 {
 			return nil, fmt.Errorf("the approval record's %s is not a 32-byte hash", f.name)
@@ -83,7 +83,7 @@ func (r TaskApproval) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, er
 		return [32]byte{}, err
 	}
 	if r.Task != HashString(hash) {
-		return [32]byte{}, errors.New("the approval record the passkey signed does not name this task's certificate")
+		return [32]byte{}, errors.New("the approval record the passkey signed does not name this session's certificate")
 	}
 	return r.Hash(), nil
 }
@@ -102,7 +102,7 @@ type CloudSignIn struct {
 
 func (r CloudSignIn) signingBytes() ([]byte, error) {
 	if r.Scheme != cloudSignInScheme {
-		return nil, unknownScheme("cloud task page's sign-in", r.Scheme)
+		return nil, unknownScheme("cloud session page's sign-in", r.Scheme)
 	}
 	var b idBytes
 	b.str(protocolNamespace + "/cloud-sign-in/v18")
@@ -216,7 +216,7 @@ func (d *Daemon) checkApprovalSignIn(rec CloudTask, in *CloudSignIn, proof strin
 		return err
 	}
 	if !d.approvalChallengeHeld(in.Challenge) {
-		return errors.New("this task is not waiting for that sign-in; open the link again")
+		return errors.New("this session is not waiting for that sign-in; open the link again")
 	}
 	return nil
 }

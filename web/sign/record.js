@@ -149,7 +149,8 @@ export async function recordHash(r) {
 // expiry and the room's identifier as rows marked technical, which the page keeps behind one closed
 // control, so that the card reads first while every value the passkey signs is on the page (D-459, a
 // signing card names only what the user recognizes, with every key behind one closed control). A
-// row is [name, value], with true after a technical row's value. site is the domain the page serves,
+// row is [name, value], with true after a technical row's value, and a page shows each row that is
+// not technical as one line, its name and value with a colon between. site is the domain the page serves,
 // which names who hosts a hosted machine when the record names no user yet. A record may carry, beside
 // its fields, the names the page that asked for it gave: roomName for the room's name, and inviter.
 export async function describe(r, site) {
@@ -176,16 +177,18 @@ export async function describe(r, site) {
     tech("Serial", String(r.serial));
     tech("It runs on", r.where === "hosted" ? "a computer hosted by " + host : "a computer you control");
   } else if (r.scheme === 7) {
-    lines.push(["What", "Your cloud task takes part in this room as you"]);
+    lines.push(["What", "Your cloud session takes part in this room as you"]);
     if (r.roomName) lines.push(["Room", r.roomName]);
     tech("You", r.user);
     tech("Room's identifier", r.room);
-    tech("Task's key", r.session);
+    tech("Session's key", r.session);
   } else if (r.scheme === 8) {
-    lines.push(["What", "Your cloud task takes part in rooms as you while it runs"]);
-    lines.push(["Room", r.founds ? (r.roomName ? r.roomName + " (new)" : "a new room") : r.roomName || (r.room ? "the room you chose" : "none yet")]);
-    tech("Task's key", r.session);
-    tech("Approved until", r.expires + ", and your machines renew it while the task runs");
+    lines.push(["What", "Your cloud session takes part in rooms as you while it runs"]);
+    // A task that creates a room has no room row: the page that asks for it says the room is new,
+    // and the room has no name the user knows yet.
+    if (!r.founds) lines.push(["Room", r.roomName || (r.room ? "the room you chose" : "none yet")]);
+    tech("Session's key", r.session);
+    tech("Approved until", r.expires + ", and your machines renew it while the session runs");
     if (r.room) tech("Room's identifier", r.room);
     if (r.founds) tech("New room's random value", r.founds);
   } else if (r.scheme === 11) {
@@ -197,10 +200,10 @@ export async function describe(r, site) {
     tech("Link", r.link);
     if (r.challenge) tech("Challenge", r.challenge);
   } else if (r.scheme === 18) {
-    lines.push(["What", "This browser shows your cloud task\u2019s rooms, with no tap of its own"]);
+    lines.push(["What", "This browser shows your cloud session\u2019s rooms, with no tap of its own"]);
     tech("Page", r.page);
     tech("This browser's key", r.pageKey);
-    tech("Task's key", r.session);
+    tech("Session's key", r.session);
     tech("Challenge", r.challenge);
   } else if (r.scheme === 15 || r.scheme === 16 || r.scheme === 17) {
     lines.push(["What", "The records above, signed together with one tap"]);
@@ -363,7 +366,7 @@ export async function restore(custody, retirement) {
 // not for the certificate's task.
 export async function approval(task, signIn) {
   if (!task || task.scheme !== 8 || !signIn || signIn.scheme !== 18 || signIn.session !== task.session) {
-    throw new Error("the sign-in is not for the task the page approves");
+    throw new Error("the sign-in is not for the session the page approves");
   }
   return { scheme: 17, task: b64u(await recordHash(task)), signIn: b64u(await recordHash(signIn)) };
 }

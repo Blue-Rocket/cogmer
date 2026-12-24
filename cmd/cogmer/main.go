@@ -193,7 +193,7 @@ Peers — durable, above any room. A colleague is verified by an invitation link
 Rooms — per room, repeated as often as you like:
 
   cogmer rooms           List rooms
-  cogmer start           Set up your identity here, or in a cloud task print the link that approves it
+  cogmer start           Set up your identity here, or in a cloud session print the link that approves it
   cogmer create          Create a room
   cogmer join <room>     Put this session in a room, from its invitation or its name
   cogmer leave           Take this session out of its room
@@ -2865,7 +2865,7 @@ func cut10(s string) string {
 // bridge, which cogmer no longer has: every Cowork task takes the cloud task's path. It says so
 // on standard error, writes nothing to standard output, which an MCP client reads, and exits 0.
 func runBridgeGone(sub string) {
-	fmt.Fprintf(os.Stderr, "cogmer %s: cogmer has no Cowork bridge. A Cowork task uses the cogmer plugin "+
-		"installed on your Claude account, as a cloud task does, and needs *.cogmer.ai among the allowed domains. "+
+	fmt.Fprintf(os.Stderr, "cogmer %s: cogmer has no Cowork bridge. A Cowork session uses the cogmer plugin "+
+		"installed on your Claude account, as a cloud session does, and needs *.cogmer.ai among the allowed domains. "+
 		"Remove the \"cogmer\" entry from Claude Desktop's configuration and the cogmer plugin you uploaded in Cowork.\n", sub)
 }

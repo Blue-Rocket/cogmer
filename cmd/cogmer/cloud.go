@@ -148,7 +148,7 @@ func (d *Daemon) cloudRound(now time.Time) {
 	d.mu.Unlock()
 	c.mu.Lock()
 	if paused && !c.paused {
-		log.Printf("cloud: this task's certificate ran out and none of your machines has renewed it, so its sharing is paused and its turns are kept until one does")
+		log.Printf("cloud: this session's certificate ran out and none of your machines has renewed it, so its sharing is paused and its turns are kept until one does")
 	}
 	c.paused = paused
 	c.mu.Unlock()
@@ -589,7 +589,7 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 	}
 	if a.Renewal != nil {
 		if err := d.takeRenewal(*a.Renewal); err != nil {
-			log.Printf("cloud: the renewal %s gave this task was not taken: %v", firstNonEmpty(certs[h.Machine].Name, PeerName(h.Machine)), err)
+			log.Printf("cloud: the renewal %s gave this session was not taken: %v", firstNonEmpty(certs[h.Machine].Name, PeerName(h.Machine)), err)
 		}
 	}
 	c := d.cloud
@@ -650,7 +650,7 @@ func (d *Daemon) cloudRefusalNotice(session string) string {
 	}
 	c.told[session] = true
 	return "<cogmer-notice>\nEvery machine of the user refused this session's requests, so this session's turns are not being shared." +
-		" A task the user removed meets this refusal. Say so to the user.\n</cogmer-notice>\n"
+		" A session the user removed meets this refusal. Say so to the user.\n</cogmer-notice>\n"
 }
 
 // --- the machine's side: answering a task ---
@@ -687,7 +687,7 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 			renewal = d.renewalFor(link, time.Now())
 			// Written before the lists are counted, so that the answer carries the change.
 			if err := d.recordTaskRooms(*req.Chain, req.Signer, p.Rooms); err != nil {
-				log.Printf("lists: the rooms of a cloud task of yours were not all written to your room list: %v", err)
+				log.Printf("lists: the rooms of a cloud session of yours were not all written to your room list: %v", err)
 			}
 		}
 	}

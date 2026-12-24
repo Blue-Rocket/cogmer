@@ -634,6 +634,18 @@ The tap that approves a session also lets the browser it was made in show the se
 user who makes their passkey to approve a session does both in the tap that finishes making their
 identity, so that approving a session costs the user no tap beyond the approval.
 
+A session that is asleep when the user's passkey signs on its page, to approve the session, its
+joining a room or the browser's sign-in, as a cloud session is whenever it is idle, asks for no
+further tap: the page keeps what the passkey signed until the session takes it or it runs out, says
+calmly that the session is asleep and that any message sent to it in Claude wakes it, and finishes by
+itself once the session wakes, including when the page is opened again later, so that a session's
+normal idle state never costs the user a second approval or an error to read.
+
+A session that restarted while asleep and no longer takes the browser's sign-in the page kept is
+asked calmly for one more sign-in, with no error to read, while an approval or a joining kept for it
+still finishes by itself, so that a restart costs the user at most one tap and only to read the
+session's rooms in that browser.
+
 Before that tap, the page shows that it also lets the browser show the session's rooms, so that the
 user knows everything the tap does.
 
@@ -662,7 +674,7 @@ on a computer of their own is asked nothing: that computer becomes their machine
 A user of a cloud session reads the room in their own browser from a link that the session's room
 commands print, so that a user whose only session runs in the cloud or on a phone sees what colleagues
 said and not only what their assistant says of it. The page shows the room as the view of a computer
-does, and says when the session is asleep.
+does, and says when the session is asleep, in the line that says whether it is connected.
 
 The link alone reads nothing: the page shows a room only once the user's passkey has signed the page
 in on that browser, once in each browser, by the tap that approves the session in the browser that
@@ -694,7 +706,7 @@ user's machines, and shares nothing until it reaches one, so that the user's lis
 only on the user's own machines.
 
 A cloud session's turns carry the name its user chose, as the user's machine it learns its lists
-from holds it, and say they came from a cloud task, so that colleagues see the user by the same name
+from holds it, and say they came from a cloud session, so that colleagues see the user by the same name
 from every session and never by the name of the session's container.
 
 A room a cloud session creates or joins goes on the user's room list when the session first
@@ -1327,13 +1339,18 @@ The list of the user's machines names, beside each hosted machine, the operator 
 domain, so that a user knows whose computer holds their rooms.
 
 A page left open does not keep its machine running. While the machine sleeps, the page shows
-what it last had, says that the machine is asleep and keeps trying, and a request the user makes
-on it wakes the machine, so that a user who never closes the page does not keep a machine running
-all day and night.
+what it last had, says in the line that says whether it is connected that the machine is asleep,
+and keeps trying, and a request the user makes on it wakes the machine, so that a user who never
+closes the page does not keep a machine running all day and night.
 
 A page opened while its machine sleeps says so in place of its rooms and offers a button that
 wakes the machine, and covers none of its controls with what it says, so that a user who returns
 after the machine stopped can wake it with one tap.
+
+A hosted user's page and a cloud session's page show a banner only for something the user has to
+act on or a step the user took, and a banner takes its own space above the page's header, so that
+a machine or session that sleeps, which is normal, never draws the user's attention, and a banner
+hides nothing of the page.
 
 A user's cloud session shows the machines certified in the user's name, and a colleague's
 view shows each guest's machines, so that the user and their colleagues can see which
@@ -2064,7 +2081,7 @@ does not confirm, and a reply to an invitation the user did not make is refused.
 A link acts only once its opener confirms it with their passkey on the page the link opens,
 which works from any device the passkey reaches while one of the opener's machines is on. A
 command given a link opens that page on the opener's own service, or prints its address in a
-cloud task, and confirms nothing, so that a session whose model a room's content steers cannot
+cloud session, and confirms nothing, so that a session whose model a room's content steers cannot
 confirm a link the opener never chose.
 
 Somebody new to cogmer who opens an invitation is offered an identity first, and the one tap that
@@ -2467,7 +2484,7 @@ turn-completion hook             →  the last block
 union                            →  the complete turn
 ```
 
-A Claude Code session whose host sends no transcript, as a Cowork task does,
+A Claude Code session whose host sends no transcript, as a Cowork session does,
 is recorded from the hook's final text block alone. A colleague sees the closing text of each
 response, and nothing said before a tool was called.
 
@@ -2805,7 +2822,7 @@ If Codex records no matching evidence, the turns remain pending and are offered
 again at the next prompt. A failed host behavior check cannot confirm delivery
 to a Codex session.
 
-A Claude Code session whose host sends no transcript, as a Cowork task does,
+A Claude Code session whose host sends no transcript, as a Cowork session does,
 has no recorded context to confirm from. Its turns count as delivered when the completion
 hook for the prompt that offered them arrives, so that a colleague's turn is not offered
 at every prompt of that session.
@@ -3474,36 +3491,36 @@ browser.
 
 ## Claude Cowork installation
 
-Every Claude Cowork task runs in a sandbox, whether Claude Desktop runs it on the user's computer or it
-runs in the cloud, and cogmer treats each as a cloud task, so that a Cowork user installs and shares
-the same way wherever their tasks run. A Cowork task loads plugins from the user's Claude account, so the
-user installs cogmer there from the same marketplace as in Claude Code, and approves each task that
+Every Claude Cowork session runs in a sandbox, whether Claude Desktop runs it on the user's computer or it
+runs in the cloud, and cogmer treats each as a cloud session, so that a Cowork user installs and shares
+the same way wherever their sessions run. A Cowork session loads plugins from the user's Claude account, so the
+user installs cogmer there from the same marketplace as in Claude Code, and approves each session that
 shares with their passkey. One plugin then serves every host, so a release reaches a Cowork user
 as it reaches a Claude Code user.
 
-A Cowork task shares only once the user approves it with their passkey, so
-a task with nobody there to approve it, such as a scheduled one, shares nothing, and nothing takes
+A Cowork session shares only once the user approves it with their passkey, so
+a session with nobody there to approve it, such as a scheduled one, shares nothing, and nothing takes
 part in a room for the user that the user did not approve for that room.
 
 A cloud session's status, and the page its commands link to, say when the plugin the session runs
 is older than the newest release, and where the user updates it, so that a user whose Claude
-account's copy of the plugin has not followed a release learns it from the task. The newest
+account's copy of the plugin has not followed a release learns it from the session. The newest
 release's version is read from the user's domain, and only the user who asked, or who holds the
 page's link, is told.
 
-A command typed in a Cowork task does the same as in Claude Code, although the task does not
+A command typed in a Cowork session does the same as in Claude Code, although the session does not
 run the shell lines a command holds, so that a cloud user can join and leave rooms and check status
-from the task itself.
+from the session itself.
 
-A Cowork task's sandbox reaches only the domains the user's account or organization allows, so
-cogmer reaches a Cowork task only once the names under the domain of the user's service, `*.cogmer.ai`
-for cogmer's own, are among them. That one entry covers everything a task reaches, colleagues on
+A Cowork session's sandbox reaches only the domains the user's account or organization allows, so
+cogmer reaches a Cowork session only once the names under the domain of the user's service, `*.cogmer.ai`
+for cogmer's own, are among them. That one entry covers everything a session reaches, colleagues on
 other services cogmer's root certifies included, whom it reaches through the relay of the user's service, so that an owner
 allows one thing whatever services cogmer's root certifies the user's colleagues use.
 
-When a task's sandbox refuses one of the names under the domain of the user's service, the
-task's status and its page give the user a message, ready to send, that names the entry and where an
-owner or the user adds it, so that a user whose task shares nothing learns what to ask for and has
+When a session's sandbox refuses one of the names under the domain of the user's service, the
+session's status and its page give the user a message, ready to send, that names the entry and where an
+owner or the user adds it, so that a user whose session shares nothing learns what to ask for and has
 nothing to compose.
 
 ## Where each command lives
@@ -3574,7 +3591,7 @@ is the whole of setup. In a Cowork session in a sandbox where
 no session is in a room the hook unpacks and starts nothing, since a daemon there speaks
 for nobody until the user types a command, which starts it.
 
-A Cowork session in a sandbox where a session is in a room starts the daemon, so that a task
+A Cowork session in a sandbox where a session is in a room starts the daemon, so that a session
 the user approved shares its turns when the user returns to it.
 
 When cogmer's first install has finished, the user is told once, in one line, that cogmer is installed
@@ -3582,7 +3599,7 @@ and to run the start command next, so that a user knows the install worked and w
 shows nothing of cogmer unless something needs repair.
 
 A command typed in a session whose machine has no program of the plugin's version, such as the
-first of a cloud task, which starts without one, puts the plugin's program in place and then
+first of a cloud session, which starts without one, puts the plugin's program in place and then
 answers, so that no command is typed twice.
 
 Starting the daemon never delays the session. The hook returns without waiting for the daemon,

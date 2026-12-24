@@ -12,7 +12,8 @@ import (
 )
 
 // A hosted user who opens their page while their machine is asleep can reach every control on it,
-// is told in the rooms pane that the machine is asleep rather than that the rooms are loading, and
+// is told in the rooms pane that the machine is asleep rather than that the rooms are loading, with no
+// banner, and
 // wakes the machine from the page with one click, while opening the page alone sends no wake ping
 // (D-347, a hosted page that only watches never wakes its machine, and a request the user makes sends
 // a wake ping first). Each control is checked at a laptop's width and at a phone's by asking the
@@ -60,11 +61,15 @@ func TestChromeHostedPageOnAnAsleepMachineCanBeWokenFromThePage(t *testing.T) {
 
 	width(1280, 900, false)
 	b.open("https://" + chromePageHost + "/")
-	b.waitFor("the page saying the machine is asleep, with its buttons", `(`+bannerSays("Your machine is asleep")+`) && !!document.getElementById('cogmerMachinesButton')`)
+	b.waitFor("the rooms pane saying the machine is asleep, with the page's buttons", `document.getElementById('roomList').innerText.includes('Wake your machine') && !!document.getElementById('cogmerMachinesButton')`)
 	// The rooms pane asks again every 1.5s, and the page keeps away from the machine meanwhile.
 	time.Sleep(2 * time.Second)
 	if c := covered(page); c != "" {
 		t.Errorf("at 1280px wide, a control of the asleep page is covered: %s", c)
+	}
+	// A machine asleep is normal, and the page says so without its banner.
+	if shown, _ := eval[bool](b, `!document.getElementById('cogmerHostedBanner').hidden`); shown {
+		t.Error("the asleep page shows its banner")
 	}
 	if s := roomsSay(); strings.Contains(s, "Loading") || !strings.Contains(s, "Wake your machine") {
 		t.Errorf("the rooms pane of the asleep page says %q, want that the machine is asleep and a way to wake it", s)

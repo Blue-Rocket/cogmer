@@ -164,7 +164,7 @@ func egressMessage(domain string, refused []string, entrypoint string) string {
 	fmt.Fprintf(&b, "On a Team or Enterprise plan, send this to an owner of your organization:\n\n")
 	fmt.Fprintf(&b, "  Please add %s to the allowed domains of Cowork's network settings for our organization, so that cogmer can reach its relay and its users' public records. An entry that starts with *. covers every name under it.\n\n", entry)
 	fmt.Fprintf(&b, "On a Pro or Max plan, add %s yourself to your account's allowed domains in Cowork's network settings.\n", entry)
-	fmt.Fprintf(&b, "A task started after the change can reach %s.\n", entry)
+	fmt.Fprintf(&b, "A session started after the change can reach %s.\n", entry)
 	return b.String()
 }
 

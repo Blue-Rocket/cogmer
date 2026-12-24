@@ -69,7 +69,7 @@ type CloudTask struct {
 
 func (t CloudTask) signingBytes() ([]byte, error) {
 	if t.Scheme != cloudTaskScheme {
-		return nil, unknownScheme("cloud task's certificate", t.Scheme)
+		return nil, unknownScheme("cloud session's certificate", t.Scheme)
 	}
 	var b idBytes
 	b.str(protocolNamespace + "/cloud-task/v8")
@@ -86,13 +86,13 @@ func (t CloudTask) Hash() [32]byte { return recordHash(t.signingBytes()) }
 // checkShape refuses a record whose key, expiry or room is not one a record can carry.
 func (t CloudTask) checkShape() error {
 	if _, err := PublicFromPeerID(t.Session); err != nil {
-		return fmt.Errorf("task key: %w", err)
+		return fmt.Errorf("session key: %w", err)
 	}
 	if _, err := time.Parse(time.RFC3339, t.Expires); err != nil {
-		return errors.New("the task's certificate carries an expiry that does not parse")
+		return errors.New("the session's certificate carries an expiry that does not parse")
 	}
 	if t.Room != "" && t.Founds != "" {
-		return errors.New("the task's certificate names a room and a room it founds")
+		return errors.New("the session's certificate names a room and a room it founds")
 	}
 	if len(t.Room) > maxJoinRoom || strings.IndexFunc(t.Room, unicode.IsControl) >= 0 {
 		return fmt.Errorf("the room is longer than %d bytes or holds a control character", maxJoinRoom)
@@ -100,7 +100,7 @@ func (t CloudTask) checkShape() error {
 	if t.Founds != "" {
 		raw, err := base64.RawURLEncoding.DecodeString(t.Founds)
 		if err != nil || len(raw) != taskNonceSize {
-			return errors.New("the room the task founds is named by a nonce that does not decode")
+			return errors.New("the room the session founds is named by a nonce that does not decode")
 		}
 	}
 	return nil
@@ -109,13 +109,13 @@ func (t CloudTask) checkShape() error {
 // VerifyFor checks that the record is user's passkey's word on the task key session.
 func (t CloudTask) VerifyFor(user, session string) error {
 	if t.Session != session {
-		return errors.New("the task's certificate is for another key")
+		return errors.New("the session's certificate is for another key")
 	}
 	if err := t.checkShape(); err != nil {
 		return err
 	}
 	if t.Assertion == nil {
-		return errors.New("the task's certificate carries no signature of the user's passkey")
+		return errors.New("the session's certificate carries no signature of the user's passkey")
 	}
 	if err := t.Assertion.VerifyIn(user, t.Hash(), slotTask); err != nil {
 		return fmt.Errorf("the user's passkey: %w", err)
@@ -164,7 +164,7 @@ func RenewTask(priv ed25519.PrivateKey, user string, custody MachineCustody, ses
 // user, the renewing machine's key, the task's key and the expiry.
 func (r TaskRenewal) signingBytes() ([]byte, error) {
 	if r.Scheme != taskRenewalScheme {
-		return nil, unknownScheme("cloud task's renewal", r.Scheme)
+		return nil, unknownScheme("cloud session's renewal", r.Scheme)
 	}
 	var b idBytes
 	b.str(protocolNamespace + "/task-renewal/v2")
@@ -178,7 +178,7 @@ func (r TaskRenewal) signingBytes() ([]byte, error) {
 
 // taskName is the name a cloud task's turns carry as the machine they came from, and its chain's
 // name.
-const taskName = "cloud task"
+const taskName = "cloud session"
 
 // verifyTask is Chain.Verify for a task's chain: the passkey's record certifies signer, a renewal
 // a machine of the user signed, certified by its custody record, extends it, and the join records
@@ -186,10 +186,10 @@ const taskName = "cloud task"
 func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	t := c.Task
 	if c.User != user {
-		return ChainLink{}, errors.New("a task's chain is for another user")
+		return ChainLink{}, errors.New("a session's chain is for another user")
 	}
 	if c.Hosting != nil || c.Custody != nil {
-		return ChainLink{}, errors.New("a task's chain carries a record only a machine carries")
+		return ChainLink{}, errors.New("a session's chain carries a record only a machine carries")
 	}
 	if err := t.VerifyFor(user, signer); err != nil {
 		return ChainLink{}, err
@@ -202,22 +202,22 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 			return ChainLink{}, err
 		}
 		if r.User != user || r.Session != signer {
-			return ChainLink{}, errors.New("a task's renewal names another user or key than its chain")
+			return ChainLink{}, errors.New("a session's renewal names another user or key than its chain")
 		}
 		if err := r.Custody.VerifyFor(user, r.Machine); err != nil {
-			return ChainLink{}, fmt.Errorf("the custody record of the machine that renewed the task: %w", err)
+			return ChainLink{}, fmt.Errorf("the custody record of the machine that renewed the session: %w", err)
 		}
 		pub, _ := PublicFromPeerID(r.Machine)
-		if err := checkID(pub, msg, r.Signature, "the machine that renewed the task"); err != nil {
-			return ChainLink{}, fmt.Errorf("a task's renewal: %w", err)
+		if err := checkID(pub, msg, r.Signature, "the machine that renewed the session"); err != nil {
+			return ChainLink{}, fmt.Errorf("a session's renewal: %w", err)
 		}
 		until, err1 := time.Parse(time.RFC3339, r.Expires)
 		first, err2 := time.Parse(time.RFC3339, t.Expires)
 		if err1 != nil || err2 != nil {
-			return ChainLink{}, errors.New("a task's renewal carries an expiry that does not parse")
+			return ChainLink{}, errors.New("a session's renewal carries an expiry that does not parse")
 		}
 		if until.After(first.Add(taskRenewSpan)) {
-			return ChainLink{}, errors.New("a task's renewal runs past the time a renewal may run to after the passkey's certificate")
+			return ChainLink{}, errors.New("a session's renewal runs past the time a renewal may run to after the passkey's certificate")
 		}
 		if until.After(first) {
 			link.Expires, link.RenewedBy = r.Expires, r.Machine
@@ -328,9 +328,9 @@ func (d *Daemon) startTask() {
 	}
 	d.cloud = &cloudSession{setup: setup, listsEvery: cloudListsEvery, retry: cloudListsRetry}
 	if d.id.HasUser() {
-		log.Printf("cloud: this task speaks for %s with a key its passkey certified, until %s", PeerName(d.id.User), d.taskExpires())
+		log.Printf("cloud: this session speaks for %s with a key its passkey certified, until %s", PeerName(d.id.User), d.taskExpires())
 	} else {
-		log.Printf("cloud: this task speaks for nobody yet, so it waits for its user to approve it with their passkey on the link a command prints")
+		log.Printf("cloud: this session speaks for nobody yet, so it waits for its user to approve it with their passkey on the link a command prints")
 	}
 }
 
@@ -389,7 +389,7 @@ func (d *Daemon) handleTaskAsk(w http.ResponseWriter, r *http.Request) {
 // user's passkey signs in that browser).
 func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 	if !d.isTask() {
-		http.Error(w, "this session is not a cloud task waiting for its user's passkey", http.StatusNotFound)
+		http.Error(w, "this is not a cloud session waiting for its user's passkey", http.StatusNotFound)
 		return
 	}
 	d.mu.Lock()
@@ -410,7 +410,7 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 		ask.Record = &rec
 		ch, err := d.approvalChallenge()
 		if err != nil {
-			log.Printf("cloud: the task could not keep a challenge for the approving browser's sign-in: %v", err)
+			log.Printf("cloud: the session could not keep a challenge for the approving browser's sign-in: %v", err)
 		}
 		ask.SignInChallenge = ch
 	}
@@ -461,13 +461,13 @@ func (d *Daemon) handleTaskSigned(s *viewSession, w http.ResponseWriter, r *http
 			return
 		}
 		if err := d.checkApprovalSignIn(in.Record, in.SignIn, in.Proof, s.hash); err != nil {
-			http.Error(w, "the task did not take the record: "+err.Error(), http.StatusBadRequest)
+			http.Error(w, "the session did not take the record: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 	}
 	user, err := d.takeTaskRecord(in, time.Now())
 	if err != nil {
-		http.Error(w, "the task did not take the record: "+err.Error(), http.StatusBadRequest)
+		http.Error(w, "the session did not take the record: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	s.approvedTask = true
@@ -500,7 +500,7 @@ var taskLookup = func(d *Daemon, credential string) ([]filedChain, error) {
 // key the assertion verifies under. It returns the user.
 func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	if !d.isTask() {
-		return "", errors.New("only a cloud task takes a passkey's certificate")
+		return "", errors.New("only a cloud session takes a passkey's certificate")
 	}
 	rec := s.Record
 	d.mu.Lock()
@@ -520,10 +520,10 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 			return "", errors.New("the record names no room identifier")
 		}
 		if !byName && (rec.Room != want.Room || rec.Founds != want.Founds) {
-			return "", errors.New("the record names another room than the one this task asked for")
+			return "", errors.New("the record names another room than the one this session asked for")
 		}
 	} else if rec.Room != "" || rec.Founds != "" {
-		return "", errors.New("a task that speaks for its user takes a new certificate that names no room")
+		return "", errors.New("a session that speaks for its user takes a new certificate that names no room")
 	}
 	if exp, err := time.Parse(time.RFC3339, rec.Expires); err != nil || exp.After(now.Add(taskCertTTL+time.Hour)) || !exp.After(now) {
 		return "", errors.New("the record's expiry is not within three days from now")
@@ -558,7 +558,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	}
 	if user == "" {
 		if id.HasUser() {
-			return "", errors.New("the record is not signed by the passkey of the user this task speaks for")
+			return "", errors.New("the record is not signed by the passkey of the user this session speaks for")
 		}
 		return "", errors.New("no user of this domain whose passkey signed the record is known; the page names none, and the domain's copy of chains holds none under the passkey")
 	}
@@ -594,7 +594,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		}
 	}
 	if _, err := chain.Verify(user, id.PeerID); err != nil {
-		return "", fmt.Errorf("the task's chain does not verify: %w", err)
+		return "", fmt.Errorf("the session's chain does not verify: %w", err)
 	}
 	// The custody records the copy files are kept as a fetch of the lists keeps them, since a hosted
 	// machine is known as the user's only through its custody record, and a stopped one is woken
@@ -622,7 +622,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		return "", err
 	}
 	if err := d.members.StoreChain(chain); err != nil {
-		log.Printf("cloud: the task's chain was not kept: %v", err)
+		log.Printf("cloud: the session's chain was not kept: %v", err)
 	}
 	d.id = &next
 	d.tls.reset()
@@ -654,9 +654,9 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		_ = d.members.SetMachineEndpoint(m.Machine, user, m.Endpoint)
 	}
 	if err := d.saveTask(st); err != nil {
-		log.Printf("cloud: what the task needs across a wake was not kept: %v", err)
+		log.Printf("cloud: what the session needs across a wake was not kept: %v", err)
 	}
-	log.Printf("cloud: this task speaks for %s with a key its passkey certified until %s", PeerName(user), rec.Expires)
+	log.Printf("cloud: this session speaks for %s with a key its passkey certified until %s", PeerName(user), rec.Expires)
 	d.ensureCloudLoop()
 	go d.completeIntent()
 	return user, nil
@@ -802,7 +802,7 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !d.isTask() || d.id.HasUser() {
-		writeJSON(w, taskIntentResponse{Error: "this session is not a cloud task waiting for its user's approval"})
+		writeJSON(w, taskIntentResponse{Error: "this is not a cloud session waiting for its user's approval"})
 		return
 	}
 	in := req.Intent
@@ -828,7 +828,7 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.viewKey == "" {
-		writeJSON(w, taskIntentResponse{Error: "the task has not reached the relay of " + d.domain() + " yet"})
+		writeJSON(w, taskIntentResponse{Error: "the session has not reached the relay of " + d.domain() + " yet"})
 		return
 	}
 	writeJSON(w, taskIntentResponse{URL: cloudPageURL(d.domain(), d.viewKey, d.viewToken(), "")})
@@ -851,9 +851,9 @@ func (d *Daemon) taskPausedNotice(session string) string {
 		c.pauseTold = map[string]bool{}
 	}
 	c.pauseTold[session] = true
-	return "<cogmer-notice>\nSharing from this task is paused: the user's approval of it ran out at " + d.taskExpires() +
+	return "<cogmer-notice>\nSharing from this session is paused: the user's approval of it ran out at " + d.taskExpires() +
 		", and none of the user's machines has renewed it since. Its turns are kept and are shared once one of the user's machines answers," +
-		" or once the user approves the task again with their passkey at this link: " +
+		" or once the user approves the session again with their passkey at this link: " +
 		cloudPageURL(d.domain(), d.viewKey, d.viewToken(), "") + " Say so to the user.\n</cogmer-notice>\n"
 }
 
@@ -892,7 +892,7 @@ func (d *Daemon) takeRenewal(r TaskRenewal) error {
 	defer d.mu.Unlock()
 	id := d.id
 	if !id.HasUser() || !id.Chain.IsTask() {
-		return errors.New("only a task takes a renewal")
+		return errors.New("only a session takes a renewal")
 	}
 	before, err := id.Chain.Verify(id.User, id.PeerID)
 	if err != nil {
@@ -920,7 +920,7 @@ func (d *Daemon) takeRenewal(r TaskRenewal) error {
 	if c := d.cloud; c != nil {
 		c.mu.Lock()
 		if c.paused {
-			log.Printf("cloud: a machine of yours renewed this task until %s, so its sharing goes on and its kept turns are shared", after.Expires)
+			log.Printf("cloud: a machine of yours renewed this session until %s, so its sharing goes on and its kept turns are shared", after.Expires)
 		}
 		c.paused, c.pauseTold = false, nil
 		c.mu.Unlock()

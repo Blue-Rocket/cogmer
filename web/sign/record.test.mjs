@@ -1,5 +1,5 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
-// '<json>', where the JSON holds records, the hash the daemon gives each, and addresses
+// '<json>', where the JSON holds records, the hash the daemon gives each and text its card shows or leaves out, and addresses
 // with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, the custody record and retirement of restores with the restore record the daemon builds of each or none, records the page refuses to encode, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
 import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, restore, boundToThisComputer } from "./record.js";
 
@@ -12,6 +12,9 @@ for (const c of cases.records) {
   const text = lines.map(([k, v]) => `${k}: ${v}`).join("\n");
   for (const want of c.shows || []) {
     if (!text.includes(want)) { console.log(`${c.name}: shows\n${text}\nwithout ${want}`); failed++; }
+  }
+  for (const unwanted of c.hides || []) {
+    if (text.includes(unwanted)) { console.log(`${c.name}: shows\n${text}\nwith ${unwanted}`); failed++; }
   }
   // A card's own rows name only what a user recognizes: every key, the expiry and the room's
   // identifier are technical rows, which the page keeps behind one closed control (D-459, a signing

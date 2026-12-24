@@ -179,7 +179,7 @@ func commandText(text string) string {
 // installed.
 func doctorTargets(explicit string, current Host, installed func(Host) bool) ([]Host, error) {
 	if explicit == "cowork" {
-		return nil, fmt.Errorf("a Cowork task runs as a Claude Code session in a sandbox no check here reaches, so doctor has no Cowork host; --host claude checks the Claude Code on this machine")
+		return nil, fmt.Errorf("Cowork runs each session as a Claude Code session in a sandbox no check here reaches, so doctor has no Cowork host; --host claude checks the Claude Code on this machine")
 	}
 	if explicit != "" {
 		h, ok := hostByName(explicit)

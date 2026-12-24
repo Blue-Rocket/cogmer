@@ -186,9 +186,9 @@ async function load(){
   if(/^#mode=(created|signed|joined)&/.test(location.hash)){ fromSigningPage(); return; }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
-    show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud task. It speaks for you
+    show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It speaks for you
       once you approve it with your passkey, on the link a cogmer command such as <code>/cogmer:start</code> prints in
-      the task.</p></div>`);
+      the session.</p></div>`);
     return;
   }
   if(!state.hasUser){ passkeyForm(); return; }
@@ -504,7 +504,7 @@ function cloudMachines(msg){
       <td class="hint">${esc(reachText(m))}</td>
       <td><button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
   show(`<p class="lead">This is a cloud session of ${esc(state.displayName)} (${esc(state.userName)}).</p>
-    <div class="card"><p style="margin:0">A cloud task speaks for you once you approve it with your passkey, and
+    <div class="card"><p style="margin:0">A cloud session speaks for you once you approve it with your passkey, and
       takes your colleagues, rooms and machines from one of your own machines. You can remove a machine here. Add,
       rename and choose your default machine on one of your own machines.</p></div>
     <div class="card" id="machines"><h2>Machines</h2><table>${rows}</table>${errorBox(msg)}</div>`);

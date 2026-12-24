@@ -81,7 +81,7 @@ function rowsOf(rows) {
 }
 
 // card is one record as the page shows it: what it is as its title, and the names describe gives of
-// it as rows. Every key, the expiry and the room's identifier are describe's technical rows, which go
+// it beneath, each as one line, such as "Name: laptop". Every key, the expiry and the room's identifier are describe's technical rows, which go
 // to the one closed control beneath the cards in full, so that the card reads first and every value
 // the passkey signs is still on the page (D-459, a signing card names only what the user recognizes,
 // with every key behind one closed control).
@@ -101,7 +101,14 @@ function card(lines) {
   }
   h.append(top);
   c.append(h);
-  if (rows.length) c.append(rowsOf(rows));
+  if (rows.length) {
+    const lines = document.createElement("div"); lines.className = "lines";
+    for (const [k, v] of rows) {
+      const p = document.createElement("p"); p.textContent = k + ": " + v;
+      lines.append(p);
+    }
+    c.append(lines);
+  }
   return { el: c, heading, technical };
 }
 
@@ -319,7 +326,9 @@ async function signFirstRun(made, name, templates) {
   // and never runs what the button did before.
   const challenge = await recordHash(fr);
   show(records);
-  head("Sign to finish", approves(["your machine", task && "your cloud task", signIn && "this browser showing the task\u2019s rooms", accept && "the invitation"]), "Passkey made");
+  // A task that creates a room has no room row on its card, so the line above the cards says the room
+  // is new.
+  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud session with its new room" : "your cloud session"), signIn && "this browser showing the session\u2019s rooms", accept && "the invitation"]), "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
   const signed = await new Promise((resolve, reject) => {
@@ -334,6 +343,9 @@ async function signFirstRun(made, name, templates) {
     if (together) assertion.approval = together;
     const approved = { record: Object.assign({}, task, { assertion }), credential: made.id, user, machines: [custody.machine] };
     if (signIn) approved.signIn = signIn;
+    // The key of the task's link, so that its page opened again while the task is asleep knows the
+    // approval is this task's before the task can say what it asks.
+    if (typeof kept.key === "string") approved.key = kept.key;
     pendingApproval.set(approved);
     pendingTaskRecord.clear();
   }

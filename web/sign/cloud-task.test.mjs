@@ -5,7 +5,7 @@
 // credential each request names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { signTask, sendTask } from './cloud-task.js';
+import { signTask, sendTask, keptApproval } from './cloud-task.js';
 
 const record = { scheme: 8, session: 'task-key', expires: new Date(Date.now() + 3600e3).toISOString() };
 const user = 'p256:Ag@example.test';
@@ -93,4 +93,18 @@ test('the passkey that answered is remembered and named again once the task take
   assert.deepEqual(b.kept(), { user, credential: 'phone', machines: ['laptop'] });
   await signTask(record, 'example.test', {}, p.assert);
   assert.deepEqual(p.named, ['', 'phone']);
+});
+
+test('an approval the first run kept applies to the task whatever expiry the task names now, while its own runs', () => {
+  const now = Date.now();
+  const asked = { scheme: 8, session: 'task-key', expires: new Date(now + 72 * 3600e3 + 5000).toISOString(), founds: 'nonce' };
+  const kept = (fields) => ({ record: Object.assign({ scheme: 8, session: 'task-key', expires: new Date(now + 72 * 3600e3).toISOString(), founds: 'nonce', assertion: {} }, fields) });
+  assert.ok(keptApproval(kept({}), asked, now), 'an approval whose expiry differs from the one asked for now applies');
+  assert.equal(keptApproval(kept({ session: 'another-task' }), asked, now), null);
+  assert.equal(keptApproval(kept({ founds: 'another-nonce' }), asked, now), null);
+  assert.equal(keptApproval(kept({ founds: undefined, room: 'a-room' }), asked, now), null);
+  assert.equal(keptApproval(kept({ expires: new Date(now - 1000).toISOString() }), asked, now), null, 'an approval that has run out does not apply');
+  assert.equal(keptApproval(kept({ expires: new Date(now + 74 * 3600e3).toISOString() }), asked, now), null, 'an approval further away than a certificate runs does not apply');
+  assert.equal(keptApproval(kept({ assertion: undefined }), asked, now), null, 'a record nobody signed is no approval');
+  assert.equal(keptApproval(null, asked, now), null);
 });

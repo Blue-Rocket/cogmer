@@ -64,7 +64,7 @@ func TestATaskAllOfWhoseMachinesRefuseItSaysSoOncePerSession(t *testing.T) {
 			t.Errorf("the next prompt does not say %q: %s", want, first)
 		}
 	}
-	if strings.Contains(first, "A task the user removed") == false {
+	if strings.Contains(first, "A session the user removed") == false {
 		t.Errorf("the notice does not say what meets this refusal: %s", first)
 	}
 	if again := promptOn(t, c, "s1", "p2", "and again"); strings.Contains(again, "refused this session") {
