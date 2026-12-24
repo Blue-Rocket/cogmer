@@ -83,6 +83,7 @@ are grouped by section, with gaps, so that a new rule never renumbers an old one
 | W-86 | the specification names no field | judgment |
 | W-90 | the form of a commit message | judgment |
 | W-91 | a commit that records evidence says how it was run | judgment |
+| W-92 | a Claude Code or Cowork conversation is a session, never a task | judgment |
 
 ## The reader
 
@@ -97,6 +98,12 @@ what the model says". Never say "developer", since a user may not write code. Wh
 a user turn, say which is meant. Say "peer" for a user as cogmer knows them, identified by
 the user's key, and "machine" for one of a user's devices, which signs, listens and syncs
 for its user. Never say "peer" for a machine.
+
+W-92. In text a user reads, call a Claude Code or Cowork conversation a "session", never a
+"task", whichever host it runs in, so that one word names it wherever the user works. Say
+"cloud session" only where the text has to tell it apart from a session on the user's own
+computer. "Task" keeps its other meanings, such as a scheduled task, and a host's own label is
+quoted as the host shows it.
 
 ## Rules
 

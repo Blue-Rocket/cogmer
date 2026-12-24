@@ -31,11 +31,11 @@ export async function askTask(request) {
 // three days away.
 export function checkTaskAsk(ask, now = Date.now()) {
   const r = ask && ask.record;
-  if (!r || r.scheme !== TASK_SCHEME || r.assertion) throw new Error('the task asked to sign something other than its own certificate');
-  if (typeof r.session !== 'string' || !r.session) throw new Error('the task named no key');
+  if (!r || r.scheme !== TASK_SCHEME || r.assertion) throw new Error('the session asked to sign something other than its own certificate');
+  if (typeof r.session !== 'string' || !r.session) throw new Error('the session named no key');
   const until = Date.parse(r.expires);
-  if (!(until > now) || until - now > LONGEST) throw new Error('the task asked for a certificate that does not end within three days');
-  if (r.room && r.founds) throw new Error('the task named a room and a room it creates');
+  if (!(until > now) || until - now > LONGEST) throw new Error('the session asked for a certificate that does not end within three days');
+  if (r.room && r.founds) throw new Error('the session named a room and a room it creates');
   const out = { scheme: r.scheme, session: r.session, expires: r.expires };
   if (r.room) out.room = r.room;
   if (r.founds) out.founds = r.founds;
@@ -154,7 +154,7 @@ export async function signTask(record, site, ask, assert = passkeyAssertion, sig
 export async function sendTask(post, signed, proof) {
   const body = signed.signIn ? Object.assign({}, signed, { proof }) : signed;
   const r = await post(TASK_SIGNED, JSON.stringify(body));
-  if (r.status !== 200) throw Object.assign(new Error(dec.decode(r.body).trim() || 'the task answered ' + r.status), { refused: true });
+  if (r.status !== 200) throw Object.assign(new Error(dec.decode(r.body).trim() || 'the session answered ' + r.status), { refused: true });
   const { user, signedIn } = JSON.parse(dec.decode(r.body));
   remember(user, signed.credential, '');
   return { user, signedIn: Boolean(signedIn) };

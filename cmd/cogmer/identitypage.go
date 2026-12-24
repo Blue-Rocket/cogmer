@@ -454,7 +454,7 @@ type identityResult struct {
 // or add a machine, since a task speaks for its user only once the user's passkey approves it
 // (D-386, a cloud task is certified by one passkey assertion that also approves it for its first
 // room).
-const cloudNoPhrase = "This is a cloud task, which speaks for you once you approve it with your passkey on the link a cogmer command prints there, and never makes an identity."
+const cloudNoPhrase = "This is a cloud session, which speaks for you once you approve it with your passkey on the link a cogmer command prints there, and never makes an identity."
 
 // becomeUser makes this machine one of user's: the chain in identity.json and membership.db, and the
 // daemon presenting the chain from its next handshake. It is the last step of creating a user and of

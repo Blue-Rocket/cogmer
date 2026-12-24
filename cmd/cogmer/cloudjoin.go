@@ -177,7 +177,7 @@ func (d *Daemon) setOwnJoin(j CloudJoin) error {
 	defer d.mu.Unlock()
 	id := d.id
 	if d.cloud == nil || !id.HasUser() || !id.Chain.IsTask() {
-		return errors.New("only a cloud task takes a join record")
+		return errors.New("only a cloud session takes a join record")
 	}
 	if err := j.VerifyFor(id.User, id.PeerID); err != nil {
 		return err

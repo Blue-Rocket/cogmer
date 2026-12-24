@@ -212,7 +212,7 @@ func outdatedPluginText(plugin, newest string, step *updateStep, cloud bool) str
 	if cloud {
 		return fmt.Sprintf("This cloud session's cogmer is %s, and %s is out. To update your Claude account's copy, on\n"+
 			"claude.ai open Settings, then Customize, then Plugins, open Manage marketplaces, and choose Check for\n"+
-			"updates on cogmer's marketplace. A task started after that has %s.\n", plugin, newest, newest)
+			"updates on cogmer's marketplace. A session started after that has %s.\n", plugin, newest, newest)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "This session's cogmer is %s, and %s is out.\n", plugin, newest)

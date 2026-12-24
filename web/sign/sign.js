@@ -328,7 +328,7 @@ async function signFirstRun(made, name, templates) {
   show(records);
   // A task that creates a room has no room row on its card, so the line above the cards says the room
   // is new.
-  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud task with its new room" : "your cloud task"), signIn && "this browser showing the task\u2019s rooms", accept && "the invitation"]), "Passkey made");
+  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud session with its new room" : "your cloud session"), signIn && "this browser showing the session\u2019s rooms", accept && "the invitation"]), "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
   const signed = await new Promise((resolve, reject) => {

@@ -141,8 +141,8 @@ const taskPanel = element('section', panel.style.cssText);
 taskPanel.hidden = true;
 const taskAsk = element('p', 'margin:0 0 .5em;font-weight:600');
 const taskWhat = element('div');
-const taskNote = element('p', 'margin:0 0 .5em', 'Approve only a link that your own cloud task printed for you. cogmer never sends this link to you, so if someone sent it to you, do not approve it. Once you approve, the task speaks as you, and your machines renew its approval while it runs.');
-const taskApprove = element('button', 'font:inherit;padding:.5em 1em', 'Approve this task with my passkey');
+const taskNote = element('p', 'margin:0 0 .5em', 'Approve only a link that your own session printed for you. cogmer never sends this link to you, so if someone sent it to you, do not approve it. Once you approve, the session speaks as you, and your machines renew its approval while it runs.');
+const taskApprove = element('button', 'font:inherit;padding:.5em 1em', 'Approve this session with my passkey');
 taskApprove.type = 'button';
 const noPasskey = element('button', 'font:inherit;padding:.5em 1em;margin-left:.5em', 'I have no cogmer passkey yet');
 noPasskey.type = 'button';
@@ -174,13 +174,13 @@ startLine.append('Or follow ', startLink, '.');
 computerSteps.append(
   element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
   element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer-plugin\n/plugin install cogmer@blue-rocket'),
-  element('p', 'margin:0 0 .25em', 'The passkey you make there approves this task too, and the task starts sharing when you open this page again.'),
+  element('p', 'margin:0 0 .25em', 'The passkey you make there approves this cloud session too, and the cloud session starts sharing when you open this page again.'),
   startLine,
 );
 const ownLine = element('p', 'margin:.75em 0 0;font-size:14px');
-ownLine.append(ownComputer, ': no operator holds your rooms, and your tasks share only while that computer is on.');
+ownLine.append(ownComputer, ': no operator holds your rooms, and your cloud sessions share only while that computer is on.');
 firstTime.append(
-  element('p', 'margin:0 0 .5em', 'Your identity is a passkey, and it needs a machine that keeps your rooms and renews your tasks while they run. cogmer hosts one for you:'),
+  element('p', 'margin:0 0 .5em', 'Your identity is a passkey, and it needs a machine that keeps your rooms and renews your cloud sessions while they run. cogmer hosts one for you:'),
   hosted,
   ownLine,
   computerSteps,
@@ -687,8 +687,8 @@ const FINISHED = 'cogmer.taskFinished';
 
 // doneLine is the page's own line for a command that completed, from what the task says of it.
 function doneLine(ask) {
-  if (ask.op === 'create') return ask.roomName ? 'Done. Your room ' + ask.roomName + ' is ready, and this task is in it.' : 'Done. Your new room is ready, and this task is in it.';
-  return 'Done. This task is in ' + (ask.roomName || 'the room') + '.';
+  if (ask.op === 'create') return ask.roomName ? 'Done. Your room ' + ask.roomName + ' is ready, and this session is in it.' : 'Done. Your new room is ready, and this session is in it.';
+  return 'Done. This session is in ' + (ask.roomName || 'the room') + '.';
 }
 
 // completion is what follows the done line: where the user invites a colleague, since this page acts
@@ -700,12 +700,12 @@ function completion(ask) {
   let back;
   if (typeof ask.back === 'string' && CLAUDE_TASK.test(ask.back)) {
     back = element('p', 'margin:.5em 0 0');
-    const a = element('a', '', 'Go back to your task in Claude');
+    const a = element('a', '', 'Go back to your session in Claude');
     a.href = ask.back;
     a.rel = 'noreferrer';
     back.append(a, ' to carry on.');
   } else {
-    back = element('p', 'margin:.5em 0 0', 'Go back to your task in Claude to carry on.');
+    back = element('p', 'margin:.5em 0 0', 'Go back to your session in Claude to carry on.');
   }
   return [invite, back];
 }
@@ -745,7 +745,7 @@ async function taskDone(deadline) {
   if (ask && ask.failed) {
     const details = element('details', 'margin:.5em 0 0');
     details.append(element('summary', 'cursor:pointer', 'Details'), element('pre', 'margin:.5em 0 0;white-space:pre-wrap;font-size:13px', ask.failed));
-    const line = ask.op === 'create' ? 'The room could not be created.' : 'This task could not join ' + (ask.roomName || 'the room') + '.';
+    const line = ask.op === 'create' ? 'The room could not be created.' : 'This session could not join ' + (ask.roomName || 'the room') + '.';
     taskResult.replaceChildren(element('p', 'margin:0;color:#a40000', line), details);
     taskResult.hidden = false;
     return;
@@ -827,7 +827,7 @@ async function checkTask() {
     // user whose browser remembers another identity (D-386).
     const mine = known().user;
     if (ask.user && mine && ask.user !== mine) {
-      taskAsk.textContent = 'This cloud task speaks for another cogmer user than the one this browser signed as. If you did not approve it, it is not yours: do not use it to share.';
+      taskAsk.textContent = 'This cloud session speaks for another cogmer user than the one this browser signed as. If you did not approve it, it is not yours: do not use it to share.';
       taskApprove.hidden = noPasskey.hidden = true;
       taskNote.hidden = true;
       taskPanel.hidden = false;
@@ -838,7 +838,7 @@ async function checkTask() {
   try {
     record = checkTaskAsk(ask);
   } catch (err) {
-    taskAsk.textContent = 'This page will not sign what the task asked: ' + err.message;
+    taskAsk.textContent = 'This page will not sign what the session asked: ' + err.message;
     taskApprove.hidden = noPasskey.hidden = true;
     taskPanel.hidden = false;
     return;
@@ -856,14 +856,14 @@ async function checkTask() {
     if (found) record.room = found.room;
   }
   if (ask.paused) {
-    taskAsk.textContent = 'This cloud task\u2019s approval ran out at ' + ask.expires + ', and none of your machines has renewed it, so its sharing is paused. Approve it again to share the turns it kept.';
+    taskAsk.textContent = 'This cloud session\u2019s approval ran out at ' + ask.expires + ', and none of your machines has renewed it, so its sharing is paused. Approve it again to share the turns it kept.';
     noPasskey.hidden = true;
   } else if (record.founds) {
-    taskAsk.textContent = 'This cloud task asks to speak for you, and to create a new room.';
+    taskAsk.textContent = 'This cloud session asks to speak for you, and to create a new room.';
   } else if (record.room || ask.op === 'join') {
-    taskAsk.textContent = 'This cloud task asks to speak for you, and to join ' + (ask.roomName ? 'the room ' + ask.roomName : 'one of your rooms') + '.';
+    taskAsk.textContent = 'This cloud session asks to speak for you, and to join ' + (ask.roomName ? 'the room ' + ask.roomName : 'one of your rooms') + '.';
   } else {
-    taskAsk.textContent = 'This cloud task asks to speak for you.';
+    taskAsk.textContent = 'This cloud session asks to speak for you.';
   }
   // A browser that is not signed in is signed in by the tap that approves the task, whose sign-in the
   // page shows on a card of its own (D-460).
@@ -989,7 +989,7 @@ async function checkRelease() {
   if (!st || !st.outdated) return;
   outdated.textContent = 'This cloud session runs cogmer ' + st.version + ', and the newest release is ' + st.newest +
     '. Your Claude account\u2019s copy of the plugin has not updated: on claude.ai, under Settings, Customize, Plugins, open ' +
-    'Manage marketplaces and choose Check for updates on cogmer\u2019s marketplace. A task started after that runs ' + st.newest + '.';
+    'Manage marketplaces and choose Check for updates on cogmer\u2019s marketplace. A session started after that runs ' + st.newest + '.';
   outdated.hidden = false;
 }
 

@@ -89,7 +89,7 @@ func TestChromeAHostedSignUpApprovesTheTaskItLeftWithNoFurtherTap(t *testing.T) 
 		"templates": {base64.RawURLEncoding.EncodeToString(templates)}}.Encode())
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
 	b.waitFor("the first run's cards, with the task and this browser among them",
-		`document.body.innerText.includes("your cloud task with its new room") && document.body.innerText.includes("this browser showing the task’s rooms")`)
+		`document.body.innerText.includes("your cloud session with its new room") && document.body.innerText.includes("this browser showing the session’s rooms")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the new machine's page", `location.origin === `+jsString(strings.TrimSuffix(machinePage, "/")))
 
@@ -97,8 +97,8 @@ func TestChromeAHostedSignUpApprovesTheTaskItLeftWithNoFurtherTap(t *testing.T) 
 	time.Sleep(1100 * time.Millisecond)
 	b.open(resume)
 	b.waitFor("the room the task created, open with the line that it is ready, with no tap asked for",
-		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this task is in it.")`+
-			` && !document.body.innerText.includes("Sign in with my passkey") && !document.body.innerText.includes("Approve this task with my passkey")`)
+		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`+
+			` && !document.body.innerText.includes("Sign in with my passkey") && !document.body.innerText.includes("Approve this session with my passkey")`)
 
 	c.d.mu.Lock()
 	id := *c.d.id
@@ -164,7 +164,7 @@ func TestChromeAFirstRunsApprovalReachesATaskThatWasAsleepWithNoFurtherTap(t *te
 	b.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "name": {"Ada"}, "return": {machinePage},
 		"templates": {base64.RawURLEncoding.EncodeToString(templates)}}.Encode())
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the first run's cards, with the task among them", `document.body.innerText.includes("your cloud task with its new room")`)
+	b.waitFor("the first run's cards, with the task among them", `document.body.innerText.includes("your cloud session with its new room")`)
 	site.pause()
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the new machine's page", `location.origin === `+jsString(strings.TrimSuffix(machinePage, "/")))
@@ -173,7 +173,7 @@ func TestChromeAFirstRunsApprovalReachesATaskThatWasAsleepWithNoFurtherTap(t *te
 	b.waitFor("the note that the task is approved and asleep", asleepNote)
 	wake(site)
 	b.waitFor("the room the task created, open with the line that it is ready",
-		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this task is in it.")`)
+		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`)
 	c.d.mu.Lock()
 	id := *c.d.id
 	c.d.mu.Unlock()

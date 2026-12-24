@@ -68,9 +68,9 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	b.importPasskey(p.key, credential, "cloud-user")
 	b.open(res.URL)
 	b.waitFor("the panel asking to approve the task and its room",
-		`document.body.innerText.includes("This cloud task asks to speak for you, and to create a new room.")`+
-			` && document.body.innerText.includes("Approve only a link that your own cloud task printed for you.")`+
-			` && document.body.innerText.includes("This browser shows your cloud task’s rooms, with no tap of its own")`+
+		`document.body.innerText.includes("This cloud session asks to speak for you, and to create a new room.")`+
+			` && document.body.innerText.includes("Approve only a link that your own session printed for you.")`+
+			` && document.body.innerText.includes("This browser shows your cloud session’s rooms, with no tap of its own")`+
 			` && document.body.innerText.includes("signed together with one tap") && !document.body.innerText.includes("two taps")`+
 			// The heading says the room is new, so the task's card has no room line.
 			` && !/(^|\n)Room(:|\n)/.test(document.body.innerText)`)
@@ -85,9 +85,9 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	// The one tap signed this browser in, so the page opens the room the task created and says in its
 	// own words, not the command's, that it is ready, with the way back to the task.
 	b.waitFor("the room the task created, open with the line that it is ready",
-		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this task is in it.")`+
+		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`+
 			` && !document.body.innerText.includes("created ") && !document.body.innerText.includes("Sign in with my passkey")`+
-			` && !!document.querySelector('a[href="`+back+`"]') && document.body.innerText.includes("Go back to your task in Claude to carry on.")`+
+			` && !!document.querySelector('a[href="`+back+`"]') && document.body.innerText.includes("Go back to your session in Claude to carry on.")`+
 			` && document.body.innerText.includes("Invite a colleague by link") && !document.body.innerText.includes("Pick a room from the list")`)
 
 	c.d.mu.Lock()
@@ -183,10 +183,10 @@ func TestChromeApprovesATaskThatJoinsARoomByItsNameWithOneTap(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.waitFor("the panel asking to approve the task for the room it found",
-		`document.body.innerText.includes("This cloud task asks to speak for you, and to join the room `+name+`.")`+
+		`document.body.innerText.includes("This cloud session asks to speak for you, and to join the room `+name+`.")`+
 			` && document.body.textContent.includes("`+room+`") && !document.body.innerText.includes("`+room+`")`+
 			` && document.body.innerText.includes("Room: `+name+`") && document.body.innerText.includes("Technical details")`)
-	b.click("the panel's button", `//button[normalize-space()="Approve this task with my passkey"]`)
+	b.click("the panel's button", `//button[normalize-space()="Approve this session with my passkey"]`)
 	b.waitFor("the page saying the task is approved, with no second tap asked for",
 		`document.body.innerText.includes("Approved.") && !document.body.innerText.includes("Sign in with my passkey")`)
 
@@ -254,8 +254,8 @@ func TestChromeApprovesACloudTaskOnTheSecondPressWhenTheRememberedPasskeyIsGone(
 	if _, err := eval[any](b, `localStorage.setItem("cogmer.known", `+jsString(string(known))+`); location.reload(); true`); err != nil {
 		t.Fatal(err)
 	}
-	const button = `//button[normalize-space()="Approve this task with my passkey"]`
-	b.waitFor("the panel asking to approve the task", `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Approve this task with my passkey" && !x.disabled && x.offsetParent)`)
+	const button = `//button[normalize-space()="Approve this session with my passkey"]`
+	b.waitFor("the panel asking to approve the task", `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Approve this session with my passkey" && !x.disabled && x.offsetParent)`)
 	b.click("the panel's button", button)
 	b.waitFor("the line that the passkey did not answer, with no error's own words",
 		`document.body.innerText.includes("your passkey did not answer. Press the button again to choose your cogmer passkey.")`+
@@ -263,7 +263,7 @@ func TestChromeApprovesACloudTaskOnTheSecondPressWhenTheRememberedPasskeyIsGone(
 	if held, err := webauthnUses(b); err != nil || held != 0 {
 		t.Fatalf("Chrome's authenticator gave %d assertions for a passkey it does not hold (%v)", held, err)
 	}
-	b.waitFor("the button ready for a second press", `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Approve this task with my passkey" && !x.disabled)`)
+	b.waitFor("the button ready for a second press", `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Approve this session with my passkey" && !x.disabled)`)
 	b.click("the panel's button again", button)
 	b.waitFor("the page saying the task is approved", `document.body.innerText.includes("Approved.")`)
 

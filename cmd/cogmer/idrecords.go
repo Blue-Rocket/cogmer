@@ -359,7 +359,7 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		return c.verifyTask(user, signer)
 	}
 	if c.Renewal != nil {
-		return ChainLink{}, errors.New("a task's renewal in a chain that is not a task's")
+		return ChainLink{}, errors.New("a session's renewal in a chain that is not a session's")
 	}
 	if c.Custody == nil {
 		return ChainLink{}, errors.New("the chain carries no custody record, signed by its user's passkey, of the machine")
@@ -395,7 +395,7 @@ func (c Chain) Verify(user, signer string) (ChainLink, error) {
 		link.Hosted = &h
 	}
 	if len(c.Joins) > 0 {
-		return ChainLink{}, errors.New("join records under a machine key, which only a cloud task carries")
+		return ChainLink{}, errors.New("join records under a machine key, which only a cloud session carries")
 	}
 	return link, nil
 }
@@ -412,16 +412,16 @@ func (l ChainLink) LiveAt(now time.Time) error {
 	}
 	exp, err := time.Parse(time.RFC3339, l.Expires)
 	if err != nil {
-		return fmt.Errorf("the task's certificate expiry %.32q is not RFC 3339", l.Expires)
+		return fmt.Errorf("the session's certificate expiry %.32q is not RFC 3339", l.Expires)
 	}
 	if !now.Before(exp) {
-		return fmt.Errorf("the task's certificate expired at %s", l.Expires)
+		return fmt.Errorf("the session's certificate expired at %s", l.Expires)
 	}
 	// A task's certificate and each renewal certify it for taskCertTTL from when they are made, so
 	// one that ends further ahead than that is not one a user's passkey or machine gave (D-387, the user's
 	// machines renew a cloud task's certificate for three days at a time; D-386, a cloud task is certified by one passkey assertion).
 	if l.Kind == KindTask && exp.After(now.Add(taskCertTTL+time.Hour)) {
-		return fmt.Errorf("the task's certificate ends at %s, more than %s ahead", l.Expires, taskCertTTL)
+		return fmt.Errorf("the session's certificate ends at %s, more than %s ahead", l.Expires, taskCertTTL)
 	}
 	return nil
 }

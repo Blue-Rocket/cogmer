@@ -173,7 +173,7 @@ func joinFromList(m *Membership, id *Identity, name string, showOnly bool) (bool
 	}
 	// A task's join by name joins only the room its passkey's record names (D-403).
 	if want := os.Getenv(taskRoomVar); want != "" && want != roomID {
-		return false, fmt.Errorf("your room named %s is not the one you approved this task for (%s); run the join again", name, want)
+		return false, fmt.Errorf("your room named %s is not the one you approved this session for (%s); run the join again", name, want)
 	}
 	return true, m.JoinFromList(id, roomID, v, showOnly)
 }
@@ -210,7 +210,7 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 			if err != nil {
 				why = "the daemon did not answer"
 			}
-			fmt.Fprintf(w, "Nothing was done yet: this cloud task shares nothing until you approve it with your passkey, and the\n")
+			fmt.Fprintf(w, "Nothing was done yet: this cloud session shares nothing until you approve it with your passkey, and the\n")
 			fmt.Fprintf(w, "link for that could not be made yet (%s). Run the same command again in a moment.\n", why)
 			writeEgressNotice(w)
 			return
@@ -218,7 +218,7 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 		res = taskIntentResponse{}
 		time.Sleep(min(500*time.Millisecond, time.Until(deadline)))
 	}
-	fmt.Fprintln(w, "This cloud task shares nothing until you approve it. Open this link in your browser and approve it")
+	fmt.Fprintln(w, "This cloud session shares nothing until you approve it. Open this link in your browser and approve it")
 	fmt.Fprintln(w, "with your passkey; if you have no cogmer passkey yet, the page sets one up first:")
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "  %s\n", res.URL)
@@ -227,19 +227,19 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 	case in.Op == "create":
 		fmt.Fprintln(w, "Once you approve it, a new room is created and this session is in it, with nothing more to do here.")
 	case in.Op == "link":
-		fmt.Fprintln(w, "Once you approve it, this task sends the link to one of your machines, which records it, and the")
+		fmt.Fprintln(w, "Once you approve it, this session sends the link to one of your machines, which records it, and the")
 		fmt.Fprintln(w, "page then shows what it did, with the reply to send back for an invitation.")
 	case in.Op == "join" && in.Room != "":
 		fmt.Fprintf(w, "Once you approve it, this session joins %s, with nothing more to do here.\n", firstNonEmpty(in.RoomName, "the room"))
 	case in.Op == "join":
-		fmt.Fprintf(w, "Once you approve it, this session joins %s as soon as one of your machines sends this task your\n", firstNonEmpty(in.RoomName, "the room"))
+		fmt.Fprintf(w, "Once you approve it, this session joins %s as soon as one of your machines sends this session your\n", firstNonEmpty(in.RoomName, "the room"))
 		fmt.Fprintln(w, "rooms. If your browser has signed for one of your machines and it is on, the page finds the room")
 		fmt.Fprintln(w, "there and one approval covers it; otherwise the page asks you to approve the room as well.")
 	default:
-		fmt.Fprint(w, commandText("Once you approve it, this task speaks for you, and /cogmer:room-create or /cogmer:room-join works here.\n"))
+		fmt.Fprint(w, commandText("Once you approve it, this session speaks for you, and /cogmer:room-create or /cogmer:room-join works here.\n"))
 	}
-	fmt.Fprintln(w, "The page shows this task's rooms only once your passkey signs you in there, so the link alone reads")
-	fmt.Fprintln(w, "nothing. Someone who opened it before you approved the task could approve it as theirs, so keep it to yourself.")
+	fmt.Fprintln(w, "The page shows this session's rooms only once your passkey signs you in there, so the link alone reads")
+	fmt.Fprintln(w, "nothing. Someone who opened it before you approved the session could approve it as theirs, so keep it to yourself.")
 }
 
 // taskAskWait is how long a command waits for a task's daemon to start and reach its domain's

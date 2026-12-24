@@ -373,7 +373,7 @@ func (d *Daemon) handleViewLink(w http.ResponseWriter, r *http.Request) {
 		d.mu.Unlock()
 		writeJSON(w, viewLink{URL: cloudPageURL(d.domain(), d.viewKey, token, req.Room), WaitsForJoin: waits})
 	default:
-		http.Error(w, "this daemon serves no page: it is no cloud task's, or it is not reachable through the relay", http.StatusServiceUnavailable)
+		http.Error(w, "this daemon serves no page: it is no cloud session's, or it is not reachable through the relay", http.StatusServiceUnavailable)
 	}
 }
 

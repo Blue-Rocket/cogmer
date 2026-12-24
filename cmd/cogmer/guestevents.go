@@ -465,7 +465,7 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 			// Only the nonce the task's own record names is taken.
 			id := d.id
 			if !id.HasUser() || id.Chain.Task == nil || id.Chain.Task.Founds != req.Founds || req.Enclave {
-				err = errors.New("a room is founded with a given nonce only by a task whose record names it")
+				err = errors.New("a room is founded with a given nonce only by a session whose record names it")
 				break
 			}
 			nonce, _ = base64.RawURLEncoding.DecodeString(req.Founds)

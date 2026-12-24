@@ -1,5 +1,5 @@
 ---
-description: Set cogmer up here, or in a cloud task, approve the task with your passkey
+description: Set cogmer up here, or in a cloud session, approve the session with your passkey
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" start:*)
 disable-model-invocation: true
 ---
@@ -22,9 +22,9 @@ If the section above shows cogmer's output, run nothing.
 
 Report what the output says, in one or two lines.
 
-If the output has a link to approve this task, give the link whole, on a line of its own, and say in
-a sentence that the user approves the task there with their passkey, that the page sets a passkey up
+If the output has a link to approve this session, give the link whole, on a line of its own, and say in
+a sentence that the user approves the session there with their passkey, that the page sets a passkey up
 first if they have none, and that the
-page shows this task's rooms only once their passkey signs them in there, so the link alone reads
+page shows this session's rooms only once their passkey signs them in there, so the link alone reads
 nothing.
 Do not open the link and do not run the command again.

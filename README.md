@@ -15,7 +15,7 @@ does nothing, and Claude Code shows, at the start of each session and at each pr
 that says `bash` is not recognized (seen in Claude Code 2.1.312). Codex runs hooks through the Windows command prompt, so for Codex the `bin` folder
 of Git for Windows, which holds `bash.exe`, has to be on your PATH, and Git's installer puts only
 its `cmd` folder there in the choice it recommends. Recent versions of Claude Code find Git Bash
-themselves. A Claude Cowork task runs on Linux in its sandbox, so none of this applies to it.
+themselves. A Claude Cowork session runs on Linux in its sandbox, so none of this applies to it.
 
 ## Install in Claude Code
 
@@ -118,39 +118,39 @@ that address before running it.
 
 ## Use it from Claude Cowork
 
-Every Cowork task runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the
-cloud, and cogmer works the same way in each. In a task, `/cogmer:room-create`,
-`/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the task with your passkey,
-once for the task and its room. If you have no cogmer passkey yet, the page leads with
+Every Cowork session runs in a sandbox, whether Claude Desktop runs it on your computer or it runs in the
+cloud, and cogmer works the same way in each. In a session, `/cogmer:room-create`,
+`/cogmer:room-join` or `/cogmer:start` prints a link; open it and approve the session with your passkey,
+once for the session and its room. If you have no cogmer passkey yet, the page leads with
 a machine cogmer hosts for you, and offers a computer of your own beneath it, where your identity
-lives and which renews your tasks' approval while they run; with a computer of your own, no
-operator holds your rooms, and your tasks share only while that computer is on. The start page,
+lives and which renews your sessions' approval while they run; with a computer of your own, no
+operator holds your rooms, and your sessions share only while that computer is on. The start page,
 https://cogmer.ai/start, gives the marketplace to add on claude.ai and names in words the path to
-your account's plugin settings. A task that nobody is there to approve, such as a
+your account's plugin settings. A session that nobody is there to approve, such as a
 scheduled one, shares nothing.
 
-cogmer runs inside the task's sandbox and speaks as you. A Cowork task loads plugins from your Claude
+cogmer runs inside the session's sandbox and speaks as you. A Cowork session loads plugins from your Claude
 account, not from your computer, so cogmer installed in Claude Code does not reach it. On claude.ai, under Settings, Customize, Plugins, add the marketplace
 `Blue-Rocket/cogmer-plugin`, then add Cogmer from it. Nothing else is uploaded:
-your passkey approves each task, and no secret of yours is placed in the task. The sandbox reaches only the domains your account or organization
-allows, so cogmer works in a Cowork task only once `*.cogmer.ai` is among them. That one entry covers
-everything a task reaches at cogmer: the relay, `id.cogmer.ai`, which serves the list of operators
-cogmer has revoked and the records from which a task you approve learns who you are and which machines
+your passkey approves each session, and no secret of yours is placed in the session. The sandbox reaches only the domains your account or organization
+allows, so cogmer works in a Cowork session only once `*.cogmer.ai` is among them. That one entry covers
+everything a session reaches at cogmer: the relay, `id.cogmer.ai`, which serves the list of operators
+cogmer has revoked and the records from which a session you approve learns who you are and which machines
 are yours, the wake host that starts a hosted machine before a request to it, and the hosted machines
 themselves. On a Team or Enterprise plan an owner of your organization allows it under Organization
 settings, Capabilities, as allowed domains, and that setting applies to every member. On a Pro or Max
-plan you add it to your account's allowed domains in Cowork's network settings. When a task cannot
-reach it, `/cogmer:self-status` and the task's page give you a message to send your owner that names
+plan you add it to your account's allowed domains in Cowork's network settings. When a session cannot
+reach it, `/cogmer:self-status` and the session's page give you a message to send your owner that names
 the entry. A colleague whose identity belongs to another service cogmer certifies is reached through
 cogmer's relay, which passes the connection on to that service's relay, so the one entry is all a
-task needs. A task you approve with your passkey can create a room, or join one from
+session needs. A session you approve with your passkey can create a room, or join one from
 an invitation, before any of your machines answers. A join by a room's name is approved in the same tap
 when your browser has signed for one of your machines and that machine is on, and otherwise waits for
-one of your machines to send the task your rooms, then asks you to approve the room. A task that none of your
+one of your machines to send the session your rooms, then asks you to approve the room. A session that none of your
 machines renews for three days pauses its sharing until you approve it again on its link.
 
 A conversation in Chat mode captures and shares nothing, since Chat mode does not run plugin hooks.
-Where Chat and Cowork are merged, a conversation becomes a Cowork task at the first turn that runs a
+Where Chat and Cowork are merged, a conversation becomes a Cowork session at the first turn that runs a
 cogmer command or asks for a shell, and nothing before that turn is shared.
 
 ## Your identity is a passkey
@@ -165,7 +165,7 @@ passkey made for it could sign again. cogmer.ai also keeps a copy of your signed
 your passkey's credential, the certificates that name your hosted machines, and each of your
 machines' keys and names, where you said each runs and which of them you removed, so that a new machine finds your machines from the
 passkey alone and can go on as yours after you lose every machine, so that the passkey page can send you back to a hosted machine's page
-your passkey was not made on, so that a cloud task you approve from any browser reaches your
+your passkey was not made on, so that a cloud session you approve from any browser reaches your
 machines, and so that a hosted machine you remove is deleted; it can withhold that copy, and cannot forge it. Your daemon also fetches from
 `id.cogmer.ai` once a day the list of hosting operators cogmer has revoked, and whether cogmer
 offers hosted machines, which shows cogmer your network address and nothing else. When your daemon sends a turn or a request to a colleague's
@@ -221,7 +221,7 @@ Make a room, and in a session in the room name the colleague you want to invite:
 It prints a link to `sign.cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
 share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
 page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
-opens the same page, or prints its address in a cloud task, and confirms nothing by itself. When
+opens the same page, or prints its address in a cloud session, and confirms nothing by itself. When
 you open the reply, or give it to `/cogmer:peer-pair`, and confirm with your passkey that it came
 from Ben, Ben is verified and admitted, and the room is offered to Ben's machines. Someone new to
 cogmer starts from the same link: the page sets up their identity first, and the same tap accepts

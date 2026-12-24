@@ -61,8 +61,8 @@ their passkey, that until they do neither their colleagues' machines nor their o
 this session in the room, and that the page shows the room only once their passkey signs them in there, so the link alone
 reads nothing.
 
-If the output has a link to approve this cloud task, give the link whole, on a line of its own, and
-say in a sentence that the user approves the task there with their passkey, that the page sets a
+If the output has a link to approve this cloud session, give the link whole, on a line of its own, and
+say in a sentence that the user approves the session there with their passkey, that the page sets a
 passkey up first if they have none, that the command completes by itself once they approve, and that the
-page shows this task's rooms only once their passkey signs them in there, so the link alone reads
+page shows this session's rooms only once their passkey signs them in there, so the link alone reads
 nothing. Do not run the command again.

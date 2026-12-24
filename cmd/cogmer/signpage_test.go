@@ -72,7 +72,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			// A task that creates a room has no room row, since the page that asks for it says the room is
 			// new, and a task that joins a room names it on one line.
 			{Name: "cloud task creating a room", Record: taskCardFixture(m.id, "", "Zm91bmRz"), Hash: hx(taskCardFixture(m.id, "", "Zm91bmRz").Hash()),
-				Shows: []string{"Your cloud task takes part in rooms as you while it runs", "Task's key: " + m.id, "Approved until: 2026-12-27T00:00:00Z"}, Hides: []string{"Room:"}},
+				Shows: []string{"Your cloud session takes part in rooms as you while it runs", "Session's key: " + m.id, "Approved until: 2026-12-27T00:00:00Z"}, Hides: []string{"Room:"}},
 			{Name: "cloud task creating a room the page names", Record: namedTask{taskCardFixture(m.id, "", "Zm91bmRz"), "haze-creek"}, Hash: hx(taskCardFixture(m.id, "", "Zm91bmRz").Hash()),
 				Hides: []string{"Room:", "haze-creek"}},
 			{Name: "cloud task joining a named room", Record: namedTask{taskCardFixture(m.id, "room-a", ""), "haze-creek"}, Hash: hx(taskCardFixture(m.id, "room-a", "").Hash()),
@@ -86,9 +86,9 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Name: laptop"}},
 			{Name: "restore", Record: restored, Hash: hx(restored.Hash()), Shows: []string{"signed together"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
-				Shows: []string{"Your cloud task takes part in this room as you", "Room's identifier: room-a", "Task's key: " + m.id}},
+				Shows: []string{"Your cloud session takes part in this room as you", "Room's identifier: room-a", "Session's key: " + m.id}},
 			{Name: "cloud task's approving browser", Record: cloudSignIn, Hash: hx(cloudSignIn.Hash()),
-				Shows: []string{"This browser shows your cloud task’s rooms", "Page: " + cloudSignIn.Page, "This browser's key: BPageKey", "Task's key: " + m.id}},
+				Shows: []string{"This browser shows your cloud session’s rooms", "Page: " + cloudSignIn.Page, "This browser's key: BPageKey", "Session's key: " + m.id}},
 			{Name: "cloud task's approval", Record: taskApproval, Hash: hx(taskApproval.Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
