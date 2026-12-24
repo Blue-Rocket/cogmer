@@ -95,10 +95,10 @@ type Chain struct {
 	// receiver needs before an act of the session in that room.
 	Joins []CloudJoin `json:"joins,omitempty"`
 	// Task is the passkey's certificate of a cloud task's key, and Renewal a later expiry one of the
-	// user's machines gave it, which carries that machine's custody record (D-386, a cloud task is
-	// certified by one passkey assertion that also approves it for its first room; D-387, the user's
+	// user's machines gave it, which carries that machine's custody record (D-387, the user's
 	// machines renew a cloud task's certificate for three days at a time, and a task none renews
-	// pauses its sharing).
+	// pauses its sharing; D-386, a cloud task is
+	// certified by one passkey assertion that also approves it for its first room).
 	Task    *CloudTask   `json:"task,omitempty"`
 	Renewal *TaskRenewal `json:"renewal,omitempty"`
 	// User is the user the chain speaks for when its record names none: a task's, whose record never
@@ -418,8 +418,8 @@ func (l ChainLink) LiveAt(now time.Time) error {
 		return fmt.Errorf("the task's certificate expired at %s", l.Expires)
 	}
 	// A task's certificate and each renewal certify it for taskCertTTL from when they are made, so
-	// one that ends further ahead than that is not one a user's passkey or machine gave (D-386, a cloud task is certified by one passkey assertion; D-387, the user's
-	// machines renew a cloud task's certificate for three days at a time).
+	// one that ends further ahead than that is not one a user's passkey or machine gave (D-387, the user's
+	// machines renew a cloud task's certificate for three days at a time; D-386, a cloud task is certified by one passkey assertion).
 	if l.Kind == KindTask && exp.After(now.Add(taskCertTTL+time.Hour)) {
 		return fmt.Errorf("the task's certificate ends at %s, more than %s ahead", l.Expires, taskCertTTL)
 	}

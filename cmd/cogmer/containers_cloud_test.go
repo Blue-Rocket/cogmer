@@ -15,9 +15,9 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Cloud tasks in containers (D-386, a cloud task is certified by one passkey assertion that also
-// approves it for its first room; D-245, a cloud session takes its user's lists only from one of the
-// user's machines): a container started as a cloud sandbox, which a command there sends to its page,
+// Cloud tasks in containers (D-245, a cloud session takes its user's lists only from one of the
+// user's machines; D-386, a cloud task is certified by one passkey assertion that also
+// approves it for its first room): a container started as a cloud sandbox, which a command there sends to its page,
 // where alice's passkey approves it; the task then takes alice's lists from her machine, joins her
 // room by name and speaks in it as alice.
 
@@ -210,9 +210,9 @@ func TestContainerATaskTakesPartInARoomOnlyOnceItsUserApprovesItOnItsPage(t *tes
 // approveTask does what the user does on a cloud task's page the first time: it takes the link the
 // task's command printed, dials the key it names through the relay with the page's Noise handshake,
 // opens with the token, asks for the task's certificate, has the user's passkey sign it as on the
-// user's domain, and sends it with what the browser remembers, the user and their machine (D-386, a
-// cloud task is certified by one passkey assertion that also approves it for its first room; D-389, a task finds its user and the user's machines from the domain's copy of
-// chains and from what the browser on the domain remembers).
+// user's domain, and sends it with what the browser remembers, the user and their machine (D-389, a task finds its user and the user's machines from the domain's copy of
+// chains and from what the browser on the domain remembers; D-386, a
+// cloud task is certified by one passkey assertion that also approves it for its first room).
 func approveTask(t *testing.T, c *cluster, link string, p *softPasskey, machine string) {
 	t.Helper()
 	want := signBase(p.domain) + cloudPagePath + "#"

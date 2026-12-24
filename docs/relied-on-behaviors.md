@@ -17,6 +17,10 @@ If this changes, every prompt in every session is disturbed whenever the daemon 
 
 If this changes, nobody sees a room: the daemon, started in the background by the session-start hook, is the only part of cogmer that can open the room view, since everything Claude Code offers delivers to the model rather than to a person (D-033, D-036). There is no error path back to the daemon, so it believes it showed the view while nothing appeared, and a first-time user is left with a loopback address nobody told them about. On Darwin 25.6 a background process keeps the logged-in GUI session, opens a URL and takes focus, whether or not it is in a new POSIX session.
 
+### B41: A Claude Code on the web task's address is claude.ai/code/session_ followed by what follows cse_ in its CLAUDE_CODE_REMOTE_SESSION_ID
+
+If this changes, the link a cloud task's page gives back to the task once its room is ready opens a claude.ai page that is not the user's task, or the page gives no link and only says to go back. It fails silently. The pair was seen in a Claude Code on the web task on 2026-12-24. Nothing runs this check in a cloud session, where it would mean something, since cogmer doctor records nothing there (D-297, the behavior checks are not run in a cloud container), so a change shows first as a wrong link.
+
 ## Tier: session
 
 ### B01: UserPromptSubmit carries prompt, session_id, transcript_path, prompt_id

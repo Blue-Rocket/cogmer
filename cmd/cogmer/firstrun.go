@@ -17,7 +17,10 @@ import (
 //
 // The record is a passkey's record under scheme 15 and the tag peer-room/first-run/v15, whose
 // fields after the scheme are the hashes of the custody record, the task's certificate and the
-// acceptance, each a string of 32 bytes or empty. An
+// acceptance, each a string of 32 bytes or empty. The task's field names the task's approval record,
+// which names the certificate and the sign-in of the browser that approves it, when the first run
+// signs that browser in as well (D-460, one passkey tap approves a cloud task and signs in the
+// browser that approves it). An
 // assertion over it travels inside each record it covers, beside that record's own fields, and
 // a receiver accepts it for a record when the first-run record names that record's hash and the
 // assertion verifies over the first-run record's hash. Each record's hash begins with its own
@@ -27,7 +30,8 @@ import (
 const firstRunScheme = 15
 
 // FirstRun names, by hash, the records one passkey assertion signs in a user's first run. Custody
-// is always set; Task is the cloud task's certificate the first run approves, and Accepts the
+// is always set; Task is the cloud task's certificate the first run approves, or its approval record,
+// and Accepts the
 // acceptance of an invitation, each empty when the first run has none.
 type FirstRun struct {
 	Scheme  int    `json:"scheme"`
@@ -108,6 +112,19 @@ func (f FirstRun) named(slot firstRunSlot) string {
 // showed for it (D-397, a first run's records are signed by one passkey assertion over a record that
 // names each of their hashes, as are a restored machine's custody record and retirement).
 func (a Assertion) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, error) {
+	// An approval record names a task's certificate, and is itself what the passkey signed or what a
+	// first run names in the task's field (D-460, one passkey tap approves a cloud task and signs in
+	// the browser that approves it).
+	if a.Approval != nil {
+		if a.Restore != nil {
+			return [32]byte{}, errors.New("an assertion over an approval record is over no restore record")
+		}
+		h, err := a.Approval.signedOver(hash, slot)
+		if err != nil {
+			return [32]byte{}, err
+		}
+		hash = h
+	}
 	switch {
 	case a.FirstRun != nil && a.Restore != nil:
 		return [32]byte{}, errors.New("an assertion is over a first-run record or a restore record, not both")

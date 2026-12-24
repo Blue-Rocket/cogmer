@@ -378,6 +378,7 @@ const parse = (r) => { try { return JSON.parse(dec.decode(r.body)); } catch { re
 // a record the machine made, which comes back to this page (D-231, a user's machines are managed from
 // one command that opens the view).
 const machinesAPI = {
+  operator: DOMAIN,
   get: (path) => request(path).then(parse),
   post,
   toSigningPage(res) {

@@ -156,9 +156,9 @@ type Daemon struct {
 	afterRetire func()
 
 	// cloud is a cloud task's setup and the state of its lists, nil on a machine of the
-	// user's own (D-386, a cloud task is certified by one passkey assertion that also approves
-	// it for its first room; D-245, a cloud session takes its user's lists only from one of the
-	// user's machines). cloudLoop starts the task's loop once. noCloudLoop stops a test
+	// user's own (D-245, a cloud session takes its user's lists only from one of the
+	// user's machines; D-386, a cloud task is certified by one passkey assertion that also approves
+	// it for its first room). cloudLoop starts the task's loop once. noCloudLoop stops a test
 	// starting it.
 	cloud *cloudSession
 	// hostingOffered says whether the domain's hosting service last said it offers hosting

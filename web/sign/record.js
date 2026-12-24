@@ -110,6 +110,24 @@ export function signingBytes(r) {
       b.num(15);
       b.str(hashField(r.custody)); b.str(hashField(r.task)); b.str(hashField(r.accepts));
       return b.done();
+    case 17:
+      // A cloud task's approval: the hashes of the task's certificate and of the sign-in of the
+      // browser that approves it, which one assertion signs together (D-460, one passkey tap
+      // approves a cloud task and signs in the browser that approves it).
+      if (!r.task || !r.signIn) break;
+      b.str(NS + "/task-approval/v17");
+      b.num(17);
+      b.str(hashField(r.task)); b.str(hashField(r.signIn));
+      return b.done();
+    case 18:
+      // The sign-in of the browser that approves a cloud task, which names no user and counts only
+      // through an approval record (D-460).
+      if (typeof r.session !== "string" || !r.session || typeof r.pageKey !== "string" || !r.pageKey ||
+        typeof r.challenge !== "string" || !r.challenge) break;
+      b.str(NS + "/cloud-sign-in/v18");
+      b.num(18);
+      b.str(r.session); b.str(r.page); b.str(r.pageKey); b.str(r.challenge);
+      return b.done();
     case 16:
       // A restore: the hashes of a restored machine's custody record and the retirement of its old
       // key, which one assertion signs together (D-397; D-367).
@@ -126,48 +144,73 @@ export async function recordHash(r) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", signingBytes(r)));
 }
 
-// describe is what the page shows of a record before the passkey signs it: its kind, the user, and
-// the machine it names or removes.
-export async function describe(r) {
+// describe is what the page shows of a record before the passkey signs it: what it is, in words a
+// user recognizes, as the row named "What", then rows of names a user knows, then every key, the exact
+// expiry and the room's identifier as rows marked technical, which the page keeps behind one closed
+// control, so that the card reads first while every value the passkey signs is on the page (D-459, a
+// signing card names only what the user recognizes, with every key behind one closed control). A
+// row is [name, value], with true after a technical row's value. site is the domain the page serves,
+// which names who hosts a hosted machine when the record names no user yet. A record may carry, beside
+// its fields, the names the page that asked for it gave: roomName for the room's name, and inviter.
+export async function describe(r, site) {
   const lines = [];
+  const tech = (k, v) => lines.push([k, v, true]);
   if (r.scheme === 13) {
     lines.push(["What", r.retirement
-      ? "retiring the old key of your restored machine, whose turns all still count"
-      : "removing one of your machines"]);
-    lines.push(["You", r.user]);
-    lines.push([r.retirement ? "Old key" : "Machine it removes", r.machine]);
+      ? "Retiring the old key of your restored machine, whose turns all still count"
+      : "Removing one of your machines"]);
     if (!r.retirement) lines.push(["Someone else could still use it", r.othersCanUse ? "yes, or you do not know" : "no"]);
-    if (r.nextDefault) lines.push(["Your default machine from now on", r.nextDefault]);
+    tech("You", r.user);
+    tech(r.retirement ? "Old key" : "Machine it removes", r.machine);
+    if (!r.retirement) tech("You chose where its turns stop counting", r.choseCutoffs ? "yes, on the page of " + r.servedBy : "no");
+    if (r.nextDefault) tech("Your default machine from now on", r.nextDefault + " (counter " + (r.nextDefaultCounter || 0) + ")");
   } else if (r.scheme === 14) {
-    lines.push(["What", "one of your machines and where it runs"]);
-    // A record that names no user is the user's whose passkey signs it (D-373).
-    lines.push(["You", r.user || "whoever's passkey signs it"]);
-    lines.push(["Machine", r.machine]);
-    lines.push(["Its name", r.name]);
     // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
-    lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + (r.user ? String(r.user).split("@").pop() : "your domain") : "a computer you control"]);
+    const host = r.user ? String(r.user).split("@").pop() : site || "your domain";
+    const which = r.serial === 1 ? "Your new machine" : "Your machine";
+    lines.push(["What", r.where === "hosted" ? which + ", hosted by " + host : which + ", on a computer you control"]);
+    lines.push(["Name", r.name]);
+    // A record that names no user is the user's whose passkey signs it (D-373).
+    tech("You", r.user || "whoever's passkey signs it");
+    tech("Machine's key", r.machine);
+    tech("Serial", String(r.serial));
+    tech("It runs on", r.where === "hosted" ? "a computer hosted by " + host : "a computer you control");
   } else if (r.scheme === 7) {
-    lines.push(["What", "a cloud task taking part in one of your rooms, where it speaks as you"]);
-    lines.push(["You", r.user]);
-    lines.push(["Room's identifier", r.room]);
-    lines.push(["Task's key", r.session]);
+    lines.push(["What", "Your cloud task takes part in this room as you"]);
+    if (r.roomName) lines.push(["Room", r.roomName]);
+    tech("You", r.user);
+    tech("Room's identifier", r.room);
+    tech("Task's key", r.session);
   } else if (r.scheme === 8) {
-    lines.push(["What", "a cloud task speaking as you until " + r.expires + ", which your machines then renew"]);
-    lines.push(["Task's key", r.session]);
-    lines.push(["Room", r.founds ? "a new room it creates" : r.room ? "the room whose identifier is " + r.room : "none yet"]);
+    lines.push(["What", "Your cloud task takes part in rooms as you while it runs"]);
+    lines.push(["Room", r.founds ? (r.roomName ? r.roomName + " (new)" : "a new room") : r.roomName || (r.room ? "the room you chose" : "none yet")]);
+    tech("Task's key", r.session);
+    tech("Approved until", r.expires + ", and your machines renew it while the task runs");
+    if (r.room) tech("Room's identifier", r.room);
+    if (r.founds) tech("New room's random value", r.founds);
   } else if (r.scheme === 11) {
     lines.push(["What", r.kind === "i"
-      ? "accepting an invitation link, which records whoever sent it as a colleague you verified by link"
-      : "accepting a reply to your invitation link, which adds whoever sent it to the room"]);
+      ? "Accepting an invitation link, which records whoever sent it as a colleague you verified by link"
+      : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
-  } else if (r.scheme === 15 || r.scheme === 16) {
-    lines.push(["What", "the records above, signed together with one tap"]);
+    tech("Link", r.link);
+    if (r.challenge) tech("Challenge", r.challenge);
+  } else if (r.scheme === 18) {
+    lines.push(["What", "This browser shows your cloud task\u2019s rooms, with no tap of its own"]);
+    tech("Page", r.page);
+    tech("This browser's key", r.pageKey);
+    tech("Task's key", r.session);
+    tech("Challenge", r.challenge);
+  } else if (r.scheme === 15 || r.scheme === 16 || r.scheme === 17) {
+    lines.push(["What", "The records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
-    lines.push(["What", "signing in to your page on this browser"]);
-    lines.push(["You", r.user]);
+    lines.push(["What", "Signing in to your page on this browser"]);
     lines.push(["Page", r.page]);
-    lines.push(["Machine", r.machine]);
+    tech("You", r.user);
+    tech("Machine", r.machine);
+    tech("This browser's key", r.pageKey);
+    tech("Challenge", r.challenge);
   } else {
     throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
   }
@@ -181,7 +224,7 @@ export async function describe(r) {
 // names only hashes and shows nothing of what it signs, and a retirement only with the custody
 // record of the restored machine's new key, since it counts only through a restore record (D-397).
 export function signedElsewhere(record) {
-  if (record.scheme === 7 || record.scheme === 8) {
+  if (record.scheme === 7 || record.scheme === 8 || record.scheme === 17 || record.scheme === 18) {
     return "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
   }
   if (record.scheme === 15) {
@@ -314,8 +357,20 @@ export async function restore(custody, retirement) {
   return { scheme: 16, custody: b64u(await recordHash(custody)), retires: b64u(await recordHash(retirement)) };
 }
 
+// approval is the record one assertion signs to approve a cloud task and sign in the browser that
+// approves it, naming the hash of the task's certificate and of the sign-in (D-460, one passkey tap
+// approves a cloud task and signs in the browser that approves it). It throws for a sign-in that is
+// not for the certificate's task.
+export async function approval(task, signIn) {
+  if (!task || task.scheme !== 8 || !signIn || signIn.scheme !== 18 || signIn.session !== task.session) {
+    throw new Error("the sign-in is not for the task the page approves");
+  }
+  return { scheme: 17, task: b64u(await recordHash(task)), signIn: b64u(await recordHash(signIn)) };
+}
+
 // firstRun is the record one assertion signs in a user's first run, naming the hash of each record
-// the page shows: the custody record and, when there is one, the cloud task's certificate and the
+// the page shows: the custody record and, when there is one, the cloud task's certificate, or its
+// approval record when the first run signs in the browser that approves it (D-460), and the
 // acceptance of an invitation link (D-397, a first run's records are signed by one passkey
 // assertion over a record that names each of their hashes).
 export async function firstRun(custody, task, accepts) {
@@ -352,6 +407,11 @@ export function parseClientData(text) {
     else if (c === "}" || c === "]") depth--;
   }
   return value;
+}
+
+// pageAddress is the address a sign-in names for a cloud session's page, on the site's signing origin.
+export function pageAddress(site) {
+  return "https://sign." + site + "/sign/cloud.html";
 }
 
 // siteOf is the domain whose signing pages are served at host, sign.<domain>, whose users'

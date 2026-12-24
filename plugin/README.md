@@ -224,7 +224,8 @@ not be unpacked, so that a session asked why a command does not work answers fro
   which are the part of the link after the `#`. The page reaches your session through
   `cogmer.ai`'s relay, which sees your browser's network address as it sees a daemon's, and reads the
   room while the session's daemon is awake. The link alone shows nothing: the page reads the room only
-  once your passkey signs you in on that browser, once in each browser. The browser then keeps a key
+  once your passkey signs you in on that browser, once in each browser. The tap that approves a
+  task signs in the browser you approve it in, so the first browser needs no second tap. The browser then keeps a key
   in its storage for `sign.cogmer.ai`, which no script can copy out, and your session keeps the key's
   public half, so later visits from that browser sign in with no tap.
 - A colleague who works in a cloud session holds there their list of colleagues, you among them,
@@ -239,8 +240,9 @@ not be unpacked, so that a session asked why a command does not work answers fro
   the keys of the machines your passkey signed for, all of them public. Your machines renew the
   task's approval while it fetches your lists from them, for up to 30 days, and a task none of them
   renews for three days pauses its sharing until one does or you approve it again. The browser also
-  keeps there the task's request while you make your identity elsewhere, and your passkey's answer
-  to it until you return, so that the tap that makes your identity approves the task too. When you
+  keeps there the task's request, with this browser's sign-in to the task, while you make your
+  identity elsewhere, and your passkey's answer to it until you return, so that the tap that makes
+  your identity approves the task and signs this browser in to it too. When you
   choose a hosted machine there, the page sends `account.cogmer.ai` its own address with nothing of
   the task's in it, and your new machine's page sends you back to it.
 - When a task's command joins a room by its name and this browser remembers your machines, the task's
@@ -341,7 +343,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - cogmer's relay, at `relay.cogmer.ai`, connects this machine to every other machine it reaches,
   wherever each one is, and carries what passes between them. The one exception is a hosted machine
   under your service's domain, which your daemon dials at its public name first and through the
-  relay only when that does not connect within a second. The conversation is encrypted between the two
+  relay only when that does not connect within a second or the connection fails before it is encrypted. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The
   page on this computer reads a room only another of your machines holds through the relay, by way
   of the daemon, which passes on what is encrypted and cannot read it. The daemon holds a connection to the relay for as long as it runs, so the relay sees this machine's

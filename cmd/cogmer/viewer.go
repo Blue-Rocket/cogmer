@@ -79,11 +79,10 @@ func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux.HandleFunc("/task", sessionRead(func(w http.ResponseWriter, r *http.Request) {
 		d.answerTaskAsk(w, s.signedIn || s.approvedTask)
 	}))
+	// The approval's tap also signs this connection in, by a sign-in its approval record names (D-460,
+	// one passkey tap approves a cloud task and signs in the browser that approves it).
 	mux.HandleFunc("/task/signed", sessionAction(func(w http.ResponseWriter, r *http.Request) {
-		d.handleTaskSigned(w, r)
-		if v, ok := w.(*viewReply); ok && v.status == http.StatusOK {
-			s.approvedTask = true
-		}
+		d.handleTaskSigned(s, w, r)
 	}))
 	// The plugin's version and the newest release's, which the page shows the user when the plugin
 	// is older (D-455, every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older).
@@ -453,6 +452,11 @@ func (d *Daemon) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all := st.Events
+	if pageRunsNoSessions(r) {
+		for i := range all {
+			all[i].NotInSession = false
+		}
+	}
 	if before := r.URL.Query().Get("before"); before != "" {
 		end := 0
 		for end < len(all) && all[end].key < before {

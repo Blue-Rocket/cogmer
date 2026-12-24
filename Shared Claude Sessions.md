@@ -630,6 +630,20 @@ the page asks for the room in one more tap once the session has the user's rooms
 The command that printed the link completes once the user approves the session, so that the user
 types nothing more and returns to a session that is in its room.
 
+The tap that approves a session also lets the browser it was made in show the session's rooms, and a
+user who makes their passkey to approve a session does both in the tap that finishes making their
+identity, so that approving a session costs the user no tap beyond the approval.
+
+Before that tap, the page shows that it also lets the browser show the session's rooms, so that the
+user knows everything the tap does.
+
+Once the command completes, the page says in its own words that the room is ready and that the
+session is in it, naming the room, opens that room once the browser is signed in, says where the user
+invites a colleague to it, and tells the user to go back to their session, with a link to it where
+the host gives the session an address, so that the user who arrived to create or join a room sees it
+done and knows the next step. A command that fails is said in one plain sentence, with what the
+command printed behind a control.
+
 The user's machines renew such a session's approval while it runs, so that the user approves a
 session once however long it runs, and a session that no machine of the user's renews for three days
 pauses its sharing, keeps capturing its turns, says so, and shares them once a machine answers or the
@@ -651,8 +665,9 @@ said and not only what their assistant says of it. The page shows the room as th
 does, and says when the session is asleep.
 
 The link alone reads nothing: the page shows a room only once the user's passkey has signed the page
-in on that browser, once in each browser, so that colleagues' turns are not readable by anyone who
-obtains a link the colleagues never see.
+in on that browser, once in each browser, by the tap that approves the session in the browser that
+approves it and by a tap of its own in any other, so that colleagues' turns are not readable by
+anyone who obtains a link the colleagues never see.
 
 A cloud session takes part in a room only once the user approves that session for that room with
 their passkey, on the page its link opens, which the domain their passkey belongs to serves and which
@@ -677,6 +692,10 @@ each room however long it runs.
 A cloud session learns its user's colleagues and rooms from one of the
 user's machines, and shares nothing until it reaches one, so that the user's lists are kept
 only on the user's own machines.
+
+A cloud session's turns carry the name its user chose, as the user's machine it learns its lists
+from holds it, and say they came from a cloud task, so that colleagues see the user by the same name
+from every session and never by the name of the session's container.
 
 A room a cloud session creates or joins goes on the user's room list when the session first
 reaches one of the user's machines after creating or joining it, so that the user's machines know
@@ -935,10 +954,19 @@ sends the passkey's answer back only to a page on the user's own computer or to 
 user's own hosted page, so that no other site can obtain a signature through it.
 
 The signing page opens with a heading and one sentence saying what the user is asked to do, then
-the records the passkey is to sign, each on a card of its own with its keys shortened until the user
-asks to see them in full, and then the choices or the button. Who serves the page and who sees the
+the records the passkey is to sign, each on a card of its own, and then the choices or the button. Who serves the page and who sees the
 user's network address, named for the service that serves the page, come below that, behind one control, so that the user can pick out what they
 are asked to do while everything the page discloses is on it.
+
+A card names a record in words the user recognizes, such as their new machine and who hosts it, or
+their cloud session taking part in rooms as them, with the machine's or the room's name, and every
+key, expiry and identifier the record carries is shown in full behind one closed control beneath the
+cards, on the signing page and on a cloud session's page alike, so that the user reads what they
+approve without wading through keys while every value the passkey signs is still on the page.
+
+While the browser's passkey prompt is open, the page's button does nothing and the page says to
+answer the prompt in the window the browser opened, so that a user who looks back at the page knows
+where the next step is.
 
 The daemon's page, on a machine with no identity, opens with a heading naming the kind of computer
 the machine is and one sentence saying what the passkey does for the user, then the machine's name
@@ -1289,6 +1317,9 @@ machine with its default mark, renames and removes a machine with the user's pas
 signing page, makes a machine the default, shows where the operator of the user's domain departs
 from cogmer's commitments, and says how to add a computer of theirs, so that a user with no
 computer that runs cogmer can still shut out a machine they lost and add one they get.
+
+The list of the user's machines names, beside each hosted machine, the operator that hosts it by its
+domain, so that a user knows whose computer holds their rooms.
 
 A page left open does not keep its machine running. While the machine sleeps, the page shows
 what it last had, says that the machine is asleep and keeps trying, and a request the user makes
@@ -2676,7 +2707,8 @@ The view:
 - shows when each colleague last wrote a turn in the room, so a colleague who is reachable
   and whose turns have stopped arriving can be told from one who is quiet;
 - marks a turn from a colleague, or from another of the user's own sessions, that no session on this
-  machine has been given yet, except in a show-only room, which gives none;
+  machine has been given yet, except in a show-only room, which gives none, and on a hosted
+  user's page, whose machine runs no sessions;
 - says once, above the turns, how many have not been given to the user's assistant, that they are
   included with the next prompt sent in a session in the room, and how to join the room when no session
   is in it, so the user knows why the assistant lacks them and what to do;

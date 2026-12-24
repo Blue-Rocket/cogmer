@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -175,6 +176,10 @@ func (r TaskRenewal) signingBytes() ([]byte, error) {
 	return b, nil
 }
 
+// taskName is the name a cloud task's turns carry as the machine they came from, and its chain's
+// name.
+const taskName = "cloud task"
+
 // verifyTask is Chain.Verify for a task's chain: the passkey's record certifies signer, a renewal
 // a machine of the user signed, certified by its custody record, extends it, and the join records
 // name signer.
@@ -189,7 +194,7 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	if err := t.VerifyFor(user, signer); err != nil {
 		return ChainLink{}, err
 	}
-	link := ChainLink{User: user, Kind: KindTask, Machine: signer, Name: "cloud task", Signer: signer,
+	link := ChainLink{User: user, Kind: KindTask, Machine: signer, Name: taskName, Signer: signer,
 		Expires: t.Expires, TaskExpires: t.Expires}
 	if r := c.Renewal; r != nil {
 		msg, err := r.signingBytes()
@@ -275,6 +280,9 @@ type taskIntent struct {
 	Approved string `json:"approved,omitempty"`
 	Done     string `json:"done,omitempty"`
 	Failed   string `json:"failed,omitempty"`
+	// Back is the address of the Claude Code on the web task the command was typed in, which the
+	// page offers once the command completes, or empty where the session has none (B41).
+	Back string `json:"back,omitempty"`
 }
 
 type taskState struct {
@@ -359,7 +367,11 @@ type taskAsk struct {
 	RoomName   string     `json:"roomName,omitempty"`
 	Done       string     `json:"done,omitempty"`
 	Failed     string     `json:"failed,omitempty"`
+	Back       string     `json:"back,omitempty"`
 	Credential string     `json:"credential,omitempty"`
+	// SignInChallenge is the challenge the sign-in of the browser that approves the task names, given
+	// with the record to sign, so that the one tap approves the task and signs that browser in.
+	SignInChallenge string `json:"signInChallenge,omitempty"`
 }
 
 // handleTaskAsk answers the page with the record it asks the passkey to sign: the task's key, an
@@ -387,7 +399,7 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 	d.mu.Unlock()
 	st := d.loadTask()
 	if in := st.Intent; in != nil {
-		ask.Op, ask.RoomName, ask.Done, ask.Failed = in.Op, in.RoomName, in.Done, in.Failed
+		ask.Op, ask.RoomName, ask.Done, ask.Failed, ask.Back = in.Op, in.RoomName, in.Done, in.Failed, in.Back
 	}
 	if !id.HasUser() || ask.Paused {
 		rec := CloudTask{Scheme: cloudTaskScheme, Session: id.PeerID,
@@ -396,9 +408,14 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 			rec.Room, rec.Founds = in.Room, in.Founds
 		}
 		ask.Record = &rec
+		ch, err := d.approvalChallenge()
+		if err != nil {
+			log.Printf("cloud: the task could not keep a challenge for the approving browser's sign-in: %v", err)
+		}
+		ask.SignInChallenge = ch
 	}
 	if !full {
-		ask.Done, ask.Failed = "", ""
+		ask.Done, ask.Failed, ask.Back = "", "", ""
 		if ask.Record == nil {
 			ask = taskAsk{User: ask.User, Credential: ask.Credential}
 		}
@@ -413,23 +430,62 @@ type taskSigned struct {
 	Credential string    `json:"credential"`
 	User       string    `json:"user,omitempty"`
 	Machines   []string  `json:"machines,omitempty"`
+	// SignIn is the sign-in of the browser that approves the task, which the record's approval record
+	// names, and Proof the browser key's signature over the connection's handshake hash (D-460, one
+	// passkey tap approves a cloud task and signs in the browser that approves it).
+	SignIn *CloudSignIn `json:"signIn,omitempty"`
+	Proof  string       `json:"proof,omitempty"`
+}
+
+// taskSignedReply is what the page is told once the task takes its record: the user whose passkey
+// signed it, and whether the same tap signed this connection in.
+type taskSignedReply struct {
+	User     string `json:"user"`
+	SignedIn bool   `json:"signedIn"`
 }
 
 // handleTaskSigned takes the record the page's passkey signed, the one write besides a join record
-// that the page's port takes, and makes the task speak for the user whose passkey signed it.
-func (d *Daemon) handleTaskSigned(w http.ResponseWriter, r *http.Request) {
-	var s taskSigned
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&s); err != nil {
+// that the page's port takes, and makes the task speak for the user whose passkey signed it. A record
+// whose assertion is over an approval record carries the sign-in that record names, which admits the
+// browser's key and signs session s in, once every check of both has passed.
+func (d *Daemon) handleTaskSigned(s *viewSession, w http.ResponseWriter, r *http.Request) {
+	var in taskSigned
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	user, err := d.takeTaskRecord(s, time.Now())
+	withSignIn := in.Record.Assertion != nil && in.Record.Assertion.Approval != nil
+	if withSignIn || in.SignIn != nil {
+		if !s.bound {
+			http.Error(w, "this connection has no handshake to sign in on", http.StatusUnauthorized)
+			return
+		}
+		if err := d.checkApprovalSignIn(in.Record, in.SignIn, in.Proof, s.hash); err != nil {
+			http.Error(w, "the task did not take the record: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	user, err := d.takeTaskRecord(in, time.Now())
 	if err != nil {
 		http.Error(w, "the task did not take the record: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.approvedTask = true
+	reply := taskSignedReply{User: user}
+	if withSignIn {
+		// The task speaks for the user now, whatever happens to the sign-in: a challenge another
+		// approval spent first leaves this browser to sign in with a tap of its own.
+		if d.spendApprovalChallenge(in.SignIn.Challenge) {
+			if err := d.admitPageKey(in.SignIn.PageKey, in.SignIn.Page); err != nil {
+				log.Printf("cloud: the approving browser's key was not admitted: %v", err)
+			} else {
+				s.signedIn = true
+				reply.SignedIn = true
+			}
+		}
+	}
 	d.notify()
-	writeJSON(w, map[string]string{"user": user})
+	writeJSON(w, reply)
 }
 
 // taskLookup finds the chains the user's domain keeps under a passkey's credential, which a test
@@ -544,9 +600,10 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	if s.Credential != "" {
 		next.Passkey = s.Credential
 	}
-	if next.MachineID == "" {
-		next.MachineID = "cloud task"
-	}
+	// A turn carries the name of the machine it came from (D-233, every turn carries the name of the
+	// machine it came from), and a task is none of the user's machines and has no name the user gave
+	// it, so its turns say they came from a cloud task rather than the container's host name.
+	next.MachineID = taskName
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
 		d.mu.Unlock()
 		return "", err
@@ -653,6 +710,13 @@ func (d *Daemon) completeIntent() {
 		log.Printf("cloud: the %s the user approved did not complete: %v: %s", in.Op, err, strings.TrimSpace(out))
 	} else {
 		st.Intent.Done = strings.TrimSpace(out)
+		// The page says which room the session is now in by its name, which a create learns only
+		// once the room is founded.
+		if in.Session != "" && d.members != nil {
+			if r, ok := d.members.RoomForSession(in.Session); ok {
+				st.Intent.RoomName = r.RoomName
+			}
+		}
 		log.Printf("cloud: the %s the user approved completed", in.Op)
 	}
 	_ = d.saveTask(st)
@@ -673,6 +737,31 @@ func (d *Daemon) cloudListsArrived() bool {
 // taskRoomVar carries the identifier of the room a join by name was approved for to the command the
 // daemon runs, which joins the room of that name only when it is that room (D-403).
 const taskRoomVar = "COGMER_TASK_ROOM"
+
+// claudeTaskAddressRE is the form of a Claude Code on the web task's address that a task's page
+// offers as the way back to the task (B41), and nothing else.
+var claudeTaskAddressRE = regexp.MustCompile(`^https://claude\.ai/code/session_[A-Za-z0-9]{1,128}$`)
+
+// claudeTaskAddress is the address of the Claude Code on the web task whose environment getenv
+// reads, made from the part of CLAUDE_CODE_REMOTE_SESSION_ID after cse_ (B41), or empty for a
+// Cowork task, a session on the user's own computer, and an identifier of any other form. A Cowork
+// task is told apart by CLAUDE_CODE_ENTRYPOINT, as the sandbox's network message tells it.
+func claudeTaskAddress(getenv func(string) string) string {
+	if getenv("CLAUDE_CODE_REMOTE") != "true" {
+		return ""
+	}
+	if ep := getenv("CLAUDE_CODE_ENTRYPOINT"); ep == "" || ep == "remote_cowork" {
+		return ""
+	}
+	rest, ok := strings.CutPrefix(getenv("CLAUDE_CODE_REMOTE_SESSION_ID"), "cse_")
+	if !ok {
+		return ""
+	}
+	if a := "https://claude.ai/code/session_" + rest; claudeTaskAddressRE.MatchString(a) {
+		return a
+	}
+	return ""
+}
 
 // taskNonceVar carries the nonce of the room a task's approved create founds to the command the
 // daemon runs, so that the room is the one the passkey's record names.
@@ -712,6 +801,9 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Founds, in.Room = base64.RawURLEncoding.EncodeToString(nonce), ""
+	}
+	if !claudeTaskAddressRE.MatchString(in.Back) {
+		in.Back = ""
 	}
 	if in.Room != "" && (len(in.Room) > maxJoinRoom || strings.IndexFunc(in.Room, unicode.IsControl) >= 0) {
 		in.Room = ""

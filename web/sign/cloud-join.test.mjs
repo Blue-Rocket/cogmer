@@ -81,8 +81,10 @@ test('the page reads the room, has the passkey sign the session joining it, and 
   assert.equal(ask.joined, false);
   const record = checkAsk(ask, site);
   const lines = await shown(ask, record);
-  assert.deepEqual(lines[0], ['Room', env.COGMER_TEST_ROOM]);
-  assert.ok(lines.some(([k, v]) => k === "Room's identifier" && v === ask.room), JSON.stringify(lines));
+  // The room is named on the card, and its identifier is among the technical rows (D-459, a signing
+  // card names only what the user recognizes, with every key behind one closed control).
+  assert.ok(lines.some(([k, v, technical]) => k === 'Room' && v === env.COGMER_TEST_ROOM && !technical), JSON.stringify(lines));
+  assert.ok(lines.some(([k, v, technical]) => k === "Room's identifier" && v === ask.room && technical), JSON.stringify(lines));
 
   // An assertion made on a page of another origin under the site does not count for the user.
   const elsewhere = await signJoin(record, site, (c) => softAssert(c, site, 'https://page.' + site));
