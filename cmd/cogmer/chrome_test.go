@@ -472,7 +472,9 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
 	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your new machine, hosted by")`)
+	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your new machine, hosted by")`+
+		// The card names the machine on one line.
+		` && /(^|\n)Name: \S/.test(document.body.innerText)`)
 	// One tap signs the first run's records together (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the claimed machine's rooms", signedInShowing("No rooms yet"))

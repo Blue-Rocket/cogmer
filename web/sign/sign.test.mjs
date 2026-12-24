@@ -433,7 +433,7 @@ test('a first run started from a cloud task signs the task\'s approval with the 
   page.field('name').value = 'Ann';
   page.tap('Make my passkey');
   await until('the records to sign', () => labels(page)[0] === 'Sign with my passkey');
-  assert.equal(page.ids.ask.textContent, 'One tap approves your machine, your cloud task and this browser showing the task\u2019s rooms. Then you go back to your machine\'s page.');
+  assert.equal(page.ids.ask.textContent, 'One tap approves your machine, your cloud task with its new room and this browser showing the task\u2019s rooms. Then you go back to your machine\'s page.');
   await page.press('Sign with my passkey');
   await until('the return', () => page.calls.some((c) => c[0] === 'back'));
   const approved = JSON.parse(page.store.get('cogmer.pendingApproval'));

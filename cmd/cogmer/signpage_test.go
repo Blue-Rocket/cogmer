@@ -51,6 +51,13 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		Record any      `json:"record"`
 		Hash   string   `json:"hash"`
 		Shows  []string `json:"shows"`
+		Hides  []string `json:"hides"`
+	}
+	// A task's certificate as the task's page hands it to the card, with the name of the room the
+	// page read beside its fields.
+	type namedTask struct {
+		CloudTask
+		RoomName string `json:"roomName"`
 	}
 	cases := map[string]any{
 		"records": []rec{
@@ -62,8 +69,14 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 				Shows: []string{"Your machine, on a computer you control", m.id, "Name: laptop", "It runs on: a computer you control"}},
 			{Name: "custody, hosted", Record: NewCustody(u.id(t), m.id, "hosted", 1, CustodyHosted), Hash: hx(NewCustody(u.id(t), m.id, "hosted", 1, CustodyHosted).Hash()),
 				Shows: []string{"Your new machine, hosted by " + testDomain, "Name: hosted", "It runs on: a computer hosted by " + testDomain}},
+			// A task that creates a room has no room row, since the page that asks for it says the room is
+			// new, and a task that joins a room names it on one line.
 			{Name: "cloud task creating a room", Record: taskCardFixture(m.id, "", "Zm91bmRz"), Hash: hx(taskCardFixture(m.id, "", "Zm91bmRz").Hash()),
-				Shows: []string{"Your cloud task takes part in rooms as you while it runs", "Room: a new room", "Task's key: " + m.id, "Approved until: 2026-12-27T00:00:00Z"}},
+				Shows: []string{"Your cloud task takes part in rooms as you while it runs", "Task's key: " + m.id, "Approved until: 2026-12-27T00:00:00Z"}, Hides: []string{"Room:"}},
+			{Name: "cloud task creating a room the page names", Record: namedTask{taskCardFixture(m.id, "", "Zm91bmRz"), "haze-creek"}, Hash: hx(taskCardFixture(m.id, "", "Zm91bmRz").Hash()),
+				Hides: []string{"Room:", "haze-creek"}},
+			{Name: "cloud task joining a named room", Record: namedTask{taskCardFixture(m.id, "room-a", ""), "haze-creek"}, Hash: hx(taskCardFixture(m.id, "room-a", "").Hash()),
+				Shows: []string{"Room: haze-creek", "Room's identifier: room-a"}},
 			{Name: "cloud task joining a room", Record: taskCardFixture(m.id, "room-a", ""), Hash: hx(taskCardFixture(m.id, "room-a", "").Hash()),
 				Shows: []string{"Room: the room you chose", "Room's identifier: room-a"}},
 			// The machine's own signature is not among the bytes, so the page hashes a record that

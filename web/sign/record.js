@@ -149,7 +149,8 @@ export async function recordHash(r) {
 // expiry and the room's identifier as rows marked technical, which the page keeps behind one closed
 // control, so that the card reads first while every value the passkey signs is on the page (D-459, a
 // signing card names only what the user recognizes, with every key behind one closed control). A
-// row is [name, value], with true after a technical row's value. site is the domain the page serves,
+// row is [name, value], with true after a technical row's value, and a page shows each row that is
+// not technical as one line, its name and value with a colon between. site is the domain the page serves,
 // which names who hosts a hosted machine when the record names no user yet. A record may carry, beside
 // its fields, the names the page that asked for it gave: roomName for the room's name, and inviter.
 export async function describe(r, site) {
@@ -183,7 +184,9 @@ export async function describe(r, site) {
     tech("Task's key", r.session);
   } else if (r.scheme === 8) {
     lines.push(["What", "Your cloud task takes part in rooms as you while it runs"]);
-    lines.push(["Room", r.founds ? (r.roomName ? r.roomName + " (new)" : "a new room") : r.roomName || (r.room ? "the room you chose" : "none yet")]);
+    // A task that creates a room has no room row: the page that asks for it says the room is new,
+    // and the room has no name the user knows yet.
+    if (!r.founds) lines.push(["Room", r.roomName || (r.room ? "the room you chose" : "none yet")]);
     tech("Task's key", r.session);
     tech("Approved until", r.expires + ", and your machines renew it while the task runs");
     if (r.room) tech("Room's identifier", r.room);
