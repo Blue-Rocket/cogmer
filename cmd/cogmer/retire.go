@@ -476,7 +476,7 @@ func (d *Daemon) handleEraseHandOff(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var raw []byte
 		if raw, err = json.Marshal(n); err == nil {
-			_, _, err = d.members.PutIdentityRecord(RecordRemoval, id.User, raw)
+			_, _, err = d.keepUserRecord(RecordRemoval, id.User, raw)
 		}
 	}
 	if err != nil {

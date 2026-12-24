@@ -559,7 +559,7 @@ func (d *Daemon) keepFetched(user string, wants []identityWant, records []identi
 		if _, hash, err := identityRecordHash(rec.Kind, rec.Record); err != nil || !named[hex.EncodeToString(hash[:])] {
 			continue
 		}
-		if _, _, err := d.members.PutIdentityRecord(rec.Kind, user, rec.Record); err != nil {
+		if _, _, err := d.keepUserRecord(rec.Kind, user, rec.Record); err != nil {
 			log.Printf("identity: a fetched %s record of %s was not kept: %v", rec.Kind, PeerName(user), err)
 		}
 	}
@@ -746,7 +746,7 @@ func (d *Daemon) handleIdentityPush(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this machine holds as many pushed records of that user as it keeps", http.StatusInsufficientStorage)
 		return
 	}
-	_, isNew, err := d.members.PutIdentityRecord(req.Kind, user, req.Record)
+	_, isNew, err := d.keepUserRecord(req.Kind, user, req.Record)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -766,6 +766,27 @@ func (d *Daemon) handleIdentityPush(w http.ResponseWriter, r *http.Request) {
 		d.notify()
 	}
 	writeJSON(w, identityPushResponse{Protocol: wireVersion, Ack: hex.EncodeToString(hash[:])})
+}
+
+// keepUserRecord keeps a record that another machine sent. For a record of this machine's user, it
+// first applies each removal held and not applied when the record is a change to the lists, and
+// applies a removal it keeps, so that a removed machine's change that arrives after its removal is
+// never carried (D-458, a removed machine's changes to the user's lists are signed again by the
+// user's other machines). A record of another user is kept as it is.
+func (d *Daemon) keepUserRecord(kind, user string, body []byte) ([32]byte, bool, error) {
+	own := user == d.id.User
+	if own && kind == RecordList {
+		if err := d.members.applyRemovals(d.id); err != nil {
+			log.Printf("lists: a removal was not applied to the user's lists: %v", err)
+		}
+	}
+	h, isNew, err := d.members.PutIdentityRecord(kind, user, body)
+	if err == nil && own && isNew && kind == RecordRemoval {
+		if err := d.members.applyRemovals(d.id); err != nil {
+			log.Printf("lists: a removal was not applied to the user's lists: %v", err)
+		}
+	}
+	return h, isNew, err
 }
 
 // --- pushing ---

@@ -65,6 +65,13 @@ func (d *Daemon) acceptDelivery(del machineDelivery, adderUser, adder string, cu
 	if err != nil {
 		return err
 	}
+	// A machine added after a removal held none of the removed machine's changes when the removal
+	// was made, and the adder sent what it signed again for it, so every removal the delivery holds
+	// is applied here with nothing carried (D-458, a removed machine's changes to the user's lists
+	// are signed again by the user's other machines).
+	if err := d.members.markRemovalsApplied(del.User); err != nil {
+		log.Printf("add: the user's removals were not recorded as applied: %v", err)
+	}
 	d.recordMachineAddrs(del.Machines)
 	if err := d.members.ApplyUserLists(d.id); err != nil {
 		log.Printf("add: the user's lists were not all applied: %v", err)

@@ -1414,6 +1414,14 @@ trying, so that nothing signs as that machine afterward.
 The last turn a removal lets count can only move earlier, so that whoever holds a
 removed machine, or later has the user's passkey sign, cannot make its marked turns count.
 
+What the user decided on a machine before removing it, such as which colleagues they verified
+and what they called them, holds on their other machines, so that removing a machine does not
+leave a colleague unverified and their turns held back with no word of why. Each of the user's
+machines keeps what it held of those choices when it learned of the removal, and nothing the
+removed machine decides that reaches it afterwards, so that whoever holds a removed machine
+cannot change the user's choices. A choice that none of the user's other machines had received
+when it learned of the removal is lost with the removed machine.
+
 A removal tells three kinds of recipient that the machine is removed, naming no room: the
 user's other machines, every colleague the removing machine knows, and the copy of the user's
 records that the user's service keeps. Where the machine's turns stop counting is marked in each

@@ -44,12 +44,15 @@ func putRemoval(t *testing.T, m *Membership, r Removal) {
 }
 
 // A change to the user's lists counts only while the machine that made it counts, and what it
-// applied here is taken back once a removal notice names that machine (D-445, a machine's
-// certificate is the custody record its user's passkey signs, and a user has no shared key).
+// applied here is taken back once a removal notice names that machine, on a machine that signs
+// none of it again (D-445, a machine's certificate is the custody record its user's passkey signs,
+// and a user has no shared key). Here is a machine this membership holds no custody record of, so
+// it counts for nothing and carries nothing, as a cloud session carries nothing (D-458, a removed
+// machine's changes to the user's lists are signed again).
 func TestAListChangeFromARemovedMachineIsTakenBack(t *testing.T) {
 	u := newTestUser(t)
 	here, old := u.machine(t, "laptop"), u.machine(t, "old")
-	m := listsMachine(t, here, old)
+	m := listsMachine(t, old)
 	colleague := testUserID(t)
 	const room = "room-offered"
 
@@ -118,11 +121,12 @@ func TestAHandWrittenRoomNameInTheListsIsIgnored(t *testing.T) {
 }
 
 // A label taken back from a removed machine leaves the colleague with no name, shown
-// by their claim with the end of their key (D-316).
+// by their claim with the end of their key (D-316). Here carries nothing, as in
+// TestAListChangeFromARemovedMachineIsTakenBack.
 func TestATakenBackLabelLeavesTheColleagueUnnamed(t *testing.T) {
 	u := newTestUser(t)
 	here, old := u.machine(t, "laptop"), u.machine(t, "old")
-	m := listsMachine(t, here, old)
+	m := listsMachine(t, old)
 	colleague, held := testUserID(t), testUserID(t)
 	if err := m.Allow(held, "Pat"); err != nil {
 		t.Fatal(err)

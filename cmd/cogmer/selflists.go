@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -551,8 +552,9 @@ func (m *Membership) ApplyUserLists(id *Identity) error {
 	if !id.HasUser() {
 		return nil
 	}
-	l := m.lists(id.User)
 	var errs []error
+	errs = append(errs, m.applyRemovals(id))
+	l := m.lists(id.User)
 	// Verified colleagues first, then by key, so that a machine applying the lists
 	// afresh records them in one order whatever order a map happens to give.
 	for _, peer := range listOrder(l) {
@@ -1098,6 +1100,145 @@ func (m *Membership) settleDefault(id *Identity) error {
 		}
 	}
 	return m.writeListChangeAt(id, entryDefault, id.PeerID, c.Counter)
+}
+
+// carriedSchema records each of the user's removal notices this machine has applied to the user's
+// lists, by the notice's hash.
+const carriedSchema = `
+-- A removal notice of the user's that this machine has applied to the user's lists, by its hash.
+-- It is written in the same transaction as the removed machine's changes this machine signed
+-- again for it, so that a machine that restarts never carries a change that reached it after it
+-- applied the removal (D-458, a removed machine's changes to the user's lists are signed again by
+-- the user's other machines).
+CREATE TABLE IF NOT EXISTS removals_applied (
+  hash TEXT PRIMARY KEY
+);`
+
+// errCannotCarryYet is listChangesToCarry's answer on a machine whose signature does not count yet.
+var errCannotCarryYet = errors.New("this machine signs no change that counts yet")
+
+// markRemovalsApplied records every removal notice of user this machine holds as applied, with
+// nothing signed again, for a machine that held none of the removed machines' changes when each
+// removal was made.
+func (m *Membership) markRemovalsApplied(user string) error {
+	rs, _, err := m.IdentityRecords(user)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for h := range Resolve(user, rs).Removals {
+		_, err := m.db.Exec(`INSERT OR IGNORE INTO removals_applied (hash) VALUES (?)`, hex.EncodeToString(h[:]))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// applyRemovals applies to the user's lists each removal notice of the user's that this machine
+// holds, verifies and has not applied (applyRemoval).
+func (m *Membership) applyRemovals(id *Identity) error {
+	if !id.HasUser() {
+		return nil
+	}
+	rs, _, err := m.IdentityRecords(id.User)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, r := range Resolve(id.User, rs).Removals {
+		errs = append(errs, m.applyRemoval(id, r))
+	}
+	return errors.Join(errs...)
+}
+
+// applyRemoval has this machine, the first time it applies notice, sign again under its own key each
+// change to the user's lists that the removed machine signed, that this machine holds at that moment
+// and that settles its entry while the removed machine's changes count, so that what the user
+// decided on a machine they remove holds on every machine of theirs once the removal makes that
+// machine's changes count for nothing (D-458, a removed machine's changes to the user's lists are
+// signed again by the user's other machines). The changes and the record that the notice was
+// applied are written in one transaction, so a change that reaches this machine afterwards is never
+// carried, even after a restart, and a crash carries all of them or none. A machine that cannot
+// sign a change that counts, a cloud session or a restored machine before its custody record is in
+// its chain, leaves the notice unapplied, and applies it once it can.
+func (m *Membership) applyRemoval(id *Identity, notice Removal) error {
+	h := notice.Hash()
+	key := hex.EncodeToString(h[:])
+	var held int
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM removals_applied WHERE hash = ?`, key).Scan(&held); err != nil || held > 0 {
+		return err
+	}
+	carried, err := m.listChangesToCarry(id, notice.Machine)
+	if errors.Is(err, errCannotCarryYet) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, c := range carried {
+		body, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		ch := c.Hash()
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO identity_records (hash, user, kind, body, received_at) VALUES (?,?,?,?,?)`,
+			hex.EncodeToString(ch[:]), id.User, RecordList, string(body), now); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO removals_applied (hash) VALUES (?)`, key); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// listChangesToCarry is each change to the user's lists that machine signed and that settles its
+// entry while machine's changes count, signed again by this machine, when this machine is one of
+// the user's that counts and not machine itself. Designations of the default are left out: the
+// machine a designation names signs it again itself (settleDefault), and a removal of the default
+// names the next default (D-443, the user's first machine is their default machine).
+//
+// The carried change keeps the counter of the change it carries, so a change the user makes later on
+// any machine, one above the highest counter that machine has seen, outranks it, as settleDefault's
+// carried designation is outranked. A change of another machine at the same counter with another
+// value, which the user made at the same time on another machine, then settles against the carried
+// one by hash and may win where the removed machine's change had won; either value was the user's.
+// Taking the next counter instead would let the carried change tie with a change the user makes
+// later on a machine that has not received it, the reason D-443 rejects that for the default.
+func (m *Membership) listChangesToCarry(id *Identity, machine string) ([]ListChange, error) {
+	if machine == id.PeerID || !id.HasUser() {
+		return nil, nil
+	}
+	if id.private == nil || id.Chain.IsTask() {
+		return nil, errCannotCarryYet
+	}
+	rs, changes, err := m.IdentityRecords(id.User)
+	if err != nil {
+		return nil, err
+	}
+	st := Resolve(id.User, rs)
+	if !st.Current(id.PeerID) {
+		return nil, errCannotCarryYet
+	}
+	var counted []ListChange
+	for _, c := range changes {
+		if st.Current(c.Signer) || c.Signer == machine {
+			counted = append(counted, c)
+		}
+	}
+	var out []ListChange
+	for entry, c := range MergeListChanges(id.User, counted) {
+		if c.Signer != machine || entry == entryDefault {
+			continue
+		}
+		out = append(out, SignListChange(id.private, id.User, entry, c.Value, c.Counter))
+	}
+	return out, nil
 }
 
 // carryDefault has a machine restored with a new key take over the designation that named its old

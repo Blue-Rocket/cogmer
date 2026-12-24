@@ -406,6 +406,12 @@ func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64)
 		return identityResult{}, err
 	}
 	h := notice.Hash()
+	// The changes the removed machine made to the user's lists are signed again here before the
+	// notice is kept, so that an exchange of lists that carries the notice carries them too (D-458,
+	// a removed machine's changes to the user's lists are signed again by the user's other machines).
+	if err := d.members.applyRemoval(d.id, notice); err != nil {
+		return identityResult{}, err
+	}
 	if len(chosen) > 0 {
 		if err := d.members.keepChosenCutoffs(h, chosen); err != nil {
 			return identityResult{}, err
