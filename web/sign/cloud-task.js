@@ -7,7 +7,7 @@
 // around it, so that node runs it against the daemon. The daemon's side is cmd/cogmer/cloudtask.go.
 
 import { b64u, unb64u, recordHash, describe, approval, pageAddress } from './record.js';
-import { known, remember } from './memory.js';
+import { known, remember, unanswered } from './memory.js';
 
 export const TASK_SCHEME = 8;
 export const TASK_ASK = '/task';
@@ -78,9 +78,9 @@ export async function shown(ask, record, signIn) {
   return [lines, await describe(signIn), await describe(await approval(record, signIn))];
 }
 
-// passkeyAssertion has the passkey of site sign challenge on this page, naming the passkey this
-// browser remembers when it remembers one, so that the user is not asked to choose among passkeys
-// for the site. It resolves to the assertion and the credential that answered.
+// passkeyAssertion has the passkey of site sign challenge on this page, naming credential when it is
+// given, so that the user is not asked to choose among passkeys for the site. It resolves to the
+// assertion and the credential that answered.
 export async function passkeyAssertion(challenge, site, credential) {
   const got = await navigator.credentials.get({ publicKey: {
     challenge, rpId: site, userVerification: 'required',
@@ -100,11 +100,26 @@ export async function passkeyAssertion(challenge, site, credential) {
 // signTask has the passkey sign the record's hash, which the page computes from the record it shows,
 // and resolves to what the page sends the task. With a sign-in, the passkey signs the approval record
 // that names the hash of each, which the assertion carries (D-460).
+//
+// The passkey named is the one the task names, or else the one this browser remembers. When a named
+// passkey fails to answer, as one the authenticator no longer holds does, the error thrown carries
+// unanswered, the task's ask records that its next press names no passkey, and this browser stops
+// naming a remembered credential that failed, so that the next press lets the platform offer any
+// passkey for the site.
 export async function signTask(record, site, ask, assert = passkeyAssertion, signIn = null) {
   const mem = known();
-  const credential = ask.credential || mem.credential;
+  const credential = ask.anyPasskey ? '' : (ask.credential || mem.named);
   const together = signIn ? await approval(record, signIn) : null;
-  const got = await assert(await recordHash(together || record), site, credential);
+  const hash = await recordHash(together || record);
+  let got;
+  try {
+    got = await assert(hash, site, credential);
+  } catch (e) {
+    if (!credential) throw e;
+    ask.anyPasskey = true;
+    if (credential === mem.named) unanswered(credential);
+    throw Object.assign(e && typeof e === 'object' ? e : new Error(String(e)), { unanswered: true });
+  }
   const user = ask.user || mem.user;
   const assertion = together ? Object.assign({}, got.assertion, { approval: together }) : got.assertion;
   const out = {

@@ -15,21 +15,40 @@ function write(v) {
   try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* the page then remembers nothing */ }
 }
 
-// known is what this browser remembers: the user, the passkey's credential and the user's machines.
+// known is what this browser remembers: the user, the passkey's credential, the user's machines, and
+// named, the credential a page names to the browser when it asks for the passkey. named is empty once
+// the remembered credential failed to answer, so that the browser then offers any passkey for the
+// site, while the credential stays the identifier a page names to the user's machines.
 export function known() {
   const v = read();
-  return { user: v.user || "", credential: v.credential || "", machines: Array.isArray(v.machines) ? v.machines : [] };
+  const credential = v.credential || "";
+  return { user: v.user || "", credential, named: credential && v.unanswered !== credential ? credential : "",
+    machines: Array.isArray(v.machines) ? v.machines : [] };
 }
 
 // remember keeps the user and credential, and adds machine to the user's machines. A different user
-// starts a new memory, since a browser remembers one user's.
+// starts a new memory, since a browser remembers one user's. A credential given is one that just
+// answered, so it is named again.
 export function remember(user, credential, machine) {
   if (!user) return;
   const v = read();
   const same = v.user === user;
   const machines = same && Array.isArray(v.machines) ? v.machines : [];
   if (machine && !machines.includes(machine)) machines.push(machine);
-  write({ user, credential: credential || (same ? v.credential : "") || "", machines: machines.slice(-32) });
+  const kept = credential || (same ? v.credential : "") || "";
+  const out = { user, credential: kept, machines: machines.slice(-32) };
+  if (!credential && same && kept && v.unanswered === kept) out.unanswered = kept;
+  write(out);
+}
+
+// unanswered records that the remembered credential failed to answer when a page named it, which an
+// authenticator that no longer holds it does, so that pages stop naming it until a passkey answers.
+// A press of the page's button that names no credential lets the platform offer the passkey the
+// user has, and each request needs a press of its own, so the page never asks again by itself.
+export function unanswered(credential) {
+  const v = read();
+  if (!credential || v.credential !== credential) return;
+  write(Object.assign({}, v, { unanswered: credential }));
 }
 
 // pending is the fragment of a cloud task's link kept while the user sets an identity up elsewhere,

@@ -9,7 +9,7 @@
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
-import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
+import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
 import { checkAcceptance } from "./link-confirm.js";
 
@@ -422,7 +422,7 @@ function askName(given, then, back) {
 // the page offers the user's passkey alone, since the user has an identity, and says the machine is
 // hosted (D-426).
 function continueWith(name, templates, hosted = false) {
-  const mem = known();
+  let mem = known();
   const remembered = Boolean(mem.user && mem.credential);
   const custody = Object.assign({}, templates[0]);
   delete custody.user;
@@ -452,7 +452,12 @@ function continueWith(name, templates, hosted = false) {
       try {
         s = await sign(challenge, credential);
       } catch (e) {
-        choose(e.name === "NotAllowedError"
+        // A remembered passkey that fails to answer, as one the authenticator no longer holds does,
+        // is named no more, so that the next press lets the platform offer any passkey for the site.
+        if (credential) unanswered(credential);
+        choose(credential
+          ? "Your passkey did not answer, so nothing was sent. Press “Continue with my passkey” again to choose your cogmer passkey."
+          : e.name === "NotAllowedError"
           ? "Your passkey did not sign, so nothing was sent. If that passkey is gone, use a different one or start a new cogmer identity."
           : `Your passkey did not sign: ${e.name}: ${e.message}`);
         return;
@@ -490,17 +495,22 @@ function continueWith(name, templates, hosted = false) {
   };
   // choose offers the choices, with why the user is back at them, when they are.
   const choose = (why) => {
+    mem = known();
+    // The remembered passkey is named only while it answers; once it has not, continuing lets the
+    // browser ask which passkey to use, and the domain then says whose it is.
+    const mine = mem.named
+      ? ["Continue with my passkey", "The passkey this browser remembers.", () => signCustody(mem.user, mem.named, mem.machines)]
+      : ["Continue with my passkey", "Your browser asks which passkey to use.", findPasskey];
     show([]);
     busy();
     out.textContent = why || "";
     // Each choice is its name, what it does and what a press runs.
     const choices = hosted
       ? (remembered
-        ? [["Continue with my passkey", "The passkey this browser remembers.", () => signCustody(mem.user, mem.credential, mem.machines)],
-          ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey]]
+        ? [mine, ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey]]
         : [["Continue with my passkey", "On this device or your phone. Your browser asks which passkey to use.", findPasskey]])
       : remembered
-      ? [["Continue with my passkey", "The passkey this browser remembers.", () => signCustody(mem.user, mem.credential, mem.machines)],
+      ? [mine,
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
         ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
       : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],

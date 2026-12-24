@@ -911,6 +911,11 @@ A browser that remembers the user's passkey offers it first, for one tap, beside
 passkey and a new identity, so that a returning user adds a machine with one tap and a user whose
 remembered passkey is gone still has a way on.
 
+A page that asks the device for the passkey its browser remembers, and gets no answer, asks for
+that passkey no more and tells the user to press its button again, and the next press lets the
+device offer whichever passkey for the site it holds, so that a remembered passkey the device no
+longer holds never blocks the user.
+
 When the passkey does not answer or does not sign, because the user cancelled or the passkey is
 gone, the page where the passkey signs brings the user back to those choices and makes nothing
 in its place, so that a cancelled request never strands the user and never makes a second

@@ -8,7 +8,7 @@
 
 import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
-import { known, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
+import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
 import { readLink, question, askOrder, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 
@@ -134,8 +134,21 @@ async function main() {
   $('confirm').onclick = async () => {
     $('confirm').disabled = true;
     $('out').textContent = '';
+    // A remembered passkey that fails to answer is named no more, so that the next try lets the
+    // platform offer any passkey for the site.
+    const named = mem.named;
+    let signed;
     try {
-      const signed = await signConfirmation(confirmation(link.kind, fragment, a.challenge), SITE, mem.credential, passkeyAssertion);
+      signed = await signConfirmation(confirmation(link.kind, fragment, a.challenge), SITE, named, passkeyAssertion);
+    } catch (e) {
+      if (named) unanswered(named);
+      $('out').textContent = named
+        ? 'Your passkey did not answer. Open the link again and press the button to choose your cogmer passkey.'
+        : e.message + '. Open the link again to try once more.';
+      vc.close();
+      return;
+    }
+    try {
       showReply(result(await vc.get(JSON.stringify(signed))));
     } catch (e) {
       $('out').textContent = e.message + '. Open the link again to try once more.';
