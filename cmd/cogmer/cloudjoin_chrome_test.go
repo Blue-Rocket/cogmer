@@ -167,7 +167,7 @@ func TestChromeApprovesACloudSessionsJoiningOnItsPage(t *testing.T) {
 	b.waitFor("the panel asking to approve the session",
 		`document.body.innerText.includes("This cloud session wants to join the room "+`+jsString(room.RoomName)+`)`+
 			` && document.body.textContent.includes(`+jsString(room.RoomID)+`) && !document.body.innerText.includes(`+jsString(room.RoomID)+`)`+
-			` && document.body.innerText.includes("Technical details")`)
+			` && document.body.innerText.includes("Room: "+`+jsString(room.RoomName)+`) && document.body.innerText.includes("Technical details")`)
 	b.waitFor("the panel's warning against a link someone sent",
 		`document.body.innerText.includes("Approve only a link that your own cloud session printed for you.")`+
 			` && document.body.innerText.includes("cogmer never sends this link to you, so if someone sent it to you, do not approve it.")`)

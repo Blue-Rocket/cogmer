@@ -47,14 +47,17 @@ function element(tag, css, text) {
   return e;
 }
 
-// rowsOf is a record's rows as the page shows them: the names a user recognizes on the panel, and
-// every key, the expiry and the room's identifier in full behind one closed control (D-459, a signing
-// card names only what the user recognizes, with every key behind one closed control). The row named
-// What is the panel's own heading, and is left out.
+// oneLine is a row a user recognizes as one line of the panel, such as "Room: haze-creek".
+const oneLine = ([k, v]) => element('p', 'margin:0 0 .3em;word-break:break-word', k + ': ' + v);
+
+// rowsOf is a record's rows as the page shows them: the names a user recognizes on the panel, each as
+// one line, and every key, the expiry and the room's identifier in full behind one closed control
+// (D-459, a signing card names only what the user recognizes, with every key behind one closed
+// control). The row named What is the panel's own heading, and is left out.
 function rowsOf(lines) {
-  const dl = element('dl', 'margin:0 0 .5em;word-break:break-word');
+  const plain = element('div', 'margin:0 0 .5em');
   const pair = ([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)];
-  dl.replaceChildren(...lines.filter(([k, , t]) => k !== 'What' && !t).flatMap(pair));
+  plain.replaceChildren(...lines.filter(([k, , t]) => k !== 'What' && !t).map(oneLine));
   const technical = lines.filter(([, , t]) => t);
   const details = element('details', 'margin:0 0 .5em');
   if (technical.length) {
@@ -64,13 +67,14 @@ function rowsOf(lines) {
   } else {
     details.hidden = true;
   }
-  return [dl, details];
+  return [plain, details];
 }
 
 // cardsOf is the cards of several records one tap signs, each titled by what it does for the user
-// with the names a user recognizes beneath, and one closed control beneath the cards that holds every
-// key, the expiry and the room's identifier of each, under each card's title (D-459). A card with
-// nothing but its title, such as the line that the records above are signed together, is a line.
+// with the names a user recognizes beneath, each as one line, and one closed control beneath the
+// cards that holds every key, the expiry and the room's identifier of each, under each card's title
+// (D-459). A card with nothing but its title, such as the line that the records above are signed
+// together, is a line.
 function cardsOf(cards) {
   const out = [];
   const inner = element('div', 'margin:.5em 0 0;word-break:break-all;font-size:13px');
@@ -81,11 +85,7 @@ function cardsOf(cards) {
     const technical = lines.filter(([, , t]) => t);
     const card = element('div', 'margin:0 0 .5em');
     card.append(element('p', 'margin:0;font-style:' + (plain.length || technical.length ? 'normal' : 'italic'), what));
-    if (plain.length) {
-      const dl = element('dl', 'margin:0;word-break:break-word');
-      dl.replaceChildren(...plain.flatMap(pair));
-      card.append(dl);
-    }
+    card.append(...plain.map(oneLine));
     out.push(card);
     if (technical.length) {
       const dl = element('dl', 'margin:0 0 .5em');

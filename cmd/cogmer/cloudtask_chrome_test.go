@@ -71,7 +71,9 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 		`document.body.innerText.includes("This cloud task asks to speak for you, and to create a new room.")`+
 			` && document.body.innerText.includes("Approve only a link that your own cloud task printed for you.")`+
 			` && document.body.innerText.includes("This browser shows your cloud task’s rooms, with no tap of its own")`+
-			` && document.body.innerText.includes("signed together with one tap") && !document.body.innerText.includes("two taps")`)
+			` && document.body.innerText.includes("signed together with one tap") && !document.body.innerText.includes("two taps")`+
+			// The heading says the room is new, so the task's card has no room line.
+			` && !/(^|\n)Room(:|\n)/.test(document.body.innerText)`)
 	// A browser that remembers no user leads with a hosted machine, and a computer of the user's own
 	// is a smaller link beneath it that says what changes (D-390).
 	b.waitFor("the hosted machine as the main button and a computer of one's own beneath it",
@@ -183,7 +185,7 @@ func TestChromeApprovesATaskThatJoinsARoomByItsNameWithOneTap(t *testing.T) {
 	b.waitFor("the panel asking to approve the task for the room it found",
 		`document.body.innerText.includes("This cloud task asks to speak for you, and to join the room `+name+`.")`+
 			` && document.body.textContent.includes("`+room+`") && !document.body.innerText.includes("`+room+`")`+
-			` && document.body.innerText.includes("Technical details")`)
+			` && document.body.innerText.includes("Room: `+name+`") && document.body.innerText.includes("Technical details")`)
 	b.click("the panel's button", `//button[normalize-space()="Approve this task with my passkey"]`)
 	b.waitFor("the page saying the task is approved, with no second tap asked for",
 		`document.body.innerText.includes("Approved.") && !document.body.innerText.includes("Sign in with my passkey")`)
