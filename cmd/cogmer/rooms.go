@@ -218,6 +218,11 @@ func (d *Daemon) handleRooms(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if pageRunsNoSessions(r) {
+		for i := range list {
+			list[i].Waiting = 0
+		}
+	}
 	writeJSON(w, list)
 }
 

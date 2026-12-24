@@ -109,30 +109,47 @@ func clientFor(endpoint string, timeout time.Duration, tlsConf *tls.Config) (*ht
 	// key is pinned as for any peer, so neither decides anything of trust (D-338, a dialer
 	// reaches a machine through the relay by its key, and first at a public name when it
 	// knows one; D-101, peer connections are TLS pinned to a key this machine has recorded).
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return d.Dial(ctx, e)
+		},
+		// A peer is one host, so a pool of one keeps a dead peer from holding
+		// connections open against every room that polls it.
+		MaxIdleConnsPerHost: 1,
+		// Longer than the longest wait between two polls of a quiet address
+		// (dormantPollCap), so a kept connection is still open for the next poll,
+		// and shorter than the two minutes a peer's server keeps it, so the server
+		// never closes a connection this side is about to use (D-303, D-305).
+		IdleConnTimeout: 90 * time.Second,
+	}
 	if tlsConf != nil {
 		tlsConf = tlsConf.Clone()
 		tlsConf.NextProtos = []string{peerALPN}
 		if sn := serverNameFor(e); sn != "" {
 			tlsConf.ServerName = sn
 		}
+		if tlsConf.ServerName == "" {
+			tlsConf.ServerName = "peer" // the host peerURL names, as the transport's own handshake would
+		}
+		// The handshake is made here rather than by the transport, so that a connection whose
+		// handshake fails tells the dialer that made it, which then takes another path (directConn).
+		tr.DialTLSContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			c, err := d.Dial(ctx, e)
+			if err != nil {
+				return nil, err
+			}
+			tc := tls.Client(c, tlsConf)
+			if err := tc.HandshakeContext(ctx); err != nil {
+				if f, ok := c.(interface{ pathFailed() }); ok {
+					f.pathFailed()
+				}
+				c.Close()
+				return nil, err
+			}
+			return tc, nil
+		}
 	}
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return d.Dial(ctx, e)
-			},
-			TLSClientConfig: tlsConf,
-			// A peer is one host, so a pool of one keeps a dead peer from holding
-			// connections open against every room that polls it.
-			MaxIdleConnsPerHost: 1,
-			// Longer than the longest wait between two polls of a quiet address
-			// (dormantPollCap), so a kept connection is still open for the next poll,
-			// and shorter than the two minutes a peer's server keeps it, so the server
-			// never closes a connection this side is about to use (D-303, D-305).
-			IdleConnTimeout: 90 * time.Second,
-		},
-	}, nil
+	return &http.Client{Timeout: timeout, Transport: tr}, nil
 }
 
 // peerURL is the URL used with a client from clientFor. The host is a placeholder:

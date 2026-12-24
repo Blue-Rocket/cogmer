@@ -690,6 +690,10 @@ A cloud session learns its user's colleagues and rooms from one of the
 user's machines, and shares nothing until it reaches one, so that the user's lists are kept
 only on the user's own machines.
 
+A cloud session's turns carry the name its user chose, as the user's machine it learns its lists
+from holds it, and say they came from a cloud task, so that colleagues see the user by the same name
+from every session and never by the name of the session's container.
+
 A room a cloud session creates or joins goes on the user's room list when the session first
 reaches one of the user's machines after creating or joining it, so that the user's machines know
 the room after the session ends.
@@ -2700,7 +2704,8 @@ The view:
 - shows when each colleague last wrote a turn in the room, so a colleague who is reachable
   and whose turns have stopped arriving can be told from one who is quiet;
 - marks a turn from a colleague, or from another of the user's own sessions, that no session on this
-  machine has been given yet, except in a show-only room, which gives none;
+  machine has been given yet, except in a show-only room, which gives none, and on a hosted
+  user's page, whose machine runs no sessions;
 - says once, above the turns, how many have not been given to the user's assistant, that they are
   included with the next prompt sent in a session in the room, and how to join the room when no session
   is in it, so the user knows why the assistant lacks them and what to do;

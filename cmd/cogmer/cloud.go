@@ -417,6 +417,11 @@ type selfFetchResponse struct {
 	// Renewal is a later expiry for a task's key, signed by the machine that answers, when the
 	// task's certificate runs out soon (D-387, the user's machines renew a cloud task's certificate).
 	Renewal *TaskRenewal `json:"renewal,omitempty"`
+	// DisplayName is the name colleagues see for the user, as the answering machine holds it, and
+	// NameChosen whether the user chose it (D-095, whether a name was chosen is recorded, and never
+	// inferred). A task takes a chosen one in place of its own guess (takeLists).
+	DisplayName string `json:"displayName,omitempty"`
+	NameChosen  bool   `json:"nameChosen,omitempty"`
 }
 
 // fetchListsFrom asks one machine for the user's lists, and takes its answer only when
@@ -492,6 +497,31 @@ func (d *Daemon) fetchListsFrom(m cloudMachine) error {
 	return d.takeLists(answer, connected)
 }
 
+// takeChosenName gives a task the name its user chose, which the machine that answered its fetch
+// holds, while the task's own name is the guess a new identity makes from the account it runs
+// under, so that its turns carry the user's name. A cloud container's account names nobody, and the
+// user chooses their name on their own machine (D-186, a user chooses the name colleagues see when
+// the user identity is made), never in a task. It is recorded as chosen, since the user chose it
+// (D-095, whether a name was chosen is recorded, and never inferred).
+func (d *Daemon) takeChosenName(a selfFetchResponse) {
+	name := sanitizeName(a.DisplayName)
+	if !a.NameChosen || name == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.id.NameChosen || !d.id.Chain.IsTask() {
+		return
+	}
+	next := *d.id
+	next.UserDisplayName, next.NameChosen = name, true
+	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
+		log.Printf("cloud: the name you chose was not kept: %v", err)
+		return
+	}
+	d.id = &next
+}
+
 // takeLists checks a machine's answer and applies it. connected is the key on the
 // other end of the connection, which must be the machine that signed the header.
 func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
@@ -536,6 +566,7 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 	if err := d.members.recordListsHeader(h); err != nil {
 		return err
 	}
+	d.takeChosenName(a)
 	// The answering machine's chain says where it runs and which operator hosts it, which the
 	// session's view of an enclave tells the user (D-371, a hosted user's cloud session in an
 	// enclave syncs with the machines the enclave admits).
@@ -677,6 +708,7 @@ func (d *Daemon) handleSelfFetch(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Machines = d.ownMachinesForCloud()
 	out.Renewal = renewal
+	out.DisplayName, out.NameChosen = id.UserDisplayName, id.NameChosen
 	writeJSON(w, out)
 }
 

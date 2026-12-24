@@ -176,6 +176,10 @@ func (r TaskRenewal) signingBytes() ([]byte, error) {
 	return b, nil
 }
 
+// taskName is the name a cloud task's turns carry as the machine they came from, and its chain's
+// name.
+const taskName = "cloud task"
+
 // verifyTask is Chain.Verify for a task's chain: the passkey's record certifies signer, a renewal
 // a machine of the user signed, certified by its custody record, extends it, and the join records
 // name signer.
@@ -190,7 +194,7 @@ func (c Chain) verifyTask(user, signer string) (ChainLink, error) {
 	if err := t.VerifyFor(user, signer); err != nil {
 		return ChainLink{}, err
 	}
-	link := ChainLink{User: user, Kind: KindTask, Machine: signer, Name: "cloud task", Signer: signer,
+	link := ChainLink{User: user, Kind: KindTask, Machine: signer, Name: taskName, Signer: signer,
 		Expires: t.Expires, TaskExpires: t.Expires}
 	if r := c.Renewal; r != nil {
 		msg, err := r.signingBytes()
@@ -549,9 +553,10 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	if s.Credential != "" {
 		next.Passkey = s.Credential
 	}
-	if next.MachineID == "" {
-		next.MachineID = "cloud task"
-	}
+	// A turn carries the name of the machine it came from (D-233, every turn carries the name of the
+	// machine it came from), and a task is none of the user's machines and has no name the user gave
+	// it, so its turns say they came from a cloud task rather than the container's host name.
+	next.MachineID = taskName
 	if err := saveIdentityIn(d.homeDirectory(), &next); err != nil {
 		d.mu.Unlock()
 		return "", err

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -377,5 +380,42 @@ func TestARoomCanStillBeExportedAfterEverySessionHasLeft(t *testing.T) {
 	}
 	if page := getImage(d, "/room/"+room.RoomName); page.Code != 200 {
 		t.Errorf("the room's page after everyone left gave %d", page.Code)
+	}
+}
+
+// The hosted page's machine runs no sessions, so the page marks no turn as not given to an
+// assistant and counts none in the room list, while a computer's page does both for the same room
+// (D-452, the hosted machine's page offers what the pages of a user's own computer offer, apart from
+// three kinds of act).
+func TestTheHostedPageSaysNothingOfTurnsNoSessionHolds(t *testing.T) {
+	d, room := testDaemon(t)
+	appendFrom(t, d, room, testUserID(t), 1, "not held")
+	read := func(h http.Handler, path string, out any) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), out) != nil {
+			t.Fatalf("%s answered %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	computer := http.NewServeMux()
+	computer.HandleFunc("/snapshot", d.handleSnapshot)
+	computer.HandleFunc("/rooms", d.handleRooms)
+	for _, c := range []struct {
+		page  string
+		h     http.Handler
+		given bool
+	}{{"a computer's page", computer, false}, {"the hosted page", d.hostedMux(), true}} {
+		var st uiState
+		read(c.h, "/snapshot?room="+url.QueryEscape(room.RoomName), &st)
+		marked := len(st.Events) > 0 && st.Events[0].NotInSession
+		if marked == c.given || (st.NotGiven == 0) != c.given {
+			t.Errorf("%s marks the turn %v and counts %d not given", c.page, marked, st.NotGiven)
+		}
+		var list []roomSummary
+		read(c.h, "/rooms", &list)
+		if len(list) != 1 || (list[0].Waiting == 0) != c.given {
+			t.Errorf("%s lists the rooms %+v", c.page, list)
+		}
 	}
 }

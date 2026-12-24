@@ -54,6 +54,12 @@ func passkeyOf(m *machine) *softPasskey {
 // certified by one passkey assertion that also approves it for its first room).
 func approvedTask(t *testing.T, a *machine, room string) *machine {
 	t.Helper()
+	return approvedTaskFrom(t, a, room, pendingTask(t))
+}
+
+// approvedTaskFrom is approvedTask for the pending task c.
+func approvedTaskFrom(t *testing.T, a *machine, room string, c *machine) *machine {
+	t.Helper()
 	p := passkeyOf(a)
 	if p == nil {
 		t.Fatal("the machine's user has no passkey a test kept")
@@ -64,7 +70,6 @@ func approvedTask(t *testing.T, a *machine, room string) *machine {
 		return []filedChain{{User: user, Stamp: a.d.id.Chain.Stamp}}, nil
 	}
 	t.Cleanup(func() { taskLookup = realLookup })
-	c := pendingTask(t)
 	if room != "" {
 		c.d.mu.Lock()
 		st := c.d.loadTask()
@@ -300,5 +305,58 @@ func TestATaskLogsThatItsListsArrivedOnce(t *testing.T) {
 	c.d.cloudRound(time.Now().Add(time.Hour))
 	if strings.Contains(buf.String(), "your lists arrived") {
 		t.Errorf("a later fetch that succeeded logged again:\n%s", buf.String())
+	}
+}
+
+// A task's turns say they came from a cloud task, not from the container's host name, and carry
+// the name its user chose, which the task takes from the machine that answers its fetch while its
+// own name is the guess a new identity makes from an account that names nobody.
+func TestATaskIsNamedACloudTaskAndTakesTheNameItsUserChose(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	if !a.d.id.NameChosen || a.d.id.UserDisplayName != "Ann" {
+		t.Fatalf("the user's machine holds the name %q, chosen %v", a.d.id.UserDisplayName, a.d.id.NameChosen)
+	}
+	pending := pendingTask(t)
+	pending.d.mu.Lock()
+	guessed := *pending.d.id
+	guessed.UserDisplayName, guessed.NameChosen, guessed.MachineID = "Someone", false, "vm"
+	pending.d.id = &guessed
+	pending.d.mu.Unlock()
+	c := approvedTaskFrom(t, a, "", pending)
+	if got := c.d.id.MachineID; got != taskName {
+		t.Errorf("an approved task's turns name the machine %q, want %q", got, taskName)
+	}
+	c.use(t)
+
+	// A name the user did not choose is not taken.
+	a.d.mu.Lock()
+	chosen := a.d.id
+	unchosen := *chosen
+	unchosen.UserDisplayName, unchosen.NameChosen = "Guessed", false
+	a.d.id = &unchosen
+	a.d.mu.Unlock()
+	if err := c.d.fetchListsFrom(cloudMachine{Machine: a.d.id.PeerID, Endpoint: a.addr}); err != nil {
+		t.Fatalf("fetching the lists: %v", err)
+	}
+	if got := c.d.id.UserDisplayName; got != "Someone" || c.d.id.NameChosen {
+		t.Errorf("the task took the name %q, chosen %v, from a machine whose name was not chosen", got, c.d.id.NameChosen)
+	}
+
+	a.d.mu.Lock()
+	a.d.id = chosen
+	a.d.mu.Unlock()
+	if err := c.d.fetchListsFrom(cloudMachine{Machine: a.d.id.PeerID, Endpoint: a.addr}); err != nil {
+		t.Fatalf("fetching the lists: %v", err)
+	}
+	if got := c.d.id.UserDisplayName; got != "Ann" || !c.d.id.NameChosen {
+		t.Errorf("the task's name is %q, chosen %v, want the name its user chose", got, c.d.id.NameChosen)
+	}
+	kept, err := LoadIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.UserDisplayName != "Ann" || !kept.NameChosen || kept.MachineID != taskName {
+		t.Errorf("the task kept the name %q, chosen %v, machine %q", kept.UserDisplayName, kept.NameChosen, kept.MachineID)
 	}
 }
