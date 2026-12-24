@@ -47,6 +47,29 @@ function element(tag, css, text) {
   return e;
 }
 
+// rowsOf is a record's rows as the page shows them: the names a user recognizes on the panel, and
+// every key, the expiry and the room's identifier in full behind one closed control (D-459, a signing
+// card names only what the user recognizes, with every key behind one closed control). The row named
+// What is the panel's own heading, and is left out.
+function rowsOf(lines) {
+  const dl = element('dl', 'margin:0 0 .5em;word-break:break-word');
+  const pair = ([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)];
+  dl.replaceChildren(...lines.filter(([k, , t]) => k !== 'What' && !t).flatMap(pair));
+  const technical = lines.filter(([, , t]) => t);
+  const details = element('details', 'margin:0 0 .5em');
+  if (technical.length) {
+    const inner = element('dl', 'margin:.5em 0 0;word-break:break-all;font-size:13px');
+    inner.replaceChildren(...technical.flatMap(pair));
+    details.append(element('summary', 'cursor:pointer', 'Technical details'), inner);
+  } else {
+    details.hidden = true;
+  }
+  return [dl, details];
+}
+
+// CONFIRM is what a panel says while the browser's passkey prompt is up.
+const CONFIRM = 'Confirm with your passkey in the window your browser opened.';
+
 const banner = element('div', 'position:fixed;top:0;left:0;right:0;z-index:9;padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center');
 banner.hidden = true;
 function say(text) {
@@ -59,12 +82,13 @@ function say(text) {
 const panel = element('section', 'max-width:40em;margin:16px auto;padding:12px 16px;border:2px solid #b58900;border-radius:8px;font:15px/1.5 system-ui;background:#fffdf3;color:#1b1b1b');
 panel.hidden = true;
 const panelAsk = element('p', 'margin:0 0 .5em;font-weight:600');
-const panelWhat = element('dl', 'margin:0 0 .5em;word-break:break-all');
+const panelWhat = element('div');
 const panelNote = element('p', 'margin:0 0 .5em', 'Approve only a link that your own cloud session printed for you. cogmer never sends this link to you, so if someone sent it to you, do not approve it. Once you approve, your colleagues’ machines and your own take part with this session in the room, and it speaks as you there.');
 const approve = element('button', 'font:inherit;padding:.5em 1em', 'Approve with my passkey');
 approve.type = 'button';
 const panelOut = element('p', 'margin:.5em 0 0;color:#a40000');
-panel.append(panelAsk, panelWhat, panelNote, approve, panelOut);
+const panelBusy = element('p', 'margin:.5em 0 0');
+panel.append(panelAsk, panelWhat, panelNote, approve, panelBusy, panelOut);
 
 // The panel that asks the user to approve a cloud task, which certifies the task's
 // key and approves it for the room its command named with one tap (D-386), and offers a user with no
@@ -72,13 +96,23 @@ panel.append(panelAsk, panelWhat, panelNote, approve, panelOut);
 const taskPanel = element('section', panel.style.cssText);
 taskPanel.hidden = true;
 const taskAsk = element('p', 'margin:0 0 .5em;font-weight:600');
-const taskWhat = element('dl', 'margin:0 0 .5em;word-break:break-all');
+const taskWhat = element('div');
+// taskTaps says, before the first tap, that a browser not yet signed in taps twice: once to approve
+// the task and once to sign in to read its rooms (D-422, a cloud session's page reads nothing until
+// the user's passkey signs in that browser).
+const taskTaps = element('p', 'margin:0 0 .5em', 'This takes two taps of your passkey: one approves the task, and one lets this browser show the task\u2019s rooms.');
+taskTaps.hidden = true;
 const taskNote = element('p', 'margin:0 0 .5em', 'Approve only a link that your own cloud task printed for you. cogmer never sends this link to you, so if someone sent it to you, do not approve it. Once you approve, the task speaks as you, and your machines renew its approval while it runs.');
 const taskApprove = element('button', 'font:inherit;padding:.5em 1em', 'Approve this task with my passkey');
 taskApprove.type = 'button';
 const noPasskey = element('button', 'font:inherit;padding:.5em 1em;margin-left:.5em', 'I have no cogmer passkey yet');
 noPasskey.type = 'button';
 const taskOut = element('p', 'margin:.5em 0 0;color:#a40000');
+const taskBusy = element('p', 'margin:.5em 0 0', CONFIRM);
+taskBusy.hidden = true;
+// taskResult says what the command the user approved did, and where the user goes next.
+const taskResult = element('div', 'margin:.5em 0 0');
+taskResult.hidden = true;
 // On a cloud task's page a hosted machine is the main way in, and a computer of the user's own is a
 // smaller link beneath it that says what changes (D-390, the cloud task's page offers a user with no
 // passkey a hosted machine first and a computer of their own beneath it).
@@ -109,7 +143,7 @@ firstTime.append(
   computerSteps,
 );
 ownComputer.onclick = (e) => { e.preventDefault(); computerSteps.hidden = false; };
-taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskOut, firstTime);
+taskPanel.append(taskAsk, taskWhat, taskTaps, taskNote, taskApprove, noPasskey, taskBusy, taskOut, taskResult, firstTime);
 
 // The line that says the session's plugin is older than the newest release, which the session reads
 // from its domain, with where the user updates it (D-455, a cloud session or a user's own computer
@@ -126,11 +160,13 @@ egress.hidden = true;
 // session's rooms, shown while this browser holds no key the session admitted.
 const signInPanel = element('section', panel.style.cssText);
 signInPanel.hidden = true;
-const signInAsk = element('p', 'margin:0 0 .5em', 'Sign in with your passkey to read this session\u2019s rooms in this browser. The link alone shows nothing, so a copy of it that someone else holds shows them nothing either. This browser stays signed in for this session.');
+const signInAsk = element('p', 'margin:0 0 .5em', 'Sign in with your passkey to see this session\u2019s rooms in this browser. This browser stays signed in for this session.');
 const signInButton = element('button', 'font:inherit;padding:.5em 1em', 'Sign in with my passkey');
 signInButton.type = 'button';
 const signInOut = element('p', 'margin:.5em 0 0;color:#a40000');
-signInPanel.append(signInAsk, signInButton, signInOut);
+const signInBusy = element('p', 'margin:.5em 0 0', CONFIRM);
+signInBusy.hidden = true;
+signInPanel.append(signInAsk, signInButton, signInBusy, signInOut);
 
 document.addEventListener('DOMContentLoaded', () => {
   document.body.appendChild(banner);
@@ -199,13 +235,21 @@ function whenSignedIn() {
 function signedInNow(c) {
   c.signedIn = true;
   signInPanel.hidden = true;
+  if (approvedHere) {
+    signInButton.hidden = signInBusy.hidden = true;
+    signInOut.textContent = '';
+    taskAsk.textContent = 'Approved.';
+  }
   const w = signedInWaiters;
   signedInWaiters = [];
   for (const f of w) f();
+  openFinishedRoom();
 }
 
 // offerSignIn shows the sign-in panel once the session has a user whose passkey signs in, which a task
 // has only once its user approves it.
+// A browser that has just approved the task here is asked for the sign-in in the same panel, as the
+// approval's second tap.
 async function offerSignIn() {
   let ch;
   try { ch = await askChallenge(request); } catch { return; }
@@ -213,6 +257,7 @@ async function offerSignIn() {
   signInButton.onclick = async () => {
     signInButton.disabled = true;
     signInOut.textContent = '';
+    signInBusy.hidden = false;
     try {
       const c = await connect();
       const fresh = await askChallenge((p) => withTimeout(c.get(p)));
@@ -222,8 +267,17 @@ async function offerSignIn() {
       signInOut.textContent = 'You are not signed in: ' + (err.name ? err.name + ': ' : '') + err.message;
     } finally {
       signInButton.disabled = false;
+      signInBusy.hidden = true;
     }
   };
+  if (approvedHere) {
+    signInButton.hidden = false;
+    taskPanel.insertBefore(signInButton, taskResult);
+    taskPanel.insertBefore(signInBusy, taskResult);
+    taskPanel.insertBefore(signInOut, taskResult);
+    signInPanel.hidden = true;
+    return;
+  }
   signInPanel.hidden = false;
 }
 
@@ -299,20 +353,24 @@ async function checkJoin() {
     panel.hidden = false;
     return;
   }
-  panelAsk.textContent = 'This cloud session wants to join the room ' + (ask.roomName || ask.room) + ' for you.';
-  panelWhat.replaceChildren(...(await shown(ask, record)).flatMap(([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)]));
+  // A room is named by its name; its identifier is among the technical details (D-459).
+  const roomWords = ask.roomName ? 'the room ' + ask.roomName : 'one of your rooms';
+  panelAsk.textContent = 'This cloud session wants to join ' + roomWords + ' for you.';
+  panelWhat.replaceChildren(...rowsOf(await shown(ask, record)));
   approve.onclick = async () => {
     approve.disabled = true;
     panelOut.textContent = '';
+    panelBusy.textContent = CONFIRM;
     try {
       await sendJoin(post, await signJoin(record, SITE));
-      panelAsk.textContent = 'You approved this session for the room ' + (ask.roomName || ask.room) + '.';
+      panelAsk.textContent = 'You approved this session for ' + roomWords + '.';
       panelWhat.replaceChildren();
       panelNote.textContent = 'Your colleagues’ machines and your own take part with it there from now on.';
       approve.hidden = true;
     } catch (err) {
       panelOut.textContent = 'The session was not approved: ' + (err.name ? err.name + ': ' : '') + err.message;
     } finally {
+      panelBusy.textContent = '';
       approve.disabled = false;
     }
   };
@@ -355,13 +413,83 @@ async function findNamedRoom(name) {
 }
 
 let taskAsked = false;
+// approvedHere is whether the user approved the task on this page since it loaded, and finished what
+// the task said once the command the user approved completed.
+let approvedHere = false;
+let finished = null;
+
+// The address of the Claude task the command was typed in, which the session sends in this form
+// alone and the page links to in no other (B41).
+const CLAUDE_TASK = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{1,128}$/;
+// The room the page opens once the task's command completes, kept across the load of the room's
+// address, with what the page says there.
+const FINISHED = 'cogmer.taskFinished';
+
+// doneLine is the page's own line for a command that completed, from what the task says of it.
+function doneLine(ask) {
+  if (ask.op === 'create') return ask.roomName ? 'Done. Your room ' + ask.roomName + ' is ready, and this task is in it.' : 'Done. Your new room is ready, and this task is in it.';
+  return 'Done. This task is in ' + (ask.roomName || 'the room') + '.';
+}
+
+// completion is what follows the done line: where the user invites a colleague, since this page acts
+// for no machine (D-453, a cloud session's room-invite sends the user to their hosted machine's page
+// to make an invitation link), and the way back to the task, as a link when the session sent the
+// task's address.
+function completion(ask) {
+  const invite = element('p', 'margin:.5em 0 0', 'To invite a colleague, open the room on your machine\u2019s page and choose Invite a colleague by link.');
+  let back;
+  if (typeof ask.back === 'string' && CLAUDE_TASK.test(ask.back)) {
+    back = element('p', 'margin:.5em 0 0');
+    const a = element('a', '', 'Go back to your task in Claude');
+    a.href = ask.back;
+    a.rel = 'noreferrer';
+    back.append(a, ' to carry on.');
+  } else {
+    back = element('p', 'margin:.5em 0 0', 'Go back to your task in Claude to carry on.');
+  }
+  return [invite, back];
+}
+
+// openFinishedRoom opens the room the approved command created or joined, once the browser is signed
+// in to read it, at the room's own address on this page (D-077, every room has its own address in the
+// view), and keeps what the page says there for that load.
+function openFinishedRoom() {
+  if (!finished || !conn || !conn.signedIn || !finished.roomName || finished.roomName === room) return;
+  try {
+    sessionStorage.setItem(FINISHED, JSON.stringify({ key, roomName: finished.roomName, op: finished.op, back: finished.back || '' }));
+  } catch { /* the room opens with no line about the task */ }
+  location.replace(window.cogmerView.roomHref(finished.roomName));
+}
+
+// keptFinish is what the page kept to say on the room's own address, once, for this session's key.
+function keptFinish() {
+  let kept = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(FINISHED) || 'null');
+    sessionStorage.removeItem(FINISHED);
+  } catch { return null; }
+  return kept && kept.key === key && kept.roomName === room ? kept : null;
+}
 
 // taskDone shows what the command the user approved did, asking the task again while it runs.
 async function taskDone(deadline) {
   let ask;
   try { ask = await askTask(request); } catch { ask = null; }
-  if (ask && ask.done) { taskNote.textContent = ask.done; return; }
-  if (ask && ask.failed) { taskOut.textContent = 'The command did not complete: ' + ask.failed; return; }
+  if (ask && ask.done) {
+    finished = ask;
+    taskResult.replaceChildren(element('p', 'margin:0;font-weight:600', doneLine(ask)), ...completion(ask));
+    taskResult.hidden = false;
+    openFinishedRoom();
+    return;
+  }
+  if (ask && ask.failed) {
+    const details = element('details', 'margin:.5em 0 0');
+    details.append(element('summary', 'cursor:pointer', 'Details'), element('pre', 'margin:.5em 0 0;white-space:pre-wrap;font-size:13px', ask.failed));
+    const line = ask.op === 'create' ? 'The room could not be created.' : 'This task could not join ' + (ask.roomName || 'the room') + '.';
+    taskResult.replaceChildren(element('p', 'margin:0;color:#a40000', line), details);
+    taskResult.hidden = false;
+    return;
+  }
   if (Date.now() < deadline) setTimeout(() => taskDone(deadline), 2000);
 }
 
@@ -378,6 +506,16 @@ async function checkTask() {
     return;
   }
   if (!ask) return;
+  // The room the approved command created or joined, opened here after the approval, says so once.
+  const kept = !ask.record && keptFinish();
+  if (kept) {
+    taskAsk.textContent = doneLine(kept);
+    taskResult.replaceChildren(...completion(kept));
+    taskResult.hidden = false;
+    taskApprove.hidden = noPasskey.hidden = taskNote.hidden = true;
+    taskPanel.hidden = false;
+    return;
+  }
   if (!ask.record) {
     // A task someone else approved with their own passkey speaks for them, which the page says to a
     // user whose browser remembers another identity (D-386).
@@ -413,11 +551,11 @@ async function checkTask() {
   } else if (record.founds) {
     taskAsk.textContent = 'This cloud task asks to speak for you, and to create a new room.';
   } else if (record.room || ask.op === 'join') {
-    taskAsk.textContent = 'This cloud task asks to speak for you, and to join the room ' + (ask.roomName || record.room) + '.';
+    taskAsk.textContent = 'This cloud task asks to speak for you, and to join ' + (ask.roomName ? 'the room ' + ask.roomName : 'one of your rooms') + '.';
   } else {
     taskAsk.textContent = 'This cloud task asks to speak for you.';
   }
-  taskWhat.replaceChildren(...(await shownTask(ask, record)).flatMap(([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)]));
+  taskWhat.replaceChildren(...rowsOf(await shownTask(ask, record)));
   // A user with no passkey yet makes their identity elsewhere, and the signing page signs this task's
   // certificate with the first run's records, so that the task is approved with no tap of its own
   // when the user returns (D-397, a first run's records are signed by one passkey assertion over a
@@ -448,24 +586,33 @@ async function checkTask() {
     return r && r.session === record.session && r.expires === record.expires && (r.room || '') === (record.room || '') &&
       (r.founds || '') === (record.founds || '') ? a : null;
   })();
+  // A browser that is not signed in taps twice, which the page says before the first (D-422); a task
+  // the first run approved already is sent with no tap.
+  taskTaps.hidden = Boolean(approved) || !conn || conn.signedIn;
   taskApprove.onclick = async () => {
     taskApprove.disabled = true;
     taskOut.textContent = '';
+    taskBusy.hidden = Boolean(approved);
     try {
       await sendTask(post, approved || await signTask(record, SITE, ask));
       if (approved) pendingApproval.clear();
-      taskAsk.textContent = 'You approved this task. It speaks for you, and your machines renew its approval while it runs.';
+      approvedHere = true;
+      const more = conn && !conn.signedIn;
+      taskAsk.textContent = more ? 'Approved. One more tap lets this browser show this task\u2019s rooms.' : 'Approved.';
       taskWhat.replaceChildren();
-      taskNote.textContent = ask.op === 'create' ? 'Creating the room…' : ask.op === 'join' ? 'Joining the room…' : '';
+      taskTaps.hidden = taskNote.hidden = true;
+      taskResult.replaceChildren(element('p', 'margin:0', ask.op === 'create' ? 'Creating the room\u2026' : ask.op === 'join' ? 'Joining the room\u2026' : ''));
+      taskResult.hidden = !(ask.op === 'create' || ask.op === 'join');
       taskApprove.hidden = noPasskey.hidden = true;
       firstTime.hidden = true;
       if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
-      if (conn && !conn.signedIn) offerSignIn();
+      if (more) offerSignIn();
     } catch (err) {
       taskOut.textContent = 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
         (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');
     } finally {
       taskApprove.disabled = false;
+      taskBusy.hidden = true;
     }
   };
   taskPanel.hidden = false;

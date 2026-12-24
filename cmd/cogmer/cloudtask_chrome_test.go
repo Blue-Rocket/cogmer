@@ -49,11 +49,15 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 		if err != nil {
 			return err.Error(), err
 		}
+		if err := c.d.members.BindSession(in.Session, room.RoomID); err != nil {
+			return err.Error(), err
+		}
 		return "created " + room.RoomName, nil
 	}
 
 	var res taskIntentResponse
-	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "create", Session: "the-session", Host: "claude"}}, &res)
+	const back = "https://claude.ai/code/session_016Ntj2bJW4V6zcN36dYFFMU"
+	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "create", Session: "the-session", Host: "claude", Back: back}}, &res)
 	if res.Error != "" || !strings.HasPrefix(res.URL, signBase(testDomain)+cloudPagePath+"#") {
 		t.Fatalf("the command was answered %+v", res)
 	}
@@ -63,7 +67,8 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	b.open(res.URL)
 	b.waitFor("the panel asking to approve the task and its room",
 		`document.body.innerText.includes("This cloud task asks to speak for you, and to create a new room.")`+
-			` && document.body.innerText.includes("Approve only a link that your own cloud task printed for you.")`)
+			` && document.body.innerText.includes("Approve only a link that your own cloud task printed for you.")`+
+			` && document.body.innerText.includes("This takes two taps of your passkey")`)
 	// A browser that remembers no user leads with a hosted machine, and a computer of the user's own
 	// is a smaller link beneath it that says what changes (D-390).
 	b.waitFor("the hosted machine as the main button and a computer of one's own beneath it",
@@ -72,8 +77,17 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	b.click("the link for a computer of one's own", `//a[normalize-space()="Use a computer of my own"]`)
 	b.waitFor("the steps for a computer of one's own", `document.body.innerText.includes("/plugin install cogmer@blue-rocket")`)
 	b.click("the panel's button", `//button[normalize-space()="I have a cogmer passkey: approve with it"]`)
+	// The page says what the command did in its own words, not the command's, and asks for the second
+	// tap in the same panel.
 	b.waitFor("the page saying the task is approved and the room created",
-		`document.body.innerText.includes("You approved this task.") && document.body.innerText.includes("created ")`)
+		`document.body.innerText.includes("Approved. One more tap lets this browser show this task’s rooms.")`+
+			` && document.body.innerText.includes("is ready, and this task is in it.") && !document.body.innerText.includes("created ")`+
+			` && !!document.querySelector('a[href="`+back+`"]') && document.body.innerText.includes("Go back to your task in Claude to carry on.")`)
+	// Once signed in, the page opens the room the task created, and says it is ready there.
+	b.click("the sign-in in the task's panel", `//button[normalize-space()="Sign in with my passkey"]`)
+	b.waitFor("the room the task created, open with the line that it is ready",
+		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this task is in it.")`+
+			` && document.body.innerText.includes("Invite a colleague by link") && !document.body.innerText.includes("Pick a room from the list")`)
 
 	c.d.mu.Lock()
 	id := *c.d.id
@@ -86,8 +100,8 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	if json.Unmarshal(cd, &client) != nil || client.Type != "webauthn.get" || client.Origin != signBase(testDomain) {
 		t.Errorf("Chrome's client data for the task's certificate is %s", cd)
 	}
-	if held, err := webauthnUses(b); err != nil || held != 1 {
-		t.Errorf("Chrome's authenticator gave %d assertions, want 1, the one tap (%v)", held, err)
+	if held, err := webauthnUses(b); err != nil || held != 2 {
+		t.Errorf("Chrome's authenticator gave %d assertions, want 2, the approval and the sign-in (%v)", held, err)
 	}
 	nonce, _ := base64.RawURLEncoding.DecodeString(id.Chain.Task.Founds)
 	room := RoomIDFor(user, nonce)
@@ -166,9 +180,11 @@ func TestChromeApprovesATaskThatJoinsARoomByItsNameWithOneTap(t *testing.T) {
 	}
 	b.waitFor("the panel asking to approve the task for the room it found",
 		`document.body.innerText.includes("This cloud task asks to speak for you, and to join the room `+name+`.")`+
-			` && document.body.innerText.includes("`+room+`")`)
+			` && document.body.textContent.includes("`+room+`") && !document.body.innerText.includes("`+room+`")`+
+			` && document.body.innerText.includes("Technical details")`)
 	b.click("the panel's button", `//button[normalize-space()="Approve this task with my passkey"]`)
-	b.waitFor("the page saying the task is approved", `document.body.innerText.includes("You approved this task.")`)
+	b.waitFor("the page saying the task is approved and asking for the sign-in in the same panel",
+		`document.body.innerText.includes("Approved. One more tap lets this browser show this task\u2019s rooms.")`)
 
 	c.d.mu.Lock()
 	id := *c.d.id

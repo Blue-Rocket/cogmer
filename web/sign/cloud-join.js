@@ -36,10 +36,10 @@ export function checkAsk(ask, site) {
   return { scheme: r.scheme, user: r.user, session: r.session, room: r.room };
 }
 
-// shown is what the page shows of the record before the passkey signs it, the room's name the
-// session gives first, since the record names the room by its identifier.
+// shown is what the page shows of the record before the passkey signs it, with the room's name the
+// session gives, since the record names the room by its identifier.
 export async function shown(ask, record) {
-  return [['Room', ask.roomName || ask.room], ...await describe(record)];
+  return describe(Object.assign({}, record, { roomName: ask.roomName || '' }));
 }
 
 // passkeyAssertion has the passkey of site sign challenge on this page, which is served at

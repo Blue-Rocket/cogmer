@@ -189,6 +189,7 @@ func askTaskApproval(w io.Writer, in taskIntent) {
 			in.Session = os.Getenv(env)
 		}
 	}
+	in.Back = claudeTaskAddress(os.Getenv)
 	if !daemonAlreadyServing(addr()) {
 		_ = startTaskDaemon()
 	}

@@ -51,10 +51,9 @@
   .rows dt { color: var(--dim); }
   .rows dd { margin: 0; overflow-wrap: anywhere; }
   .key { font: 13px/20px var(--mono); }
-  .cards .long, .cards.full .short { display: none; }
-  .cards.full .long { display: inline; }
-  .linkish { all: unset; cursor: pointer; align-self: flex-start; font-size: 14px; font-weight: 500; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
-  .linkish:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+  .busy { margin: 0; font-size: 15px; line-height: 22px; color: var(--text); }
+  button:disabled { cursor: progress; opacity: 0.6; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
   .actions { display: flex; flex-direction: column; gap: 12px; }
   button { font: inherit; cursor: pointer; }
   .actions button { width: 100%; border-radius: 14px; }
@@ -74,6 +73,7 @@
   .about[open] summary { color: var(--fg); font-weight: 600; }
   .about[open] summary::before { transform: rotate(135deg); }
   .about h2 { margin: 12px 0 6px; font-size: 15px; font-weight: 600; }
+  .about .rows { margin-bottom: 12px; }
   .about p { margin: 0 0 12px; font-size: 15px; line-height: 24px; color: var(--text); }
   code { font: 0.9em var(--mono); overflow-wrap: anywhere; }
   @media (max-width: 560px) {
@@ -101,8 +101,12 @@
 <p id="ask" class="lead"></p>
 </div>
 <div id="what" class="cards"></div>
-<button id="full" class="linkish" type="button" hidden>Show the full keys</button>
+<details id="tech" class="about" hidden>
+<summary>Technical details</summary>
+<div id="tech-rows"></div>
+</details>
 <div class="actions">
+<p id="busy" class="busy" role="status" hidden></p>
 <button id="go" class="primary" type="button" hidden></button>
 <button id="stop" class="secondary" type="button" hidden></button>
 </div>

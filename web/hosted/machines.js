@@ -10,7 +10,8 @@
 // view built as static files whose policy runs only the page's own scripts), so these build every
 // name and turn as text.
 //
-// api.get(path) and api.post(path, body) are the session's read and action, and api.toSigningPage(res)
+// api.get(path) and api.post(path, body) are the session's read and action, api.operator is the domain
+// of the operator that hosts the user's hosted machines, and api.toSigningPage(res)
 // sends the user to the signing page with the record res names, to come back to this page, which then
 // opens the card with what the passkey gave.
 
@@ -30,6 +31,12 @@ export function reachText(m) {
   if (m.self) return 'this page\'s machine';
   if (m.reach === 'not reachable') return 'not reachable' + (m.trying ? ' (tried for ' + m.trying + ')' : '');
   return m.reach || '';
+}
+
+// kindText is how the card says where a machine runs: on a computer of the user's, or hosted by the
+// operator of the user's domain, named by that domain, which is the one this page is served under.
+export function kindText(m, operator) {
+  return m.hosted ? 'hosted by ' + (operator || 'your domain') : 'computer';
 }
 
 // renameNote is how the card says that a rename of m was sent and m has not confirmed it, which
@@ -107,7 +114,7 @@ export function openMachines(api, signed) {
       const head = el('p', undefined, 'margin:0');
       head.append(el('b', m.name));
       if (m.default) head.append(el('span', ' default machine', DIM));
-      head.append(el('span', ' · ' + (m.hosted ? 'hosted' : 'computer') + (reachText(m) ? ' · ' + reachText(m) : ''), DIM));
+      head.append(el('span', ' · ' + kindText(m, api.operator) + (reachText(m) ? ' · ' + reachText(m) : ''), DIM));
       row.append(head);
       if (m.renaming) row.append(el('p', renameNote(m), DIM + ';margin:0'));
       if (!m.default) row.append(button('Make default', () => chooseDefault(m.machine)));
@@ -204,7 +211,7 @@ export function openMachines(api, signed) {
       r.name = 'nextDefault';
       r.value = c.machine;
       r.checked = c.machine === p.nextDefault;
-      label.append(r, ' ', el('b', c.name), el('span', ' ' + (c.hosted ? 'hosted' : 'computer'), DIM));
+      label.append(r, ' ', el('b', c.name), el('span', ' ' + kindText(c, api.operator), DIM));
       return label;
     });
     show(`${p.name} is your default machine. Which machine becomes your default?`,

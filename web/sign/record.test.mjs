@@ -13,6 +13,17 @@ for (const c of cases.records) {
   for (const want of c.shows || []) {
     if (!text.includes(want)) { console.log(`${c.name}: shows\n${text}\nwithout ${want}`); failed++; }
   }
+  // A card's own rows name only what a user recognizes: every key, the expiry and the room's
+  // identifier are technical rows, which the page keeps behind one closed control (D-459, a signing
+  // card names only what the user recognizes, with every key behind one closed control).
+  const hidden = [c.record.room, c.record.expires, c.record.user, c.record.machine, c.record.session].filter(Boolean);
+  for (const [k, v, technical] of lines) {
+    if (technical) continue;
+    const plain = `${k}: ${v}`;
+    if (/[A-Za-z0-9_-]{32,}/.test(plain) || hidden.some((h) => plain.includes(h))) {
+      console.log(`${c.name}: the card's own row ${plain} shows a key, an expiry or an identifier`); failed++;
+    }
+  }
 }
 for (const r of cases.unsignable || []) {
   let encoded = true;

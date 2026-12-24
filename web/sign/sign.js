@@ -24,7 +24,9 @@ const title = document.getElementById("title");
 const badge = document.getElementById("badge");
 const ask = document.getElementById("ask");
 const what = document.getElementById("what");
-const full = document.getElementById("full");
+const tech = document.getElementById("tech");
+const techRows = document.getElementById("tech-rows");
+const busy = document.getElementById("busy");
 const go = document.getElementById("go");
 const stop = document.getElementById("stop");
 const out = document.getElementById("out");
@@ -61,76 +63,80 @@ function label(b, name, sub, key) {
   b.append(s);
 }
 
-// A key is shown shortened, its kind and its first and last characters, and in full once the user
-// asks, so that a record's title and what it says read first and every value signed is still shown
-// (D-428, the passkey pages put the action first, and what they disclose below it behind one control).
-function shorten(v) {
-  return v.replace(/[A-Za-z0-9_-]{32,}/g, (k) => k.slice(0, 5) + "\u2026" + k.slice(-6));
-}
 // oneKey is whether v is a key and nothing else, which the page sets in a typeface for keys.
 const oneKey = (v) => /^[A-Za-z0-9_:.@-]+$/.test(v) && /[A-Za-z0-9_-]{32,}/.test(v);
 
-// card is one record as the page shows it: what it is as its title, and the rest of what describe
-// says of it as rows. A record of where a machine runs is titled by the answer, which is what the
-// passkey says of the machine.
-function card(lines) {
-  let rows = lines.filter(([k]) => k !== "What");
-  const what = (lines.find(([k]) => k === "What") || ["", ""])[1];
-  let heading = what.charAt(0).toUpperCase() + what.slice(1), meta = "", note = "";
-  const runsOn = rows.find(([k]) => k === "It runs on");
-  if (runsOn) {
-    heading = "This machine runs on " + runsOn[1];
-    note = "Your colleagues' machines check this before they take part with it.";
-    rows = rows.filter((r) => r !== runsOn);
-  }
-  const version = rows.find(([k]) => k === "Version");
-  if (version) {
-    meta = "Version " + version[1];
-    rows = rows.filter((r) => r !== version);
-  }
-  const c = document.createElement("div"); c.className = "card";
-  const h = document.createElement("div"); h.className = "card-head";
-  const t = document.createElement("span"); t.className = "card-title"; t.textContent = heading;
-  const top = document.createElement("div"); top.append(t);
-  if (note) { const n = document.createElement("p"); n.className = "card-note"; n.textContent = note; top.append(n); }
-  h.append(top);
-  if (meta) { const m = document.createElement("span"); m.className = "card-meta"; m.textContent = meta; h.append(m); }
+// rowsOf is a list of rows as the page shows them, each value in full, a key in the typeface for keys.
+function rowsOf(rows) {
   const dl = document.createElement("dl"); dl.className = "rows";
-  let shortened = false;
   for (const [k, v] of rows) {
     const dt = document.createElement("dt"); dt.textContent = k;
     const dd = document.createElement("dd");
     const text = String(v);
     if (oneKey(text)) dd.className = "key";
-    const short = shorten(text);
-    if (short === text) {
-      dd.textContent = text;
-    } else {
-      shortened = true;
-      const a = document.createElement("span"); a.className = "short"; a.textContent = short;
-      const b = document.createElement("span"); b.className = "long"; b.textContent = text;
-      dd.append(a, b);
-    }
+    dd.textContent = text;
     dl.append(dt, dd);
   }
+  return dl;
+}
+
+// card is one record as the page shows it: what it is as its title, and the names describe gives of
+// it as rows. Every key, the expiry and the room's identifier are describe's technical rows, which go
+// to the one closed control beneath the cards in full, so that the card reads first and every value
+// the passkey signs is still on the page (D-459, a signing card names only what the user recognizes,
+// with every key behind one closed control).
+function card(lines) {
+  const heading = (lines.find(([k]) => k === "What") || ["", ""])[1];
+  const rows = lines.filter(([k, , t]) => k !== "What" && !t);
+  const technical = lines.filter(([, , t]) => t);
+  const c = document.createElement("div"); c.className = "card";
+  const h = document.createElement("div"); h.className = "card-head";
+  const t = document.createElement("span"); t.className = "card-title"; t.textContent = heading;
+  const top = document.createElement("div"); top.append(t);
+  // A record of where a machine runs is checked by the user's colleagues' machines (D-373).
+  if (technical.some(([k]) => k === "It runs on")) {
+    const n = document.createElement("p"); n.className = "card-note";
+    n.textContent = "Your colleagues' machines check where it runs before they take part with it.";
+    top.append(n);
+  }
+  h.append(top);
   c.append(h);
-  if (rows.length) c.append(dl);
-  return { el: c, shortened };
+  if (rows.length) c.append(rowsOf(rows));
+  return { el: c, heading, technical };
 }
 
 // show puts each record the passkey is asked to sign on a card of its own, given what describe says
-// of each, with the control that shows every key in full when any is shortened.
+// of each, and each record's keys, expiry and identifiers under its title in the control beneath the
+// cards, which is closed whenever the page shows new records.
 function show(records) {
   const cards = records.map(card);
   what.className = "cards";
   what.replaceChildren(...cards.map((c) => c.el));
-  full.hidden = !cards.some((c) => c.shortened);
-  full.textContent = "Show the full keys";
-  full.onclick = () => {
-    const shown = what.className === "cards full";
-    what.className = shown ? "cards" : "cards full";
-    full.textContent = shown ? "Show the full keys" : "Show the keys shortened";
-  };
+  const parts = [];
+  for (const c of cards) {
+    if (!c.technical.length) continue;
+    const h = document.createElement("h2"); h.textContent = c.heading;
+    parts.push(h, rowsOf(c.technical));
+  }
+  techRows.replaceChildren(...parts);
+  tech.open = false;
+  tech.hidden = !parts.length;
+}
+
+// withPasskey runs request, which waits on the browser's passkey prompt, with the page's buttons disabled
+// and a line that says where to answer, so that a second press does not start a second request.
+async function withPasskey(request) {
+  const buttons = [go, stop, ...document.querySelectorAll(".actions button")];
+  for (const b of buttons) b.disabled = true;
+  busy.textContent = "Confirm with your passkey in the window your browser opened.";
+  busy.hidden = false;
+  try {
+    return await request();
+  } finally {
+    for (const b of buttons) b.disabled = false;
+    busy.hidden = true;
+    busy.textContent = "";
+  }
 }
 
 function decodeRecord(s) {
@@ -146,14 +152,14 @@ function userHandle() {
 }
 
 async function create(name) {
-  const cred = await navigator.credentials.create({ publicKey: {
+  const cred = await withPasskey(() => navigator.credentials.create({ publicKey: {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     rp: { id: SITE, name: "cogmer" },
     user: { id: userHandle(), name, displayName: name },
     pubKeyCredParams: [{ type: "public-key", alg: -7 }],
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
     attestation: "none",
-  } });
+  } }));
   const r = cred.response;
   const spki = r.getPublicKey ? r.getPublicKey() : null;
   if (!spki || r.getPublicKeyAlgorithm() !== -7) throw new Error("this browser did not return a P-256 public key");
@@ -213,10 +219,10 @@ function keepBound(id, retry) {
 }
 
 async function sign(challenge, id) {
-  const a = await navigator.credentials.get({ publicKey: {
+  const a = await withPasskey(() => navigator.credentials.get({ publicKey: {
     challenge, rpId: SITE, userVerification: "required",
     allowCredentials: id ? [{ type: "public-key", id: unb64u(id) }] : undefined,
-  } });
+  } }));
   const r = a.response;
   const handle = r.userHandle ? new TextDecoder().decode(r.userHandle) : "";
   const signed = {
@@ -291,15 +297,14 @@ async function signFirstRun(made, name, templates) {
     try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
   }
   const fr = await firstRun(custody, task, accept);
-  const records = [await describe(custody)];
-  if (task) records.push([...await describe(task), ...(kept.roomName ? [["Room’s name", kept.roomName]] : [])]);
-  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName })));
+  const records = [await describe(custody, SITE)];
+  if (task) records.push(await describe(Object.assign({}, task, { roomName: kept.roomName || "" }), SITE));
+  if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), SITE));
   // The hash is computed before the button is named, so that a press of the button it names signs,
   // and never runs what the button did before.
   const challenge = await recordHash(fr);
   show(records);
-  const count = ["", "one thing", "two things", "three things"][records.length];
-  head("Sign to finish", `One tap of your passkey signs the ${count} below. Then this page sends you back to ${new URL(ret).host}.`, "Passkey made");
+  head("Sign to finish", approves(["your machine", task && "your cloud task", accept && "the invitation"]), "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
   const signed = await new Promise((resolve, reject) => {
@@ -321,6 +326,14 @@ async function signFirstRun(made, name, templates) {
     pendingAccept.clear();
   }
   return back_;
+}
+
+// approves is the page's one sentence before the tap that signs a first run, naming what the tap
+// approves in the user's words, and where the user goes after.
+function approves(items) {
+  const xs = items.filter(Boolean);
+  const list = xs.length < 3 ? xs.join(" and ") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
+  return `One tap approves ${list}. Then you go back to your machine's page.`;
 }
 
 // SAVE_ADVICE asks a user about to make a passkey to save it where it syncs, since the browser asks
@@ -352,7 +365,8 @@ function askName(given, then, back) {
   box.append(l, input, note);
   what.className = "cards";
   what.replaceChildren(box);
-  full.hidden = true;
+  techRows.replaceChildren();
+  tech.hidden = true;
   head("What should colleagues call you?", `Then your browser makes your passkey. ${SAVE_ADVICE}`);
   go.className = "primary";
   go.textContent = "Make my passkey";
@@ -405,7 +419,7 @@ function continueWith(name, templates, hosted = false) {
   const signCustody = async (user, credential, machines) => {
     busy();
     out.textContent = "";
-    show([await describe(user ? Object.assign({}, custody, { user }) : custody)]);
+    show([await describe(user ? Object.assign({}, custody, { user }) : custody, SITE)]);
     if (hosted) {
       head("Add your hosted machine", `One tap of your passkey signs that your new machine runs on a computer ${SITE} hosts. Then one of your machines adds it to your identity.`);
     } else {
@@ -461,15 +475,14 @@ function continueWith(name, templates, hosted = false) {
     show([]);
     busy();
     out.textContent = why || "";
-    // Each choice is its name, what it does and what a press runs; the user's identifier under the
-    // remembered passkey is a key, shown shortened.
+    // Each choice is its name, what it does and what a press runs.
     const choices = hosted
       ? (remembered
-        ? [["Continue with my passkey", shorten(mem.user), () => signCustody(mem.user, mem.credential, mem.machines), true],
+        ? [["Continue with my passkey", "The passkey this browser remembers.", () => signCustody(mem.user, mem.credential, mem.machines)],
           ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey]]
         : [["Continue with my passkey", "On this device or your phone. Your browser asks which passkey to use.", findPasskey]])
       : remembered
-      ? [["Continue with my passkey", shorten(mem.user), () => signCustody(mem.user, mem.credential, mem.machines), true],
+      ? [["Continue with my passkey", "The passkey this browser remembers.", () => signCustody(mem.user, mem.credential, mem.machines)],
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
         ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
       : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],
@@ -569,10 +582,10 @@ async function main() {
         return;
       }
       challenge = await recordHash(both);
-      show([await describe(record), await describe(retirement)]);
+      show([await describe(record, SITE), await describe(retirement, SITE)]);
     } else {
       challenge = await recordHash(record);
-      show([await describe(record)]);
+      show([await describe(record, SITE)]);
     }
     head("Sign with your passkey", `${host} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
     go.textContent = "Sign with my passkey";

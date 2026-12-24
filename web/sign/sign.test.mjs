@@ -351,3 +351,38 @@ test('no other mode returns to the account service', async () => {
   const page = await load(browser({ get: signedBy, create: cancelled, ret: 'https://account.example.test/#added' }));
   assert.equal(page.ids.title.textContent, 'Nothing to do here');
 });
+
+test('while the passkey prompt is up, the page disables its button and says where to answer', async () => {
+  let answer;
+  const page = await load(browser({ get: () => new Promise((_, reject) => { answer = reject; }), create: cancelled }));
+  await page.press('I already have a cogmer passkey');
+  page.tap('Sign with my passkey');
+  await until('the request', () => page.calls.length === 1);
+  assert.equal(page.ids.go.disabled, true);
+  assert.equal(page.ids.busy.hidden, false);
+  assert.equal(page.ids.busy.textContent, 'Confirm with your passkey in the window your browser opened.');
+  answer(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' }));
+  await until('the choices again', () => labels(page)[0] === 'I am new to cogmer');
+  assert.equal(page.ids.go.disabled, false);
+  assert.equal(page.ids.busy.hidden, true);
+});
+
+test('a new user\'s first run says in plain words what the one tap approves and where they go after', async () => {
+  const synced = () => {
+    const made = bound();
+    const data = new Uint8Array(37);
+    data[32] = 0x08;
+    made.response.getAuthenticatorData = () => data.buffer;
+    return made;
+  };
+  const page = await load(browser({ get: cancelled, create: synced }));
+  await page.press('I am new to cogmer');
+  page.field('name').value = 'Ann';
+  page.tap('Make my passkey');
+  await until('the records to sign', () => labels(page)[0] === 'Sign with my passkey');
+  assert.equal(page.ids.title.textContent, 'Sign to finish');
+  assert.equal(page.ids.ask.textContent, 'One tap approves your machine. Then you go back to your machine\'s page.');
+  // The records' keys are in the closed control beneath the cards, not on them.
+  assert.equal(page.ids.tech.hidden, false);
+  assert.equal(page.ids.tech.open, false);
+});

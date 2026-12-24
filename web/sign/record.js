@@ -126,48 +126,67 @@ export async function recordHash(r) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", signingBytes(r)));
 }
 
-// describe is what the page shows of a record before the passkey signs it: its kind, the user, and
-// the machine it names or removes.
-export async function describe(r) {
+// describe is what the page shows of a record before the passkey signs it: what it is, in words a
+// user recognizes, as the row named "What", then rows of names a user knows, then every key, the exact
+// expiry and the room's identifier as rows marked technical, which the page keeps behind one closed
+// control, so that the card reads first while every value the passkey signs is on the page (D-459, a
+// signing card names only what the user recognizes, with every key behind one closed control). A
+// row is [name, value], with true after a technical row's value. site is the domain the page serves,
+// which names who hosts a hosted machine when the record names no user yet. A record may carry, beside
+// its fields, the names the page that asked for it gave: roomName for the room's name, and inviter.
+export async function describe(r, site) {
   const lines = [];
+  const tech = (k, v) => lines.push([k, v, true]);
   if (r.scheme === 13) {
     lines.push(["What", r.retirement
-      ? "retiring the old key of your restored machine, whose turns all still count"
-      : "removing one of your machines"]);
-    lines.push(["You", r.user]);
-    lines.push([r.retirement ? "Old key" : "Machine it removes", r.machine]);
+      ? "Retiring the old key of your restored machine, whose turns all still count"
+      : "Removing one of your machines"]);
     if (!r.retirement) lines.push(["Someone else could still use it", r.othersCanUse ? "yes, or you do not know" : "no"]);
-    if (r.nextDefault) lines.push(["Your default machine from now on", r.nextDefault]);
+    tech("You", r.user);
+    tech(r.retirement ? "Old key" : "Machine it removes", r.machine);
+    if (!r.retirement) tech("You chose where its turns stop counting", r.choseCutoffs ? "yes, on the page of " + r.servedBy : "no");
+    if (r.nextDefault) tech("Your default machine from now on", r.nextDefault + " (counter " + (r.nextDefaultCounter || 0) + ")");
   } else if (r.scheme === 14) {
-    lines.push(["What", "one of your machines and where it runs"]);
-    // A record that names no user is the user's whose passkey signs it (D-373).
-    lines.push(["You", r.user || "whoever's passkey signs it"]);
-    lines.push(["Machine", r.machine]);
-    lines.push(["Its name", r.name]);
     // A hosted machine runs on a computer the operator of the user's own domain hosts (D-357).
-    lines.push(["It runs on", r.where === "hosted" ? "a computer hosted by " + (r.user ? String(r.user).split("@").pop() : "your domain") : "a computer you control"]);
+    const host = r.user ? String(r.user).split("@").pop() : site || "your domain";
+    const which = r.serial === 1 ? "Your new machine" : "Your machine";
+    lines.push(["What", r.where === "hosted" ? which + ", hosted by " + host : which + ", on a computer you control"]);
+    lines.push(["Name", r.name]);
+    // A record that names no user is the user's whose passkey signs it (D-373).
+    tech("You", r.user || "whoever's passkey signs it");
+    tech("Machine's key", r.machine);
+    tech("Serial", String(r.serial));
+    tech("It runs on", r.where === "hosted" ? "a computer hosted by " + host : "a computer you control");
   } else if (r.scheme === 7) {
-    lines.push(["What", "a cloud task taking part in one of your rooms, where it speaks as you"]);
-    lines.push(["You", r.user]);
-    lines.push(["Room's identifier", r.room]);
-    lines.push(["Task's key", r.session]);
+    lines.push(["What", "Your cloud task takes part in this room as you"]);
+    if (r.roomName) lines.push(["Room", r.roomName]);
+    tech("You", r.user);
+    tech("Room's identifier", r.room);
+    tech("Task's key", r.session);
   } else if (r.scheme === 8) {
-    lines.push(["What", "a cloud task speaking as you until " + r.expires + ", which your machines then renew"]);
-    lines.push(["Task's key", r.session]);
-    lines.push(["Room", r.founds ? "a new room it creates" : r.room ? "the room whose identifier is " + r.room : "none yet"]);
+    lines.push(["What", "Your cloud task takes part in rooms as you while it runs"]);
+    lines.push(["Room", r.founds ? (r.roomName ? r.roomName + " (new)" : "a new room") : r.roomName || (r.room ? "the room you chose" : "none yet")]);
+    tech("Task's key", r.session);
+    tech("Approved until", r.expires + ", and your machines renew it while the task runs");
+    if (r.room) tech("Room's identifier", r.room);
+    if (r.founds) tech("New room's random value", r.founds);
   } else if (r.scheme === 11) {
     lines.push(["What", r.kind === "i"
-      ? "accepting an invitation link, which records whoever sent it as a colleague you verified by link"
-      : "accepting a reply to your invitation link, which adds whoever sent it to the room"]);
+      ? "Accepting an invitation link, which records whoever sent it as a colleague you verified by link"
+      : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
+    tech("Link", r.link);
+    if (r.challenge) tech("Challenge", r.challenge);
   } else if (r.scheme === 15 || r.scheme === 16) {
-    lines.push(["What", "the records above, signed together with one tap"]);
+    lines.push(["What", "The records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
-    lines.push(["What", "signing in to your page on this browser"]);
-    lines.push(["You", r.user]);
+    lines.push(["What", "Signing in to your page on this browser"]);
     lines.push(["Page", r.page]);
-    lines.push(["Machine", r.machine]);
+    tech("You", r.user);
+    tech("Machine", r.machine);
+    tech("This browser's key", r.pageKey);
+    tech("Challenge", r.challenge);
   } else {
     throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
   }

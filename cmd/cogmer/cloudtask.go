@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -275,6 +276,9 @@ type taskIntent struct {
 	Approved string `json:"approved,omitempty"`
 	Done     string `json:"done,omitempty"`
 	Failed   string `json:"failed,omitempty"`
+	// Back is the address of the Claude Code on the web task the command was typed in, which the
+	// page offers once the command completes, or empty where the session has none (B41).
+	Back string `json:"back,omitempty"`
 }
 
 type taskState struct {
@@ -359,6 +363,7 @@ type taskAsk struct {
 	RoomName   string     `json:"roomName,omitempty"`
 	Done       string     `json:"done,omitempty"`
 	Failed     string     `json:"failed,omitempty"`
+	Back       string     `json:"back,omitempty"`
 	Credential string     `json:"credential,omitempty"`
 }
 
@@ -387,7 +392,7 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 	d.mu.Unlock()
 	st := d.loadTask()
 	if in := st.Intent; in != nil {
-		ask.Op, ask.RoomName, ask.Done, ask.Failed = in.Op, in.RoomName, in.Done, in.Failed
+		ask.Op, ask.RoomName, ask.Done, ask.Failed, ask.Back = in.Op, in.RoomName, in.Done, in.Failed, in.Back
 	}
 	if !id.HasUser() || ask.Paused {
 		rec := CloudTask{Scheme: cloudTaskScheme, Session: id.PeerID,
@@ -398,7 +403,7 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 		ask.Record = &rec
 	}
 	if !full {
-		ask.Done, ask.Failed = "", ""
+		ask.Done, ask.Failed, ask.Back = "", "", ""
 		if ask.Record == nil {
 			ask = taskAsk{User: ask.User, Credential: ask.Credential}
 		}
@@ -653,6 +658,13 @@ func (d *Daemon) completeIntent() {
 		log.Printf("cloud: the %s the user approved did not complete: %v: %s", in.Op, err, strings.TrimSpace(out))
 	} else {
 		st.Intent.Done = strings.TrimSpace(out)
+		// The page says which room the session is now in by its name, which a create learns only
+		// once the room is founded.
+		if in.Session != "" && d.members != nil {
+			if r, ok := d.members.RoomForSession(in.Session); ok {
+				st.Intent.RoomName = r.RoomName
+			}
+		}
 		log.Printf("cloud: the %s the user approved completed", in.Op)
 	}
 	_ = d.saveTask(st)
@@ -673,6 +685,31 @@ func (d *Daemon) cloudListsArrived() bool {
 // taskRoomVar carries the identifier of the room a join by name was approved for to the command the
 // daemon runs, which joins the room of that name only when it is that room (D-403).
 const taskRoomVar = "COGMER_TASK_ROOM"
+
+// claudeTaskAddressRE is the form of a Claude Code on the web task's address that a task's page
+// offers as the way back to the task (B41), and nothing else.
+var claudeTaskAddressRE = regexp.MustCompile(`^https://claude\.ai/code/session_[A-Za-z0-9]{1,128}$`)
+
+// claudeTaskAddress is the address of the Claude Code on the web task whose environment getenv
+// reads, made from the part of CLAUDE_CODE_REMOTE_SESSION_ID after cse_ (B41), or empty for a
+// Cowork task, a session on the user's own computer, and an identifier of any other form. A Cowork
+// task is told apart by CLAUDE_CODE_ENTRYPOINT, as the sandbox's network message tells it.
+func claudeTaskAddress(getenv func(string) string) string {
+	if getenv("CLAUDE_CODE_REMOTE") != "true" {
+		return ""
+	}
+	if ep := getenv("CLAUDE_CODE_ENTRYPOINT"); ep == "" || ep == "remote_cowork" {
+		return ""
+	}
+	rest, ok := strings.CutPrefix(getenv("CLAUDE_CODE_REMOTE_SESSION_ID"), "cse_")
+	if !ok {
+		return ""
+	}
+	if a := "https://claude.ai/code/session_" + rest; claudeTaskAddressRE.MatchString(a) {
+		return a
+	}
+	return ""
+}
 
 // taskNonceVar carries the nonce of the room a task's approved create founds to the command the
 // daemon runs, so that the room is the one the passkey's record names.
@@ -712,6 +749,9 @@ func (d *Daemon) handleTaskIntent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Founds, in.Room = base64.RawURLEncoding.EncodeToString(nonce), ""
+	}
+	if !claudeTaskAddressRE.MatchString(in.Back) {
+		in.Back = ""
 	}
 	if in.Room != "" && (len(in.Room) > maxJoinRoom || strings.IndexFunc(in.Room, unicode.IsControl) >= 0) {
 		in.Room = ""

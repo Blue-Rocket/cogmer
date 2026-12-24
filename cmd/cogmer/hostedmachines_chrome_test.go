@@ -38,6 +38,8 @@ func TestChromeHostedPageRemovesAMachine(t *testing.T) {
 	b.click("the machines button", `//button[@id="cogmerMachinesButton"]`)
 	row := `//div[@id="cogmerMachines"]//div[@data-machine=` + jsString(desk.id) + `]`
 	b.waitFor("the machines card listing the other machine", `!!document.evaluate(`+jsString(row)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`)
+	// The card says who hosts each hosted machine on its line.
+	b.waitFor("the machines card saying who hosts the hosted machine", `document.getElementById('cogmerMachines').innerText.includes(`+jsString("hosted by "+testDomain)+`)`)
 	b.click("the other machine's Remove", row+`/button[normalize-space()="Remove"]`)
 	b.click("the answer that the machine was wiped", `//div[@id="cogmerMachines"]//button[normalize-space()="No: it was wiped or destroyed"]`)
 	b.waitFor("the signing page showing the removal", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Removing one of your machines")`)

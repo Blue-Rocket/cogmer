@@ -49,30 +49,34 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	}
 	cases := map[string]any{
 		"records": []rec{
-			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"removing one of your machines", m.id, "Someone else could still use it: yes"}},
-			{Name: "removal of the default", Record: rNext, Hash: hx(rNext.Hash()), Shows: []string{"removing one of your machines", "Your default machine from now on: " + spare.id}},
-			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"retiring the old key", old.id}},
-			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
+			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"Removing one of your machines", m.id, "Someone else could still use it: yes"}},
+			{Name: "removal of the default", Record: rNext, Hash: hx(rNext.Hash()), Shows: []string{"Removing one of your machines", "Your default machine from now on: " + spare.id}},
+			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"Retiring the old key", old.id}},
+			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"Signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
 			{Name: "custody, controlled", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled), Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()),
-				Shows: []string{"one of your machines and where it runs", m.id, "Its name: laptop", "It runs on: a computer you control"}},
+				Shows: []string{"Your machine, on a computer you control", m.id, "Name: laptop", "It runs on: a computer you control"}},
 			{Name: "custody, hosted", Record: NewCustody(u.id(t), m.id, "hosted", 1, CustodyHosted), Hash: hx(NewCustody(u.id(t), m.id, "hosted", 1, CustodyHosted).Hash()),
-				Shows: []string{"It runs on: a computer hosted by " + testDomain}},
+				Shows: []string{"Your new machine, hosted by " + testDomain, "Name: hosted", "It runs on: a computer hosted by " + testDomain}},
+			{Name: "cloud task creating a room", Record: taskCardFixture(m.id, "", "Zm91bmRz"), Hash: hx(taskCardFixture(m.id, "", "Zm91bmRz").Hash()),
+				Shows: []string{"Your cloud task takes part in rooms as you while it runs", "Room: a new room", "Task's key: " + m.id, "Approved until: 2026-12-27T00:00:00Z"}},
+			{Name: "cloud task joining a room", Record: taskCardFixture(m.id, "room-a", ""), Hash: hx(taskCardFixture(m.id, "room-a", "").Hash()),
+				Shows: []string{"Room: the room you chose", "Room's identifier: room-a"}},
 			// The machine's own signature is not among the bytes, so the page hashes a record that
 			// carries it as the daemon does (D-445, a machine's certificate is the custody record its
 			// user's passkey signs).
 			{Name: "custody, signed by its machine", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).SignedBy(m.priv),
-				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Its name: laptop"}},
+				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Name: laptop"}},
 			{Name: "restore", Record: restored, Hash: hx(restored.Hash()), Shows: []string{"signed together"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
-				Shows: []string{"a cloud task taking part in one of your rooms", "Room's identifier: room-a", "Task's key: " + m.id}},
+				Shows: []string{"Your cloud task takes part in this room as you", "Room's identifier: room-a", "Task's key: " + m.id}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
 			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"},
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"}.Hash()),
-				Shows: []string{"accepting an invitation link"}},
+				Shows: []string{"Accepting an invitation link"}},
 			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"},
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"}.Hash()),
-				Shows: []string{"accepting a reply to your invitation link"}},
+				Shows: []string{"Accepting a reply to your invitation link"}},
 			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task},
 				Hash:  hx(FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task}.Hash()),
 				Shows: []string{"signed together"}},
@@ -318,7 +322,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 16") {
+	if err != nil || !strings.Contains(string(out), "# pass 18") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
@@ -331,9 +335,19 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 func TestTheSigningPageKeepsWhoSeesTheUsersAddressBehindOneControl(t *testing.T) {
 	page := strings.Join(strings.Fields(string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html")))), " ")
 	about := strings.Index(page, `<details class="about"> <summary>About this page: who serves it and what they can see</summary>`)
-	end := strings.Index(page, "</details>")
+	end := -1
+	if about >= 0 {
+		end = strings.Index(page[about:], "</details>") + about
+	}
 	if about < 0 || end < about {
 		t.Fatal("the signing page has no closed control named for who serves it and what they can see")
+	}
+	// The keys of the records the passkey signs are in a control of their own beneath the cards, closed
+	// when the page opens and before the button (D-459, a signing card names only what the user
+	// recognizes, with every key behind one closed control).
+	tech := strings.Index(page, `<details id="tech" class="about" hidden> <summary>Technical details</summary>`)
+	if action := strings.Index(page, `id="go"`); tech < 0 || tech > action || strings.Contains(page[tech:action], " open") {
+		t.Error("the signing page has no closed control for the records' technical details above its button")
 	}
 	if action := strings.Index(page, `id="go"`); action < 0 || action > about {
 		t.Error("the signing page's button comes after what it discloses")
@@ -609,4 +623,10 @@ func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 			t.Errorf("the identity page's steps say %q", never)
 		}
 	}
+}
+
+// taskCardFixture is a cloud task's certificate for the page to show, of the task's key, a room it joins
+// and the nonce of a room it founds.
+func taskCardFixture(session, room, founds string) CloudTask {
+	return CloudTask{Scheme: cloudTaskScheme, Session: session, Expires: "2026-12-27T00:00:00Z", Room: room, Founds: founds}
 }

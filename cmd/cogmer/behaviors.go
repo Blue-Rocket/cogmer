@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -426,6 +427,22 @@ var Behaviors = []Behavior{
 				return fmt.Errorf("after the probe marketplace's one commit was replaced by an unrelated one of version 0.0.2, Claude Code's marketplace and plugin updates left %q, so a release that replaces the distribution repository's commit would not reach users; publish releases as commits that follow the last one instead", p.MarketplaceUpdated)
 			}
 			return nil
+		},
+	},
+	{
+		ID:       "B41",
+		Title:    "A Claude Code on the web task's address is claude.ai/code/session_ followed by what follows cse_ in its CLAUDE_CODE_REMOTE_SESSION_ID",
+		Reliance: "If this changes, the link a cloud task's page gives back to the task once its room is ready opens a claude.ai page that is not the user's task, or the page gives no link and only says to go back. It fails silently. The pair was seen in a Claude Code on the web task on 2026-12-24. Nothing runs this check in a cloud session, where it would mean something, since cogmer doctor records nothing there (D-297, the behavior checks are not run in a cloud container), so a change shows first as a wrong link.",
+		Tier:     TierOffline,
+		Check: func(*Probe) error {
+			id := os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")
+			if id == "" || os.Getenv("CLAUDE_CODE_REMOTE") != "true" || claudeTaskAddress(os.Getenv) != "" {
+				return nil
+			}
+			if ep := os.Getenv("CLAUDE_CODE_ENTRYPOINT"); ep == "" || ep == "remote_cowork" {
+				return nil
+			}
+			return fmt.Errorf("CLAUDE_CODE_REMOTE_SESSION_ID is %.40q, which is not cse_ followed by letters and digits, so the task's address cannot be made from it and the task's page gives no link back to the task", id)
 		},
 	},
 	{
