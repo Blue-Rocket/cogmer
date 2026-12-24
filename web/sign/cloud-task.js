@@ -6,7 +6,7 @@
 // their machines, so that the task finds which user's passkey signed it. It is apart from the page
 // around it, so that node runs it against the daemon. The daemon's side is cmd/cogmer/cloudtask.go.
 
-import { b64u, unb64u, recordHash, describe } from './record.js';
+import { b64u, unb64u, recordHash, describe, approval, pageAddress } from './record.js';
 import { known, remember } from './memory.js';
 
 export const TASK_SCHEME = 8;
@@ -60,9 +60,22 @@ export function foundRoom(answer, name) {
   return { room: a.room, name: a.name };
 }
 
-// shown is what the page shows of the record before the passkey signs it.
-export async function shown(ask, record) {
-  return describe(Object.assign({}, record, { roomName: ask.roomName || '' }));
+// signInFor is the sign-in of this browser that the tap approving the task carries, naming the
+// task's key, this page's address, the key this browser keeps for the page and the challenge the task
+// gave, so that the one tap also lets this browser show the task's rooms (D-460, one passkey tap
+// approves a cloud task and signs in the browser that approves it). It is null when the task gave no
+// challenge.
+export function signInFor(ask, record, pageKey, site) {
+  if (!ask || typeof ask.signInChallenge !== 'string' || !ask.signInChallenge) return null;
+  return { scheme: 18, session: record.session, page: pageAddress(site), pageKey: pageKey.publicKey, challenge: ask.signInChallenge };
+}
+
+// shown is what the page shows of the record before the passkey signs it, with the card of the
+// browser's sign-in and the line that the two are signed together when the tap carries one.
+export async function shown(ask, record, signIn) {
+  const lines = await describe(Object.assign({}, record, { roomName: ask.roomName || '' }));
+  if (!signIn) return [lines];
+  return [lines, await describe(signIn), await describe(await approval(record, signIn))];
 }
 
 // passkeyAssertion has the passkey of site sign challenge on this page, naming the passkey this
@@ -85,26 +98,34 @@ export async function passkeyAssertion(challenge, site, credential) {
 }
 
 // signTask has the passkey sign the record's hash, which the page computes from the record it shows,
-// and resolves to what the page sends the task.
-export async function signTask(record, site, ask, assert = passkeyAssertion) {
+// and resolves to what the page sends the task. With a sign-in, the passkey signs the approval record
+// that names the hash of each, which the assertion carries (D-460).
+export async function signTask(record, site, ask, assert = passkeyAssertion, signIn = null) {
   const mem = known();
   const credential = ask.credential || mem.credential;
-  const got = await assert(await recordHash(record), site, credential);
+  const together = signIn ? await approval(record, signIn) : null;
+  const got = await assert(await recordHash(together || record), site, credential);
   const user = ask.user || mem.user;
-  return {
-    record: Object.assign({}, record, { assertion: got.assertion }),
+  const assertion = together ? Object.assign({}, got.assertion, { approval: together }) : got.assertion;
+  const out = {
+    record: Object.assign({}, record, { assertion }),
     credential: got.credential,
     user: user || undefined,
     machines: user && user === mem.user ? mem.machines : (ask.user ? [] : mem.machines),
   };
+  if (signIn) out.signIn = signIn;
+  return out;
 }
 
-// sendTask sends the signed record to the task through post(path, body), remembers the user the task
-// found, and throws with the task's reason when it does not take it.
-export async function sendTask(post, signed) {
-  const r = await post(TASK_SIGNED, JSON.stringify(signed));
+// sendTask sends the signed record to the task through post(path, body), with proof, the browser
+// key's signature over the connection's handshake hash, when the record carries a sign-in. It
+// remembers the user the task found, resolves to that user and whether the tap signed the connection
+// in, and throws with the task's reason when the task does not take it.
+export async function sendTask(post, signed, proof) {
+  const body = signed.signIn ? Object.assign({}, signed, { proof }) : signed;
+  const r = await post(TASK_SIGNED, JSON.stringify(body));
   if (r.status !== 200) throw new Error(dec.decode(r.body).trim() || 'the task answered ' + r.status);
-  const { user } = JSON.parse(dec.decode(r.body));
+  const { user, signedIn } = JSON.parse(dec.decode(r.body));
   remember(user, signed.credential, '');
-  return user;
+  return { user, signedIn: Boolean(signedIn) };
 }

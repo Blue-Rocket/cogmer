@@ -177,6 +177,10 @@ type Assertion struct {
 	// Restore is the record the passkey signed when it signed a restored machine's custody record
 	// with the retirement of its old key, which names this record's hash (D-397), and nil otherwise.
 	Restore *RestoreRecord `json:"restore,omitempty"`
+	// Approval is the record the passkey signed when it approved a cloud task and signed in the
+	// browser that approved it, which names this certificate's hash (D-460, one passkey tap approves
+	// a cloud task and signs in the browser that approves it), and nil otherwise.
+	Approval *TaskApproval `json:"approval,omitempty"`
 }
 
 // clientData is what a receiver reads of the client data. Every other member, such

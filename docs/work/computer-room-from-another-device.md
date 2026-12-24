@@ -191,15 +191,13 @@ that the sign-in does not.
 Anyone who knows a computer's machine key can dial it through the relay, since the relay
 admits any dialer (D-157, the relay listener admits any dialer). That listener is
 already open on every computer for D-375 (a user's page reads each ordinary room of
-theirs from a machine of theirs that holds it), D-403 (a task's page reads a room's
-identifier from one of the user's machines) and D-404 (an invitation link and its reply
+theirs from a machine of theirs that holds it), D-403 (a task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap) and D-404 (an invitation link and its reply
 verify two colleagues), so the proposal adds verbs to it and opens no new listener or
 port. A machine key is in the user's pairing strings, invitations and sync requests, and
 in the domain's copy of chains.
 
 A dialer who has not signed in reaches the challenge, and only by naming the user's
-credential, which D-403 (a task's page reads a room's identifier from one of the user's
-machines) calls public, so it learns nothing it did not bring. Everything that shows a
+credential, which D-403 (a task's page that joins a room by its name reads the room's identifier from one of the user's machines before the tap) calls public, so it learns nothing it did not bring. Everything that shows a
 room needs a connection the user's passkey signed in, or one a key the passkey admitted
 signs in over that connection's handshake hash, so a proof cannot be replayed by the
 relay or the edge, as D-345 (a hosted page's passkey sign-in admits a key the page

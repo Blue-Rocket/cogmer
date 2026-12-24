@@ -23,13 +23,14 @@ function element() {
 // browser stands in for the signing page in a browser that remembers remembered, and whose passkey
 // requests end as get and create say. It gives the page's buttons in order, each passkey request, and
 // each passkey the page asks the browser to forget.
-function browser({ remembered = null, get, create, ret = 'http://127.0.0.1:4782/identity', hash = null }) {
+function browser({ remembered = null, kept = {}, get, create, ret = 'http://127.0.0.1:4782/identity', hash = null }) {
   const ids = {};
   const made = [];
   const calls = [];
   const forgotten = [];
   const store = new Map();
   if (remembered) store.set('cogmer.known', JSON.stringify(remembered));
+  for (const [k, v] of Object.entries(kept)) store.set(k, JSON.stringify(v));
   globalThis.document = {
     querySelectorAll: () => [],
     getElementById: (id) => (ids[id] ??= element()),
@@ -67,7 +68,7 @@ function browser({ remembered = null, get, create, ret = 'http://127.0.0.1:4782/
   };
   // field is the input the page made with the id given, such as the name a new user is asked.
   const field = (id) => made.find((e) => e.id === id);
-  return { ids, calls, forgotten, buttons, press, tap, field };
+  return { ids, calls, forgotten, buttons, press, tap, field, store };
 }
 
 let loads = 0;
@@ -385,4 +386,50 @@ test('a new user\'s first run says in plain words what the one tap approves and 
   // The records' keys are in the closed control beneath the cards, not on them.
   assert.equal(page.ids.tech.hidden, false);
   assert.equal(page.ids.tech.open, false);
+});
+
+// A cloud task's certificate a user left to make their identity, kept with the sign-in of the browser
+// the task's page was open in (D-460, one passkey tap approves a cloud task and signs in the browser
+// that approves it).
+function keptTask(session = 'ed25519:task') {
+  const record = { scheme: 8, session: 'ed25519:task', expires: new Date(Date.now() + 3600e3).toISOString().replace(/\.\d+Z$/, 'Z'), founds: b64u('0123456789abcdef') };
+  const signIn = { scheme: 18, session, page: 'https://sign.example.test/sign/cloud.html', pageKey: 'BPageKey', challenge: 'Y2hhbGxlbmdl' };
+  return { record, signIn };
+}
+
+test('a first run started from a cloud task signs the task\'s approval with the browser\'s sign-in in the same tap', async () => {
+  const { recordHash } = await import('./record.js');
+  const hash = async (r) => Buffer.from(await recordHash(r)).toString('base64url');
+  const { record, signIn } = keptTask();
+  const page = await load(browser({ get: signedBy, create: synced, kept: { 'cogmer.pendingTaskRecord': { record, roomName: 'blue-fox', signIn } } }));
+  await page.press('I am new to cogmer');
+  page.field('name').value = 'Ann';
+  page.tap('Make my passkey');
+  await until('the records to sign', () => labels(page)[0] === 'Sign with my passkey');
+  assert.equal(page.ids.ask.textContent, 'One tap approves your machine, your cloud task and this browser showing the task\u2019s rooms. Then you go back to your machine\'s page.');
+  await page.press('Sign with my passkey');
+  await until('the return', () => page.calls.some((c) => c[0] === 'back'));
+  const approved = JSON.parse(page.store.get('cogmer.pendingApproval'));
+  const a = approved.record.assertion;
+  assert.deepEqual(approved.signIn, signIn);
+  assert.deepEqual(a.approval, { scheme: 17, task: await hash(record), signIn: await hash(signIn) });
+  // The first-run record names the approval record in the task's field, and the approval names the
+  // certificate.
+  assert.equal(a.firstRun.task, await hash(a.approval));
+});
+
+test('a first run signs no sign-in kept for another task than the certificate, and approves the certificate alone', async () => {
+  const { recordHash } = await import('./record.js');
+  const { record, signIn } = keptTask('ed25519:another-task');
+  const page = await load(browser({ get: signedBy, create: synced, kept: { 'cogmer.pendingTaskRecord': { record, roomName: 'blue-fox', signIn } } }));
+  await page.press('I am new to cogmer');
+  page.field('name').value = 'Ann';
+  page.tap('Make my passkey');
+  await until('the records to sign', () => labels(page)[0] === 'Sign with my passkey');
+  await page.press('Sign with my passkey');
+  await until('the return', () => page.calls.some((c) => c[0] === 'back'));
+  const approved = JSON.parse(page.store.get('cogmer.pendingApproval'));
+  assert.equal(approved.signIn, undefined);
+  assert.equal(approved.record.assertion.approval, undefined);
+  assert.equal(approved.record.assertion.firstRun.task, Buffer.from(await recordHash(record)).toString('base64url'));
 });

@@ -53,8 +53,9 @@ import (
 // record of where the machine runs for the passkey to sign, and "custody <json>" hands back what
 // the passkey gave, for a machine whose chain carries none, as after `cogmer rekey` (in restored.go),
 // and gets nothing else. "room <json>" asks for the
-// identifier of the user's room of a name, for a cloud task's page (D-403, in roomnamed.go), and
-// gets nothing else. "read <request>" is a page
+// identifier of the user's room of a name, for a cloud task's page, in roomnamed.go (D-403, a task's
+// page that joins a room by its name reads the room's identifier from one of the user's machines
+// before the tap), and gets nothing else. "read <request>" is a page
 // of the user's served by another machine, which reads one room here with a request that machine
 // signed (D-375, in readelsewhere.go). A page that proves
 // nothing gets a refusal and the connection ends. A machine with no user yet takes only

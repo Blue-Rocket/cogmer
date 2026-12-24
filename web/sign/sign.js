@@ -7,7 +7,7 @@
 // service of this page's domain has the user's passkey sign that a new hosted machine of theirs
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -289,6 +289,20 @@ async function signFirstRun(made, name, templates) {
   if (kept && kept.record) {
     try { task = checkTaskAsk({ record: kept.record }); } catch { task = null; }
   }
+  // The sign-in of the browser that approves the task, which the task's page kept beside its
+  // certificate, is signed with it, so that the task's page opened again shows the task's rooms with
+  // no tap of its own: the first-run record then names the task's approval record, which names the
+  // certificate and the sign-in (D-460, one passkey tap approves a cloud task and signs in the browser
+  // that approves it).
+  let signIn = null;
+  let together = null;
+  if (task && kept.signIn) {
+    const k = kept.signIn;
+    if (k.scheme === 18 && k.session === task.session && k.page === pageAddress(SITE) && typeof k.pageKey === "string" && typeof k.challenge === "string") {
+      signIn = { scheme: 18, session: k.session, page: k.page, pageKey: k.pageKey, challenge: k.challenge };
+      together = await approval(task, signIn);
+    }
+  }
   // An invitation the user opened before they had an identity is accepted with the same tap
   // (D-404; D-397).
   let accept = null;
@@ -296,15 +310,16 @@ async function signFirstRun(made, name, templates) {
   if (keptAccept && keptAccept.record) {
     try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
   }
-  const fr = await firstRun(custody, task, accept);
+  const fr = await firstRun(custody, together || task, accept);
   const records = [await describe(custody, SITE)];
   if (task) records.push(await describe(Object.assign({}, task, { roomName: kept.roomName || "" }), SITE));
+  if (signIn) records.push(await describe(signIn, SITE));
   if (accept) records.push(await describe(Object.assign({}, accept, { inviter: keptAccept.inviter, roomName: keptAccept.roomName }), SITE));
   // The hash is computed before the button is named, so that a press of the button it names signs,
   // and never runs what the button did before.
   const challenge = await recordHash(fr);
   show(records);
-  head("Sign to finish", approves(["your machine", task && "your cloud task", accept && "the invitation"]), "Passkey made");
+  head("Sign to finish", approves(["your machine", task && "your cloud task", signIn && "this browser showing the task\u2019s rooms", accept && "the invitation"]), "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
   const signed = await new Promise((resolve, reject) => {
@@ -316,7 +331,10 @@ async function signFirstRun(made, name, templates) {
   if (task) {
     back_.task = fr.task;
     const assertion = { authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature, firstRun: fr };
-    pendingApproval.set({ record: Object.assign({}, task, { assertion }), credential: made.id, user, machines: [custody.machine] });
+    if (together) assertion.approval = together;
+    const approved = { record: Object.assign({}, task, { assertion }), credential: made.id, user, machines: [custody.machine] };
+    if (signIn) approved.signIn = signIn;
+    pendingApproval.set(approved);
     pendingTaskRecord.clear();
   }
   if (accept) {

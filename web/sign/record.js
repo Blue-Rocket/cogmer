@@ -110,6 +110,24 @@ export function signingBytes(r) {
       b.num(15);
       b.str(hashField(r.custody)); b.str(hashField(r.task)); b.str(hashField(r.accepts));
       return b.done();
+    case 17:
+      // A cloud task's approval: the hashes of the task's certificate and of the sign-in of the
+      // browser that approves it, which one assertion signs together (D-460, one passkey tap
+      // approves a cloud task and signs in the browser that approves it).
+      if (!r.task || !r.signIn) break;
+      b.str(NS + "/task-approval/v17");
+      b.num(17);
+      b.str(hashField(r.task)); b.str(hashField(r.signIn));
+      return b.done();
+    case 18:
+      // The sign-in of the browser that approves a cloud task, which names no user and counts only
+      // through an approval record (D-460).
+      if (typeof r.session !== "string" || !r.session || typeof r.pageKey !== "string" || !r.pageKey ||
+        typeof r.challenge !== "string" || !r.challenge) break;
+      b.str(NS + "/cloud-sign-in/v18");
+      b.num(18);
+      b.str(r.session); b.str(r.page); b.str(r.pageKey); b.str(r.challenge);
+      return b.done();
     case 16:
       // A restore: the hashes of a restored machine's custody record and the retirement of its old
       // key, which one assertion signs together (D-397; D-367).
@@ -178,7 +196,13 @@ export async function describe(r, site) {
     if (r.roomName) lines.push(["Room", r.roomName]);
     tech("Link", r.link);
     if (r.challenge) tech("Challenge", r.challenge);
-  } else if (r.scheme === 15 || r.scheme === 16) {
+  } else if (r.scheme === 18) {
+    lines.push(["What", "This browser shows your cloud task\u2019s rooms, with no tap of its own"]);
+    tech("Page", r.page);
+    tech("This browser's key", r.pageKey);
+    tech("Task's key", r.session);
+    tech("Challenge", r.challenge);
+  } else if (r.scheme === 15 || r.scheme === 16 || r.scheme === 17) {
     lines.push(["What", "The records above, signed together with one tap"]);
   } else if (r.scheme === 5) {
     lines.push(["What", "Signing in to your page on this browser"]);
@@ -200,7 +224,7 @@ export async function describe(r, site) {
 // names only hashes and shows nothing of what it signs, and a retirement only with the custody
 // record of the restored machine's new key, since it counts only through a restore record (D-397).
 export function signedElsewhere(record) {
-  if (record.scheme === 7 || record.scheme === 8) {
+  if (record.scheme === 7 || record.scheme === 8 || record.scheme === 17 || record.scheme === 18) {
     return "Nothing to do: a cloud session asks to join a room on the page its own link opens.";
   }
   if (record.scheme === 15) {
@@ -333,8 +357,20 @@ export async function restore(custody, retirement) {
   return { scheme: 16, custody: b64u(await recordHash(custody)), retires: b64u(await recordHash(retirement)) };
 }
 
+// approval is the record one assertion signs to approve a cloud task and sign in the browser that
+// approves it, naming the hash of the task's certificate and of the sign-in (D-460, one passkey tap
+// approves a cloud task and signs in the browser that approves it). It throws for a sign-in that is
+// not for the certificate's task.
+export async function approval(task, signIn) {
+  if (!task || task.scheme !== 8 || !signIn || signIn.scheme !== 18 || signIn.session !== task.session) {
+    throw new Error("the sign-in is not for the task the page approves");
+  }
+  return { scheme: 17, task: b64u(await recordHash(task)), signIn: b64u(await recordHash(signIn)) };
+}
+
 // firstRun is the record one assertion signs in a user's first run, naming the hash of each record
-// the page shows: the custody record and, when there is one, the cloud task's certificate and the
+// the page shows: the custody record and, when there is one, the cloud task's certificate, or its
+// approval record when the first run signs in the browser that approves it (D-460), and the
 // acceptance of an invitation link (D-397, a first run's records are signed by one passkey
 // assertion over a record that names each of their hashes).
 export async function firstRun(custody, task, accepts) {
@@ -371,6 +407,11 @@ export function parseClientData(text) {
     else if (c === "}" || c === "]") depth--;
   }
   return value;
+}
+
+// pageAddress is the address a sign-in names for a cloud session's page, on the site's signing origin.
+export function pageAddress(site) {
+  return "https://sign." + site + "/sign/cloud.html";
 }
 
 // siteOf is the domain whose signing pages are served at host, sign.<domain>, whose users'

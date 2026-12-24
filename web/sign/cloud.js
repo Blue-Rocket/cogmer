@@ -15,8 +15,8 @@ import { dial, supported } from './relay-client.js';
 import { siteOf } from './record.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin, passkeyAssertion } from './cloud-join.js';
 import { keyIn, askChallenge, signIn } from './cloud-signin.js';
-import { makePageKey } from './session.js';
-import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, roomLookup, foundRoom } from './cloud-task.js';
+import { makePageKey, proof } from './session.js';
+import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, signInFor, roomLookup, foundRoom } from './cloud-task.js';
 import { pending, known, pendingTaskRecord, pendingApproval } from './memory.js';
 
 const { ViewConn, showImages: showImagesBy } = window.cogmerPoll;
@@ -67,6 +67,41 @@ function rowsOf(lines) {
   return [dl, details];
 }
 
+// cardsOf is the cards of several records one tap signs, each titled by what it does for the user
+// with the names a user recognizes beneath, and one closed control beneath the cards that holds every
+// key, the expiry and the room's identifier of each, under each card's title (D-459). A card with
+// nothing but its title, such as the line that the records above are signed together, is a line.
+function cardsOf(cards) {
+  const out = [];
+  const inner = element('div', 'margin:.5em 0 0;word-break:break-all;font-size:13px');
+  const pair = ([k, v]) => [element('dt', 'color:#555', k), element('dd', 'margin:0 0 .3em', v)];
+  for (const lines of cards) {
+    const what = (lines.find(([k]) => k === 'What') || [])[1] || '';
+    const plain = lines.filter(([k, , t]) => k !== 'What' && !t);
+    const technical = lines.filter(([, , t]) => t);
+    const card = element('div', 'margin:0 0 .5em');
+    card.append(element('p', 'margin:0;font-style:' + (plain.length || technical.length ? 'normal' : 'italic'), what));
+    if (plain.length) {
+      const dl = element('dl', 'margin:0;word-break:break-word');
+      dl.replaceChildren(...plain.flatMap(pair));
+      card.append(dl);
+    }
+    out.push(card);
+    if (technical.length) {
+      const dl = element('dl', 'margin:0 0 .5em');
+      dl.replaceChildren(...technical.flatMap(pair));
+      inner.append(element('p', 'margin:.5em 0 0;font-weight:600', what), dl);
+    }
+  }
+  const details = element('details', 'margin:0 0 .5em');
+  if (inner.childNodes.length) {
+    details.append(element('summary', 'cursor:pointer', 'Technical details'), inner);
+  } else {
+    details.hidden = true;
+  }
+  return [...out, details];
+}
+
 // CONFIRM is what a panel says while the browser's passkey prompt is up.
 const CONFIRM = 'Confirm with your passkey in the window your browser opened.';
 
@@ -91,17 +126,13 @@ const panelBusy = element('p', 'margin:.5em 0 0');
 panel.append(panelAsk, panelWhat, panelNote, approve, panelBusy, panelOut);
 
 // The panel that asks the user to approve a cloud task, which certifies the task's
-// key and approves it for the room its command named with one tap (D-386), and offers a user with no
-// passkey yet the two places their identity can live.
+// key and approves it for the room its command named with one tap (D-386), which also signs this
+// browser in (D-460, one passkey tap approves a cloud task and signs in the browser that approves it),
+// and offers a user with no passkey yet the two places their identity can live.
 const taskPanel = element('section', panel.style.cssText);
 taskPanel.hidden = true;
 const taskAsk = element('p', 'margin:0 0 .5em;font-weight:600');
 const taskWhat = element('div');
-// taskTaps says, before the first tap, that a browser not yet signed in taps twice: once to approve
-// the task and once to sign in to read its rooms (D-422, a cloud session's page reads nothing until
-// the user's passkey signs in that browser).
-const taskTaps = element('p', 'margin:0 0 .5em', 'This takes two taps of your passkey: one approves the task, and one lets this browser show the task\u2019s rooms.');
-taskTaps.hidden = true;
 const taskNote = element('p', 'margin:0 0 .5em', 'Approve only a link that your own cloud task printed for you. cogmer never sends this link to you, so if someone sent it to you, do not approve it. Once you approve, the task speaks as you, and your machines renew its approval while it runs.');
 const taskApprove = element('button', 'font:inherit;padding:.5em 1em', 'Approve this task with my passkey');
 taskApprove.type = 'button';
@@ -143,7 +174,7 @@ firstTime.append(
   computerSteps,
 );
 ownComputer.onclick = (e) => { e.preventDefault(); computerSteps.hidden = false; };
-taskPanel.append(taskAsk, taskWhat, taskTaps, taskNote, taskApprove, noPasskey, taskBusy, taskOut, taskResult, firstTime);
+taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskBusy, taskOut, taskResult, firstTime);
 
 // The line that says the session's plugin is older than the newest release, which the session reads
 // from its domain, with where the user updates it (D-455, a cloud session or a user's own computer
@@ -235,11 +266,6 @@ function whenSignedIn() {
 function signedInNow(c) {
   c.signedIn = true;
   signInPanel.hidden = true;
-  if (approvedHere) {
-    signInButton.hidden = signInBusy.hidden = true;
-    signInOut.textContent = '';
-    taskAsk.textContent = 'Approved.';
-  }
   const w = signedInWaiters;
   signedInWaiters = [];
   for (const f of w) f();
@@ -247,9 +273,8 @@ function signedInNow(c) {
 }
 
 // offerSignIn shows the sign-in panel once the session has a user whose passkey signs in, which a task
-// has only once its user approves it.
-// A browser that has just approved the task here is asked for the sign-in in the same panel, as the
-// approval's second tap.
+// has only once its user approves it. The browser that approves a task is signed in by the same tap,
+// so the panel is for every later browser (D-460).
 async function offerSignIn() {
   let ch;
   try { ch = await askChallenge(request); } catch { return; }
@@ -270,14 +295,6 @@ async function offerSignIn() {
       signInBusy.hidden = true;
     }
   };
-  if (approvedHere) {
-    signInButton.hidden = false;
-    taskPanel.insertBefore(signInButton, taskResult);
-    taskPanel.insertBefore(signInBusy, taskResult);
-    taskPanel.insertBefore(signInOut, taskResult);
-    signInPanel.hidden = true;
-    return;
-  }
   signInPanel.hidden = false;
 }
 
@@ -413,9 +430,7 @@ async function findNamedRoom(name) {
 }
 
 let taskAsked = false;
-// approvedHere is whether the user approved the task on this page since it loaded, and finished what
-// the task said once the command the user approved completed.
-let approvedHere = false;
+// finished is what the task said once the command the user approved completed.
 let finished = null;
 
 // The address of the Claude task the command was typed in, which the session sends in this form
@@ -555,14 +570,20 @@ async function checkTask() {
   } else {
     taskAsk.textContent = 'This cloud task asks to speak for you.';
   }
-  taskWhat.replaceChildren(...rowsOf(await shownTask(ask, record)));
+  // A browser that is not signed in is signed in by the tap that approves the task, whose sign-in the
+  // page shows on a card of its own (D-460).
+  let signIn = null;
+  if (!conn || !conn.signedIn) {
+    try { signIn = signInFor(ask, record, await pageKey(), SITE); } catch { signIn = null; }
+  }
+  taskWhat.replaceChildren(...cardsOf(await shownTask(ask, record, signIn)));
   // A user with no passkey yet makes their identity elsewhere, and the signing page signs this task's
   // certificate with the first run's records, so that the task is approved with no tap of its own
   // when the user returns (D-397, a first run's records are signed by one passkey assertion over a
   // record that names each of their hashes).
   noPasskey.onclick = () => {
     firstTime.hidden = false;
-    pendingTaskRecord.set({ record, roomName: ask.roomName || '' });
+    pendingTaskRecord.set({ record, roomName: ask.roomName || '', signIn });
     pending.set(location.hash.slice(1));
   };
   // A browser that has signed for no user is most likely a new user's, so the page leads with the
@@ -576,7 +597,7 @@ async function checkTask() {
   hosted.onclick = () => {
     // The sign-up sends the user to their new machine's page, which sends them back to this page's
     // address with no token, since the page keeps the link's fragment in this browser.
-    pendingTaskRecord.set({ record, roomName: ask.roomName || '' });
+    pendingTaskRecord.set({ record, roomName: ask.roomName || '', signIn });
     pending.set(location.hash.slice(1));
     location.assign('https://account.' + SITE + '/#' + new URLSearchParams({ return: location.origin + location.pathname + '#resume' }).toString());
   };
@@ -586,27 +607,26 @@ async function checkTask() {
     return r && r.session === record.session && r.expires === record.expires && (r.room || '') === (record.room || '') &&
       (r.founds || '') === (record.founds || '') ? a : null;
   })();
-  // A browser that is not signed in taps twice, which the page says before the first (D-422); a task
-  // the first run approved already is sent with no tap.
-  taskTaps.hidden = Boolean(approved) || !conn || conn.signedIn;
+  // A task the first run approved already, with this browser's sign-in, is sent with no tap.
   taskApprove.onclick = async () => {
     taskApprove.disabled = true;
     taskOut.textContent = '';
     taskBusy.hidden = Boolean(approved);
     try {
-      await sendTask(post, approved || await signTask(record, SITE, ask));
+      const c = await connect();
+      const signed = approved || await signTask(record, SITE, ask, undefined, signIn);
+      const by = signed.signIn ? await proof(await pageKey(), c.hash) : undefined;
+      const sent = await sendTask((p, b) => withTimeout(c.post(p, b)), signed, by);
       if (approved) pendingApproval.clear();
-      approvedHere = true;
-      const more = conn && !conn.signedIn;
-      taskAsk.textContent = more ? 'Approved. One more tap lets this browser show this task\u2019s rooms.' : 'Approved.';
+      taskAsk.textContent = 'Approved.';
       taskWhat.replaceChildren();
-      taskTaps.hidden = taskNote.hidden = true;
+      taskNote.hidden = true;
       taskResult.replaceChildren(element('p', 'margin:0', ask.op === 'create' ? 'Creating the room\u2026' : ask.op === 'join' ? 'Joining the room\u2026' : ''));
       taskResult.hidden = !(ask.op === 'create' || ask.op === 'join');
       taskApprove.hidden = noPasskey.hidden = true;
       firstTime.hidden = true;
+      if (sent.signedIn) signedInNow(c); else if (!c.signedIn) offerSignIn();
       if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
-      if (more) offerSignIn();
     } catch (err) {
       taskOut.textContent = 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
         (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');

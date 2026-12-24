@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// A cloud task (D-386, a cloud task is certified by one passkey assertion that also approves it for its first room; D-387, the user's machines renew a
-// cloud task's certificate for three days at a time, and a task none renews pauses its sharing).
+// A cloud task (D-387, the user's machines renew a
+// cloud task's certificate for three days at a time, and a task none renews pauses its sharing; D-386, a cloud task is certified by one passkey assertion that also approves it for its first room).
 
 // taskRecord is the passkey key's certificate of the task key session until expires, for room.
 func taskRecord(t testing.TB, key *softPasskey, session string, expires time.Time, room, founds string) CloudTask {

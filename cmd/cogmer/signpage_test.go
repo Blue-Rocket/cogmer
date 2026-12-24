@@ -41,6 +41,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	signIn := PageSignIn{Scheme: pageSignInScheme, User: u.id(t), Machine: relayKey(stateKeyFrom("ann/hosted").pub),
 		Page: "https://k3x9.cogmer.ai", PageKey: "BPageKey", Challenge: "Y2hhbGxlbmdl"}
 	hx := func(h [32]byte) string { return hex.EncodeToString(h[:]) }
+	// The browser's sign-in a cloud task's approval names, and the approval record that names it with
+	// the task's certificate (D-460, one passkey tap approves a cloud task and signs in the browser that
+	// approves it).
+	cloudSignIn := CloudSignIn{Scheme: cloudSignInScheme, Session: m.id, Page: "https://sign." + testDomain + cloudPagePath, PageKey: "BPageKey", Challenge: "Y2hhbGxlbmdl"}
+	taskApproval := TaskApproval{Scheme: taskApprovalScheme, Task: HashString(taskCardFixture(m.id, "", "Zm91bmRz").Hash()), SignIn: HashString(cloudSignIn.Hash())}
 	type rec struct {
 		Name   string   `json:"name"`
 		Record any      `json:"record"`
@@ -69,6 +74,9 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "restore", Record: restored, Hash: hx(restored.Hash()), Shows: []string{"signed together"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"Your cloud task takes part in this room as you", "Room's identifier: room-a", "Task's key: " + m.id}},
+			{Name: "cloud task's approving browser", Record: cloudSignIn, Hash: hx(cloudSignIn.Hash()),
+				Shows: []string{"This browser shows your cloud task’s rooms", "Page: " + cloudSignIn.Page, "This browser's key: BPageKey", "Task's key: " + m.id}},
+			{Name: "cloud task's approval", Record: taskApproval, Hash: hx(taskApproval.Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
 			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"},
@@ -137,6 +145,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{ret, true},
 			{r3, false},
 			{map[string]any{"scheme": 8}, true},
+			{taskApproval, true},
+			{cloudSignIn, true},
 			{newCustody, false},
 			{signIn, false},
 		},
@@ -312,8 +322,10 @@ func firstRunTaskFixture() FirstRun {
 // user's passkey alone, and is the one page besides the user's own machines that join mode returns to
 // (D-439, a user with an identity gets a hosted machine through the account service). The page asks
 // the browser to forget a passkey it made that then signs nothing, and forgets none when no passkey
-// was made. web/sign/sign.test.mjs runs the page's own
-// script under node, when node is installed.
+// was made. A first run started from a cloud task signs the task's approval with the sign-in of the
+// browser the task's page was open in, and signs no sign-in kept for another task (D-460, one passkey
+// tap approves a cloud task and signs in the browser that approves it). web/sign/sign.test.mjs runs
+// the page's own script under node, when node is installed.
 func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -322,7 +334,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 18") {
+	if err != nil || !strings.Contains(string(out), "# pass 20") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

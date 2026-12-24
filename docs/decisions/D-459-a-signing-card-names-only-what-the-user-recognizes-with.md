@@ -14,6 +14,6 @@
 - *Keeping a room's identifier on the card, since D-381 and D-403 rest on the page showing it.* The identifier protects only a user who compares it, who can open the control to do so, and on the card it buries the room's name for every other user. The maintainer answered that it is enough behind the control.
 - *Leaving keys and identifiers off the page, since the user cannot check them.* The page has to show every value of each record it shows, so that what is signed is what a user, or somebody helping them, can read on the page before the tap.
 
-**Limits.** It decides nothing about the link page or a cloud session's page signing the browser in. What D-373 (the user's passkey attests where each of their machines runs) has the signing page show first is shown before the tap, part of it behind the control.
+**Limits.** It decides nothing about the link page, or about a cloud session's page signing in a browser that approves nothing with the same tap. What D-373 (the user's passkey attests where each of their machines runs) has the signing page show first is shown before the tap, part of it behind the control.
 
 **Revisit when** a passkey's prompt can show the user what it signs, so that the prompt itself carries every value the passkey signs.

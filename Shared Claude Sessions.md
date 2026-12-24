@@ -630,10 +630,12 @@ the page asks for the room in one more tap once the session has the user's rooms
 The command that printed the link completes once the user approves the session, so that the user
 types nothing more and returns to a session that is in its room.
 
-On a browser that has not signed in to the session, the page says before the first tap that the user
-taps twice, once to approve the session and once to let the browser show its rooms, and after the
-approval asks for the second tap in the same place, so that the second request is expected rather
-than a surprise.
+The tap that approves a session also lets the browser it was made in show the session's rooms, and a
+user who makes their passkey to approve a session does both in the tap that finishes making their
+identity, so that approving a session costs the user no tap beyond the approval.
+
+Before that tap, the page shows that it also lets the browser show the session's rooms, so that the
+user knows everything the tap does.
 
 Once the command completes, the page says in its own words that the room is ready and that the
 session is in it, naming the room, opens that room once the browser is signed in, says where the user
@@ -663,8 +665,9 @@ said and not only what their assistant says of it. The page shows the room as th
 does, and says when the session is asleep.
 
 The link alone reads nothing: the page shows a room only once the user's passkey has signed the page
-in on that browser, once in each browser, so that colleagues' turns are not readable by anyone who
-obtains a link the colleagues never see.
+in on that browser, once in each browser, by the tap that approves the session in the browser that
+approves it and by a tap of its own in any other, so that colleagues' turns are not readable by
+anyone who obtains a link the colleagues never see.
 
 A cloud session takes part in a room only once the user approves that session for that room with
 their passkey, on the page its link opens, which the domain their passkey belongs to serves and which

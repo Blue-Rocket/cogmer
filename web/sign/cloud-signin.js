@@ -6,7 +6,7 @@
 // once in each browser. It is apart from the page around it, so that node runs it against the daemon.
 // The daemon's side is in cmd/cogmer/viewer.go.
 
-import { recordHash } from './record.js';
+import { recordHash, pageAddress } from './record.js';
 import { proof, signInRecord } from './session.js';
 
 export const SIGN_IN_CHALLENGE = '/signin/challenge';
@@ -14,11 +14,6 @@ export const SIGN_IN = '/signin';
 export const SIGN_IN_KEY = '/signin/key';
 
 const dec = new TextDecoder();
-
-// pageAddress is the address a sign-in record names for this page, on the site's signing origin.
-export function pageAddress(site) {
-  return 'https://sign.' + site + '/sign/cloud.html';
-}
 
 // keyIn signs the connection in with the page key the session admitted, by the key's signature over the
 // connection's handshake hash, through post(path, body), which resolves to an answer of ViewConn. It
@@ -30,7 +25,8 @@ export async function keyIn(post, pageKey, handshakeHash) {
 }
 
 // askChallenge asks the session for a challenge to sign in with, through request(path). It resolves to
-// null while the session has no user to sign in as, as a task its user has not approved.
+// null while the session has no user to sign in as, as a task its user has not approved, whose
+// approval carries the sign-in of the browser that approves it instead (cloud-task.js).
 export async function askChallenge(request) {
   const r = await request(SIGN_IN_CHALLENGE);
   if (r.status === 409) return null;

@@ -369,6 +369,9 @@ type taskAsk struct {
 	Failed     string     `json:"failed,omitempty"`
 	Back       string     `json:"back,omitempty"`
 	Credential string     `json:"credential,omitempty"`
+	// SignInChallenge is the challenge the sign-in of the browser that approves the task names, given
+	// with the record to sign, so that the one tap approves the task and signs that browser in.
+	SignInChallenge string `json:"signInChallenge,omitempty"`
 }
 
 // handleTaskAsk answers the page with the record it asks the passkey to sign: the task's key, an
@@ -405,6 +408,11 @@ func (d *Daemon) answerTaskAsk(w http.ResponseWriter, full bool) {
 			rec.Room, rec.Founds = in.Room, in.Founds
 		}
 		ask.Record = &rec
+		ch, err := d.approvalChallenge()
+		if err != nil {
+			log.Printf("cloud: the task could not keep a challenge for the approving browser's sign-in: %v", err)
+		}
+		ask.SignInChallenge = ch
 	}
 	if !full {
 		ask.Done, ask.Failed, ask.Back = "", "", ""
@@ -422,23 +430,62 @@ type taskSigned struct {
 	Credential string    `json:"credential"`
 	User       string    `json:"user,omitempty"`
 	Machines   []string  `json:"machines,omitempty"`
+	// SignIn is the sign-in of the browser that approves the task, which the record's approval record
+	// names, and Proof the browser key's signature over the connection's handshake hash (D-460, one
+	// passkey tap approves a cloud task and signs in the browser that approves it).
+	SignIn *CloudSignIn `json:"signIn,omitempty"`
+	Proof  string       `json:"proof,omitempty"`
+}
+
+// taskSignedReply is what the page is told once the task takes its record: the user whose passkey
+// signed it, and whether the same tap signed this connection in.
+type taskSignedReply struct {
+	User     string `json:"user"`
+	SignedIn bool   `json:"signedIn"`
 }
 
 // handleTaskSigned takes the record the page's passkey signed, the one write besides a join record
-// that the page's port takes, and makes the task speak for the user whose passkey signed it.
-func (d *Daemon) handleTaskSigned(w http.ResponseWriter, r *http.Request) {
-	var s taskSigned
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&s); err != nil {
+// that the page's port takes, and makes the task speak for the user whose passkey signed it. A record
+// whose assertion is over an approval record carries the sign-in that record names, which admits the
+// browser's key and signs session s in, once every check of both has passed.
+func (d *Daemon) handleTaskSigned(s *viewSession, w http.ResponseWriter, r *http.Request) {
+	var in taskSigned
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	user, err := d.takeTaskRecord(s, time.Now())
+	withSignIn := in.Record.Assertion != nil && in.Record.Assertion.Approval != nil
+	if withSignIn || in.SignIn != nil {
+		if !s.bound {
+			http.Error(w, "this connection has no handshake to sign in on", http.StatusUnauthorized)
+			return
+		}
+		if err := d.checkApprovalSignIn(in.Record, in.SignIn, in.Proof, s.hash); err != nil {
+			http.Error(w, "the task did not take the record: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	user, err := d.takeTaskRecord(in, time.Now())
 	if err != nil {
 		http.Error(w, "the task did not take the record: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.approvedTask = true
+	reply := taskSignedReply{User: user}
+	if withSignIn {
+		// The task speaks for the user now, whatever happens to the sign-in: a challenge another
+		// approval spent first leaves this browser to sign in with a tap of its own.
+		if d.spendApprovalChallenge(in.SignIn.Challenge) {
+			if err := d.admitPageKey(in.SignIn.PageKey, in.SignIn.Page); err != nil {
+				log.Printf("cloud: the approving browser's key was not admitted: %v", err)
+			} else {
+				s.signedIn = true
+				reply.SignedIn = true
+			}
+		}
+	}
 	d.notify()
-	writeJSON(w, map[string]string{"user": user})
+	writeJSON(w, reply)
 }
 
 // taskLookup finds the chains the user's domain keeps under a passkey's credential, which a test
