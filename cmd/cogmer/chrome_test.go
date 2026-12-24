@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -76,6 +77,11 @@ type chromeSite struct {
 	// until a wake ping arrives, and wakes counts the pings.
 	asleep bool
 	wakes  int
+	// relayConns are the connections a page holds through a cloud session's page's relay, which
+	// pause ends.
+	relayConns []net.Conn
+	// dialAs is the key a cloud session's page's relay dials in place of the one the page asks for.
+	dialAs string
 }
 
 // serve has the site answer at host with h.

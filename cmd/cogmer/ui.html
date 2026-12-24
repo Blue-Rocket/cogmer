@@ -651,8 +651,11 @@ function read(path){
     es.onopen=()=>{document.getElementById('connDot').className='dot live';
                    document.getElementById('connText').textContent='live';};
     es.onmessage=ev=>{const s=JSON.parse(ev.data); draw(s); peers(s.peers);};
+    // A page that reaches its machine through a session says what the machine's state is while the
+    // connection is down, such as that it is asleep, which is normal and needs nothing of the user,
+    // as text or as a node of its own.
     es.onerror=()=>{document.getElementById('connDot').className='dot down';
-                    document.getElementById('connText').textContent='reconnecting';
+                    document.getElementById('connText').replaceChildren((VIEW&&VIEW.connDown&&VIEW.connDown())||'reconnecting');
                     es.close(); setTimeout(connect,1500);};
   }
   if(ROOM){ connect(); }
@@ -702,7 +705,8 @@ function read(path){
     list.textContent='';
     // Until the first list arrives the pane does not know there are no rooms, and saying so tells a
     // user whose page is still connecting to go and create one. A hosted user's page says instead
-    // when its machine is asleep or the browser has to sign in.
+    // when its machine is asleep or the browser has to sign in, and a cloud session's page when the
+    // session is asleep.
     if(!loaded){ list.appendChild((VIEW&&VIEW.roomsPending&&VIEW.roomsPending())||node('div','none','Loading rooms\u2026')); return; }
     if(!rooms.length){ list.appendChild(node('div','none',CAN_ACT?'No rooms yet. Make one with New room above, or in a session with /cogmer:room-create, or $cogmer room-create in Codex.':'No rooms yet. Create one in a session with /cogmer:room-create, or $cogmer room-create in Codex.')); }
     for(const r of rooms){

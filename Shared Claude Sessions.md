@@ -662,7 +662,7 @@ on a computer of their own is asked nothing: that computer becomes their machine
 A user of a cloud session reads the room in their own browser from a link that the session's room
 commands print, so that a user whose only session runs in the cloud or on a phone sees what colleagues
 said and not only what their assistant says of it. The page shows the room as the view of a computer
-does, and says when the session is asleep.
+does, and says when the session is asleep, in the line that says whether it is connected.
 
 The link alone reads nothing: the page shows a room only once the user's passkey has signed the page
 in on that browser, once in each browser, by the tap that approves the session in the browser that
@@ -1327,13 +1327,18 @@ The list of the user's machines names, beside each hosted machine, the operator 
 domain, so that a user knows whose computer holds their rooms.
 
 A page left open does not keep its machine running. While the machine sleeps, the page shows
-what it last had, says that the machine is asleep and keeps trying, and a request the user makes
-on it wakes the machine, so that a user who never closes the page does not keep a machine running
-all day and night.
+what it last had, says in the line that says whether it is connected that the machine is asleep,
+and keeps trying, and a request the user makes on it wakes the machine, so that a user who never
+closes the page does not keep a machine running all day and night.
 
 A page opened while its machine sleeps says so in place of its rooms and offers a button that
 wakes the machine, and covers none of its controls with what it says, so that a user who returns
 after the machine stopped can wake it with one tap.
+
+A hosted user's page and a cloud session's page show a banner only for something the user has to
+act on or a step the user took, and a banner takes its own space above the page's header, so that
+a machine or session that sleeps, which is normal, never draws the user's attention, and a banner
+hides nothing of the page.
 
 A user's cloud session shows the machines certified in the user's name, and a colleague's
 view shows each guest's machines, so that the user and their colleagues can see which

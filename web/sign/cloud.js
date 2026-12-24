@@ -11,7 +11,7 @@
 // (cloud-signin.js; D-422, a cloud session's page reads nothing until the user's passkey signs in that
 // browser). It defines the cogmerView object the view's own script, which runs after it, looks for.
 
-import { dial, supported } from './relay-client.js';
+import { dial, supported, RefusedError } from './relay-client.js';
 import { siteOf } from './record.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin, passkeyAssertion } from './cloud-join.js';
 import { keyIn, askChallenge, signIn } from './cloud-signin.js';
@@ -105,7 +105,10 @@ function cardsOf(cards) {
 // CONFIRM is what a panel says while the browser's passkey prompt is up.
 const CONFIRM = 'Confirm with your passkey in the window your browser opened.';
 
-const banner = element('div', 'position:fixed;top:0;left:0;right:0;z-index:9;padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center');
+// The banner says only what the user has to act on. It is the first thing on the page and takes its
+// own space above the header, so that showing it moves the page down and covers nothing.
+const banner = element('div', 'padding:.5em 1em;background:#fff3cd;color:#664d03;font:14px system-ui;text-align:center');
+banner.id = 'cogmerCloudBanner';
 banner.hidden = true;
 function say(text) {
   banner.textContent = text || '';
@@ -200,7 +203,7 @@ signInBusy.hidden = true;
 signInPanel.append(signInAsk, signInButton, signInBusy, signInOut);
 
 document.addEventListener('DOMContentLoaded', () => {
-  document.body.appendChild(banner);
+  document.body.prepend(banner);
   const feed = document.getElementById('feed');
   if (feed && feed.parentNode) feed.parentNode.insertBefore(outdated, feed);
   if (feed && feed.parentNode) feed.parentNode.insertBefore(egress, feed);
@@ -298,28 +301,41 @@ async function offerSignIn() {
   signInPanel.hidden = false;
 }
 
-// connect gives the connection, dialing once at a time when there is none, and says the session may be
-// asleep when the dial does not complete within DIAL_WITHIN.
+// asleep is true from a dial the relay refused, or that did not complete within DIAL_WITHIN, until one
+// completes. A session whose container paused is gone from the relay, which refuses the dial at once
+// (D-337, the relay refuses a dial to a key no machine has registered), and that is a normal state that
+// needs nothing of the user. unreachable is why a dial failed otherwise, such as a machine that does
+// not hold the key the link names, until one completes. The header's status line says each, and the
+// banner neither, since the page tries again by itself.
+let asleep = false;
+let unreachable = null;
+const ASLEEP = 'your session is asleep; it wakes when you send it a message';
+class DialTimeout extends Error {}
+const asleepNote = element('div', '', 'Your session is asleep, so this page has no rooms to show until it wakes. It wakes when you send it a message.');
+asleepNote.className = 'none';
+
+// connect gives the connection, dialing once at a time when there is none, and takes the session to be
+// asleep when the relay refuses the dial or it does not complete within DIAL_WITHIN.
 function connect() {
   if (conn) return Promise.resolve(conn);
   if (!key || !token) return Promise.reject(new Error('this page needs the link from your cloud session'));
   if (!dialing) {
-    say('Connecting to your session…');
     dialing = dial(RELAY, key).then(async (c) => {
       const vc = new ViewConn(c, token);
       vc.hash = c.handshakeHash;
       vc.signedIn = await keySignIn(vc, c.handshakeHash);
       conn = vc;
-      say('');
+      asleep = false;
+      unreachable = null;
       if (vc.signedIn) signedInNow(vc); else offerSignIn();
       return conn;
     }).finally(() => { dialing = null; });
   }
   let timer;
-  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('asleep')), DIAL_WITHIN); });
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new DialTimeout('asleep')), DIAL_WITHIN); });
   return Promise.race([dialing, limit]).finally(() => clearTimeout(timer)).catch((err) => {
-    say('Could not reach your session' + (err.message === 'asleep' ? '' : ' (' + err.message + ')') +
-      '. If it is asleep, send a message in its task to wake it; this page keeps trying.');
+    asleep = err instanceof RefusedError || err instanceof DialTimeout;
+    unreachable = asleep ? null : err.message;
     throw err;
   });
 }
@@ -716,6 +732,8 @@ window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(
 window.cogmerView = {
   room,
   stream,
+  connDown: () => asleep ? ASLEEP : unreachable ? 'could not reach your session (' + unreachable + ')' : null,
+  roomsPending: () => asleep ? asleepNote : null,
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ m: key, k: token, r: name }).toString();
   },

@@ -190,8 +190,9 @@ const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
 
 // ---- what the page says ----------------------------------------------------------------------
 
-// The banner is the first thing on the page and takes its own space above the header, so that it
-// covers none of the page's controls at any width.
+// The banner says only what the user has to act on, or a step the user took. It is the first thing on
+// the page and takes its own space above the header, so that it covers none of the page's controls at
+// any width.
 const banner = document.createElement('div');
 banner.id = 'cogmerHostedBanner';
 banner.style.cssText = 'padding:.6em 1em;background:var(--note-bg,#fff3cd);color:var(--note-fg,#664d03);font:14px/1.5 var(--body,system-ui);text-align:center';
@@ -212,25 +213,18 @@ custodyButton.type = 'button';
 custodyButton.textContent = 'Sign with my passkey';
 custodyButton.style.cssText = signInButton.style.cssText;
 custodyButton.hidden = true;
-const wakeButton = document.createElement('button');
-wakeButton.type = 'button';
-wakeButton.textContent = 'Wake your machine';
-wakeButton.style.cssText = signInButton.style.cssText;
-wakeButton.hidden = true;
-banner.append(bannerText, signInButton, finishButton, custodyButton, wakeButton);
+banner.append(bannerText, signInButton, finishButton, custodyButton);
 // custodyOffer is what the banner says while the machine waits for the passkey to sign where it
 // runs, which stays in place of an empty banner or an offer to sign in, since signing it needs no
 // sign-in.
 let custodyOffer = null;
-// say shows text in the banner, with the button offer names, 'signin', 'finish', 'custody' or 'wake',
-// after it.
+// say shows text in the banner, with the button offer names, 'signin', 'finish' or 'custody', after it.
 function say(text, offer) {
   if (custodyOffer && (!text || offer === 'signin')) { text = custodyOffer; offer = 'custody'; }
   bannerText.textContent = text || '';
   signInButton.hidden = offer !== 'signin';
   finishButton.hidden = offer !== 'finish';
   custodyButton.hidden = offer !== 'custody';
-  wakeButton.hidden = offer !== 'wake';
   banner.hidden = !text;
 }
 document.addEventListener('DOMContentLoaded', () => {
@@ -248,8 +242,23 @@ let asleepUntil = 0;
 let wakingUntil = Number((() => { try { return sessionStorage.getItem('cogmer.waking'); } catch { return 0; } })()) || 0;
 let needsSignIn = false;
 // asleep is true from the moment the machine refuses the page until a session opens, and the rooms
-// pane, which has nothing to show before that, says so in place of loading.
+// pane, which has nothing to show before that, says so in place of loading. unreachable is why the
+// last dial failed otherwise, until a session opens. A machine asleep is normal and needs nothing of
+// the user, and the page tries again by itself after a dial that failed, so the header's status line
+// says each, and the banner neither.
 let asleep = false;
+let unreachable = null;
+// asleepLine is what the status line says while the machine sleeps, with the button that wakes it,
+// one node that the line shows again each time it is drawn, so that a click on its button is not lost.
+const asleepLine = document.createElement('span');
+const asleepLineWake = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Wake it' });
+asleepLineWake.style.cssText = 'margin-left:.5em;font:inherit;padding:0 8px';
+asleepLine.append('your machine is asleep; this page checks on it every minute or so', asleepLineWake);
+function connDown() {
+  if (asleep) return Date.now() < wakingUntil ? 'waking your machine' : asleepLine;
+  if (unreachable) return 'could not reach your machine (' + unreachable + '); this page tries again';
+  return null;
+}
 
 class AsleepError extends Error {}
 class SignInError extends Error {}
@@ -276,11 +285,9 @@ function open() {
       if (err instanceof RefusedError) {
         asleep = true;
         asleepUntil = Date.now() + (Date.now() < wakingUntil ? WAKING_EVERY : retryDelay());
-        if (Date.now() < wakingUntil) say('Waking your machine…');
-        else say('Your machine is asleep. This page checks on it every minute or so.', 'wake');
         throw new AsleepError('asleep');
       }
-      say('Could not reach your machine (' + err.message + '). This page tries again.');
+      unreachable = err.message;
       asleepUntil = Date.now() + retryDelay();
       throw err;
     }
@@ -304,6 +311,7 @@ function open() {
     }
     say('');
     asleep = false;
+    unreachable = null;
     http = vc;
     setTimeout(checkSetUp, 0);
     return vc;
@@ -336,12 +344,12 @@ async function wakeUp() {
   await wake(WAKE, location.host);
 }
 
-// wakeNow is the user asking for the machine from the page while it sleeps.
+// wakeNow is the user asking for the machine from the page while it sleeps, from the rooms pane or the
+// status line, which each say then that it is waking the machine.
 function wakeNow() {
-  say('Waking your machine…');
   wakeUp();
 }
-wakeButton.addEventListener('click', wakeNow);
+asleepLineWake.addEventListener('click', wakeNow);
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -786,6 +794,7 @@ window.cogmerView = {
   // the signed-in session.
   read: (path) => request(path).then(parse),
   roomsPending,
+  connDown,
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
   },

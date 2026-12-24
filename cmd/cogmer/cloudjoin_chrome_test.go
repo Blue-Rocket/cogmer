@@ -3,9 +3,11 @@
 package main
 
 import (
+	"bufio"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -20,7 +22,10 @@ import (
 // page's directory as scripts/build-sign.sh builds it, with the hosted page's policy as its header,
 // and forwards each path under /.cogmer/relay/ to the relay at base with the prefix taken off, as the
 // domain's edge proxy does (D-382, a passkey user's cloud session's link opens a page on their domain
-// that reads the room and signs the session's joining).
+// that reads the room and signs the session's joining). While the site's asleep is set, a dial gets
+// 404, as the relay answers a dial to a key no machine has registered, such as a session whose
+// container paused (D-337, the relay refuses a dial to a key no machine has registered). While its
+// dialAs is set, a dial reaches the machine registered at that key, whatever key the page dials.
 func newCloudPageSite(t *testing.T, base string) *chromeSite {
 	t.Helper()
 	cert, spki := chromeCertificate(t)
@@ -31,6 +36,21 @@ func newCloudPageSite(t *testing.T, base string) *chromeSite {
 			http.Error(w, "nothing is served at "+r.Host, http.StatusNotFound)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/.cogmer/relay/") {
+			s.mu.Lock()
+			asleep, dialAs := s.asleep, s.dialAs
+			s.mu.Unlock()
+			if asleep {
+				http.Error(w, "no machine is registered at this key", http.StatusNotFound)
+				return
+			}
+			if dialAs != "" {
+				q := r.URL.Query()
+				q.Set("key", dialAs)
+				r.URL.RawQuery = q.Encode()
+			}
+			w = &keptConns{ResponseWriter: w, site: s}
+		}
 		signing.ServeHTTP(w, r)
 	}))
 	// The relay's WebSocket is HTTP/1.1.
@@ -38,6 +58,36 @@ func newCloudPageSite(t *testing.T, base string) *chromeSite {
 	s.srv.StartTLS()
 	t.Cleanup(s.srv.Close)
 	return s
+}
+
+// keptConns has the site keep each connection the relay's proxy takes over, so that pause can end it.
+type keptConns struct {
+	http.ResponseWriter
+	site *chromeSite
+}
+
+func (k *keptConns) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	c, rw, err := http.NewResponseController(k.ResponseWriter).Hijack()
+	if err == nil {
+		k.site.mu.Lock()
+		k.site.relayConns = append(k.site.relayConns, c)
+		k.site.mu.Unlock()
+	}
+	return c, rw, err
+}
+
+func (k *keptConns) Unwrap() http.ResponseWriter { return k.ResponseWriter }
+
+// pause ends every connection a page has through the site's relay and has the relay refuse each dial
+// after, as when a cloud session's container pauses.
+func (s *chromeSite) pause() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asleep = true
+	for _, c := range s.relayConns {
+		_ = c.Close()
+	}
+	s.relayConns = nil
 }
 
 // signPagesHandler serves what https://sign.<the test users' domain> serves: the signing page's
