@@ -628,8 +628,10 @@ async function checkTask() {
       if (sent.signedIn) signedInNow(c); else if (!c.signedIn) offerSignIn();
       if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
     } catch (err) {
-      taskOut.textContent = 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
-        (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');
+      taskOut.textContent = err.unanswered
+        ? 'The task was not approved, because your passkey did not answer. Press the button again to choose your cogmer passkey.'
+        : 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
+          (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');
     } finally {
       taskApprove.disabled = false;
       taskBusy.hidden = true;

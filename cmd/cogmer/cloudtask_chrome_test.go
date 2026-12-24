@@ -205,3 +205,77 @@ func TestChromeApprovesATaskThatJoinsARoomByItsNameWithOneTap(t *testing.T) {
 		t.Errorf("the user's laptop refused the task in the room the one tap approved: %v", err)
 	}
 }
+
+// A browser that remembers a passkey its authenticator no longer holds names that passkey to Chrome
+// on the first press of the task's button, which fails, and the page says in plain words to press
+// again. The second press names no passkey, so Chrome's authenticator offers the passkey it holds,
+// whose one assertion approves the task, and the browser then remembers that passkey (D-389, a task
+// finds its user and the user's machines from the domain's copy of chains and from what the browser
+// on the domain remembers).
+func TestChromeApprovesACloudTaskOnTheSecondPressWhenTheRememberedPasskeyIsGone(t *testing.T) {
+	a := newMachine(t)
+	p := newCloudUser(t, a)
+	user := a.d.id.User
+	c := pendingTask(t)
+	_, _, base := useTestRelay(t)
+	l := listenRelay(base, c.d.id.private, true)
+	t.Cleanup(func() { _ = l.Close() })
+	c.d.viewKey = l.key
+	go c.d.ServeView(l.View())
+	select {
+	case <-l.first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the task did not register with the relay")
+	}
+	realLookup, realRun := taskLookup, runTaskCommand
+	t.Cleanup(func() { taskLookup, runTaskCommand = realLookup, realRun })
+	credential := b64Strict.EncodeToString([]byte("the user's passkey"))
+	gone := b64Strict.EncodeToString([]byte("a passkey this phone lost"))
+	taskLookup = func(_ *Daemon, cred string) ([]filedChain, error) {
+		if cred != credential {
+			return nil, errNoFiling
+		}
+		return []filedChain{{User: user, Stamp: a.d.id.Chain.Stamp}}, nil
+	}
+	runTaskCommand = func(in taskIntent, env []string) (string, error) { return "", nil }
+
+	var res taskIntentResponse
+	c.local(t, "/task/intent", taskIntentRequest{Intent: taskIntent{Op: "start", Session: "the-session", Host: "claude"}}, &res)
+	if res.Error != "" || !strings.HasPrefix(res.URL, signBase(testDomain)+cloudPagePath+"#") {
+		t.Fatalf("the command was answered %+v", res)
+	}
+	site := newCloudPageSite(t, base)
+	b := openChrome(t, site)
+	b.importPasskey(p.key, credential, "cloud-user")
+	b.open(res.URL)
+	known, _ := json.Marshal(map[string]any{"user": user, "credential": gone, "machines": []string{}})
+	if _, err := eval[any](b, `localStorage.setItem("cogmer.known", `+jsString(string(known))+`); location.reload(); true`); err != nil {
+		t.Fatal(err)
+	}
+	const button = `//button[normalize-space()="Approve this task with my passkey"]`
+	b.waitFor("the panel asking to approve the task", `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Approve this task with my passkey" && !x.disabled && x.offsetParent)`)
+	b.click("the panel's button", button)
+	b.waitFor("the line that the passkey did not answer, with no error's own words",
+		`document.body.innerText.includes("your passkey did not answer. Press the button again to choose your cogmer passkey.")`+
+			` && !document.body.innerText.includes("NotAllowedError")`)
+	if held, err := webauthnUses(b); err != nil || held != 0 {
+		t.Fatalf("Chrome's authenticator gave %d assertions for a passkey it does not hold (%v)", held, err)
+	}
+	b.waitFor("the button ready for a second press", `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Approve this task with my passkey" && !x.disabled)`)
+	b.click("the panel's button again", button)
+	b.waitFor("the page saying the task is approved", `document.body.innerText.includes("Approved.")`)
+
+	c.d.mu.Lock()
+	id := *c.d.id
+	c.d.mu.Unlock()
+	if id.User != user || id.Chain.Task == nil {
+		t.Fatalf("the task's identity is %+v", id)
+	}
+	if held, err := webauthnUses(b); err != nil || held != 1 {
+		t.Errorf("Chrome's authenticator gave %d assertions, want 1, the second press (%v)", held, err)
+	}
+	kept, err := eval[string](b, `localStorage.getItem("cogmer.known")`)
+	if err != nil || !strings.Contains(kept, `"credential":"`+strings.TrimRight(strings.NewReplacer("+", "-", "/", "_").Replace(credential), "=")+`"`) || strings.Contains(kept, "unanswered") {
+		t.Errorf("the browser remembers %s after the passkey it holds answered (%v)", kept, err)
+	}
+}

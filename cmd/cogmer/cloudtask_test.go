@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -534,5 +536,26 @@ func TestAUsersMachinePullsTheTurnsOfATaskApprovedForTheRoom(t *testing.T) {
 	}
 	if !holds(t, a, room, "FROM THE TASK") {
 		t.Error("laptop lacks the task's turn")
+	}
+}
+
+// A cloud task's page names to the browser the passkey the task names, or else the one the browser
+// remembers, so that the user is not asked to choose among passkeys (D-389, a task finds its user and
+// the user's machines from the domain's copy of chains and from what the browser on the domain
+// remembers). A named passkey that does not answer, as one the authenticator no longer holds does,
+// is named no more: the next press names none, so that the platform offers any passkey for the site,
+// and the browser stops naming a remembered credential that failed until a passkey answers, while
+// it keeps the credential, the user and the machines. web/sign/cloud-task.test.mjs runs the page's
+// own script under node, when node is installed.
+func TestTheCloudTasksPageNamesNoPasskeyThatDidNotAnswerInNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed, so the cloud task page's script cannot run here")
+	}
+	cmd := exec.Command(node, "--test", "--test-reporter=tap", "cloud-task.test.mjs")
+	cmd.Dir = filepath.Join("..", "..", "web", "sign")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "# pass 6") {
+		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

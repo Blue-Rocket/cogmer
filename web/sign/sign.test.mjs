@@ -156,12 +156,39 @@ test('a remembered user is offered one tap first, and a new identity, and a canc
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
   assert.equal(Buffer.from(page.calls[0][1].publicKey.allowCredentials[0].id).toString(), 'cred');
   assert.deepEqual(labels(page), ['Continue with my passkey', 'Use a different cogmer passkey', 'Start a new cogmer identity']);
-  assert.match(page.ids.out.textContent, /did not sign/);
+  assert.match(page.ids.out.textContent, /did not answer.*Press “Continue with my passkey” again/);
   // From there, a new identity asks the name and makes a passkey with no request for the remembered one.
   await page.press('Start a new cogmer identity');
   page.field('name').value = 'Ann';
   await page.press('Make my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get', 'create']);
+});
+
+test('a remembered passkey that does not answer is named no more, so the next press lets the browser offer any passkey, and the page asks nothing by itself', async () => {
+  const remembered = { user: 'p256:Ag@example.test', credential: 'Y3JlZA', machines: ['other'] };
+  const page = await load(browser({ remembered, get: cancelled, create: cancelled }));
+  await page.press('Continue with my passkey');
+  await page.press('Sign with my passkey');
+  assert.equal(Buffer.from(page.calls[0][1].publicKey.allowCredentials[0].id).toString(), 'cred');
+  // Each request waits on a press of its own, which iOS requires of every request for a passkey.
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
+  // The browser still remembers the user, the credential and the machines, which pages name to the
+  // user's machines, and pages stop naming the credential to the browser.
+  const kept = JSON.parse(page.store.get('cogmer.known'));
+  assert.equal(kept.user, remembered.user);
+  assert.equal(kept.credential, remembered.credential);
+  assert.deepEqual(kept.machines, remembered.machines);
+  await page.press('Continue with my passkey');
+  assert.deepEqual(labels(page), ['Sign with my passkey']);
+  await page.press('Sign with my passkey');
+  assert.deepEqual(page.calls.map((c) => c[0]), ['get', 'get']);
+  assert.equal(page.calls[1][1].publicKey.allowCredentials, undefined);
+  // A load of the page later names it no more either.
+  const again = await load(browser({ remembered: kept, get: cancelled, create: cancelled }));
+  await again.press('Continue with my passkey');
+  await again.press('Sign with my passkey');
+  assert.equal(again.calls[0][1].publicKey.allowCredentials, undefined);
 });
 
 // madeAgain makes a passkey that cannot leave the computer, stops at the warning and asks for the
