@@ -42,6 +42,21 @@ export function checkTaskAsk(ask, now = Date.now()) {
   return out;
 }
 
+// keptApproval is the approval the signing page's first run signed for this task, as kept, when it
+// still applies to the record the task asks for now: the same task's key, the same room or random value
+// of the room it founds, and an expiry still ahead and no further away than the page signs. The task
+// names a new expiry each time the page asks, so a first run's expiry, signed before the user returns,
+// never equals the one the task names now, and is checked against the time instead. It is null for one
+// that does not apply.
+export function keptApproval(kept, record, now = Date.now()) {
+  const r = kept && kept.record;
+  if (!r || r.scheme !== TASK_SCHEME || !r.assertion || r.session !== record.session) return null;
+  if ((r.room || '') !== (record.room || '') || (r.founds || '') !== (record.founds || '')) return null;
+  const until = Date.parse(r.expires);
+  if (!(until > now) || until - now > LONGEST) return null;
+  return kept;
+}
+
 // roomLookup is the first line of a session with one of the user's machines that asks for the
 // identifier of the user's room called name, naming the passkey this browser remembers (D-403, a
 // task's page that joins a room by its name reads the room's identifier from one of the user's
@@ -135,11 +150,11 @@ export async function signTask(record, site, ask, assert = passkeyAssertion, sig
 // sendTask sends the signed record to the task through post(path, body), with proof, the browser
 // key's signature over the connection's handshake hash, when the record carries a sign-in. It
 // remembers the user the task found, resolves to that user and whether the tap signed the connection
-// in, and throws with the task's reason when the task does not take it.
+// in, and throws with the task's reason, marked refused, when the task does not take it.
 export async function sendTask(post, signed, proof) {
   const body = signed.signIn ? Object.assign({}, signed, { proof }) : signed;
   const r = await post(TASK_SIGNED, JSON.stringify(body));
-  if (r.status !== 200) throw new Error(dec.decode(r.body).trim() || 'the task answered ' + r.status);
+  if (r.status !== 200) throw Object.assign(new Error(dec.decode(r.body).trim() || 'the task answered ' + r.status), { refused: true });
   const { user, signedIn } = JSON.parse(dec.decode(r.body));
   remember(user, signed.credential, '');
   return { user, signedIn: Boolean(signedIn) };

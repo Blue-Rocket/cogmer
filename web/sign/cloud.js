@@ -14,10 +14,10 @@
 import { dial, supported, RefusedError } from './relay-client.js';
 import { siteOf } from './record.js';
 import { askJoin, checkAsk, shown, signJoin, sendJoin, passkeyAssertion } from './cloud-join.js';
-import { keyIn, askChallenge, signIn } from './cloud-signin.js';
+import { keyIn, askChallenge, signSignIn, sendSignIn, challengeExpiry } from './cloud-signin.js';
 import { makePageKey, proof } from './session.js';
-import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, signInFor, roomLookup, foundRoom } from './cloud-task.js';
-import { pending, known, pendingTaskRecord, pendingApproval } from './memory.js';
+import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, signInFor, roomLookup, foundRoom, keptApproval } from './cloud-task.js';
+import { pending, known, pendingTaskRecord, pendingApproval, pendingJoin, pendingSignIn } from './memory.js';
 
 const { ViewConn, showImages: showImagesBy } = window.cogmerPoll;
 
@@ -28,9 +28,10 @@ const REQUEST_WITHIN = 10000;
 const POLL_EVERY = 3000;
 
 // A page opened at #resume is the cloud task's page the user left to set an identity up, which the
-// page kept in this browser (D-386).
+// page kept in this browser (D-386). The address takes the link's fragment in place, which fires no
+// hashchange, so that the page loads once.
 if (location.hash === '#resume' && pending.get()) {
-  location.replace(location.pathname + '#' + pending.get());
+  history.replaceState(null, '', location.pathname + '#' + pending.get());
   pending.clear();
 }
 const params = new URLSearchParams(location.hash.slice(1));
@@ -126,7 +127,11 @@ const approve = element('button', 'font:inherit;padding:.5em 1em', 'Approve with
 approve.type = 'button';
 const panelOut = element('p', 'margin:.5em 0 0;color:#a40000');
 const panelBusy = element('p', 'margin:.5em 0 0');
-panel.append(panelAsk, panelWhat, panelNote, approve, panelBusy, panelOut);
+// panelWait says, with no error's words, that the session is asleep and the page sends the approval
+// once it wakes, or why the session did not take it.
+const panelWait = element('p', 'margin:.5em 0 0');
+panelWait.hidden = true;
+panel.append(panelAsk, panelWhat, panelNote, approve, panelBusy, panelWait, panelOut);
 
 // The panel that asks the user to approve a cloud task, which certifies the task's
 // key and approves it for the room its command named with one tap (D-386), which also signs this
@@ -142,6 +147,10 @@ taskApprove.type = 'button';
 const noPasskey = element('button', 'font:inherit;padding:.5em 1em;margin-left:.5em', 'I have no cogmer passkey yet');
 noPasskey.type = 'button';
 const taskOut = element('p', 'margin:.5em 0 0;color:#a40000');
+// taskWait says, with no error's words, that the session is asleep and the page sends the approval
+// once it wakes, which is a normal state, or why the session did not take it.
+const taskWait = element('p', 'margin:.5em 0 0');
+taskWait.hidden = true;
 const taskBusy = element('p', 'margin:.5em 0 0', CONFIRM);
 taskBusy.hidden = true;
 // taskResult says what the command the user approved did, and where the user goes next.
@@ -177,7 +186,7 @@ firstTime.append(
   computerSteps,
 );
 ownComputer.onclick = (e) => { e.preventDefault(); computerSteps.hidden = false; };
-taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskBusy, taskOut, taskResult, firstTime);
+taskPanel.append(taskAsk, taskWhat, taskNote, taskApprove, noPasskey, taskBusy, taskWait, taskOut, taskResult, firstTime);
 
 // The line that says the session's plugin is older than the newest release, which the session reads
 // from its domain, with where the user updates it (D-455, a cloud session or a user's own computer
@@ -200,7 +209,9 @@ signInButton.type = 'button';
 const signInOut = element('p', 'margin:.5em 0 0;color:#a40000');
 const signInBusy = element('p', 'margin:.5em 0 0', CONFIRM);
 signInBusy.hidden = true;
-signInPanel.append(signInAsk, signInButton, signInBusy, signInOut);
+const signInWait = element('p', 'margin:.5em 0 0');
+signInWait.hidden = true;
+signInPanel.append(signInAsk, signInButton, signInBusy, signInWait, signInOut);
 
 document.addEventListener('DOMContentLoaded', () => {
   document.body.prepend(banner);
@@ -277,28 +288,110 @@ function signedInNow(c) {
 
 // offerSignIn shows the sign-in panel once the session has a user whose passkey signs in, which a task
 // has only once its user approves it. The browser that approves a task is signed in by the same tap,
-// so the panel is for every later browser (D-460).
+// so the panel is for every later browser (D-460). A sign-in the passkey signed for this session's link
+// before the session fell asleep is sent again instead, with no tap.
+let offered = null;
 async function offerSignIn() {
+  if (signInSending) return;
+  const kept = keptSignIn();
+  if (kept) { deliverSignIn(kept); return; }
   let ch;
   try { ch = await askChallenge(request); } catch { return; }
   if (!ch) return;
+  offered = ch;
   signInButton.onclick = async () => {
     signInButton.disabled = true;
     signInOut.textContent = '';
-    signInBusy.hidden = false;
+    signInWait.hidden = true;
+    // The challenge is asked for again, since the one the panel was shown with may have run out; a
+    // session asleep by now gives none, and the one the panel was shown with is signed while it runs.
+    let ch = null;
     try {
       const c = await connect();
-      const fresh = await askChallenge((p) => withTimeout(c.get(p)));
-      await signIn((p, b) => withTimeout(c.post(p, b)), fresh, await pageKey(), c.hash, SITE, passkeyAssertion);
-      signedInNow(c);
+      ch = await askChallenge((p) => withTimeout(c.get(p)));
+    } catch (err) {
+      if (!isAsleep(err) && !closed(err)) {
+        signInWait.textContent = 'You are not signed in: ' + err.message;
+        signInWait.hidden = false;
+        signInButton.disabled = false;
+        return;
+      }
+      if (offered && challengeExpiry(offered) - Date.now() > CHALLENGE_SPARE) ch = offered;
+    }
+    if (!ch) {
+      signInWait.textContent = ASLEEP_FIRST;
+      signInWait.hidden = false;
+      signInButton.disabled = false;
+      return;
+    }
+    let signed;
+    signInBusy.hidden = false;
+    try {
+      signed = await signSignIn(ch, await pageKey(), SITE, passkeyAssertion);
     } catch (err) {
       signInOut.textContent = 'You are not signed in: ' + (err.name ? err.name + ': ' : '') + err.message;
-    } finally {
       signInButton.disabled = false;
+      return;
+    } finally {
       signInBusy.hidden = true;
     }
+    const kept = { key, signed, expires: challengeExpiry(ch) };
+    pendingSignIn.set(kept);
+    deliverSignIn(kept);
   };
   signInPanel.hidden = false;
+}
+
+// keptSignIn is the sign-in kept for this session's link while its challenge runs, or null, and a
+// kept one that has run out is dropped.
+function keptSignIn() {
+  const k = pendingSignIn.get();
+  if (!k || k.key !== key || !k.signed) return null;
+  if (!(k.expires > Date.now())) { pendingSignIn.clear(); return null; }
+  return k;
+}
+
+// deliverSignIn sends the kept sign-in until the session takes it (deliver), on a connection that the
+// page key signs in to once the session admits it. A session that refuses it after sleeping has most
+// likely restarted, as a container's restore starts the session again, and the page then asks calmly
+// for one more sign-in, since a sign-in's challenge is not kept across a restart (D-460, one passkey
+// tap approves a cloud task and signs in the browser that approves it).
+let signInSending = false;
+function deliverSignIn(kept) {
+  if (signInSending) return;
+  signInSending = true;
+  signInButton.hidden = true;
+  let slept = false;
+  deliver(async () => {
+    if (!keptSignIn()) throw Object.assign(new Error('the sign-in ran out before your session woke'), { refused: true });
+    const c = await connect();
+    if (!c.signedIn) await sendSignIn((p, b) => withTimeout(c.post(p, b)), kept.signed, await pageKey(), c.hash);
+    return c;
+  }, {
+    asleep() {
+      slept = true;
+      signInWait.textContent = 'Signed. ' + ASLEEP_REST;
+      signInWait.hidden = false;
+      signInPanel.hidden = false;
+    },
+    done(c) {
+      pendingSignIn.clear();
+      signInSending = false;
+      signInButton.hidden = false;
+      signInWait.hidden = true;
+      signedInNow(c);
+    },
+    fault(err) {
+      if (err.refused) pendingSignIn.clear();
+      signInSending = false;
+      signInButton.hidden = false;
+      signInButton.disabled = false;
+      signInWait.textContent = err.refused && slept ? SIGN_IN_AGAIN : 'You are not signed in: ' + err.message;
+      signInWait.hidden = false;
+      signInPanel.hidden = false;
+      if (err.refused) offerSignIn();
+    },
+  });
 }
 
 // asleep is true from a dial the relay refused, or that did not complete within DIAL_WITHIN, until one
@@ -311,6 +404,7 @@ let asleep = false;
 let unreachable = null;
 const ASLEEP = 'your session is asleep; it wakes when you send it a message';
 class DialTimeout extends Error {}
+class RequestTimeout extends Error {}
 const asleepNote = element('div', '', 'Your session is asleep, so this page has no rooms to show until it wakes. It wakes when you send it a message.');
 asleepNote.className = 'none';
 
@@ -343,7 +437,7 @@ function connect() {
 // withTimeout gives a request a limit, since a sleeping session answers nothing and closes nothing.
 function withTimeout(promise) {
   let timer;
-  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the session did not answer')), REQUEST_WITHIN); });
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new RequestTimeout('the session did not answer')), REQUEST_WITHIN); });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
@@ -360,14 +454,93 @@ function over(ask, path) {
 const request = (path) => over((c) => c.get(path), path);
 const post = (path, body) => over((c) => c.post(path, body), path);
 
+// ---- what the passkey signed, kept until the session takes it ---------------------------------------
+
+// A session whose container paused is gone from the relay, which refuses a dial to it at once (D-337,
+// the relay refuses a dial to a key no machine has registered at once, and holds no dial), and that is
+// its normal state while it is idle. The page has the passkey sign once, keeps what it signed in this
+// browser until the session takes it or it runs out, and sends it again by itself, so that a session
+// asleep when the user taps asks no second tap, and the session's link opened again sends it too.
+
+// How long the page waits before it sends again to a session asleep, doubling each time up to
+// RETRY_MOST.
+const RETRY_FIRST = 1000;
+const RETRY_MOST = 15000;
+// A sign-in is signed over a challenge the session gave only while the challenge runs this much longer.
+const CHALLENGE_SPARE = 30000;
+// What the page says while the session is asleep, after a word for the step the passkey signed.
+const ASLEEP_REST = 'Your session is asleep, as sessions are when they\u2019re idle. Send it any message in Claude, such as \u201ccontinue\u201d, and this page finishes by itself.';
+// What the page says when a session that slept no longer takes the sign-in the passkey signed.
+const SIGN_IN_AGAIN = 'Your session restarted while asleep; sign in again to see its rooms.';
+// What the page says when the session was asleep before the passkey signed anything.
+const ASLEEP_FIRST = 'Your session is asleep, as sessions are when they\u2019re idle. Send it any message in Claude, such as \u201ccontinue\u201d, then press the button again.';
+
+// isAsleep is whether err is a dial the relay refused, a dial that did not complete or a request the
+// session did not answer, which is what a session asleep gives.
+function isAsleep(err) {
+  return err instanceof RefusedError || err instanceof DialTimeout || err instanceof RequestTimeout;
+}
+
+// closed is whether err is a connection that closed under a request, as the page's connection to a
+// session that fell asleep does, which a new dial tells apart.
+function closed(err) {
+  return !!err && !err.refused && /closed/.test(String(err.message));
+}
+
+// deliver calls send until it resolves, and then calls ui.done with what it resolved to. While the
+// session is asleep it calls ui.asleep and calls send again by itself, waiting RETRY_FIRST and then
+// twice as long each time up to RETRY_MOST; a connection that closed is dialed again at once. Any
+// other failure, such as the session's refusal or a run-out record, goes to ui.fault.
+function deliver(send, ui) {
+  let wait = RETRY_FIRST;
+  let redialed = false;
+  const attempt = () => {
+    send().then(ui.done, (err) => {
+      if (closed(err) && !redialed) {
+        redialed = true;
+        if (conn) { conn.close(); conn = null; }
+        attempt();
+        return;
+      }
+      redialed = false;
+      if (isAsleep(err) || closed(err)) {
+        if (conn) { conn.close(); conn = null; }
+        ui.asleep();
+        setTimeout(attempt, wait);
+        wait = Math.min(wait * 2, RETRY_MOST);
+        return;
+      }
+      ui.fault(err);
+    });
+  };
+  attempt();
+}
+
+// later runs f again after a wait that doubles each time up to RETRY_MOST, for what the page asks of a
+// session asleep before it has anything to send, such as what a task asks the passkey to sign.
+const waits = {};
+function later(kind, f) {
+  const w = waits[kind] || RETRY_FIRST;
+  waits[kind] = Math.min(w * 2, RETRY_MOST);
+  setTimeout(f, w);
+}
+
 // ---- the session's joining the room -----------------------------------------------------------------
 
 let asked = false;
+let joinSending = false;
+
+// keptJoin is the joining of this page's room the passkey signed for this session's link, kept until
+// the session takes it, or null.
+function keptJoin() {
+  const k = pendingJoin.get();
+  return k && k.key === key && k.room === room && k.signed ? k : null;
+}
 
 // checkJoin asks the session about the room once the page reads it, and shows the panel while the
-// session waits for the user's approval.
+// session waits for the user's approval. A joining the passkey signed already is sent with no tap.
 async function checkJoin() {
-  if (asked || !room) return;
+  if (asked || !room || joinSending) return;
   asked = true;
   let ask;
   try {
@@ -376,7 +549,10 @@ async function checkJoin() {
     asked = false;
     return;
   }
-  if (ask.joined) return;
+  if (ask.joined) {
+    if (keptJoin()) pendingJoin.clear();
+    return;
+  }
   let record;
   try {
     record = checkAsk(ask, SITE);
@@ -388,26 +564,79 @@ async function checkJoin() {
   }
   // A room is named by its name; its identifier is among the technical details (D-459).
   const roomWords = ask.roomName ? 'the room ' + ask.roomName : 'one of your rooms';
+  const kept = keptJoin();
+  if (kept) {
+    const r = kept.signed;
+    if (r.session === record.session && r.room === record.room && r.user === record.user) { deliverJoin(kept); return; }
+    pendingJoin.clear();
+  }
   panelAsk.textContent = 'This cloud session wants to join ' + roomWords + ' for you.';
   panelWhat.replaceChildren(...rowsOf(await shown(ask, record)));
   approve.onclick = async () => {
     approve.disabled = true;
     panelOut.textContent = '';
+    panelWait.hidden = true;
     panelBusy.textContent = CONFIRM;
+    let signed;
     try {
-      await sendJoin(post, await signJoin(record, SITE));
-      panelAsk.textContent = 'You approved this session for ' + roomWords + '.';
-      panelWhat.replaceChildren();
-      panelNote.textContent = 'Your colleagues’ machines and your own take part with it there from now on.';
-      approve.hidden = true;
+      signed = await signJoin(record, SITE);
     } catch (err) {
       panelOut.textContent = 'The session was not approved: ' + (err.name ? err.name + ': ' : '') + err.message;
+      approve.disabled = false;
+      return;
     } finally {
       panelBusy.textContent = '';
-      approve.disabled = false;
     }
+    const k = { key, room, roomWords, signed };
+    pendingJoin.set(k);
+    deliverJoin(k);
   };
   panel.hidden = false;
+}
+
+// deliverJoin sends the kept joining until the session takes it (deliver).
+function deliverJoin(kept) {
+  if (joinSending) return;
+  joinSending = true;
+  approve.hidden = true;
+  const roomWords = kept.roomWords || 'the room';
+  deliver(() => sendJoin(post, kept.signed), {
+    asleep() {
+      // The page opened again shows only the note, since the warning before a tap no longer applies.
+      panelAsk.hidden = !panelAsk.textContent;
+      panelNote.hidden = true;
+      panelWait.textContent = 'Approved. ' + ASLEEP_REST;
+      panelWait.hidden = false;
+      panel.hidden = false;
+    },
+    done() {
+      pendingJoin.clear();
+      joinSending = false;
+      panelAsk.textContent = 'You approved this session for ' + roomWords + '.';
+      panelAsk.hidden = false;
+      panelWhat.replaceChildren();
+      panelNote.textContent = 'Your colleagues’ machines and your own take part with it there from now on.';
+      panelNote.hidden = false;
+      panelWait.hidden = true;
+      panel.hidden = false;
+    },
+    fault(err) {
+      joinSending = false;
+      panelWait.textContent = 'The session did not take the approval: ' + err.message;
+      panelWait.hidden = false;
+      panel.hidden = false;
+      // A joining the session refused is dropped, and the panel asks the session again.
+      if (err.refused) {
+        pendingJoin.clear();
+        asked = false;
+        checkJoin();
+      } else {
+        approve.onclick = () => deliverJoin(kept);
+        approve.hidden = false;
+        approve.disabled = false;
+      }
+    },
+  });
 }
 
 // ---- a cloud task's approval ------------------------------------------------------------------------
@@ -524,8 +753,42 @@ async function taskDone(deadline) {
   if (Date.now() < deadline) setTimeout(() => taskDone(deadline), 2000);
 }
 
+// dropApprovalFor forgets an approval kept for the task whose key is session, once it no longer
+// applies to what the task asks. An approval kept for another task is kept for that task.
+function dropApprovalFor(session) {
+  const kept = pendingApproval.get();
+  if (kept && kept.record && kept.record.session === session) pendingApproval.clear();
+}
+
+// keptForLink is whether this browser keeps an approval for the task of this page's link that has not
+// run out, which the page knows before the task can say what it asks.
+function keptForLink() {
+  const k = pendingApproval.get();
+  return !!(k && k.key === key && k.record && Date.parse(k.record.expires) > Date.now());
+}
+
+// sendApproval sends the signed approval to the task, with the browser key's proof over the handshake
+// of the connection it goes on, which is made again for each connection, and resolves to that
+// connection and the task's answer.
+async function sendApproval(signed) {
+  const c = await connect();
+  const by = signed.signIn ? await proof(await pageKey(), c.hash) : undefined;
+  return { c, sent: await sendTask((p, b) => withTimeout(c.post(p, b)), signed, by) };
+}
+
+// sayTaskAsleep says, in the task's panel, that the user approved and the session is asleep, with
+// nothing to press while the page sends the approval by itself.
+function sayTaskAsleep() {
+  taskWait.textContent = 'Approved. ' + ASLEEP_REST;
+  taskWait.hidden = false;
+  taskApprove.hidden = noPasskey.hidden = true;
+  firstTime.hidden = true;
+  taskPanel.hidden = false;
+}
+
 // checkTask asks the session whether it is a task waiting for its user's passkey, or one whose
-// approval ran out, and shows the panel while it is.
+// approval ran out, and shows the panel while it is. While the session is asleep it asks again by
+// itself, and says so when this browser keeps an approval for it.
 async function checkTask() {
   if (taskAsked) return;
   taskAsked = true;
@@ -534,8 +797,20 @@ async function checkTask() {
     ask = await askTask(request);
   } catch (err) {
     taskAsked = false;
+    if (isAsleep(err) || closed(err)) {
+      if (keptForLink()) {
+        sayTaskAsleep();
+        taskAsk.hidden = taskNote.hidden = true;
+      }
+      later('task', checkTask);
+    }
     return;
   }
+  waits.task = 0;
+  taskAsk.hidden = false;
+  taskNote.hidden = false;
+  taskWait.hidden = true;
+  taskApprove.hidden = false;
   if (!ask) return;
   // The room the approved command created or joined, opened here after the approval, says so once.
   const kept = !ask.record && keptFinish();
@@ -568,9 +843,13 @@ async function checkTask() {
     taskPanel.hidden = false;
     return;
   }
+  // A task the first run approved already, with this browser's sign-in, is sent that approval with no
+  // tap (D-386; D-460), and one kept for this task that no longer applies is dropped.
+  let approved = keptApproval(pendingApproval.get(), record);
+  if (!approved) dropApprovalFor(record.session);
   // A join by name is approved for the room in the same tap when one of the user's machines this
   // browser remembers names it; otherwise the page asks for the room once the task has the lists.
-  if (!ask.paused && ask.op === 'join' && !record.room && !record.founds && ask.roomName) {
+  if (!approved && !ask.paused && ask.op === 'join' && !record.room && !record.founds && ask.roomName) {
     taskAsk.textContent = 'Finding your room ' + ask.roomName + ' on your machines\u2026';
     taskPanel.hidden = false;
     const found = await findNamedRoom(ask.roomName);
@@ -599,12 +878,12 @@ async function checkTask() {
   // record that names each of their hashes).
   noPasskey.onclick = () => {
     firstTime.hidden = false;
-    pendingTaskRecord.set({ record, roomName: ask.roomName || '', signIn });
+    pendingTaskRecord.set({ record, roomName: ask.roomName || '', signIn, key });
     pending.set(location.hash.slice(1));
   };
   // A browser that has signed for no user is most likely a new user's, so the page leads with the
   // hosted machine, and approving with a passkey the user has elsewhere is the second button.
-  if (!ask.paused && !known().user && !pendingApproval.get()) {
+  if (!ask.paused && !known().user && !approved) {
     noPasskey.onclick();
     noPasskey.hidden = true;
     taskApprove.textContent = 'I have a cogmer passkey: approve with it';
@@ -613,49 +892,85 @@ async function checkTask() {
   hosted.onclick = () => {
     // The sign-up sends the user to their new machine's page, which sends them back to this page's
     // address with no token, since the page keeps the link's fragment in this browser.
-    pendingTaskRecord.set({ record, roomName: ask.roomName || '', signIn });
+    pendingTaskRecord.set({ record, roomName: ask.roomName || '', signIn, key });
     pending.set(location.hash.slice(1));
     location.assign('https://account.' + SITE + '/#' + new URLSearchParams({ return: location.origin + location.pathname + '#resume' }).toString());
   };
-  const approved = (() => {
-    const a = pendingApproval.get();
-    const r = a && a.record;
-    return r && r.session === record.session && r.expires === record.expires && (r.room || '') === (record.room || '') &&
-      (r.founds || '') === (record.founds || '') ? a : null;
-  })();
-  // A task the first run approved already, with this browser's sign-in, is sent with no tap.
+  if (approved) noPasskey.hidden = true;
+  // The approval the passkey signs is kept in this browser until the task takes it, and sent again by
+  // itself while the task is asleep, so the user taps once.
+  const finish = ({ c, sent }) => {
+    pendingApproval.clear();
+    taskAsk.textContent = 'Approved.';
+    taskAsk.hidden = false;
+    taskWhat.replaceChildren();
+    taskNote.hidden = true;
+    taskWait.hidden = true;
+    taskResult.replaceChildren(element('p', 'margin:0', ask.op === 'create' ? 'Creating the room\u2026' : ask.op === 'join' ? 'Joining the room\u2026' : ''));
+    taskResult.hidden = !(ask.op === 'create' || ask.op === 'join');
+    taskApprove.hidden = noPasskey.hidden = true;
+    firstTime.hidden = true;
+    if (sent.signedIn) signedInNow(c); else if (!c.signedIn) offerSignIn();
+    if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
+  };
+  let sending = false;
+  const send = (signed) => {
+    if (sending) return;
+    sending = true;
+    taskApprove.disabled = true;
+    deliver(() => {
+      if (Date.parse(signed.record.expires) <= Date.now()) {
+        return Promise.reject(Object.assign(new Error('the approval ran out before your session woke; approve it again'), { refused: true }));
+      }
+      return sendApproval(signed);
+    }, {
+      asleep: sayTaskAsleep,
+      done(v) { sending = false; finish(v); },
+      fault(err) {
+        sending = false;
+        taskApprove.disabled = false;
+        taskWait.textContent = 'The session did not take the approval: ' + err.message;
+        taskWait.hidden = false;
+        taskPanel.hidden = false;
+        if (err.refused) {
+          // A refused or run-out approval is dropped, and the panel asks the task again.
+          pendingApproval.clear();
+          approved = null;
+          taskAsked = false;
+          checkTask();
+        } else {
+          taskApprove.hidden = false;
+        }
+      },
+    });
+  };
   taskApprove.onclick = async () => {
+    if (approved) { send(approved); return; }
     taskApprove.disabled = true;
     taskOut.textContent = '';
-    taskBusy.hidden = Boolean(approved);
+    taskWait.hidden = true;
+    taskBusy.hidden = false;
+    let signed;
     try {
-      const c = await connect();
-      const signed = approved || await signTask(record, SITE, ask, undefined, signIn);
-      const by = signed.signIn ? await proof(await pageKey(), c.hash) : undefined;
-      const sent = await sendTask((p, b) => withTimeout(c.post(p, b)), signed, by);
-      if (approved) pendingApproval.clear();
-      taskAsk.textContent = 'Approved.';
-      taskWhat.replaceChildren();
-      taskNote.hidden = true;
-      taskResult.replaceChildren(element('p', 'margin:0', ask.op === 'create' ? 'Creating the room\u2026' : ask.op === 'join' ? 'Joining the room\u2026' : ''));
-      taskResult.hidden = !(ask.op === 'create' || ask.op === 'join');
-      taskApprove.hidden = noPasskey.hidden = true;
-      firstTime.hidden = true;
-      if (sent.signedIn) signedInNow(c); else if (!c.signedIn) offerSignIn();
-      if (ask.op === 'create' || ask.op === 'join') taskDone(Date.now() + 240000);
+      signed = await signTask(record, SITE, ask, undefined, signIn);
     } catch (err) {
       taskOut.textContent = err.unanswered
-        ? 'The task was not approved, because your passkey did not answer. Press the button again to choose your cogmer passkey.'
-        : 'The task was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
-          (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose “I have no cogmer passkey yet”.' : '');
-    } finally {
+        ? 'The session was not approved, because your passkey did not answer. Press the button again to choose your cogmer passkey.'
+        : 'The session was not approved: ' + (err.name ? err.name + ': ' : '') + err.message +
+          (err.name === 'NotAllowedError' ? ' If you have no cogmer passkey yet, choose \u201cI have no cogmer passkey yet\u201d.' : '');
       taskApprove.disabled = false;
+      return;
+    } finally {
       taskBusy.hidden = true;
     }
+    approved = Object.assign({}, signed, { key });
+    pendingApproval.set(approved);
+    send(approved);
   };
   taskPanel.hidden = false;
-  // The first run signed this task already, so it is sent at once.
-  if (approved) taskApprove.onclick();
+  // The approval was signed already, by the first run or before the task fell asleep, so it is sent at
+  // once.
+  if (approved) send(approved);
 }
 
 // ---- the plugin's age ------------------------------------------------------------------------------
@@ -748,5 +1063,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     checkTask();
     checkRelease();
     checkEgress();
+    // What the passkey signed for this session's link before the session fell asleep is sent again,
+    // with no tap.
+    const join = keptJoin();
+    if (join) deliverJoin(join);
+    const signedIn = keptSignIn();
+    if (signedIn) deliverSignIn(signedIn);
   }
 });

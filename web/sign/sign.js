@@ -343,6 +343,9 @@ async function signFirstRun(made, name, templates) {
     if (together) assertion.approval = together;
     const approved = { record: Object.assign({}, task, { assertion }), credential: made.id, user, machines: [custody.machine] };
     if (signIn) approved.signIn = signIn;
+    // The key of the task's link, so that its page opened again while the task is asleep knows the
+    // approval is this task's before the task can say what it asks.
+    if (typeof kept.key === "string") approved.key = kept.key;
     pendingApproval.set(approved);
     pendingTaskRecord.clear();
   }

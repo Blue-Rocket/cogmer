@@ -63,8 +63,8 @@ export async function signJoin(record, site, assert = passkeyAssertion) {
 }
 
 // sendJoin sends the signed record to the session through post(path, body), which resolves to an
-// answer of ViewConn, and throws with the session's reason when it does not take it.
+// answer of ViewConn, and throws with the session's reason, marked refused, when it does not take it.
 export async function sendJoin(post, signed) {
   const r = await post(JOIN_SIGNED, JSON.stringify(signed));
-  if (r.status !== 200) throw new Error(dec.decode(r.body).trim() || 'the session answered ' + r.status);
+  if (r.status !== 200) throw Object.assign(new Error(dec.decode(r.body).trim() || 'the session answered ' + r.status), { refused: true });
 }

@@ -634,6 +634,18 @@ The tap that approves a session also lets the browser it was made in show the se
 user who makes their passkey to approve a session does both in the tap that finishes making their
 identity, so that approving a session costs the user no tap beyond the approval.
 
+A session that is asleep when the user's passkey signs on its page, to approve the session, its
+joining a room or the browser's sign-in, as a cloud session is whenever it is idle, asks for no
+further tap: the page keeps what the passkey signed until the session takes it or it runs out, says
+calmly that the session is asleep and that any message sent to it in Claude wakes it, and finishes by
+itself once the session wakes, including when the page is opened again later, so that a session's
+normal idle state never costs the user a second approval or an error to read.
+
+A session that restarted while asleep and no longer takes the browser's sign-in the page kept is
+asked calmly for one more sign-in, with no error to read, while an approval or a joining kept for it
+still finishes by itself, so that a restart costs the user at most one tap and only to read the
+session's rooms in that browser.
+
 Before that tap, the page shows that it also lets the browser show the session's rooms, so that the
 user knows everything the tap does.
 

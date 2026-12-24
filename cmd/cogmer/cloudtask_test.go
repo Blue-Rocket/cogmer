@@ -555,7 +555,7 @@ func TestTheCloudTasksPageNamesNoPasskeyThatDidNotAnswerInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "cloud-task.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 6") {
+	if err != nil || !strings.Contains(string(out), "# pass 7") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

@@ -76,6 +76,14 @@ function stored(name) {
 export const pendingTaskRecord = stored("cogmer.pendingTaskRecord");
 export const pendingApproval = stored("cogmer.pendingApproval");
 
+// pendingJoin is a cloud session's joining a room that the passkey signed, and pendingSignIn this
+// browser's sign-in to a cloud session that the passkey signed, each kept with the key of the session's
+// link until the session takes it, so that a session asleep when the user taps is sent it once it
+// wakes, with no further tap. Both are public: a session's key, a room's identifier, the page's public
+// key and the passkey's answer.
+export const pendingJoin = stored("cogmer.pendingJoin");
+export const pendingSignIn = stored("cogmer.pendingSignIn");
+
 // pendingLink is the fragment of an invitation link kept while its opener, new to cogmer, sets an
 // identity up elsewhere; pendingAccept is the acceptance of it the signing page signs with the first
 // run's records, and pendingAccepted that acceptance signed, which the link's page opened at
