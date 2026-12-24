@@ -477,3 +477,52 @@ func TestAnAddWakesAHostedMachineBeforeAskingIt(t *testing.T) {
 		t.Errorf("an add through a machine the copy files as not hosted sent a ping: %d pings in all", n)
 	}
 }
+
+// A new task whose user's only machine is a stopped hosted machine wakes it before its first request
+// for the user's lists, from the custody record and the hosting certificate the domain's copy of
+// chains files, as it would after a fetch, and dials it first at its public name (D-350, a sender
+// wakes a hosted machine before a request that must reach it, and never before a poll).
+func TestANewTaskWakesItsUsersHostedMachineBeforeItsFirstFetch(t *testing.T) {
+	wake := newWakeHost(t)
+	useTestRelay(t)
+	op := newTestOperator(t)
+	a := newMachine(t)
+	p := newCloudUser(t, a)
+	user := a.d.id.User
+	dir := newFakeDirectory()
+	a.d.directory = dir
+	a.d.publishChain()
+	filed, err := dir.Lookup(a.d.id.Passkey)
+	if err != nil || len(filed) != 1 || len(filed[0].custodies()) != 1 {
+		t.Fatalf("the copy holds %+v, %v", filed, err)
+	}
+	pub, err := PublicFromPeerID(a.d.id.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "t4sk." + testDomain
+	filed[0].Hosting = []Hosting{{Operator: op.cert, Machine: CertifyHosted(op.key.priv, testDomain, user, pub, name)}}
+	saved := taskLookup
+	taskLookup = func(_ *Daemon, _ string) ([]filedChain, error) { return filed, nil }
+	t.Cleanup(func() { taskLookup = saved })
+
+	// The hosted machine never registers with the relay, as a stopped one, so the fetch is refused.
+	c := pendingTask(t)
+	rec := taskRecord(t, p, c.d.id.PeerID, time.Now().Add(time.Hour), "", "")
+	if _, err := c.d.takeTaskRecord(taskSigned{Record: rec, Credential: a.d.id.Passkey}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ms := c.d.loadTask().Machines
+	if len(ms) != 1 || ms[0].Machine != a.d.id.PeerID {
+		t.Fatalf("the task reaches %+v", ms)
+	}
+	if err := c.d.fetchListsFrom(ms[0]); err == nil {
+		t.Fatal("a fetch from a machine that never registered was answered, so this test shows nothing")
+	}
+	if n := wake.count(name); n != 1 {
+		t.Errorf("the task's first fetch from its user's hosted machine sent %d pings to its public name, want 1", n)
+	}
+	if got := c.d.directNameOf(keyOfRelayAddress(t, ms[0].Endpoint)); got != name+":443" {
+		t.Errorf("the task dials its user's hosted machine first at %q", got)
+	}
+}
