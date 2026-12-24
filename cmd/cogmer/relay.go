@@ -17,11 +17,13 @@ package main
 //
 // A dialer that knows a public name for a machine dials it there first and, when no connection is
 // made within relayFallbackAfter, the relay as well, keeping whichever connects first, and dials a
-// machine that answered through the relay through the relay at once for relayRetryDirectAfter
+// machine that answered through the relay, or whose peer handshake at its name failed, through the
+// relay at once for relayRetryDirectAfter
 // (D-338, a dialer reaches a machine through the relay by its key, and first at a public name when
 // it knows one).
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
@@ -51,12 +53,31 @@ const defaultRelayURL = "wss://relay.cogmer.ai"
 var (
 	relayFallbackAfter    = time.Second
 	relayRetryDirectAfter = 10 * time.Minute
-	// relayDirectDial opens a direct connection to a machine's public name. A test replaces it.
+	// relayDirectDial opens a connection to a machine's public name, through the proxy the
+	// environment names for it when it names one. A test replaces it.
 	relayDirectDial = func(ctx context.Context, hostport string) (net.Conn, error) {
 		reachGuard(hostport)
+		proxy, err := relayDirectProxy(&http.Request{URL: &url.URL{Scheme: "https", Host: hostport}})
+		if err != nil {
+			return nil, err
+		}
+		target := hostport
+		if proxy != nil {
+			target = proxyHostPort(proxy)
+		}
 		var d net.Dialer
-		return d.DialContext(ctx, "tcp", hostport)
+		c, err := d.DialContext(ctx, "tcp", target)
+		if err != nil || proxy == nil {
+			return c, err
+		}
+		return connectThrough(ctx, c, proxy, hostport)
 	}
+	// relayDirectProxy is the proxy a public name is dialed through, as every request to the user's
+	// domain goes through the proxy the environment names (D-401, a daemon reaches its user's domain
+	// only at names under it). A sandbox's egress proxy is its only way out: a connection it accepts
+	// to the name without the proxy reaches nothing, so the name is dialed through the proxy with
+	// CONNECT, as the relay's client reaches the relay. A test replaces it.
+	relayDirectProxy = http.ProxyFromEnvironment
 	// relayHTTPClient opens every WebSocket to a relay. It goes through the proxy the environment
 	// names, as a cloud session's and a Cowork sandbox's traffic has to, and a test replaces it with
 	// one that trusts its own relay's certificate or goes through a proxy of its own.
@@ -99,6 +120,76 @@ func relayDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := net.Dialer{Timeout: relayDialWait, Resolver: relayResolver}
 	return d.DialContext(ctx, network, addr)
 }
+
+// proxyHostPort is the host and port of a proxy's URL, with the scheme's port when it names none.
+func proxyHostPort(proxy *url.URL) string {
+	if proxy.Port() != "" {
+		return proxy.Host
+	}
+	port := "80"
+	if proxy.Scheme == "https" {
+		port = "443"
+	}
+	return net.JoinHostPort(proxy.Hostname(), port)
+}
+
+// connectThrough asks the proxy at the other end of c for a tunnel to hostport with CONNECT, and
+// returns c once the proxy answers 200, or an error naming the proxy's answer. The proxy's answer
+// is recorded, so that a refusal of the name tells the user what to allow (D-401). c is closed on
+// any failure, and the context bounds the exchange.
+func connectThrough(ctx context.Context, c net.Conn, proxy *url.URL, hostport string) (net.Conn, error) {
+	if proxy.Scheme == "https" {
+		tc := tls.Client(c, &tls.Config{ServerName: proxy.Hostname()})
+		if err := tc.HandshakeContext(ctx); err != nil {
+			c.Close()
+			return nil, fmt.Errorf("the proxy at %s: %w", proxy.Host, err)
+		}
+		c = tc
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Unix(1, 0)) })
+	fail := func(err error) (net.Conn, error) {
+		stop()
+		c.Close()
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return nil, fmt.Errorf("the proxy at %s: %w", proxy.Host, err)
+	}
+	req := &http.Request{Method: http.MethodConnect, URL: &url.URL{Opaque: hostport}, Host: hostport, Header: http.Header{}}
+	if u := proxy.User; u != nil {
+		pw, _ := u.Password()
+		req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(u.Username()+":"+pw)))
+	}
+	if err := req.Write(c); err != nil {
+		return fail(err)
+	}
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, req)
+	if err != nil {
+		return fail(err)
+	}
+	resp.Body.Close()
+	refusedHosts.note(hostport, resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		return fail(fmt.Errorf("it answered %s to a connection to %s", resp.Status, hostport))
+	}
+	if !stop() {
+		return fail(ctx.Err())
+	}
+	_ = c.SetDeadline(time.Time{})
+	if br.Buffered() > 0 {
+		return &readerConn{Conn: c, r: br}, nil
+	}
+	return c, nil
+}
+
+// readerConn is a connection whose first bytes were read into r.
+type readerConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *readerConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 // relayWait is the wait between one registration's end and the next attempt. It starts at a
 // second, doubles after each attempt up to relayRegisterEvery, and starts at a second again after
@@ -376,7 +467,7 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 			return nil, errors.Join(fmt.Errorf("relay: %w", err), fmt.Errorf("direct: %w", derr))
 		}
 		d.note(key, "direct")
-		return dc, nil
+		return d.atName(key, dc), nil
 	}
 
 	type result struct {
@@ -417,6 +508,9 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 				continue
 			}
 			d.note(key, r.path)
+			if r.path == "direct" {
+				r.c = d.atName(key, r.c)
+			}
 			// The slower path, if it connects, is closed: a dialer keeps one connection.
 			go func(left int) {
 				for ; left > 0; left-- {
@@ -429,6 +523,32 @@ func (d *relayDialer) dial(ctx context.Context, e Endpoint) (net.Conn, error) {
 		}
 	}
 	return nil, errors.Join(errs...)
+}
+
+// directConn is a connection to a machine's public name, whose pathFailed the peer handshake over
+// it calls when the handshake fails.
+type directConn struct {
+	net.Conn
+	failed func()
+}
+
+func (c *directConn) pathFailed() { c.failed() }
+
+// atName wraps a connection made to key's public name, so that a peer handshake that fails on it
+// sends the next dials of key through the relay at once, as a dial whose name did not connect does
+// (D-338, a dialer reaches a machine through the relay by its key, and first at a public name when
+// it knows one). A connection made to the name has not reached the machine until its handshake
+// completes: a sandbox can accept a connection to any name and carry nothing over it, and a proxy
+// can end TLS itself, and without this every dial would take the name again and fail the same way.
+func (d *relayDialer) atName(key string, c net.Conn) net.Conn {
+	return &directConn{Conn: c, failed: func() {
+		d.mu.Lock()
+		d.viaRelay[key] = time.Now()
+		d.mu.Unlock()
+		if vlog != nil {
+			vlog.printf("dial key=%s by=direct: the handshake failed, so the relay is dialed first", key)
+		}
+	}}
 }
 
 // relayStatusError is a relay's refusal of a dial, such as 404 for a key no machine has registered.

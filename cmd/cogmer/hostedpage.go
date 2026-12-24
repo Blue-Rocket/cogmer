@@ -636,14 +636,33 @@ func sessionRead(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// noSessionsKey marks a request from a page whose machine runs no sessions.
+type noSessionsKey struct{}
+
+// forNoSessions marks each request to next as one from the hosted page, whose machine runs no
+// sessions, so that the view says nothing of turns no session there has been given, nor how to join
+// the room from one, since the user can do nothing about either there (D-452, the hosted machine's
+// page offers what the pages of a user's own computer offer, apart from three kinds of act).
+func forNoSessions(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		next(w, r.WithContext(context.WithValue(r.Context(), noSessionsKey{}, true)))
+	}
+}
+
+// pageRunsNoSessions says whether r comes from a page whose machine runs no sessions.
+func pageRunsNoSessions(r *http.Request) bool {
+	v, _ := r.Context().Value(noSessionsKey{}).(bool)
+	return v
+}
+
 // hostedMux is the routes a signed-in page reaches: the view's reads, polled as the static page
 // polls them (D-307, D-308), and the actions the user takes on the page, the user's machines
 // among them. A hosted machine runs no sessions, so no hook route is here.
 func (d *Daemon) hostedMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", sessionRead(d.health))
-	mux.HandleFunc("/snapshot", sessionRead(d.handleSnapshot))
-	mux.HandleFunc("/rooms", sessionRead(d.handleRooms))
+	mux.HandleFunc("/snapshot", sessionRead(forNoSessions(d.handleSnapshot)))
+	mux.HandleFunc("/rooms", sessionRead(forNoSessions(d.handleRooms)))
 	mux.HandleFunc("/image/", sessionRead(d.handleImage))
 	mux.HandleFunc("/export", sessionRead(d.handleExport))
 	mux.HandleFunc("/names/noticed", sessionAction(d.handleNamesNoticed))

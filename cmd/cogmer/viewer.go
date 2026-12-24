@@ -453,6 +453,11 @@ func (d *Daemon) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all := st.Events
+	if pageRunsNoSessions(r) {
+		for i := range all {
+			all[i].NotInSession = false
+		}
+	}
 	if before := r.URL.Query().Get("before"); before != "" {
 		end := 0
 		for end < len(all) && all[end].key < before {

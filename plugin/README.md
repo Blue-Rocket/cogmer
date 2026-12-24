@@ -341,7 +341,7 @@ not be unpacked, so that a session asked why a command does not work answers fro
 - cogmer's relay, at `relay.cogmer.ai`, connects this machine to every other machine it reaches,
   wherever each one is, and carries what passes between them. The one exception is a hosted machine
   under your service's domain, which your daemon dials at its public name first and through the
-  relay only when that does not connect within a second. The conversation is encrypted between the two
+  relay only when that does not connect within a second or the connection fails before it is encrypted. The conversation is encrypted between the two
   machines, and between a machine and a page that reads a room, so the relay cannot read it. The
   page on this computer reads a room only another of your machines holds through the relay, by way
   of the daemon, which passes on what is encrypted and cannot read it. The daemon holds a connection to the relay for as long as it runs, so the relay sees this machine's
