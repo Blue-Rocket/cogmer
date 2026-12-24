@@ -567,6 +567,7 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		chain.Stamp, chain.Joins = id.Chain.Stamp, id.Chain.Joins
 	}
 	var machines []cloudMachine
+	var custodies []MachineCustody
 	for _, f := range filed {
 		if f.User != user {
 			continue
@@ -582,8 +583,9 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 		}
 		// Every machine of the user files its own certificate with the copy, so a task approved from
 		// a browser that never signed for the user's computer reaches it (D-402).
-		for _, m := range f.machineKeys() {
-			machines = append(machines, d.taskMachine(m, ""))
+		for _, c := range f.custodies() {
+			custodies = append(custodies, c)
+			machines = append(machines, d.taskMachine(c.Machine, ""))
 		}
 	}
 	for _, m := range s.Machines {
@@ -593,6 +595,17 @@ func (d *Daemon) takeTaskRecord(s taskSigned, now time.Time) (string, error) {
 	}
 	if _, err := chain.Verify(user, id.PeerID); err != nil {
 		return "", fmt.Errorf("the task's chain does not verify: %w", err)
+	}
+	// The custody records the copy files are kept as a fetch of the lists keeps them, since a hosted
+	// machine is known as the user's only through its custody record, and a stopped one is woken
+	// before the first fetch only when it is known (D-350, a sender wakes a hosted machine before a
+	// request that must reach it).
+	for _, c := range custodies {
+		if raw, err := json.Marshal(c); err == nil {
+			if _, _, err := d.members.PutIdentityRecord(RecordCustody, user, raw); err != nil {
+				log.Printf("cloud: the custody record of %s from the domain's copy was not kept: %v", PeerName(c.Machine), err)
+			}
+		}
 	}
 	d.mu.Lock()
 	next := *d.id
