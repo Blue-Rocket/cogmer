@@ -76,6 +76,14 @@ On the test Mac, opening the address the command gives in the browser and making
 People the maintainer has never met install cogmer, on machines, networks and settings the
 maintainer has not seen, and none of them is worse off for it.
 
+**A user who meets a problem on a cogmer page has no way to report it from there.** No page, whether the start page, the signing page, a cloud session's page or a hosted machine's page, offers a way to tell anyone what went wrong (read on 2026-12-24), so a problem seen in a first run reaches the maintainer only if the user goes looking for an address.
+
+Each page could carry a small "Report a problem" control that opens a report already written: the page, the cogmer version, the browser, the time, what the page last said, its status line and the steps it took, with a box for the user's own words. The user reads and edits it, then emails it to support@cogmer.ai or copies it, since an email link does nothing in some browsers. Nothing is sent by itself, and the report holds no key, no room's content, no colleague's name and no email address, so no reporting gives up a user's privacy without their seeing it. `/cogmer:self-doctor` could end its output with the same report for a problem met in a session.
+
+**support@cogmer.ai only forwards, so a reply to a report comes from the maintainer's own address.** cogmer.ai receives mail through Cloudflare Email Routing (its MX records, read on 2026-12-24), which forwards and cannot send. A user who reports a problem would be answered from an address they did not write to.
+
+Making it an address the maintainer can answer from takes either sending through Amazon SES, which needs cogmer.ai verified there, a send-only SES user kept apart from the account service's key, and the address added to the maintainer's mail client to send as, or a hosted mailbox for the domain. Unknown: whether cogmer.ai is already verified in SES, as cogmer.dev is.
+
 **Another account on the same machine can read and drive a user's daemon, because the daemon's local
 address is open to every account.** On 2026-10-28, on a droplet (Ubuntu 24.04) with two accounts,
 the `codex` account fetched the transcript of a room belonging to the `claude` account, with no
@@ -371,6 +379,12 @@ Every machine of a user that is not a cloud session holds the structure of each 
 ## Rooms and sessions
 
 What a room, and the sessions in it, do as people create, leave, return and join from more than one session.
+
+**A user whose session is refused a second room is told only to use another session.** `/cogmer:room-join` and `/cogmer:room-create` in a session already in a room tell the user which room it is and that a second room is entered from another session (`plugin/commands/room-create.md` and `bindInvokingSession` in `cmd/cogmer/main.go`, read on 2026-12-24), since a session belongs to one room at most (§12a). The user is left to work out how to read the other room or start a session for it.
+
+The refusal could offer two things. One is the link to read the other room in the browser, which a user who only wants to see what a colleague said may need and nothing more. The other is a press that opens a new session with `/cogmer:room-join <name>` filled in, for the user to send: `claude://code/new?q=` in Claude's desktop app, `https://claude.ai/code/new?q=` in Claude Code on the web and `claude://cowork/new?q=` in Cowork, which the start page already uses, and the line to run in a new window in terminal Claude Code and in Codex, which have no such link. Nothing can send the command for the user, since only the user runs cogmer's commands. Unknown: whether a task opened on the web by such a link uses the environment whose allowlist holds the domain, and whether a phone, where the link opens the Claude app, runs the command at all.
+
+An offer to write a summary of this session for the user to paste into the new one was considered and left out, since it would carry what one room said into another.
 
 **Thanking a colleague for a turn is decided and not built.** D-378 (a user can thank a colleague for a turn, and only that colleague sees it) needs the view's action and note, delivery sealed to the thanked user's machines outside the room's events, the thanked user's view of who thanked them, and the choice to show a thank-you to the room.
 
