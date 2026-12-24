@@ -56,6 +56,7 @@ func main() {
 	// release before passkey identities is never run by the general release).
 	guardEarlierState(os.Args[1])
 	guardStateDirectory(os.Args[1])
+	recordCommandsCopy(os.Args[1])
 	switch os.Args[1] {
 	case "daemon":
 		runDaemon()
@@ -562,8 +563,7 @@ func runDaemon() {
 	go d.RunRevocations(context.Background(), revocationsURL(d.domain()), revocationsEvery)
 	// A cloud session runs the plugin its user's account last synced, and a computer's plugin
 	// installed from a folder moves only when the folder is downloaded again, so the daemon reads the
-	// newest release's version from its domain, now and every few hours (D-455, a cloud session or a
-	// user's own computer says when its plugin is older than the newest release).
+	// newest release's version from its domain, now and every few hours (D-455, every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older).
 	go d.RunReleaseCheck(context.Background(), releaseDocURL(d.domain()), releaseCheckEvery)
 	// A hosted machine listens on a socket only the proxy in front of it can reach, and on
 	// nothing on loopback, which every account on its server reaches (D-325).
@@ -2192,6 +2192,21 @@ func runWhoami() {
 
 	running, answering := daemonVersionAt(addr())
 	fmt.Printf("\n%s", versionReport(pluginVersion(), version, running, answering))
+}
+
+// recordCommandsCopy records the copy of the plugin a command ran from, for the daemon's page,
+// which belongs to no host and so learns of each host's copy only from the commands it runs. The
+// daemon, the hooks and a run from a terminal record nothing.
+func recordCommandsCopy(command string) {
+	switch command {
+	case "daemon", "hook", "version":
+		return
+	}
+	h, err := currentHost()
+	if err != nil || h == nil {
+		return
+	}
+	recordCopy(homeDir(), h.Name(), strings.TrimSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")))
 }
 
 // pluginVersion is the version of the plugin that ran this command, or "" when it

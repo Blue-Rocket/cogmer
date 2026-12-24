@@ -95,8 +95,11 @@ func TestTheStatusSaysWhenNoCodexHookOfTheInstalledVersionHasRun(t *testing.T) {
 		if (got != "") != c.want {
 			t.Errorf("%s: the notice is %q", c.name, got)
 		}
-		if c.want && (!strings.Contains(got, c.installed) || !strings.Contains(got, "Settings, then Hooks") || !strings.Contains(got, "/hooks")) {
-			t.Errorf("%s: the notice does not name the version and where to trust the hooks: %q", c.name, got)
+		if c.want && (!strings.Contains(got, "Settings, then Hooks") || !strings.Contains(got, "/hooks") || !strings.Contains(got, "start a new session")) {
+			t.Errorf("%s: the notice does not say where to trust the hooks: %q", c.name, got)
+		}
+		if strings.Contains(got, c.installed) && c.installed != "" {
+			t.Errorf("%s: the notice names the version cogmer keeps for itself: %q", c.name, got)
 		}
 	}
 }

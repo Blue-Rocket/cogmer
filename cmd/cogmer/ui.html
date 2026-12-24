@@ -818,15 +818,13 @@ function read(path){
   render();
   connect();
 })();
-// On a user's own computer whose plugin is older than the newest release, the page says so, with an
-// "Update cogmer" button that opens a new Claude Code session in Claude's desktop app with the update
-// prompt filled in and unsent, the prompt to copy, Claude Code's own commands for a plugin
-// installed in a terminal, and the install script's line to run again for a plugin in the Codex the
-// ChatGPT or Codex app carries (D-456, a user of the ChatGPT or Codex app alone installs cogmer from
-// a terminal with the app's Codex; D-455, a cloud session or a user's own computer says when its plugin is
-// older than the newest release; D-406, a next step a cogmer page asks of the user opens Claude with
-// the command filled in). Only the daemon's own page asks: the page of a hosted machine or a cloud
-// session, which defines VIEW, shows nothing of it.
+// On a user's own computer, the page names each host's copy of the plugin that is older than the
+// newest release, with its version and the one way to update it that matches where that copy updates
+// from, and for a copy that updates from Claude's desktop app an "Update cogmer" button that opens a new Claude Code
+// session there with the update prompt filled in and unsent (D-455, a cloud session or a user's own
+// computer says when its plugin is older than the newest release; D-406, a next step a cogmer page asks
+// of the user opens Claude with the command filled in). Only the daemon's own page asks: the page of a
+// hosted machine or a cloud session, which defines VIEW, shows nothing of it.
 (function(){
   if(VIEW) return;
   const box=document.getElementById('update');
@@ -835,33 +833,26 @@ function read(path){
     const div=document.createElement('div');
     const p=(t)=>{ const e=document.createElement('p'); e.textContent=t; return e; };
     const pre=(t)=>{ const e=document.createElement('pre'); e.textContent=t; return e; };
-    // No Codex hook of the version a Codex command last ran from has run, since Codex drops its
-    // trust in a plugin's hooks at every update; the daemon says so only when it applies.
+    // Codex sessions here are not sharing, since Codex drops its trust in a plugin's hooks at every
+    // update; the daemon says so only when it applies.
     if(st.codexHooks) div.append(p(st.codexHooks));
-    if(!st.outdated){
-      if(!div.childNodes.length) return;
-      box.replaceChildren(div);
-      box.hidden=false;
-      return;
+    // Each host's copy of the plugin that is older than the newest release gets its own line and
+    // its one way to update.
+    for(const c of (st.copies||[])){
+      div.append(p('cogmer in '+c.host+' is '+c.version+', and '+st.newest+' is out.'));
+      const s=c.step;
+      if(!s) continue;
+      div.append(p(s.say));
+      if(s.route==='desktop' && st.update){
+        const a=document.createElement('a');
+        a.className='button'; a.textContent='Update cogmer';
+        a.href='claude://code/new?q='+encodeURIComponent(st.update);
+        div.append(a);
+      }
+      if(s.run) div.append(pre(s.run));
+      if(s.then) div.append(p(s.then));
     }
-    div.append(p('cogmer on this computer is '+st.version+', and the newest release is '+st.newest+'.'));
-    if(st.update){
-      div.append(p('If you installed cogmer from Claude\u2019s desktop app, this button opens a new Claude Code session there with the update filled in, for you to read and send. Claude may show a caution about running a prompt from a link.'));
-      const a=document.createElement('a');
-      a.className='button'; a.textContent='Update cogmer';
-      a.href='claude://code/new?q='+encodeURIComponent(st.update);
-      div.append(a,p('Or paste this into a new Claude Code session:'),pre(st.update));
-    }
-    div.append(p('If you installed cogmer in Claude Code in a terminal, run these:'),
-      pre('claude plugin marketplace update blue-rocket\nclaude plugin update cogmer@blue-rocket'),
-      p('If you installed it in Codex in a terminal, run this:'),
-      pre('codex plugin marketplace upgrade blue-rocket'));
-    if(st.reinstall){
-      div.append(p('If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run this again in Terminal:'),
-        pre(st.reinstall));
-    }
-    if(st.retrust) div.append(p(st.retrust));
-    div.append(p('A session started after the update runs '+st.newest+'.'));
+    if(!div.childNodes.length) return;
     box.replaceChildren(div);
     box.hidden=false;
   });

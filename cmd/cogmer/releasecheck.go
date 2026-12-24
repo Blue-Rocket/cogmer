@@ -20,8 +20,7 @@ import (
 // a plugin older than the newest release. Their daemons read the newest release's version from a
 // small document the user's domain publishes, as every daemon does (D-365, a daemon's behavior never
 // depends on whether it is hosted), and /cogmer:self-status and the daemon's page say when the plugin
-// is older, with how the user updates it (D-455, a cloud session or a user's own computer
-// says when its plugin is older than the newest release, read from a document its domain publishes).
+// is older, with how the user updates it (D-455, every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older).
 
 // releaseDocPath is the document's path on the host id.<domain>, the host the cloud session also
 // fetches its user's records from, so that one allowlist entry for the domain's names covers it.
@@ -121,27 +120,30 @@ func (d *Daemon) RunReleaseCheck(ctx context.Context, url string, every time.Dur
 // releaseState is what /release answers: the version of the plugin's program this daemon runs,
 // the newest release's, and whether the first is older. On a user's own computer whose plugin is
 // older, Update is the prompt that updates a plugin installed from a folder, which the page's
-// "Update cogmer" button fills in a new Claude Code session, and Reinstall is the install script's
+// "Update cogmer" button fills in a new Claude Code session, Reinstall is the install script's
 // line, which updates a plugin the script put in the Codex the ChatGPT or Codex app carries when it
 // is run again (D-456, a user of the ChatGPT or Codex app alone installs cogmer from a terminal with
-// the app's Codex).
+// the app's Codex), and Copies is each host's copy of the plugin that a command recorded and that is
+// older than the newest release, with its way to update.
 type releaseState struct {
-	Version    string `json:"version"`
-	Newest     string `json:"newest,omitempty"`
-	Outdated   bool   `json:"outdated,omitempty"`
-	Update     string `json:"update,omitempty"`
-	Reinstall  string `json:"reinstall,omitempty"`
-	Retrust    string `json:"retrust,omitempty"`
-	CodexHooks string `json:"codexHooks,omitempty"`
+	Version    string       `json:"version"`
+	Newest     string       `json:"newest,omitempty"`
+	Outdated   bool         `json:"outdated,omitempty"`
+	Update     string       `json:"update,omitempty"`
+	Reinstall  string       `json:"reinstall,omitempty"`
+	Copies     []pluginCopy `json:"copies,omitempty"`
+	CodexHooks string       `json:"codexHooks,omitempty"`
 }
 
 func (d *Daemon) releaseState() releaseState {
 	st := releaseState{Version: version, Newest: d.newest.get()}
 	st.Outdated = st.Newest != "" && pluginOlderThan(st.Version, st.Newest)
-	if st.Outdated && !d.isTask() {
-		st.Update = updatePrompt(os.Getenv(distributionVar))
-		st.Reinstall = installLine(os.Getenv(distributionVar))
-		st.Retrust = codexHooksAgain
+	if st.Newest != "" && !d.isTask() {
+		update, reinstall := updatePrompt(os.Getenv(distributionVar)), installLine(os.Getenv(distributionVar))
+		st.Copies = outdatedCopies(d.homeDirectory(), st.Newest, update, reinstall)
+		if st.Outdated || len(st.Copies) > 0 {
+			st.Update, st.Reinstall = update, reinstall
+		}
 	}
 	if !d.isTask() {
 		st.CodexHooks = codexHooksNotice(d.homeDirectory())
@@ -161,8 +163,9 @@ const (
 // Claude's desktop app installs cogmer from a prompt that a start page's button fills in a new Code
 // tab session). As the start page's install command does, it downloads the archive of repo's main
 // branch from GitHub into ~/.cogmer-plugin.new, puts it in place of ~/.cogmer-plugin only once the
-// download is whole, and finds the Claude Code that runs the session as its shell's parent process;
-// that Claude Code then updates the marketplace and the plugin. It is "" when repo is not a
+// download is whole, after it leaves in the plugin folder the file that names this route, and finds
+// the Claude Code that runs the session as its shell's parent process; that Claude Code then updates
+// the marketplace and the plugin. It is "" when repo is not a
 // repository's name.
 func updateCommand(repo string) string {
 	if !distributionRepo.MatchString(repo) {
@@ -170,6 +173,7 @@ func updateCommand(repo string) string {
 	}
 	return `d="$HOME/.cogmer-plugin" && rm -rf "$d.new" && mkdir -p "$d.new" && ` +
 		`curl -fsSL https://codeload.github.com/` + repo + `/tar.gz/refs/heads/main | tar xz -C "$d.new" --strip-components=1 && ` +
+		`printf '` + routeDesktop + `\n' > "$d.new/plugin/` + routeFile + `" && ` +
 		`rm -rf "$d" && mv "$d.new" "$d" && c="$(ps -o comm= -p $PPID)" && ` +
 		`"$c" plugin marketplace update ` + folderMarketplace + ` && "$c" plugin update ` + folderPlugin
 }
@@ -182,11 +186,8 @@ func updatePrompt(repo string) string {
 	if cmd == "" {
 		return ""
 	}
-	return "Update the cogmer plugin on this computer. Run this one command in your shell as it is written, " +
-		"without changing it, and tell me what it printed. If it fails, tell me what it said and stop: do " +
-		"not try another way.\n\n" + cmd + "\n\n" +
-		"It downloads cogmer's newest release from GitHub into ~/.cogmer-plugin, and updates it with Claude Code's own " +
-		"plugin commands. A session started after it runs the new release.\n"
+	return "Update cogmer on this computer. Run this one command as it is written and tell me what it printed. " +
+		"If it fails, tell me what it said and stop.\n\n" + cmd + "\n"
 }
 
 // pluginOlderThan says whether version have is older than newest, both dotted numbers.
@@ -200,40 +201,33 @@ func (d *Daemon) handleRelease(w http.ResponseWriter, r *http.Request) {
 }
 
 // outdatedPluginText is what /cogmer:self-status says when the plugin is older than the newest
-// release, or "" when it is not or nothing is known: in a cloud session, where on claude.ai the user
-// updates the account's copy; on a user's own computer, the page's "Update cogmer" button for a
-// plugin installed from Claude's desktop app and the host's own commands for one installed from
-// GitHub, since the daemon cannot tell the two apart, and, when reinstall is not "", that line to run
-// again for a plugin installed in the Codex an app carries.
-func outdatedPluginText(plugin, newest, reinstall string, cloud bool) string {
+// release, or "" when it is not or nothing is known. It speaks of the copy of the plugin that ran the
+// command: in a cloud session the Claude account's copy, which the user updates on claude.ai, and on
+// a user's own computer the host's copy, with step, the way to update that matches where that copy
+// updates from.
+func outdatedPluginText(plugin, newest string, step *updateStep, cloud bool) string {
 	if !pluginOlderThan(plugin, newest) {
 		return ""
 	}
 	if cloud {
-		return fmt.Sprintf("This cloud session's cogmer plugin is %s, and the newest release is %s. Your Claude account's copy\n"+
-			"of the plugin has not updated. On claude.ai, under Settings, Customize, Plugins, open Manage marketplaces\n"+
-			"and choose Check for updates on cogmer's marketplace; a task started after that runs %s.\n", plugin, newest, newest)
+		return fmt.Sprintf("This cloud session's cogmer is %s, and %s is out. To update your Claude account's copy, on\n"+
+			"claude.ai open Settings, then Customize, then Plugins, open Manage marketplaces, and choose Check for\n"+
+			"updates on cogmer's marketplace. A task started after that has %s.\n", plugin, newest, newest)
 	}
-	return fmt.Sprintf("cogmer on this computer is %s, and the newest release is %s. If you installed cogmer from\n"+
-		"Claude's desktop app, press Update cogmer on this computer's cogmer page, http://%s/. If you\n"+
-		"installed it in Claude Code in a terminal, run `claude plugin marketplace update %s` and then\n"+
-		"`claude plugin update %s`, and in Codex in a terminal, `codex plugin marketplace upgrade %s`.\n"+
-		"A session started after that runs %s.\n", plugin, newest, addr(), folderMarketplace, folderPlugin, folderMarketplace, newest) + reinstallText(reinstall) + codexHooksAgain + "\n"
-}
-
-// codexHooksAgain is what the status and the page say to a user who updates cogmer in Codex. Codex
-// trusts a plugin's hooks for the installed folder as a whole, and every release changes files in it,
-// so every update drops the trust and Codex asks again.
-const codexHooksAgain = "If you update cogmer in Codex, Codex then asks you to trust cogmer's hooks again: Settings, then Hooks, in the app, or /hooks in the CLI."
-
-// reinstallText is the status's line for a plugin installed in the Codex the ChatGPT or Codex app
-// carries, or "" when there is no line to give.
-func reinstallText(line string) string {
-	if line == "" {
-		return ""
+	var b strings.Builder
+	fmt.Fprintf(&b, "This session's cogmer is %s, and %s is out.\n", plugin, newest)
+	if step != nil {
+		b.WriteString(step.Say + "\n")
+		for _, line := range strings.Split(step.Run, "\n") {
+			if line != "" {
+				b.WriteString("  " + line + "\n")
+			}
+		}
+		if step.Then != "" {
+			b.WriteString(step.Then + "\n")
+		}
 	}
-	return "If you installed cogmer in the Codex that the ChatGPT or Codex app carries, run this again in a\n" +
-		"terminal: " + line + "\n"
+	return b.String()
 }
 
 // writeOutdatedPlugin asks the daemon for the newest release's version and says when the plugin
@@ -243,7 +237,13 @@ func writeOutdatedPlugin(w io.Writer) {
 	if err := postLocalWithin("/release", struct{}{}, &st, 2*time.Second); err != nil || st.Newest == "" {
 		return
 	}
-	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest, st.Reinstall, inCloudContainer()); text != "" {
+	host := ""
+	if h, err := currentHost(); err == nil && h != nil {
+		host = h.Name()
+	}
+	route := copyRoute(host, strings.TrimSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")))
+	step := updateStepFor(route, st.Update, st.Reinstall, addr(), false)
+	if text := outdatedPluginText(firstNonEmpty(pluginVersion(), version), st.Newest, step, inCloudContainer()); text != "" {
 		fmt.Fprintf(w, "\n%s", text)
 	}
 }
@@ -278,9 +278,8 @@ func codexHooksNotice(home string) string {
 			return ""
 		}
 	}
-	return "No Codex session has run cogmer's hooks since cogmer " + installed + " was installed in Codex, so Codex sessions " +
-		"capture and share nothing. Codex asks you to trust a plugin's hooks again after each update: trust cogmer's in " +
-		"Settings, then Hooks, in the app, or with /hooks in the CLI, and start a new session."
+	return "Codex sessions on this computer aren't sharing yet. Trust cogmer's hooks in Codex, under Settings, then " +
+		"Hooks, in the app, or with /hooks in the CLI, then start a new session."
 }
 
 // writeCodexHooksNotice is the status's line when no Codex hook of the installed version has run.

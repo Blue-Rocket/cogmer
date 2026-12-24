@@ -3367,9 +3367,14 @@ so that nothing runs on the user's computer until the user has read it and press
 The plugin installed from that button is kept in a folder of its own outside cogmer's state, so that
 removing cogmer's state to start again leaves the plugin working.
 
-On a user's own computer, the status and the page say when the plugin is older than the newest
-release, and how to update it, with a button that fills in the update in a new Code tab session, so
-that a user whose plugin does not update itself learns of a release before something breaks.
+On a user's own computer, the status says when the copy of the plugin that ran it is older than the
+newest release, and gives the one way to update that copy, so that a user whose plugin does not
+update itself learns of a release before something breaks, and is not left to work out which of
+several ways applies to them. The page belongs to no host, so it names each host's copy that is older,
+each with its version and its one way. A copy that updates from the download Claude's desktop app's
+button made is updated by a button that fills in the update in a new Code tab session. What
+Codex asks after an update, to trust cogmer's hooks again, is said with the way to update a copy in
+Codex. The notices say what to do, and nothing of how cogmer is installed.
 
 A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the

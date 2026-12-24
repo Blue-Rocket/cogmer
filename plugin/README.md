@@ -388,9 +388,12 @@ folder `~/.cogmer-plugin`, which Claude Code adds as the `blue-rocket` marketpla
 from, so leave that folder where it is. A new release reaches it only when the folder is replaced.
 When your plugin is older than the newest release, `/cogmer:self-status` says so, and this computer's
 cogmer page gives an "Update cogmer" button. The button opens a new session in the app's Code tab
-with a prompt, unsent, whose one command downloads the newest release into the folder and runs
-Claude Code's `plugin marketplace update blue-rocket` and `plugin update cogmer@blue-rocket`. A
-session started after that runs the new release.
+with a prompt, unsent, whose one command downloads the newest release into the folder and updates
+cogmer from it. A session started after that runs the new release.
+
+`/cogmer:self-status` speaks of the copy of cogmer that ran it, and gives the one way to update that
+copy. This computer's cogmer page names each host's copy that is older than the newest release, with
+its version and its one way.
 
 To have new versions arrive by themselves, turn on auto-update for the marketplace.
 The Claude Code desktop app has no switch for it. In a terminal, run `claude`, then `/plugin`,

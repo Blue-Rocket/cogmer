@@ -81,14 +81,17 @@ app_codex() {
 # cogmer from that folder with the Codex it is given, for the Codex an app carries, which needs git
 # to fetch a marketplace from GitHub and may find none. The download goes into a folder beside the
 # old one, which replaces the old one only once it is whole, so a failed download leaves the
-# installed copy as it was. Codex keeps its own copy of what it installs from the folder.
+# installed copy as it was. Codex keeps its own copy of what it installs from the folder. The
+# plugin folder is given a file naming this route, which Codex copies with it, so that cogmer's
+# update notices name the way to update this copy: running this script again.
 folder_install() {
   d="${HOME:?}/.cogmer-plugin"
   echo "Downloading cogmer into $d."
   rm -rf "$d.new" "$d.new.tar.gz" &&
     curl -fsSL -o "$d.new.tar.gz" "https://codeload.github.com/$marketplace/tar.gz/refs/heads/main" < /dev/null &&
     mkdir -p "$d.new" &&
-    tar xzf "$d.new.tar.gz" -C "$d.new" --strip-components=1 < /dev/null ||
+    tar xzf "$d.new.tar.gz" -C "$d.new" --strip-components=1 < /dev/null &&
+    printf 'codex-app\n' > "$d.new/plugin/install-route" ||
     { rm -rf "$d.new" "$d.new.tar.gz"; fail "cogmer could not be downloaded from GitHub. curl or tar said why above."; }
   rm -f "$d.new.tar.gz"
   rm -rf "$d" && mv "$d.new" "$d" || fail "cogmer could not be put in $d."

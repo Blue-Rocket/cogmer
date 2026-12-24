@@ -520,8 +520,8 @@ func pluginArchive(t *testing.T, marker string) []byte {
 // distribution repository into ~/.cogmer-plugin and installs cogmer from that folder with the
 // Codex the app carries, which it finds by looking through the app (D-456, a user of the ChatGPT or
 // Codex app alone installs cogmer from a terminal with the app's Codex). It never runs Claude's
-// desktop app's programs, points a user who has that app too to its button, trusts no hooks, and
-// a second run gives the same result (D-425, the install script installs cogmer only through a host's own commands).
+// desktop app's programs, points a user who has that app too to its button, trusts no hooks, leaves
+// in the plugin folder the file naming its route, and a second run gives the same result (D-425, the install script installs cogmer only through a host's own commands).
 func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -565,6 +565,10 @@ func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing
 		}
 		if _, err := os.Stat(filepath.Join(folder, ".claude-plugin", "marketplace.json")); err != nil {
 			t.Errorf("claude app %v: the download's top folder was not stripped: %v", withClaude, err)
+		}
+		// The plugin folder names its route, so that the copy Codex makes of it updates by this script.
+		if b, err := os.ReadFile(filepath.Join(folder, "plugin", routeFile)); err != nil || strings.TrimSpace(string(b)) != routeCodexApp {
+			t.Errorf("claude app %v: the plugin folder's route file holds %q, %v", withClaude, b, err)
 		}
 		entries, _ := os.ReadDir(r.home)
 		var names []string

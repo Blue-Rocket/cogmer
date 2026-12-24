@@ -86,8 +86,7 @@ func (d *Daemon) viewMux(s *viewSession) http.Handler {
 		}
 	}))
 	// The plugin's version and the newest release's, which the page shows the user when the plugin
-	// is older (D-455, a cloud session or a user's own computer says when its plugin is older than
-	// the newest release).
+	// is older (D-455, every daemon reads the newest release's version from its domain, and a cloud session or a user's own computer says when its plugin is older).
 	mux.HandleFunc("/release", sessionRead(d.handleRelease))
 	// The hosts the sandbox's proxy refused, with the message for whoever sets the allowed domains
 	// (D-401, a daemon reaches its user's domain only at names under it).
