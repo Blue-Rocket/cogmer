@@ -101,6 +101,7 @@ type cloudSession struct {
 	nextFetch         time.Time
 	header            *ListsHeader // the last header taken
 	from              string       // the name of the machine that signed it
+	fromHosted        bool         // whether that machine is the user's hosted machine
 	fetchedAt         time.Time
 	failingSince      time.Time
 	failure           string
@@ -596,6 +597,7 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 	c.mu.Lock()
 	hh := h
 	c.header, c.from, c.fetchedAt = &hh, firstNonEmpty(certs[h.Machine].Name, PeerName(h.Machine)), time.Now()
+	c.fromHosted = certs[h.Machine].Where == CustodyHosted
 	c.mu.Unlock()
 	d.notify()
 	return nil
@@ -604,9 +606,11 @@ func (d *Daemon) takeLists(a selfFetchResponse, connected string) error {
 // listsView is what the room view says of a cloud session's lists: which machine they
 // came from and how old they are, or that none has answered yet.
 type listsView struct {
-	From    string `json:"from,omitempty"`
-	Age     string `json:"age,omitempty"`
-	Waiting string `json:"waiting,omitempty"`
+	From string `json:"from,omitempty"`
+	// FromHosted says the machine they came from is the user's hosted machine.
+	FromHosted bool   `json:"fromHosted,omitempty"`
+	Age        string `json:"age,omitempty"`
+	Waiting    string `json:"waiting,omitempty"`
 	// Refused is whether every machine asked for the lists has refused this session (D-253).
 	Refused bool `json:"refused,omitempty"`
 }
@@ -620,7 +624,7 @@ func (d *Daemon) cloudListsView() *listsView {
 	defer c.mu.Unlock()
 	v := &listsView{}
 	if c.header != nil {
-		v.From = c.from
+		v.From, v.FromHosted = c.from, c.fromHosted
 		if t, err := time.Parse(time.RFC3339, c.header.Time); err == nil {
 			v.Age = roughDuration(time.Since(t))
 		}

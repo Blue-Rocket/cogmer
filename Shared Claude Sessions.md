@@ -941,6 +941,11 @@ first-time user is not asked again and again on one page for records they accept
 the passkey's key from the device, so nobody but the user can speak as the user, and the
 user keeps it without writing anything down.
 
+A page that makes the user's passkey and then signs with it says, before the first prompt, that the
+browser asks for the passkey twice, once to make it and once to sign, and a page where the passkey
+only signs does not, so that a first-time user expects the second prompt rather than taking it for a
+fault.
+
 Before a new passkey is made, the daemon's page, a new hosted machine's page and the page where the
 passkey signs each ask the user to choose a store that syncs to all their devices when the browser
 asks where to save the passkey, and name stores that do, so that the user's passkey can add each of their other machines and
@@ -1346,6 +1351,10 @@ closes the page does not keep a machine running all day and night.
 A page opened while its machine sleeps says so in place of its rooms and offers a button that
 wakes the machine, and covers none of its controls with what it says, so that a user who returns
 after the machine stopped can wake it with one tap.
+
+A cloud session's page that waits for the user's passkey to sign in that browser shows the request
+to sign in, and neither that rooms are loading nor a room to pick from a list, so that a user is not
+asked to wait for or choose from rooms the page cannot read until they sign in.
 
 A hosted user's page and a cloud session's page show a banner only for something the user has to
 act on or a step the user took, and a banner takes its own space above the page's header, so that

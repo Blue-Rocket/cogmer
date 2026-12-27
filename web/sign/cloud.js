@@ -212,6 +212,16 @@ signInBusy.hidden = true;
 const signInWait = element('p', 'margin:.5em 0 0');
 signInWait.hidden = true;
 signInPanel.append(signInAsk, signInButton, signInBusy, signInWait, signInOut);
+// showSignIn shows or hides the sign-in panel. While it shows, the page has read nothing, so the rooms
+// pane's list and the room's place below the panel are hidden: they would say that rooms are loading
+// or that the user should pick one from a list the page does not have.
+function showSignIn(shown) {
+  signInPanel.hidden = !shown;
+  for (const id of ['roomList', 'feed']) {
+    const e = document.getElementById(id);
+    if (e) e.style.display = shown ? 'none' : '';
+  }
+}
 
 document.addEventListener('DOMContentLoaded', () => {
   document.body.prepend(banner);
@@ -279,7 +289,7 @@ function whenSignedIn() {
 }
 function signedInNow(c) {
   c.signedIn = true;
-  signInPanel.hidden = true;
+  showSignIn(false);
   const w = signedInWaiters;
   signedInWaiters = [];
   for (const f of w) f();
@@ -339,7 +349,7 @@ async function offerSignIn() {
     pendingSignIn.set(kept);
     deliverSignIn(kept);
   };
-  signInPanel.hidden = false;
+  showSignIn(true);
 }
 
 // keptSignIn is the sign-in kept for this session's link while its challenge runs, or null, and a
@@ -372,7 +382,7 @@ function deliverSignIn(kept) {
       slept = true;
       signInWait.textContent = 'Signed. ' + ASLEEP_REST;
       signInWait.hidden = false;
-      signInPanel.hidden = false;
+      showSignIn(true);
     },
     done(c) {
       pendingSignIn.clear();
@@ -388,7 +398,7 @@ function deliverSignIn(kept) {
       signInButton.disabled = false;
       signInWait.textContent = err.refused && slept ? SIGN_IN_AGAIN : 'You are not signed in: ' + err.message;
       signInWait.hidden = false;
-      signInPanel.hidden = false;
+      showSignIn(true);
       if (err.refused) offerSignIn();
     },
   });

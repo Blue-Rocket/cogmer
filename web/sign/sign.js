@@ -372,6 +372,11 @@ function approves(items) {
 // the computer).
 const SAVE_ADVICE = "When your browser asks where to save your passkey, choose a store that syncs to all your devices: Google Password Manager and iCloud Keychain both do. On a Mac in Chrome, iCloud Keychain may be under “Save another way”.";
 
+// TWICE tells a user whose passkey this page makes and then signs with that their browser asks for the
+// passkey twice, so that the second prompt, which follows the first on the same page, is expected. A
+// user whose passkey only signs is asked once and is not told this.
+const TWICE = "Your browser asks for your passkey twice: once to make it, and once to sign.";
+
 // askName asks a user who said they are new to cogmer for the name their colleagues will see, which
 // also names their passkey, and runs then with it. The field starts with the name the page that sent
 // the user here gave, or empty, since a guessed name is never presented as one the user chose (D-095,
@@ -397,7 +402,7 @@ function askName(given, then, back) {
   what.replaceChildren(box);
   techRows.replaceChildren();
   tech.hidden = true;
-  head("What should colleagues call you?", `Then your browser makes your passkey. ${SAVE_ADVICE}`);
+  head("What should colleagues call you?", `Then your browser makes your passkey. ${TWICE} ${SAVE_ADVICE}`);
   go.className = "primary";
   go.textContent = "Make my passkey";
   go.hidden = false;
@@ -584,7 +589,7 @@ async function main() {
       // the user back, with what happened.
       const start = (why) => {
         show([]);
-        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs where this machine runs with one tap, shown to you first. ${SAVE_ADVICE}`);
+        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs where this machine runs, shown to you first. ${TWICE} ${SAVE_ADVICE}`);
         out.textContent = why || "";
         go.className = "primary";
         go.textContent = "Make my passkey";

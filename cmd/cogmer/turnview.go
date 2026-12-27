@@ -470,6 +470,7 @@ func (d *Daemon) groupReach(ps []uiPeer, joined []string) []uiPeer {
 			k := machines[p.addr]
 			p.Own, p.Machine = true, k
 			p.Name = firstNonEmpty(names[k].Name, PeerName(k))
+			p.Hosted = names[k].Where == CustodyHosted
 			ownSeen[k] = true
 			out = append(out, p)
 		default:
@@ -483,7 +484,8 @@ func (d *Daemon) groupReach(ps []uiPeer, joined []string) []uiPeer {
 		if k == d.id.PeerID || ownSeen[k] {
 			continue
 		}
-		out = append(out, uiPeer{Name: firstNonEmpty(names[k].Name, PeerName(k)), PeerID: self, Own: true, Machine: k, NoAddress: true})
+		out = append(out, uiPeer{Name: firstNonEmpty(names[k].Name, PeerName(k)), PeerID: self, Own: true, Machine: k, NoAddress: true,
+			Hosted: names[k].Where == CustodyHosted})
 	}
 	for _, u := range order {
 		out = append(out, bestReach(byUser[u]))

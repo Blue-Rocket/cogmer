@@ -101,6 +101,44 @@ func TestFoundingMakesTheCreatorAGuestAndTheRoomsIdentifierHashesTheCreatorAndNo
 	}
 }
 
+// The founder's own view names the founding "you", as its guest list does, whatever name the
+// founding event carries, as a cloud session that founds a room before its lists arrive writes it
+// under the guess a new identity makes. A colleague's view does not name it "you".
+func TestTheFoundersViewNamesTheFoundingYouWhateverNameTheEventCarries(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	id := ana.machine(t, "cloud session")
+	id.UserDisplayName, id.NameChosen = "Someone", false
+	a, rooms := newFounder(t, id, ana, 1)
+	room := rooms[0]
+	if evs := heldEvents(t, a, room.RoomID); len(evs) != 1 || evs[0].UserDisplayName != "Someone" {
+		t.Fatalf("the founding event is %+v, want one carrying the guessed name", evs)
+	}
+	st, err := a.d.snapshot(room)
+	if err != nil || len(st.Events) != 1 {
+		t.Fatalf("the view shows %+v, %v", st.Events, err)
+	}
+	if e := st.Events[0]; e.Label != "you" || !e.Mine || e.Content != "founded the room" {
+		t.Errorf("the founder's view shows the founding as %q by %q (label %q), want it by you", e.Content, e.Display, e.Label)
+	}
+	if len(st.Guests) != 1 || st.Guests[0].Name != "you" {
+		t.Errorf("the founder's guest list is %+v", st.Guests)
+	}
+
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	introduceUsers(t, a, b, room.RoomID)
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	pull(t, b, a)
+	bst, err := b.d.snapshot(room)
+	if err != nil || len(bst.Events) == 0 {
+		t.Fatalf("the colleague's view shows %+v, %v", bst.Events, err)
+	}
+	if e := bst.Events[0]; e.Label == "you" || e.Mine {
+		t.Errorf("the colleague's view names the founding %q, mine %v", e.Label, e.Mine)
+	}
+}
+
 // A machine of an invited user receives the room, and a machine of a colleague who
 // is verified and was never invited is refused (D-045, admission is enforced).
 func TestAnInvitedUsersMachineSyncsAndAnUninvitedOneIsRefused(t *testing.T) {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -97,6 +98,48 @@ func signInWaitingInChrome(t *testing.T) (*machine, *chromeSite, *chromeBrowser)
 
 // signInOffered is a page expression that is true when the page shows its sign-in button, ready.
 const signInOffered = `[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "Sign in with my passkey" && !x.disabled && x.offsetParent)`
+
+// A browser not yet signed in to a session shows the sign-in panel and neither that rooms are loading
+// nor that the user should pick a room from a list, since the page has read nothing, and once signed
+// in it lists the session's room and asks the user to pick one (D-422, a cloud session's page reads
+// nothing until the user's passkey signs in that browser, which admits a key the page keeps).
+func TestChromeASessionsPageWaitingForSignInSaysNothingIsLoadingOrToPick(t *testing.T) {
+	_, c, p, room, base := cloudServing(t)
+	site := newCloudPageSite(t, base)
+	b := openChrome(t, site)
+	b.importPasskey(p.key, b64Strict.EncodeToString([]byte("the user's passkey")), "cloud-user")
+	var link viewLink
+	c.local(t, "/view/link", map[string]string{"room": room.RoomName}, &link)
+	u, err := url.Parse(link.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frag, err := url.ParseQuery(u.Fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frag.Del("r")
+	u.Fragment = frag.Encode()
+	b.open(u.String())
+	b.waitFor("the panel asking to sign in", signInOffered)
+	// The rooms pane is a drawer on a narrow screen, so it is opened to be seen.
+	if _, err := eval[bool](b, `document.body.classList.add("roomsOpen"); true`); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	for _, line := range []string{"Loading rooms\u2026", "Pick a room from the list."} {
+		if visible, err := eval[bool](b, `document.body.innerText.includes(`+jsString(line)+`)`); err != nil || visible {
+			t.Errorf("before sign-in the page shows %q: %v, %v", line, visible, err)
+		}
+	}
+	if _, err := eval[bool](b, `document.body.classList.remove("roomsOpen"); true`); err != nil {
+		t.Fatal(err)
+	}
+	b.click("the page's sign-in button", `//button[normalize-space()="Sign in with my passkey"]`)
+	b.waitFor("the session's room in the rooms pane and the line asking to pick one",
+		`document.getElementById("roomList").style.display !== "none" && [...document.querySelectorAll("#roomList .rname")].some((x) => x.innerText === `+jsString(room.RoomName)+`)`+
+			` && document.body.innerText.includes("Pick a room from the list.")`)
+}
 
 // restart has c's daemon lose what it holds only in memory, as a session whose container's restore
 // starts it again does, and, with forget, the key its sign-in challenges are made with too, as a

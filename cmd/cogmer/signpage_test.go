@@ -347,7 +347,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 21") {
+	if err != nil || !strings.Contains(string(out), "# pass 22") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

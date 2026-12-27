@@ -235,6 +235,11 @@ function read(path){
   // A turn's text is escaped wherever the page handles it. The turn's body arrives as
   // HTML the daemon wrote from it, and the text is only the fallback.
   const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // yourMachine names one of the user's own machines: by the name the user gave it, or, for the
+  // machine an operator hosts for them, whose name is the word hosted, as their hosted machine.
+  const yourMachine=(name,hosted)=>hosted
+    ?(name==='hosted'?'your hosted machine':'your hosted machine \u2018'+name+'\u2019')
+    :'your '+name;
 
   // A turn is built once and never rebuilt, so a tool list the reader opened, or
   // text they selected, survives the next arrival. Only the line naming who wrote
@@ -490,13 +495,15 @@ function read(path){
   }
 
   // In a cloud session, which of the user's machines its colleagues, rooms and machines
-  // came from, and how old they are, or how long it has waited for one to answer.
+  // came from, and how old they are, or how long it has waited for one to answer. The line
+  // names what the lists hold, since "lists" alone says nothing to a user.
   const listsEl=document.getElementById('lists');
   function showLists(state){
     const l=state.lists;
     listsEl.hidden=!l;
     if(!l) return;
-    let t=l.from?'your lists from '+l.from+(l.age?', '+l.age+' old':''):'your lists: none of your machines has answered yet';
+    let t=l.from?'your colleagues, rooms and machines as '+yourMachine(l.from,l.fromHosted)+' had them'+(l.age?' '+l.age+' ago':'')
+      :'your colleagues, rooms and machines: none of your machines has answered yet';
     if(l.refused) t+=' · every machine of yours refused this session, so its turns are not being shared';
     else if(l.waiting) t+=' · waiting '+l.waiting+' for one of your machines';
     listsEl.textContent=t;
@@ -638,7 +645,7 @@ function read(path){
     // A colleague is one line, unreachable only when none of their machines in the room can
     // be reached; the user's own machines are each a line, by name (D-194).
     el.innerHTML=list.map(p=>p.own
-      ? '<span><span class="dot '+(p.online?'live':'down')+'"></span>your '+esc(p.name)
+      ? '<span><span class="dot '+(p.online?'live':'down')+'"></span>'+esc(yourMachine(p.name,p.hosted))
         +(p.online?'':' · '+(p.noAddress?'no address':(p.trying?'unreachable for '+esc(p.trying):esc(p.since))))+'</span>'
       : '<span><span class="dot '+(p.online?'live':'down')+'"></span>'
       +esc(p.name)+(p.online?'':' · '+(p.trying?'unreachable for '+esc(p.trying):esc(p.since)))
@@ -744,7 +751,7 @@ function read(path){
       a.appendChild(node('div','line',r.lastAt?(r.lastBy+', '+ago(r.lastAt)):'no turns yet'));
       const bits=[];
       if(r.removed) bits.push(['warn','you were removed']);
-      if(r.sessions) bits.push(['in',r.sessions===1?'a session here is in it':r.sessions+' sessions here are in it']);
+      if(r.sessions) bits.push(['in',r.sessions===1?'a session of yours is in it':r.sessions+' sessions of yours are in it']);
       if(r.colleagues) bits.push(['',r.reachable+' of '+r.colleagues+(r.colleagues===1?' colleague':' colleagues')+' reachable']);
       if(r.waiting) bits.push(['warn',r.waiting+' not yet given to your assistant']);
       if(r.showOnly) bits.push(['','show only']);

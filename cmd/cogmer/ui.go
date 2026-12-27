@@ -37,8 +37,9 @@ type uiEvent struct {
 	Display  string `json:"userDisplayName"`
 	// Label is what THIS person calls the peer, with the end of their key when the user
 	// gave that name to another key too (D-315), or, for a colleague the user has not
-	// named, their claim with the end of their key (D-316). Empty for your own turns and
-	// for a colleague known only by the name derived from their key (D-094).
+	// named, their claim with the end of their key (D-316). It is "you" for a change to the
+	// room the user made, and empty for the user's own turns and for a colleague known only
+	// by the name derived from their key (D-094).
 	Label string `json:"label"`
 	// Verified is a fact, not a constant. The view marked every remote turn
 	// unverified because it had no way to ask -- a comment written before D-054,
@@ -109,6 +110,10 @@ type uiPeer struct {
 	Own       bool   `json:"own,omitempty"`
 	Machine   string `json:"machine,omitempty"`
 	NoAddress bool   `json:"noAddress,omitempty"`
+	// Hosted is one of this user's own machines that its custody record says an operator hosts,
+	// which the page calls the user's hosted machine, since its name is a word and no machine's
+	// name by itself.
+	Hosted bool `json:"hosted,omitempty"`
 	// Machines is how many of a colleague's machines the line stands for.
 	Machines int `json:"machines,omitempty"`
 
@@ -314,9 +319,15 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// the turns it marks, and neither is ever given to an assistant, so neither is waiting
 		// for one (D-235; D-220, a removal is a notice, and each room's cutoff is an event the
 		// user's machines post).
+		// A change the user made is shown as made by "you", as the guest list names the user, and
+		// never by the name the event carries, which a cloud session that founds a room before its
+		// lists arrive writes while its name is still the guess a new identity makes.
 		if isStructureEventType(e.EventType) {
 			ue.Content = d.structureText(e)
 			ue.NotInSession = false
+			if ue.Mine {
+				ue.Label = "you"
+			}
 		}
 		// A turn held only as an outline is shown as written and not yet fetched, with no text,
 		// and is not waiting for a session, since none can be given it before its text arrives
