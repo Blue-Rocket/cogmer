@@ -2810,19 +2810,21 @@ func daemonBlockedReason() (string, bool) {
 	return "", false
 }
 
-// nameLine says what other people see, and — only while nothing has chosen it —
-// how to change it.
+// nameLine says what other people see, and, only while nothing has chosen a name, how
+// to give one.
 //
-// Both, not one or the other. The name is the literal answer to "who am I", so it
-// is always shown; saying "you chose this" in the other case is noise about
-// something the person already knows. The offer appears exactly while it is true
-// and stops at the first deliberate act (D-186).
+// The name is the literal answer to "who am I", so it is always shown; saying "you
+// chose this" in the other case is noise about something the person already knows. The
+// offer appears exactly while it is true and stops at the first deliberate act (D-186).
+// A guessed name is carried by nothing other people receive (D-097, a pairing string
+// carries a chosen name and never a guessed one; D-461, an event written while the
+// user's name is not chosen carries no name), so the line says they see none.
 func nameLine(id *Identity) string {
 	if id.NameChosen {
 		return fmt.Sprintf("Other people see you as %s.", id.UserDisplayName)
 	}
-	return fmt.Sprintf("Other people see you as %s — that is this computer's username,\n"+
-		commandText("not a name anybody picked. /cogmer:self-name changes it."), id.UserDisplayName)
+	return fmt.Sprintf("Other people see no name of yours yet: %s is this computer's username,\n"+
+		commandText("which nobody picked, so nothing you send carries it. /cogmer:self-name gives one."), id.UserDisplayName)
 }
 
 // runName shows or sets what other people call you.
@@ -2845,7 +2847,9 @@ func runName(args []string) {
 	fmt.Println("colleague who gave you a name of their own still sees theirs.")
 }
 
-// chosenName is the name to publish: none at all while it is only a guess.
+// chosenName is the name to publish, in a pairing string or an event: none at all while it is
+// only a guess (D-097, a pairing string carries a chosen name and never a guessed one; D-461, an
+// event written while the user's name is not chosen carries no name).
 func chosenName(id *Identity) string {
 	if !id.NameChosen {
 		return ""

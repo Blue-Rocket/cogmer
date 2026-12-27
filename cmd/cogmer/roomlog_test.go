@@ -115,7 +115,7 @@ func TestRoomLogShortensATurnWithoutSplittingACharacter(t *testing.T) {
 	out := formatRoomLog(Room{RoomID: "room-1", RoomName: "misty-canyon"}, evs, func(Event) standing { return standingCounts }, "f3nc3f3nc3")
 	var turn roomLogTurn
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "{\"speaker\"") {
+		if strings.Contains(line, "\"sequence\":") {
 			if err := json.Unmarshal([]byte(line), &turn); err != nil {
 				t.Fatalf("the turn is not JSON: %v\n%s", err, line)
 			}

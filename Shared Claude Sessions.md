@@ -786,11 +786,11 @@ they chose. Every colleague is unverified until an invitation link and its reply
 user and the colleague are confirmed. An unverified colleague exchanges nothing, so a name on
 one names nothing the user relies on.
 
-A colleague the user has not named is shown by the name they claim followed by the last
-four characters of their key, such as Sam·3f9A, and by their derived name when no claim of
-theirs is known, so that the user can tell two colleagues who claim one name apart. The view
-asks the user once to name each, offering the name they claim, so that naming them is one
-action.
+A colleague the user has not named is shown by the name they claim on the latest of their
+turns that carries one, followed by the last four characters of their key, such as Sam·3f9A,
+and by their derived name when no claim of theirs is known, so that the user can tell two
+colleagues who claim one name apart. The view asks the user once to name each, offering the
+name they claim, so that naming them is one action.
 
 Where the user is present and the colleague claims a name, as a link or an invitation
 carries, it is offered as the name to give, and nothing is written until the user gives it.
@@ -855,6 +855,14 @@ so that a user adding a machine to the identity they already have is not asked f
 
 A user's display name is the same from every one of their machines, because colleagues
 know one user, and two names for one user would read as two users.
+
+An event written while the user's name is not chosen carries no name, because an event is
+immutable and a guessed name on it would stand for good, in front of every colleague, as a
+claim about the user that nobody made.
+
+A colleague sees an event that carries no name by the name they gave its writer, or as they
+see any colleague they have not named, and its writer sees it as their own, so that no event
+is shown without an author.
 
 Changing the name later is safe. Turns already sent keep the name they carried,
 because events are immutable (section 7), and a label a colleague chose is theirs,
@@ -2925,6 +2933,10 @@ A colleague the receiving user has not named carries no label in the block. The 
 that their display name is their own claim, which the user never gave, and gives it with
 the end of their key only to tell people apart, so that the model never treats a claim
 anybody could make as the name of somebody the user knows.
+
+A turn that carries no display name has no speaker in the block, and the block says which
+of the other names to refer to its writer by, so that the model never reads an empty name
+as somebody's.
 
 ---
 

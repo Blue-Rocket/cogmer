@@ -102,16 +102,17 @@ func TestFoundingMakesTheCreatorAGuestAndTheRoomsIdentifierHashesTheCreatorAndNo
 }
 
 // The founder's own view names the founding "you", as its guest list does, whatever name the
-// founding event carries, as a cloud session that founds a room before its lists arrive writes it
-// under the guess a new identity makes. A colleague's view does not name it "you".
+// founding event carries, which is none when a cloud session founds a room before its lists bring
+// the name its user chose (D-461, an event written while the user's name is not chosen carries no
+// name). A colleague's view does not name it "you".
 func TestTheFoundersViewNamesTheFoundingYouWhateverNameTheEventCarries(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	id := ana.machine(t, "cloud session")
 	id.UserDisplayName, id.NameChosen = "Someone", false
 	a, rooms := newFounder(t, id, ana, 1)
 	room := rooms[0]
-	if evs := heldEvents(t, a, room.RoomID); len(evs) != 1 || evs[0].UserDisplayName != "Someone" {
-		t.Fatalf("the founding event is %+v, want one carrying the guessed name", evs)
+	if evs := heldEvents(t, a, room.RoomID); len(evs) != 1 || evs[0].UserDisplayName != "" {
+		t.Fatalf("the founding event is %+v, want one carrying no name", evs)
 	}
 	st, err := a.d.snapshot(room)
 	if err != nil || len(st.Events) != 1 {

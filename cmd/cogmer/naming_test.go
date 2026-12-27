@@ -136,7 +136,7 @@ func TestAColleagueWithNoLabelIsShownWithTheFingerprint(t *testing.T) {
 		if err := d.members.MarkVerified(p); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "Alice"},
+		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "Alice", NameChosen: true},
 			room.RoomID, "s", EventUserPrompt, "hello", nil); err != nil {
 			t.Fatal(err)
 		}

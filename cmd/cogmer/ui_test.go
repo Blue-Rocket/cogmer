@@ -98,7 +98,7 @@ func TestSnapshotDistinguishesPeersClaimingOneName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, p := range []string{"peer-aaa", "peer-bbb"} {
-		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "David"},
+		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "David", NameChosen: true},
 			room.RoomID, "s", EventUserPrompt, "hello from "+p, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -199,7 +199,7 @@ func TestTheViewCarriesTheNameYouChose(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, p := range []string{named, unnamed} {
-		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "Ec2-user"},
+		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "Ec2-user", NameChosen: true},
 			room.RoomID, "s", EventUserPrompt, "hello", nil); err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ func TestTheUnverifiedMarkerInTheViewIsAFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, p := range []string{verified, stranger} {
-		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "X"},
+		if _, err := store.Append(int64(i+1), &Identity{PeerID: p, UserDisplayName: "X", NameChosen: true},
 			room.RoomID, "s", EventUserPrompt, "hello", nil); err != nil {
 			t.Fatal(err)
 		}

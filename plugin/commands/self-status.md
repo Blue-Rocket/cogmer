@@ -23,9 +23,9 @@ If the section above shows cogmer's output, run nothing.
 Lead with the name other people see, and the room this session is in if it is in one.
 Keep it brief.
 
-If the output says the name is this computer's username rather than one anybody
-picked, mention it once and offer `/cogmer:self-name`. Do not press the point — a
-username is often exactly right.
+If the output says other people see no name yet, because the only name is this
+computer's username, mention it once and offer `/cogmer:self-name`. Do not press the
+point: a username is often exactly right, and keeping it counts as choosing it.
 
 If the output says colleagues cannot reach this machine yet, that is the important part
 and it outranks everything else: no invitation link can be made until they can. Relay the

@@ -27,7 +27,7 @@ func testStore(t *testing.T) *Store {
 
 func seedTeammate(t *testing.T, s *Store, n int) []Event {
 	t.Helper()
-	other := &Identity{PeerID: "peer-alice", UserID: "alice", UserDisplayName: "Alice"}
+	other := &Identity{PeerID: "peer-alice", UserID: "alice", UserDisplayName: "Alice", NameChosen: true}
 	// Continue from whatever is already there: a teammate seeded twice is one
 	// teammate speaking twice, not one restarting its sequence.
 	from, err := s.HighestSequence(other.PeerID)
@@ -122,7 +122,7 @@ func TestConfirmationIsSelfHealing(t *testing.T) {
 // A session is never shown its own events.
 func TestOwnEventsAreNeverOffered(t *testing.T) {
 	s := testStore(t)
-	me := &Identity{PeerID: "peer-me", UserID: "david", UserDisplayName: "David"}
+	me := &Identity{PeerID: "peer-me", UserID: "david", UserDisplayName: "David", NameChosen: true}
 	if _, err := s.Append(1, me, "test", "mine", EventUserPrompt, "my own turn", nil); err != nil {
 		t.Fatal(err)
 	}
