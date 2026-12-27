@@ -412,8 +412,7 @@ func (s *Store) AppendAs(seq int64, id *Identity, removalsSeen []string, room, s
 		Timestamp:    time.Now().UTC().Format(time.RFC3339Nano),
 		UserID:       id.UserID,
 		// A name the user did not choose is never written into an event, which nothing can
-		// change once it is signed (D-461, an event written while the user's name is not chosen
-		// carries no name).
+		// change once it is signed (D-097, a pairing string carries a chosen name and never a guessed one).
 		UserDisplayName: chosenName(id),
 		MachineID:       id.MachineID,
 		OriginSessionID: sessionID,

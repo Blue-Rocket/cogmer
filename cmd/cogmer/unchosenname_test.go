@@ -9,8 +9,7 @@ import (
 
 // A cloud session runs the create its user approved at once, before any machine of the user's has
 // answered its first fetch with the name the user chose, so the founding it signs carries no name,
-// and its turns carry the chosen name once the fetch brings it (D-461, an event written while the
-// user's name is not chosen carries no name).
+// and its turns carry the chosen name once the fetch brings it (D-097, a pairing string carries a chosen name and never a guessed one).
 func TestACloudSessionThatFoundsARoomBeforeItsNameIsChosenSignsTheFoundingWithNoName(t *testing.T) {
 	a := newMachine(t)
 	newCloudUser(t, a)
@@ -118,8 +117,7 @@ func anaEvents(t *testing.T, b *offlinePeer, room Room, anaPeer string) (uiState
 // A colleague the user has not named, whose events carry no name, is shown by the name derived
 // from their key, and once a turn of theirs carries a name, by that claim with the end of their key,
 // on every turn of theirs, a later one with no name included (D-316, a colleague the user has not
-// named is shown by their claim with the end of their key; D-461, an event written while the
-// user's name is not chosen carries no name).
+// named is shown by their claim with the end of their key; D-097, a pairing string carries a chosen name and never a guessed one).
 func TestAColleaguesEventWithNoNameIsShownByTheDerivedNameUntilATurnOfTheirsCarriesOne(t *testing.T) {
 	a, b, room, anaPeer := unnamedFounding(t)
 	derived := PeerName(anaPeer)
@@ -163,7 +161,7 @@ func TestAColleaguesEventWithNoNameIsShownByTheDerivedNameUntilATurnOfTheirsCarr
 
 // The block injected into a colleague's session gives a turn with no name no speaker, and says
 // what stands for it; room-log does the same (D-090, attribution in the injected block is
-// structured; D-461, an event written while the user's name is not chosen carries no name).
+// structured; D-097, a pairing string carries a chosen name and never a guessed one).
 func TestTheInjectedBlockGivesATurnWithNoNameNoSpeakerAndTheNamesThatStandForIt(t *testing.T) {
 	a, b, room, anaPeer := unnamedFounding(t)
 	if _, err := a.d.appendLocal(a.store, room, "s", EventUserPrompt, "no name yet", nil); err != nil {

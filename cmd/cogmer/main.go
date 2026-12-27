@@ -2817,8 +2817,7 @@ func daemonBlockedReason() (string, bool) {
 // chose this" in the other case is noise about something the person already knows. The
 // offer appears exactly while it is true and stops at the first deliberate act (D-186).
 // A guessed name is carried by nothing other people receive (D-097, a pairing string
-// carries a chosen name and never a guessed one; D-461, an event written while the
-// user's name is not chosen carries no name), so the line says they see none.
+// carries a chosen name and never a guessed one), so the line says they see none.
 func nameLine(id *Identity) string {
 	if id.NameChosen {
 		return fmt.Sprintf("Other people see you as %s.", id.UserDisplayName)
@@ -2848,8 +2847,7 @@ func runName(args []string) {
 }
 
 // chosenName is the name to publish, in a pairing string or an event: none at all while it is
-// only a guess (D-097, a pairing string carries a chosen name and never a guessed one; D-461, an
-// event written while the user's name is not chosen carries no name).
+// only a guess (D-097, a pairing string carries a chosen name and never a guessed one).
 func chosenName(id *Identity) string {
 	if !id.NameChosen {
 		return ""

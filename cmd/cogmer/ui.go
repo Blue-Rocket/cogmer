@@ -322,8 +322,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// user's machines post).
 		// A change the user made is shown as made by "you", as the guest list names the user, and
 		// never by the name the event carries, which is the user's name when the event was written,
-		// or none while the name was not chosen (D-461, an event written while the user's name is
-		// not chosen carries no name).
+		// or none while the name was not chosen (D-097, a pairing string carries a chosen name and never a guessed one).
 		if isStructureEventType(e.EventType) {
 			ue.Content = d.structureText(e)
 			ue.NotInSession = false

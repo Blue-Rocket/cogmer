@@ -15,8 +15,7 @@ import (
 
 // reportedNames returns, for each peer, the display name on its latest event in any
 // room on this machine that carries one, since an event written while its user's name
-// was not chosen carries none (D-461, an event written while the user's name is not
-// chosen carries no name). A peer with no event that carries a name has no entry.
+// was not chosen carries none (D-097, a pairing string carries a chosen name and never a guessed one). A peer with no event that carries a name has no entry.
 // The rooms are opened read-only, and a room that cannot be read is skipped, since
 // the list must answer without them.
 func reportedNames(peers []string) map[string]string {

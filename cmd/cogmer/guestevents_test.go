@@ -103,8 +103,7 @@ func TestFoundingMakesTheCreatorAGuestAndTheRoomsIdentifierHashesTheCreatorAndNo
 
 // The founder's own view names the founding "you", as its guest list does, whatever name the
 // founding event carries, which is none when a cloud session founds a room before its lists bring
-// the name its user chose (D-461, an event written while the user's name is not chosen carries no
-// name). A colleague's view does not name it "you".
+// the name its user chose (D-097, a pairing string carries a chosen name and never a guessed one). A colleague's view does not name it "you".
 func TestTheFoundersViewNamesTheFoundingYouWhateverNameTheEventCarries(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	id := ana.machine(t, "cloud session")
