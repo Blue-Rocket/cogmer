@@ -17,7 +17,7 @@ func appendFrom(t *testing.T, d *Daemon, room Room, peer string, seq int64, cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev, err := store.Append(seq, &Identity{PeerID: peer, UserDisplayName: "X"}, room.RoomID, "s", EventUserPrompt, content, nil)
+	ev, err := store.Append(seq, &Identity{PeerID: peer, UserDisplayName: "X", NameChosen: true}, room.RoomID, "s", EventUserPrompt, content, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

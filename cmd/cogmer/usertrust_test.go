@@ -88,7 +88,7 @@ func (u *testUser) machine(t *testing.T, name string) *Identity {
 		t.Fatal(err)
 	}
 	chain := u.chainFor(priv, name)
-	id := &Identity{PeerID: PeerIDFromPublic(pub), UserDisplayName: name, private: priv, User: u.id, Chain: &chain}
+	id := &Identity{PeerID: PeerIDFromPublic(pub), UserDisplayName: name, NameChosen: true, private: priv, User: u.id, Chain: &chain}
 	id.PeerName = PeerName(id.PeerID)
 	return id
 }

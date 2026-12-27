@@ -338,10 +338,10 @@ func TestAnImageEventIsNotATurn(t *testing.T) {
 	d, room := testDaemon(t)
 	other := testUserID(t)
 	store, _ := d.storeFor(room.RoomID)
-	if _, err := store.Append(1, &Identity{PeerID: other, UserDisplayName: "X"}, room.RoomID, "theirs", EventUserPrompt, "a turn", nil); err != nil {
+	if _, err := store.Append(1, &Identity{PeerID: other, UserDisplayName: "X", NameChosen: true}, room.RoomID, "theirs", EventUserPrompt, "a turn", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Append(2, &Identity{PeerID: other, UserDisplayName: "X"}, room.RoomID, "theirs", EventUserImage, "[pasted image 1]", map[string]any{"forEvent": "x"}); err != nil {
+	if _, err := store.Append(2, &Identity{PeerID: other, UserDisplayName: "X", NameChosen: true}, room.RoomID, "theirs", EventUserImage, "[pasted image 1]", map[string]any{"forEvent": "x"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.UndeliveredFor(room.RoomID, "mine")

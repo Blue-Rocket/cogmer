@@ -302,6 +302,38 @@ test('before a passkey is made, the page asks the user to save it in a store tha
   assert.match(hosted.ids.ask.textContent, advice);
 });
 
+test('a user whose passkey the page makes and then signs with is told to expect two prompts, and a user whose passkey only signs is not', async () => {
+  const twice = /Your browser asks for your passkey twice: once to make it, and once to sign\./;
+  // A new user, before the passkey is made.
+  const page = await load(browser({ get: cancelled, create: cancelled }));
+  assert.doesNotMatch(page.ids.ask.textContent, twice);
+  await page.press('I am new to cogmer');
+  assert.deepEqual(labels(page), ['Make my passkey']);
+  assert.match(page.ids.ask.textContent, twice);
+  // A hosted machine's claim, which makes the user's first passkey and signs with it on one page.
+  const hosted = await load(browser({ get: cancelled, create: cancelled, ret: 'https://ann.example.test/' }));
+  assert.deepEqual(labels(hosted), ['Make my passkey']);
+  assert.match(hosted.ids.ask.textContent, twice);
+  // A remembered user who signs with the passkey they have.
+  const remembered = { user: 'p256:Ag@example.test', credential: 'Y3JlZA', machines: ['other'] };
+  const back = await load(browser({ remembered, get: cancelled, create: cancelled }));
+  assert.doesNotMatch(back.ids.ask.textContent, twice);
+  await back.press('Continue with my passkey');
+  assert.deepEqual(labels(back), ['Sign with my passkey']);
+  assert.doesNotMatch(back.ids.ask.textContent, twice);
+  // A user who says they have a passkey.
+  const has = await load(browser({ get: cancelled, create: cancelled }));
+  await has.press('I already have a cogmer passkey');
+  assert.deepEqual(labels(has), ['Sign with my passkey']);
+  assert.doesNotMatch(has.ids.ask.textContent, twice);
+  // The account service's join of a hosted machine, which only signs.
+  const join = await load(browser({ get: cancelled, create: cancelled, hash: joinHash() }));
+  assert.doesNotMatch(join.ids.ask.textContent, twice);
+  await join.press('Continue with my passkey');
+  assert.deepEqual(labels(join), ['Sign with my passkey']);
+  assert.doesNotMatch(join.ids.ask.textContent, twice);
+});
+
 test('the page names the wake host and the relay of the domain it is served from, not cogmer\'s', async () => {
   const page = browser({ get: cancelled, create: cancelled });
   const shown = { 'code.domain': [element()], 'code.wake': [element()], 'code.relay': [element()] };

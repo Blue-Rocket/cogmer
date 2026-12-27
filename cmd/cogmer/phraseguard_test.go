@@ -33,7 +33,7 @@ func phraseStateDir(t *testing.T) (string, map[string]string) {
 // room database.
 func beforeUsersStateDir(t *testing.T) (string, map[string]string) {
 	t.Helper()
-	return earlierStateDir(t, &Identity{PeerID: testMachine(t).PeerID, UserID: "ann", UserDisplayName: "Ann", MachineID: "desk"}, nil)
+	return earlierStateDir(t, &Identity{PeerID: testMachine(t).PeerID, UserID: "ann", UserDisplayName: "Ann", NameChosen: true, MachineID: "desk"}, nil)
 }
 
 // earlierStateDir writes id and the files every earlier release left, with the extra files, and

@@ -33,7 +33,7 @@ func bareMachine(t *testing.T) *Identity {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := &Identity{PeerID: PeerIDFromPublic(pub), UserDisplayName: "Alice", private: priv}
+	id := &Identity{PeerID: PeerIDFromPublic(pub), UserDisplayName: "Alice", NameChosen: true, private: priv}
 	id.PeerName = PeerName(id.PeerID)
 	return id
 }

@@ -27,10 +27,11 @@ This name is seen only by other people — it travels with every turn they recei
 with every invitation link handed to a colleague. The user never sees it on their own
 turns, which is why it can sit wrong for weeks without anybody noticing.
 
-If the output says the name is the computer's username rather than one anybody
-picked, say so plainly and offer to set it. Do not pick one for them. A username is
-often right and often not: "David" needs no changing, "Ec2-user" reads to a colleague
-as a claim about a person.
+If the output says other people see no name yet, because the only name is the
+computer's username, say so plainly and offer to set it. Nothing they send carries a
+name until they do. Do not pick one for them. A username is often right and often not:
+"David" needs no changing, and "Ec2-user" would read to a colleague as a claim about a
+person.
 
 If they set one, be clear about what did not change: turns already sent keep the name
 they were sent with, and a colleague who gave them a name of their own still sees

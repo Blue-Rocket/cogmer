@@ -37,8 +37,10 @@ type uiEvent struct {
 	Display  string `json:"userDisplayName"`
 	// Label is what THIS person calls the peer, with the end of their key when the user
 	// gave that name to another key too (D-315), or, for a colleague the user has not
-	// named, their claim with the end of their key (D-316). Empty for your own turns and
-	// for a colleague known only by the name derived from their key (D-094).
+	// named, their claim with the end of their key (D-316). It is "you" for a change to the
+	// room the user made and for a turn of the user's own that carries no name, and empty for
+	// the user's other turns and for a colleague known only by the name derived from their key
+	// (D-094).
 	Label string `json:"label"`
 	// Verified is a fact, not a constant. The view marked every remote turn
 	// unverified because it had no way to ask -- a comment written before D-054,
@@ -109,6 +111,10 @@ type uiPeer struct {
 	Own       bool   `json:"own,omitempty"`
 	Machine   string `json:"machine,omitempty"`
 	NoAddress bool   `json:"noAddress,omitempty"`
+	// Hosted is one of this user's own machines that its custody record says an operator hosts,
+	// which the page calls the user's hosted machine, since its name is a word and no machine's
+	// name by itself.
+	Hosted bool `json:"hosted,omitempty"`
 	// Machines is how many of a colleague's machines the line stands for.
 	Machines int `json:"machines,omitempty"`
 
@@ -314,9 +320,22 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// the turns it marks, and neither is ever given to an assistant, so neither is waiting
 		// for one (D-235; D-220, a removal is a notice, and each room's cutoff is an event the
 		// user's machines post).
+		// A change the user made is shown as made by "you", as the guest list names the user, and
+		// never by the name the event carries, which is the user's name when the event was written,
+		// or none while the name was not chosen (D-097, a pairing string carries a chosen name and never a guessed one).
 		if isStructureEventType(e.EventType) {
 			ue.Content = d.structureText(e)
 			ue.NotInSession = false
+			if ue.Mine {
+				ue.Label = "you"
+			}
+		}
+		// A turn of the user's own that carries no name is shown as theirs by "you". A colleague's
+		// with no label and no name is shown by the name derived from their key, which the page and
+		// the export put in its place (D-094, the name you chose leads in the view; D-316, a
+		// colleague the user has not named is shown by their claim with the end of their key).
+		if ue.Mine && ue.Label == "" && ue.Display == "" {
+			ue.Label = "you"
 		}
 		// A turn held only as an outline is shown as written and not yet fetched, with no text,
 		// and is not waiting for a session, since none can be given it before its text arrives
@@ -735,12 +754,22 @@ func exportMarkdown(st uiState, at time.Time) string {
 		if e.NotFetched != "" {
 			continue
 		}
-		who := firstNonEmpty(e.Label, e.Display)
+		who, derived := firstNonEmpty(e.Label, e.Display), false
+		if who == "" {
+			// A turn with no name, from a colleague the user has not named and who claims no
+			// name, is shown by the name derived from their key, and only once (D-094).
+			who, derived = e.PeerName, true
+		}
 		if e.EventType == "ASSISTANT_MESSAGE" {
 			who = "Assistant, " + who
 		}
 		fmt.Fprintf(&b, "\n## %s, %s", who, e.At)
-		if !e.Mine {
+		switch {
+		case e.Mine:
+		case derived && !e.Verified:
+			b.WriteString(" (unverified)")
+		case derived:
+		default:
 			fmt.Fprintf(&b, " (%s", e.PeerName)
 			if !e.Verified {
 				b.WriteString(", unverified")
