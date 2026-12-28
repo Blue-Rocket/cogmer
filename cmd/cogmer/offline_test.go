@@ -31,6 +31,13 @@ const sharedTestAddress = "cr://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@rela
 
 func newOfflinePeer(t *testing.T, roomID, roomName string) *offlinePeer {
 	t.Helper()
+	return newOfflinePeerOf(t, roomID, roomName, nil)
+}
+
+// newOfflinePeerOf is newOfflinePeer for a machine of the given user, or of a user of its own when
+// u is nil.
+func newOfflinePeerOf(t *testing.T, roomID, roomName string, u *testUser) *offlinePeer {
+	t.Helper()
 	// Everything below is opened while HOME points at this peer's directory.
 	// Nothing may re-resolve it afterwards, because the next peer moves it.
 	setHome(t, t.TempDir())
@@ -55,7 +62,9 @@ func newOfflinePeer(t *testing.T, roomID, roomName string) *offlinePeer {
 	// Each peer is a machine of a passkey user of its own, since a machine of the general
 	// release takes part only as one (D-370, a passkey user counts only with a stamp from
 	// cogmer's stamp service).
-	u := newTestUser(t)
+	if u == nil {
+		u = newTestUser(t)
+	}
 	id := u.machine(t, "machine")
 	if err := m.Invite(roomID, id.Peer()); err != nil {
 		t.Fatal(err)

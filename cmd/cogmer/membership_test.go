@@ -489,8 +489,9 @@ func TestAForgottenRoomDoesNotCollectSessions(t *testing.T) {
 	}
 }
 
-// Leaving is a pause, not a door closing behind you (D-071). Three things it must
-// not do, each stated because each was either wrong or nearly wrong.
+// Leaving is not a door closing behind you (D-071): the session may come back to the
+// room it left. Three things it must not do, each stated because each was either wrong
+// or nearly wrong.
 func TestLeavingDoesNotForecloseReturn(t *testing.T) {
 	m := testMembership(t)
 	self := testMachine(t)

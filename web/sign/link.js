@@ -19,6 +19,8 @@ const START = 'https://' + SITE + '/start';
 const ASK_WITHIN = 8000;
 const MACHINES = 4;
 const $ = (id) => document.getElementById(id);
+// ROOM_PAGE is the form of a room's page on a computer, at its loopback address.
+const ROOM_PAGE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/room\/[^\/?#]+$/;
 
 // A page opened at #resume is the invitation its opener left to set an identity up, which the page
 // kept in this browser.
@@ -40,8 +42,19 @@ function showReply(res) {
     $('copyReply').onclick = () => navigator.clipboard.writeText(res.reply).then(() => { $('copyReply').textContent = 'Copied'; });
     $('reply').hidden = false;
   } else {
+    // What the page said to check before the tap is done with, so it gives way to what happened.
+    $('notes').replaceChildren();
     $('ask').textContent = res.added + ' is added to ' + res.roomName;
     note('The invitation goes to their machines now, and they join when they choose.', '');
+    // The computer that made the invitation names its room's page, at its loopback address, which is
+    // on this browser's computer, since this browser signed for that machine on its own page there.
+    if (typeof res.roomPage === 'string' && ROOM_PAGE.test(res.roomPage)) {
+      const a = document.createElement('a');
+      a.className = 'button';
+      a.href = res.roomPage;
+      a.textContent = 'Open ' + res.roomName;
+      $('notes').appendChild(a);
+    }
   }
   for (const id of ['passkey', 'new']) $(id).hidden = true;
 }

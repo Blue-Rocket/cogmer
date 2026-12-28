@@ -50,6 +50,8 @@ commands and ask which the user wants.
 | `room-create` | `create [--show-only] [--another]` |
 | `room-join` | `join <room> [--show-only]` |
 | `room-leave` | `leave` |
+| `room-pause` | `pause` |
+| `room-resume` | `resume` |
 | `room-list` | `rooms` |
 | `room-status` | `guests` |
 | `room-log` | `log` |

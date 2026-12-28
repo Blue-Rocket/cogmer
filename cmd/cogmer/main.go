@@ -117,6 +117,10 @@ func main() {
 		runLinkCommand(os.Args[2])
 	case "leave":
 		runLeave()
+	case "pause":
+		runPause()
+	case "resume":
+		runResume()
 	case "guests":
 		runGuests()
 	case "invite":
@@ -196,6 +200,8 @@ Rooms — per room, repeated as often as you like:
   cogmer start           Set up your identity here, or in a cloud session print the link that approves it
   cogmer create          Create a room
   cogmer join <room>     Put this session in a room, from its invitation or its name
+  cogmer pause           Stop this session sending its turns to its room; it still receives
+  cogmer resume          Let this session send its turns again, from the next turn
   cogmer leave           Take this session out of its room
   cogmer guests          List who may enter this session's room
   cogmer invite <peer>   Admit a known peer   (inside the room's session)
@@ -1401,7 +1407,7 @@ func runCreateRoom(args []string) {
 		}
 		bindInvokingSession(m, r)
 		fmt.Printf("%s\n", watchLine(r.RoomName))
-		fmt.Println("\ninvite someone you have paired with:")
+		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
 }
@@ -1739,7 +1745,7 @@ func runJoin(args []string) {
 			fmt.Print(showOnlyNote(r))
 		}
 		if host != "" {
-			fmt.Printf("admitted %s, who invited you.\n", m.calledOrKey(host))
+			fmt.Printf("you share %s with %s, who invited you.\n", r.RoomName, m.calledOrKey(host))
 			if !m.IsVerified(host) {
 				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet.\n")
 				fmt.Print(unverifiedAdvice(m.calledOrKey(host)))
@@ -1750,6 +1756,7 @@ func runJoin(args []string) {
 		}
 		fmt.Println("Other sessions are unaffected: a session is in a room because someone put")
 		fmt.Println("it there, and cannot be moved once it has been told something.")
+		fmt.Print(sharingChoices())
 	})
 }
 
@@ -1777,12 +1784,15 @@ func runLeave() {
 			fmt.Printf("%v\n", err)
 			return
 		}
-		fmt.Printf("this session has left %s. It stops capturing and stops receiving.\n", room.RoomName)
+		fmt.Printf("this session has left %s. It stops sending its turns and stops receiving colleagues'.\n", room.RoomName)
+		fmt.Printf(commandText("To keep its turns to itself and still receive colleagues', rejoin with /cogmer:room-join %s\n"), room.RoomName)
+		fmt.Print(commandText("and run /cogmer:room-pause; /cogmer:room-resume shares its turns again.\n\n"))
 		fmt.Println("Nothing is hidden or undone: the room's history is unchanged, still readable")
 		fmt.Printf(commandText("with /cogmer:room-log, and still shown at http://%s.\n"), addr())
 		fmt.Println("What you already published stays in the room; leaving does not un-say it.")
 		fmt.Printf("\nThis session may rejoin %s. It may not join a different one — what it has\n", room.RoomName)
 		fmt.Println("been told cannot be withdrawn from its context.")
+
 	})
 }
 
@@ -1807,6 +1817,7 @@ func runGuests() {
 		}
 		renderGuests(os.Stdout, r.RoomName, rows, reach, self, up)
 		renderRemoval(os.Stdout, removal, removed, refusing)
+		fmt.Print("\n" + sharingStatus(m, sessionID()))
 	})
 }
 

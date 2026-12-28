@@ -84,6 +84,13 @@ type syncResponse struct {
 	// a user holds the structure of the user's ordinary rooms; D-103, a room's sync targets are the
 	// machines from which a session has joined it and the default machine of each guest).
 	HoldsNoTurns bool `json:"holdsNoTurns,omitempty"`
+	// Sessions is how many of the answering machine's own sessions are in the room, and how many
+	// of those are paused, as they are at the moment of the answer, and is absent when none is in
+	// the room. Only the machine a session runs on reports it. The asker holds it in memory as it
+	// holds whether the machine answers, and an older daemon ignores it (D-462, pausing makes a
+	// session's turns private while the session goes on receiving its room), as presence is held
+	// (D-133, presence is not membership).
+	Sessions *sessionsReport `json:"sessions,omitempty"`
 }
 
 // handleSync answers with what the caller is missing. It is a pull: a peer asks,
@@ -317,7 +324,8 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	if len(dropped) == 0 {
 		dropped = nil
 	}
-	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more, Dropped: dropped, Outside: outside, Before: before})
+	writeJSON(w, syncResponse{Protocol: wireVersion, RoomID: room.RoomID, Events: out, More: more, Dropped: dropped, Outside: outside, Before: before,
+		Sessions: d.sessionsHere(room.RoomID)})
 }
 
 func peerList() []string {
@@ -824,6 +832,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 
 	d.markPeerSeen(addr)
 	d.noteRoomAnswered(room.RoomID)
+	d.noteSessions(room.RoomID, answeringMachine(resp), out.Sessions)
 	d.notePeerDropped(addr, room.RoomID, out.Dropped)
 	// A colleague's machine that holds the room only for its structure is no sync target for its
 	// turns, and is asked again only once its own request for the room's turns records it (D-103).

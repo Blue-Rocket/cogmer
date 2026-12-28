@@ -186,7 +186,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	if out, _ := run("s1", "peers"); !strings.Contains(out, "No colleagues yet") {
 		t.Errorf("a refused join recorded a peer:\n%s", out)
 	}
-	if out, code := run("s1", "join", invitation("misty-canyon", stranger), "Hal"); code != 0 || !strings.Contains(out, "admitted Hal") {
+	if out, code := run("s1", "join", invitation("misty-canyon", stranger), "Hal"); code != 0 || !strings.Contains(out, "with Hal, who invited you") {
 		t.Errorf("joining with a name: exit %d\n%s", code, out)
 	}
 
@@ -203,7 +203,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	if code == 0 || !strings.Contains(out, "They call themselves Iris") || !strings.Contains(out, "brisk-harbor") {
 		t.Errorf("joining from an inviter whose claim is known: exit %d\n%s", code, out)
 	}
-	if out, code := run("s2", "join", invitation("brisk-harbor", iris), "Iris"); code != 0 || !strings.Contains(out, "admitted Iris") {
+	if out, code := run("s2", "join", invitation("brisk-harbor", iris), "Iris"); code != 0 || !strings.Contains(out, "with Iris, who invited you") {
 		t.Errorf("joining with the name given: exit %d\n%s", code, out)
 	}
 
@@ -216,7 +216,7 @@ func TestJoiningFromAnUnrecordedInvitersInvitationNamesThem(t *testing.T) {
 	if out, code := run("s3", "join", invitation("still-pond", quiet), "Hal"); code == 0 || !strings.Contains(out, "Hal") {
 		t.Errorf("a name another key has was given to a known inviter: exit %d\n%s", code, out)
 	}
-	if out, code := run("s3", "join", invitation("still-pond", quiet), "Quinn"); code != 0 || !strings.Contains(out, "admitted Quinn") {
+	if out, code := run("s3", "join", invitation("still-pond", quiet), "Quinn"); code != 0 || !strings.Contains(out, "with Quinn, who invited you") {
 		t.Errorf("a known inviter with no name was not named: exit %d\n%s", code, out)
 	}
 

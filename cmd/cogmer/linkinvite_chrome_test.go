@@ -5,7 +5,9 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,6 +70,15 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 		`document.body.innerText.includes("Add Ben to `+room.RoomName+`?")`)
 	inviter.click("the confirmation", `//button[normalize-space()="Yes, add them, with my passkey"]`)
 	inviter.waitFor("the page saying Ben is added", `document.body.innerText.includes("Ben is added to `+room.RoomName+`")`)
+	// The page leads back to the room's page on the inviting computer, and no longer shows what to
+	// check before the tap.
+	back, err := eval[string](inviter, `(() => { const a = [...document.querySelectorAll("a.button")].find((x) => x.innerText.trim() === `+jsString("Open "+room.RoomName)+`); return a ? a.href : ""; })()`)
+	if want := "http://" + addr() + "/room/" + room.RoomName; err != nil || back != want {
+		t.Errorf("the page leads back to %q (%v), want %q", back, err, want)
+	}
+	if shown, _ := eval[string](inviter, `document.body.innerText`); strings.Contains(shown, "Confirm only") {
+		t.Errorf("the page still says what to check before the tap: %q", shown)
+	}
 	if a.d.members.VerifiedBy(b.d.id.User) != verifiedByLink {
 		t.Error("the inviting machine did not record the colleague as verified by link")
 	}
@@ -75,6 +86,68 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 		if held, err := webauthnUses(br); err != nil || held != 1 {
 			t.Errorf("Chrome's authenticator gave %d assertions, want the one tap (%v)", held, err)
 		}
+	}
+}
+
+// A colleague new to cogmer opens an invitation link, takes a computer of their own, and makes their
+// identity on that computer's page, where the signing page's one tap approves the machine and the
+// invitation together. Back on the computer's page, the page opens the invitation's page again, which
+// has the new machine take the acceptance and shows the reply to send back, with no second
+// confirmation: the passkey is made once and signs once (D-404, an invitation link and its reply
+// verify two colleagues over a channel they trust, with no call; D-397, a first run's records are
+// signed by one passkey assertion over a record that names each of their hashes).
+func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRunsOneTap(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	b := newMachine(t)
+	_, _, base := useTestRelay(t)
+	for _, m := range []*machine{a, b} {
+		l := listenRelay(base, m.d.id.private, true)
+		t.Cleanup(func() { _ = l.Close() })
+		go m.d.ServeReads(l.View())
+		select {
+		case <-l.first:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a machine did not register with the relay")
+		}
+	}
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := newCloudPageSite(t, base)
+	// The colleague's computer serves its own page on loopback, as its daemon does.
+	local := httptest.NewServer(b.d.LocalRoutes())
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+
+	br := openChrome(t, site)
+	br.open(invitation)
+	br.waitFor("the choices for someone new to cogmer", `!document.getElementById("new").hidden`)
+	br.click("a computer of their own", `//a[@id="ownComputer"]`)
+	br.waitFor("the start page the link leads to", `location.origin === `+jsString("https://"+testDomain))
+	br.open(local.URL + "/identity")
+	br.click("the computer's page's button", `//button[@id="make"]`)
+	br.click("the signing page's first choice", `//button[@id="go" and starts-with(normalize-space(), "I am new to cogmer")]`)
+	br.do("naming the colleague", chromedp.SendKeys(chromedp.CSS(`#name`), "Ben"))
+	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
+	br.waitFor("the one tap that approves the machine and the invitation",
+		`document.body.innerText.includes("One tap approves your machine and the invitation")`)
+	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
+	br.waitFor("the reply to send back, with no second confirmation", `document.body.innerText.includes("Send this reply back")`)
+	reply, err := eval[string](br, `document.getElementById("replyLink").textContent`)
+	if err != nil || !isLinkArg(reply, linkKindReply) {
+		t.Fatalf("the page shows the reply %q (%v)", reply, err)
+	}
+	if b.d.members.VerifiedBy(a.d.id.User) != verifiedByLink {
+		t.Error("the colleague's new machine did not record the inviting user as verified by link")
+	}
+	br.mu.Lock()
+	made, used := br.made, br.used
+	br.mu.Unlock()
+	if made != 1 || used != 1 {
+		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 1: the passkey and the first run's one tap", made, used)
 	}
 }
 
@@ -114,6 +187,10 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	inviter.waitFor("the room's invitation by link", `!!document.evaluate(`+jsString(invite)+`, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`)
 	inviter.click("Invite a colleague by link", invite)
 	inviter.waitFor("the field for the colleague's name", `!!document.getElementById("inviteName")`)
+	// The name field has a label, which names it to a screen reader.
+	if labelled, err := eval[string](inviter, `(() => { const f = document.getElementById("inviteName"); return f && f.labels && f.labels.length ? f.labels[0].innerText : ""; })()`); err != nil || !strings.Contains(labelled, "What do you call the colleague") {
+		t.Errorf("the name field is labelled %q (%v)", labelled, err)
+	}
 	inviter.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	inviter.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
 	inviter.waitFor("the link and the invitation awaiting a reply", `(() => { const i = document.getElementById("invite");

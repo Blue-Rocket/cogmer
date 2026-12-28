@@ -78,7 +78,9 @@ stop.
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
 | `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back |
-| `room-leave` | take this session out of its room; it may rejoin the same room later |
+| `room-pause` | stop sending this session's turns to its room while colleagues' turns still arrive; what it does while paused is never sent, even after `room-resume` |
+| `room-resume` | send this session's turns to its room again, from the next turn |
+| `room-leave` | take this session out of its room, so that it neither sends nor receives; it may rejoin the same room later |
 | `room-invite <peer>` | admit a colleague you have verified to this room; given a name no colleague of yours has, print an invitation link for them, which the room's page also makes with Invite a colleague by link; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
 | `room-revoke <peer>` | withdraw a peer's admission to this room |
 | `room-status` | the room this session is in, and who is in it |
@@ -196,6 +198,10 @@ not be unpacked, so that a session asked why a command does not work answers fro
   holds none of the room's turns, so that the colleague's machine stops asking it. When it marks
   where a removed machine's turns stop counting in a room none of your machines keeps the turns
   of, it sends that mark to the room's colleagues, and nothing else of the room.
+- When a colleague's machine asks yours for a room, your machine's answer says how many of its
+  own sessions are in the room and how many of those are paused, and nothing about why or since
+  when. The colleague's machine keeps that only in memory, shows "paused" beside your machine while
+  it can reach it, and forgets it when it cannot.
 - Everything your machine sends carries the record that ties it to you, which your passkey and
   this machine both signed: your identifier, this machine's name and number, and where you said it
   runs. Your own machines also send each other those records of each of your machines, which

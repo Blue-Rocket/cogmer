@@ -36,7 +36,8 @@ If the sections above show cogmer's output, run nothing.
 
 ## Your task
 
-Summarize in a few lines: which room this session is in, and who may enter it.
+Summarize in a few lines: which room this session is in, who may enter it, and whether this
+session is sharing its turns or is paused, as the output's last line says.
 Mark anyone unverified as unverified — their turns are not being exchanged.
 
 If the output says THIS MACHINE CANNOT BE REACHED, say that before anything else, and

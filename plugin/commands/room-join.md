@@ -21,7 +21,9 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
-Report what the output says, in one or two lines.
+Report what the output says, in one or two lines, and then give the output's two lines
+about pausing and leaving as they are: `/cogmer:room-pause` keeps this session's turns to itself
+while colleagues' turns still arrive, and `/cogmer:room-leave` stops both.
 
 If the output says the room is show-only, say what that means in a few words: its
 conversation appears in the room view and none of it is given to their agent, that
