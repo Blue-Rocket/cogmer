@@ -81,6 +81,14 @@ func (d *Daemon) keepAcceptedOffer(o Offer, now time.Time) bool {
 		log.Printf("offer: %s was not kept on this machine: %v", o.RoomName, err)
 		return false
 	}
+	// The room goes on the user's room list with this machine as one that joined it, as a session's
+	// join puts it there, so that the user's other machines hold its structure and a later default
+	// keeps it as it keeps every ordinary room of the user's (D-442, every non-cloud machine of a user
+	// holds the structure of the user's ordinary rooms; D-443, the user's first machine is their
+	// default machine until the user designates another).
+	if err := d.members.RecordRoomOnList(id, o.RoomID, o.RoomName, withMachine(id.PeerID)); err != nil {
+		log.Printf("offer: %s was kept here, but your other machines were not told: %v", o.RoomName, err)
+	}
 	log.Printf("OFFER %s from %s — this machine is your default, so it joins the room and keeps its turns; no session joins until you bring one in",
 		o.RoomName, PeerName(o.Host))
 	return true

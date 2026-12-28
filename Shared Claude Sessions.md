@@ -3703,7 +3703,8 @@ subscription, and it starts it in the background so that the session is never he
 
 A user who runs `/cogmer:self-status` or `/cogmer:self-doctor` is told the one step to take next on
 the way to a first shared room: to create or join a room, to invite a colleague, to open the reply
-link an invited colleague sends back. A user is told the step the daemon's page shows open. A
+link an invited colleague sends back, or to wait for a colleague whose invitation they accepted to let
+them in. A user is told the step the daemon's page shows open. A
 user whose room already has a colleague in it is
 told nothing, so that a fresh install never leaves a user guessing what comes next, and a user past
 it is never nagged.

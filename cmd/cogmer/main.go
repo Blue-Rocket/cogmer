@@ -1137,9 +1137,8 @@ func runPeers() {
 		for _, c := range m.NameClashes() {
 			fmt.Printf("\n%s\n", clashNotice(m, c))
 		}
-		// Named, not counted. The usual room has two people in it, so a tally is
-		// always one and says nothing; what a person can act on is which
-		// colleague it is and what to type (D-188).
+		// Named, not counted. A tally of withheld rooms gives the user nothing to act on;
+		// which colleague it is and what to type do (D-188).
 		for _, who := range unfinished {
 			fmt.Print(unverifiedAdvice(who))
 		}

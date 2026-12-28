@@ -128,9 +128,10 @@ func TestTwoDesignationsMadeAtOnceSettleOnTheLowerHashEverywhere(t *testing.T) {
 	}
 }
 
-// A cloud session never takes itself as the default, whether its daemon runs a task's chain or
-// runs in a cloud container, and a designation naming a cloud task's key is no default (D-443, the user's first machine is their default machine;
-// D-230, a cloud task or a cloud session is never a machine of the user's own).
+// A cloud session never takes itself as the default, whether its daemon runs a task's chain or runs
+// in a cloud container, and a designation naming a cloud task's key is no default (D-230, a cloud
+// task or a cloud session is never a machine of the user's own; D-443, the user's first machine is
+// their default machine).
 func TestACloudSessionNeverTakesItselfTheDefault(t *testing.T) {
 	u := newTestUser(t)
 	here := u.machine(t, "laptop")

@@ -469,13 +469,13 @@ type designateRequest struct {
 
 // handleDesignateDefault records the machine the user chose on the machines page as their default,
 // as an entry of the user's lists one more than the highest counter seen for it, so that it
-// outranks every designation this machine holds (D-443, the user's first machine is their default
-// machine until the user designates another; D-228, a user's colleagues, verifications, labels and
-// rooms belong to the user). Any machine of the user's that counts can be chosen, a hosted machine
-// the user declined as the default when it was added among them, and a cloud session, which is
-// none of the user's machines, cannot (D-230, a cloud task or a cloud session is never a machine of
-// the user's own). The user's other machines take the designation at the next exchange of the
-// lists, which this machine starts at once.
+// outranks every designation this machine holds (D-228, a user's colleagues, verifications, labels
+// and rooms belong to the user; D-443, the user's first machine is their default machine until the
+// user designates another). Any machine of the user's that counts can be chosen, a hosted machine
+// the user declined as the default when it was added among them, and a cloud session, which is none
+// of the user's machines, cannot (D-230, a cloud task or a cloud session is never a machine of the
+// user's own). The user's other machines take the designation at the next exchange of the lists,
+// which this machine starts at once.
 func (d *Daemon) handleDesignateDefault(w http.ResponseWriter, r *http.Request) {
 	var req designateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

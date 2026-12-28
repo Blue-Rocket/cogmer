@@ -30,17 +30,16 @@ import (
 // made to follow the merged lists whenever new changes arrive. A machine with no user
 // identity writes no change, and behaves as it did before lists were copied.
 
-// The entries of the user's lists. A colleague's are colleague:<id>:label,
-// colleague:<id>:verified, colleague:<id>:forgotten and colleague:<id>:endpoints; a
-// room's are room:<id>:name, room:<id>:offer, room:<id>:cloud and
-// room:<id>:machine:<machine-key>. The user's default machine is the entry default, whose
-// value is the machine's key, and a hosted machine the user declined as the default is
-// declined-default:<machine-key> (D-443, the user's first machine is their default machine
-// until the user designates another; D-439, a user with an identity gets a hosted machine
-// through the account service, whose add page offers it as the default).
-// A peer identifier holds a colon (ed25519:...) and a room identifier does not, so
-// a colleague's entry splits at its last colon, since no field of a colleague holds
-// one, and a room's at the first colon after room:, since a machine's field does.
+// The entries of the user's lists. A colleague's are colleague:<id>:label, colleague:<id>:verified,
+// colleague:<id>:forgotten and colleague:<id>:endpoints; a room's are room:<id>:name,
+// room:<id>:offer, room:<id>:cloud and room:<id>:machine:<machine-key>. The user's default machine
+// is the entry default, whose value is the machine's key, and a hosted machine the user declined as
+// the default is declined-default:<machine-key> (D-439, a user with an identity gets a hosted
+// machine through the account service, whose add page offers it as the default; D-443, the user's
+// first machine is their default machine until the user designates another). A peer identifier
+// holds a colon (ed25519:...) and a room identifier does not, so a colleague's entry splits at its
+// last colon, since no field of a colleague holds one, and a room's at the first colon after room:,
+// since a machine's field does.
 const (
 	entryColleague = "colleague:"
 	entryRoom      = "room:"
@@ -627,19 +626,19 @@ func (m *Membership) recordListedMachines(id *Identity, roomID string) error {
 
 // recordGuestMachines has the user's default machine record, as an ordinary room's machines, the
 // colleagues' machines the user's cloud sessions there reported syncing with, so that its poll
-// fetches the room from them, a room only those sessions wrote in included, after every session
-// has ended (D-443, the user's first machine is their default machine, which fetches each room's
-// turns from the user's machines that hold them or from the room's guests; D-450, the machine that
-// answers a cloud task's fetch of the lists writes the task's rooms onto them). A machine is
-// recorded at the address the entry gives, or else at its domain's relay by its key, and only when
-// this machine holds no address of it. Only a colleague this machine knows is recorded, since a
-// cloud session's report adds no colleague, and while the room's guest list has not arrived the
-// colleague is recorded as its guest, as the colleague who offered a room is (JoinFromList), and
-// the guest list replaces that once it arrives. Every other machine of the user's, a cloud session
-// included, leaves them alone: they are none of the user's machines (D-230), and a machine that
-// holds a room only for its structure asks only the user's own machines (D-442, every non-cloud
-// machine of a user holds the structure of the user's ordinary rooms). An enclave records none,
-// since the default joins no enclave for being the default.
+// fetches the room from them, a room only those sessions wrote in included, after every session has
+// ended (D-450, the machine that answers a cloud task's fetch of the lists writes the task's rooms
+// onto them; D-443, the user's first machine is their default machine, which joins every ordinary
+// room and keeps its turns). A machine is recorded
+// at the address the entry gives, or else at its domain's relay by its key, and only when this
+// machine holds no address of it. Only a colleague this machine knows is recorded, since a cloud
+// session's report adds no colleague, and while the room's guest list has not arrived the colleague
+// is recorded as its guest, as the colleague who offered a room is (JoinFromList), and the guest
+// list replaces that once it arrives. Every other machine of the user's, a cloud session included,
+// leaves them alone: they are none of the user's machines (D-230), and a machine that holds a room
+// only for its structure asks only the user's own machines (D-442, every non-cloud machine of a
+// user holds the structure of the user's ordinary rooms). An enclave records none, since the
+// default joins no enclave for being the default.
 func (m *Membership) recordGuestMachines(id *Identity, roomID string, guests []guestMachine) error {
 	if !id.HasUser() || len(guests) == 0 || id.Chain.IsTask() || inCloudContainer() || m.IsEnclave(roomID) ||
 		m.defaultMachine(id.User) != id.PeerID {
@@ -1252,6 +1251,13 @@ func (m *Membership) listChangesToCarry(id *Identity, machine string) ([]ListCha
 // for its user's passkey to sign where it runs). The designation is the one that settles when
 // those keys count; a designation the user makes later, one higher, still outranks the one this
 // machine signs, as it outranks a default's own copy of its designation.
+//
+// The designation this machine signs has another hash than the one that named its old key, so a
+// designation another machine made at the same counter, which lost to the original on the hash, may
+// win over it. A machine that receives the old key's retirement before this designation settles the
+// default on another machine until the designation arrives, and when that machine is itself, it
+// keeps every ordinary room as the default meanwhile and hands them back once this machine has said
+// it holds them, as any machine that stops being the default does (handOverIfHeld).
 func (m *Membership) carryDefault(id *Identity, st *UserState, changes []ListChange) error {
 	mine, ok := st.Machines[id.PeerID]
 	if !ok {

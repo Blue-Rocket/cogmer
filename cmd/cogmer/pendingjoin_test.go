@@ -449,3 +449,108 @@ func TestTheInvitingUsersPageWaitsForTheColleaguesSessionNotTheirMachine(t *test
 		t.Errorf("once a session of the colleague's wrote in the room, the inviting user's step is %+v, want together", st)
 	}
 }
+
+// A room the user's default keeps for an invitation the user accepted there is one of the user's
+// ordinary rooms like any other: it goes on the user's room list with the default as a machine that
+// joined it, the user's other machines hold its structure (D-442, every non-cloud machine of a user
+// holds the structure of the user's ordinary rooms), and when the user designates another default,
+// the new default keeps it and fetches its turns and the old one then holds it only for its
+// structure (D-443, the user's first machine is their default machine until the user designates
+// another), since the acceptance made the room one the user is in (D-464, accepting an invitation by
+// link is a pending join).
+func TestARoomAcceptedOnTheDefaultReachesTheUsersOtherMachinesAndMovesToANewDefault(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	b1, b2 := twoCloudMachines(t)
+	keepAddresses(t, b1, b2)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b1.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if !keptOn(t, b1, room.RoomID) {
+		t.Fatal("the default did not keep the accepted room, so this test shows nothing")
+	}
+	pullOn(t, b1, a.addr)
+	pullOn(t, b1, a.addr)
+	if !holds(t, b1, room, "FROM THE INVITER") {
+		t.Fatal("the default did not fetch the inviter's turn, so this test shows nothing")
+	}
+	b1.use(t)
+	if v, _ := b1.d.members.roomEntryOf(b1.d.id.User, room.RoomID); !slices.Contains(v.Machines, b1.d.id.PeerID) {
+		t.Errorf("the user's room list holds the accepted room as %+v, without the default that keeps it", v)
+	}
+
+	exchangeOn(t, b2)
+	if _, ok := b2.d.members.StructureRoomByID(room.RoomID); !ok {
+		t.Fatal("the user's other machine does not hold the accepted room's structure")
+	}
+
+	b1.use(t)
+	if err := b1.d.members.designateDefault(b1.d.id, b2.d.id.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	exchangeOn(t, b1)
+	exchangeOn(t, b2)
+	b2.d.settleDefault()
+	b1.d.settleDefault()
+	if !keptOn(t, b2, room.RoomID) {
+		t.Fatal("the new default does not keep the accepted room")
+	}
+	for i := 0; i < 2; i++ {
+		pullOn(t, b2, b1.addr)
+	}
+	if !holds(t, b2, room, "FROM THE INVITER") {
+		t.Error("the new default did not fetch the accepted room's turns")
+	}
+	if keptOn(t, b1, room.RoomID) || holds(t, b1, room, "FROM THE INVITER") {
+		t.Error("the old default still keeps the accepted room's turns once the new default holds them")
+	}
+}
+
+// While a colleague's invitation the user accepted waits to be let in and another colleague's offer
+// of a different room waits too, the identity page and the next-step line name the same room: the
+// offered one, which the user can join from a session, before the one the user waits for, whatever
+// their names (D-429, with no command waiting, the identity page shows the next step of making a
+// room, inviting a colleague and letting them in), as for any invitation accepted by link (D-464,
+// accepting an invitation by link is a pending join).
+func TestTheIdentityPageAndTheNextStepLineNameTheOfferBeforeTheAcceptedRoom(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.d.actOnLink(mustParseLink(t, invitation), now); err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.d.FoundRoom(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The offered room's name sorts after the accepted room's, so that an order by name alone would
+	// pick the accepted room.
+	offered := "zzzz-" + room.RoomName
+	b.use(t)
+	if err := b.d.members.RecordOffer(Offer{RoomID: other.RoomID, RoomName: offered, Host: a.d.id.User, Endpoint: a.addr}); err != nil {
+		t.Fatal(err)
+	}
+	if st := b.d.identitySteps(now); st.Step != "offered" || st.Room != offered {
+		t.Errorf("the identity page's step is %+v, want the offer of %s", st, offered)
+	}
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
+	got := nextStepLine(b.d.members, b.d.id)
+	if !strings.Contains(got, "let you in to "+offered+". Bring Claude in by sending /cogmer:room-join "+offered) {
+		t.Errorf("the next-step line is %q, want it to name joining %s, as the identity page does", got, offered)
+	}
+}

@@ -244,8 +244,16 @@ func linkInvitationsIn(dir string, now time.Time) map[string]linkInvitation {
 func (inv linkInvitation) awaitsReply() bool { return !inv.Cancelled && len(inv.Replies) == 0 }
 
 func (d *Daemon) linkAwaitingLocked(now time.Time) map[string]linkAwaiting {
+	return linkAwaitingIn(d.homeDirectory(), now)
+}
+
+// linkAwaitingIn is the invitations the user of the machine whose state directory is dir accepted
+// by link there and that have not expired, which a command reads as the daemon does.
+func linkAwaitingIn(dir string, now time.Time) map[string]linkAwaiting {
 	all := map[string]linkAwaiting{}
-	d.readLinkFile(linkAwaitingFile, &all)
+	if raw, err := os.ReadFile(filepath.Join(dir, linkAwaitingFile)); err == nil {
+		_ = json.Unmarshal(raw, &all)
+	}
 	for id, a := range all {
 		if now.Sub(a.Made) > linkInvitationTTL {
 			delete(all, id)
@@ -338,18 +346,26 @@ func (d *Daemon) linksWaiting(now time.Time) (made, confirmed []linkWaiting) {
 			made = append(made, linkWaiting{Invitation: inv.ID, Room: inv.Room, RoomName: inv.RoomName, For: inv.Label})
 		}
 	}
+	return made, pendingJoins(d.members, awaits)
+}
+
+// pendingJoins is each of the invitations awaits that the user accepted by link and whose room
+// m neither holds nor holds an offer of, so that its user waits for the inviting user to let them in
+// (D-464, accepting an invitation by link is a pending join).
+func pendingJoins(m *Membership, awaits map[string]linkAwaiting) []linkWaiting {
 	offered := map[string]bool{}
-	for _, o := range d.members.Offers() {
+	for _, o := range m.Offers() {
 		offered[o.RoomID] = true
 	}
+	var pending []linkWaiting
 	for _, a := range awaits {
-		if _, joined := d.members.RoomByID(a.Room); joined || offered[a.Room] {
+		if _, joined := m.RoomByID(a.Room); joined || offered[a.Room] {
 			continue
 		}
-		confirmed = append(confirmed, linkWaiting{Invitation: a.ID, Room: a.Room, RoomName: a.RoomName,
-			From: d.members.calledOrKey(a.Inviter), Reply: a.Reply})
+		pending = append(pending, linkWaiting{Invitation: a.ID, Room: a.Room, RoomName: a.RoomName,
+			From: m.calledOrKey(a.Inviter), Reply: a.Reply})
 	}
-	return made, confirmed
+	return pending
 }
 
 // --- what the opener is asked ---
