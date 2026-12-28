@@ -1419,7 +1419,7 @@ func runCreateRoom(args []string) {
 		// how to leave, as a session that joins is, since a user asks their assistant (D-462, pausing
 		// makes a session's turns private while the session goes on receiving its room).
 		fmt.Print(sharingChoices())
-		fmt.Print(commandText(stopForTheDay(r.RoomName)))
+		fmt.Print(commandText(stopForTheDay(r.RoomName, id.HasUser() && m.defaultMachine(id.User) == id.PeerID)))
 		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
@@ -1773,7 +1773,7 @@ func runJoin(args []string) {
 		}
 		fmt.Println("Only this session joined: your other sessions stay out of the room unless you join them too.")
 		fmt.Print(sharingChoices())
-		fmt.Print(commandText(stopForTheDay(r.RoomName)))
+		fmt.Print(commandText(stopForTheDay(r.RoomName, id.HasUser() && m.defaultMachine(id.User) == id.PeerID)))
 	})
 }
 

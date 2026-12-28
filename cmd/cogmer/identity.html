@@ -413,6 +413,17 @@ function invitedTogetherView(n){
     ${state.offerHosted ? `<div class="card" style="margin-top:16px">${hostedPart('h2')}</div>` : ''}
     <button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>`;
 }
+// bringsIn is how the colleague at "joining" brings Claude in: from a session of theirs alone when their
+// reply named no host, from their hosted machine's page first when it or a certificate says a machine
+// of theirs is hosted, which a session of theirs on a computer can still do, and either way otherwise
+// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told before
+// admitting them).
+function bringsIn(n){
+  const session = 'from a session of theirs, with ' + command('room-join') + ' and the room\u2019s name';
+  if(n.runs === 'hosted') return 'from their hosted machine\u2019s page, whose buttons open Claude with that command filled in, or ' + session;
+  if(n.runs === 'computer') return session;
+  return session + ', or from their hosted machine\u2019s page';
+}
 function stepsView(kind, n){
   if(n.step === 'offered') return offeredView(n);
   if(n.step === 'accepted') return acceptedView(n);
@@ -424,14 +435,14 @@ function stepsView(kind, n){
     invite: ['Your room is ready', 'Next, bring in someone to work with.'],
     reply: ['Almost there', 'One more step, once ' + name + ' answers.'],
     joining: n.kept
-      ? [Name + '\u2019s machine has the room', Name + ' brings Claude in from a session of theirs, with ' + command('room-join') + ' and the room\u2019s name, or from their hosted machine\u2019s page. This page moves on once a session of theirs is in the room.']
-      : [Name + ' can join now', 'Once their machine has the room, ' + name + ' brings Claude in from a session of theirs, with ' + command('room-join') + ' and the room\u2019s name, or from their hosted machine\u2019s page. This page moves on once they do.'],
+      ? [Name + '\u2019s machine has the room', Name + ' brings Claude in ' + bringsIn(n) + '. This page moves on once a session of theirs is in the room.']
+      : [Name + ' can join now', 'Once their machine has the room, ' + name + ' brings Claude in ' + bringsIn(n) + '. This page moves on once they do.'],
     together: ['You are working together', Name + '\u2019s session and yours now share what each of you asks.'],
   };
   const out = [`<h1>${esc(heads[n.step][0])}</h1><p class="sub">${esc(heads[n.step][1])}</p><div class="steps">`];
   if(at === 0){
     out.push(`<div class="step"><span class="of">Step 1 of 3</span><h2>Make a room</h2>
-      <p>Open ${host} in the folder you are working in, and send:</p>
+      <p>In a ${host} session in the folder you are working in, such as the one you set cogmer up from, send:</p>
       ${cmdLine(command('room-create'), command('room-create'))}
       <button type="button" class="linkish" id="host">${codex ? 'Using Claude Code instead?' : 'Using Codex instead?'}</button>
       ${kind === 'joined' ? `<p>To put a session in one of the rooms you are already in, send <code>${esc(command('room-join'))}</code> with the room's name instead.</p>` : ''}

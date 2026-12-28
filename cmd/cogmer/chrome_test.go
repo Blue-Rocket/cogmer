@@ -625,6 +625,25 @@ func TestChromeTheClaimDialogPutsTheActionFirstAndItsDisclosuresBehindOneControl
 	}
 }
 
+// The dialog that makes a new hosted machine's identity, opened from a sign-up that began at an
+// invitation link, says that the invitation is carried through, as every screen before the tap says,
+// by who sent it and its room (D-404, an invitation link and its reply verify two colleagues over a
+// channel they trust, with no call).
+func TestChromeTheClaimDialogSaysTheInvitationIsCarriedThrough(t *testing.T) {
+	const token = "the token from the sign-up"
+	m := newUnclaimedMachine(t, token)
+	site := newChromeSite(t, m)
+	b := openChrome(t, site)
+	b.open("https://" + chromePageHost + "/#" + url.Values{"claim": {token}, "invitation-from": {"Sasha"}, "invitation-room": {"damp-islet"}}.Encode())
+	b.waitFor("the claim's form", `!!document.querySelector('.dialog input[type=text]')`)
+	if shown, _ := eval[string](b, `document.querySelector('.dialog').innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet is carried through: the tap that makes your identity also accepts it.") {
+		t.Errorf("the dialog says %q, want that the invitation is carried through", shown)
+	}
+	if at, _ := eval[string](b, `location.hash`); strings.Contains(at, "invitation") {
+		t.Errorf("the page's address keeps the invitation: %q", at)
+	}
+}
+
 // A hosted page signs in with a passkey Chrome holds, here the user's key put into the
 // authenticator, and then reads its room's turns and takes an action in its session (D-345).
 func TestChromeSignsInToAHostedPageAndReadsAndActsInItsSession(t *testing.T) {

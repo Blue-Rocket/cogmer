@@ -132,7 +132,10 @@ func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
 	var w bytes.Buffer
 	writeIdentityNeededFor(&w, taskIntent{Op: "start"})
 	out := strings.Join(strings.Fields(w.String()), " ")
-	if !strings.Contains(out, "It then shows each next step, and nothing more is typed here.") || strings.Contains(out, "run this command again") {
+	// The page's first step is sending the command that makes a room in a session, and this session
+	// can, so start says so rather than that nothing more is typed here.
+	if !strings.Contains(out, "It then shows each next step. The first is making a room, which you can do in this session: once your identity is made, send /cogmer:room-create here.") ||
+		strings.Contains(out, "nothing more") || strings.Contains(out, "run this command again") {
 		t.Errorf("start with no identity said %q", out)
 	}
 	// start leaves nothing it was asked for undone, so it says where setup goes next, and never that

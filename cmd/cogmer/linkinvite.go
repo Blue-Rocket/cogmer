@@ -58,6 +58,9 @@ const (
 	linkInvitationsFile = "link-invitations.json"
 	linkAwaitingFile    = "link-awaiting.json"
 	linkSpentFile       = "link-first-run.json"
+	// linkHostsFile is what each colleague's confirmed reply said of where their machine runs, by the
+	// colleague's user, kept for as long as the colleague is (D-465).
+	linkHostsFile = "link-hosts.json"
 
 	// maxLinkPayload bounds a link's fragment, which carries two keys, an address and names.
 	maxLinkPayload = 2048
@@ -72,6 +75,12 @@ type linkPayload struct {
 	Invitation string `json:"i"`
 	Machine    string `json:"m"`
 	Made       int64  `json:"t,omitempty"`
+	// HostedBy is, in a reply made on a hosted machine or by a user whose default machine is hosted,
+	// the domain whose operator keeps the user's rooms, which is the replying user's own domain, since
+	// an operator hosts machines only for its own users, so that the inviting user is told before
+	// admitting them (D-465, a reply link says when the replier's machine is hosted, and the inviting
+	// user is told before admitting them). An invitation carries none.
+	HostedBy string `json:"h,omitempty"`
 }
 
 // linkURL is the link to the page that opens payload among domain's signing pages: /i for an
@@ -122,7 +131,15 @@ func parseLink(s string) (linkPayload, string, error) {
 		if _, ok := receivedRoomName(p.RoomName); !ok || !isRoomID(p.Room) {
 			return p, "", errors.New("the invitation names no room cogmer made")
 		}
+		if p.HostedBy != "" {
+			return p, "", errors.New("an invitation never says its sender's machine is hosted")
+		}
 	case linkKindReply:
+		// A reply names as its machine's host only the replying user's own domain, the one operator
+		// that can host a machine of theirs, so that a reply can say nothing else there.
+		if _, domain, err := splitUserID(peer); p.HostedBy != "" && (err != nil || p.HostedBy != domain) {
+			return p, "", errors.New("the reply names a host other than its sender's own domain")
+		}
 	default:
 		return p, "", errors.New("that is not a cogmer invitation or reply link")
 	}
@@ -444,6 +461,12 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	// The signing page says before this answer to confirm only a reply that reached the user from the
 	// colleague invited, in the chat or email the invitation went to (web/sign/link.js), so the note
 	// says only whom the invitation was for and when.
+	// Where the colleague's machine runs is said before the passkey's tap, as the hosted sign-up
+	// promises its user, from the reply's own word, which the operator's certificate confirms once
+	// their machine joins (D-465).
+	if p.HostedBy != "" {
+		a.Notes = append(a.Notes, fmt.Sprintf("%s's machine is hosted by %s.", inv.Label, p.HostedBy))
+	}
 	a.Notes = append(a.Notes, fmt.Sprintf("You made this invitation for %s %s ago.", inv.Label, roughDuration(now.Sub(inv.Made))))
 	if claimed != "" && claimed != inv.Label {
 		a.Notes = append(a.Notes, fmt.Sprintf("You invited %s, and the reply says they call themselves %s.", inv.Label, claimed))
@@ -600,7 +623,7 @@ func (d *Daemon) acceptInvitation(p linkPayload, now time.Time) (linkResult, err
 		log.Printf("link: the verification of %s was not written to your lists: %v", PeerName(inviter), err)
 	}
 	reply := linkURL(inviterDomain, linkPayload{Kind: linkKindReply, Peer: pairingString(d.id.Peer(), d.advertised(), chosenName(d.id)),
-		Invitation: p.Invitation, Machine: p.Machine})
+		Invitation: p.Invitation, Machine: p.Machine, HostedBy: d.hostedBy()})
 	d.links.mu.Lock()
 	all := d.linkAwaitingLocked(now)
 	all[p.Invitation] = linkAwaiting{ID: p.Invitation, Room: p.Room, RoomName: p.RoomName, Inviter: inviter, Reply: reply, Made: now.UTC()}
@@ -653,10 +676,15 @@ func (d *Daemon) describeAcceptance(res *linkResult, roomID string, now time.Tim
 		return
 	}
 	res.Keeps = d.members.defaultMachine(id.User) == id.PeerID && !d.members.IsEnclave(roomID)
-	// A hosted machine's own chain names the public name its page is served at, which the page that
-	// reached this machine came through.
-	if id.Chain != nil && id.Chain.Hosting != nil {
+	// A hosted machine is one whose custody record, which its user's passkey signed as it made the
+	// identity, says it is hosted, so that the page says how to bring Claude in on a hosted machine
+	// from the first acceptance, before its operator's certificates reach it. Those certificates name
+	// the public name its page is served at, so its page is named once they have.
+	if id.Chain != nil && (id.Chain.Hosting != nil || (id.Chain.Custody != nil && id.Chain.Custody.Where == CustodyHosted)) {
 		res.Hosted = true
+		if id.Chain.Hosting == nil {
+			return
+		}
 		if name := id.Chain.Hosting.Machine.PublicName; checkPublicName(name) == nil {
 			res.MachinePage = "https://" + name + "/"
 			if res.Keeps {
@@ -668,6 +696,51 @@ func (d *Daemon) describeAcceptance(res *linkResult, roomID string, now time.Tim
 	if hostingStamp(d.homeDirectory()) == "" {
 		res.MachinePage = "http://" + addr() + "/"
 	}
+}
+
+// hostedBy is the domain whose operator keeps the user's rooms, which is the user's own domain, when
+// this machine is hosted or the user's default machine is, and "" otherwise. The default joins every
+// ordinary room the user is in and keeps its turns (D-443, the user's first machine is their default
+// machine, which joins every ordinary room and keeps its turns until the user designates another), so
+// the room's turns, the inviting user's among them, reach the operator's server whichever machine
+// replied (D-465, a reply link says when the replier's machine is hosted, and the inviting user is
+// told before admitting them).
+func (d *Daemon) hostedBy() string {
+	id := d.id
+	if !id.HasUser() || id.Chain == nil {
+		return ""
+	}
+	_, domain, err := splitUserID(id.User)
+	if err != nil {
+		return ""
+	}
+	if id.Chain.Hosting != nil || (id.Chain.Custody != nil && id.Chain.Custody.Where == CustodyHosted) {
+		return domain
+	}
+	if def := d.members.defaultMachine(id.User); def != "" && d.members.countingMachines(id.User)[def].Where == CustodyHosted {
+		return domain
+	}
+	return ""
+}
+
+// linkHost is what a colleague's confirmed reply said of where their machine runs: the domain hosting
+// it, or "" for a machine that is not hosted (D-465).
+type linkHost struct {
+	HostedBy string `json:"hostedBy,omitempty"`
+}
+
+// hostClaims is what each colleague's confirmed reply said of where their machine runs, by user.
+func (d *Daemon) hostClaims() map[string]linkHost {
+	all := map[string]linkHost{}
+	d.readLinkFile(linkHostsFile, &all)
+	return all
+}
+
+// hostClaim is what the reply of colleague u, confirmed on this machine, said of where their machine
+// runs, and whether a reply of theirs is on record at all (D-465).
+func (d *Daemon) hostClaim(u string) (string, bool) {
+	h, ok := d.hostClaims()[u]
+	return h.HostedBy, ok
 }
 
 // acceptReply records the colleague as verified by link under the name the invitation gave them,
@@ -704,6 +777,14 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
 	if err := d.members.RecordColleague(d.id, peer); err != nil {
 		log.Printf("link: the verification of %s was not written to your lists: %v", PeerName(peer), err)
 	}
+	// What the reply said of where the colleague's machine runs is kept by the colleague, from the
+	// latest reply of theirs confirmed here, so that the room's page can say later when no certificate
+	// confirms it (D-465).
+	hosts := d.hostClaims()
+	hosts[peer] = linkHost{HostedBy: p.HostedBy}
+	if err := d.writeLinkFile(linkHostsFile, hosts); err != nil {
+		log.Printf("link: what %s's reply said of their machine's host was not kept: %v", inv.Label, err)
+	}
 	if d.members.EventListed(inv.Room) {
 		err = d.InviteUser(inv.Room, peer)
 	} else {
@@ -722,7 +803,7 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
 	d.inBackground(func() { d.deliverPending(peer) })
 	log.Printf("link: added %s to %s by link", inv.Label, inv.RoomName)
 	d.notify()
-	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer)}
+	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: p.HostedBy != ""}
 	if !d.isTask() && hostingStamp(d.homeDirectory()) == "" {
 		res.RoomPage = "http://" + addr() + "/room/" + url.PathEscape(inv.RoomName)
 	}

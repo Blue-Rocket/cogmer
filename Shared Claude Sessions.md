@@ -2171,6 +2171,12 @@ The page of the reply names a hosted machine's page by its address, beside the a
 page, which also leads to it, so that a colleague who works only in a browser can find their machine
 again.
 
+The page of an accepted invitation on a hosted machine says from the moment of accepting that, once
+let in, the colleague opens the room on their hosted machine's page and uses its Claude buttons, and
+links that page while they wait, including while a new hosted machine waits for its operator to
+certify it, so that a colleague who works only in a browser is never sent to a session on a computer
+they do not have, and keeps the address of a page whose tab they closed.
+
 The page of an accepted invitation asks the colleague's machine, while the page is shown, whether
 the inviting user has let them in, and says so once they have, with the next step, so that the
 colleague learns it where they are looking.
@@ -2420,8 +2426,10 @@ assistant how.
 
 The reply of creating or joining a room also says that closing the session or the computer for the
 day loses nothing, that colleagues' turns made meanwhile wait on their machines and on the machine
-that keeps the user's rooms while it is on, and reach the user's assistant at the user's next message
-in the room, so that a session asked how to stop answers from what cogmer told it.
+that keeps the user's rooms while it is on, named as this computer when it is the one, and reach the
+user's assistant at the user's next message in the room, so that a session asked how to stop answers
+from what cogmer told it, and a reader whose computer keeps their rooms is not sent looking for
+another machine.
 
 The reply of joining a room says what the user acts on, and leaves out the addresses of the room's
 machines and the result of behavior checks that passed, so that a user is not asked to read what
@@ -2443,6 +2451,10 @@ that colleagues' turns still reach it, with a button that resumes it, and marks 
 shared turn as the one after which it paused, so that a user sees which session is keeping its turns
 to itself and can share again in one click.
 
+The mark on a paused session's turn says that the session's later turns stay on its machine, and the
+line under the room's name says the same of the same session, so that neither is read as holding back
+colleagues' turns.
+
 While every session of the user's on the machine serving the room's page shares, the page names no
 session as paused above the turns, so that a user reading the room is not told what needs nothing
 of them.
@@ -2454,6 +2466,12 @@ commands where the buttons are.
 While a cloud session is asleep, its page's pause and resume buttons are disabled and say that
 pausing works once the session is running, so that a click never seems to pause a session it did not
 reach.
+
+A single click on a pause or resume button acts however soon after the button appeared and whatever
+arrives in the room while the button is pressed, and a click that does nothing says so: the second
+click of a double-click, which would otherwise resume a session the first click paused, and a click
+after which the page has not seen the session change within a few seconds, so that a user who clicks
+is never left believing a session private while it shares.
 
 A pause or a resume is saved in full before the user is told of it, so that a machine's records
 brought back from a copy made after the user was told never hold that session as sharing.
@@ -2880,12 +2898,16 @@ operator's domain in the network access of a Claude Code environment. The step i
 user can close once it is done, so that a user who works only in a browser is told it where they
 need it and is not shown it again after.
 
+The one-time step says that the session a button opens asks for the user's passkey before it joins
+the room, and that it has worked when the page shows a session of the user's in the room, so that a
+user knows what to expect and when they are done.
+
 A hosted machine's page says that it shows the user's rooms and sends nothing to them, so that a
 user does not look on it for a way to write in a room.
 
 The front page with no room picked says what is happening when no room listed can be opened, such
-as that the user waits to be let in, so that it never asks the user to pick from a list with
-nothing to pick.
+as that the user waits to be let in, or that a colleague let the user in to a room that opens to
+bring Claude in, so that it never asks the user to pick from a list with nothing to pick.
 
 A room's page calls the reader "you", and their assistant "your assistant", on every turn of theirs
 and in every change to the room they made or that names them, so that the reader is never called
@@ -2973,6 +2995,9 @@ The view:
 - says once, above the turns, how many have not been given to the user's assistant, that they are
   included with the next prompt sent in a session in the room, and how to join the room when no session
   is in it, so the user knows why the assistant lacks them and what to do;
+- opens a room at its top when the lines under the room's name ask something of the user, such as
+  how to bring Claude in, so that neither those lines nor a banner above the header is out of sight or under
+  the header when the room opens, and otherwise at the newest turn;
 - keeps the reader's place: a turn arriving does not clear text the reader selected, and when the reader has scrolled away
   from the newest turn, a button says how many colleagues' turns arrived and jumps to them,
   and the browser tab's title carries the count;
@@ -3386,6 +3411,26 @@ differ, when another reply to the invitation came first, when the invitation is 
 key is already a colleague's under another name, so that the user confirms knowing what is
 unusual about it.
 
+A reply made on a hosted machine, or by a user whose default machine is hosted and so keeps the
+room's turns, says so, naming the replying user's own domain as the host, and confirming it says
+before the passkey's tap that the colleague's machine is hosted by that domain, so that the inviting
+user learns where the colleague's turns will be kept before admitting them, as the hosted sign-up
+promises its users.
+
+A reply that names a host other than the replying user's own domain is refused, since only the
+operator of a user's own domain hosts their machines, so that a reply cannot name a host it could only
+mislead with.
+
+Once a machine of the colleague's has joined the room, the room's page says plainly, outside the
+closed list of who is in the room, when the colleague's reply said their machine is hosted and no
+certificate from that domain's operator for a machine of theirs counts there, so that a user who
+admitted a colleague on that word learns that it is not confirmed.
+
+After confirming a reply, the reply's page and the inviting user's identity page name a session on
+the colleague's computer as the one way they bring Claude in when the reply names no host, and put
+the hosted machine's page first when the reply or an operator's certificate names one, so that the
+inviting user can tell the colleague what to do.
+
 A link establishes a colleague who is new and never replaces the key of one the user has,
 because a message saying "I set up again, here is my new link" is the one a channel carries
 unchanged for an attacker, to a user whose guard is down because they know the colleague. A
@@ -3624,6 +3669,10 @@ unfinished, the line a Codex command gives when cogmer's hooks have not run in i
 READMEs. The command opens the daemon's page, which makes the identity or adds
 the machine and then shows each next step, so that a user who has just installed cogmer has one thing
 to type and is guided from there.
+
+The start command's reply and the page's first step agree that making a room is a command sent in a
+session, which the session the user typed the start command in can be, so that the user is not told
+in one place that nothing more is typed and in the other to type a command.
 
 While a machine has no identity, the model in each session on it is told at the session's start that
 cogmer's setup is unfinished and that the start command comes next, so that a user who asks their

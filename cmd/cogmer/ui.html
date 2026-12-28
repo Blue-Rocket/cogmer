@@ -130,6 +130,9 @@
   #names[hidden]{display:none}
   #names ul{margin:6px 0;padding-left:18px}
   #names button{margin-left:6px}
+  #newcomers{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px}
+  #newcomers[hidden]{display:none}
+  #newcomers p.unconfirmedHost{margin:0 0 6px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--card);color:var(--fg)}
   #guests{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #guests[hidden]{display:none}
   #guests summary{cursor:pointer}
@@ -281,7 +284,21 @@ function read(path){
     document.title=(unread?'('+unread+') ':'')+roomTitle;
   }
   function toBottom(){window.scrollTo(0,document.body.scrollHeight);}
+  // topAsks says whether the lines under the room's name ask something of the user: that they were let
+  // in, how to bring Claude in, or that a session of theirs is paused.
+  function topAsks(){
+    return !standingEl.hidden&&!!standingEl.querySelector('#letIn,.pluginStep,p.paused,#bringClaude code');
+  }
   jump.onclick=()=>{toBottom();};
+  // While a mouse button or a finger is down the page does not scroll to follow a turn that arrives,
+  // since a button that moved between the press and the release would take no click; it follows once
+  // the press ends.
+  let pressing=false, followAfterPress=false;
+  document.addEventListener('pointerdown',()=>{pressing=true;},true);
+  const pressEnded=()=>{ pressing=false; if(followAfterPress){ followAfterPress=false; toBottom(); } };
+  document.addEventListener('pointerup',()=>setTimeout(pressEnded),true);
+  document.addEventListener('pointercancel',()=>setTimeout(pressEnded),true);
+  function follow(){ if(pressing) followAfterPress=true; else toBottom(); }
   function caughtUp(){ if(unread&&atBottom()&&!document.hidden){unread=0;showUnread();} }
   window.addEventListener('scroll',caughtUp);
   document.addEventListener('visibilitychange',caughtUp);
@@ -407,38 +424,71 @@ function read(path){
   // click, and the room the page last drew, which a change of the connection draws again.
   const sharingErrors=new Map();
   let lastState=null;
-  // When each session's paused state last changed on the page. A button drawn in a changed state takes
-  // no click for a moment, so that the second click of a double-click on Pause sharing never lands on
-  // the Resume sharing drawn in its place, which would share what the user meant to keep.
-  const sharingSeen=new Map(), sharingChanged=new Map();
-  const SHARING_SETTLE=800;
+  // A click the page has sent and not yet seen take effect, by the session's handle, with the state
+  // it asked for. Its button is disabled and says what it is doing, so that the second click of a
+  // double-click lands on nothing, and a click that changes nothing within a few seconds says so.
+  const sharingPending=new Map();
+  const SHARING_WAIT=5000;
   function noteSharing(state){
     (state.ownSessions||[]).forEach(s=>{
-      if(sharingSeen.has(s.handle)&&sharingSeen.get(s.handle)!==!!s.paused) sharingChanged.set(s.handle,Date.now());
-      sharingSeen.set(s.handle,!!s.paused);
+      const p=sharingPending.get(s.handle);
+      if(p&&p.paused===!!s.paused){ clearTimeout(p.timer); sharingPending.delete(s.handle); }
     });
   }
   // sharingControls is the button that pauses a session, or that resumes it when it is paused, with
   // what the last click got back. On a cloud session's page while the session is asleep the button is
-  // disabled and says why, since nothing can reach the session to pause it.
+  // disabled and says why, since nothing can reach the session to pause it. Every click either acts or
+  // says why it did not. The second click of a double-click on Pause sharing can land on the Resume
+  // sharing drawn in its place, which would share what the user meant to keep, so a click the browser
+  // counts as the second of a double-click does nothing and says so; a single click always acts,
+  // however soon after the button changed.
   function sharingControls(s,state,paused){
     const box=document.createElement('span'); box.className='sharing';
     const asleep=!!(VIEW&&VIEW.asleep&&VIEW.asleep());
+    const pending=sharingPending.get(s.handle);
     const b=document.createElement('button'); b.type='button';
     b.className=paused?'resume':'pause';
-    b.textContent=paused?'Resume sharing':'Pause sharing';
-    b.disabled=asleep;
-    b.onclick=()=>{
-      if(Date.now()-(sharingChanged.get(s.handle)||0)<SHARING_SETTLE) return;
-      b.disabled=true; sharingErrors.delete(s.handle);
+    b.textContent=pending?(pending.paused?'Pausing\u2026':'Resuming\u2026'):paused?'Resume sharing':'Pause sharing';
+    b.disabled=asleep||!!pending;
+    b.onclick=ev=>{
+      if(ev.detail>1){
+        sharingErrors.set(s.handle,'That was the second click of a double-click, so it did nothing. Click once to '+(paused?'resume':'pause')+' sharing.');
+        if(lastState) repaintSharing(lastState);
+        return;
+      }
+      sharingErrors.delete(s.handle);
+      const want=!paused;
+      const p={paused:want};
+      p.timer=setTimeout(()=>{
+        if(sharingPending.get(s.handle)!==p) return;
+        sharingPending.delete(s.handle);
+        sharingErrors.set(s.handle,'The page has not seen the session '+(want?'pause':'resume')+' yet, so it may not have. Click again to try once more.');
+        if(lastState) repaintSharing(lastState);
+      },SHARING_WAIT);
+      sharingPending.set(s.handle,p);
+      if(lastState) repaintSharing(lastState);
       sharingPost('/room/session/'+(paused?'resume':'pause'),{roomId:state.room,session:s.handle}).then(r=>{
-        if(r&&r.error){ sharingErrors.set(s.handle,r.error); b.disabled=false; if(lastState) repaintSharing(lastState); }
+        if(r&&r.error&&sharingPending.get(s.handle)===p){
+          clearTimeout(p.timer); sharingPending.delete(s.handle);
+          sharingErrors.set(s.handle,r.error); if(lastState) repaintSharing(lastState);
+        }
       });
     };
     const note=asleep?VIEW.sharingAsleep:sharingErrors.get(s.handle);
     if(note){ const n=document.createElement('span'); n.className=asleep?'asleepNote':'err'; n.textContent=note; box.append(n); }
     box.append(b);
     return box;
+  }
+  // replaceIfChanged puts the nodes in place of what el holds only when they differ from it, so that a
+  // room drawn again, as it is whenever anything in it changes, leaves a button that looks the same as
+  // the very node it was: a click whose press and release fall either side of the drawing then still
+  // lands on one button.
+  const drawnAs=new WeakMap();
+  function replaceIfChanged(el,nodes){
+    const html=nodes.map(n=>n.outerHTML).join('');
+    if(drawnAs.get(el)===html&&el.childNodes.length===nodes.length) return;
+    el.replaceChildren(...nodes);
+    drawnAs.set(el,html);
   }
   // turnSharing puts under the latest turn each session of the page's machine shared the button that
   // pauses or resumes that session, and, when it is paused, that it paused after that turn. A turn of
@@ -453,10 +503,11 @@ function read(path){
       const box=document.createElement('div'); box.className='sharing';
       if(s.paused){
         const n=document.createElement('span'); n.className='pausedNote';
-        n.textContent='paused after this, so later turns stay '+(VIEW?'on '+s.machine:'on this computer');
+        n.textContent='Paused after this turn: this session\u2019s later turns stay '+(VIEW?'on '+s.machine:'on this computer')+'.';
         box.append(n);
       }
       if(CAN_PAUSE) box.append(...sharingControls(s,state,s.paused).childNodes);
+      if(t.sharing&&t.sharing.outerHTML===box.outerHTML) continue;
       if(t.sharing) t.sharing.replaceWith(box); else t.el.append(box);
       t.sharing=box;
     }
@@ -473,7 +524,7 @@ function read(path){
     (state.ownSessions||[]).filter(s=>s.paused).forEach(s=>{
       const p=el('p',undefined,'paused');
       const span=el('span','Paused: your session on '+s.machine+(s.shared?' that last shared \u201c'+s.shared+'\u201d.':', which has shared no turn yet.')
-        +' Its turns stay '+(VIEW?'there':'on that computer')+', and your colleagues\u2019 turns still reach it.');
+        +' Its later turns stay '+(VIEW?'there':'on that computer')+', and your colleagues\u2019 turns still reach it.');
       p.append(span);
       if(CAN_PAUSE) p.append(sharingControls(s,state,true));
       parts.push(p);
@@ -508,7 +559,7 @@ function read(path){
         parts.push(p);
       }
     }
-    standingEl.replaceChildren(...parts);
+    replaceIfChanged(standingEl,parts);
     standingEl.hidden=!parts.length;
   }
 
@@ -540,6 +591,7 @@ function read(path){
       if(g.invitedBy&&g.invitedBy.length) how.push('let in by '+g.invitedBy.map(esc).join(', '));
       if(!g.self&&!g.founder&&g.state==='guest') how.push(g.joined?'joined':'can join now');
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
+      if(g.unconfirmed) how.push('said their machine is hosted by '+esc(g.unconfirmed)+', which no certificate confirms');
       if(g.state==='removed') how.push('not a guest now');
       if(g.state==='unsettled') how.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
       return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+'</li>';
@@ -573,7 +625,17 @@ function read(path){
       p.textContent=state.enclaveNote;
       nc.appendChild(p);
     }
-    nc.hidden=!state.enclave;
+    // A guest whose reply said their machine is hosted, when a machine of theirs has joined and no
+    // certificate of that operator for it counts here, is named outside the closed list, since the
+    // user admitted them on that word (D-465, a reply link says when the replier's machine is hosted,
+    // and the inviting user is told before admitting them).
+    let unconfirmed=0;
+    list.filter(g=>g.unconfirmed).forEach(g=>{
+      const p=document.createElement('p'); p.className='unconfirmedHost';
+      p.textContent=g.name+'\u2019s reply said their machine is hosted by '+g.unconfirmed+', and no certificate from '+g.unconfirmed+' says so for a machine of theirs here, so where their machine runs is not confirmed.';
+      nc.appendChild(p); unconfirmed++;
+    });
+    nc.hidden=!state.enclave&&!unconfirmed;
   }
 
   // A colleague the user has not verified is invited by a link the user sends them over a chat or an
@@ -776,6 +838,7 @@ function read(path){
     let arrived=0;
     // Earlier turns the reader asked for are no news (D-308).
     if(seen&&!state.noArrival) state.events.forEach(e=>{ if(!seen.has(e.eventId)&&e.peerId!==state.selfPeerId) arrived++; });
+    const first=!seen;
     seen=ids;
 
     for(const [id,t] of turns) if(!ids.has(id)){t.el.remove();turns.delete(id);}
@@ -800,7 +863,11 @@ function read(path){
     });
     turnSharing(state);
 
-    if(pinned&&!document.hidden) toBottom();
+    // The room's first drawing stays at the top when the lines under the room's name ask the user to
+    // act, since following the latest turn would scroll them, and any banner above the header, out of
+    // sight the moment the room opens.
+    if(first&&topAsks()) window.scrollTo(0,0);
+    else if(pinned&&!document.hidden) follow();
     else if(arrived){unread+=arrived;}
     showUnread();
   }
@@ -883,9 +950,10 @@ function read(path){
     if(s===null){ see(r.name,r.theirs); return 0; }
     return Math.max(0,r.theirs-s);
   }
-  // frontNote is what the front page, with no room picked, says beside the pane: to pick a room when
-  // one can be opened, that the user waits to be let in when every room listed is one they are
-  // joining, and that there is none yet otherwise. A hosted machine's page also says it shows rooms
+  // frontNote is what the front page, with no room picked, says beside the pane: that a colleague let
+  // the user in to a room, with how to bring Claude in, to pick a room when one can be opened, that the
+  // user waits to be let in when every room listed is one they are joining, and that there is none yet
+  // otherwise. A hosted machine's page also says it shows rooms
   // and sends nothing.
   function frontNote(){
     const el=document.getElementById('frontNote');
@@ -893,8 +961,14 @@ function read(path){
     const open=rooms.filter(r=>!r.joining&&!r.offered&&!(r.elsewhere&&(r.enclave||r.cloud)&&!(r.structure&&!VIEW)));
     const joining=rooms.filter(r=>r.joining);
     const wait=joining.length?'Waiting for '+joining.map(r=>(r.from||'your colleague')+' to let you in to '+r.name).join(', and for ')+(joining.length>1?'. Each room opens here once they do.':'. The room opens here once they do.'):'';
+    // A room a colleague let the user in to says so, with how to bring Claude in, in place of asking
+    // the user to pick it (D-464, accepting an invitation by link is a pending join).
+    const letIn=open.filter(r=>r.letIn).map(r=>r.letIn+' let you in to '+r.name+'. '+(VIEW&&VIEW.bringClaude?'Open it to bring Claude in.':'To bring Claude in, send /cogmer:room-join '+r.name+' in a session.'))
+      .concat(rooms.filter(r=>r.offered).map(r=>(r.from||'Your colleague')+' let you in to '+r.name+'. To bring Claude in, send /cogmer:room-join '+r.name+' in a session.'));
+    const others=open.filter(r=>!r.letIn).length;
     let t;
-    if(open.length) t='Pick a room from the list.'+(wait?' '+wait:'');
+    if(letIn.length) t=letIn.join(' ')+(others?' Or pick another room from the list.':'')+(wait?' '+wait:'');
+    else if(open.length) t='Pick a room from the list.'+(wait?' '+wait:'');
     else if(wait) t=wait;
     else if(rooms.length) t='No room listed can be opened on this page yet. Each says why.';
     else t='You are in no room yet.';

@@ -3,11 +3,18 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/chromedp"
 )
 
 // A hosted page shows a paused session of its machine under the room's name, by its machine and the
@@ -62,7 +69,7 @@ func TestChromeAHostedPageShowsAPausedSessionWithNoButtons(t *testing.T) {
 	machine := h.d.thisMachineName()
 	b.waitFor("the line under the room's name saying the session is paused",
 		standing+`.includes(`+jsString("Paused: your session on "+machine+" that last shared \u201ca turn before the pause\u201d.")+`)`)
-	b.waitFor("the session's latest shared turn marked paused", `(() => { const t = [...document.querySelectorAll('.turn')].find((x) => x.innerText.includes('a turn before the pause')); return !!t && t.innerText.includes('paused after this, so later turns stay on '+`+jsString(machine)+`); })()`)
+	b.waitFor("the session's latest shared turn marked paused", `(() => { const t = [...document.querySelectorAll('.turn')].find((x) => x.innerText.includes('a turn before the pause')); return !!t && t.innerText.includes('Paused after this turn: this session\u2019s later turns stay on '+`+jsString(machine)+`+'.'); })()`)
 	b.waitFor("the rooms pane marking the room paused", pane+`.includes('paused')`)
 	if n, _ := eval[int](b, buttons); n != 0 {
 		t.Errorf("the hosted page shows %d pause or resume buttons while the session is paused", n)
@@ -75,7 +82,7 @@ func TestChromeAHostedPageShowsAPausedSessionWithNoButtons(t *testing.T) {
 	}
 	h.d.notify()
 	b.waitFor("the line no longer saying it", `!`+standing+`.includes('Paused')`)
-	b.waitFor("the turn no longer marked", `!document.body.innerText.includes('paused after this')`)
+	b.waitFor("the turn no longer marked", `!document.body.innerText.includes('Paused after this turn')`)
 	b.waitFor("the rooms pane no longer marking it", `!`+pane+`.includes('paused')`)
 }
 
@@ -120,21 +127,11 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 	b.click("the latest turn's Pause sharing", `//button[normalize-space()="Pause sharing"]`)
 	machine := r.d.thisMachineName()
 	b.waitFor("the line under the room's name saying the session is paused, with its own Resume sharing",
-		standing+`.includes(`+jsString("Paused: your session on "+machine+" that last shared “the latest shared prompt”. Its turns stay on that computer, and your colleagues’ turns still reach it.")+`) && !!document.querySelector('#standing button.resume')`)
-	b.waitFor("the latest turn marked paused, with Resume sharing", `(() => { const t = `+latestTurnWith("THE LATEST ANSWER")+`; return t.innerText.includes('paused after this, so later turns stay on this computer') && !!t.querySelector('button.resume'); })()`)
+		standing+`.includes(`+jsString("Paused: your session on "+machine+" that last shared “the latest shared prompt”. Its later turns stay on that computer, and your colleagues’ turns still reach it.")+`) && !!document.querySelector('#standing button.resume')`)
+	b.waitFor("the latest turn marked paused, with Resume sharing", `(() => { const t = `+latestTurnWith("THE LATEST ANSWER")+`; return t.innerText.includes('Paused after this turn: this session\u2019s later turns stay on this computer.') && !!t.querySelector('button.resume'); })()`)
 	if !r.d.members.SessionPaused("mine") {
 		t.Fatal("the click did not pause the session")
 	}
-	// The second click of a double-click lands on the Resume sharing drawn where Pause sharing was, and
-	// does nothing, so the session stays paused.
-	if _, err := eval[bool](b, `(() => { (`+latestTurnWith("THE LATEST ANSWER")+`).querySelector('button.resume').click(); return true; })()`); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(500 * time.Millisecond)
-	if !r.d.members.SessionPaused("mine") {
-		t.Fatal("a second click just after the pause resumed the session")
-	}
-	time.Sleep(500 * time.Millisecond)
 	r.prompt("p2", "PRIVATE AFTER THE CLICK")
 	r.answer("p2", "PRIVATE ANSWER AFTER THE CLICK")
 	if r.sent("PRIVATE AFTER THE CLICK") || r.sent("PRIVATE ANSWER AFTER THE CLICK") {
@@ -142,7 +139,7 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 	}
 
 	b.click("Resume sharing under the room's name", `//div[@id="standing"]//button[normalize-space()="Resume sharing"]`)
-	b.waitFor("no line under the room's name saying the session is paused", `!`+standing+`.includes('Paused') && !document.body.innerText.includes('paused after this')`)
+	b.waitFor("no line under the room's name saying the session is paused", `!`+standing+`.includes('Paused') && !document.body.innerText.includes('Paused after this turn')`)
 	if r.d.members.SessionPaused("mine") {
 		t.Fatal("the click did not resume the session")
 	}
@@ -271,4 +268,129 @@ func TestChromeTheRoomPageShowsAColleagueWithNoSessionAndCallsTheReaderYou(t *te
 	h.d.markPeerSeen(addr)
 	h.d.noteSessions(h.room.RoomID, colleague.PeerID, &sessionsReport{InRoom: 1})
 	b.waitFor("the colleague shown as an ordinary colleague", pane+`.includes('Dana · no turns yet')`)
+}
+
+// pressAt presses the mouse's left button at the centre of the element a page expression gives,
+// as the given click of a run of clicks, and gives where it pressed, so that release lets go
+// there. A press and a release apart are one click only when both land on the same element.
+func (b *chromeBrowser) pressAt(what, element string, count int64) (float64, float64) {
+	b.t.Helper()
+	at, err := eval[[]float64](b, `(() => { const r = (`+element+`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)
+	if err != nil || len(at) != 2 {
+		b.t.Fatalf("finding %s: %v", what, err)
+	}
+	b.mouse("pressing on "+what, input.DispatchMouseEventTypeMousePressed, at[0], at[1], count)
+	return at[0], at[1]
+}
+
+func (b *chromeBrowser) mouse(what string, kind input.DispatchMouseEventType, x, y float64, count int64) {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+	defer cancel()
+	if _, err := chromedp.Call(ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		Type: kind, X: x, Y: y, Button: input.MouseButtonLeft, Buttons: 1, ClickCount: count,
+	}); err != nil {
+		b.t.Fatalf("%s: %v", what, err)
+	}
+}
+
+// clickAt clicks the element a page expression gives with the mouse, as the given click of a run.
+func (b *chromeBrowser) clickAt(what, element string, count int64) {
+	b.t.Helper()
+	x, y := b.pressAt(what, element, count)
+	b.mouse("releasing on "+what, input.DispatchMouseEventTypeMouseReleased, x, y, count)
+}
+
+// A click on Resume sharing resumes the session however the page changes around it: one that comes
+// straight after the session was paused by typing, and one whose press and release fall either side
+// of a colleague's turn arriving, which draws the room again and would scroll the page to follow it.
+// The second click of a double-click does nothing and says so, and a click the daemon answers without
+// the session resuming says after a few seconds that it may not have taken (D-462, pausing makes a
+// session's turns private while the session goes on receiving its room).
+func TestChromeEveryDeliberateClickOnResumeSharingResumesTheSession(t *testing.T) {
+	r := newPauseRig(t)
+	r.prompt("p1", "the latest shared prompt")
+	r.answer("p1", "THE LATEST ANSWER")
+	// A daemon that answers a resume and does not carry it out, as one whose write failed unseen would,
+	// is stood in for by swallowing the request once swallow is set.
+	var swallow atomic.Bool
+	routes := r.d.LocalRoutes()
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if swallow.Load() && req.URL.Path == "/room/session/resume" {
+			writeJSON(w, map[string]bool{"paused": false})
+			return
+		}
+		routes.ServeHTTP(w, req)
+	}))
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
+	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
+	b.waitFor("the Pause sharing button", `document.querySelectorAll('button.pause').length === 1`)
+
+	const top = `document.querySelector('#standing button.resume')`
+	onTurn := `(` + latestTurnWith("THE LATEST ANSWER") + `).querySelector('button.resume')`
+	waitPaused := func(what string) {
+		t.Helper()
+		b.waitFor(what, `!!`+top+` && !!`+onTurn)
+	}
+	waitResumed := func(what string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for r.d.members.SessionPaused("mine") && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if r.d.members.SessionPaused("mine") {
+			shown, _ := eval[string](b, `document.body.innerText`)
+			t.Fatalf("%s did not resume the session; the page shows %q", what, shown)
+		}
+		b.waitFor("the page showing the session sharing", `document.querySelectorAll('button.pause').length === 1 && !`+top)
+	}
+
+	// Paused by typing, and resumed by a click as soon as the button shows.
+	if _, err := r.d.members.PauseSession("mine"); err != nil {
+		t.Fatal(err)
+	}
+	r.d.notify()
+	waitPaused("Resume sharing after a pause typed in the session")
+	b.clickAt("Resume sharing under the room's name", top, 1)
+	waitResumed("a click straight after the session paused")
+
+	// Paused again, and a click held down while a colleague's turn arrives and the room draws again.
+	for i, button := range []string{top, onTurn} {
+		if _, err := r.d.members.PauseSession("mine"); err != nil {
+			t.Fatal(err)
+		}
+		r.d.notify()
+		waitPaused("Resume sharing after the session paused again")
+		time.Sleep(time.Second)
+		x, y := b.pressAt("Resume sharing", button, 1)
+		turn := fmt.Sprintf("A COLLEAGUE'S TURN %d WHILE THE BUTTON IS HELD", i)
+		r.colleagueSays(turn)
+		r.d.notify()
+		b.waitFor("the colleague's turn drawn while the button is held", `document.body.innerText.includes(`+jsString(turn)+`)`)
+		b.mouse("releasing Resume sharing", input.DispatchMouseEventTypeMouseReleased, x, y, 1)
+		waitResumed("a click held while the room drew again")
+	}
+
+	// A double-click on Pause sharing pauses the session, and its second click, landing on the Resume
+	// sharing drawn in its place, does nothing and says so.
+	pause := `(` + latestTurnWith("THE LATEST ANSWER") + `).querySelector('button.pause')`
+	b.clickAt("Pause sharing", pause, 1)
+	waitPaused("Resume sharing after the click on Pause sharing")
+	b.clickAt("Resume sharing, as the second click of a double-click", onTurn, 2)
+	b.waitFor("the page saying the second click did nothing",
+		`(`+latestTurnWith("THE LATEST ANSWER")+`).innerText.includes(`+jsString("That was the second click of a double-click, so it did nothing")+`)`)
+	time.Sleep(500 * time.Millisecond)
+	if !r.d.members.SessionPaused("mine") {
+		t.Fatal("the second click of a double-click resumed the session")
+	}
+	// A click the daemon answers without the session resuming says, after a few seconds, that it may
+	// not have taken, and the button takes a click again.
+	swallow.Store(true)
+	b.clickAt("Resume sharing", onTurn, 1)
+	b.waitFor("the page saying the click may not have taken", `(`+latestTurnWith("THE LATEST ANSWER")+`).innerText.includes(`+jsString("The page has not seen the session resume yet, so it may not have. Click again to try once more.")+`) && !(`+onTurn+`).disabled`)
+	swallow.Store(false)
+	b.clickAt("Resume sharing", onTurn, 1)
+	waitResumed("a single click after the double-click")
 }

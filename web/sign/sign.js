@@ -352,7 +352,11 @@ async function signFirstRun(made, name, templates) {
   if (accept) {
     back_.accepts = fr.accepts;
     const assertion = { authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature, firstRun: fr };
-    pendingAccepted.set({ record: Object.assign({}, accept, { assertion }), link: keptAccept.link, user, machines: [custody.machine] });
+    // A hosted machine's page is where the user brings Claude in once they are let in, and the
+    // invitation's page names it while the user waits, before the machine's operator has certified
+    // the machine and so before the machine can name its own page.
+    const page = custody.where === "hosted" ? ret : undefined;
+    pendingAccepted.set({ record: Object.assign({}, accept, { assertion }), link: keptAccept.link, user, machines: [custody.machine], page });
     pendingAccept.clear();
   }
   return back_;

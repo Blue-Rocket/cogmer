@@ -299,6 +299,12 @@ type uiGuest struct {
 	// from which a session has joined it and the default machine of each guest), so that the view
 	// tells a guest let in and not yet joined from one whose machine has.
 	Joined bool `json:"joined,omitempty"`
+	// Unconfirmed is the domain the guest's reply link said hosts their machine, when a machine of
+	// theirs has joined the room and no certificate of that domain's operator for a machine of theirs
+	// counts here, so that the view says plainly that what the inviting user was told is not
+	// confirmed (D-465, a reply link says when the replier's machine is hosted, and the inviting user
+	// is told before admitting them).
+	Unconfirmed string `json:"unconfirmed,omitempty"`
 }
 
 // guestView is the room's list as its events compute it, for a room that keeps its
@@ -330,11 +336,15 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 	for _, u := range d.members.RoomMachineUsers(roomID) {
 		joined[u] = true
 	}
+	claims := d.hostClaims()
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
 		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
 			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now()),
 			Disclosure: d.disclosureOf(u), Joined: joined[u]}
+		if claim := claims[u].HostedBy; claim != "" && v.Joined && !confirmsHost(v.HostedBy, claim) {
+			v.Unconfirmed = claim
+		}
 		// The fingerprint is shown beside a guest who is not verified or has no label,
 		// and nowhere else (D-198).
 		// A guest known by nothing but the fingerprint is shown by it once (D-073).
@@ -654,4 +664,15 @@ func (d *Daemon) roomRefusing(roomID string) bool {
 	defer d.peerMu.Unlock()
 	r, ok := d.refusals.refused[roomID]
 	return ok && r.After(d.refusals.answered[roomID])
+}
+
+// confirmsHost says whether one of the operators that host a guest's machines, by a certificate that
+// counts here, is the operator of domain.
+func confirmsHost(hosts []uiHosted, domain string) bool {
+	for _, h := range hosts {
+		if h.Operator == domain && h.Refused == "" {
+			return true
+		}
+	}
+	return false
 }
