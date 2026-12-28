@@ -175,3 +175,28 @@ func (d *Daemon) pendingRooms(held map[string]bool, now time.Time) []roomSummary
 	}
 	return out
 }
+
+// pendingJoinNamed is the invitation the user accepted by link on this machine to a room named name
+// that the inviting user has not let them in to yet, when there is one, as the room list shows it
+// joining (D-464, accepting an invitation by link is a pending join).
+func pendingJoinNamed(m *Membership, name string, now time.Time) (linkWaiting, bool) {
+	for _, w := range pendingJoins(m, linkAwaitingIn(homeDir(), now)) {
+		if w.RoomName == name {
+			return w, true
+		}
+	}
+	return linkWaiting{}, false
+}
+
+// pendingJoinText is what the join command says for a room the user is joining and has not been let
+// in to yet: that they wait for the inviting user, and that the same command joins once that user
+// opens the reply, with the reply to send again.
+func pendingJoinText(w linkWaiting) string {
+	from := firstNonEmpty(w.From, "your colleague")
+	s := fmt.Sprintf("You are waiting for %s to let you in to %s, so this session has not joined it yet.\n", from, w.RoomName) +
+		fmt.Sprintf("%s lets you in by opening the reply you were given when you accepted the invitation. Once they have, send /cogmer:room-join %s again and this session joins.\n", capitalize(from), w.RoomName)
+	if w.Reply != "" {
+		s += fmt.Sprintf("If you have not sent the reply yet, send it to %s the way the invitation reached you:\n\n  %s\n", from, w.Reply)
+	}
+	return s
+}

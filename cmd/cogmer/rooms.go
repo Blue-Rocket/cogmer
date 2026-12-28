@@ -69,6 +69,9 @@ type roomSummary struct {
 	// the invitation again. It is no secret (D-404, an invitation link and its reply verify two
 	// colleagues over a channel they trust, with no call).
 	Reply string `json:"reply,omitempty"`
+	// LetIn is, for a room this machine holds, the colleague who let the user in to it while the user
+	// has not brought Claude in yet, as the room's page names them (letInBy).
+	LetIn string `json:"letIn,omitempty"`
 }
 
 // roomMachine is one of the user's machines that joined a room: the name its user gave it, its key
@@ -184,7 +187,7 @@ func (d *Daemon) roomMachines(keys []string, names map[string]string) []roomMach
 }
 
 func summarize(r Room, st uiState) roomSummary {
-	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Paused: st.PausedSessions, Removed: st.Removed != nil}
+	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Paused: st.PausedSessions, Removed: st.Removed != nil, LetIn: st.LetIn}
 	var last time.Time
 	for _, e := range st.Events {
 		if isStructureEventType(e.EventType) || e.Marked != "" {

@@ -1359,6 +1359,10 @@ signing page, makes a machine the default, shows where the operator of the user'
 from cogmer's commitments, and says how to add a computer of theirs, so that a user with no
 computer that runs cogmer can still shut out a machine they lost and add one they get.
 
+The list of the user's machines names the user by the name colleagues see, and says of the second
+name shown beside it that it is the name computed from the user's key, so that a user is not left to
+guess what a second name of theirs is.
+
 The list of the user's machines names, beside each hosted machine, the operator that hosts it by its
 domain, so that a user knows whose computer holds their rooms.
 
@@ -1944,6 +1948,9 @@ The guest list shows who let in and who revoked each guest, and whether a machin
 has joined the room, so that a guest who questions a change knows which colleague made it, and a
 user who let a colleague in knows whether the colleague has joined yet.
 
+The room's page heads the guest list as who is in the room, with the user who made it among them, so
+that the founder, who is on the list like everyone else, does not read as a guest of their own room.
+
 Revoking a colleague expels them from the room, whoever invited them and however many
 times, so that revoking means what a user expects it to.
 
@@ -2121,9 +2128,21 @@ Somebody new to cogmer who opens an invitation is offered an identity first, and
 signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the
 invitation itself.
 
+Every page between the invitation and that tap says that the invitation, named by who sent it and
+its room, is carried through, and the tap's own page names it the same way, so that a colleague
+accepts an invitation knowing which one.
+
+Somebody new to cogmer who chooses a computer of their own from an invitation is taken to the part
+of the start page for a computer of one's own, so that they do not read past the parts for a
+hosted machine to find it.
+
 Once that tap has made the identity, on a hosted machine or on a computer of their own, the
 colleague is shown the reply to send back, with no second confirmation, so that they can send it
 without opening the invitation again.
+
+The page of an accepted invitation shows sending the reply as the step for now, with copying the
+reply as its main action, and bringing Claude in as the step for after the inviting user lets the
+colleague in, apart from it, so that a colleague does not try to join before they are let in.
 
 Accepting an invitation is joining the room, pending the inviting user's confirmation. From the
 moment the colleague accepts, the room is on the room list of the machine that accepted, as joining
@@ -2144,8 +2163,27 @@ confirming each say how: on a computer, the join command sent in a session there
 machine's page, buttons that open Claude Code on the web or Cowork with that command filled in.
 
 The page of the reply links to the page of the machine that accepted, when that machine is a
-computer the browser is on or a hosted machine of the user's domain, so that the colleague can find
-the room without knowing their machine's address.
+computer the browser is on or a hosted machine of the user's domain, below what the page says and in
+a tab of its own, so that the colleague can find the room without knowing their machine's address and
+does not lose the reply.
+
+The page of the reply names a hosted machine's page by its address, beside the account service's
+page, which also leads to it, so that a colleague who works only in a browser can find their machine
+again.
+
+The page of an accepted invitation asks the colleague's machine, while the page is shown, whether
+the inviting user has let them in, and says so once they have, with the next step, so that the
+colleague learns it where they are looking.
+
+Once the inviting user has let the colleague in, and until a session of the colleague's is in the
+room, the colleague's pages say that the inviting user let them in, by the name the colleague knows
+them by, with the next step for that machine, so that being let in is announced rather than seen
+only as a room with no turns.
+
+The join command run for a room whose invitation the colleague accepted, before the inviting user
+has let them in, says that the colleague waits for that user, that the same command joins once the
+user opens the reply, and gives the reply again, so that a colleague who tries too early is not told
+they were never invited.
 
 An invitation opened again after it was accepted shows the reply to send, or that the colleague is
 in, and never asks to accept it again, so that a colleague who returns to the link sends no second
@@ -2380,9 +2418,45 @@ and the reply of leaving says how to rejoin and pause instead, because a user wh
 session's turns to themselves usually still wants to read their colleagues', and asks their
 assistant how.
 
-The room's page says under the room's name whether a session of the user's on that machine is
-paused, with how to pause, resume and leave, and the pane marks a room whose sessions there are
-paused, so that a user can see from the page that a session is keeping its turns to itself.
+The reply of creating or joining a room also says that closing the session or the computer for the
+day loses nothing, that colleagues' turns made meanwhile wait on their machines and on the machine
+that keeps the user's rooms while it is on, and reach the user's assistant at the user's next message
+in the room, so that a session asked how to stop answers from what cogmer told it.
+
+The reply of joining a room says what the user acts on, and leaves out the addresses of the room's
+machines and the result of behavior checks that passed, so that a user is not asked to read what
+asks nothing of them.
+
+The room's page that a session's own machine serves, or that reaches that machine directly, as a
+cloud session's own page does, puts on the latest turn the session shared a button that pauses
+the session, or resumes it when it is paused, and a click does to that session alone what
+the command typed in it does, so that a user can keep their next turn private without asking in the
+session how, which would itself reach the room.
+
+No other page pauses or resumes a session: a hosted page, and a page showing a session that runs on
+another machine, show that the session is paused and offer no button, so that a click never depends
+on which machine serves the page and whether the session's machine is awake.
+
+While a session is paused, its machine's room page says under the room's name which session it is,
+by its machine and the start of the last prompt it shared, that its turns stay on that machine and
+that colleagues' turns still reach it, with a button that resumes it, and marks the session's latest
+shared turn as the one after which it paused, so that a user sees which session is keeping its turns
+to itself and can share again in one click.
+
+While every session of the user's on the machine serving the room's page shares, the page names no
+session as paused above the turns, so that a user reading the room is not told what needs nothing
+of them.
+
+The room's page gives beneath the room's name the commands that pause, resume and leave, and the
+pane marks a room whose sessions there are paused, so that a user who would rather type finds the
+commands where the buttons are.
+
+While a cloud session is asleep, its page's pause and resume buttons are disabled and say that
+pausing works once the session is running, so that a click never seems to pause a session it did not
+reach.
+
+A pause or a resume is saved in full before the user is told of it, so that a machine's records
+brought back from a copy made after the user was told never hold that session as sharing.
 
 ## Joining and rejoining
 
@@ -2411,9 +2485,15 @@ A session on another of the user's machines joins a room the user is a guest of 
 room's name, with no new invitation, because a colleague who admitted the user
 admitted every machine of theirs.
 
-The list of rooms on a machine shows the user's rooms that no session there has joined, with
-the command that joins each, so that a user on a newly added machine is told a room of
-theirs is waiting rather than that there are none.
+`/cogmer:room-list` lists the user's rooms as one list, as the machine's pages do, with each room
+marked as joined, as let in, as joining and waiting to be let in, or as not joined on that machine,
+a room let in and a room being joined in the words the pages use for them, so that a user looking
+for a room finds it whatever state it is in.
+
+In that list, a room the user was let in to and a room of the user's that no session on the
+machine has joined each come with the command that joins it, so that a user who was let in, or who
+is on a newly added machine, is told how to join a room that is waiting for them rather than that
+there are none.
 
 ## Joining a different room
 
@@ -2791,7 +2871,35 @@ them, creates one without a session or a typed name.
 A room's page with no session of the user's in the room says under the room's name how to bring
 Claude in, which on a hosted machine's page is by buttons that open Claude Code on the web or Cowork
 with the join command filled in, so that a room the user's machine keeps with no session, such as
-one a colleague let them in to, says what the user does next.
+one a colleague let them in to, says what the user does next. When a session of the user's
+on another of their machines is in the room, the page says where that session is instead.
+
+The buttons of a hosted machine's page that open Claude follow the one-time step that lets them
+work, in the start page's words: adding cogmer to the user's Claude account, and allowing the
+operator's domain in the network access of a Claude Code environment. The step is a section the
+user can close once it is done, so that a user who works only in a browser is told it where they
+need it and is not shown it again after.
+
+A hosted machine's page says that it shows the user's rooms and sends nothing to them, so that a
+user does not look on it for a way to write in a room.
+
+The front page with no room picked says what is happening when no room listed can be opened, such
+as that the user waits to be let in, so that it never asks the user to pick from a list with
+nothing to pick.
+
+A room's page calls the reader "you", and their assistant "your assistant", on every turn of theirs
+and in every change to the room they made or that names them, so that the reader is never called
+both "you" and their name on one page, and never by the name computed from their key.
+
+A room's header shows a colleague whose machine has the room as having the room and no session in
+it, while no session of the colleague's is in the room, so that a user does not take a colleague who can read the room for one whose
+assistant shares their turns.
+
+A colleague's last turn in a room's header counts their turns and no change to the room's guest
+list, as the room list does, so that the two never disagree about whether the colleague has written.
+
+A turn no session of the user's on that machine holds yet says when the user's assistant gets it,
+so that the normal wait for the next message does not read as a fault.
 
 Machines synchronize their event stores, so every user sees roughly the same room:
 
@@ -2852,9 +2960,11 @@ The view:
   can reach each;
 - says "paused" beside a reachable machine, a colleague's or the user's own, whose sessions in the
   room are paused, or how many of them are, and nothing about why or for how long;
-- says beside the user how many of their sessions on this machine in the room are paused, and how
-  to pause a session, resume it and leave the room, so that a user looking for how to stop sharing
-  finds it where they look for who is in the room;
+- says under the room's name which of the user's sessions on this machine in the room are paused,
+  puts on the latest turn each of the user's sessions on this machine shared a button that pauses
+  it, or resumes it when it is paused, where the page is served by that machine or reaches it
+  directly, and gives the commands to pause, resume and leave, so that a user looking for how to stop sharing
+  finds it beside the turn they want to keep from colleagues;
 - shows when each colleague last wrote a turn in the room, so a colleague who is reachable
   and whose turns have stopped arriving can be told from one who is quiet;
 - marks a turn from a colleague, or from another of the user's own sessions, that no session on this

@@ -18,6 +18,8 @@ const RELAY = 'wss://' + location.host + '/.cogmer/relay';
 const START = 'https://' + SITE + '/start';
 const ASK_WITHIN = 8000;
 const MACHINES = 4;
+// LET_IN_EVERY is how often the page of an accepted invitation asks whether the user is let in.
+const LET_IN_EVERY = 5000;
 const $ = (id) => document.getElementById(id);
 // ROOM_PAGE is the form of a room's page on a computer, at its loopback address.
 const ROOM_PAGE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/room\/[^\/?#]+$/;
@@ -47,45 +49,101 @@ function note(text, cls) {
   $('notes').appendChild(p);
 }
 
-// bringClaude is the sentence that says how the user who accepted an invitation brings Claude into
-// the room, which no session does by itself (D-464, accepting an invitation by link is a pending join):
-// on a hosted machine's page, the room opens Claude Code on the web or Cowork with the command filled
-// in, and on a computer, the user sends the command in a session there.
+// bringClaude is what the user who accepted an invitation does once the inviting user lets them in,
+// since no session joins by itself (D-464, accepting an invitation by link is a pending join): on a
+// hosted machine, open the room on the hosted machine's page, whose buttons open Claude Code on the
+// web or Cowork with the command filled in, and on a computer, send the command in a session there.
 function bringClaude(res) {
   const join = '/cogmer:room-join ' + res.roomName;
   return res.hosted
-    ? 'No session joins by itself. To bring Claude in, open ' + res.roomName + ' on your machine\u2019s page, which opens Claude Code on the web or Cowork with ' + join + ' filled in.'
-    : 'No session joins by itself. To bring Claude in, send ' + join + ' in a session on this computer, or $cogmer room-join ' + res.roomName + ' in Codex.';
+    ? 'No session joins by itself. Open ' + res.roomName + ' on your hosted machine\u2019s page, linked below, and use its Open in Claude Code on the web or Open in Cowork button, which opens a session with ' + join + ' filled in.'
+    : 'No session joins by itself. Send ' + join + ' in a session on this computer, or $cogmer room-join ' + res.roomName + ' in Codex.';
 }
 
-// pageLink adds a link to the machine's page, when the machine named one this page can trust.
-function pageLink(res) {
+// pageLink adds, to the element whose id is where, a link to the machine's page, when the machine named
+// one this page can trust, after what the page says, opening in a new tab so that this page stays. A
+// hosted machine's page is named by its address, since the user reaches it again only by that address
+// or from the account service's page.
+function pageLink(res, where) {
   const href = machinePage(res.machinePage);
   if (!href) return;
+  const p = document.createElement('p');
   const a = document.createElement('a');
-  a.className = 'button';
   a.href = href;
-  a.textContent = 'Open your machine\u2019s page';
-  $('notes').appendChild(a);
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.id = 'machinePage';
+  if (res.hosted) {
+    a.textContent = new URL(href).host;
+    p.append('Your hosted machine\u2019s page is at ', a, '. You can also reach it from ');
+    const acct = document.createElement('a');
+    acct.href = 'https://account.' + SITE + '/';
+    acct.target = '_blank';
+    acct.rel = 'noopener';
+    acct.textContent = 'account.' + SITE;
+    p.append(acct, '.');
+  } else {
+    a.textContent = 'Open your machine\u2019s page';
+    p.append(a, ', which lists ' + res.roomName + '.');
+  }
+  $(where).appendChild(p);
 }
 
-function showReply(res) {
+// showIn says that the inviting user let the user in, and what the user does next.
+function showIn(res) {
+  $('ask').textContent = (res.from || 'Your colleague') + ' let you in to ' + res.roomName;
+  note((res.keeps ? 'Your machine keeps ' + res.roomName + ' now. ' : '') + 'Next, bring Claude in. ' + bringClaude(res), '');
+  pageLink(res, 'notes');
+}
+
+// watchLetIn asks the user's machines, as the page asked them what to ask, every few seconds while the
+// page is shown, whether the inviting user has let the user in, and says so when they have, as the
+// machine's page does. A machine that does not answer leaves the page as it is, with its link to the
+// machine's page.
+function watchLetIn(link) {
+  const tick = async () => {
+    if (!document.hidden) {
+      const mem = known();
+      if (mem.user && mem.credential) {
+        const session = await ask(mem, link);
+        if (session) {
+          session.vc.close();
+          const acc = session.a.ask && session.a.ask.accepted;
+          if (acc && acc.in) {
+            $('reply').hidden = true;
+            $('later').hidden = true;
+            $('notes').replaceChildren();
+            showIn(acc);
+            return;
+          }
+        }
+      }
+    }
+    setTimeout(tick, LET_IN_EVERY);
+  };
+  setTimeout(tick, LET_IN_EVERY);
+}
+
+function showReply(res, link) {
   // What the page said to check before the tap is done with, so it gives way to what happened.
   $('notes').replaceChildren();
   if (res.kind === 'i' && res.in) {
-    $('ask').textContent = 'You are in ' + res.roomName;
-    note((res.from || 'Your colleague') + ' let you in' + (res.keeps ? ', and your machine keeps ' + res.roomName + ', so its page shows it.' : '.'), '');
-    note(bringClaude(res), '');
-    pageLink(res);
+    showIn(res);
   } else if (res.kind === 'i') {
+    // Sending the reply is the step for now, and bringing Claude in the step for after the inviting
+    // user opens it, each in a section of its own, so that the second reads as later.
+    const who = res.from || 'your colleague', Who = res.from || 'Your colleague';
     $('ask').textContent = 'You accepted ' + (res.from ? res.from + '\u2019s' : 'the') + ' invitation to ' + res.roomName;
-    $('replyText').textContent = 'Send this reply back to ' + (res.from || 'them') + ' the way the invitation reached you, in the same chat or email. Once they open it, '
-      + (res.keeps ? 'your machine keeps ' + res.roomName + ', and its page shows what they wrote. ' : res.roomName + ' is on your machine\u2019s page. ')
-      + bringClaude(res);
+    $('replyText').textContent = 'Send this reply back to ' + who + ' the way the invitation reached you, in the same chat or email. ' + Who + ' lets you in by opening it.';
     $('replyLink').textContent = res.reply;
     $('copyReply').onclick = () => navigator.clipboard.writeText(res.reply).then(() => { $('copyReply').textContent = 'Copied'; });
     $('reply').hidden = false;
-    pageLink(res);
+    $('laterHead').textContent = 'Later, once ' + who + ' lets you in: bring Claude in';
+    $('laterText').textContent = (res.keeps ? 'Your machine then keeps ' + res.roomName + '. ' : res.roomName + ' is then on your machine\u2019s page. ') + bringClaude(res)
+      + (link ? ' This page says so once ' + who + ' lets you in.' : '');
+    $('later').hidden = false;
+    pageLink(res, 'later');
+    if (link) watchLetIn(link);
   } else {
     $('ask').textContent = res.added + ' is added to ' + res.roomName;
     note('The room reaches their machines now. Bringing Claude in is the one step left for them, which no session does by itself: in a session on their computer they send /cogmer:room-join ' + res.roomName + ', and on a hosted machine\u2019s page the room opens Claude for them.', '');
@@ -137,7 +195,8 @@ async function main() {
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
   $('start').href = START;
-  $('ownComputer').href = START;
+  // A user who chooses a computer of their own lands at the start page's section for one.
+  $('ownComputer').href = START + '#computer';
 
   const mem = known();
   const kept = pendingAccepted.get();
@@ -152,7 +211,7 @@ async function main() {
         vc.close();
         pendingAccepted.clear();
         pendingLink.clear();
-        showReply(res);
+        showReply(res, link);
         return;
       } catch (e) {
         $('out').textContent = e.message;
@@ -167,7 +226,9 @@ async function main() {
       $('hosted').onclick = () => {
         pendingLink.set({ fragment });
         pendingAccept.set({ record: confirmation('i', fragment, ''), link: fragment, inviter: link.name, roomName: link.roomName });
-        location.assign('https://account.' + SITE + '/#' + new URLSearchParams({ return: location.origin + '/i#resume' }).toString());
+        // The account service's page says the invitation is carried through, by who sent it and its room.
+        location.assign('https://account.' + SITE + '/#' + new URLSearchParams({ return: location.origin + '/i#resume',
+          'invitation-from': link.name || '', 'invitation-room': link.roomName || '' }).toString());
       };
       $('ownComputer').onclick = () => {
         pendingLink.set({ fragment });
@@ -184,7 +245,7 @@ async function main() {
   const { vc, a } = session;
   // An invitation the user accepted already shows the reply to send, or that they are in, and is never
   // offered for confirming again.
-  if (a.ask.accepted) { vc.close(); showReply(a.ask.accepted); return; }
+  if (a.ask.accepted) { vc.close(); showReply(a.ask.accepted, link); return; }
   $('ask').textContent = a.ask.ask;
   for (const n of a.ask.notes || []) note(n);
   if (a.ask.refused) { $('out').textContent = a.ask.refused; vc.close(); return; }
@@ -208,7 +269,7 @@ async function main() {
       return;
     }
     try {
-      showReply(result(await vc.get(JSON.stringify(signed))));
+      showReply(result(await vc.get(JSON.stringify(signed))), link);
     } catch (e) {
       $('out').textContent = e.message + '. Open the link again to try once more.';
     } finally {

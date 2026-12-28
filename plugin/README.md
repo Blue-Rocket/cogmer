@@ -86,7 +86,7 @@ stop.
 | `room-status` | the room this session is in, and who is in it |
 | `room-log` | the room's conversation so far |
 | `room-conflicts` | events set aside because a peer's sequence counter went backwards |
-| `room-list` | the rooms on this machine, any waiting for you to accept, and invitations by link waiting for a reply |
+| `room-list` | your rooms as one list, each marked joined, let in, joining or not joined on this machine, then the invitations by link you made that wait for a reply |
 | `peer-list` | the peers this machine knows, and whether each is verified, and which were verified by link |
 | `peer-rename <peer> <new name>` | change what you call a colleague, on all your machines; whether they are verified, and their place in rooms, are unchanged |
 | `peer-forget <peer>` | stop recognizing a colleague on all your machines; their place in rooms is unchanged |

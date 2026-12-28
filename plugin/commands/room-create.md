@@ -27,6 +27,10 @@ the output's two lines about pausing and leaving as they are: `/cogmer:room-paus
 session's turns to itself while colleagues' turns still arrive, `/cogmer:room-resume` shares them
 again, and `/cogmer:room-leave` stops both.
 
+The output's line about stopping for the day says what closing this session or the computer does.
+Do not repeat it now; answer from it whenever the user asks how to stop, or whether they will miss
+their colleagues' turns.
+
 If the output says the room is show-only, say what that means in a few words: its
 conversation appears in the room view and none of it is given to their agent, that
 cannot be changed for this room, and their colleagues' sessions still receive the

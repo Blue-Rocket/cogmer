@@ -221,9 +221,9 @@ type Daemon struct {
 	// how many of that machine's sessions are in the room and paused, kept in memory only and
 	// replaced by each answer (D-462). Guarded by peerMu.
 	sessionReports map[sessionReportKey]sessionReport
-	peerMu   sync.Mutex
-	replay   replayGuard
-	mu       sync.Mutex // serializes sequence allocation + append
+	peerMu         sync.Mutex
+	replay         replayGuard
+	mu             sync.Mutex // serializes sequence allocation + append
 
 	// cutoffMu serializes the passes that post removed machines' cutoffs, so that two passes do
 	// not both post one for a notice in a room (D-444, each machine of the user that finds no
@@ -279,6 +279,10 @@ func (d *Daemon) LocalRoutes() *http.ServeMux {
 		d.notify()
 		writeJSON(w, struct{}{})
 	}))
+	// Guarded: a button on the room's page pauses or resumes a session of this machine, and a resume
+	// sends the session's turns again (D-462).
+	mux.HandleFunc("/room/session/pause", guardLocal(d.handleSharing(true)))
+	mux.HandleFunc("/room/session/resume", guardLocal(d.handleSharing(false)))
 	mux.HandleFunc("/task/intent", guardLocal(d.handleTaskIntent))
 	// The newest release's version, which the status compares with its plugin's, and the prompt that
 	// updates a plugin installed from a folder (D-455).

@@ -543,3 +543,54 @@ func TestAnAnswerFromNoPinnedMachineSetsNoPause(t *testing.T) {
 		t.Errorf("an answer with no machine was kept: %+v", d.sessionReports)
 	}
 }
+
+// The replies of create and join say that stopping for the day loses nothing and where colleagues'
+// turns wait, and leave out what asks nothing of the user: the addresses of the room's machines and
+// how a session comes to be in a room. Join run for a room whose invitation the user accepted, before
+// the inviting user lets them in, says to wait for that user and gives the reply again, and never that
+// the machine has no such room (D-464, accepting an invitation by link is a pending join).
+func TestCreateAndJoinSayHowToStopForTheDayAndAnEarlyJoinSaysToWait(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	dir := t.TempDir()
+	bin := buildVersion(t, dir, testBuildVersion)
+	home := filepath.Join(dir, "home")
+	env := userDaemonProcess(t, bin, dir, home)
+	run := func(sid string, args ...string) string {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(append([]string{}, env...), "COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID="+sid)
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	created := run("one", "create")
+	name := strings.Fields(strings.TrimPrefix(created, "created "))[0]
+	joined := run("two", "join", name)
+	for what, out := range map[string]string{"create's reply": created, "join's reply": joined} {
+		if !strings.Contains(out, "To stop for the day, close this session or shut the computer down: nothing is lost") ||
+			!strings.Contains(out, "wait on their machines") {
+			t.Errorf("%s does not say how to stop for the day:\n%s", what, out)
+		}
+		for _, jargon := range []string{"cr://", "reaching its members", "because someone put", "behavior check", "unverified Claude Code"} {
+			if strings.Contains(out, jargon) {
+				t.Errorf("%s says %q:\n%s", what, jargon, out)
+			}
+		}
+	}
+
+	const waiting, reply = "lucid-harbor", "https://sign.example/r#reply"
+	inviter := newTestUser(t)
+	awaits := map[string]linkAwaiting{"inv": {ID: "inv", Room: "room-lucid", RoomName: waiting, Inviter: inviter.id, Reply: reply, Made: time.Now().UTC()}}
+	raw, _ := json.Marshal(awaits)
+	if err := os.WriteFile(filepath.Join(home, linkAwaitingFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	early := run("three", "join", waiting)
+	if !strings.Contains(early, "You are waiting for") || !strings.Contains(early, "to let you in to "+waiting) ||
+		!strings.Contains(early, "send /cogmer:room-join "+waiting+" again") || !strings.Contains(early, reply) {
+		t.Errorf("join before being let in said:\n%s", early)
+	}
+	if strings.Contains(early, "no room named") || strings.Contains(early, "Ask its host") {
+		t.Errorf("join before being let in says the machine has no such room:\n%s", early)
+	}
+}

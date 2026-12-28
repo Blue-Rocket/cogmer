@@ -123,7 +123,8 @@ export function openMachines(api, signed) {
     });
     const ok = ['renamed', 'unconfirmed', 'removed'].some((status) => msg && doneText({ status }) === msg);
     show('Your machines',
-      el('p', `Your machines, as ${state.displayName || ''} (${state.userName || ''}). Renaming or removing one takes your passkey, on the signing page of your domain.`, P),
+      // The name derived from the user's key is said to be one, as on a computer's machines page.
+      el('p', `Your machines, as ${state.displayName || ''}. ${state.userName || ''} is the name computed from your key, which a colleague may see beside your name. Renaming or removing a machine takes your passkey, on the signing page of your domain.`, P),
       ...rows, ...(ok ? [el('p', msg, 'margin:8px 0 0')] : errorLine(msg)),
       ...statementPart(), ...addPart());
   }

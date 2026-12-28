@@ -2,11 +2,17 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // A paused session sends nothing it captures to its room, and still receives its colleagues'
@@ -58,9 +64,14 @@ func (m *Membership) PauseSession(sessionID string) (Room, error) {
 	if m.SessionPaused(sessionID) {
 		return room, &AlreadyPausedError{Room: room}
 	}
-	_, err = m.db.Exec(`UPDATE session_rooms SET paused_at = ? WHERE session_id = ? AND left_at IS NULL`,
-		time.Now().UTC().Format(time.RFC3339), sessionID)
-	return room, err
+	if _, err = m.db.Exec(`UPDATE session_rooms SET paused_at = ? WHERE session_id = ? AND left_at IS NULL`,
+		time.Now().UTC().Format(time.RFC3339), sessionID); err != nil {
+		return room, err
+	}
+	if err := m.checkpoint(); err != nil {
+		return room, fmt.Errorf("this session is paused, but saving the pause failed: %w", err)
+	}
+	return room, nil
 }
 
 // ResumeSession lets a session send again what it captures from now on. The prompt it withheld
@@ -73,8 +84,28 @@ func (m *Membership) ResumeSession(sessionID string) (Room, error) {
 	if !m.SessionPaused(sessionID) {
 		return room, &NotPausedError{Room: room}
 	}
-	_, err = m.db.Exec(`UPDATE session_rooms SET paused_at = NULL WHERE session_id = ?`, sessionID)
-	return room, err
+	if _, err = m.db.Exec(`UPDATE session_rooms SET paused_at = NULL WHERE session_id = ?`, sessionID); err != nil {
+		return room, err
+	}
+	if err := m.checkpoint(); err != nil {
+		return room, fmt.Errorf("this session shares its turns again, but saving that failed: %w", err)
+	}
+	return room, nil
+}
+
+// checkpoint writes what the database's write-ahead log holds into its main file before a pause or a
+// resume is reported. A pause held only in the log is lost when the main file comes back without the
+// log beside it, as a cloud session's state directory can, and the session would then send its next
+// turn as if it had never paused.
+func (m *Membership) checkpoint() error {
+	var busy, frames, written int
+	if err := m.db.QueryRow(`PRAGMA wal_checkpoint(FULL)`).Scan(&busy, &frames, &written); err != nil {
+		return err
+	}
+	if busy != 0 || written < frames {
+		return fmt.Errorf("the database was busy, and %d of %d changes reached its main file", max(written, 0), frames)
+	}
+	return nil
 }
 
 // SessionPaused reports whether a session in a room is paused. A session in no room is not
@@ -124,6 +155,20 @@ func (m *Membership) PausedInRoom(roomID string) int {
 func sharingChoices() string {
 	return commandText("To keep this session's turns to itself, run /cogmer:room-pause, and /cogmer:room-resume to share them again.\n") +
 		commandText("To stop it sending and receiving, run /cogmer:room-leave.\n")
+}
+
+// stopForTheDay is the line of the replies of creating and joining a room that says what stopping for
+// the day does, beside pausing and leaving, so that a session asked how to stop answers from what
+// cogmer told it. Closing a session leaves it in its room, and the room stays on the user's machines;
+// a colleague's turns are kept on the colleague's machines, and on the user's default machine while
+// it is on, which for a hosted machine is all the time (D-443, the user's first machine is their
+// default machine, which joins every ordinary room and keeps its turns), and a session receives them
+// at its next prompt.
+func stopForTheDay(room string) string {
+	return fmt.Sprintf("To stop for the day, close this session or shut the computer down: nothing is lost, and you stay in %s. "+
+		"Colleagues' turns made meanwhile wait on their machines, and on the machine that keeps your rooms while it is on, "+
+		"which a hosted machine is all the time, and reach your assistant at your next message in a session in %s. "+
+		"To bring a new session in, send /cogmer:room-join %s in it.\n", room, room, room)
 }
 
 // runPause pauses this session.
@@ -182,6 +227,147 @@ func runResume() {
 func redrawPages() {
 	var out struct{}
 	_ = postLocalWithin("/view/redraw", struct{}{}, &out, 2*time.Second)
+}
+
+// --- pausing and resuming from the room's page ---
+//
+// The room's page offers to pause or resume a session only where the machine the session runs on
+// serves the page or answers it directly: a computer's own page, and a cloud session's own page,
+// which reaches the session through the relay with a handshake to its key (D-462, pausing makes a
+// session's turns private while the session goes on receiving its room). A click does to that one
+// session what the command typed in it does, through PauseSession and ResumeSession, and nothing
+// asks another machine to pause anything. Every other page shows a pause and offers no button.
+
+// uiSession is a session of this machine in a room, as the room's page shows it: a handle that names
+// it to this machine alone, whether it is paused, the latest turn it shared, which carries its button,
+// and the start of the last prompt it shared, by which the page tells the user which session it is.
+type uiSession struct {
+	Handle  string `json:"handle"`
+	Paused  bool   `json:"paused,omitempty"`
+	Turn    string `json:"turn,omitempty"`
+	Shared  string `json:"shared,omitempty"`
+	Machine string `json:"machine"`
+}
+
+// sessionHandleLabel separates a session's handle from every other value made from this machine's key.
+const sessionHandleLabel = "cogmer-page-session-v1"
+
+// sessionHandle names a session of this machine to its pages. Only this machine's key makes it, so a
+// handle names no session on any other machine, and a click names the session by what the page was
+// given for it.
+func (d *Daemon) sessionHandle(sid string) string {
+	mac := hmac.New(sha256.New, d.id.private.Seed())
+	mac.Write([]byte(sessionHandleLabel))
+	mac.Write([]byte{0})
+	mac.Write([]byte(sid))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+// sessionByHandle is the session of this machine in room roomID that handle names.
+func (d *Daemon) sessionByHandle(roomID, handle string) (string, bool) {
+	if handle == "" || d.id.private == nil {
+		return "", false
+	}
+	for _, sid := range d.members.SessionIDsInRoom(roomID) {
+		if hmac.Equal([]byte(handle), []byte(d.sessionHandle(sid))) {
+			return sid, true
+		}
+	}
+	return "", false
+}
+
+// sharedTurn is the latest turn a session of this machine shared in a room, and the last prompt it
+// shared.
+type sharedTurn struct{ turn, prompt string }
+
+// ownSessions is each session of this machine in room roomID, with the latest turn it shared from
+// latest, which the snapshot gathers from the room's events.
+func (d *Daemon) ownSessions(roomID string, latest map[string]sharedTurn) []uiSession {
+	if d.id.private == nil {
+		return nil
+	}
+	machine := d.thisMachineName()
+	var out []uiSession
+	for _, sid := range d.members.SessionIDsInRoom(roomID) {
+		t := latest[sid]
+		out = append(out, uiSession{Handle: d.sessionHandle(sid), Paused: d.members.SessionPaused(sid),
+			Turn: t.turn, Shared: promptStart(t.prompt), Machine: machine})
+	}
+	return out
+}
+
+// thisMachineName is this machine's name as the user's records give it, or as its own identity does.
+func (d *Daemon) thisMachineName() string {
+	if n := d.ownMachineNames()[d.id.PeerID]; n != "" {
+		return shownName(n)
+	}
+	if d.id.Chain != nil && d.id.Chain.MachineName() != "" {
+		return shownName(d.id.Chain.MachineName())
+	}
+	return shownName(d.id.MachineID)
+}
+
+// promptStartRunes is how much of a prompt the page quotes to say which session is paused.
+const promptStartRunes = 48
+
+// promptStart is the start of a prompt on one line, with an ellipsis where it is cut.
+func promptStart(p string) string {
+	p = strings.Join(strings.Fields(p), " ")
+	if utf8.RuneCountInString(p) <= promptStartRunes {
+		return p
+	}
+	return string([]rune(p)[:promptStartRunes]) + "\u2026"
+}
+
+// sharingRequest names the session a click on the room's page pauses or resumes, by the room and
+// the session's handle.
+type sharingRequest struct {
+	Room    string `json:"roomId"`
+	Session string `json:"session"`
+}
+
+// handleSharing pauses or resumes the session of this machine that a click on the room's page names,
+// as /cogmer:room-pause or /cogmer:room-resume typed in that session does, and redraws the pages. A
+// session already as the click asks is answered as done, since the page drew it before it changed.
+// The local route is guarded as every action is (D-087, the local API requires a header that a web
+// page cannot send), and a cloud session's route is served only to a page its user's passkey signed
+// in (D-422, a cloud session's page reads nothing until the user's passkey signs in that browser,
+// which admits a key the page keeps). Resuming is the act to guard, since a resume nobody asked for
+// would send turns the user meant to keep.
+func (d *Daemon) handleSharing(pause bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req sharingRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+			sharingRefusal(w, http.StatusBadRequest, "bad request")
+			return
+		}
+		sid, ok := d.sessionByHandle(req.Room, req.Session)
+		if !ok {
+			sharingRefusal(w, http.StatusNotFound, "no session on this machine is in that room by that name")
+			return
+		}
+		var err error
+		if pause {
+			_, err = d.members.PauseSession(sid)
+		} else {
+			_, err = d.members.ResumeSession(sid)
+		}
+		d.notify()
+		var already *AlreadyPausedError
+		var sharing *NotPausedError
+		if err != nil && !errors.As(err, &already) && !errors.As(err, &sharing) {
+			sharingRefusal(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, map[string]bool{"paused": pause})
+	}
+}
+
+// sharingRefusal answers a click the daemon did not carry out, as JSON, which the page reads.
+func sharingRefusal(w http.ResponseWriter, status int, why string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": why})
 }
 
 // --- what a colleague's machine is told of a pause ---

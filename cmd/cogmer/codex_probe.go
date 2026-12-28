@@ -382,7 +382,7 @@ func EnsureCodexVerified() {
 		}
 		return
 	}
-	fmt.Fprintln(os.Stderr, "cogmer: checking this Codex version with one isolated turn")
+	// Nothing is printed while the check runs or when it passes, as for Claude Code (EnsureVerified).
 	results, err := runCodexChecks()
 	if err != nil {
 		logCodexProbeFailure(err)

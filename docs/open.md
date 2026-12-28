@@ -84,6 +84,13 @@ Each page could carry a small "Report a problem" control that opens a report alr
 
 Making it an address the maintainer can answer from takes either sending through Amazon SES, which needs cogmer.ai verified there, a send-only SES user kept apart from the account service's key, and the address added to the maintainer's mail client to send as, or a hosted mailbox for the domain. Unknown: whether cogmer.ai is already verified in SES, as cogmer.dev is.
 
+**A paused session can lose its pause by accident, and its next turn is then sent.** A pause is a row in the membership database of the machine the session runs on, keyed by the session's identifier (D-462, pausing makes a session's turns private while the session goes on receiving its room). Since 2026-12-28 a pause or a resume is written into the database's main file before it is reported, so a copy of that file without its write-ahead log holds the pause. Two ways remain in which a session that was paused and never resumed would find itself sharing, read from the code on 2026-12-28 and neither seen:
+
+- A cloud session's state directory comes back from a copy of the membership database taken before the pause. The session is then in the room and not paused, and sends its next turn. Whether a Claude Code on the web or Cowork sandbox can come back from an older snapshot of its files would answer whether this can happen.
+- A conversation moves to another machine where a session with the same identifier joined the room earlier. That machine never saw the pause, so its record says the session shares. Whether Claude Code keeps a session's identifier when a conversation moves between a computer and the web would answer whether this can happen.
+
+Neither can be caused by anyone without control of the user's session, so neither is open to a malicious party. A fix is designed only once one of the two is shown to happen.
+
 **Another account on the same machine can read and drive a user's daemon, because the daemon's local
 address is open to every account.** On 2026-10-28, on a droplet (Ubuntu 24.04) with two accounts,
 the `codex` account fetched the transcript of a room belonging to the `claude` account, with no

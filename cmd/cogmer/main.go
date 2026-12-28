@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1274,79 +1275,87 @@ func runForget(args []string) {
 
 func runRooms() {
 	withMembership(func(m *Membership, id *Identity) {
-		cur, hasCur := m.RoomForSession(sessionID())
-		// A room the default keeps with no session here is listed among the rooms to join, as it is
-		// on the user's other machines (D-443, the user's first machine is their default machine
-		// until the user designates another).
-		rooms, err := m.SessionRooms()
-		if err != nil {
-			log.Fatalf("rooms: %v", err)
-		}
-		var toJoin []listedRoom
-		if id.HasUser() {
-			toJoin = m.RoomsToJoin(id.User)
-		}
 		var waiting struct {
 			Made      []linkWaiting `json:"made"`
 			Confirmed []linkWaiting `json:"confirmed"`
 		}
 		_ = postLocal("/link/waiting", struct{}{}, &waiting)
-		if len(rooms) == 0 && len(toJoin) == 0 && len(waiting.Confirmed) == 0 {
-			if len(m.Offers()) == 0 {
-				fmt.Println(commandText("no rooms. /cogmer:room-create in an agent session makes one."))
-				return
-			}
+		cur, _ := m.RoomForSession(sessionID())
+		list, err := roomListText(m, id, cur.RoomID, waiting.Confirmed)
+		if err != nil {
+			log.Fatalf("rooms: %v", err)
 		}
-		for _, r := range rooms {
-			g, _ := m.Guests(r.RoomID)
-			mark := " "
-			if hasCur && r.RoomID == cur.RoomID {
-				mark = "*"
-			}
-			note := ""
-			if r.ShowOnly {
-				note = "  show-only"
-			}
-			fmt.Printf("%s %-24s %-8s %d guest(s)  %d session(s)%s\n",
-				mark, r.RoomName, r.State, len(g), m.SessionsInRoom(r.RoomID), note)
+		if list == "" {
+			fmt.Println(commandText("no rooms. /cogmer:room-create in an agent session makes one."))
+			return
 		}
-		// Rooms somebody has admitted you to and told you about. Listed here
-		// rather than anywhere else because they are rooms, and kept apart from
-		// the ones above because an offer is a thing to accept rather than a room
-		// you are in (D-105).
-		if offers := m.Offers(); len(offers) > 0 {
-			fmt.Println("\nwaiting for you to accept:")
-			for _, o := range offers {
-				fmt.Printf(commandText("  %-24s from %-20s  /cogmer:room-join %s\n"),
-					o.RoomName, m.ShownAs(o.Host), o.RoomName)
-				if note := m.offerEnclaveNote(id.User, o.Enclave); note != "" {
-					fmt.Printf("    %s\n", note)
-				}
-			}
-		}
-		// Invitations by link: the inviting user's, until the reply is confirmed, and the
-		// colleague's, until the inviting user opens the reply (D-404).
+		fmt.Print(commandText(list))
+		// Invitations by link this machine made, until the reply is confirmed (D-404). They are not
+		// rooms of the user's, so they follow the list, as the room page shows them apart from it.
 		if len(waiting.Made) > 0 {
 			fmt.Println("\ninvited by link, waiting for a reply:")
 			for _, w := range waiting.Made {
 				fmt.Printf("  %-24s %s\n", w.RoomName, w.For)
 			}
 		}
-		if len(waiting.Confirmed) > 0 {
-			fmt.Println("\nwaiting for whoever invited you to open your reply, which you can send again:")
-			for _, w := range waiting.Confirmed {
-				fmt.Printf("  %-24s from %-20s  %s\n", w.RoomName, w.From, w.Reply)
-			}
-		}
-		// Rooms of yours that a session on another of your machines joined, which a
-		// session here joins by name.
-		if len(toJoin) > 0 {
-			fmt.Println("\non your room list, not joined on this machine:")
-			for _, r := range toJoin {
-				fmt.Printf(commandText("  %-24s /cogmer:room-join %s\n"), r.Name, r.Name)
-			}
-		}
 	})
+}
+
+// roomListText is the one list of rooms that /cogmer:room-list prints, or "" when there are none:
+// the rooms a session on this machine joined, marked "joined" and the one whose identifier is cur
+// with an asterisk, then, by name, each room a colleague let the user in to, each the user is
+// joining by an invitation accepted here (confirmed), and each on the user's room list that no
+// session here joined, each marked in the words the room list on the user's pages uses (D-188, a
+// waiting offer is shown with the rooms). A room a colleague let the user in to holds no turns
+// here until a session joins it, so it is not a joined room.
+func roomListText(m *Membership, id *Identity, cur string, confirmed []linkWaiting) (string, error) {
+	// A room the default keeps with no session here is listed as not joined on this machine, as it
+	// is on the user's other machines (D-443, the user's first machine is their default machine
+	// until the user designates another).
+	rooms, err := m.SessionRooms()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, r := range rooms {
+		g, _ := m.Guests(r.RoomID)
+		mark := " "
+		if cur != "" && r.RoomID == cur {
+			mark = "*"
+		}
+		note := ""
+		if r.ShowOnly {
+			note = "  show-only"
+		}
+		fmt.Fprintf(&b, "%s %-24s joined  %d guest(s)  %d session(s)%s\n",
+			mark, r.RoomName, len(g), m.SessionsInRoom(r.RoomID), note)
+	}
+	type row struct{ name, says, note string }
+	var rest []row
+	for _, o := range m.Offers() {
+		rest = append(rest, row{o.RoomName, firstNonEmpty(m.ShownAs(o.Host), "Your colleague") + " let you in. To bring Claude in, send /cogmer:room-join " + o.RoomName + " in a session.",
+			m.offerEnclaveNote(id.User, o.Enclave)})
+	}
+	for _, w := range confirmed {
+		says := "joining, waiting for " + firstNonEmpty(w.From, "your colleague") + " to let you in."
+		if w.Reply != "" {
+			says += " The reply to send them: " + w.Reply
+		}
+		rest = append(rest, row{w.RoomName, says, ""})
+	}
+	if id.HasUser() {
+		for _, r := range m.RoomsToJoin(id.User) {
+			rest = append(rest, row{r.Name, "not joined on this machine. To bring Claude in, send /cogmer:room-join " + r.Name + " in a session.", ""})
+		}
+	}
+	sort.SliceStable(rest, func(i, k int) bool { return rest[i].name < rest[k].name })
+	for _, r := range rest {
+		fmt.Fprintf(&b, "  %-24s %s\n", r.name, r.says)
+		if r.note != "" {
+			fmt.Fprintf(&b, "    %s\n", r.note)
+		}
+	}
+	return b.String(), nil
 }
 
 func runCreateRoom(args []string) {
@@ -1410,6 +1419,7 @@ func runCreateRoom(args []string) {
 		// how to leave, as a session that joins is, since a user asks their assistant (D-462, pausing
 		// makes a session's turns private while the session goes on receiving its room).
 		fmt.Print(sharingChoices())
+		fmt.Print(commandText(stopForTheDay(r.RoomName)))
 		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
@@ -1688,6 +1698,13 @@ func runJoin(args []string) {
 		}
 		r, err := m.FindRoom(name)
 		if errors.Is(err, errNoSuchRoom) {
+			// A room whose invitation the user accepted here, and whose inviting user has not let them
+			// in yet, is one the user is joining, and the join works once that user opens the reply
+			// (D-464, accepting an invitation by link is a pending join).
+			if w, ok := pendingJoinNamed(m, name, time.Now()); ok {
+				fmt.Print(commandText(pendingJoinText(w)))
+				return
+			}
 			if offers := m.Offers(); len(offers) > 0 {
 				fmt.Printf("No room named %q. Waiting for you:\n", name)
 				for _, o := range offers {
@@ -1754,12 +1771,9 @@ func runJoin(args []string) {
 				fmt.Print(unverifiedAdvice(m.calledOrKey(host)))
 			}
 		}
-		if peers := m.RoomPeers(r.RoomID, id.PeerID); len(peers) > 0 {
-			fmt.Printf("reaching its members at: %s\n", strings.Join(peers, ", "))
-		}
-		fmt.Println("Other sessions are unaffected: a session is in a room because someone put")
-		fmt.Println("it there, and cannot be moved once it has been told something.")
+		fmt.Println("Only this session joined: your other sessions stay out of the room unless you join them too.")
 		fmt.Print(sharingChoices())
+		fmt.Print(commandText(stopForTheDay(r.RoomName)))
 	})
 }
 
