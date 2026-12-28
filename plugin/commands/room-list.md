@@ -1,5 +1,5 @@
 ---
-description: Rooms on this machine, and any waiting for you to accept
+description: Your rooms, each marked joined, let in, joining or not joined on this machine
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" rooms:*)
 disable-model-invocation: true
 ---
@@ -20,13 +20,14 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
-List the rooms plainly. The one marked with an asterisk is the room this session
-is in, if it is in one.
+List the rooms plainly, as one list in the order given, with each room's state in the words
+the output uses. The one marked with an asterisk is the room this session is in, if it is in
+one.
 
-**If anything is waiting to be accepted, lead with it.** Those are rooms a
-colleague has already admitted this person to, and the only thing left is for them
-to accept. Give the room name and who offered it, and say that joining takes the
-name alone — there is nothing to paste.
+A room a colleague let this person in to has already arrived. Do not describe it as an
+invitation they need to find: joining takes the room's name alone, and there is nothing to
+paste. A room marked joining is waiting for the colleague to let them in, and the reply shown
+with it is what to send that colleague again if they lost it.
 
-Do not describe an offer as an invitation they need to find. It has already
-arrived; it is sitting there.
+Any invitations by link listed after the rooms are ones this person made and are waiting for a
+reply. Mention them after the rooms.

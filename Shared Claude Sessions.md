@@ -2411,9 +2411,15 @@ A session on another of the user's machines joins a room the user is a guest of 
 room's name, with no new invitation, because a colleague who admitted the user
 admitted every machine of theirs.
 
-The list of rooms on a machine shows the user's rooms that no session there has joined, with
-the command that joins each, so that a user on a newly added machine is told a room of
-theirs is waiting rather than that there are none.
+`/cogmer:room-list` lists the user's rooms as one list, as the machine's pages do, with each room
+marked as joined, as let in, as joining and waiting to be let in, or as not joined on that machine,
+a room let in and a room being joined in the words the pages use for them, so that a user looking
+for a room finds it whatever state it is in.
+
+In that list, a room the user was let in to and a room of the user's that no session on the
+machine has joined each come with the command that joins it, so that a user who was let in, or who
+is on a newly added machine, is told how to join a room that is waiting for them rather than that
+there are none.
 
 ## Joining a different room
 
