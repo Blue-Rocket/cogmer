@@ -1054,9 +1054,31 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });
 
+// sharing pauses or resumes a session of this page's own, which the session's daemon answers directly
+// over the signed-in connection, as the command typed in the session does (D-462, pausing makes a
+// session's turns private while the session goes on receiving its room). It answers as the view's own
+// post() does, with the session's refusal or why the session could not be asked.
+async function sharing(path, body) {
+  try {
+    // A click is sent only on a connection signed in now, and never held until a later sign-in, which
+    // could send a resume long after the user meant to keep their turns.
+    const c = await connect();
+    if (!c.signedIn) return { error: 'sign in on this page first, then press the button again' };
+    const r = await post(path, JSON.stringify(body));
+    const text = new TextDecoder().decode(r.body);
+    try { return JSON.parse(text); } catch { return { error: text.trim() || 'the session answered ' + r.status }; }
+  } catch (err) {
+    return { error: isAsleep(err) ? SHARING_ASLEEP : err.message };
+  }
+}
+const SHARING_ASLEEP = 'the session is asleep; pausing works once it\u2019s running';
+
 window.cogmerView = {
   room,
   stream,
+  sharing,
+  asleep: () => asleep,
+  sharingAsleep: SHARING_ASLEEP,
   connDown: () => asleep ? ASLEEP : unreachable ? 'could not reach your session (' + unreachable + ')' : null,
   roomsPending: () => asleep ? asleepNote : null,
   roomHref(name) {

@@ -140,6 +140,10 @@ type uiState struct {
 	// the room (D-462, pausing makes a session's turns private while the session goes on
 	// receiving its room), which the page shows beside the user.
 	PausedSessions int `json:"pausedSessions,omitempty"`
+	// OwnSessions is each of those sessions, with whether it is paused and the latest turn it shared,
+	// which the page that the session's machine serves, or that reaches it directly, gives a button
+	// that pauses or resumes it (D-462).
+	OwnSessions []uiSession `json:"ownSessions,omitempty"`
 	// RunsNoSessions says the page is a hosted machine's, whose machine runs no sessions, so the page
 	// offers to bring Claude into the room from Claude Code on the web or Cowork, where a computer's
 	// page gives the command to send in a session there (D-464, accepting an invitation by link is a
@@ -284,6 +288,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	}
 	labels, shown := d.members.Labels(), d.members.ShownNames()
 	judge := d.standingsFor(cur.RoomID)
+	latest := map[string]sharedTurn{}
 	var imageEvents []Event
 	for _, e := range evs {
 		// The turns of a machine no custody record held here certifies appear nowhere, and are
@@ -336,6 +341,14 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// here holds it, since it is injected as a colleague's is (D-204; D-232). A marked
 		// turn is never given, so it is not waiting for a session.
 		fromHere := ue.Mine && e.signerKey() == d.id.PeerID
+		if fromHere && !isStructureEventType(e.EventType) && !e.Outline {
+			t := latest[e.OriginSessionID]
+			t.turn = ue.EventID
+			if e.EventType == EventUserPrompt {
+				t.prompt = e.Content
+			}
+			latest[e.OriginSessionID] = t
+		}
 		ue.NotInSession = !fromHere && !cur.ShowOnly && !delivered[ue.EventID] && ue.Marked == ""
 		// A change to the guest list is shown as the membership change it is, and a cutoff as
 		// the turns it marks, and neither is ever given to an assistant, so neither is waiting
@@ -374,6 +387,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		st.Peers[i].LastTurn = lastTurn[st.Peers[i].PeerID]
 	}
 	st.LetIn = d.letInBy(cur.RoomID, st)
+	st.OwnSessions = d.ownSessions(cur.RoomID, latest)
 	return st, nil
 }
 

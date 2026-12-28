@@ -92,6 +92,13 @@
   #standing{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #standing p{margin:0 0 6px}
   #standing .paused,#standing .letin{color:var(--fg);font-weight:600}
+  #standing p.paused{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--warn)}
+  #standing .commands{font-size:12px}
+  .sharing{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;margin-top:6px;font-size:12px;color:var(--dim)}
+  .sharing .pausedNote{color:var(--warn)}
+  .sharing .err,#standing .err{color:var(--stop)}
+  button.pause,button.resume{font-size:12px;padding:4px 12px;border-radius:6px}
+  button.resume{background:var(--warn);border-color:var(--warn);color:var(--card);font-weight:600}
   #standing details.pluginStep{margin:0 0 6px;padding:6px 10px;border-left:3px solid var(--line);background:var(--card)}
   #standing details.pluginStep summary{cursor:pointer;color:var(--fg)}
   #standing details.pluginStep p{margin:6px 0}
@@ -228,13 +235,20 @@ const ROOM = VIEW ? VIEW.room : (location.pathname.startsWith('/room/') ? decode
   : location.pathname.startsWith('/structure/') ? decodeURIComponent(location.pathname.slice(11)) : '');
 // An action is a POST that carries the header no other site's page can send (D-087), and a hosted
 // user's page carries it over its session with the machine (D-345). The page that reads a cloud
-// session's room has no actions.
+// session's room has no actions but pausing and resuming that session.
 function post(path,body){
   if(VIEW&&VIEW.post) return VIEW.post(path,body);
   return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Cogmer':'1'},body:JSON.stringify(body)})
     .then(r=>r.json()).catch(()=>({error:'the daemon did not answer'}));
 }
 const CAN_ACT = !VIEW || !!VIEW.post;
+// A page pauses and resumes a session only when the machine the session runs on serves it, as a
+// computer's own page is served, or answers it directly, as a cloud session's own page is answered
+// (D-462, pausing makes a session's turns private while the session goes on receiving its room).
+// Every other page, a hosted page and a page of a room another machine holds among them, shows a pause
+// with no button.
+const CAN_PAUSE = !VIEW || !!VIEW.sharing;
+function sharingPost(path,body){ return VIEW&&VIEW.sharing ? VIEW.sharing(path,body) : post(path,body); }
 // A read the page asks for once, outside the room's stream, over the hosted page's session there.
 function read(path){
   if(VIEW&&VIEW.read) return VIEW.read(path).catch(()=>({error:'your machine did not answer'}));
@@ -389,19 +403,89 @@ function read(path){
   // gives the buttons that open Claude with the command filled in. Built from text nodes, since the
   // room's name is among them.
   const standingEl=document.getElementById('standing');
+  // What a click on a pause or resume button last got back, by the session's handle, until the next
+  // click, and the room the page last drew, which a change of the connection draws again.
+  const sharingErrors=new Map();
+  let lastState=null;
+  // When each session's paused state last changed on the page. A button drawn in a changed state takes
+  // no click for a moment, so that the second click of a double-click on Pause sharing never lands on
+  // the Resume sharing drawn in its place, which would share what the user meant to keep.
+  const sharingSeen=new Map(), sharingChanged=new Map();
+  const SHARING_SETTLE=800;
+  function noteSharing(state){
+    (state.ownSessions||[]).forEach(s=>{
+      if(sharingSeen.has(s.handle)&&sharingSeen.get(s.handle)!==!!s.paused) sharingChanged.set(s.handle,Date.now());
+      sharingSeen.set(s.handle,!!s.paused);
+    });
+  }
+  // sharingControls is the button that pauses a session, or that resumes it when it is paused, with
+  // what the last click got back. On a cloud session's page while the session is asleep the button is
+  // disabled and says why, since nothing can reach the session to pause it.
+  function sharingControls(s,state,paused){
+    const box=document.createElement('span'); box.className='sharing';
+    const asleep=!!(VIEW&&VIEW.asleep&&VIEW.asleep());
+    const b=document.createElement('button'); b.type='button';
+    b.className=paused?'resume':'pause';
+    b.textContent=paused?'Resume sharing':'Pause sharing';
+    b.disabled=asleep;
+    b.onclick=()=>{
+      if(Date.now()-(sharingChanged.get(s.handle)||0)<SHARING_SETTLE) return;
+      b.disabled=true; sharingErrors.delete(s.handle);
+      sharingPost('/room/session/'+(paused?'resume':'pause'),{roomId:state.room,session:s.handle}).then(r=>{
+        if(r&&r.error){ sharingErrors.set(s.handle,r.error); b.disabled=false; if(lastState) repaintSharing(lastState); }
+      });
+    };
+    const note=asleep?VIEW.sharingAsleep:sharingErrors.get(s.handle);
+    if(note){ const n=document.createElement('span'); n.className=asleep?'asleepNote':'err'; n.textContent=note; box.append(n); }
+    box.append(b);
+    return box;
+  }
+  // turnSharing puts under the latest turn each session of the page's machine shared the button that
+  // pauses or resumes that session, and, when it is paused, that it paused after that turn. A turn of
+  // a colleague's, an older turn and a turn from another machine get none. A page that cannot pause
+  // shows the pause with no button.
+  function turnSharing(state){
+    const at=new Map();
+    (state.ownSessions||[]).forEach(s=>{ if(s.turn&&(CAN_PAUSE||s.paused)) at.set(s.turn,s); });
+    for(const [id,t] of turns){
+      const s=at.get(id);
+      if(!s){ if(t.sharing){ t.sharing.remove(); t.sharing=null; } continue; }
+      const box=document.createElement('div'); box.className='sharing';
+      if(s.paused){
+        const n=document.createElement('span'); n.className='pausedNote';
+        n.textContent='paused after this, so later turns stay '+(VIEW?'on '+s.machine:'on this computer');
+        box.append(n);
+      }
+      if(CAN_PAUSE) box.append(...sharingControls(s,state,s.paused).childNodes);
+      if(t.sharing) t.sharing.replaceWith(box); else t.el.append(box);
+      t.sharing=box;
+    }
+  }
+  function repaintSharing(state){ showStanding(state); turnSharing(state); }
   function showStanding(state){
     const el=(tag,text,cls)=>{ const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e; };
     const code=t=>el('code',t);
     const sessions=state.sessionsInRoom||0, paused=state.pausedSessions||0, parts=[];
-    if(paused>0){
-      parts.push(el('p',paused>1?paused+' of your sessions here are paused: their turns are not sent to the room, and your colleagues\u2019 turns still reach them.'
-        :sessions>1?'One of your sessions here is paused: its turns are not sent to the room, and your colleagues\u2019 turns still reach it.'
-        :'Your session here is paused: its turns are not sent to the room, and your colleagues\u2019 turns still reach it.','paused'));
-    }
+    // While a session shares there is no line here, and its latest turn carries the button that pauses
+    // it. Each paused session of the machine whose page this is has a line of its own, named by its
+    // machine and the start of the last prompt it shared, with a button that resumes it where the page
+    // can pause. A session of the user's on another machine that answers is shown paused with no button.
+    (state.ownSessions||[]).filter(s=>s.paused).forEach(s=>{
+      const p=el('p',undefined,'paused');
+      const span=el('span','Paused: your session on '+s.machine+(s.shared?' that last shared \u201c'+s.shared+'\u201d.':', which has shared no turn yet.')
+        +' Its turns stay '+(VIEW?'there':'on that computer')+', and your colleagues\u2019 turns still reach it.');
+      p.append(span);
+      if(CAN_PAUSE) p.append(sharingControls(s,state,true));
+      parts.push(p);
+    });
+    (state.peers||[]).filter(p=>p.own&&p.online&&p.paused).forEach(m=>{
+      parts.push(el('p','Paused: '+(m.paused>1?m.paused+' of your sessions on '+m.name:'your session on '+m.name)+'. '
+        +(m.paused>1?'Their turns stay there, and your colleagues\u2019 turns still reach them.':'Its turns stay there, and your colleagues\u2019 turns still reach it.'),'paused'));
+    });
     if(sessions>0||paused>0){
-      const p=el('p'); p.id='sharingHint';
-      p.append('To keep a session\u2019s turns to itself while it still receives your colleagues\u2019 turns, run ',code('/cogmer:room-pause'),' in it, and ',code('/cogmer:room-resume'),
-        ' to share them again. To stop it sending and receiving, run ',code('/cogmer:room-leave'),'. In Codex, type ',code('$cogmer room-pause'),', ',code('$cogmer room-resume'),' or ',code('$cogmer room-leave'),'.');
+      const p=el('p',undefined,'commands'); p.id='sharingHint';
+      p.append('To pause or resume by typing, run ',code('/cogmer:room-pause'),' or ',code('/cogmer:room-resume'),' in the session, and ',code('/cogmer:room-leave'),
+        ' to stop it sending and receiving. In Codex, type ',code('$cogmer room-pause'),', ',code('$cogmer room-resume'),' or ',code('$cogmer room-leave'),'.');
       parts.push(p);
     }else if(CAN_ACT&&!state.removed){
       const name=state.roomName||state.room, line='/cogmer:room-join '+name;
@@ -653,6 +737,8 @@ function read(path){
   }
 
   function draw(state){
+    lastState=state;
+    noteSharing(state);
     roomTitle=state.roomName||state.room;
     if(state.structure){
       document.getElementById('room').textContent=roomTitle;
@@ -712,6 +798,7 @@ function read(path){
       if(h!==t.html){t.who.innerHTML=h;t.html=h;}
       t.el.classList.toggle('marked-turn',!!e.marked);
     });
+    turnSharing(state);
 
     if(pinned&&!document.hidden) toBottom();
     else if(arrived){unread+=arrived;}
@@ -742,13 +829,15 @@ function read(path){
   function connect(){
     es=VIEW ? VIEW.stream('/stream?room=' + encodeURIComponent(ROOM)) : new EventSource('/stream?room=' + encodeURIComponent(ROOM));
     es.onopen=()=>{document.getElementById('connDot').className='dot live';
-                   document.getElementById('connText').textContent='live';};
+                   document.getElementById('connText').textContent='live';
+                   if(lastState&&!lastState.structure) repaintSharing(lastState);};
     es.onmessage=ev=>{const s=JSON.parse(ev.data); draw(s); peers(s.peers);};
     // A page that reaches its machine through a session says what the machine's state is while the
     // connection is down, such as that it is asleep, which is normal and needs nothing of the user,
     // as text or as a node of its own.
     es.onerror=()=>{document.getElementById('connDot').className='dot down';
                     document.getElementById('connText').replaceChildren((VIEW&&VIEW.connDown&&VIEW.connDown())||'reconnecting');
+                    if(lastState&&!lastState.structure) repaintSharing(lastState);
                     es.close(); setTimeout(connect,1500);};
   }
   if(ROOM){ connect(); }

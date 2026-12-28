@@ -2427,9 +2427,36 @@ The reply of joining a room says what the user acts on, and leaves out the addre
 machines and the result of behavior checks that passed, so that a user is not asked to read what
 asks nothing of them.
 
-The room's page says under the room's name whether a session of the user's on that machine is
-paused, with how to pause, resume and leave, and the pane marks a room whose sessions there are
-paused, so that a user can see from the page that a session is keeping its turns to itself.
+The room's page that a session's own machine serves, or that reaches that machine directly, as a
+cloud session's own page does, puts on the latest turn the session shared a button that pauses
+the session, or resumes it when it is paused, and a click does to that session alone what
+the command typed in it does, so that a user can keep their next turn private without asking in the
+session how, which would itself reach the room.
+
+No other page pauses or resumes a session: a hosted page, and a page showing a session that runs on
+another machine, show that the session is paused and offer no button, so that a click never depends
+on which machine serves the page and whether the session's machine is awake.
+
+While a session is paused, its machine's room page says under the room's name which session it is,
+by its machine and the start of the last prompt it shared, that its turns stay on that machine and
+that colleagues' turns still reach it, with a button that resumes it, and marks the session's latest
+shared turn as the one after which it paused, so that a user sees which session is keeping its turns
+to itself and can share again in one click.
+
+While every session of the user's on the machine serving the room's page shares, the page names no
+session as paused above the turns, so that a user reading the room is not told what needs nothing
+of them.
+
+The room's page gives beneath the room's name the commands that pause, resume and leave, and the
+pane marks a room whose sessions there are paused, so that a user who would rather type finds the
+commands where the buttons are.
+
+While a cloud session is asleep, its page's pause and resume buttons are disabled and say that
+pausing works once the session is running, so that a click never seems to pause a session it did not
+reach.
+
+A pause or a resume is saved in full before the user is told of it, so that a machine's records
+brought back from a copy made after the user was told never hold that session as sharing.
 
 ## Joining and rejoining
 
@@ -2933,9 +2960,11 @@ The view:
   can reach each;
 - says "paused" beside a reachable machine, a colleague's or the user's own, whose sessions in the
   room are paused, or how many of them are, and nothing about why or for how long;
-- says beside the user how many of their sessions on this machine in the room are paused, and how
-  to pause a session, resume it and leave the room, so that a user looking for how to stop sharing
-  finds it where they look for who is in the room;
+- says under the room's name which of the user's sessions on this machine in the room are paused,
+  puts on the latest turn each of the user's sessions on this machine shared a button that pauses
+  it, or resumes it when it is paused, where the page is served by that machine or reaches it
+  directly, and gives the commands to pause, resume and leave, so that a user looking for how to stop sharing
+  finds it beside the turn they want to keep from colleagues;
 - shows when each colleague last wrote a turn in the room, so a colleague who is reachable
   and whose turns have stopped arriving can be told from one who is quiet;
 - marks a turn from a colleague, or from another of the user's own sessions, that no session on this

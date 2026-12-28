@@ -43,7 +43,8 @@ func (d *Daemon) viewToken() string {
 
 // viewMux is the routes a page reaches through session s. Everything that shows a room, the room as
 // the view draws it, the rooms, an image of a turn, the export and, for a passkey user's cloud
-// session, the join record it asks the user to sign and the write that takes it (D-382), is served
+// session, the join record it asks the user to sign and the write that takes it (D-382), and the
+// pausing and resuming of the session, is served
 // only once the user's passkey has signed the page in (D-422, a cloud session's page reads nothing
 // until the user's passkey signs in that browser, which admits a key the page keeps). The token alone
 // reaches the sign-in, the daemon's version, a task's approval and its re-approval once that has run
@@ -66,6 +67,9 @@ func (d *Daemon) viewMux(s *viewSession) http.Handler {
 	mux.HandleFunc("/export", s.needsSignIn(sessionRead(d.handleExport)))
 	mux.HandleFunc("/join", s.needsSignIn(sessionRead(d.handleJoinAsk)))
 	mux.HandleFunc("/join/signed", s.needsSignIn(sessionAction(d.handleJoinSigned)))
+	// The page's buttons pause and resume the session, as the commands typed in it do (D-462).
+	mux.HandleFunc("/room/session/pause", s.needsSignIn(sessionAction(d.handleSharing(true))))
+	mux.HandleFunc("/room/session/resume", s.needsSignIn(sessionAction(d.handleSharing(false))))
 	// The page signs in: with the user's passkey over a challenge this daemon issued, which admits a
 	// key the page keeps, or with that key's signature over this session's handshake hash.
 	mux.HandleFunc("/signin/challenge", sessionRead(d.handleViewChallenge))
