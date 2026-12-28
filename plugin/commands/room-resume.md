@@ -1,0 +1,29 @@
+---
+description: Share this session's turns with its room again
+allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" resume:*)
+disable-model-invocation: true
+---
+
+## What happened
+
+!`bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" resume`
+
+## If the output above is missing
+
+If the section above shows a note in place of cogmer's output, such as one saying that a shell command was not run or was disabled, or shows the command line itself, the host did not run it. Run it yourself with the Bash tool, once, and take what it prints as that section's output:
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" resume
+```
+
+If the section above shows cogmer's output, run nothing.
+
+## Your task
+
+Report what the output says, in one or two lines.
+
+If the session resumed, say that its turns are shared with the room again from the next turn,
+and that what it did while paused stays with this session and is never sent.
+
+If the output says the session is not paused, or is not in a room, or left its room, say that
+in a line and stop.

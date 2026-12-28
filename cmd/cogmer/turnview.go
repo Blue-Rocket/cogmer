@@ -197,6 +197,43 @@ func shownName(s string) string {
 type receivingFacts struct {
 	m    *Membership
 	self string
+	// session is the room the receiving session is in and whether it is paused, which the
+	// block says, with the commands that change it (D-462).
+	session *sessionStanding
+}
+
+// sessionStanding is what the injected block tells the model about the session it is given
+// to: that it is in a room, whether it is paused, and the prefix its host types commands with.
+type sessionStanding struct {
+	paused bool
+	prefix string
+}
+
+// standingFacts is the fact a PeerFacts may also know: the receiving session's standing in
+// its room. Facts that do not know it, such as a probe's, say nothing of it.
+type standingFacts interface {
+	Standing() *sessionStanding
+}
+
+func (f receivingFacts) Standing() *sessionStanding { return f.session }
+
+// sentence says, in the block's framing, that the session is in a room, whether its own turns
+// are shared, and how the user pauses, resumes or leaves, so that a user who asks their
+// assistant how to stop sharing is told (D-462, pausing makes a session's turns private while
+// the session goes on receiving its room). It names no room, since a room's name reaches this
+// machine from a colleague's, and the framing carries only cogmer's own words.
+func (s *sessionStanding) sentence() string {
+	if s == nil {
+		return ""
+	}
+	pause, resume, leave := s.prefix+"room-pause", s.prefix+"room-resume", s.prefix+"room-leave"
+	if s.paused {
+		return fmt.Sprintf("This session is in a cogmer room and is paused: its own turns are not shared with the room, and colleagues' turns still arrive. "+
+			"If your user asks, %s shares this session's turns again from the next turn, and %s stops it sending and receiving. ", resume, leave)
+	}
+	return fmt.Sprintf("This session is in a cogmer room, and its own turns are shared with the room. "+
+		"If your user asks how to stop sharing: %s keeps this session's turns to itself while colleagues' turns still arrive, %s shares them again, and %s stops it sending and receiving. ",
+		pause, resume, leave)
 }
 
 func (f receivingFacts) IsVerified(peer string) bool { return peer == f.self || f.m.IsVerified(peer) }
@@ -493,8 +530,21 @@ func (d *Daemon) groupReach(ps []uiPeer, joined []string) []uiPeer {
 	return out
 }
 
-// bestReach is one colleague's line from the lines of their machines.
+// bestReach is one colleague's line from the lines of their machines. Its count of paused
+// sessions is the sum over the machines that can be reached (D-462).
 func bestReach(group []uiPeer) uiPeer {
+	p := pickReach(group)
+	p.Paused, p.Sessions = 0, 0
+	for _, g := range group {
+		if g.Online {
+			p.Paused += g.Paused
+			p.Sessions += g.Sessions
+		}
+	}
+	return p
+}
+
+func pickReach(group []uiPeer) uiPeer {
 	for _, p := range group {
 		if p.Online {
 			p.Machines = len(group)

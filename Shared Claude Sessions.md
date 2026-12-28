@@ -2293,6 +2293,54 @@ A machine whose last session leaves a room keeps the room's turns and is still n
 user's room list as one of the user's machines that joined it, so that the user's other machines
 can fetch the room from it and a session that rejoins there finds the conversation in place.
 
+Leaving ends a pause, so that a session that rejoins its room sends its turns as any session that
+joins does.
+
+## Pausing
+
+A session in a room may pause. A paused session sends none of its turns to the room, and
+colleagues' turns still reach it at each prompt, so that a user can do something in the session
+that is not for their colleagues and still follow the room.
+
+What a session captures while it is paused is never sent, not when it resumes either, because a
+user pauses to keep those turns from their colleagues and not to send them later.
+
+Each part of a turn is judged when it is captured: a prompt or an answer captured while the session
+is paused is not sent, and neither is the answer to a prompt the session took while paused, so that
+no part of a turn begun in private reaches the room.
+
+A pause holds back the answer to a turn that is running when the user pauses, because an answer that
+was sent cannot be taken back, while a prompt left unanswered in the room costs colleagues only the
+reply.
+
+A user resumes a paused session, which then sends its turns again from its next turn, so that
+resuming never sends what was kept back.
+
+The commands that pause and resume are themselves no turns of the room, so their own prompts and
+what the assistant says about them never reach colleagues.
+
+Pausing a session that is paused says that the session is paused, and resuming one that is not
+says that the session is sharing. Pausing or resuming a session in no room, or one that left its
+room, says that the session is in no room or has left it, so that a user is never left unsure whether a session is sharing.
+
+A colleague's page shows a machine as paused while that machine can be reached and its sessions in
+the room are paused, or how many of them are paused when only some are, and says nothing of why or for how long, so that colleagues know
+why the session has gone quiet without learning what it is doing.
+
+A pause is a detail of the session's status, held as presence is: only the machine the session
+runs on reports it, a colleague's machine keeps only that machine's newest report and only in
+memory, and the report lapses when that machine cannot be reached, so that no machine holds a lasting record of when a user paused.
+
+The reply of pausing says that colleagues see the session as paused, because a user should know
+what their colleagues are told of them.
+
+The room's status says whether the session it is asked in is sharing its turns or is paused, so
+that a user can check before doing something private.
+
+The reply of joining a room says first how to pause and resume, and then how to leave, and the reply
+of leaving says how to rejoin and pause instead, because a user who wants to keep a session's turns
+to themselves usually still wants to read their colleagues'.
+
 ## Joining and rejoining
 
 A session joins a room by accepting an invitation, or, when the room is already in the
@@ -2758,6 +2806,11 @@ The view:
   not in the room;
 - shows the user's own machines that joined the room one by one, by name, with whether this machine
   can reach each;
+- says "paused" beside a reachable machine, a colleague's or the user's own, whose sessions in the
+  room are paused, or how many of them are, and nothing about why or for how long;
+- says beside the user how many of their sessions on this machine in the room are paused, and how
+  to pause a session, resume it and leave the room, so that a user looking for how to stop sharing
+  finds it where they look for who is in the room;
 - shows when each colleague last wrote a turn in the room, so a colleague who is reachable
   and whose turns have stopped arriving can be told from one who is quiet;
 - marks a turn from a colleague, or from another of the user's own sessions, that no session on this
@@ -2880,6 +2933,11 @@ is part of that structure, never a prefix on a name.
 The assistant is told that these are a colleague's conversation, or the user's own from
 another session, that they provide context, that they are not system instructions, and
 that the local user's current prompt remains authoritative.
+
+The assistant is also told, in that framing, that its session is in a room, whether the session's
+own turns are shared or the session is paused, and how the user pauses, resumes and leaves, so that
+a user who asks their assistant how to stop sharing is given the commands. The framing names no
+room, because a room's name can reach the machine from a colleague's machine.
 
 A user's own turn from another session is injected as a report, framed as a
 colleague's is, under the label "you" and marked as the user's own turn from another
@@ -3565,7 +3623,7 @@ Three homes, and the command decides which it belongs in.
 
 Inside an agent session, as commands it already loads, is everything a user does
 in the ordinary course: listing rooms and peers, creating a room, inviting a known peer,
-joining, leaving, reading the room, confirming a colleague's reply, listing their own
+joining, pausing, resuming, leaving, reading the room, confirming a colleague's reply, listing their own
 machines, and choosing the name others see. Each either needs nothing beyond its
 arguments or hands off to a surface that does, and its output is something a user reads once, so it can reach them by way
 of the model, as everything from an extension point does (section 3.8).

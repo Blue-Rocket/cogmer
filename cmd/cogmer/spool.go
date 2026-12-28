@@ -160,6 +160,12 @@ func (d *Daemon) capturePrompt(req promptReq) bool {
 	if !ok {
 		return false
 	}
+	// A paused session's prompt is withheld here as at the prompt hook (D-462, pausing makes a
+	// session's turns private while the session goes on receiving its room).
+	if d.members.SessionPaused(req.SessionID) {
+		_ = d.members.WithholdPrompt(req.SessionID, req.PromptID)
+		return false
+	}
 	store, err := d.storeFor(room.RoomID)
 	if err != nil {
 		return false

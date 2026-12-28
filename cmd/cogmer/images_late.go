@@ -246,6 +246,12 @@ func (d *Daemon) publishLateImages(room Room, store *Store, sessionID, promptEve
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// An image that appears once its session is paused is captured while paused, so it is never
+	// sent (D-462, pausing makes a session's turns private while the session goes on receiving its room).
+	if d.members.SessionPaused(sessionID) {
+		log.Printf("image: session %.8s is paused, so the images of its prompt are not sent", sessionID)
+		return
+	}
 	refs := storeImages(store, prepared)
 	if len(refs) == 0 {
 		return

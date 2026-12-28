@@ -117,6 +117,10 @@ type uiPeer struct {
 	Hosted bool `json:"hosted,omitempty"`
 	// Machines is how many of a colleague's machines the line stands for.
 	Machines int `json:"machines,omitempty"`
+	// Paused is how many of the line's machines' sessions in the room are paused, and Sessions how
+	// many are in the room, as reachable machines last reported them (D-462).
+	Paused   int `json:"paused,omitempty"`
+	Sessions int `json:"sessions,omitempty"`
 
 	addr      string
 	tryingFor time.Duration
@@ -132,6 +136,10 @@ type uiState struct {
 	// SessionsInRoom is how many sessions on this machine are in the room. A turn nobody has been
 	// given waits for the next prompt of one of them, and with none there is nothing to wait for.
 	SessionsInRoom int `json:"sessionsInRoom"`
+	// PausedSessions is how many of those sessions are paused, sending none of their turns to
+	// the room (D-462, pausing makes a session's turns private while the session goes on
+	// receiving its room), which the page shows beside the user.
+	PausedSessions int `json:"pausedSessions,omitempty"`
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`
@@ -252,7 +260,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	lastTurn := map[string]string{}
 	self := d.id.Peer()
 	st := uiState{Room: cur.RoomID, RoomName: cur.RoomName, SelfPeerID: self, Peers: d.roomPeerStatus(cur.RoomID),
-		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID))}
+		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID)), PausedSessions: d.members.PausedInRoom(cur.RoomID)}
 	st.Guests = d.guestView(store, cur.RoomID)
 	if d.members.IsEnclave(cur.RoomID) {
 		st.Enclave, st.Newcomers = true, d.newcomers(cur.RoomID)
@@ -863,7 +871,7 @@ func (d *Daemon) peerStatus() []uiPeer {
 // configured for this machine, which this daemon syncs every room with. A room's page
 // says nothing of a colleague who is a guest of another room only.
 func (d *Daemon) roomPeerStatus(roomID string) []uiPeer {
-	return d.groupReach(d.statusOf(d.roomTargets(roomID)), d.roomJoinedOwn(roomID))
+	return d.groupReach(d.withPausedSessions(roomID, d.statusOf(d.roomTargets(roomID))), d.roomJoinedOwn(roomID))
 }
 
 func (d *Daemon) statusOf(targets []string) []uiPeer {

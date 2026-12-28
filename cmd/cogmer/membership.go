@@ -271,7 +271,14 @@ CREATE TABLE IF NOT EXISTS session_rooms (
   -- in a room now, and which room it has ever been in. Delete it and leaving
   -- becomes a move to another room with two extra keystrokes, which is the one
   -- thing §12a forbids (D-071).
-  left_at    TEXT
+  left_at    TEXT,
+  -- When this session was paused, and NULL while it sends its turns to the room. A
+  -- paused session still receives its colleagues' turns (D-462, pausing makes a
+  -- session's turns private while the session goes on receiving its room).
+  paused_at  TEXT,
+  -- The last prompt this session took while paused. Its answer is never sent, even
+  -- when the session resumes before the answer is captured.
+  withheld_prompt TEXT
 );`
 
 type Membership struct{ db *sql.DB }
@@ -401,6 +408,8 @@ func migrateMembership(db *sql.DB) error {
 		{"known_peers", "clash_noticed_at", "TEXT"},
 		{"known_peers", "verified_by", "TEXT"},
 		{"session_rooms", "left_at", "TEXT"},
+		{"session_rooms", "paused_at", "TEXT"},
+		{"session_rooms", "withheld_prompt", "TEXT"},
 		{"rooms", "show_only", "INTEGER NOT NULL DEFAULT 0"},
 		{"rooms", "issued_signer", "TEXT NOT NULL DEFAULT ''"},
 		{"pending_offers", "enclave", "TEXT NOT NULL DEFAULT ''"},
@@ -1604,12 +1613,17 @@ func (m *Membership) SessionBinding(sessionID string) (room Room, left, bound bo
 	return room, leftAt.Valid, true
 }
 
-// LeaveSession stops a session participating, without foreclosing its return.
+// LeaveSession stops a session sending its turns and receiving its colleagues', without
+// foreclosing its return.
 //
-// Two things it does not do (D-071): it does not foreclose rejoining the same room,
-// because §12a forbids MOVING to another room and returning to the one you were in
-// is not a move; and it does not touch the room's events, so the transcript as it
-// accumulated stays as readable as it was a moment earlier.
+// What it does not do (D-071): it does not foreclose rejoining the same room, because
+// §12a forbids MOVING to another room and returning to the one you were in is not a
+// move, so the row is marked and not deleted; it does not touch the room's events, so
+// the transcript as it accumulated stays as readable as it was a moment earlier; and it
+// changes neither the room's guest list, which a guest changes by revoking (D-235, a
+// room's one guest list, changed by any guest through events in the room), nor
+// synchronization, which goes on for the machine's other sessions and for its copy of
+// the room (D-449, a machine whose last session leaves a room keeps its turns).
 func (m *Membership) LeaveSession(sessionID string) (Room, error) {
 	room, ok := m.RoomForSession(sessionID)
 	if !ok {
@@ -1618,7 +1632,9 @@ func (m *Membership) LeaveSession(sessionID string) (Room, error) {
 		}
 		return Room{}, errors.New("this session is not in a room")
 	}
-	_, err := m.db.Exec(`UPDATE session_rooms SET left_at = ? WHERE session_id = ?`,
+	// Leaving ends a pause, so a session that rejoins sends its turns as any session that
+	// joins does (D-462).
+	_, err := m.db.Exec(`UPDATE session_rooms SET left_at = ?, paused_at = NULL WHERE session_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), sessionID)
 	if err == nil {
 		m.markLeft(sessionID)

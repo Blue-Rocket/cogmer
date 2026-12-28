@@ -23,9 +23,13 @@ If the section above shows cogmer's output, run nothing.
 Report what the output says.
 
 Be precise about what leaving did and did not do, because the difference matters:
-this session stops capturing and stops receiving, and **nothing about the room's
-history changes**. It is still readable, still shown in the browser view, and
-everything already published stays in the room.
+this session stops sending its turns and stops receiving colleagues', and **nothing
+about the room's history changes**. It is still readable, still shown in the browser
+view, and everything already published stays in the room.
+
+Relay the output's line about pausing: a user who wanted only to keep this session's
+turns to themselves can rejoin the room and run `/cogmer:room-pause`, which stops sending
+and still receives colleagues' turns.
 
 Say also that this session may rejoin the same room later, but may not join a
 different one — what it has been told cannot be taken back out of its context.

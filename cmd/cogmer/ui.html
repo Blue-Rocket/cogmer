@@ -47,6 +47,7 @@
   .name{font-weight:600;font-size:14px}
   .name.me{color:var(--me)} .name.them{color:var(--them)}
   .peer{font-size:11px;color:var(--dim)}
+  .hint{margin:4px 0 0;font-size:12px;color:var(--dim)}
   details.disclosure{display:inline}
   .statement{white-space:pre-wrap}
   .unverified{font-size:10px;color:var(--warn);border:1px solid var(--warn);
@@ -387,7 +388,16 @@ function read(path){
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.state==='removed') how.push('not a guest now');
       if(g.state==='unsettled') how.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
-      return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+'</li>';
+      // The user's own sessions on this machine that are paused send none of their turns to the
+      // room, and every user is told beside their own name how to pause, resume and leave (D-462,
+      // pausing makes a session's turns private while the session goes on receiving its room).
+      let after='';
+      if(g.self){
+        const p=state.pausedSessions||0;
+        if(p>0) how.push(p>1?p+' of your sessions here are paused':(state.sessionsInRoom||0)>1?'one of your sessions here is paused':'your session here is paused');
+        after='<p class="hint" id="sharingHint">To keep a session\u2019s turns to itself while it still receives your colleagues\u2019 turns, run <code>/cogmer:room-pause</code> in it, and <code>/cogmer:room-resume</code> to share them again. To stop it sending and receiving, run <code>/cogmer:room-leave</code>. In Codex, type <code>$cogmer room-pause</code>, <code>$cogmer room-resume</code> or <code>$cogmer room-leave</code>.</p>';
+      }
+      return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+after+'</li>';
     }).join('');
     // An enclave says so above its guests, and each newcomer the user has not acknowledged is
     // shown with their domain and where their machines run, and a button that releases the
@@ -648,11 +658,15 @@ function read(path){
     if(!list||!list.length){el.textContent='';return;}
     // A colleague is one line, unreachable only when none of their machines in the room can
     // be reached; the user's own machines are each a line, by name (D-194).
+    // A reachable machine whose sessions in the room are paused says so, with nothing about why or
+    // for how long, and the word lapses when the machine stops answering (D-462, pausing makes a
+    // session's turns private while the session goes on receiving its room).
+    const paused=p=>!p.online||!p.paused?'':' · '+(p.paused>=p.sessions?'paused':p.paused+' of '+p.sessions+' sessions paused');
     el.innerHTML=list.map(p=>p.own
       ? '<span><span class="dot '+(p.online?'live':'down')+'"></span>'+esc(yourMachine(p.name,p.hosted))
-        +(p.online?'':' · '+(p.noAddress?'no address':(p.trying?'unreachable for '+esc(p.trying):esc(p.since))))+'</span>'
+        +(p.online?'':' · '+(p.noAddress?'no address':(p.trying?'unreachable for '+esc(p.trying):esc(p.since))))+paused(p)+'</span>'
       : '<span><span class="dot '+(p.online?'live':'down')+'"></span>'
-      +esc(p.name)+(p.online?'':' · '+(p.trying?'unreachable for '+esc(p.trying):esc(p.since)))
+      +esc(p.name)+(p.online?'':' · '+(p.trying?'unreachable for '+esc(p.trying):esc(p.since)))+paused(p)
       +(p.peerId?' · '+(p.lastTurn?'last turn '+esc(p.lastTurn):'no turns yet'):'')+'</span>').join(' ');
   }
 
