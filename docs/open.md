@@ -104,7 +104,7 @@ page receives in the address `cogmer machines` opens, as Jupyter does, closes th
 driving, at the cost of a token in an address and a read of the file by each caller. A Unix socket
 for commands and hooks, with the TCP listener serving only the page, costs a second listener and
 does not exist on Windows. A port chosen from the account stops the sharing and not the reading.
-Which to choose is a decision, and D-087 does not cover it.
+Which to choose is a decision, and D-087 does not cover it. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
 
 **A release that has to break the interface an older plugin uses has no way to tell a lagging host's
 session.** One program in `~/.cogmer/bin` serves every host, so a host whose plugin has not updated
@@ -143,11 +143,6 @@ a program was built from its commit, and not that the commit is one the maintain
 source repository can change the source and publish a program built from it. The programs of 0.11.0
 and earlier were built without `build-program.sh` and hold the path of the directory they were built
 in, so a rebuild elsewhere does not match their hashes.
-
-**There is no way to report a vulnerability privately.** The repository has no `SECURITY.md` and no
-`.github` directory, checked on 2026-10-27, and whether GitHub's private vulnerability reporting is on
-was not checked. Somebody who finds a fault would open a public issue. A `SECURITY.md` naming a
-channel, with private reporting enabled, fixes it at the cost of a channel the maintainer reads.
 
 **Text a colleague sends reaches a shell command line, and Claude Code's permission check is
 the only thing in the way.** `/cogmer:room-join` and `/cogmer:peer-pair` take an invitation or a
@@ -264,7 +259,7 @@ The options, each with its cost:
 - Read the alert the machine sent after a write fails, and count the failure as a refusal when one is there. That needs the connection's TLS layer in cogmer's hands, and every peer connection goes through it: `clientFor` in `cmd/cogmer/transport.go` lets `http.Transport` do TLS, and `cloud.go` and `peerconns.go` read the machine's certificate from `resp.TLS`.
 - Count a broken pipe or a reset right after a completed handshake as a refusal. That is a change to `fetchListsFrom` alone, and it calls a real network drop at that moment a refusal, which tells the user that every machine refused the session when one only lost its connection.
 
-**Any guest of a room can make another guest's change to the guest list, or a cutoff, count for nobody, by signing an event that carries the change's identifier.** As read from the code on 2026-12-15, `Insert` in `cmd/cogmer/store.go` sets aside as a conflict an event that shares a held event's identifier and differs from it in a signed field, and records the held event's identifier in `event_conflicts`. `GuestEvents` in `cmd/cogmer/guestevents.go` and `roomCutoffs` in `cmd/cogmer/cutoffs.go` then leave out every event whose identifier a conflict records as held. A signer chooses an event's identifier, and every copy of a change carries it, so a guest who holds an invitation, a revocation, an acknowledgement or a cutoff can sign an event of their own under its identifier, and each machine that holds the change and then receives that event stops counting the change. That undoes a change to the room's one guest list (D-235, a room's one guest list changed by any guest through events) or a removed machine's cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) on those machines. Nobody has observed it, and it waits for a fix that a security review has vetted.
+**Any guest of a room can make another guest's change to the guest list, or a cutoff, count for nobody, by signing an event that carries the change's identifier.** As read from the code on 2026-12-15, `Insert` in `cmd/cogmer/store.go` sets aside as a conflict an event that shares a held event's identifier and differs from it in a signed field, and records the held event's identifier in `event_conflicts`. `GuestEvents` in `cmd/cogmer/guestevents.go` and `roomCutoffs` in `cmd/cogmer/cutoffs.go` then leave out every event whose identifier a conflict records as held. A signer chooses an event's identifier, and every copy of a change carries it, so a guest who holds an invitation, a revocation, an acknowledgement or a cutoff can sign an event of their own under its identifier, and each machine that holds the change and then receives that event stops counting the change. That undoes a change to the room's one guest list (D-235, a room's one guest list changed by any guest through events) or a removed machine's cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) on those machines. Nobody has observed it, and it waits for a fix that a security review has vetted. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
 
 ## Somebody else uses it
 

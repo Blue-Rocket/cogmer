@@ -88,6 +88,7 @@ documents rot.
 | `docs/explanations/` | how something works, walked through for a reader who has forgotten; cites nothing, and no other writing rule applies |
 | `README.md` | what somebody should know to use cogmer or work on it, before installing it (W-75) |
 | `plugin/README.md` | what somebody who has installed it needs |
+| `SECURITY.md` | how to report a vulnerability privately, and the security limitations a user should know before installing |
 
 - **Evidence never goes in the spec.** Put the requirement it justifies there.
 - **What someone else's software does goes in the behavior registry**, which tests
