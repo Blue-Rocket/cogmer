@@ -182,9 +182,12 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 		return
 	}
 	if in.Op == "start" {
-		// start is the way in, and the page shows each step after the identity (D-432).
+		// start is the way in, and the page shows each step after the identity (D-432). The first of
+		// them, making a room, is a command a session sends, and this session is one that can, so the
+		// words agree with the page's first step rather than say nothing more is typed here.
 		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. It then shows")
-		fmt.Fprintln(w, "each next step, and nothing more is typed here.")
+		fmt.Fprint(w, commandText("each next step. The first is making a room, which you can do in this session: once your\n"+
+			"identity is made, send /cogmer:room-create here.\n"))
 		return
 	}
 	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")

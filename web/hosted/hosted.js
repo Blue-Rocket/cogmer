@@ -175,9 +175,16 @@ function joinFrom(p) {
     return undefined;
   }
 }
+// A sign-up begun from an invitation link names who sent it and its room, which the account service
+// passes on beside the claim, so that the dialog that makes the identity says, as every screen before
+// the tap does, that the invitation is carried through.
+function invitationFrom(p) {
+  const room = (p.get('invitation-room') || '').slice(0, 64);
+  return room ? { from: (p.get('invitation-from') || '').slice(0, 64), room } : undefined;
+}
 if (params.get('claim')) {
-  claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')), join: joinFrom(params) });
-  for (const k of ['claim', 'return', 'custody', 'user', 'credential', 'machines', 'default']) params.delete(k);
+  claimKept.set({ token: params.get('claim'), then: returnPage(params.get('return')), join: joinFrom(params), invitation: invitationFrom(params) });
+  for (const k of ['claim', 'return', 'custody', 'user', 'credential', 'machines', 'default', 'invitation-from', 'invitation-room']) params.delete(k);
   history.replaceState(null, '', location.pathname + (params.toString() ? '#' + params.toString() : ''));
 }
 let claiming = claimKept.get();
@@ -647,9 +654,13 @@ async function claimMachineNow() {
       el('p', 'Whoever runs ' + DOMAIN + ' serves that page and sees your network address.'),
       el('h2', 'What this page sends'),
       el('p', 'Your machine sends ' + DOMAIN + ' the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, that record and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'));
+    const inv = claiming.invitation;
+    const carried = inv && inv.room
+      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the tap that makes your identity also accepts it.', 'sub carried')]
+      : [];
     show(
       el('p', 'Your passkey shows your colleagues that this machine is really you. A tap or two on the next page, and you\'re ready to share sessions.', 'sub'),
-      action, about);
+      ...carried, action, about);
   }
   // join has the machine join the identity the user has, with the record the account service handed
   // this page, and is tried again with the same record when none of the user's machines answers.
@@ -789,8 +800,10 @@ function roomsPending() {
 // pluginStep is the one-time step before either button can work, in the words of the start page of
 // the operator's domain, which names the marketplace: cogmer's plugin added to the user's Claude
 // account, and the operator's domain allowed in the network access of a Claude Code environment. It
-// is a section that closes, open until the user says it is done in this browser, which is the only
-// place the page can tell, since nothing it reads says whether the plugin is added.
+// says that the session a button opens asks for the user's passkey before it joins, and what the user
+// sees once it has. It is a section that closes, open until the
+// user says it is done in this browser, which is the only place the page can tell, since nothing it
+// reads says whether the plugin is added.
 // The room's page draws its standing again at each update, so the section is made once and drawn
 // again as it is, and keeps whether the user opened or closed it.
 const PLUGIN_DONE = 'cogmer.pluginAdded';
@@ -811,12 +824,14 @@ function pluginStep() {
   net.append('In Claude Code on the web, the environment\u2019s network access has to allow ',
     Object.assign(document.createElement('code'), { textContent: '*.' + DOMAIN }),
     '. On a Team or Enterprise plan, an owner allows the same entry in the organization\u2019s network allowlist.');
+  const then = document.createElement('p');
+  then.textContent = 'The new session then gives you a link where your passkey approves it, and joins the room once you do. It has worked when this page says a session of yours is in this room, and that session\u2019s turns appear here.';
   const ok = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Done, hide this' });
   ok.addEventListener('click', () => {
     try { localStorage.setItem(PLUGIN_DONE, '1'); } catch { /* it opens again next time */ }
     d.open = false;
   });
-  d.append(summary, add, net, ok);
+  d.append(summary, add, net, then, ok);
   return d;
 }
 

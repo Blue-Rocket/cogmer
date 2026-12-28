@@ -56,7 +56,7 @@ function note(text, cls) {
 function bringClaude(res) {
   const join = '/cogmer:room-join ' + res.roomName;
   return res.hosted
-    ? 'No session joins by itself. Open ' + res.roomName + ' on your hosted machine\u2019s page, linked below, and use its Open in Claude Code on the web or Open in Cowork button, which opens a session with ' + join + ' filled in.'
+    ? 'No session joins by itself. Open ' + res.roomName + ' on your hosted machine\u2019s page, ' + (machinePage(res.machinePage) ? 'linked below' : 'which account.' + SITE + ' links') + ', and use its Open in Claude Code on the web or Open in Cowork button, which opens a session with ' + join + ' filled in.'
     : 'No session joins by itself. Send ' + join + ' in a session on this computer, or $cogmer room-join ' + res.roomName + ' in Codex.';
 }
 
@@ -146,7 +146,12 @@ function showReply(res, link) {
     if (link) watchLetIn(link);
   } else {
     $('ask').textContent = res.added + ' is added to ' + res.roomName;
-    note('The room reaches their machines now. Bringing Claude in is the one step left for them, which no session does by itself: in a session on their computer they send /cogmer:room-join ' + res.roomName + ', and on a hosted machine\u2019s page the room opens Claude for them.', '');
+    // A reply that names no host comes from a user none of whose machines that keep the room is
+    // hosted, so the page names the one way they bring Claude in, and a reply that names one puts the
+    // hosted machine's page first (D-465, a reply link says when the replier's machine is hosted).
+    note('The room reaches their machines now. Bringing Claude in is the one step left for them, which no session does by itself: ' + (res.hosted
+      ? res.added + ' brings Claude in from their hosted machine\u2019s page, whose buttons open Claude with /cogmer:room-join ' + res.roomName + ' filled in, or by sending that command in a session on a computer of theirs.'
+      : 'in a session on their computer they send /cogmer:room-join ' + res.roomName + '.'), '');
     // The computer that made the invitation names its room's page, at its loopback address, which is
     // on this browser's computer, since this browser signed for that machine on its own page there.
     if (typeof res.roomPage === 'string' && ROOM_PAGE.test(res.roomPage)) {
@@ -209,6 +214,9 @@ async function main() {
         const vc = new ViewConn(await dial(RELAY, m.slice('ed25519:'.length)), null);
         const res = result(await vc.get('accepted ' + JSON.stringify({ link: fragment, record: kept.record })));
         vc.close();
+        // A new hosted machine names no page of its own until its operator certifies it, so the page
+        // names the one the signing page returned to.
+        if (res.hosted && !machinePage(res.machinePage) && machinePage(kept.page)) res.machinePage = kept.page;
         pendingAccepted.clear();
         pendingLink.clear();
         showReply(res, link);

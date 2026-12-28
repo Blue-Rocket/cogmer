@@ -594,3 +594,16 @@ func TestCreateAndJoinSayHowToStopForTheDayAndAnEarlyJoinSaysToWait(t *testing.T
 		t.Errorf("join before being let in says the machine has no such room:\n%s", early)
 	}
 }
+
+// The line that says where colleagues' turns wait while the user stops for the day names this computer
+// when it is the machine that keeps the user's rooms, and the user's default machine otherwise, so
+// that a reader on that computer is not sent looking for another machine (D-443, the user's first
+// machine is their default machine, which joins every ordinary room and keeps its turns).
+func TestTheLineForStoppingForTheDayNamesTheReadersOwnCase(t *testing.T) {
+	if here := stopForTheDay("calm-bay", true); !strings.Contains(here, "wait on their machines, and on this computer, which keeps your rooms, while it is on, and reach your assistant") {
+		t.Errorf("on the default machine the line reads %q", here)
+	}
+	if other := stopForTheDay("calm-bay", false); !strings.Contains(other, "wait on their machines, and on your default machine, which keeps your rooms, while it is on, as a hosted machine always is, and reach") {
+		t.Errorf("on another machine the line reads %q", other)
+	}
+}

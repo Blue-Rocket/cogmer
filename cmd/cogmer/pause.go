@@ -163,11 +163,16 @@ func sharingChoices() string {
 // a colleague's turns are kept on the colleague's machines, and on the user's default machine while
 // it is on, which for a hosted machine is all the time (D-443, the user's first machine is their
 // default machine, which joins every ordinary room and keeps its turns), and a session receives them
-// at its next prompt.
-func stopForTheDay(room string) string {
+// at its next prompt. here says this machine is the user's default, which the line then names as this
+// computer, so that a reader whose computer keeps their rooms is not sent looking for another machine.
+func stopForTheDay(room string, here bool) string {
+	keeps := "and on your default machine, which keeps your rooms, while it is on, as a hosted machine always is, "
+	if here {
+		keeps = "and on this computer, which keeps your rooms, while it is on, "
+	}
 	return fmt.Sprintf("To stop for the day, close this session or shut the computer down: nothing is lost, and you stay in %s. "+
-		"Colleagues' turns made meanwhile wait on their machines, and on the machine that keeps your rooms while it is on, "+
-		"which a hosted machine is all the time, and reach your assistant at your next message in a session in %s. "+
+		"Colleagues' turns made meanwhile wait on their machines, "+keeps+
+		"and reach your assistant at your next message in a session in %s. "+
 		"To bring a new session in, send /cogmer:room-join %s in it.\n", room, room, room)
 }
 

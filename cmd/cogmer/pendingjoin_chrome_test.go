@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -127,6 +128,12 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 	br.open("https://" + chromePageHost + "/")
 	br.waitFor("the room listed as one the inviting user let the colleague in to", `(() => { const l = document.getElementById("roomList");
 		return !!l && l.innerText.includes(`+jsString(inviter+" let you in. Open it to bring Claude in.")+`); })()`)
+	// The front page with no room picked says the colleague was let in, with how to bring Claude in,
+	// rather than to pick a room from the list.
+	if note, _ := eval[string](br, `document.getElementById("frontNote").textContent`); !strings.HasPrefix(note, inviter+" let you in to "+room.RoomName+". Open it to bring Claude in.") ||
+		strings.Contains(note, "Pick a room") {
+		t.Errorf("the front page says %q beside a room the colleague was let in to", note)
+	}
 	br.open("https://" + chromePageHost + "/#" + url.Values{"r": {room.RoomName}}.Encode())
 	br.waitFor("the inviting user's turn on the hosted page, with no session", `document.getElementById("feed").innerText.includes("FROM THE INVITER")`)
 	if letIn, _ := eval[string](br, `(() => { const p = document.getElementById("letIn"); return p ? p.textContent : ""; })()`); letIn != inviter+" let you in to "+room.RoomName+"." {
@@ -172,4 +179,105 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 	if offered, _ := eval[bool](br, `!document.getElementById("passkey").hidden`); offered {
 		t.Error("the invitation opened again offers to accept it again")
 	}
+}
+
+// A hosted page's room with no session of the user's in it says, in the one-time step of adding
+// cogmer to Claude, that the session a button opens asks for the user's passkey before it joins, and
+// what the page shows once it has (D-406, a next step a cogmer page asks of the user opens Claude with the
+// command filled in). At a laptop's width, with a banner about the user's unconfirmed address and a
+// room long enough to scroll, the banner and the step are both in sight when the room opens, and
+// neither sits under the header that stays at the top of the window.
+func TestChromeAHostedRoomSaysWhatBringingClaudeInAsksAndKeepsItsTopInSight(t *testing.T) {
+	h := newHostedMachine(t)
+	writeAddress(t, h.d, unconfirmedUntil(time.Now().Add(14*24*time.Hour)))
+	for i := 0; i < 12; i++ {
+		h.post(promptReq{Host: "claude", SessionID: "s", PromptID: "p" + strings.Repeat("x", i+1), Prompt: "A TURN OF THE ROOM, LONG ENOUGH TO TAKE SOME ROOM ON THE PAGE " + strings.Repeat("and more words ", 30)})
+	}
+	// The session that took the turns ran on another machine of the user's, so none of theirs is in
+	// the room here.
+	if _, err := h.d.members.LeaveSession("s"); err != nil {
+		t.Fatal(err)
+	}
+	certifiedAtThePage(h.d)
+	site := newChromeSite(t, h)
+	b := openChrome(t, site)
+	atWidth(t, b, 1280, 800, false)
+	b.importPasskey(h.passkey.key, h.d.id.Passkey, "abc")
+	b.open("https://" + chromePageHost + "/#" + url.Values{"r": {h.room.RoomName}}.Encode())
+	b.signInOnTheSigningPage()
+	b.waitFor("the rooms listed once signed in", `document.getElementById("roomList").innerText.includes(`+jsString(h.room.RoomName)+`)`)
+	b.open("https://" + chromePageHost + "/#" + url.Values{"r": {h.room.RoomName}}.Encode())
+	b.waitFor("the room, with the step before the Claude buttons and the banner about the address",
+		`!!document.querySelector("#standing details.pluginStep") && `+bannerSays("is unconfirmed")+` && document.getElementById("feed").innerText.includes("A TURN OF THE ROOM")`)
+
+	// The page can load again as the browser's sign-in settles, so the step is read once it shows.
+	b.waitFor("the step before the Claude buttons", `(() => { const d = document.querySelector("#standing details.pluginStep"); return !!d && d.innerText.includes("Cogmer from it."); })()`)
+	step, err := eval[string](b, `document.querySelector("#standing details.pluginStep").innerText`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"The new session then gives you a link where your passkey approves it, and joins the room once you do.",
+		"It has worked when this page says a session of yours is in this room"} {
+		if !strings.Contains(step, want) {
+			t.Errorf("the step before the Claude buttons does not say %q: %q", want, step)
+		}
+	}
+
+	// The page is long enough to scroll, and the room's top, the banner above the header and the step
+	// under it, is in sight and clear of the header.
+	b.waitFor("the room long enough to scroll", `document.body.scrollHeight > window.innerHeight + 200`)
+	time.Sleep(time.Second)
+	hidden, err := eval[string](b, `(() => {
+		const h = document.querySelector("header").getBoundingClientRect();
+		const ban = document.getElementById("cogmerHostedBanner").getBoundingClientRect();
+		const st = document.getElementById("standing").getBoundingClientRect();
+		const out = [];
+		if (ban.top < 0 || ban.bottom > h.top) out.push("the banner runs from " + ban.top + " to " + ban.bottom + " and the header from " + h.top + " to " + h.bottom);
+		if (st.top < h.bottom) out.push("the step starts at " + st.top + ", under the header, which ends at " + h.bottom);
+		return out.join("; ");
+	})()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hidden != "" {
+		t.Errorf("at 1280px wide, part of the room's top is out of sight: %s", hidden)
+	}
+}
+
+// The room's page says plainly, outside the closed list of who is in the room, that a colleague's
+// reply said their machine is hosted and no certificate confirms it, once their machine has joined
+// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told before
+// admitting them).
+func TestChromeTheRoomPageSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	_, domain, _ := splitUserID(b.d.id.User)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := mustParseLink(t, res.Reply)
+	reply.HostedBy = domain
+	a.use(t)
+	if _, err := a.d.actOnLink(reply, now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if _, err := b.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	local := httptest.NewServer(a.d.LocalRoutes())
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+	br := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
+	br.open(local.URL + "/room/" + url.PathEscape(room.RoomName))
+	want := "Ben’s reply said their machine is hosted by " + domain + ", and no certificate from " + domain + " says so for a machine of theirs here, so where their machine runs is not confirmed."
+	br.waitFor("the line saying Ben's host is not confirmed, outside the closed list",
+		`(() => { const n = document.getElementById("newcomers"); return !n.hidden && !n.closest("details") && n.innerText.includes(`+jsString(want)+`); })()`)
 }

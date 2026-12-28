@@ -229,6 +229,28 @@ type nextStepView struct {
 	// colleague's has joined the room with no session of theirs in it yet (D-464, accepting an
 	// invitation by link is a pending join).
 	Kept bool `json:"kept,omitempty"`
+	// Runs is, at "joining", where the colleague's machine runs when this machine knows it, "hosted"
+	// or "computer", so that the page names the one way they bring Claude in, and "" when it does not
+	// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told
+	// before admitting them).
+	Runs string `json:"runs,omitempty"`
+}
+
+// colleagueRuns is where colleague u's machine runs as far as this machine knows: "hosted" when a
+// certificate of an operator for a machine of theirs counts here or their reply link said so,
+// "computer" when their reply said nothing of a host, and "" when no reply of theirs is on record.
+func (d *Daemon) colleagueRuns(u string, now time.Time) string {
+	if len(d.members.HostedBy(u, now)) > 0 {
+		return "hosted"
+	}
+	claim, known := d.hostClaim(u)
+	switch {
+	case !known:
+		return ""
+	case claim != "":
+		return "hosted"
+	}
+	return "computer"
 }
 
 // distributionVar names the repository the plugin is published from, which the plugin sets from
@@ -360,10 +382,10 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 		}
 	}
 	if kept != "" {
-		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{kept})[kept], Kept: true}
+		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{kept})[kept], Kept: true, Runs: d.colleagueRuns(kept, now)}
 	}
 	if admitted != "" {
-		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{admitted})[admitted]}
+		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{admitted})[admitted], Runs: d.colleagueRuns(admitted, now)}
 	}
 	if made, _ := d.linksWaiting(now); len(made) > 0 {
 		sort.Slice(made, func(i, j int) bool { return made[i].Invitation < made[j].Invitation })

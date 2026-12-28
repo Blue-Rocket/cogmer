@@ -3,8 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -19,9 +23,27 @@ import (
 // passkey signs the link and the machine's challenge, and the page shows the reply to send back;
 // the inviting user's page does the same with the reply, and the colleague is on the room's guest
 // list (D-404, an invitation link and its reply verify two colleagues over a channel they trust,
-// with no call).
+// with no call). The reply's page says before the tap that the colleague's machine is hosted only
+// when it is, and once the colleague is added names the one way they bring Claude in (D-465, a reply
+// link says when the replier's machine is hosted, and the inviting user is told before admitting
+// them).
 func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
+	confirmLinksInChrome(t, false)
+}
+
+// A colleague on a hosted machine confirms an invitation as one on a computer does, and the inviting
+// user is told before the tap that the colleague's machine is hosted by the colleague's domain, and
+// after it that the colleague brings Claude in from their hosted machine's page (D-465).
+func TestChromeTellsTheInvitingUserBeforeTheTapThatTheColleaguesMachineIsHosted(t *testing.T) {
+	confirmLinksInChrome(t, true)
+}
+
+func confirmLinksInChrome(t *testing.T, hosted bool) {
 	a, b, pa, pb, room := linkPair(t)
+	if hosted {
+		c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+		b.d.id.Chain.Custody = &c
+	}
 	_, _, base := useTestRelay(t)
 	for _, m := range []*machine{a, b} {
 		l := listenRelay(base, m.d.id.private, true)
@@ -68,8 +90,19 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 	remember(inviter, a)
 	inviter.waitFor("the inviting machine asking whether to add Ben",
 		`document.body.innerText.includes("Add Ben to `+room.RoomName+`?")`)
+	_, domain, _ := splitUserID(b.d.id.User)
+	hostLine := "Ben's machine is hosted by " + domain + "."
+	before, _ := eval[bool](inviter, `(() => { const n = [...document.querySelectorAll("#notes p")].find((p) => p.textContent === `+jsString(hostLine)+`);
+		return !!n && !!(n.compareDocumentPosition(document.getElementById("confirm")) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
+	if before != hosted {
+		t.Errorf("the reply's page says %q above the passkey's button: %v, want %v", hostLine, before, hosted)
+	}
 	inviter.click("the confirmation", `//button[normalize-space()="Yes, add them, with my passkey"]`)
 	inviter.waitFor("the page saying Ben is added", `document.body.innerText.includes("Ben is added to `+room.RoomName+`")`)
+	added, _ := eval[string](inviter, `document.getElementById("notes").innerText`)
+	if way := "Ben brings Claude in from their hosted machine’s page"; strings.Contains(added, way) != hosted || strings.Contains(added, "in a session on their computer") == hosted {
+		t.Errorf("once Ben is added the page says %q, want the one way Ben brings Claude in", added)
+	}
 	// The page leads back to the room's page on the inviting computer, and no longer shows what to
 	// check before the tap.
 	back, err := eval[string](inviter, `(() => { const a = [...document.querySelectorAll("a.button")].find((x) => x.innerText.trim() === `+jsString("Open "+room.RoomName)+`); return a ? a.href : ""; })()`)
@@ -126,6 +159,10 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	br := openChrome(t, site)
 	br.open(invitation)
 	br.waitFor("the choices for someone new to cogmer", `!document.getElementById("new").hidden`)
+	// The page says what the one tap makes and that the same tap accepts the invitation.
+	if shown, _ := eval[string](br, `document.getElementById("new").innerText`); !strings.Contains(shown, "The tap of your passkey that makes your identity also accepts this invitation.") {
+		t.Errorf("the choices for someone new say %q", shown)
+	}
 	br.click("a computer of their own", `//a[@id="ownComputer"]`)
 	br.waitFor("the start page's part for a computer of one's own", `location.origin === `+jsString("https://"+testDomain)+` && location.hash === "#computer"`)
 	// The invitation is named by the name its sender gave themselves, when it carries one, and its room.
@@ -267,5 +304,93 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 		return !!p && p.textContent.includes("Ben") && !!i && !i.hidden && !i.innerText.includes("waiting for their reply"); })()`)
 	if used, err := webauthnUses(inviter); err != nil || used != 2 {
 		t.Errorf("the inviting user's authenticator gave %d assertions, want 2: the sign-in and the reply (%v)", used, err)
+	}
+}
+
+// A colleague new to cogmer who chooses a hosted machine from an invitation's page, and whose first
+// run's one tap accepts the invitation, comes back to the invitation's page while the new machine
+// waits for its operator's certificates. The page already says how to bring Claude in on a hosted
+// machine once let in, from the hosted machine's page and its Claude buttons, and links that page,
+// since a closed tab would otherwise lose its address (D-464, accepting an invitation by link is a
+// pending join).
+func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhileWaiting(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	h := newMachine(t)
+	// A machine that serves its user's page on its operator's socket is a hosted machine, whose
+	// passkey signs that it is hosted.
+	h.d.pageStatic = x25519FromEd25519(h.d.id.private)
+	_, _, base := useTestRelay(t)
+	for _, m := range []*machine{a, h} {
+		l := listenRelay(base, m.d.id.private, true)
+		t.Cleanup(func() { _ = l.Close() })
+		go m.d.ServeReads(l.View())
+		select {
+		case <-l.first:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a machine did not register with the relay")
+		}
+	}
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := newCloudPageSite(t, base)
+	br := openChrome(t, site)
+	br.open(invitation)
+	br.waitFor("the choices for someone new to cogmer", `!document.getElementById("new").hidden`)
+	br.click("the hosted machine's button", `//button[@id="hosted"]`)
+	br.waitFor("the account service's sign-up", `location.origin === `+jsString("https://account."+testDomain))
+
+	// The new machine's page asks the machine for the passkey's records and sends the user to the
+	// signing page with them, as the hosted page does.
+	call := func(handler func(http.ResponseWriter, *http.Request), body any, out any) {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw)))
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatalf("the machine answered %q: %v", w.Body.String(), err)
+		}
+	}
+	var page passkeyPage
+	call(h.d.handlePasskeyCreate, createRequest{DisplayName: "Ben", MachineName: hostedMachineName}, &page)
+	if page.Error != "" || page.Create == "" {
+		t.Fatalf("the machine answered %+v", page)
+	}
+	templates, _ := json.Marshal(page.Templates)
+	machinePage := "https://abc." + testDomain + "/"
+	br.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "name": {page.Create}, "return": {machinePage},
+		"templates": {base64.RawURLEncoding.EncodeToString(templates)}}.Encode())
+	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
+	br.waitFor("the one tap that approves the machine and the invitation", `document.body.innerText.includes("Then you come back to the invitation")`)
+	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
+	br.waitFor("the new machine's page", `location.origin === `+jsString(strings.TrimSuffix(machinePage, "/")))
+	frag, err := eval[string](br, `location.hash.slice(1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := url.ParseQuery(frag)
+	created := passkeyCreated{Credential: f.Get("id"), PublicKey: f.Get("publicKey"), Accepts: f.Get("accepts")}
+	for i := 0; f.Get(fmt.Sprintf("s%dsignature", i)) != ""; i++ {
+		created.Signed = append(created.Signed, passkeySigned{Credential: f.Get("id"), AuthenticatorData: f.Get(fmt.Sprintf("s%dauthenticatorData", i)),
+			ClientDataJSON: f.Get(fmt.Sprintf("s%dclientDataJSON", i)), Signature: f.Get(fmt.Sprintf("s%dsignature", i))})
+	}
+	var made identityResult
+	call(h.d.handlePasskeyCreated, created, &made)
+	if !h.d.id.HasUser() || h.d.id.Chain.Hosting != nil {
+		t.Fatalf("the new machine is %+v (%+v), want an identity with no operator's certificates yet", h.d.id, made)
+	}
+
+	br.open(signBase(testDomain) + "/i#resume")
+	br.waitFor("the reply to send back", `document.body.innerText.includes("Send this reply back")`)
+	later, _ := eval[string](br, `document.getElementById("later").innerText`)
+	if !strings.Contains(later, "on your hosted machine’s page, linked below") || !strings.Contains(later, "Open in Claude Code on the web") || strings.Contains(later, "in a session on this computer") {
+		t.Errorf("the step for later reads %q, want the hosted machine's page and its Claude buttons", later)
+	}
+	link, _ := eval[string](br, `(() => { const a = document.querySelector("#later a#machinePage"); return a && a.target === "_blank" ? a.href : ""; })()`)
+	if link != machinePage {
+		t.Errorf("the reply's page links to %q while waiting, want the hosted machine's page %q", link, machinePage)
 	}
 }

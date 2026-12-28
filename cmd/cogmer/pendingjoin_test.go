@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -625,5 +627,206 @@ func TestBeingLetInIsAnnouncedUntilASessionOfTheColleaguesIsInTheRoom(t *testing
 	}
 	if st, _ = b.d.snapshot(r); st.LetIn != "" {
 		t.Errorf("the room's page still names %q as having let the colleague in once a session of theirs is in it", st.LetIn)
+	}
+}
+
+// A hosted machine that accepts an invitation before its operator's certificates reach it, as a new
+// hosted machine does when the tap that made its identity accepted the invitation, is said to be
+// hosted from that first answer, by the custody record its user's passkey signed, so that the reply's
+// page says from the start how to bring Claude in on a hosted machine, and names no page on a
+// computer (D-464, accepting an invitation by link is a pending join).
+func TestAHostedMachineIsSaidToBeHostedBeforeItsOperatorsCertificatesArrive(t *testing.T) {
+	a, b, _, pb, room := linkPair(t)
+	now := time.Now()
+	c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+	b.d.id.Chain.Custody = &c
+	b.d.id.Chain.Hosting = nil
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Hosted || res.MachinePage != "" {
+		t.Errorf("the reply's page is told %+v, want a hosted machine with no page named yet", res)
+	}
+}
+
+// A reply a hosted machine makes names its user's own domain as the machine's host, and one a
+// computer makes names none; the inviting user is told before confirming, and is told once the
+// colleague is admitted the one way they bring Claude in (D-465, a reply link says when the replier's
+// machine is hosted, and the inviting user is told before admitting them).
+func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		t.Run(fmt.Sprint("hosted=", hosted), func(t *testing.T) {
+			a, b, _, pb, room := linkPair(t)
+			_, domain, _ := splitUserID(b.d.id.User)
+			if hosted {
+				c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+				b.d.id.Chain.Custody = &c
+			}
+			now := time.Now()
+			invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply := mustParseLink(t, res.Reply)
+			want := map[bool]string{true: domain}[hosted]
+			if reply.HostedBy != want {
+				t.Errorf("the reply names %q as its machine's host, want %q", reply.HostedBy, want)
+			}
+			a.use(t)
+			line := "Ben's machine is hosted by " + domain + "."
+			if ask := a.d.previewLink(reply, now); slices.Contains(ask.Notes, line) != hosted {
+				t.Errorf("confirming the reply says %q, want the line %q only for a hosted machine", ask.Notes, line)
+			}
+			added, err := a.d.actOnLink(reply, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if added.Hosted != hosted {
+				t.Errorf("the page after confirming is told hosted=%v", added.Hosted)
+			}
+			wantRuns := map[bool]string{true: "hosted", false: "computer"}[hosted]
+			if st := a.d.identitySteps(now); st.Step != "joining" || st.Runs != wantRuns {
+				t.Errorf("the inviting user's step is %+v, want Ben's machine running on a %s", st, wantRuns)
+			}
+		})
+	}
+}
+
+// Once a colleague's machine has joined the room, the room's guest list says their reply's word that
+// their machine is hosted is not confirmed when no certificate from that domain's operator for a
+// machine of theirs counts here, and says nothing for a colleague whose reply named no host, however
+// long after the invitation (D-465).
+func TestTheGuestListSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
+	for _, claims := range []bool{false, true} {
+		t.Run(fmt.Sprint("claims=", claims), func(t *testing.T) {
+			a, b, _, _, room := linkPair(t)
+			_, domain, _ := splitUserID(b.d.id.User)
+			now := time.Now()
+			invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A reply from a computer whose sender altered it to say the machine is hosted.
+			reply := mustParseLink(t, res.Reply)
+			if claims {
+				reply.HostedBy = domain
+			}
+			a.use(t)
+			if _, err := a.d.actOnLink(reply, now); err != nil {
+				t.Fatal(err)
+			}
+			a.d.background.Wait()
+			if _, err := b.d.pullFrom(a.addr); err != nil {
+				t.Fatal(err)
+			}
+			a.use(t)
+			// The claim outlives the invitation it answered, which expires and leaves the file of
+			// invitations.
+			if err := os.Remove(filepath.Join(a.d.homeDirectory(), linkInvitationsFile)); err != nil {
+				t.Fatal(err)
+			}
+			store, err := a.d.storeFor(room.RoomID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[bool]string{true: domain}[claims]
+			found := false
+			for _, g := range a.d.guestView(store, room.RoomID) {
+				if g.PeerID != b.d.id.User {
+					continue
+				}
+				found = true
+				if !g.Joined {
+					t.Fatalf("Ben's machine has not joined the room: %+v", g)
+				}
+				if g.Unconfirmed != want {
+					t.Errorf("the guest list says Ben's unconfirmed host is %q, want %q", g.Unconfirmed, want)
+				}
+			}
+			if !found {
+				t.Fatal("Ben is not on the guest list")
+			}
+		})
+	}
+}
+
+// A reply that names a host other than its sender's own domain, and an invitation that names any, is
+// no link cogmer reads, so that a link can say nothing about a machine's host but the one thing an
+// honest hosted machine says (D-465).
+func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, domain, _ := splitUserID(b.d.id.User)
+	for _, c := range []struct {
+		link, host string
+		ok         bool
+	}{
+		{res.Reply, domain, true},
+		{res.Reply, "evil.example", false},
+		{res.Reply, domain + "<script>", false},
+		{res.Reply, strings.Repeat("a", 300), false},
+		{invitation, domain, false},
+	} {
+		p := mustParseLink(t, c.link)
+		p.HostedBy = c.host
+		_, _, err := parseLink(linkURL(domain, p))
+		if (err == nil) != c.ok {
+			t.Errorf("a %s link naming the host %.40q read with %v, want accepted=%v", p.Kind, c.host, err, c.ok)
+		}
+	}
+}
+
+// A reply made on a computer of a user whose default machine is hosted names the user's domain as
+// host, since the default joins the room and keeps its turns, so the room's turns reach the
+// operator's server whichever machine replied (D-443, the user's first machine is their default
+// machine, which joins every ordinary room and keeps its turns until the user designates another), and
+// the inviting user is to be told so (D-465, a reply link says when the replier's machine is hosted,
+// and the inviting user is told before admitting them).
+func TestAReplyFromAComputerNamesTheHostOfTheUsersHostedDefault(t *testing.T) {
+	a, b, _, pb, room := linkPair(t)
+	box := stateKeyFrom("ben/hosted")
+	held := signedTestCustody(t, pb, NewCustody(b.d.id.User, box.id, hostedMachineName, 1, CustodyHosted), box.priv)
+	if err := b.d.members.StoreChain(Chain{Stamp: b.d.id.Chain.Stamp, Custody: &held}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.d.members.designateDefault(b.d.id, box.id); err != nil {
+		t.Fatal(err)
+	}
+	if def := b.d.members.defaultMachine(b.d.id.User); def != box.id {
+		t.Fatalf("the user's default is %q, want the hosted machine", def)
+	}
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, domain, _ := splitUserID(b.d.id.User)
+	if got := mustParseLink(t, res.Reply).HostedBy; got != domain {
+		t.Errorf("the reply from a computer of a user whose default is hosted names the host %q, want %q", got, domain)
 	}
 }
