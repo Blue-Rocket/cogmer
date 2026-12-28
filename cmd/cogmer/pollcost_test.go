@@ -14,7 +14,7 @@ func fillRoom(t *testing.T, s *Store) {
 	t.Helper()
 	insert := func(peer string, seq int64, ts string) {
 		t.Helper()
-		ev := &Event{EventID: fmt.Sprintf("%s-%d", peer, seq), PeerID: peer, PeerSequence: seq, RoomID: "test",
+		ev := &Event{PeerID: peer, PeerSequence: seq, RoomID: "test",
 			Timestamp: ts, EventType: EventUserPrompt, Content: strings.Repeat("x", 4000)}
 		if res, err := s.Insert(ev); err != nil || res != InsertStored {
 			t.Fatalf("%s %d: %v %v", peer, seq, res, err)
@@ -32,8 +32,8 @@ func fillRoom(t *testing.T, s *Store) {
 	if err := s.RecordRefusal(&Event{PeerID: "peer-carol", PeerSequence: 2}); err != nil {
 		t.Fatal(err)
 	}
-	clash := &Event{EventID: "peer-alice-7", PeerID: "peer-dave", PeerSequence: 1, RoomID: "test",
-		Timestamp: "2026-11-25T12:00:00Z", EventType: EventUserPrompt, Content: "another event under a held identifier"}
+	clash := &Event{PeerID: "peer-bob", PeerSequence: 3, RoomID: "test",
+		Timestamp: "2026-11-25T12:00:00Z", EventType: EventUserPrompt, Content: "another event at a held sequence"}
 	if res, err := s.Insert(clash); err != nil || res != InsertConflict {
 		t.Fatalf("the clash was %v (%v), want a conflict", res, err)
 	}
@@ -70,7 +70,7 @@ func TestAPollReadThroughTheIndexMatchesAScanOfTheWholeRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int64{"peer-alice": 40, "peer-bob": 3, "peer-carol": 3, "peer-dave": 1}
+	want := map[string]int64{"peer-alice": 40, "peer-bob": 3, "peer-carol": 3}
 	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(scan, want) {
 		t.Fatalf("sync state %v, the whole room's scan %v, want %v", got, scan, want)
 	}
@@ -100,7 +100,7 @@ func TestAPollReadThroughTheIndexMatchesAScanOfTheWholeRoom(t *testing.T) {
 		t.Fatalf("the runs a poll left are %v", r)
 	}
 	for _, seq := range []int64{4, 7} {
-		ev := &Event{EventID: fmt.Sprintf("peer-bob-%d", seq), PeerID: "peer-bob", PeerSequence: seq, RoomID: "test",
+		ev := &Event{PeerID: "peer-bob", PeerSequence: seq, RoomID: "test",
 			Timestamp: "2026-11-25T13:00:00Z", EventType: EventUserPrompt, Content: "late"}
 		if res, err := s.Insert(ev); err != nil || res != InsertStored {
 			t.Fatalf("bob %d: %v %v", seq, res, err)
@@ -116,7 +116,7 @@ func TestAPollReadThroughTheIndexMatchesAScanOfTheWholeRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = map[string]int64{"peer-alice": 41, "peer-bob": 7, "peer-carol": 1, "peer-dave": 1}
+	want = map[string]int64{"peer-alice": 41, "peer-bob": 7, "peer-carol": 1}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("after a gap was filled and a refusal recorded and cleared, the sync state is %v, want %v", got, want)
 	}
@@ -137,7 +137,7 @@ func TestAPollReadThroughTheIndexMatchesAScanOfTheWholeRoom(t *testing.T) {
 		var wantEvs []string
 		for _, e := range all {
 			if e.PeerSequence > have[e.signerKey()] {
-				wantEvs = append(wantEvs, e.EventID)
+				wantEvs = append(wantEvs, e.ID())
 			}
 		}
 		evs, err := s.EventsSince("test", have)
@@ -146,7 +146,7 @@ func TestAPollReadThroughTheIndexMatchesAScanOfTheWholeRoom(t *testing.T) {
 		}
 		var gotEvs []string
 		for _, e := range evs {
-			gotEvs = append(gotEvs, e.EventID)
+			gotEvs = append(gotEvs, e.ID())
 		}
 		if !reflect.DeepEqual(gotEvs, wantEvs) {
 			t.Errorf("asked with %v: got %v, want %v", have, gotEvs, wantEvs)

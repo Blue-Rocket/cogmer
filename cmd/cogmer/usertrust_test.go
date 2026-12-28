@@ -651,7 +651,7 @@ func TestARoomHoldsTwoMachinesOfOneUserAtOneSequence(t *testing.T) {
 	}
 	for _, e := range got {
 		if err := e.Verify(); err != nil {
-			t.Errorf("event %s does not verify: %v", e.EventID, err)
+			t.Errorf("event %s does not verify: %v", e.ID(), err)
 		}
 	}
 	if conflicts, _ := s.ListConflicts(); len(conflicts) != 0 {
@@ -659,7 +659,7 @@ func TestARoomHoldsTwoMachinesOfOneUserAtOneSequence(t *testing.T) {
 	}
 	// One machine reissuing a sequence is still a conflict.
 	dup := got[1]
-	dup.EventID = "another"
+	dup.Content = "another turn at that sequence"
 	if res, err := s.Insert(&dup); err != nil || res != InsertConflict {
 		t.Errorf("one signer's sequence twice is %v, %v; want a conflict", res, err)
 	}

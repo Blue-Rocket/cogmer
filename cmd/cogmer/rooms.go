@@ -15,8 +15,11 @@ import (
 type roomSummary struct {
 	Name     string `json:"name"`
 	ShowOnly bool   `json:"showOnly,omitempty"`
-	// Sessions is how many sessions on this machine are in the room now.
+	// Sessions is how many sessions on this machine are in the room now, and Paused how many of those
+	// are paused (D-462, pausing makes a session's turns private while the session goes on receiving
+	// its room).
 	Sessions int `json:"sessions"`
+	Paused   int `json:"paused,omitempty"`
 	// LastAt is when the room's newest turn was written, in RFC 3339, empty in a room
 	// with no turn. LastBy names who wrote it as the room page names them, and LastMine
 	// says it was this user's.
@@ -53,6 +56,19 @@ type roomSummary struct {
 	// page of the room's structure (D-442, every non-cloud machine of a user holds the structure of
 	// the user's ordinary rooms).
 	Structure bool `json:"structure,omitempty"`
+	// Joining says the user accepted an invitation to the room by link on this machine and the
+	// inviting user has not let them in yet, and Offered that the inviting user let them in and this
+	// machine does not hold the room, so that a session joins it by name; From names that colleague as
+	// the user knows them (D-464, accepting an invitation by link is a pending join). Neither has a
+	// page of its own.
+	Joining bool   `json:"joining,omitempty"`
+	Offered bool   `json:"offered,omitempty"`
+	From    string `json:"from,omitempty"`
+	// Reply is, for a room the user is joining, the reply link to send the colleague, which the pane
+	// offers to copy again, since a colleague who lost it would otherwise recover it only by opening
+	// the invitation again. It is no secret (D-404, an invitation link and its reply verify two
+	// colleagues over a channel they trust, with no call).
+	Reply string `json:"reply,omitempty"`
 }
 
 // roomMachine is one of the user's machines that joined a room: the name its user gave it, its key
@@ -98,6 +114,11 @@ func (d *Daemon) roomSummaries() ([]roomSummary, error) {
 		out = append(out, roomSummary{Name: firstNonEmpty(v.Name, id), RoomID: id, Elsewhere: true,
 			Enclave: v.Enclave != nil, Machines: d.roomMachines(keepers, machines), Cloud: v.Cloud && !d.keptElsewhere(keepers),
 			Structure: structure})
+		held[id] = true
+	}
+	// A cloud session's page is the session's own, and lists only the rooms it holds (D-382).
+	if d.id.HasUser() && !d.cloudPageOnly() && !d.isTask() {
+		out = append(out, d.pendingRooms(held, time.Now())...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].LastAt != out[j].LastAt {
@@ -163,7 +184,7 @@ func (d *Daemon) roomMachines(keys []string, names map[string]string) []roomMach
 }
 
 func summarize(r Room, st uiState) roomSummary {
-	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Removed: st.Removed != nil}
+	s := roomSummary{Name: r.RoomName, ShowOnly: r.ShowOnly, Sessions: st.SessionsInRoom, Paused: st.PausedSessions, Removed: st.Removed != nil}
 	var last time.Time
 	for _, e := range st.Events {
 		if isStructureEventType(e.EventType) || e.Marked != "" {

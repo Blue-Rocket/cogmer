@@ -1,6 +1,7 @@
 # cogmer
 
-cogmer is public so that it can be tested. It is not ready for general use.
+cogmer is public so that it can be tested. It is not ready for general use. [`SECURITY.md`](SECURITY.md) says
+how to report a vulnerability privately, and which security limitations are known.
 
 cogmer puts people working separately, on their own machines and their own Claude Code or Codex subscriptions, in one conversation. Your turns and theirs replicate directly between
 your machines. No server holds the conversation, and no account exists anywhere.

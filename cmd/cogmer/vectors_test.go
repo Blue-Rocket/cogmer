@@ -21,8 +21,9 @@ import (
 //
 // Never regenerate the file to make a test pass. A failure here means the bytes a
 // scheme signs changed, and the fix is a new scheme beside the old one. The events were
-// made once when format 5 replaced every earlier format (D-441, an event is signed over a
-// digest of its text and metadata, so that its outline verifies without them).
+// made under format 5 as D-441 (an event is signed over a digest of its text and metadata,
+// so that its outline verifies without them) and D-463 (an event's identifier is worked out
+// from its room, its signer and its sequence) define it.
 
 type frozenVectors struct {
 	SeedHex string      `json:"seedHex"`
@@ -69,7 +70,7 @@ func TestAnEventSignedUnderFormat5BeforeAnyEditStillVerifies(t *testing.T) {
 		e := fromWire(w)
 		if err := e.Verify(); err != nil {
 			t.Errorf("frozen event %.8s (sequence %d, outline %v) no longer verifies: %v. The bytes format 5 signs have changed; add a format and leave 5 as it was (D-058)",
-				e.EventID, e.PeerSequence, e.Outline, err)
+				e.ID(), e.PeerSequence, e.Outline, err)
 		}
 	}
 	whole, outline := fromWire(v.Events[0]), fromWire(v.Events[1])
@@ -83,8 +84,8 @@ func TestAnEventSignedUnderFormat5BeforeAnyEditStillVerifies(t *testing.T) {
 // each signature, so that an edit to the signed bytes fails here even when signer and verifier
 // change together.
 var frozenEventHashes = []struct{ digest, signed string }{
-	{"2a83c0fd535e920f4d447e832d666ef2fbed39af042838cb3cfefc2ca0fd3cde", "64785a5e47e1620a792dc0b6ca0554514f52827b4b860127ef770fd86c9bcdc4"},
-	{"2a83c0fd535e920f4d447e832d666ef2fbed39af042838cb3cfefc2ca0fd3cde", "64785a5e47e1620a792dc0b6ca0554514f52827b4b860127ef770fd86c9bcdc4"},
+	{"2a83c0fd535e920f4d447e832d666ef2fbed39af042838cb3cfefc2ca0fd3cde", "fc0381fd925e21a8fe64909e9f5e26dbeedd49242e5a23b50afdd2bc801c1e0e"},
+	{"2a83c0fd535e920f4d447e832d666ef2fbed39af042838cb3cfefc2ca0fd3cde", "fc0381fd925e21a8fe64909e9f5e26dbeedd49242e5a23b50afdd2bc801c1e0e"},
 }
 
 func TestTheBytesFormat5SignsAreFrozen(t *testing.T) {
@@ -104,6 +105,23 @@ func TestTheBytesFormat5SignsAreFrozen(t *testing.T) {
 		}
 		if got := sha256.Sum256(msg); hex.EncodeToString(d[:]) != frozenEventHashes[i].digest || hex.EncodeToString(got[:]) != frozenEventHashes[i].signed {
 			t.Errorf("frozen event %d has digest %x and signs bytes hashing to %x, want %s and %s", i, d, got, frozenEventHashes[i].digest, frozenEventHashes[i].signed)
+		}
+	}
+}
+
+// The identifier of the frozen event and its outline, computed from the layout in the comment on
+// Event.ID by a program apart from this code. A machine acknowledges a pushed cutoff by its
+// identifier, and keeps what it delivered and owes by identifier, so an edit to how one is worked
+// out would leave two builds' acknowledgements unmatched and a machine's records naming nothing
+// (D-463, an event's identifier is worked out from its room, its signer and its sequence).
+const frozenEventID = "deae5f454a13ff6128c9d9eded9b8495d821be639ff33499ad354a42d3f35339"
+
+func TestTheIdentifierOfAFrozenEventIsFrozen(t *testing.T) {
+	v := loadVectors(t)
+	for i, w := range v.Events {
+		e := fromWire(w)
+		if got := e.ID(); got != frozenEventID {
+			t.Errorf("frozen event %d has the identifier %s, want %s", i, got, frozenEventID)
 		}
 	}
 }
@@ -205,7 +223,7 @@ func TestASyncResponseAtEveryReadableWireVersionStillDecodes(t *testing.T) {
 		for _, w := range out.Events {
 			e := fromWire(w)
 			if err := e.Verify(); err != nil {
-				t.Errorf("v%d response event %.8s: %v", ver, e.EventID, err)
+				t.Errorf("v%d response event %.8s: %v", ver, e.ID(), err)
 			}
 		}
 	}

@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-// The room's page says beside the user that their session here is paused, and tells every user,
-// beside their own name, how to pause, resume and leave (D-462, pausing makes a session's turns
+// The room's page says under the room's name, where no list has to be opened to read it, that the
+// user's session here is paused, and how to pause, resume and leave, and the rooms pane marks the room
+// paused; both draw again as the session pauses and resumes (D-462, pausing makes a session's turns
 // private while the session goes on receiving its room).
-func TestChromeTheRoomPageShowsAPausedSessionAndHowToPause(t *testing.T) {
+func TestChromeTheRoomPageShowsAPausedSessionAndHowToPauseUnderItsName(t *testing.T) {
 	h := newHostedMachine(t)
 	// A room founded here keeps its guest list as events, which is the list the page shows.
 	room, err := h.d.FoundRoom(false, false)
@@ -30,31 +31,37 @@ func TestChromeTheRoomPageShowsAPausedSessionAndHowToPause(t *testing.T) {
 	b.signInOnTheSigningPage()
 	b.waitFor("the room's turn", signedInShowing("a turn before the pause"))
 
-	const guests = `document.getElementById('guestList').textContent`
-	b.waitFor("the hint beside the user", guests+`.includes('/cogmer:room-pause')`)
-	shown, err := eval[string](b, guests)
+	const standing = `document.getElementById('standing').innerText`
+	const pane = `document.getElementById('roomList').innerText`
+	b.waitFor("the hint under the room's name", `!document.getElementById('standing').hidden && `+standing+`.includes('/cogmer:room-pause')`)
+	shown, err := eval[string](b, standing)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"/cogmer:room-pause", "/cogmer:room-resume", "/cogmer:room-leave", "$cogmer room-pause"} {
 		if !strings.Contains(shown, want) {
-			t.Errorf("the guest list does not say %q: %q", want, shown)
+			t.Errorf("the room's page does not say %q under its name: %q", want, shown)
 		}
 	}
 	if strings.Contains(shown, "session here is paused") {
-		t.Errorf("the guest list says a session is paused before any is: %q", shown)
+		t.Errorf("the room's page says a session is paused before any is: %q", shown)
+	}
+	if inGuests, _ := eval[bool](b, `document.getElementById('guestList').textContent.includes('/cogmer:room-pause')`); inGuests {
+		t.Error("the hint is still in the collapsed guest list")
 	}
 
 	if _, err := h.d.members.PauseSession("p"); err != nil {
 		t.Fatal(err)
 	}
 	h.d.notify()
-	b.waitFor("the user's line saying their session is paused", guests+`.includes('your session here is paused')`)
+	b.waitFor("the line under the room's name saying the session is paused", standing+`.includes('Your session here is paused')`)
+	b.waitFor("the rooms pane marking the room paused", pane+`.includes('paused')`)
 	if _, err := h.d.members.ResumeSession("p"); err != nil {
 		t.Fatal(err)
 	}
 	h.d.notify()
-	b.waitFor("the user's line no longer saying it", `!`+guests+`.includes('session here is paused')`)
+	b.waitFor("the line no longer saying it", `!`+standing+`.includes('session here is paused')`)
+	b.waitFor("the rooms pane no longer marking it", `!`+pane+`.includes('paused')`)
 }
 
 // A colleague's machine that answers and says its session in the room is paused is shown as paused

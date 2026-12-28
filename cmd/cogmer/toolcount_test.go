@@ -86,7 +86,7 @@ func TestATurnSignedWithAToolCountAndNamesVerifiesAndShowsNeither(t *testing.T) 
 		t.Fatal(err)
 	}
 	colleague := testMachine(t)
-	ev := Event{EventID: "old", PeerSequence: 1, RoomID: room.RoomID,
+	ev := Event{PeerSequence: 1, RoomID: room.RoomID,
 		Timestamp: "2026-11-01T00:00:00Z", EventType: EventAssistantMessage, Content: "sent",
 		Metadata: json.RawMessage(`{"toolCalls":2,"tools":["Bash","` + connectorTool + `"]}`)}
 	signFor(&ev, colleague)

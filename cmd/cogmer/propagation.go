@@ -262,7 +262,7 @@ func (d *Daemon) noteLackingIn(states map[string]*UserState, ev Event, source st
 		return
 	}
 	if err := d.members.WantIdentity(ev.PeerID, wantsFor(st, ev), ev.RoomID, ev.signerKey(), source); err != nil {
-		log.Printf("identity: could not record what %.12s names and this machine lacks: %v", ev.EventID, err)
+		log.Printf("identity: could not record what %.12s names and this machine lacks: %v", ev.ID(), err)
 	}
 }
 

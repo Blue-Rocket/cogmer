@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// The user's default machine keeps the turns of every ordinary room the user is in, with no
-// session there, and is one of each ordinary room's sync targets on the user's other machines and
-// cloud sessions (D-443, the user's first machine is their default machine until the user
-// designates another; D-103, an address belongs to a machine, and a room's sync targets include the
-// default machine of each guest).
+// The user's default machine keeps the turns of every ordinary room the user is in, with no session
+// there, and is one of each ordinary room's sync targets on the user's other machines and cloud
+// sessions (D-103, an address belongs to a machine, and a room's sync targets include the default
+// machine of each guest; D-443, the user's first machine is their default machine until the user
+// designates another).
 
 // keptOn says whether m keeps room as the default, with no session there.
 func keptOn(t *testing.T, m *machine, roomID string) bool {

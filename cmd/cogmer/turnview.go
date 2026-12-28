@@ -294,6 +294,11 @@ type uiGuest struct {
 	// commitments, or that no certificate of that domain reached this machine, for a guest
 	// of another domain (D-380).
 	Disclosure *disclosure `json:"disclosure,omitempty"`
+	// Joined says a machine of the guest has joined the room, which this machine records when that
+	// machine's request for the room passes admission (D-103, a room's sync targets are the machines
+	// from which a session has joined it and the default machine of each guest), so that the view
+	// tells a guest let in and not yet joined from one whose machine has.
+	Joined bool `json:"joined,omitempty"`
 }
 
 // guestView is the room's list as its events compute it, for a room that keeps its
@@ -321,11 +326,15 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		// (D-316; D-073).
 		return shown[u]
 	}
+	joined := map[string]bool{}
+	for _, u := range d.members.RoomMachineUsers(roomID) {
+		joined[u] = true
+	}
 	var out []uiGuest
 	for u, admitted := range g.Admitted {
 		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
 			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now()),
-			Disclosure: d.disclosureOf(u)}
+			Disclosure: d.disclosureOf(u), Joined: joined[u]}
 		// The fingerprint is shown beside a guest who is not verified or has no label,
 		// and nowhere else (D-198).
 		// A guest known by nothing but the fingerprint is shown by it once (D-073).

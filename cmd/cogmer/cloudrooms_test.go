@@ -319,9 +319,9 @@ func TestAPausedTasksFetchWritesNoRoom(t *testing.T) {
 
 // The rooms pane of a machine that is not the default lists a room only the user's cloud sessions
 // joined, which the room list names no machine for, as kept on the user's default machine, from
-// which the page reads it (D-443, the user's first machine is their default machine, which joins
-// every ordinary room and keeps its turns; D-375, a user's page reads each ordinary room of theirs
-// from a machine of theirs that holds it).
+// which the page reads it (D-375, a user's page reads each ordinary room of theirs from a machine
+// of theirs that holds it; D-443, the user's first machine is their default machine, which joins
+// every ordinary room and keeps its turns).
 func TestTheRoomsPaneListsARoomOnlyACloudSessionJoinedAsKeptOnTheDefault(t *testing.T) {
 	a, b := twoCloudMachines(t)
 	c := approvedTask(t, a, "room-of-the-task")

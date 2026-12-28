@@ -49,7 +49,6 @@ func speaks(v int) bool {
 }
 
 type wireEvent struct {
-	EventID         string          `json:"eventId"`
 	PeerID          string          `json:"peerId"`
 	PeerSequence    int64           `json:"peerSequence"`
 	RoomID          string          `json:"roomId"`
@@ -78,7 +77,7 @@ type wireEvent struct {
 
 func toWire(e Event) wireEvent {
 	w := wireEvent{
-		EventID: e.EventID, PeerID: e.PeerID, PeerSequence: e.PeerSequence,
+		PeerID: e.PeerID, PeerSequence: e.PeerSequence,
 		RoomID: e.RoomID, Timestamp: e.Timestamp, UserID: e.UserID,
 		UserDisplayName: e.UserDisplayName, MachineID: e.MachineID,
 		OriginSessionID: e.OriginSessionID, EventType: e.EventType,
@@ -94,7 +93,7 @@ func toWire(e Event) wireEvent {
 
 func fromWire(w wireEvent) Event {
 	return Event{
-		EventID: w.EventID, PeerID: w.PeerID, PeerSequence: w.PeerSequence,
+		PeerID: w.PeerID, PeerSequence: w.PeerSequence,
 		RoomID: w.RoomID, Timestamp: w.Timestamp, UserID: w.UserID,
 		UserDisplayName: w.UserDisplayName, MachineID: w.MachineID,
 		OriginSessionID: w.OriginSessionID, EventType: w.EventType,

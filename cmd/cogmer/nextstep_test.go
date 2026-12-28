@@ -149,3 +149,41 @@ func TestNoNextStepIsNamedInACloudContainer(t *testing.T) {
 		t.Errorf("a cloud container was told %q", got)
 	}
 }
+
+// A user who accepted a colleague's invitation by link, and whom the colleague has not let in yet, is
+// told they are joining the room and waiting for the colleague, as the identity page and the pane show
+// them, and not to make or join a room, since the next act is the colleague's (D-464, accepting an
+// invitation by link is a pending join). Once the colleague's machine offers the room, the line no
+// longer says the user waits.
+func TestAUserWhoAcceptedAnInvitationIsToldTheyAreWaitingToBeLetIn(t *testing.T) {
+	m := testMembership(t)
+	id := testMachine(t)
+	bob := testUserID(t)
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
+	if err := m.Allow(bob, "Bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MarkVerified(bob); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	accepted := map[string]linkAwaiting{
+		"i": {ID: "i", Room: "room-misty", RoomName: "misty-canyon", Inviter: bob, Reply: "r", Made: now},
+		"0": {ID: "0", Room: "room-old", RoomName: "aaa-old", Inviter: bob, Reply: "r", Made: now.Add(-linkInvitationTTL - time.Hour)},
+	}
+	raw, _ := json.Marshal(accepted)
+	if err := os.WriteFile(filepath.Join(homeDir(), linkAwaitingFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := "Next step: you are joining misty-canyon, waiting for Bob to let you in."
+	if got := nextStepLine(m, id); got != want {
+		t.Errorf("a user whose acceptance is pending: %q, want %q", got, want)
+	}
+	if err := m.RecordOffer(Offer{RoomID: "room-misty", RoomName: "misty-canyon", Host: bob}); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextStepLine(m, id); strings.Contains(got, "waiting for") {
+		t.Errorf("a user whose colleague offered the room is still told to wait: %q", got)
+	}
+}

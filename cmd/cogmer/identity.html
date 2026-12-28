@@ -343,12 +343,12 @@ const stepOrder = ['room', 'invite', 'reply', 'joining', 'together'];
 let codex = false, shownStep = '';
 function nextOf(){
   const n = (state && state.next) || {};
-  if(n.step === 'offered' && n.room) return {step: 'offered', name: n.name || '', room: n.room};
-  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited};
+  if((n.step === 'offered' || n.step === 'accepted') && n.room) return {step: n.step, name: n.name || '', room: n.room, kept: !!n.kept};
+  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited, kept: n.step === 'joining' && !!n.kept};
 }
 function showSteps(kind){
   const n = nextOf();
-  shownStep = n.step + '\n' + n.name + '\n' + (n.room || '');
+  shownStep = n.step + '\n' + n.name + '\n' + (n.room || '') + (n.kept ? '\nkept' : '');
   show(stepsView(kind, n));
   document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
@@ -363,7 +363,7 @@ async function followSteps(kind, was){
   if(!document.hidden){
     try { state = await post('/identity/state'); } catch(e){}
     const n = nextOf();
-    if(n.step + '\n' + n.name + '\n' + (n.room || '') !== was){ showSteps(kind); return; }
+    if(n.step + '\n' + n.name + '\n' + (n.room || '') + (n.kept ? '\nkept' : '') !== was){ showSteps(kind); return; }
   }
   setTimeout(() => followSteps(kind, was), 3000);
 }
@@ -377,16 +377,30 @@ function doneLine(what, rest){ return `<div class="doneline">${tick}<span><b>${e
 // own yet: they join the colleague's room from a session, rather than make one.
 function offeredView(n){
   const Name = n.name || 'Your colleague', host = codex ? 'Codex' : 'Claude Code';
-  const out = [`<h1>${esc(Name)} invited you to ${esc(n.room)}</h1>
-    <p class="sub">A room links sessions, yours and your colleagues’. Each session sees what the others asked and what their assistant answered.</p>
-    <div class="steps"><div class="step"><h2>Join the room</h2>
-      <p>Open ${host} in the folder you are working in, and send:</p>
+  const room = encodeURIComponent(n.room);
+  const out = [`<h1>${esc(Name)} let you in to ${esc(n.room)}</h1>
+    <p class="sub">A room links sessions, yours and your colleagues’. Each session sees what the others asked and what their assistant answered.${n.kept ? ` This computer keeps ${esc(n.room)}, so <a href="/room/${room}">its page</a> shows what ${esc(Name)} wrote, with no session in it.` : ''}</p>
+    <div class="steps"><div class="step"><h2>Bring Claude in</h2>
+      <p>No session joins by itself. Open ${host} in the folder you are working in, and send:</p>
       ${cmdLine(command('room-join') + ' ' + n.room, command('room-join') + ' ' + n.room)}
       <button type="button" class="linkish" id="host">${codex ? 'Using Claude Code instead?' : 'Using Codex instead?'}</button>
       <p class="hint">This page moves on by itself once a session joins.</p></div></div>`];
   if(state.offerHosted) out.push(`<div class="card" style="margin-top:16px">${hostedPart('h2')}</div>`);
   out.push('<button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>');
   return out.join('');
+}
+// acceptedView is the step for a user who accepted a colleague's invitation by link and waits for the
+// colleague to let them in, which this page shows until the room is offered (D-464, accepting an
+// invitation by link is a pending join).
+function acceptedView(n){
+  const Name = n.name || 'Your colleague', name = n.name || 'your colleague';
+  return `<h1>Joining ${esc(n.room)}</h1>
+    <p class="sub">Waiting for ${esc(name)} to let you in.</p>
+    <div class="steps">${doneLine(Name + ' invited you', '')}${doneLine('You accepted', '')}
+    <div class="step"><h2>${esc(Name)} lets you in</h2>
+      <p>Send the reply link you were given back to ${esc(name)}, the way the invitation reached you. Once ${esc(name)} opens it, this machine keeps ${esc(n.room)}, and you bring Claude in from a session.</p>
+      <p class="hint">This page moves on by itself once ${esc(name)} lets you in.</p></div></div>
+    <button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>`;
 }
 // invitedTogetherView is the last step for a user who joined a colleague's room: the steps it lists
 // are the ones that user and the colleague took for them, not the colleague's own.
@@ -401,6 +415,7 @@ function invitedTogetherView(n){
 }
 function stepsView(kind, n){
   if(n.step === 'offered') return offeredView(n);
+  if(n.step === 'accepted') return acceptedView(n);
   if(n.invited) return invitedTogetherView(n);
   const at = stepOrder.indexOf(n.step), name = n.name || 'your colleague', Name = n.name || 'Your colleague';
   const host = codex ? 'Codex' : 'Claude Code', assistant = codex ? 'Codex' : 'Claude';
@@ -408,7 +423,9 @@ function stepsView(kind, n){
     room: ['This computer is set up', 'A room links sessions, yours and your colleagues\u2019. Each session sees what the others asked and what their assistant answered.'],
     invite: ['Your room is ready', 'Next, bring in someone to work with.'],
     reply: ['Almost there', 'One more step, once ' + name + ' answers.'],
-    joining: [Name + ' can join now', Name + ' joins from a session of theirs when they choose, and this page moves on once they do.'],
+    joining: n.kept
+      ? [Name + '\u2019s machine has the room', Name + ' brings Claude in from a session of theirs, with ' + command('room-join') + ' and the room\u2019s name, or from their hosted machine\u2019s page. This page moves on once a session of theirs is in the room.']
+      : [Name + ' can join now', 'Once their machine has the room, ' + name + ' brings Claude in from a session of theirs, with ' + command('room-join') + ' and the room\u2019s name, or from their hosted machine\u2019s page. This page moves on once they do.'],
     together: ['You are working together', Name + '\u2019s session and yours now share what each of you asks.'],
   };
   const out = [`<h1>${esc(heads[n.step][0])}</h1><p class="sub">${esc(heads[n.step][1])}</p><div class="steps">`];

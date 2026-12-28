@@ -22,7 +22,10 @@ If the section above shows cogmer's output, run nothing.
 ## Your task
 
 Tell the user the room's name, and that this session is in it. A session they start later
-joins only when they run `/cogmer:room-join` with the room's name inside that session.
+joins only when they run `/cogmer:room-join` with the room's name inside that session. Then give
+the output's two lines about pausing and leaving as they are: `/cogmer:room-pause` keeps this
+session's turns to itself while colleagues' turns still arrive, `/cogmer:room-resume` shares them
+again, and `/cogmer:room-leave` stops both.
 
 If the output says the room is show-only, say what that means in a few words: its
 conversation appears in the room view and none of it is given to their agent, that

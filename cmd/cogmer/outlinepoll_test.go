@@ -425,7 +425,7 @@ func TestARetentionNeverRecordsATurnHeldAsAnOutlineAsDeleted(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	id := testMachine(t)
 	for seq := int64(1); seq <= 5; seq++ {
-		e := Event{EventID: fmt.Sprintf("evt-%d", seq), PeerSequence: seq, RoomID: "kept",
+		e := Event{PeerSequence: seq, RoomID: "kept",
 			Timestamp: fmt.Sprintf("2026-12-15T00:00:0%dZ", seq), EventType: EventUserPrompt,
 			Content: strings.Repeat("x", 400_000)}
 		signFor(&e, id)

@@ -28,14 +28,19 @@ const (
 )
 
 type GuestEvent struct {
-	EventID  string
+	// EventID is the identifier the event's room, machine and sequence give it (Event.ID).
+	EventID string
+	// At is the time the event says it was made, which orders the counted changes for the view.
+	At string
+	// Ref is what an invitation names to lift this event when it is a revocation (liftRef).
+	Ref      string
 	Author   string // the user who signed it (master identifier)
 	Machine  string // the key of the machine that signed it
 	Sequence int64  // that machine's sequence in the room
 	Kind     string // GuestInvite or GuestRevoke
 	Subject  string // the invited or revoked user
-	// Lifts, on a GuestInvite, names the revocations of Subject it lifts, by
-	// event identifier.
+	// Lifts, on a GuestInvite, names the revocations of Subject it lifts, each by
+	// its Ref.
 	Lifts []string
 	// Nonce, on the founding self-invitation only, is the random value the
 	// room's identifier hashes with its creator (D-240).
@@ -68,7 +73,7 @@ type GuestList struct {
 	// Founding is the enclave's counted founding, which an offer of the room carries so
 	// that the invited user is told, before joining, that it is an enclave (D-371).
 	Founding  *EnclaveFounding
-	Changes   []GuestEvent // the counted changes, sorted, for the view
+	Changes   []GuestEvent // the counted changes, in the order they say they were made, for the view
 	Discarded []Discarded
 }
 
@@ -113,7 +118,7 @@ type guestState struct {
 	counted  []bool                      // by index into the room's invitations
 	revoked  []bool                      // by index into the room's revocations
 	ever     map[string]bool             // the founder and every subject of a counted invitation
-	revsOf   map[string]map[string]bool  // revoked user to counted revocations' identifiers
+	revsOf   map[string]map[string]bool  // revoked user to counted revocations' Refs
 	cutoffs  map[string]map[string]int64 // revoked user to machine key to last counting sequence
 	admitted map[string]bool             // each user ever invited to whether on the list
 }
@@ -148,7 +153,7 @@ func newGuestState(founding, invites, revokes []GuestEvent, counted, revoked []b
 		if s.revsOf[e.Subject] == nil {
 			s.revsOf[e.Subject] = map[string]bool{}
 		}
-		s.revsOf[e.Subject][e.EventID] = true
+		s.revsOf[e.Subject][e.Ref] = true
 		mine[e.Subject] = append(mine[e.Subject], e)
 	}
 
@@ -482,6 +487,9 @@ func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 	}
 
 	sort.Slice(changes, func(i, j int) bool {
+		if changes[i].At != changes[j].At {
+			return changes[i].At < changes[j].At
+		}
 		if changes[i].EventID != changes[j].EventID {
 			return changes[i].EventID < changes[j].EventID
 		}

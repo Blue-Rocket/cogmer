@@ -48,7 +48,7 @@ func signFor(e *Event, id *Identity) {
 func signed(t *testing.T, id *Identity, content string) *Event {
 	t.Helper()
 	e := &Event{
-		EventID: "evt-1", PeerSequence: 1, RoomID: "r",
+		PeerSequence: 1, RoomID: "r",
 		Timestamp: "2026-09-17T00:00:00Z", UserDisplayName: id.UserDisplayName,
 		EventType: EventUserPrompt, Content: content,
 	}
@@ -85,7 +85,6 @@ func TestRelayerCannotAlterAnEvent(t *testing.T) {
 	for name, tamper := range map[string]func(*Event){
 		"content":        func(e *Event) { e.Content = "something else entirely" },
 		"peer sequence":  func(e *Event) { e.PeerSequence = 99 },
-		"event id":       func(e *Event) { e.EventID = "evt-other" },
 		"room":           func(e *Event) { e.RoomID = "another-room" },
 		"timestamp":      func(e *Event) { e.Timestamp = "2030-01-01T00:00:00Z" },
 		"display name":   func(e *Event) { e.UserDisplayName = "David" },
@@ -111,7 +110,7 @@ func TestOnePeerCannotSpeakAsAnother(t *testing.T) {
 	alice, david := testMachine(t), testMachine(t)
 
 	forged := &Event{
-		EventID: "evt-forged", PeerID: david.User, PeerSequence: 1, RoomID: "r",
+		PeerID: david.User, PeerSequence: 1, RoomID: "r",
 		Timestamp: "2026-09-17T00:00:00Z", UserDisplayName: "David",
 		EventType: EventUserPrompt, Content: "David would never say this",
 	}
@@ -128,7 +127,7 @@ func TestOnePeerCannotSpeakAsAnother(t *testing.T) {
 func TestAnEventSignedForNoUserIsRefused(t *testing.T) {
 	bare := bareMachine(t)
 	e := &Event{
-		EventID: "evt-bare", PeerID: bare.PeerID, PeerSequence: 1, RoomID: "r",
+		PeerID: bare.PeerID, PeerSequence: 1, RoomID: "r",
 		Timestamp: "2026-09-17T00:00:00Z", EventType: EventUserPrompt, Content: "from no user",
 	}
 	e.sign(bare.private, nil, nil)
@@ -153,8 +152,8 @@ func TestUnsignedEventIsRejected(t *testing.T) {
 // Length-prefixing exists so that no two different events produce identical bytes
 // by moving a field boundary.
 func TestFieldBoundariesCannotBeShifted(t *testing.T) {
-	a := &Event{PeerID: "ed25519:x", EventID: "ab", Content: "cd"}
-	b := &Event{PeerID: "ed25519:x", EventID: "a", Content: "bcd"}
+	a := &Event{PeerID: "ed25519:x", Content: "cd"}
+	b := &Event{PeerID: "ed25519:x", Content: "bcd"}
 	x, _ := a.signedFields()
 	y, _ := b.signedFields()
 	if string(x) == string(y) {
@@ -283,7 +282,7 @@ func TestSigningNamespacesCarryNoProductName(t *testing.T) {
 	}
 
 	// And the ones signed in the clear are asserted on the bytes themselves.
-	e := &Event{EventID: "e", PeerID: "ed25519:x", Content: "c", SigVersion: eventFormat}
+	e := &Event{PeerID: "ed25519:x", Content: "c", SigVersion: eventFormat}
 	msg, err := e.signingBytes()
 	if err != nil {
 		t.Fatal(err)

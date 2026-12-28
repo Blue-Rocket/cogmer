@@ -458,4 +458,8 @@ func (d *Daemon) settleDefault() {
 	if err := d.members.recordDefaultInRooms(d.id); err != nil {
 		log.Printf("lists: the default machine was not recorded in every room: %v", err)
 	}
+	// An offer the lists brought, of a room whose invitation the user accepted by link here, is kept
+	// as the default keeps every ordinary room (D-464, accepting an invitation by link is a pending
+	// join).
+	d.keepAcceptedOffers()
 }

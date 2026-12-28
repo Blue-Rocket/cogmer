@@ -786,8 +786,29 @@ function roomsPending() {
   return Date.now() < wakingUntil ? wakingNote : asleepNote;
 }
 
+// bringClaude is how a room on this page, which a hosted machine serves and which runs no sessions,
+// brings Claude in: buttons that open a new Claude Code session on the web and a new Cowork session
+// with the join command filled in and unsent, after the sentence that says Claude may show a caution
+// (D-406, a next step a cogmer page asks of the user opens Claude with the command filled in). The
+// room's page shows them when no session of the user's is in the room (D-464, accepting an invitation
+// by link is a pending join).
+function bringClaude(line) {
+  const q = encodeURIComponent(line);
+  const p = document.createElement('p');
+  p.append('No session of yours is in this room. To bring Claude in, open a new session with ',
+    Object.assign(document.createElement('code'), { textContent: line }),
+    ' filled in, and send it. Claude may show a caution about running a prompt from a link, and a Claude Code session needs an environment that reaches the network.');
+  const buttons = document.createElement('p');
+  buttons.className = 'buttons';
+  const web = Object.assign(document.createElement('a'), { textContent: 'Open in Claude Code on the web', href: 'https://claude.ai/code/new?q=' + q, target: '_blank', rel: 'noopener' });
+  const cowork = Object.assign(document.createElement('a'), { textContent: 'Open in Cowork', href: 'claude://cowork/new?q=' + q });
+  buttons.append(web, cowork);
+  return [p, buttons];
+}
+
 window.cogmerView = {
   room,
+  bringClaude,
   stream,
   post,
   // read is a read the view asks for once, such as the invitations by link that await a reply, in

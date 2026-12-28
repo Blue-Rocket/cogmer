@@ -234,8 +234,8 @@ func TestACodexImageFollowsItsPromptInASecondEvent(t *testing.T) {
 	if len(refs) != 1 || refs[0].SHA256 != hashOf(img) || refs[0].N != 1 || refs[0].Type != "image/png" {
 		t.Fatalf("the second event names %+v", refs)
 	}
-	if imageEventTarget(evs[1].Metadata) != evs[0].EventID {
-		t.Errorf("the second event points at %q, not the prompt %q", imageEventTarget(evs[1].Metadata), evs[0].EventID)
+	if imageEventTarget(evs[1].Metadata) != evs[0].ID() {
+		t.Errorf("the second event points at %q, not the prompt %q", imageEventTarget(evs[1].Metadata), evs[0].ID())
 	}
 	if err := evs[1].Verify(); err != nil {
 		t.Errorf("the second event does not verify: %v", err)

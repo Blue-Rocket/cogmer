@@ -28,7 +28,7 @@ func roomBeforeATable(t *testing.T, name, content string) string {
 	}
 	id := testMachine(t)
 	ev := signed(t, id, content)
-	ev.EventID, ev.RoomID = "e1", name
+	ev.RoomID = name
 	signFor(ev, id)
 	if _, err := s.Insert(ev); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func eventContent(t *testing.T, path string) string {
 	}
 	defer db.Close()
 	var c string
-	if err := db.QueryRow(`SELECT content FROM events WHERE event_id = 'e1'`).Scan(&c); err != nil {
+	if err := db.QueryRow(`SELECT content FROM events LIMIT 1`).Scan(&c); err != nil {
 		t.Fatal(err)
 	}
 	return c

@@ -1,0 +1,556 @@
+package main
+
+import (
+	"bufio"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// summaryOf is the rooms pane's line for the room named name on m, or nil.
+func summaryOf(t *testing.T, m *machine, name string) *roomSummary {
+	t.Helper()
+	m.use(t)
+	list, err := m.d.roomSummaries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range list {
+		if list[i].Name == name {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+// A colleague who accepts an invitation by link has the room on their pages at once, as joining and
+// waiting for the inviting user; once the inviting user confirms the reply, the colleague's default
+// machine joins the room and fetches its turns with no session joined, and the room is listed as held
+// there (D-464, accepting an invitation by link is a pending join).
+func TestAcceptingAnInvitationIsAPendingJoinThatTheDefaultCompletesWithNoSession(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	if def := b.d.members.defaultMachine(b.d.id.User); def != b.d.id.PeerID {
+		t.Fatalf("the colleague's first machine is not their default: %q", def)
+	}
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := summaryOf(t, b, room.RoomName); s != nil {
+		t.Fatalf("the colleague's pane lists %+v before they accept", s)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := summaryOf(t, b, room.RoomName)
+	if s == nil || !s.Joining || s.Offered || s.From == "" || s.Reply != res.Reply {
+		t.Fatalf("after accepting, the colleague's pane lists the room as %+v, want it joining and waiting for the inviter", s)
+	}
+	if _, held := b.d.members.RoomByID(room.RoomID); held {
+		t.Fatal("the colleague's machine holds the room before the inviting user lets them in")
+	}
+
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	r, held := b.d.members.RoomByID(room.RoomID)
+	if !held || !r.kept() {
+		t.Fatalf("once the inviting user confirmed the reply, the colleague's default holds the room as %+v (held %v), want it kept with no session", r, held)
+	}
+	if ids := b.d.members.SessionIDsInRoom(room.RoomID); len(ids) != 0 {
+		t.Errorf("sessions %v were put in the room by the acceptance", ids)
+	}
+	// Before the room's guest list arrives, the default asks the inviting machine for the room, and
+	// admits the user's own machines and cloud sessions that ask it.
+	if !slices.Contains(b.d.syncTargets(), a.addr) {
+		t.Errorf("the default does not ask the inviting machine for the room: %v", b.d.syncTargets())
+	}
+	if !b.d.members.IsGuest(room.RoomID, b.d.id.User) {
+		t.Error("the default does not admit the user's own machines to the room it keeps")
+	}
+	if _, err := b.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	if !holds(t, b, room, "FROM THE INVITER") {
+		t.Fatal("the colleague's default did not fetch the inviting user's turn")
+	}
+	s = summaryOf(t, b, room.RoomName)
+	if s == nil || s.Joining || s.Offered || s.Elsewhere || s.Sessions != 0 || s.LastAt == "" {
+		t.Errorf("the colleague's pane lists the kept room as %+v, want a held room with the inviter's turn and no session", s)
+	}
+	// The room's offer stays, so that a session joins the room by name.
+	if _, ok := b.d.members.FindOffer(room.RoomName); !ok {
+		t.Error("the offer was dropped, so no session could join the room by name")
+	}
+}
+
+// Only an admission the user accepted is kept: an offer of a room the user did not accept by link
+// on this machine, or from another sender, stays an offer, and a machine that is not the user's
+// default keeps none, though it lists the room as let in (D-464, accepting an invitation by link is
+// a pending join), and the turns of a room are held where a session joined it and on the default
+// machine (D-442).
+func TestAnOfferTheUserDidNotAcceptOnTheirDefaultIsNotKept(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	b1, b2 := twoCloudMachines(t)
+	if b1.d.members.defaultMachine(b1.d.id.User) != b1.d.id.PeerID {
+		t.Fatal("the colleague's first machine is not their default")
+	}
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b2.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.d.FoundRoom(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, o := range map[string]Offer{
+		"a room the user never accepted":             {RoomID: other.RoomID, RoomName: other.RoomName, Host: a.d.id.User, Endpoint: a.addr},
+		"a room offered by another than the inviter": {RoomID: room.RoomID, RoomName: room.RoomName, Host: b1.d.id.User, Endpoint: a.addr},
+	} {
+		if b1.d.keepAcceptedOffer(o, now) || b2.d.keepAcceptedOffer(o, now) {
+			t.Errorf("%s was kept", what)
+		}
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if _, ok := b2.d.members.FindOffer(room.RoomName); !ok {
+		t.Fatal("the offer did not reach the machine that accepted")
+	}
+	if _, held := b2.d.members.RoomByID(room.RoomID); held {
+		t.Error("a machine that is not the user's default kept the room")
+	}
+	if s := summaryOf(t, b2, room.RoomName); s == nil || !s.Offered || s.Joining {
+		t.Errorf("the accepting machine's pane lists the room as %+v, want it let in", s)
+	}
+}
+
+// The identity page's step follows the colleague from accepting to being let in: waiting for the
+// inviting user, and then joining that room from a session, which the page says the default keeps
+// already (D-464, accepting an invitation by link is a pending join), as the page's next step (D-429,
+// with no command waiting, the identity page shows the next step of making a room, inviting a
+// colleague and letting them in).
+func TestTheIdentityPageShowsAnAcceptedInvitationWaitingAndThenTheKeptRoom(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := b.d.identitySteps(now); st.Step != "accepted" || st.Room != room.RoomName || st.Name == "" {
+		t.Errorf("after accepting, the identity page's step is %+v, want waiting to be let in to %s", st, room.RoomName)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if st := b.d.identitySteps(now); st.Step != "offered" || st.Room != room.RoomName || !st.Kept {
+		t.Errorf("once let in, the identity page's step is %+v, want the kept room to bring Claude into", st)
+	}
+}
+
+// An invitation opened again after it was accepted is never asked again: its page is shown the reply
+// to send, and once the inviting user lets the colleague in, that the colleague is in, and the machine
+// gives no challenge to confirm it with (D-464, accepting an invitation by link is a pending join).
+func TestAnAcceptedInvitationOpenedAgainShowsItsReplyOrThatTheColleagueIsIn(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := mustParseLink(t, invitation)
+	res, err := b.d.actOnLink(inv, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Keeps || res.MachinePage != "http://"+addr()+"/" {
+		t.Errorf("the reply's page is told %+v, want that this machine keeps the room and where its page is", res)
+	}
+	ask := b.d.previewLink(inv, now)
+	if ask.Accepted == nil || ask.Accepted.Reply != res.Reply || ask.Accepted.In || ask.Refused != "" {
+		t.Fatalf("the invitation opened again asks %+v, want the reply to send", ask)
+	}
+	// A copy of the invitation that names another machine is no link the user accepted, and is asked.
+	copied := inv
+	copied.Machine = b.d.id.PeerID
+	if ask := b.d.previewLink(copied, now); ask.Accepted != nil {
+		t.Errorf("a copy of the invitation naming another machine is answered %+v, want it asked", ask)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	ask = b.d.previewLink(inv, now)
+	if ask.Accepted == nil || !ask.Accepted.In {
+		t.Fatalf("once let in, the invitation opened again asks %+v, want that the colleague is in", ask)
+	}
+
+	// Through the page's session, the machine says so and issues no challenge.
+	client, server := net.Pipe()
+	defer client.Close()
+	go func() {
+		defer server.Close()
+		open, _ := json.Marshal(linkOpenLine{Credential: b.d.id.Passkey, Link: invitation})
+		b.d.serveLink(server, bufio.NewReader(server), string(open))
+	}()
+	ans := readLinkAnswer(t, client)
+	if ans.Challenge != "" || ans.Ask.Accepted == nil {
+		t.Errorf("the page of an accepted invitation is answered %+v, want no challenge", ans)
+	}
+}
+
+// The room's guest list names a colleague the user let in as let in, and as joined once a machine of
+// theirs has joined the room, and the room's history calls the admission letting them in (D-464,
+// accepting an invitation by link is a pending join), an invitation on the room's guest list being
+// the admission (D-235, a room's one guest list, changed by any guest through events in the room).
+func TestTheGuestListShowsAColleagueLetInAndWhetherTheyJoined(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	guest := func() uiGuest {
+		t.Helper()
+		a.use(t)
+		store, err := a.d.storeFor(room.RoomID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range a.d.guestView(store, room.RoomID) {
+			if g.PeerID == b.d.id.User {
+				return g
+			}
+		}
+		t.Fatal("the colleague is not on the guest list")
+		return uiGuest{}
+	}
+	if g := guest(); g.Joined || len(g.InvitedBy) == 0 {
+		t.Errorf("before the colleague's machine asks for the room, the guest list shows %+v", g)
+	}
+	if _, err := b.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	if g := guest(); !g.Joined {
+		t.Errorf("once the colleague's default asked for the room, the guest list shows %+v, want joined", g)
+	}
+	a.use(t)
+	st, err := a.d.snapshot(room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range st.Events {
+		if strings.Contains(e.Content, "let Ben in") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the room's history does not say the user let Ben in")
+	}
+}
+
+// readLinkAnswer reads the machine's first answer on a link page's session.
+func readLinkAnswer(t *testing.T, c net.Conn) linkOpenAnswer {
+	t.Helper()
+	r := bufio.NewReader(c)
+	head, err := r.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Fields(head)
+	var n int
+	_, _ = fmt.Sscan(f[2], &n)
+	body := make([]byte, n)
+	if _, err := io.ReadFull(r, body); err != nil {
+		t.Fatal(err)
+	}
+	var ans linkOpenAnswer
+	if f[0] != "200" || json.Unmarshal(body, &ans) != nil {
+		t.Fatalf("the machine answered %s %s", f[0], body)
+	}
+	return ans
+}
+
+// An offer that reaches the default through the user's lists, as when the inviting machine told
+// another machine of the user's while the default was away, is kept by the default when it next
+// settles the lists, as one it took itself is (D-464, accepting an invitation by link is a pending
+// join).
+func TestTheDefaultKeepsAnAcceptedRoomWhoseOfferTheListsBrought(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.d.actOnLink(mustParseLink(t, invitation), now); err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	if err := b.d.members.RecordOffer(Offer{RoomID: room.RoomID, RoomName: room.RoomName, Host: a.d.id.User, Endpoint: a.addr}); err != nil {
+		t.Fatal(err)
+	}
+	if _, held := b.d.members.RoomByID(room.RoomID); held {
+		t.Fatal("the room was kept before the lists were settled")
+	}
+	b.d.settleDefault()
+	if r, held := b.d.members.RoomByID(room.RoomID); !held || !r.kept() {
+		t.Errorf("after settling, the default holds the room as %+v (%v), want it kept", r, held)
+	}
+}
+
+// A room's identifier names the file of its store, so an invitation or an offer whose identifier
+// has any form other than a room's is refused before anything records it, and the default never
+// keeps such a room: an invitation hand-made with a path for its room, accepted, and then offered by
+// its sender, writes nothing outside the rooms' folder (D-464, accepting an invitation by link is a
+// pending join).
+func TestARoomIdentifierThatIsNoRoomsIsRefusedOnTheLinkAndTheOffer(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustParseLink(t, invitation)
+	res, err := b.d.actOnLink(p, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../membership", "../../escaped", "a/b", "a?mode=rwc", `a\b`} {
+		forged := p
+		forged.Room = bad
+		raw, _ := json.Marshal(forged)
+		if _, _, err := parseLink(signBase(testDomain) + "/i#" + base64.RawURLEncoding.EncodeToString(raw)); err == nil {
+			t.Errorf("an invitation naming the room %q was read", bad)
+		}
+		if b.d.keepAcceptedOffer(Offer{RoomID: bad, RoomName: room.RoomName, Host: a.d.id.User, Endpoint: a.addr}, now) {
+			t.Errorf("the room %q was kept", bad)
+		}
+	}
+	b.use(t)
+	if err := b.d.members.keepOffered(b.d.id, Offer{RoomID: "../membership", RoomName: room.RoomName, Host: a.d.id.User, Endpoint: a.addr}); err == nil {
+		t.Error("the default recorded a kept room named by a path")
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	a.use(t)
+	if err := a.d.deliverOffer(b.d.id.User, Room{RoomID: "../membership", RoomName: room.RoomName}); err == nil {
+		t.Error("an offer naming the room ../membership was taken")
+	}
+	b.use(t)
+	if _, held := b.d.members.RoomByID("../membership"); held {
+		t.Error("the colleague's machine holds a room named by a path")
+	}
+}
+
+// The default asks the inviting machine for a room it keeps from an offer even once the room's guest
+// list has arrived and the inviting machine has written no turn, since it records that machine as
+// the first to ask, as a join from an invitation does (D-464, accepting an invitation by link is a
+// pending join).
+func TestTheDefaultAsksTheInvitingMachineForAKeptRoomWithNoTurns(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	a.use(t)
+	room, err := a.d.FoundRoom(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newMachine(t)
+	newCloudUser(t, b)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if _, err := b.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	if !b.d.members.EventListed(room.RoomID) {
+		t.Fatal("the room's guest list did not arrive")
+	}
+	if !slices.Contains(b.d.syncTargets(), a.addr) {
+		t.Errorf("once the guest list arrived, the default does not ask the inviting machine: %v", b.d.syncTargets())
+	}
+}
+
+// The inviting user's identity page says the two work together only once a session of the
+// colleague's is in the room: while only the colleague's default machine has joined it, keeping it
+// with no session, the page says their machine has the room and the colleague brings Claude in
+// (D-464, accepting an invitation by link is a pending join).
+func TestTheInvitingUsersPageWaitsForTheColleaguesSessionNotTheirMachine(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if _, err := b.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if st := a.d.identitySteps(now); st.Step != "joining" || !st.Kept || st.Name != "Ben" {
+		t.Errorf("with only the colleague's default in the room, the inviting user's step is %+v, want Ben's machine having the room", st)
+	}
+	r := joinByName(t, b, room.RoomName, "ben-session")
+	say1(t, b, r, "FROM BEN")
+	if _, err := a.d.pullFrom(b.addr); err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if st := a.d.identitySteps(now); st.Step != "together" {
+		t.Errorf("once a session of the colleague's wrote in the room, the inviting user's step is %+v, want together", st)
+	}
+}
+
+// A room the user's default keeps for an invitation the user accepted there is one of the user's
+// ordinary rooms like any other: it goes on the user's room list with the default as a machine that
+// joined it, the user's other machines hold its structure (D-442, every non-cloud machine of a user
+// holds the structure of the user's ordinary rooms), and when the user designates another default,
+// the new default keeps it and fetches its turns and the old one then holds it only for its
+// structure (D-443, the user's first machine is their default machine until the user designates
+// another), since the acceptance made the room one the user is in (D-464, accepting an invitation by
+// link is a pending join).
+func TestARoomAcceptedOnTheDefaultReachesTheUsersOtherMachinesAndMovesToANewDefault(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	b1, b2 := twoCloudMachines(t)
+	keepAddresses(t, b1, b2)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b1.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if !keptOn(t, b1, room.RoomID) {
+		t.Fatal("the default did not keep the accepted room, so this test shows nothing")
+	}
+	pullOn(t, b1, a.addr)
+	pullOn(t, b1, a.addr)
+	if !holds(t, b1, room, "FROM THE INVITER") {
+		t.Fatal("the default did not fetch the inviter's turn, so this test shows nothing")
+	}
+	b1.use(t)
+	if v, _ := b1.d.members.roomEntryOf(b1.d.id.User, room.RoomID); !slices.Contains(v.Machines, b1.d.id.PeerID) {
+		t.Errorf("the user's room list holds the accepted room as %+v, without the default that keeps it", v)
+	}
+
+	exchangeOn(t, b2)
+	if _, ok := b2.d.members.StructureRoomByID(room.RoomID); !ok {
+		t.Fatal("the user's other machine does not hold the accepted room's structure")
+	}
+
+	b1.use(t)
+	if err := b1.d.members.designateDefault(b1.d.id, b2.d.id.PeerID); err != nil {
+		t.Fatal(err)
+	}
+	exchangeOn(t, b1)
+	exchangeOn(t, b2)
+	b2.d.settleDefault()
+	b1.d.settleDefault()
+	if !keptOn(t, b2, room.RoomID) {
+		t.Fatal("the new default does not keep the accepted room")
+	}
+	for i := 0; i < 2; i++ {
+		pullOn(t, b2, b1.addr)
+	}
+	if !holds(t, b2, room, "FROM THE INVITER") {
+		t.Error("the new default did not fetch the accepted room's turns")
+	}
+	if keptOn(t, b1, room.RoomID) || holds(t, b1, room, "FROM THE INVITER") {
+		t.Error("the old default still keeps the accepted room's turns once the new default holds them")
+	}
+}
+
+// While a colleague's invitation the user accepted waits to be let in and another colleague's offer
+// of a different room waits too, the identity page and the next-step line name the same room: the
+// offered one, which the user can join from a session, before the one the user waits for, whatever
+// their names (D-429, with no command waiting, the identity page shows the next step of making a
+// room, inviting a colleague and letting them in), as for any invitation accepted by link (D-464,
+// accepting an invitation by link is a pending join).
+func TestTheIdentityPageAndTheNextStepLineNameTheOfferBeforeTheAcceptedRoom(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.d.actOnLink(mustParseLink(t, invitation), now); err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.d.FoundRoom(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The offered room's name sorts after the accepted room's, so that an order by name alone would
+	// pick the accepted room.
+	offered := "zzzz-" + room.RoomName
+	b.use(t)
+	if err := b.d.members.RecordOffer(Offer{RoomID: other.RoomID, RoomName: offered, Host: a.d.id.User, Endpoint: a.addr}); err != nil {
+		t.Fatal(err)
+	}
+	if st := b.d.identitySteps(now); st.Step != "offered" || st.Room != offered {
+		t.Errorf("the identity page's step is %+v, want the offer of %s", st, offered)
+	}
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s")
+	got := nextStepLine(b.d.members, b.d.id)
+	if !strings.Contains(got, "let you in to "+offered+". Bring Claude in by sending /cogmer:room-join "+offered) {
+		t.Errorf("the next-step line is %q, want it to name joining %s, as the identity page does", got, offered)
+	}
+}

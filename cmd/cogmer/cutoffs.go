@@ -105,7 +105,8 @@ func validStructureEvent(ev Event) bool {
 // different event also arrived with counts for nobody, as a change to the guest list does.
 func (s *Store) roomCutoffs(room string) ([]heldCutoff, error) {
 	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type = ?
-		AND event_id NOT IN (SELECT held_event_id FROM event_conflicts) `+orderBy, room, EventMachineCutoff)
+		AND NOT EXISTS (SELECT 1 FROM event_conflicts c
+		  WHERE c.signer = events.signer AND c.peer_sequence = events.peer_sequence) `+orderBy, room, EventMachineCutoff)
 	if err != nil {
 		return nil, err
 	}

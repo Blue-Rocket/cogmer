@@ -23,7 +23,7 @@ func TestTheRoomListPutsTheLatestRoomFirstAndCountsItsTurns(t *testing.T) {
 	}
 	colleague := testMachine(t)
 	for i, ts := range []string{"2026-09-20T10:00:00Z", "2026-09-20T11:00:00Z"} {
-		ev := Event{EventID: "c" + string(rune('1'+i)), PeerSequence: int64(i + 1), RoomID: busy.RoomID,
+		ev := Event{PeerSequence: int64(i + 1), RoomID: busy.RoomID,
 			Timestamp: ts, EventType: EventUserPrompt, Content: "from a colleague"}
 		signFor(&ev, colleague)
 		if _, err := store.Insert(&ev); err != nil {

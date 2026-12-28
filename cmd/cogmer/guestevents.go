@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +35,8 @@ type guestContent struct {
 	Format int `json:"format"`
 	// User is the invited or revoked user.
 	User string `json:"user"`
-	// Lifts, on an invitation, names by event identifier every revocation of User it
-	// lifts, so that inviting someone back works (D-235).
+	// Lifts, on an invitation, names every revocation of User it lifts, each by the hash of
+	// its signature (liftRef), so that inviting someone back works (D-235).
 	Lifts []string `json:"lifts,omitempty"`
 	// Nonce, on the founding self-invitation only, is the random value the room's
 	// identifier hashes with its creator, in base64url (D-240).
@@ -74,8 +76,12 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 	if err := CheckUserID(c.User); err != nil {
 		return GuestEvent{}, false
 	}
+	ref, ok := liftRef(ev)
+	if !ok {
+		return GuestEvent{}, false
+	}
 	g := GuestEvent{
-		EventID: ev.EventID, Author: ev.PeerID, Machine: ev.signerKey(), Sequence: ev.PeerSequence,
+		EventID: ev.ID(), At: ev.Timestamp, Ref: ref, Author: ev.PeerID, Machine: ev.signerKey(), Sequence: ev.PeerSequence,
 		Kind: ev.EventType, Subject: c.User,
 	}
 	switch ev.EventType {
@@ -116,6 +122,22 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 	return g, true
 }
 
+// liftRef is how an invitation names a revocation it lifts: the SHA-256, in hex, of the revocation's
+// signature as bytes, which only the revocation's signer can make and nobody can know before it is
+// made. An event's identifier will not do, since every guest can work out the identifier of a
+// revocation not yet made from its room, its signer and its sequence (D-463, an event's identifier
+// is worked out from its room, its signer and its sequence), and an invitation naming it in advance
+// would lift a revocation its author never saw, which D-235 (a room's one guest list) leaves
+// standing. The signature is decoded first, so that two spellings of it are one revocation.
+func liftRef(ev Event) (string, bool) {
+	sig, err := base64.RawURLEncoding.DecodeString(ev.Signature)
+	if err != nil || len(sig) == 0 {
+		return "", false
+	}
+	sum := sha256.Sum256(sig)
+	return hex.EncodeToString(sum[:]), true
+}
+
 // GuestEvents is every change to a room's guest list this store holds, read as
 // guest events. An event of a guest type that does not read as one is left out, as
 // ResolveGuests would discard it, and so is one whose machine and sequence a
@@ -123,7 +145,8 @@ func guestEventFrom(ev Event) (GuestEvent, bool) {
 // list that shares its machine's sequence with a different event counts for nobody).
 func (s *Store) GuestEvents(room string) ([]GuestEvent, error) {
 	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type IN (?, ?, ?)
-		AND event_id NOT IN (SELECT held_event_id FROM event_conflicts) `+orderBy,
+		AND NOT EXISTS (SELECT 1 FROM event_conflicts c
+		  WHERE c.signer = events.signer AND c.peer_sequence = events.peer_sequence) `+orderBy,
 		room, GuestInvite, GuestRevoke, GuestAck)
 	if err != nil {
 		return nil, err
@@ -358,7 +381,7 @@ func (d *Daemon) inviteUserEvent(roomID, user string) (*Event, error) {
 	var lifts []string
 	for _, c := range g.Changes {
 		if c.Kind == GuestRevoke && c.Subject == user {
-			lifts = append(lifts, c.EventID)
+			lifts = append(lifts, c.Ref)
 		}
 	}
 	sort.Strings(lifts)
@@ -403,7 +426,10 @@ func guestChangeText(e Event, shownAs func(string) string) string {
 	case g.Kind == GuestInvite && g.Subject == g.Author && len(g.Nonce) > 0:
 		return "founded the room"
 	case g.Kind == GuestInvite:
-		return "invited " + who
+		// An invitation on the guest list is the admission, which the view calls letting the guest
+		// in, as the steps of the identity page do (D-235, a room's one guest list decides whose events
+		// count).
+		return "let " + who + " in"
 	case g.Kind == GuestAck:
 		return "acknowledged " + who
 	default:

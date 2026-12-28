@@ -140,6 +140,12 @@ type uiState struct {
 	// the room (D-462, pausing makes a session's turns private while the session goes on
 	// receiving its room), which the page shows beside the user.
 	PausedSessions int `json:"pausedSessions,omitempty"`
+	// RunsNoSessions says the page is a hosted machine's, whose machine runs no sessions, so the page
+	// offers to bring Claude into the room from Claude Code on the web or Cowork, where a computer's
+	// page gives the command to send in a session there (D-464, accepting an invitation by link is a
+	// pending join), each with the command filled in (D-406, a next step a cogmer page asks of the user
+	// opens Claude with the command filled in).
+	RunsNoSessions bool `json:"runsNoSessions,omitempty"`
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`
@@ -281,7 +287,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// kept, so that the record's arrival brings them back.
 		standing := judge.of(e)
 		if standing == standingHidden {
-			st.hidden = append(st.hidden, e.EventID)
+			st.hidden = append(st.hidden, e.ID())
 			continue
 		}
 		// Images that a host showed after their prompt belong to that prompt's turn, and are no
@@ -297,7 +303,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 			lastTurn[e.PeerID] = turnTime(t, now)
 		}
 		ue := uiEvent{
-			EventID: e.EventID, PeerID: e.PeerID, signer: e.signerKey(),
+			EventID: e.ID(), PeerID: e.PeerID, signer: e.signerKey(),
 			Display: shownName(e.UserDisplayName), Label: shownLabel(shown, e.PeerID),
 			Verified:  e.PeerID == self || d.members.IsVerified(e.PeerID),
 			EventType: e.EventType, Content: e.Content, Clock: ts,
@@ -323,7 +329,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// here holds it, since it is injected as a colleague's is (D-204; D-232). A marked
 		// turn is never given, so it is not waiting for a session.
 		fromHere := ue.Mine && e.signerKey() == d.id.PeerID
-		ue.NotInSession = !fromHere && !cur.ShowOnly && !delivered[e.EventID] && ue.Marked == ""
+		ue.NotInSession = !fromHere && !cur.ShowOnly && !delivered[ue.EventID] && ue.Marked == ""
 		// A change to the guest list is shown as the membership change it is, and a cutoff as
 		// the turns it marks, and neither is ever given to an assistant, so neither is waiting
 		// for one (D-235; D-220, a removal is a notice, and each room's cutoff is an event the

@@ -1137,9 +1137,8 @@ func runPeers() {
 		for _, c := range m.NameClashes() {
 			fmt.Printf("\n%s\n", clashNotice(m, c))
 		}
-		// Named, not counted. The usual room has two people in it, so a tally is
-		// always one and says nothing; what a person can act on is which
-		// colleague it is and what to type (D-188).
+		// Named, not counted. A tally of withheld rooms gives the user nothing to act on;
+		// which colleague it is and what to type do (D-188).
 		for _, who := range unfinished {
 			fmt.Print(unverifiedAdvice(who))
 		}
@@ -1407,6 +1406,10 @@ func runCreateRoom(args []string) {
 		}
 		bindInvokingSession(m, r)
 		fmt.Printf("%s\n", watchLine(r.RoomName))
+		// The session is told from the moment it is in the room how to keep its turns to itself and
+		// how to leave, as a session that joins is, since a user asks their assistant (D-462, pausing
+		// makes a session's turns private while the session goes on receiving its room).
+		fmt.Print(sharingChoices())
 		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
@@ -2124,12 +2127,13 @@ func reportConflicts(store *Store, room Room) {
 	}
 	fmt.Printf("%d sequence conflict(s) in %s\n\n", len(cs), room.RoomName)
 	for _, c := range cs {
-		fmt.Printf("  %s  peer %s (%s) sequence %d\n", c.DetectedAt, PeerName(c.PeerID), c.PeerID, c.PeerSequence)
-		fmt.Printf("    held:     %s\n    rejected: %s\n\n", c.HeldEventID, c.IncomingEventID)
+		fmt.Printf("  %s  peer %s (%s) machine %s sequence %d\n", c.DetectedAt, PeerName(c.PeerID), c.PeerID, c.Signer, c.PeerSequence)
+		fmt.Printf("    held:     written %s\n    rejected: written %s\n\n", c.HeldAt, c.IncomingAt)
 	}
-	fmt.Println("A conflict means that peer's sequence counter went backwards.")
-	fmt.Println("Either it lost its local state, or an event was forged. Its events")
-	fmt.Println("since then have not been stored, and anti-entropy cannot recover them.")
+	fmt.Println("A conflict means that machine's key signed two different events at one")
+	fmt.Println("sequence: its sequence counter went backwards because it lost its local")
+	fmt.Println("state, or an event was forged with its key. Its events since then have")
+	fmt.Println("not been stored, and anti-entropy cannot recover them.")
 }
 
 // runConflicts is the one room-scoped command that may be run without a session.

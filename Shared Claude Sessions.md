@@ -913,6 +913,13 @@ in, with only the next one open, and moves on by itself as the user takes each, 
 identity was made with no session waiting sees only what the next step needs. A user whom a colleague
 has already invited and let in, and who has no room yet, is shown joining that colleague's room
 instead, by the name they know the colleague by, so that they do not make a room nobody else is in.
+A user who has accepted a colleague's invitation and is not let in yet is shown waiting for that
+colleague, so that they know the next act is the colleague's.
+
+The page of a user who let a colleague in says the two are working together only once a session of
+the colleague's is in the room, and until then that the colleague's machine has the room and the
+colleague brings Claude in, so that a user is never told their colleague's assistant shares their
+turns while no session of the colleague's is there.
 
 Once a session of that user's has joined the colleague's room, the page lists as done that the
 colleague invited them, that the colleague let them in and that their session joined, so that the
@@ -1632,7 +1639,7 @@ Events are immutable once created, and a room's store only appends.
 
 A room records two kinds of event: a user's prompt, and the assistant's response to it.
 
-Each event carries its own identifier, the user it belongs to and the name they went
+Each event carries the user it belongs to and the name they went
 by, the machine that created it, the name of that machine and that machine's sequence
 number, the room, the time it was created, the session it came from, its kind, its
 content, the signature of the machine that created it, and what ties that machine to
@@ -1655,9 +1662,14 @@ David's laptop:
 1828
 ```
 
-So an event has both a globally unique identifier and a position, its machine and that
-machine's sequence number. The position lets machines work out cheaply which events
-they are missing. Timestamps are for showing the conversation and for approximate
+So an event has a position, its machine and that machine's sequence number. The
+position lets machines work out cheaply which events they are missing.
+
+An event's identity is its room, the machine that created it and that machine's sequence
+number, and every machine works out the event's identifier from those three rather than
+taking one the event carries. No event can then take the identity of another, so a
+user's change to a room, such as an invitation, cannot be cancelled by a colleague who
+signs an event of their own under its identifier. Timestamps are for showing the conversation and for approximate
 ordering between machines.
 
 ## The lifecycle of a sequence
@@ -1732,10 +1744,9 @@ An event the receiver already holds, the same in everything its signature covers
 ordinary redelivery and is ignored. That is what makes
 anti-entropy and relaying safe to repeat.
 
-An event that shares its machine and sequence number, or its event identifier, with one
-the receiver holds, and differs from it in anything its signature covers, is not a
-duplicate. It means a machine has lost its state or an event has been forged, and it is
-reported and kept. Absorbing it would lose it for good, since the sender believes it
+An event that shares its machine and sequence number with one the receiver holds, and
+differs from it in anything its signature covers, is not a duplicate. It means a machine
+has lost its state or someone else has signed with its key, and it is reported and kept. Absorbing it would lose it for good, since the sender believes it
 shared the event and the receiver reports holding a higher sequence than the sender
 has. The rejected event is kept, because without it nobody can later tell lost state
 from forgery.
@@ -1929,8 +1940,9 @@ Any guest may invite or revoke, so that nobody waits on the room's creator to ad
 out a colleague, and a room keeps working if its creator is away or stops using cogmer
 (section 3.3).
 
-The guest list shows who invited and who revoked each guest, so that a guest who
-questions a change knows which colleague made it.
+The guest list shows who let in and who revoked each guest, and whether a machine of each guest
+has joined the room, so that a guest who questions a change knows which colleague made it, and a
+user who let a colleague in knows whether the colleague has joined yet.
 
 Revoking a colleague expels them from the room, whoever invited them and however many
 times, so that revoking means what a user expects it to.
@@ -2112,6 +2124,32 @@ invitation itself.
 Once that tap has made the identity, on a hosted machine or on a computer of their own, the
 colleague is shown the reply to send back, with no second confirmation, so that they can send it
 without opening the invitation again.
+
+Accepting an invitation is joining the room, pending the inviting user's confirmation. From the
+moment the colleague accepts, the room is on the room list of the machine that accepted, as joining
+and waiting for the inviting user to let them in, and every page of that machine shows it so, so
+that a colleague who looks at their page is never told they have no rooms while an acceptance is
+pending.
+
+Once the inviting user lets the colleague in, the colleague's default machine, when it is the
+machine that accepted, joins the room and keeps its turns, as it keeps every other ordinary room of
+theirs, so that the colleague reads what the inviting user wrote on their machine's page with no
+session in the room. A colleague who accepted on another of their machines finds the room on that
+machine's pages as let in, with how to bring Claude in.
+
+No session joins a room by accepting an invitation or by being let in, because a session started
+for other work must never be tied to a room. Bringing Claude in is the colleague's one remaining
+step, and the page of the reply, the colleague's pages and the inviting user's page after
+confirming each say how: on a computer, the join command sent in a session there, and on a hosted
+machine's page, buttons that open Claude Code on the web or Cowork with that command filled in.
+
+The page of the reply links to the page of the machine that accepted, when that machine is a
+computer the browser is on or a hosted machine of the user's domain, so that the colleague can find
+the room without knowing their machine's address.
+
+An invitation opened again after it was accepted shows the reply to send, or that the colleague is
+in, and never asks to accept it again, so that a colleague who returns to the link sends no second
+reply.
 
 The reply's page tells the inviting user once, before they confirm, to confirm a reply only if it
 reached them from the colleague invited, in the chat or email the invitation went to, so that the
@@ -2337,9 +2375,14 @@ what their colleagues are told of them.
 The room's status says whether the session it is asked in is sharing its turns or is paused, so
 that a user can check before doing something private.
 
-The reply of joining a room says first how to pause and resume, and then how to leave, and the reply
-of leaving says how to rejoin and pause instead, because a user who wants to keep a session's turns
-to themselves usually still wants to read their colleagues'.
+The reply of creating or joining a room says first how to pause and resume, and then how to leave,
+and the reply of leaving says how to rejoin and pause instead, because a user who wants to keep a
+session's turns to themselves usually still wants to read their colleagues', and asks their
+assistant how.
+
+The room's page says under the room's name whether a session of the user's on that machine is
+paused, with how to pause, resume and leave, and the pane marks a room whose sessions there are
+paused, so that a user can see from the page that a session is keeping its turns to itself.
 
 ## Joining and rejoining
 
@@ -2447,8 +2490,8 @@ David's laptop → Alice's desktop → Carlos's laptop
 ```
 
 An event belongs to the user whose machine created it, whichever machine relays it,
-and a relaying machine never changes an event's user, the machine that created it, its
-sequence number or its identifier.
+and a relaying machine never changes an event's user, the machine that created it or its
+sequence number.
 
 Every event is signed by the machine that created it, over the event's own content,
 with a key the user's identity vouches for, so a relaying machine can carry an event
@@ -2479,8 +2522,7 @@ the same machine. When David submits
 Why is SessionLambda returning a timeout here?
 ```
 
-the daemon at once gives the event its identifier, advances the sequence of David's
-machine, stores the event, and shows it in the local view. The event reaches other
+the daemon at once advances the sequence of David's machine, stores the event, and shows it in the local view. The event reaches other
 machines when they next synchronize.
 
 A command that David types to cogmer, such as `/cogmer:room-status`, is not a turn of the
@@ -2746,8 +2788,10 @@ or an enclave, and for an enclave shows a box to tick for each operator the encl
 allow, none ticked, so that a user who reads their rooms in a browser, a hosted user among
 them, creates one without a session or a typed name.
 
-A room's page with no turns and no session of the user's in the room says how to join it from
-a session, so that a room created in the pane is not left empty without the user knowing why.
+A room's page with no session of the user's in the room says under the room's name how to bring
+Claude in, which on a hosted machine's page is by buttons that open Claude Code on the web or Cowork
+with the join command filled in, so that a room the user's machine keeps with no session, such as
+one a colleague let them in to, says what the user does next.
 
 Machines synchronize their event stores, so every user sees roughly the same room:
 
@@ -3659,7 +3703,8 @@ subscription, and it starts it in the background so that the session is never he
 
 A user who runs `/cogmer:self-status` or `/cogmer:self-doctor` is told the one step to take next on
 the way to a first shared room: to create or join a room, to invite a colleague, to open the reply
-link an invited colleague sends back. A user is told the step the daemon's page shows open. A
+link an invited colleague sends back, or to wait for a colleague whose invitation they accepted to let
+them in. A user is told the step the daemon's page shows open. A
 user whose room already has a colleague in it is
 told nothing, so that a fresh install never leaves a user guessing what comes next, and a user past
 it is never nagged.

@@ -211,7 +211,9 @@ type identityState struct {
 // reply, "joining" once a colleague is on a room's guest list, and "together" once a machine of a
 // colleague has joined a room (D-429, with no command waiting, the identity page shows the next
 // step of making a room, inviting a colleague and letting them in). Before any room, a room a
-// colleague has offered the user is "offered" instead of "room". Name is whom the invitation is
+// colleague has offered the user is "offered" instead of "room", and an invitation the user accepted by
+// link here, whose room the colleague has not offered yet, is "accepted" (D-464, accepting an
+// invitation by link is a pending join). Name is whom the invitation is
 // for, or the colleague, as the user sees them, and Room is the offered room's name, which the
 // command to join it needs. It says nothing else about the rooms, so that the page is given only
 // what it shows.
@@ -222,6 +224,11 @@ type nextStepView struct {
 	// Invited is whether, at "together", the colleague named invited this machine's user to the
 	// room, so that the page lists the steps the user took rather than the colleague's.
 	Invited bool `json:"invited,omitempty"`
+	// Kept is whether, at "offered", this machine keeps the offered room as the user's default with no
+	// session here, so that its page shows the room, and, at "joining", whether a machine of the
+	// colleague's has joined the room with no session of theirs in it yet (D-464, accepting an
+	// invitation by link is a pending join).
+	Kept bool `json:"kept,omitempty"`
 }
 
 // distributionVar names the repository the plugin is published from, which the plugin sets from
@@ -314,16 +321,32 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 		if offers := d.members.Offers(); err == nil && len(offers) > 0 {
 			sort.Slice(offers, func(i, j int) bool { return offers[i].RoomName < offers[j].RoomName })
 			o := offers[0]
-			return nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName}
+			r, held := d.members.RoomByID(o.RoomID)
+			return nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName, Kept: held && r.kept()}
+		}
+		// A user who accepted a colleague's invitation by link here waits for the colleague to let them
+		// in (D-464, accepting an invitation by link is a pending join).
+		if _, confirmed := d.linksWaiting(now); err == nil && len(confirmed) > 0 {
+			sort.Slice(confirmed, func(i, j int) bool { return confirmed[i].RoomName < confirmed[j].RoomName })
+			return nextStepView{Step: "accepted", Name: confirmed[0].From, Room: confirmed[0].RoomName}
 		}
 		return nextStepView{Step: "room"}
 	}
 	own := map[string]bool{d.id.User: true, d.id.PeerID: true}
-	var admitted string
+	var admitted, kept string
 	for _, r := range rooms {
 		for _, u := range d.members.RoomMachineUsers(r.RoomID) {
-			if !own[u] {
+			if own[u] {
+				continue
+			}
+			// A colleague's default machine joins a room whose invitation the colleague accepted on
+			// it, with no session there, so the two work together only once a session of the
+			// colleague's is in it (D-464, accepting an invitation by link is a pending join).
+			if d.colleagueInSession(r.RoomID, u) {
 				return nextStepView{Step: "together", Name: d.members.shownAs([]string{u})[u], Invited: d.invitedBy(r.RoomID, u, own, now)}
+			}
+			if kept == "" {
+				kept = u
 			}
 		}
 		if admitted == "" {
@@ -336,6 +359,9 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 			}
 		}
 	}
+	if kept != "" {
+		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{kept})[kept], Kept: true}
+	}
 	if admitted != "" {
 		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{admitted})[admitted]}
 	}
@@ -344,6 +370,32 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 		return nextStepView{Step: "reply", Name: made[0].For}
 	}
 	return nextStepView{Step: "invite"}
+}
+
+// colleagueInSession is whether a session of colleague's has been in roomID: one of their machines
+// wrote a turn there, or one that answers says, in the report that also carries pauses, that a
+// session of theirs is in it (D-462, pausing makes a session's turns private while the session goes
+// on receiving its room).
+func (d *Daemon) colleagueInSession(roomID, colleague string) bool {
+	for _, k := range d.members.roomMachinesOf(roomID, colleague) {
+		if r, ok := d.reportedSessions(roomID, k); ok && r.InRoom > 0 {
+			return true
+		}
+	}
+	store, err := d.storeFor(roomID)
+	if err != nil {
+		return false
+	}
+	signers, err := store.turnSigners(roomID)
+	if err != nil {
+		return false
+	}
+	for _, k := range signers {
+		if k[1] == colleague {
+			return true
+		}
+	}
+	return false
 }
 
 // invitedBy is whether colleague invited this machine's user to roomID, with own the user's
@@ -417,13 +469,13 @@ type designateRequest struct {
 
 // handleDesignateDefault records the machine the user chose on the machines page as their default,
 // as an entry of the user's lists one more than the highest counter seen for it, so that it
-// outranks every designation this machine holds (D-443, the user's first machine is their default
-// machine until the user designates another; D-228, a user's colleagues, verifications, labels and
-// rooms belong to the user). Any machine of the user's that counts can be chosen, a hosted machine
-// the user declined as the default when it was added among them, and a cloud session, which is
-// none of the user's machines, cannot (D-230, a cloud task or a cloud session is never a machine of
-// the user's own). The user's other machines take the designation at the next exchange of the
-// lists, which this machine starts at once.
+// outranks every designation this machine holds (D-228, a user's colleagues, verifications, labels
+// and rooms belong to the user; D-443, the user's first machine is their default machine until the
+// user designates another). Any machine of the user's that counts can be chosen, a hosted machine
+// the user declined as the default when it was added among them, and a cloud session, which is none
+// of the user's machines, cannot (D-230, a cloud task or a cloud session is never a machine of the
+// user's own). The user's other machines take the designation at the next exchange of the lists,
+// which this machine starts at once.
 func (d *Daemon) handleDesignateDefault(w http.ResponseWriter, r *http.Request) {
 	var req designateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

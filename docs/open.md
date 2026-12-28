@@ -104,7 +104,7 @@ page receives in the address `cogmer machines` opens, as Jupyter does, closes th
 driving, at the cost of a token in an address and a read of the file by each caller. A Unix socket
 for commands and hooks, with the TCP listener serving only the page, costs a second listener and
 does not exist on Windows. A port chosen from the account stops the sharing and not the reading.
-Which to choose is a decision, and D-087 does not cover it.
+Which to choose is a decision, and D-087 does not cover it. The change that closes it also takes its paragraph out of `SECURITY.md`, which discloses it.
 
 **A release that has to break the interface an older plugin uses has no way to tell a lagging host's
 session.** One program in `~/.cogmer/bin` serves every host, so a host whose plugin has not updated
@@ -143,11 +143,6 @@ a program was built from its commit, and not that the commit is one the maintain
 source repository can change the source and publish a program built from it. The programs of 0.11.0
 and earlier were built without `build-program.sh` and hold the path of the directory they were built
 in, so a rebuild elsewhere does not match their hashes.
-
-**There is no way to report a vulnerability privately.** The repository has no `SECURITY.md` and no
-`.github` directory, checked on 2026-10-27, and whether GitHub's private vulnerability reporting is on
-was not checked. Somebody who finds a fault would open a public issue. A `SECURITY.md` naming a
-channel, with private reporting enabled, fixes it at the cost of a channel the maintainer reads.
 
 **Text a colleague sends reaches a shell command line, and Claude Code's permission check is
 the only thing in the way.** `/cogmer:room-join` and `/cogmer:peer-pair` take an invitation or a
@@ -264,8 +259,6 @@ The options, each with its cost:
 - Read the alert the machine sent after a write fails, and count the failure as a refusal when one is there. That needs the connection's TLS layer in cogmer's hands, and every peer connection goes through it: `clientFor` in `cmd/cogmer/transport.go` lets `http.Transport` do TLS, and `cloud.go` and `peerconns.go` read the machine's certificate from `resp.TLS`.
 - Count a broken pipe or a reset right after a completed handshake as a refusal. That is a change to `fetchListsFrom` alone, and it calls a real network drop at that moment a refusal, which tells the user that every machine refused the session when one only lost its connection.
 
-**Any guest of a room can make another guest's change to the guest list, or a cutoff, count for nobody, by signing an event that carries the change's identifier.** As read from the code on 2026-12-15, `Insert` in `cmd/cogmer/store.go` sets aside as a conflict an event that shares a held event's identifier and differs from it in a signed field, and records the held event's identifier in `event_conflicts`. `GuestEvents` in `cmd/cogmer/guestevents.go` and `roomCutoffs` in `cmd/cogmer/cutoffs.go` then leave out every event whose identifier a conflict records as held. A signer chooses an event's identifier, and every copy of a change carries it, so a guest who holds an invitation, a revocation, an acknowledgement or a cutoff can sign an event of their own under its identifier, and each machine that holds the change and then receives that event stops counting the change. That undoes a change to the room's one guest list (D-235, a room's one guest list changed by any guest through events) or a removed machine's cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) on those machines. Nobody has observed it, and it waits for a fix that a security review has vetted.
-
 ## Somebody else uses it
 
 A colleague who did not write cogmer installs it, is invited to a room, joins it and works in it.
@@ -312,9 +305,9 @@ A host can admit somebody who asks to join, without a link being sent first.
 
 **An invitation link opens nothing yet, because no domain serves the link's page at `/i` and `/r`.** D-404 (an invitation link and its reply verify two colleagues over a channel they trust, with no call) is written and needs its page served. As of 2026-12-02, its page was tested in headless Chrome against a page served from loopback under a test domain, and `scripts/build-sign.sh` builds the page as `link.html` beside the signing page. The domain has to serve those bytes at `https://sign.cogmer.ai/i`, `https://sign.cogmer.ai/r` and `https://sign.cogmer.ai/sign/link.html` (D-411, a passkey's assertion counts only when made at `sign.` under the user's domain), with the relay at `/.cogmer/relay` as for the cloud session's page; the hosting side's edge does that. Until then no link can be confirmed at all, since the passkey's tap on that page is the only confirmation, and `/cogmer:room-join` or `/cogmer:peer-pair` given a link only opens it. No run has confirmed a link with a real passkey on a phone.
 
-**A colleague who confirmed an invitation sees nothing of it in the view while the inviting user has yet to open the reply.** As of 2026-12-18 `/cogmer:room-list` lists each invitation the user confirmed whose reply the inviting user has not opened, with the reply to send again, from the daemon's `/link/waiting`, and the room's page lists the invitations the user made that await a reply, each with a button that cancels it. The rooms pane shows nothing of a room the user has not joined, so a colleague who lost the reply link recovers it only from the command, and a colleague whose only machine is hosted has no command that reads their hosted machine's `/link/waiting`. Draft 5 of the Cowork first-run design put the colleague's waiting room among the view's offers (D-188, a waiting offer is shown with the rooms and a withheld one beside the peer who can release it).
+**An offer that does not reach the colleague's machines when the inviting user confirms the reply is never sent again.** Read from the code on 2026-12-28: the inviting machine delivers the offer once, at the confirmation (D-105, an invitation is delivered to a paired guest as an offer over the paired channel), waking a hosted machine first, and only logs a failure. A colleague whose computer was asleep or offline at that moment keeps the room on their page as joining and waiting for the inviting user (D-464, accepting an invitation by link is a pending join), with nothing that would tell them they were let in, while the inviting user's page says they were added.
 
-The rooms pane would list each such room, marked as waiting for the inviting user, with the reply to copy again. The hosted session serves `/link/waiting` as a read, so the hosted page needs no route of its own.
+The inviting machine could send the offer again, at its next exchanges, to the colleague's machines that have not yet asked for the room, until one takes it or the invitation's 30 days end. It costs a list of undelivered offers on the inviting machine and a retry in a loop the machine already runs. No run has shown the failure yet.
 
 **Whether a host approves an unsolicited join request.** A person who is not on a
 room's guest list cannot ask to be let in; §12a (room membership) and D-051 (stranger

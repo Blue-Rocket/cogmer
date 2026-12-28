@@ -129,11 +129,12 @@ func (d *Daemon) enclaveFounding(roomID string) *EnclaveFounding {
 	return g.Founding
 }
 
-// handleOffer receives an invitation. It stores it and does nothing else: the room
-// is not recorded, not synchronized and not shown as joined, because none of that
-// has been agreed to yet. The exception is a room this machine's sessions are in and
-// its user was expelled from, which resumeOnOffer syncs again, since joining it was
-// agreed to before the revocation.
+// handleOffer receives an invitation. It stores it, and records nothing else of a room the user has
+// not agreed to join. The user agreed to join a room whose invitation they accepted by link on this
+// machine, which this machine joins and keeps with no session when it is the user's default
+// (keepAcceptedOffer), and a room this machine's sessions are in and its user was expelled from,
+// which resumeOnOffer syncs again, since joining it was agreed to before the revocation. No session
+// joins either way.
 func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 	var req offerRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
@@ -199,6 +200,12 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the room's name is not one cogmer generates", http.StatusBadRequest)
 		return
 	}
+	// The identifier names the file of the room's store once the room is kept or joined, so one in
+	// any form a room's identifier cannot have is refused.
+	if !isRoomID(req.RoomID) {
+		http.Error(w, "the room's identifier is not one a room can have", http.StatusBadRequest)
+		return
+	}
 	// Only from somebody this machine has verified. A host withholds until then
 	// (D-106), so an offer arriving early is either an older build or a peer
 	// ignoring the rule — and accepting it would produce the silent room the
@@ -235,6 +242,12 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	log.Print(offerLogLine(d.members, req.RoomName, req.PeerID))
+	// An invitation the user accepted by link on this machine is let in now, and the user's default
+	// machine joins the room and keeps its turns with no session here (D-464, accepting an
+	// invitation by link is a pending join).
+	now := time.Now()
+	d.markAdmitted(req.RoomID, req.PeerID, now)
+	d.keepAcceptedOffer(Offer{RoomID: req.RoomID, RoomName: req.RoomName, Host: req.PeerID, Endpoint: req.Endpoint, Enclave: req.Enclave}, now)
 	d.notify()
 	writeJSON(w, map[string]string{"status": "offered"})
 }

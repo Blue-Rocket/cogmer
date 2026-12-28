@@ -146,7 +146,7 @@ func eventIDs(t *testing.T, s *Store, roomID string) []string {
 	}
 	out := make([]string, 0, len(evs))
 	for _, e := range evs {
-		out = append(out, e.EventID)
+		out = append(out, e.ID())
 	}
 	return out
 }
@@ -275,7 +275,7 @@ func TestABacklogIsInjectedInChronologicalOrder(t *testing.T) {
 	insert := func(id *Identity, seq int64, ts, text string) {
 		t.Helper()
 		ev := &Event{
-			EventID: text, PeerSequence: seq, RoomID: roomID,
+			PeerSequence: seq, RoomID: roomID,
 			Timestamp: ts, UserDisplayName: "peer", OriginSessionID: "theirs",
 			EventType: EventUserPrompt, Content: text,
 		}
@@ -298,7 +298,7 @@ func TestABacklogIsInjectedInChronologicalOrder(t *testing.T) {
 	}
 	var got []string
 	for _, e := range pending {
-		got = append(got, e.EventID)
+		got = append(got, e.Content)
 	}
 	want := []string{"backlog-at-1000", "live-at-1005", "backlog-at-1007", "live-at-1010"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {

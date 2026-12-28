@@ -1329,12 +1329,12 @@ func (m *Membership) promoteRoom(self, roomID, roomName string, showOnly bool) e
 }
 
 // keepRoom makes a room this machine holds only for its structure one it keeps as the user's
-// default machine, with no session here and no choice of show-only, which the first session
-// here to join it makes (D-443, the user's first machine is their default machine until the user
-// designates another; D-200, each machine joins a room show-only or not, and its choice never
-// changes). It then fetches the turns of the outlines it holds as promoteRoom has it, and records
-// the user as a guest, so that a room whose structure has not reached it, such as one only the
-// user's cloud sessions joined, admits the user's machines and cloud sessions that ask for it.
+// default machine, with no session here and no choice of show-only, which the first session here to
+// join it makes (D-200, each machine joins a room show-only or not, and its choice never changes;
+// D-443, the user's first machine is their default machine until the user designates another). It
+// then fetches the turns of the outlines it holds as promoteRoom has it, and records the user as a
+// guest, so that a room whose structure has not reached it, such as one only the user's cloud
+// sessions joined, admits the user's machines and cloud sessions that ask for it.
 func (m *Membership) keepRoom(id *Identity, roomID string) error {
 	res, err := m.db.Exec(`UPDATE rooms SET state = ? WHERE room_id = ? AND state = ?`, roomKept, roomID, roomStructure)
 	if err != nil {

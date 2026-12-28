@@ -21,7 +21,7 @@ func nextFrom(t *testing.T, m *machine) nextStepView {
 		t.Fatalf("the identity state holds no step: %v", err)
 	}
 	for k := range fields {
-		if k != "step" && k != "name" && k != "room" && k != "invited" {
+		if k != "step" && k != "name" && k != "room" && k != "invited" && k != "kept" {
 			t.Errorf("the identity state's step carries %q, which the page does not show", k)
 		}
 	}
@@ -32,8 +32,8 @@ func nextFrom(t *testing.T, m *machine) nextStepView {
 
 // The identity page's open step follows the daemon's state: making a room until this machine has
 // one, inviting a colleague until an invitation by link awaits its reply, letting them in while it
-// does, and then the colleague's name once they are on the room's guest list and once a machine of
-// theirs has joined (D-429, with no command waiting, the identity page shows the next step of
+// does, and then the colleague's name once they are on the room's guest list, once a machine of
+// theirs has joined, and once a session of theirs is in the room (D-429, with no command waiting, the identity page shows the next step of
 // making a room, inviting a colleague and letting them in).
 func TestTheIdentityStateSaysWhichStepIsOpen(t *testing.T) {
 	a := newMachine(t)
@@ -76,8 +76,13 @@ func TestTheIdentityStateSaysWhichStepIsOpen(t *testing.T) {
 	if err := a.d.members.RecordRoomMachine(room.RoomID, b.d.id.PeerID, b.d.id.User); err != nil {
 		t.Fatal(err)
 	}
+	if n := nextFrom(t, a); n != (nextStepView{Step: "joining", Name: "Ben", Kept: true}) {
+		t.Errorf("with the colleague's machine in the room and no session of theirs the step is %+v", n)
+	}
+	// What a machine records when a colleague's machine answers that a session of theirs is in the room.
+	a.d.noteSessions(room.RoomID, b.d.id.PeerID, &sessionsReport{InRoom: 1})
 	if n := nextFrom(t, a); n != (nextStepView{Step: "together", Name: "Ben"}) {
-		t.Errorf("with the colleague's machine in the room the step is %+v", n)
+		t.Errorf("with a session of the colleague's in the room the step is %+v", n)
 	}
 }
 
@@ -214,7 +219,8 @@ func TestTheLastStepSaysWhoInvitedWhom(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.d.background.Wait()
-	// What each machine records once a session of the colleague's joins the room.
+	// What each machine records once a session of the colleague's joins the room, which the
+	// colleague's default, having kept the room since it was offered, already holds.
 	if err := a.d.members.RecordRoomMachine(room.RoomID, b.d.id.PeerID, b.d.id.User); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +228,12 @@ func TestTheLastStepSaysWhoInvitedWhom(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := b.d.members.RecordRoomMachine(room.RoomID, a.d.id.User, a.d.id.User); err != nil {
+		t.Fatal(err)
+	}
+	// Each side knows a session of the other's is in the room: the colleague's machine answers that
+	// one is, and the inviting user's turn reaches the colleague's machine.
+	a.d.noteSessions(room.RoomID, b.d.id.PeerID, &sessionsReport{InRoom: 1})
+	if _, err := b.d.pullFrom(a.addr); err != nil {
 		t.Fatal(err)
 	}
 	if n := nextFrom(t, a); n.Step != "together" || n.Invited {

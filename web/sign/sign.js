@@ -328,7 +328,7 @@ async function signFirstRun(made, name, templates) {
   show(records);
   // A task that creates a room has no room row on its card, so the line above the cards says the room
   // is new.
-  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud session with its new room" : "your cloud session"), signIn && "this browser showing the session\u2019s rooms", accept && "the invitation"]), "Passkey made");
+  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud session with its new room" : "your cloud session"), signIn && "this browser showing the session\u2019s rooms", accept && "the invitation"], !!accept), "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
   const signed = await new Promise((resolve, reject) => {
@@ -359,11 +359,14 @@ async function signFirstRun(made, name, templates) {
 }
 
 // approves is the page's one sentence before the tap that signs a first run, naming what the tap
-// approves in the user's words, and where the user goes after.
-function approves(items) {
+// approves in the user's words, and where the user goes after: the invitation's page, which gives the
+// reply to send, when the tap accepts an invitation, and otherwise the machine's page.
+function approves(items, accepts) {
   const xs = items.filter(Boolean);
   const list = xs.length < 3 ? xs.join(" and ") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
-  return `One tap approves ${list}. Then you go back to your machine's page.`;
+  return accepts
+    ? `One tap approves ${list}. Then you come back to the invitation, which gives you the reply to send.`
+    : `One tap approves ${list}. Then you go back to your machine's page.`;
 }
 
 // SAVE_ADVICE asks a user about to make a passkey to save it where it syncs, since the browser asks

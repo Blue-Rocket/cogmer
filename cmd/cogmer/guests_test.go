@@ -30,6 +30,7 @@ func newGuestRoom(founder string) *guestRoom {
 // add gives e the next event identifier, which sorts in the order added.
 func (g *guestRoom) add(e GuestEvent) string {
 	e.EventID = fmt.Sprintf("ev%03d", len(g.events))
+	e.Ref = e.EventID
 	g.events = append(g.events, e)
 	return e.EventID
 }
