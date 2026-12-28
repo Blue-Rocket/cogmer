@@ -322,7 +322,8 @@ func TestTheViewSaysWhetherASessionIsThereToBeGivenATurn(t *testing.T) {
 func TestThePageSaysOnceAboveTheTurnsWhatToDoAboutTurnsNotGiven(t *testing.T) {
 	src := string(uiPage)
 	for _, want := range []string{
-		"not yet given to your assistant", // the tag
+		"your assistant gets this at your next message", // the tag, with a session here
+		"no session of yours here has this yet",         // the tag, with none
 		"id=\"notice\"",
 		"included the next time you send a prompt in a session in this room",
 		"no session of yours is in this room",

@@ -91,7 +91,10 @@
   #kept[hidden]{display:none}
   #standing{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #standing p{margin:0 0 6px}
-  #standing .paused{color:var(--fg);font-weight:600}
+  #standing .paused,#standing .letin{color:var(--fg);font-weight:600}
+  #standing details.pluginStep{margin:0 0 6px;padding:6px 10px;border-left:3px solid var(--line);background:var(--card)}
+  #standing details.pluginStep summary{cursor:pointer;color:var(--fg)}
+  #standing details.pluginStep p{margin:6px 0}
   #standing code{background:var(--code);padding:1px 5px;border-radius:3px}
   #standing .buttons a{display:inline-block;margin:4px 8px 4px 0;padding:4px 12px;border:1px solid var(--edge);border-radius:8px;color:var(--fg);text-decoration:none}
   #standing[hidden]{display:none}
@@ -209,7 +212,7 @@
 <div id="removed" hidden></div>
 <div id="names" hidden></div>
 <div id="newcomers" hidden></div>
-<details id="guests" hidden><summary>Guests</summary><ul id="guestList"></ul></details>
+<details id="guests" hidden><summary>Who is in this room</summary><ul id="guestList"></ul></details>
 <div id="invite" hidden></div>
 <div id="notice" hidden></div>
 <div id="kept" hidden></div>
@@ -277,9 +280,12 @@ function read(path){
     // claim and is used only until you have named them (D-094).
     // A turn that carries no name, from a colleague with no label who claims none, is
     // shown by the name derived from their key, once (D-094).
+    // The reader's own turns, from any machine of theirs, are "you" and "Your assistant", as the
+    // room's changes the reader made, the rooms pane and the guest list name the reader, so that one
+    // page never calls the reader both "you" and their name (D-198).
     const derived=!e.label&&!e.userDisplayName&&!mine;
     const who=e.label||e.userDisplayName||(derived?e.peerName:'');
-    const name=assistant?('Assistant \u2014 '+who):who;
+    const name=mine?(assistant?'Your assistant':'you'):(assistant?('Assistant \u2014 '+who):who);
     // The fingerprint computed from the key is sent only for a colleague who is not
     // verified or has no label, and the unverified marker only for one not verified;
     // beside your own turns and a verified colleague's label they are noise (D-198).
@@ -290,8 +296,12 @@ function read(path){
     // reading the room and the model having it.
     // The tag says one thing about this turn. Why it matters, how many are waiting and what to do
     // about it are not about any one turn, so the notice above the feed says them once.
-    const notyet=e.notInSession
-      ? '<span class="notyet" title="Your assistant has not received this turn.">not yet given to your assistant</span>':'';
+    // It says when the assistant gets the turn, which is the next prompt of a session of the user's in
+    // the room here, so that it reads as the normal wait it is (D-204).
+    const notyet=!e.notInSession?''
+      : state.sessionsInRoom>0
+      ? '<span class="notyet" title="Turns reach a session at its next prompt, never before.">your assistant gets this at your next message</span>'
+      : '<span class="notyet" title="A session of yours in this room on this machine gets it at its next prompt.">no session of yours here has this yet</span>';
     // The machine's name is its user's claim, so it is an element of its own and never
     // part of a name (D-233).
     const machine=e.machine
@@ -395,11 +405,22 @@ function read(path){
       parts.push(p);
     }else if(CAN_ACT&&!state.removed){
       const name=state.roomName||state.room, line='/cogmer:room-join '+name;
+      // A session of the user's on another machine of theirs that answers is in the room, which the
+      // page says rather than that no session of theirs is, and a colleague who let the user in is
+      // named, so that being let in is announced (D-464, accepting an invitation by link is a pending
+      // join).
+      const elsewhere=(state.peers||[]).filter(p=>p.own&&p.online&&p.sessions>0).map(p=>yourMachine(p.name,p.hosted));
+      const lead=elsewhere.length?(elsewhere.length>1?'Sessions of yours on ':'A session of yours on ')+elsewhere.join(' and ')+' '+(elsewhere.length>1?'are':'is')+' in this room.'
+        :state.letIn?state.letIn+' let you in to '+name+'.':'No session of yours is in this room.';
+      if(state.letIn&&!elsewhere.length){ const b=el('p',lead,'letin'); b.id='letIn'; parts.push(b); }
       const p=el('p'); p.id='bringClaude';
-      if(state.runsNoSessions&&VIEW&&VIEW.bringClaude){
-        parts.push(...VIEW.bringClaude(line));
+      if(elsewhere.length){
+        p.append(lead);
+        parts.push(p);
+      }else if(state.runsNoSessions&&VIEW&&VIEW.bringClaude){
+        parts.push(...VIEW.bringClaude(line,state.letIn?'':lead));
       }else{
-        p.append('No session of yours is in this room. To bring Claude in, send ',code(line),' in a session on this computer, or ',code('$cogmer room-join '+name),' in Codex.');
+        p.append((state.letIn?'':lead+' ')+'To bring Claude in, send ',code(line),' in a session on this computer, or ',code('$cogmer room-join '+name),' in Codex.');
         parts.push(p);
       }
     }
@@ -417,10 +438,11 @@ function read(path){
     guests.hidden=list.length===0;
     document.getElementById('guestList').innerHTML=list.map(g=>{
       let line='<b>'+esc(g.name)+'</b>';
-      if(g.peerName&&g.peerName!==g.name) line+=' <span class="peer">'+esc(g.peerName)+'</span>';
+      // The name derived from a guest's key is a fingerprint, said to be one where it is shown (D-094).
+      if(g.peerName&&g.peerName!==g.name) line+=' <span class="peer" title="The name computed from their key, which nobody chose">key '+esc(g.peerName)+'</span>';
       if(!g.self&&!g.verified) line+=' <span class="unverified">unverified</span>';
       const how=[];
-      if(g.founder) how.push('founded the room');
+      if(g.founder) how.push(g.self?'you made the room':'made the room');
       // A guest with a machine an operator hosts is shown with the operator, whose server
       // keeps the room's turns (D-285), and with why this machine refuses it, when it does.
       (g.hostedBy||[]).forEach(h=>how.push('hosted by '+esc(h.operator)+(h.refused?' (refused: '+esc(h.refused)+')':'')));
@@ -442,7 +464,9 @@ function read(path){
     // shown with their domain and where their machines run, and a button that releases the
     // user's turns held from them (D-374, D-377). Built from text nodes, since names come from
     // other machines.
-    guests.querySelector('summary').textContent=state.enclave?'Guests of this enclave':'Guests';
+    // The founder is on the room's one guest list like everyone let in (D-235), so the list is headed
+    // by who is in the room rather than by "guests", which reads as leaving the founder out.
+    guests.querySelector('summary').textContent=state.enclave?'Who is in this enclave':'Who is in this room';
     const nc=document.getElementById('newcomers');
     nc.textContent='';
     (state.newcomers||[]).forEach(n=>{
@@ -708,7 +732,10 @@ function read(path){
         +(p.online?'':' · '+(p.noAddress?'no address':(p.trying?'unreachable for '+esc(p.trying):esc(p.since))))+paused(p)+'</span>'
       : '<span><span class="dot '+(p.online?'live':'down')+'"></span>'
       +esc(p.name)+(p.online?'':' · '+(p.trying?'unreachable for '+esc(p.trying):esc(p.since)))+paused(p)
-      +(p.peerId?' · '+(p.lastTurn?'last turn '+esc(p.lastTurn):'no turns yet'):'')+'</span>').join(' ');
+      +(p.peerId?' · '+(p.lastTurn?'last turn '+esc(p.lastTurn)
+        // A colleague whose reachable machines report no session in the room has the room on their
+        // machine and has not brought Claude in, as the identity page says (D-464).
+        :p.online&&!p.sessions?'their machine has the room, and no session of theirs is in it yet':'no turns yet'):'')+'</span>').join(' ');
   }
 
   let es;
@@ -730,7 +757,7 @@ function read(path){
     document.getElementById('room').textContent='Rooms';
     document.getElementById('export').hidden=true;
     document.getElementById('conn').hidden=true;
-    feed.innerHTML='<div class="empty">Pick a room from the list.</div>';
+    feed.innerHTML='<div class="empty" id="frontNote"></div>';
   }
 })();
 
@@ -766,6 +793,24 @@ function read(path){
     const s=seenOf(r.name);
     if(s===null){ see(r.name,r.theirs); return 0; }
     return Math.max(0,r.theirs-s);
+  }
+  // frontNote is what the front page, with no room picked, says beside the pane: to pick a room when
+  // one can be opened, that the user waits to be let in when every room listed is one they are
+  // joining, and that there is none yet otherwise. A hosted machine's page also says it shows rooms
+  // and sends nothing.
+  function frontNote(){
+    const el=document.getElementById('frontNote');
+    if(!el||!loaded) return;
+    const open=rooms.filter(r=>!r.joining&&!r.offered&&!(r.elsewhere&&(r.enclave||r.cloud)&&!(r.structure&&!VIEW)));
+    const joining=rooms.filter(r=>r.joining);
+    const wait=joining.length?'Waiting for '+joining.map(r=>(r.from||'your colleague')+' to let you in to '+r.name).join(', and for ')+(joining.length>1?'. Each room opens here once they do.':'. The room opens here once they do.'):'';
+    let t;
+    if(open.length) t='Pick a room from the list.'+(wait?' '+wait:'');
+    else if(wait) t=wait;
+    else if(rooms.length) t='No room listed can be opened on this page yet. Each says why.';
+    else t='You are in no room yet.';
+    if(VIEW&&VIEW.bringClaude) t+=' This page shows your rooms and sends nothing to them: what you ask Claude in a session in a room is what your colleagues see.';
+    el.textContent=t;
   }
   function render(){
     list.textContent='';
@@ -824,13 +869,17 @@ function read(path){
         list.appendChild(a);
         continue;
       }
-      a.appendChild(node('div','line',r.lastAt?(r.lastBy+', '+ago(r.lastAt)):'no turns yet'));
+      // A room a colleague let the user in to, which no session of theirs has joined yet, says so with
+      // the next step rather than reading as a room with no turns (D-464, accepting an invitation by
+      // link is a pending join).
+      if(r.letIn) a.appendChild(node('div','line in',r.letIn+' let you in. '+(VIEW&&VIEW.bringClaude?'Open it to bring Claude in.':'To bring Claude in, send /cogmer:room-join '+r.name+' in a session.')));
+      else a.appendChild(node('div','line',r.lastAt?(r.lastBy+', '+ago(r.lastAt)):'no turns yet'));
       const bits=[];
       if(r.removed) bits.push(['warn','you were removed']);
       if(r.sessions) bits.push(['in',r.sessions===1?'a session of yours is in it':r.sessions+' sessions of yours are in it']);
       if(r.paused) bits.push(['warn',r.paused===r.sessions?(r.paused===1?'paused':'all paused'):r.paused+' paused']);
       if(r.colleagues) bits.push(['',r.reachable+' of '+r.colleagues+(r.colleagues===1?' colleague':' colleagues')+' reachable']);
-      if(r.waiting) bits.push(['warn',r.waiting+' not yet given to your assistant']);
+      if(r.waiting) bits.push(['warn',r.sessions?r.waiting+' for your assistant at your next message':r.waiting+' waiting for a session of yours here']);
       if(r.showOnly) bits.push(['','show only']);
       if(on) bits.push(['','also on '+on]);
       if(bits.length){
@@ -840,6 +889,7 @@ function read(path){
       }
       list.appendChild(a);
     }
+    frontNote();
   }
   // A new room is made here as by /cogmer:room-create: an ordinary room, or an enclave whose
   // operators are chosen with a box for each domain this machine can offer, its user's own first,

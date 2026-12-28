@@ -328,7 +328,7 @@ async function signFirstRun(made, name, templates) {
   show(records);
   // A task that creates a room has no room row on its card, so the line above the cards says the room
   // is new.
-  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud session with its new room" : "your cloud session"), signIn && "this browser showing the session\u2019s rooms", accept && "the invitation"], !!accept), "Passkey made");
+  head("Sign to finish", approves(["your machine", task && (task.founds ? "your cloud session with its new room" : "your cloud session"), signIn && "this browser showing the session\u2019s rooms", accept && invitationWords(keptAccept)], !!accept), "Passkey made");
   go.className = "primary";
   go.textContent = "Sign with my passkey";
   const signed = await new Promise((resolve, reject) => {
@@ -356,6 +356,24 @@ async function signFirstRun(made, name, templates) {
     pendingAccept.clear();
   }
   return back_;
+}
+
+// invitationWords names an invitation kept for the first run to accept, by who sent it and its room,
+// as the link's page showed them.
+function invitationWords(kept) {
+  const from = kept && typeof kept.inviter === "string" && kept.inviter ? kept.inviter + "\u2019s" : "the";
+  const room = kept && typeof kept.roomName === "string" && kept.roomName ? " to " + kept.roomName : "";
+  return from + " invitation" + room;
+}
+
+// carried is the sentence each screen before a first run's tap adds while the user has an invitation
+// kept to accept with that tap, so that no screen between the invitation and the tap leaves it out,
+// and "" otherwise.
+function carried() {
+  const kept = pendingAccept.get();
+  if (!kept || !kept.record) return "";
+  const words = invitationWords(kept);
+  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the tap that makes your identity also accepts it.`;
 }
 
 // approves is the page's one sentence before the tap that signs a first run, naming what the tap
@@ -405,7 +423,7 @@ function askName(given, then, back) {
   what.replaceChildren(box);
   techRows.replaceChildren();
   tech.hidden = true;
-  head("What should colleagues call you?", `Then your browser makes your passkey. ${TWICE} ${SAVE_ADVICE}`);
+  head("What should colleagues call you?", `Then your browser makes your passkey.${carried()} ${TWICE} ${SAVE_ADVICE}`);
   go.className = "primary";
   go.textContent = "Make my passkey";
   go.hidden = false;
@@ -540,7 +558,7 @@ function continueWith(name, templates, hosted = false) {
     } else if (remembered) {
       head("Welcome back", "This browser remembers your cogmer passkey, so one tap adds this machine to your identity.");
     } else {
-      head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.`);
+      head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.${carried()}`);
     }
     [go, ...more].forEach((b, i) => {
       const c = choices[i];
@@ -592,7 +610,7 @@ async function main() {
       // the user back, with what happened.
       const start = (why) => {
         show([]);
-        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs where this machine runs, shown to you first. ${TWICE} ${SAVE_ADVICE}`);
+        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs where this machine runs, shown to you first.${carried()} ${TWICE} ${SAVE_ADVICE}`);
         out.textContent = why || "";
         go.className = "primary";
         go.textContent = "Make my passkey";

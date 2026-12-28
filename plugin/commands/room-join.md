@@ -25,6 +25,15 @@ Report what the output says, in one or two lines, and then give the output's two
 about pausing and leaving as they are: `/cogmer:room-pause` keeps this session's turns to itself
 while colleagues' turns still arrive, and `/cogmer:room-leave` stops both.
 
+The output's line about stopping for the day says what closing this session or the computer does.
+Do not repeat it now; answer from it whenever the user asks how to stop, or whether they will miss
+their colleagues' turns.
+
+If the output says the user is waiting for a colleague to let them in, say that in one line, give
+the reply link whole on a line of its own if the output has one, and say that the same command joins
+once the colleague has opened the reply. The invitation worked: do not suggest asking for another
+one.
+
 If the output says the room is show-only, say what that means in a few words: its
 conversation appears in the room view and none of it is given to their agent, that
 cannot be changed for this room, and their colleagues' sessions still receive the

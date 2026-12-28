@@ -554,3 +554,76 @@ func TestTheIdentityPageAndTheNextStepLineNameTheOfferBeforeTheAcceptedRoom(t *t
 		t.Errorf("the next-step line is %q, want it to name joining %s, as the identity page does", got, offered)
 	}
 }
+
+// Once the inviting user lets the colleague in, the colleague's room's page and the rooms pane name the
+// inviting user as having let them in, until a session of the colleague's is in the room; the room's
+// history calls the colleague "you" in the change that let them in, and never by the name derived from
+// their key; and the header gives the inviting user no last turn for changes to the guest list alone,
+// as the pane counts none (D-464, accepting an invitation by link is a pending join).
+func TestBeingLetInIsAnnouncedUntilASessionOfTheColleaguesIsInTheRoom(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	a.use(t)
+	room, err := a.d.FoundRoom(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newMachine(t)
+	newCloudUser(t, b)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	b.use(t)
+	if _, err := b.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	r, held := b.d.members.RoomByID(room.RoomID)
+	if !held {
+		t.Fatal("the colleague's default does not hold the room, so this test shows nothing")
+	}
+	inviter := b.d.members.calledOrKey(a.d.id.User)
+	st, err := b.d.snapshot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LetIn != inviter {
+		t.Errorf("the room's page names %q as having let the colleague in, want %q", st.LetIn, inviter)
+	}
+	if s := summaryOf(t, b, room.RoomName); s == nil || s.LetIn != inviter {
+		t.Errorf("the rooms pane lists the room as %+v, want it let in by %q", s, inviter)
+	}
+	letYouIn := false
+	for _, e := range st.Events {
+		if strings.Contains(e.Content, PeerName(b.d.id.User)) {
+			t.Errorf("the room's history names the colleague by their key's name: %q", e.Content)
+		}
+		letYouIn = letYouIn || e.Content == "let you in"
+	}
+	if !letYouIn {
+		t.Errorf("the room's history does not say the inviting user let the colleague in as \"you\": %+v", st.Events)
+	}
+	for _, p := range st.Peers {
+		if p.PeerID == a.d.id.User && p.LastTurn != "" {
+			t.Errorf("the header gives the inviting user a last turn at %s for changes to the guest list alone", p.LastTurn)
+		}
+	}
+
+	if err := b.d.members.BindSession("ben-session", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ = b.d.snapshot(r); st.LetIn != "" {
+		t.Errorf("the room's page still names %q as having let the colleague in once a session of theirs is in it", st.LetIn)
+	}
+}

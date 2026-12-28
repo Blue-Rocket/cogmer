@@ -126,6 +126,20 @@ func sharingChoices() string {
 		commandText("To stop it sending and receiving, run /cogmer:room-leave.\n")
 }
 
+// stopForTheDay is the line of the replies of creating and joining a room that says what stopping for
+// the day does, beside pausing and leaving, so that a session asked how to stop answers from what
+// cogmer told it. Closing a session leaves it in its room, and the room stays on the user's machines;
+// a colleague's turns are kept on the colleague's machines, and on the user's default machine while
+// it is on, which for a hosted machine is all the time (D-443, the user's first machine is their
+// default machine, which joins every ordinary room and keeps its turns), and a session receives them
+// at its next prompt.
+func stopForTheDay(room string) string {
+	return fmt.Sprintf("To stop for the day, close this session or shut the computer down: nothing is lost, and you stay in %s. "+
+		"Colleagues' turns made meanwhile wait on their machines, and on the machine that keeps your rooms while it is on, "+
+		"which a hosted machine is all the time, and reach your assistant at your next message in a session in %s. "+
+		"To bring a new session in, send /cogmer:room-join %s in it.\n", room, room, room)
+}
+
 // runPause pauses this session.
 func runPause() {
 	sid := sessionID()

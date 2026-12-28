@@ -18,6 +18,7 @@
   @media (prefers-color-scheme: dark) { :root { --fg: #e8e8e2; --bg: #151a24; --muted: #9aa1b0; --warn: #f08a8f; --line: #2d3546; --edge: #3a4356; --card: #1c2230; --main: #e8e8e2; --on-main: #1f2a44; } }
   body { font: 16px/1.5 var(--body); color: var(--fg); background: var(--bg); max-width: 592px; margin: 0 auto; padding: 32px 16px 64px; }
   h1 { font: 600 32px/40px var(--display); margin: 24px 0 16px; overflow-wrap: anywhere; }
+  h2 { font: 600 18px/26px var(--display); margin: 8px 0; }
   p.note, dt { color: var(--muted); }
   section { border-top: 1px solid var(--line); padding: 12px 0; }
   .warn { color: var(--warn); }
@@ -36,9 +37,14 @@
   <button id="confirm" class="main" type="button">Confirm with my passkey</button>
 </section>
 <section id="reply" hidden>
+  <h2>Now: send the reply</h2>
   <p id="replyText"></p>
   <p><code id="replyLink"></code></p>
-  <button id="copyReply" type="button">Copy the reply</button>
+  <button id="copyReply" class="main" type="button">Copy the reply</button>
+</section>
+<section id="later" hidden>
+  <h2 id="laterHead"></h2>
+  <p id="laterText"></p>
 </section>
 <section id="new" hidden>
   <p>New to cogmer? Your identity is a passkey, and it needs a machine that keeps your rooms. Accepting this invitation is signed with the same tap that makes it.</p>

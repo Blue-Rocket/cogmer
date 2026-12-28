@@ -558,7 +558,9 @@ function machines(msg){
       <td>${m.default ? '' : `<button data-default="${esc(m.machine)}">Make default</button>
           `}<button data-rename="${esc(m.machine)}">Rename</button>
           <button data-remove="${esc(m.machine)}">Remove</button></td></tr>`).join('');
-  show(`<p class="lead">Your machines, as ${esc(state.displayName)} (${esc(state.userName)}).</p>
+  // The name derived from the user's key is said to be one, since nothing else on the page introduces
+  // it, and it is the name a colleague who has not named the user sees beside their claim (D-094).
+  show(`<p class="lead">Your machines, as ${esc(state.displayName)}. ${esc(state.userName)} is the name computed from your key, which a colleague may see beside your name.</p>
     ${pendingCard()}
     ${custodyCard()}
     ${state.statement ? `<div class="card"><h2>Where ${esc(state.domain)} departs from cogmer's commitments</h2>

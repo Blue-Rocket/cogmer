@@ -265,7 +265,10 @@ func EnsureVerified(room string) {
 		return
 	}
 
-	fmt.Fprintf(os.Stderr, "cogmer: new room %q on unverified Claude Code %s — running behavior checks (two Claude turns)...\n", room, version)
+	// Nothing is printed while the checks run or when they pass: a user who joined a room needs only
+	// what to do, and a check that passed asks nothing of them. A check that failed, or could not run,
+	// is reported, since what it found is the user's to act on (D-009, a failed behavior check never
+	// blocks the room).
 	results, err := runChecks(false)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cogmer: preflight could not run (%v); collaboration continues unverified\n", err)
@@ -282,9 +285,9 @@ func EnsureVerified(room string) {
 	saveVerification(verification{Version: version, When: time.Now().UTC().Format(time.RFC3339), Failures: failures})
 
 	if len(failures) == 0 {
-		fmt.Fprintf(os.Stderr, "cogmer: all %d behavior checks passed on %s\n", len(results), version)
 		return
 	}
+	fmt.Fprintf(os.Stderr, "cogmer: checked how Claude Code %s behaves, the first time a room was used under it, with two Claude turns\n", version)
 	for _, r := range results {
 		if r.Err != nil {
 			fmt.Fprintf(os.Stderr, "cogmer: FAILED %s (%s): %v\n", r.B.ID, r.B.Title, r.Err)

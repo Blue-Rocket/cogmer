@@ -91,7 +91,8 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 
 // A colleague new to cogmer opens an invitation link, takes a computer of their own, and makes their
 // identity on that computer's page, where the signing page's one tap approves the machine and the
-// invitation together. Back on the computer's page, the page opens the invitation's page again, which
+// invitation together, which every screen before the tap and the tap's own name by who sent it and
+// its room. Back on the computer's page, the page opens the invitation's page again, which
 // has the new machine take the acceptance and shows the reply to send back, with no second
 // confirmation: the passkey is made once and signs once (D-404, an invitation link and its reply
 // verify two colleagues over a channel they trust, with no call; D-397, a first run's records are
@@ -126,14 +127,23 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	br.open(invitation)
 	br.waitFor("the choices for someone new to cogmer", `!document.getElementById("new").hidden`)
 	br.click("a computer of their own", `//a[@id="ownComputer"]`)
-	br.waitFor("the start page the link leads to", `location.origin === `+jsString("https://"+testDomain))
+	br.waitFor("the start page's part for a computer of one's own", `location.origin === `+jsString("https://"+testDomain)+` && location.hash === "#computer"`)
+	// The invitation is named by the name its sender gave themselves, when it carries one, and its room.
+	_, _, claimed := parsePairing(mustParseLink(t, invitation).Peer)
+	whose := "the invitation to " + room.RoomName
+	if claimed != "" {
+		whose = claimed + "\u2019s invitation to " + room.RoomName
+	}
+	carried := capitalize(whose) + " is carried through"
 	br.open(local.URL + "/identity")
 	br.click("the computer's page's button", `//button[@id="make"]`)
+	br.waitFor("the first screen naming the invitation it carries", `document.body.innerText.includes(`+jsString(carried)+`)`)
 	br.click("the signing page's first choice", `//button[@id="go" and starts-with(normalize-space(), "I am new to cogmer")]`)
+	br.waitFor("the name screen naming the invitation it carries", `!!document.getElementById("name") && document.body.innerText.includes(`+jsString(carried)+`)`)
 	br.do("naming the colleague", chromedp.SendKeys(chromedp.CSS(`#name`), "Ben"))
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
 	br.waitFor("the one tap that approves the machine and the invitation, and says where the user goes next",
-		`document.body.innerText.includes("One tap approves your machine and the invitation. Then you come back to the invitation")`)
+		`document.body.innerText.includes(`+jsString("One tap approves your machine and "+whose+". Then you come back to the invitation")+`)`)
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	br.waitFor("the reply to send back, with no second confirmation", `document.body.innerText.includes("Send this reply back")`)
 	reply, err := eval[string](br, `document.getElementById("replyLink").textContent`)
@@ -146,9 +156,14 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	if heading, _ := eval[string](br, `document.getElementById("ask").textContent`); !strings.HasPrefix(heading, "You accepted") {
 		t.Errorf("the heading over the reply is %q", heading)
 	}
-	page, _ := eval[string](br, `(() => { const a = [...document.querySelectorAll("a.button")].find((x) => x.innerText.includes("machine")); return a ? a.href : ""; })()`)
+	page, _ := eval[string](br, `(() => { const a = document.querySelector("#later a#machinePage"); return a && a.target === "_blank" ? a.href : ""; })()`)
 	if page != local.URL+"/" {
-		t.Errorf("the reply's page links to %q, want the computer's page %q", page, local.URL+"/")
+		t.Errorf("the reply's page links to %q, want the computer's page %q in a tab of its own, after the step for later", page, local.URL+"/")
+	}
+	// Bringing Claude in on a computer is the join command sent in a session there, in the section for
+	// after the inviting user lets the colleague in.
+	if later, _ := eval[string](br, `document.getElementById("later").innerText`); !strings.HasPrefix(later, "Later, once") || !strings.Contains(later, "/cogmer:room-join "+room.RoomName) {
+		t.Errorf("the step for later reads %q", later)
 	}
 	if b.d.members.VerifiedBy(a.d.id.User) != verifiedByLink {
 		t.Error("the colleague's new machine did not record the inviting user as verified by link")

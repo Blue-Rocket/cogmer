@@ -146,6 +146,9 @@ type uiState struct {
 	// pending join), each with the command filled in (D-406, a next step a cogmer page asks of the user
 	// opens Claude with the command filled in).
 	RunsNoSessions bool `json:"runsNoSessions,omitempty"`
+	// LetIn is the colleague who let the user in to the room, while the user has not brought Claude in
+	// yet (letInBy), so that the page says the colleague let them in, with the next step.
+	LetIn string `json:"letIn,omitempty"`
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`
@@ -300,7 +303,11 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		if t, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
 			ts = t.Local().Format("15:04:05")
 			at = t.Local().Format("2006-01-02 15:04:05")
-			lastTurn[e.PeerID] = turnTime(t, now)
+			// A change to the guest list is no turn, so the header's "last turn" beside a colleague
+			// names the colleague's last turn and agrees with the rooms pane, which counts none.
+			if !isStructureEventType(e.EventType) {
+				lastTurn[e.PeerID] = turnTime(t, now)
+			}
 		}
 		ue := uiEvent{
 			EventID: e.ID(), PeerID: e.PeerID, signer: e.signerKey(),
@@ -366,7 +373,39 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	for i := range st.Peers {
 		st.Peers[i].LastTurn = lastTurn[st.Peers[i].PeerID]
 	}
+	st.LetIn = d.letInBy(cur.RoomID, st)
 	return st, nil
+}
+
+// letInBy is the colleague who let this machine's user in to the room roomID, as the user knows them,
+// while the user has not brought Claude in yet, and "" otherwise: the user accepted the colleague's
+// invitation to the room by link on this machine, and no session of the user's is in the room here or
+// on another machine of theirs that answers, and none has written a turn there (D-464, accepting an
+// invitation by link is a pending join). The pages then say that the colleague let the user in, with
+// the next step, rather than show the room as one with no turns.
+func (d *Daemon) letInBy(roomID string, st uiState) string {
+	if !d.id.HasUser() || d.isTask() || st.SessionsInRoom > 0 {
+		return ""
+	}
+	for _, e := range st.Events {
+		if e.Mine && !isStructureEventType(e.EventType) {
+			return ""
+		}
+	}
+	for _, p := range st.Peers {
+		if p.Own && p.Sessions > 0 {
+			return ""
+		}
+	}
+	d.links.mu.Lock()
+	awaits := d.linkAwaitingLocked(time.Now())
+	d.links.mu.Unlock()
+	for _, a := range awaits {
+		if a.Room == roomID {
+			return d.members.calledOrKey(a.Inviter)
+		}
+	}
+	return ""
 }
 
 // mergeImageEvents puts the images of each image event into the turn it points at. Only the

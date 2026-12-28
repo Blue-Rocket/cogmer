@@ -325,5 +325,14 @@ func (d *Daemon) structureText(e Event) string {
 	if e.EventType == EventMachineCutoff {
 		return d.cutoffText(e)
 	}
-	return guestChangeText(e, d.members.ShownAs)
+	// The reader is "you" in a change to the guest list, as the change's author is when it is the
+	// reader, and never the name derived from their own key, which the reader was never introduced to
+	// (D-094, the name you chose leads in the view).
+	self := d.id.Peer()
+	return guestChangeText(e, func(u string) string {
+		if u == self {
+			return "you"
+		}
+		return d.members.ShownAs(u)
+	})
 }

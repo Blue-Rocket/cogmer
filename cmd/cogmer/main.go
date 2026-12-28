@@ -1419,6 +1419,7 @@ func runCreateRoom(args []string) {
 		// how to leave, as a session that joins is, since a user asks their assistant (D-462, pausing
 		// makes a session's turns private while the session goes on receiving its room).
 		fmt.Print(sharingChoices())
+		fmt.Print(commandText(stopForTheDay(r.RoomName)))
 		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
@@ -1697,6 +1698,13 @@ func runJoin(args []string) {
 		}
 		r, err := m.FindRoom(name)
 		if errors.Is(err, errNoSuchRoom) {
+			// A room whose invitation the user accepted here, and whose inviting user has not let them
+			// in yet, is one the user is joining, and the join works once that user opens the reply
+			// (D-464, accepting an invitation by link is a pending join).
+			if w, ok := pendingJoinNamed(m, name, time.Now()); ok {
+				fmt.Print(commandText(pendingJoinText(w)))
+				return
+			}
 			if offers := m.Offers(); len(offers) > 0 {
 				fmt.Printf("No room named %q. Waiting for you:\n", name)
 				for _, o := range offers {
@@ -1763,12 +1771,9 @@ func runJoin(args []string) {
 				fmt.Print(unverifiedAdvice(m.calledOrKey(host)))
 			}
 		}
-		if peers := m.RoomPeers(r.RoomID, id.PeerID); len(peers) > 0 {
-			fmt.Printf("reaching its members at: %s\n", strings.Join(peers, ", "))
-		}
-		fmt.Println("Other sessions are unaffected: a session is in a room because someone put")
-		fmt.Println("it there, and cannot be moved once it has been told something.")
+		fmt.Println("Only this session joined: your other sessions stay out of the room unless you join them too.")
 		fmt.Print(sharingChoices())
+		fmt.Print(commandText(stopForTheDay(r.RoomName)))
 	})
 }
 
