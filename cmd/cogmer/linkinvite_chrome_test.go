@@ -132,13 +132,23 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	br.click("the signing page's first choice", `//button[@id="go" and starts-with(normalize-space(), "I am new to cogmer")]`)
 	br.do("naming the colleague", chromedp.SendKeys(chromedp.CSS(`#name`), "Ben"))
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
-	br.waitFor("the one tap that approves the machine and the invitation",
-		`document.body.innerText.includes("One tap approves your machine and the invitation")`)
+	br.waitFor("the one tap that approves the machine and the invitation, and says where the user goes next",
+		`document.body.innerText.includes("One tap approves your machine and the invitation. Then you come back to the invitation")`)
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	br.waitFor("the reply to send back, with no second confirmation", `document.body.innerText.includes("Send this reply back")`)
 	reply, err := eval[string](br, `document.getElementById("replyLink").textContent`)
 	if err != nil || !isLinkArg(reply, linkKindReply) {
 		t.Fatalf("the page shows the reply %q (%v)", reply, err)
+	}
+	// The heading over the reply says the invitation was accepted, not that it is being accepted, and
+	// the page links to the computer's page, which lists the room as joining (D-464, accepting an
+	// invitation by link is a pending join).
+	if heading, _ := eval[string](br, `document.getElementById("ask").textContent`); !strings.HasPrefix(heading, "You accepted") {
+		t.Errorf("the heading over the reply is %q", heading)
+	}
+	page, _ := eval[string](br, `(() => { const a = [...document.querySelectorAll("a.button")].find((x) => x.innerText.includes("machine")); return a ? a.href : ""; })()`)
+	if page != local.URL+"/" {
+		t.Errorf("the reply's page links to %q, want the computer's page %q", page, local.URL+"/")
 	}
 	if b.d.members.VerifiedBy(a.d.id.User) != verifiedByLink {
 		t.Error("the colleague's new machine did not record the inviting user as verified by link")

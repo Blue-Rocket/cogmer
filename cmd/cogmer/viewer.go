@@ -453,6 +453,7 @@ func (d *Daemon) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	all := st.Events
 	if pageRunsNoSessions(r) {
+		st.RunsNoSessions = true
 		for i := range all {
 			all[i].NotInSession = false
 		}

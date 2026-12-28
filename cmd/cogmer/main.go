@@ -1407,6 +1407,10 @@ func runCreateRoom(args []string) {
 		}
 		bindInvokingSession(m, r)
 		fmt.Printf("%s\n", watchLine(r.RoomName))
+		// The session is told from the moment it is in the room how to keep its turns to itself and
+		// how to leave, as a session that joins is, since a user asks their assistant (D-462, pausing
+		// makes a session's turns private while the session goes on receiving its room).
+		fmt.Print(sharingChoices())
 		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})

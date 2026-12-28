@@ -89,6 +89,12 @@
   #kept{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #kept p{margin:0;padding:8px 12px;border-left:3px solid var(--line);background:var(--card)}
   #kept[hidden]{display:none}
+  #standing{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
+  #standing p{margin:0 0 6px}
+  #standing .paused{color:var(--fg);font-weight:600}
+  #standing code{background:var(--code);padding:1px 5px;border-radius:3px}
+  #standing .buttons a{display:inline-block;margin:4px 8px 4px 0;padding:4px 12px;border:1px solid var(--edge);border-radius:8px;color:var(--fg);text-decoration:none}
+  #standing[hidden]{display:none}
   #structure{max-width:820px;margin:16px auto 0;padding:0 20px;font-size:14px}
   #structure>p{margin:0 0 12px;padding:8px 12px;border-left:3px solid var(--line);background:var(--card)}
   #structure h2{margin:18px 0 6px;font:600 15px/22px var(--display);color:var(--fg)}
@@ -198,6 +204,7 @@
     <a class="export" id="export" download>Export</a>
   </div>
 </header>
+<div id="standing" hidden></div>
 <div id="update" hidden></div>
 <div id="removed" hidden></div>
 <div id="names" hidden></div>
@@ -363,6 +370,43 @@ function read(path){
     namesEl.replaceChildren(...blocks);
   }
 
+  // Under the room's name, the user's own standing in the room: whether a session of theirs here is
+  // paused, with how to pause, resume and leave, or, with no session of theirs here, how to bring
+  // Claude in, which no page does for them, since a session joins a room only when the user puts it
+  // there (D-462, pausing makes a session's turns private while the session goes on receiving its
+  // room), and a room the user was let in to has none until they bring one (D-464, accepting an
+  // invitation by link is a pending join). A hosted machine runs no sessions, so its page's own script
+  // gives the buttons that open Claude with the command filled in. Built from text nodes, since the
+  // room's name is among them.
+  const standingEl=document.getElementById('standing');
+  function showStanding(state){
+    const el=(tag,text,cls)=>{ const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e; };
+    const code=t=>el('code',t);
+    const sessions=state.sessionsInRoom||0, paused=state.pausedSessions||0, parts=[];
+    if(paused>0){
+      parts.push(el('p',paused>1?paused+' of your sessions here are paused: their turns are not sent to the room, and your colleagues\u2019 turns still reach them.'
+        :sessions>1?'One of your sessions here is paused: its turns are not sent to the room, and your colleagues\u2019 turns still reach it.'
+        :'Your session here is paused: its turns are not sent to the room, and your colleagues\u2019 turns still reach it.','paused'));
+    }
+    if(sessions>0||paused>0){
+      const p=el('p'); p.id='sharingHint';
+      p.append('To keep a session\u2019s turns to itself while it still receives your colleagues\u2019 turns, run ',code('/cogmer:room-pause'),' in it, and ',code('/cogmer:room-resume'),
+        ' to share them again. To stop it sending and receiving, run ',code('/cogmer:room-leave'),'. In Codex, type ',code('$cogmer room-pause'),', ',code('$cogmer room-resume'),' or ',code('$cogmer room-leave'),'.');
+      parts.push(p);
+    }else if(CAN_ACT&&!state.removed){
+      const name=state.roomName||state.room, line='/cogmer:room-join '+name;
+      const p=el('p'); p.id='bringClaude';
+      if(state.runsNoSessions&&VIEW&&VIEW.bringClaude){
+        parts.push(...VIEW.bringClaude(line));
+      }else{
+        p.append('No session of yours is in this room. To bring Claude in, send ',code(line),' in a session on this computer, or ',code('$cogmer room-join '+name),' in Codex.');
+        parts.push(p);
+      }
+    }
+    standingEl.replaceChildren(...parts);
+    standingEl.hidden=!parts.length;
+  }
+
   // The room's guest list, with who invited and who revoked each guest (D-235). A guest
   // this user does not know, such as one they forgot, is shown by the name they claim with
   // the fingerprint beside it and marked unverified (D-073), and a user an invitation counted for whom the list does not
@@ -384,20 +428,15 @@ function read(path){
       // certificate of that domain reached this machine (D-380).
       if(g.disclosure) how.push(g.disclosure.none?'no disclosure from '+esc(g.disclosure.domain)
         :'<details class="disclosure"><summary>'+esc(g.disclosure.domain)+' departs from cogmer\u2019s commitments</summary><span class="statement">'+esc(g.disclosure.statement)+'</span></details>');
-      if(g.invitedBy&&g.invitedBy.length) how.push('invited by '+g.invitedBy.map(esc).join(', '));
+      // An invitation on the guest list is the admission, so the guest is shown as let in, and as
+      // joined once a machine of theirs has joined the room (D-464, accepting an invitation by link is
+      // a pending join).
+      if(g.invitedBy&&g.invitedBy.length) how.push('let in by '+g.invitedBy.map(esc).join(', '));
+      if(!g.self&&!g.founder&&g.state==='guest') how.push(g.joined?'joined':'can join now');
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.state==='removed') how.push('not a guest now');
       if(g.state==='unsettled') how.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');
-      // The user's own sessions on this machine that are paused send none of their turns to the
-      // room, and every user is told beside their own name how to pause, resume and leave (D-462,
-      // pausing makes a session's turns private while the session goes on receiving its room).
-      let after='';
-      if(g.self){
-        const p=state.pausedSessions||0;
-        if(p>0) how.push(p>1?p+' of your sessions here are paused':(state.sessionsInRoom||0)>1?'one of your sessions here is paused':'your session here is paused');
-        after='<p class="hint" id="sharingHint">To keep a session\u2019s turns to itself while it still receives your colleagues\u2019 turns, run <code>/cogmer:room-pause</code> in it, and <code>/cogmer:room-resume</code> to share them again. To stop it sending and receiving, run <code>/cogmer:room-leave</code>. In Codex, type <code>$cogmer room-pause</code>, <code>$cogmer room-resume</code> or <code>$cogmer room-leave</code>.</p>';
-      }
-      return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+after+'</li>';
+      return '<li>'+line+(how.length?' \u2014 '+how.join('; '):'')+'</li>';
     }).join('');
     // An enclave says so above its guests, and each newcomer the user has not acknowledged is
     // shown with their domain and where their machines run, and a button that releases the
@@ -593,6 +632,7 @@ function read(path){
     roomTitle=state.roomName||state.room;
     if(state.structure){
       document.getElementById('room').textContent=roomTitle;
+      standingEl.hidden=true;
       showStructure(state);
       return;
     }
@@ -602,6 +642,7 @@ function read(path){
     showRemoved(state);
     showNames(state);
     showGuests(state);
+    showStanding(state);
     showInvite(state);
     document.getElementById('room').textContent=roomTitle;
     document.getElementById('export').href='/export?room='+encodeURIComponent(ROOM);
@@ -744,6 +785,23 @@ function read(path){
       // user holds the structure of the user's ordinary rooms). A hosted user's page reads the room
       // where it is held.
       const structure=r.structure&&!VIEW;
+      // A room the user accepted an invitation to is listed at once, as joining and waiting for the
+      // colleague to let them in, and a room the colleague let them in to that this machine does not
+      // hold says how a session joins it; neither has a page here (D-464, accepting an invitation by
+      // link is a pending join).
+      if(r.joining||r.offered){
+        const d=node('div','closed pending');
+        d.appendChild(node('div','top')).appendChild(node('span','rname',r.name));
+        d.appendChild(node('div','line',r.joining?'joining \u2014 waiting for '+(r.from||'your colleague')+' to let you in'
+          :(r.from||'Your colleague')+' let you in. To bring Claude in, send /cogmer:room-join '+r.name+' in a session.'));
+        if(r.joining&&r.reply){
+          const c=node('button','copyReply','Copy the reply to send them'); c.type='button';
+          c.onclick=()=>navigator.clipboard.writeText(r.reply).then(()=>{c.textContent='Copied';},()=>{c.textContent='Open the invitation again to copy the reply';});
+          d.appendChild(c);
+        }
+        list.appendChild(d);
+        continue;
+      }
       // A room only the user's cloud sessions joined, while the user has no default machine to keep
       // it, is held on none of the user's machines, so no page reads it.
       if(r.elsewhere&&(r.enclave||r.cloud)&&!structure){
@@ -770,6 +828,7 @@ function read(path){
       const bits=[];
       if(r.removed) bits.push(['warn','you were removed']);
       if(r.sessions) bits.push(['in',r.sessions===1?'a session of yours is in it':r.sessions+' sessions of yours are in it']);
+      if(r.paused) bits.push(['warn',r.paused===r.sessions?(r.paused===1?'paused':'all paused'):r.paused+' paused']);
       if(r.colleagues) bits.push(['',r.reachable+' of '+r.colleagues+(r.colleagues===1?' colleague':' colleagues')+' reachable']);
       if(r.waiting) bits.push(['warn',r.waiting+' not yet given to your assistant']);
       if(r.showOnly) bits.push(['','show only']);

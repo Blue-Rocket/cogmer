@@ -614,6 +614,23 @@ func founds(author string, nonce []byte, enclave bool, custodians []string, room
 	return RoomIDFor(author, nonce) == room
 }
 
+// isRoomID reports whether s can be a room's identifier: letters, digits, '-' and '_' alone, as
+// in the base64url of the hash RoomIDFor and RoomIDForEnclave compute, and no longer than a room
+// named by a join can be. A room's identifier names the file of its store, so one from another
+// machine holding anything else, such as a path's separators or a dot, is refused before anything
+// records it.
+func isRoomID(s string) bool {
+	if s == "" || len(s) > maxJoinRoom {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func RoomIDFor(creator string, nonce []byte) string {
 	var b idBytes
 	b.str(protocolNamespace + "/" + "room-id/v1")

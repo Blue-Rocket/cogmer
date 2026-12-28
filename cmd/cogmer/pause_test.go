@@ -362,9 +362,9 @@ func TestTheRoomPageCountsThePausedSessions(t *testing.T) {
 	}
 }
 
-// The replies of join and leave say how to pause before how to leave, and pause and resume say
-// what they did.
-func TestTheRepliesOfJoinAndLeaveOfferPauseBeforeLeave(t *testing.T) {
+// The replies of create, join and leave say how to pause before how to leave, so that a session is
+// told from the moment it is in a room, an empty one included, and pause and resume say what they did.
+func TestTheRepliesOfCreateJoinAndLeaveOfferPauseBeforeLeave(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
@@ -386,6 +386,10 @@ func TestTheRepliesOfJoinAndLeaveOfferPauseBeforeLeave(t *testing.T) {
 		if p < 0 || l < 0 || p > l {
 			t.Errorf("%s does not offer pausing before leaving:\n%s", what, out)
 		}
+	}
+	pauseFirst("create's reply", first)
+	if !strings.Contains(first, "/cogmer:room-resume") {
+		t.Errorf("create's reply does not say how to resume:\n%s", first)
 	}
 	joined := run("two", "join", name)
 	if !strings.Contains(joined, "joined "+name) {

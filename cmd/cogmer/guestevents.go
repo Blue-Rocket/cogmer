@@ -426,7 +426,10 @@ func guestChangeText(e Event, shownAs func(string) string) string {
 	case g.Kind == GuestInvite && g.Subject == g.Author && len(g.Nonce) > 0:
 		return "founded the room"
 	case g.Kind == GuestInvite:
-		return "invited " + who
+		// An invitation on the guest list is the admission, which the view calls letting the guest
+		// in, as the steps of the identity page do (D-235, a room's one guest list decides whose events
+		// count).
+		return "let " + who + " in"
 	case g.Kind == GuestAck:
 		return "acknowledged " + who
 	default:

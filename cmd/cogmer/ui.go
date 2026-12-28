@@ -140,6 +140,12 @@ type uiState struct {
 	// the room (D-462, pausing makes a session's turns private while the session goes on
 	// receiving its room), which the page shows beside the user.
 	PausedSessions int `json:"pausedSessions,omitempty"`
+	// RunsNoSessions says the page is a hosted machine's, whose machine runs no sessions, so the page
+	// offers to bring Claude into the room from Claude Code on the web or Cowork, where a computer's
+	// page gives the command to send in a session there (D-464, accepting an invitation by link is a
+	// pending join), each with the command filled in (D-406, a next step a cogmer page asks of the user
+	// opens Claude with the command filled in).
+	RunsNoSessions bool `json:"runsNoSessions,omitempty"`
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`

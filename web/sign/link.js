@@ -21,6 +21,18 @@ const MACHINES = 4;
 const $ = (id) => document.getElementById(id);
 // ROOM_PAGE is the form of a room's page on a computer, at its loopback address.
 const ROOM_PAGE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/room\/[^\/?#]+$/;
+// machinePage is the address of the page of the machine that accepted an invitation, when it is a
+// computer's loopback page or a hosted machine's page under this domain, the room's place on it
+// included, and otherwise "".
+function machinePage(s) {
+  if (typeof s !== 'string') return '';
+  if (/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:' && u.hostname.endsWith('.' + SITE) && u.pathname === '/' && u.search === '' && (u.hash === '' || /^#r=[a-z0-9-]+$/.test(u.hash))) return s;
+  } catch {}
+  return '';
+}
 
 // A page opened at #resume is the invitation its opener left to set an identity up, which the page
 // kept in this browser.
@@ -35,17 +47,48 @@ function note(text, cls) {
   $('notes').appendChild(p);
 }
 
+// bringClaude is the sentence that says how the user who accepted an invitation brings Claude into
+// the room, which no session does by itself (D-464, accepting an invitation by link is a pending join):
+// on a hosted machine's page, the room opens Claude Code on the web or Cowork with the command filled
+// in, and on a computer, the user sends the command in a session there.
+function bringClaude(res) {
+  const join = '/cogmer:room-join ' + res.roomName;
+  return res.hosted
+    ? 'No session joins by itself. To bring Claude in, open ' + res.roomName + ' on your machine\u2019s page, which opens Claude Code on the web or Cowork with ' + join + ' filled in.'
+    : 'No session joins by itself. To bring Claude in, send ' + join + ' in a session on this computer, or $cogmer room-join ' + res.roomName + ' in Codex.';
+}
+
+// pageLink adds a link to the machine's page, when the machine named one this page can trust.
+function pageLink(res) {
+  const href = machinePage(res.machinePage);
+  if (!href) return;
+  const a = document.createElement('a');
+  a.className = 'button';
+  a.href = href;
+  a.textContent = 'Open your machine\u2019s page';
+  $('notes').appendChild(a);
+}
+
 function showReply(res) {
-  if (res.kind === 'i') {
-    $('replyText').textContent = 'Done. Send this reply back to ' + (res.from || 'them') + ' the way the invitation reached you, in the same chat or email. You join ' + res.roomName + ' once they open it.';
+  // What the page said to check before the tap is done with, so it gives way to what happened.
+  $('notes').replaceChildren();
+  if (res.kind === 'i' && res.in) {
+    $('ask').textContent = 'You are in ' + res.roomName;
+    note((res.from || 'Your colleague') + ' let you in' + (res.keeps ? ', and your machine keeps ' + res.roomName + ', so its page shows it.' : '.'), '');
+    note(bringClaude(res), '');
+    pageLink(res);
+  } else if (res.kind === 'i') {
+    $('ask').textContent = 'You accepted ' + (res.from ? res.from + '\u2019s' : 'the') + ' invitation to ' + res.roomName;
+    $('replyText').textContent = 'Send this reply back to ' + (res.from || 'them') + ' the way the invitation reached you, in the same chat or email. Once they open it, '
+      + (res.keeps ? 'your machine keeps ' + res.roomName + ', and its page shows what they wrote. ' : res.roomName + ' is on your machine\u2019s page. ')
+      + bringClaude(res);
     $('replyLink').textContent = res.reply;
     $('copyReply').onclick = () => navigator.clipboard.writeText(res.reply).then(() => { $('copyReply').textContent = 'Copied'; });
     $('reply').hidden = false;
+    pageLink(res);
   } else {
-    // What the page said to check before the tap is done with, so it gives way to what happened.
-    $('notes').replaceChildren();
     $('ask').textContent = res.added + ' is added to ' + res.roomName;
-    note('The invitation goes to their machines now, and they join when they choose.', '');
+    note('The room reaches their machines now. Bringing Claude in is the one step left for them, which no session does by itself: in a session on their computer they send /cogmer:room-join ' + res.roomName + ', and on a hosted machine\u2019s page the room opens Claude for them.', '');
     // The computer that made the invitation names its room's page, at its loopback address, which is
     // on this browser's computer, since this browser signed for that machine on its own page there.
     if (typeof res.roomPage === 'string' && ROOM_PAGE.test(res.roomPage)) {
@@ -139,6 +182,9 @@ async function main() {
     return;
   }
   const { vc, a } = session;
+  // An invitation the user accepted already shows the reply to send, or that they are in, and is never
+  // offered for confirming again.
+  if (a.ask.accepted) { vc.close(); showReply(a.ask.accepted); return; }
   $('ask').textContent = a.ask.ask;
   for (const n of a.ask.notes || []) note(n);
   if (a.ask.refused) { $('out').textContent = a.ask.refused; vc.close(); return; }
@@ -170,5 +216,8 @@ async function main() {
     }
   };
 }
+
+// A link opened in the same tab changes only the hash, so the page reads the new link from the start.
+window.addEventListener('hashchange', () => location.reload());
 
 main();

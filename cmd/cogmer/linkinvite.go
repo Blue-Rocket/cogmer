@@ -119,7 +119,7 @@ func parseLink(s string) (linkPayload, string, error) {
 	}
 	switch p.Kind {
 	case linkKindInvitation:
-		if _, ok := receivedRoomName(p.RoomName); !ok || p.Room == "" || len(p.Room) > maxJoinRoom {
+		if _, ok := receivedRoomName(p.RoomName); !ok || !isRoomID(p.Room) {
 			return p, "", errors.New("the invitation names no room cogmer made")
 		}
 	case linkKindReply:
@@ -185,6 +185,10 @@ type linkAwaiting struct {
 	Inviter  string    `json:"inviter"`
 	Reply    string    `json:"reply"`
 	Made     time.Time `json:"made"`
+	// Admitted is when the inviting user's machine offered the room this invitation named, which it
+	// does once that user confirms the reply (D-105, an invitation is delivered to a paired guest as an
+	// offer).
+	Admitted time.Time `json:"admitted,omitempty"`
 }
 
 // linkState is the invitations a machine made, those its user confirmed and awaits replies to, and
@@ -358,6 +362,11 @@ type linkAsk struct {
 	Notes    []string `json:"notes,omitempty"`
 	Refused  string   `json:"refused,omitempty"`
 	RoomName string   `json:"roomName,omitempty"`
+	// Accepted is, for an invitation this machine's user accepted already, what the page shows in place
+	// of asking again: the reply to send while the inviting user has not let them in, or that they are
+	// in (D-464, accepting an invitation by link is a pending join). The machine issues no challenge for
+	// it, so it is never confirmed twice.
+	Accepted *linkResult `json:"accepted,omitempty"`
 }
 
 // errLinkExpired is an invitation older than linkInvitationTTL.
@@ -377,6 +386,15 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 	inviter, _, claimed := parsePairing(p.Peer)
 	from := firstNonEmpty(claimed, PeerName(inviter))
 	a := linkAsk{Kind: linkKindInvitation, RoomName: p.RoomName, Ask: fmt.Sprintf("Join %s from %s?", p.RoomName, from)}
+	if acc, ok := d.acceptedLink(p, now); ok {
+		a.Accepted = &acc
+		if acc.In {
+			a.Ask = fmt.Sprintf("You are in %s", p.RoomName)
+		} else {
+			a.Ask = fmt.Sprintf("You accepted %s's invitation to %s", acc.From, p.RoomName)
+		}
+		return a
+	}
 	if err := d.checkInvitation(p, now); err != nil {
 		a.Refused = err.Error()
 		return a
@@ -508,6 +526,16 @@ type linkResult struct {
 	Added string `json:"added,omitempty"`
 	// From is the name of the inviting user, for a confirmed invitation.
 	From string `json:"from,omitempty"`
+	// MachinePage is the address of this machine's page, for a confirmed invitation, where one can be
+	// known: a hosted machine's public name, or a computer's loopback address, which is on the
+	// browser's computer, since only a browser that signed for this machine asks it what to ask and a
+	// computer's machine is signed for on its own page there. A cloud session gives none. Hosted says
+	// the machine is hosted, so runs no sessions, and Keeps that it is the user's default, which joins
+	// the room once the inviting user lets the user in. In says the inviting user has let them in.
+	MachinePage string `json:"machinePage,omitempty"`
+	Hosted      bool   `json:"hosted,omitempty"`
+	Keeps       bool   `json:"keeps,omitempty"`
+	In          bool   `json:"in,omitempty"`
 	// RoomPage is the address of the room's page on the computer that made the invitation, for a
 	// confirmed reply. Only a browser that signed for this machine asks it what to ask, and a
 	// computer's machine is signed for on its own page at its loopback address, so the browser that
@@ -567,7 +595,63 @@ func (d *Daemon) acceptInvitation(p linkPayload, now time.Time) (linkResult, err
 	}
 	log.Printf("link: confirmed an invitation to %s from %s", p.RoomName, PeerName(inviter))
 	d.notify()
-	return linkResult{Kind: linkKindInvitation, RoomName: p.RoomName, Reply: reply, From: d.members.calledOrKey(inviter)}, nil
+	res := linkResult{Kind: linkKindInvitation, RoomName: p.RoomName, Reply: reply, From: d.members.calledOrKey(inviter)}
+	d.describeAcceptance(&res, p.Room, now)
+	return res, nil
+}
+
+// acceptedLink is what the invitation p's page shows when this machine's user accepted that
+// invitation here already: the reply to send again while the inviting user has not let them in, or
+// that they are in.
+func (d *Daemon) acceptedLink(p linkPayload, now time.Time) (linkResult, bool) {
+	if !d.id.HasUser() || d.isTask() {
+		return linkResult{}, false
+	}
+	inviter, _, _ := parsePairing(p.Peer)
+	d.links.mu.Lock()
+	a, ok := d.linkAwaitingLocked(now)[p.Invitation]
+	d.links.mu.Unlock()
+	if !ok || a.Inviter != inviter || a.Room != p.Room {
+		return linkResult{}, false
+	}
+	// The reply names the machine the accepted link named, which its sender wrote, so a copy of the
+	// invitation naming another machine is no link the user accepted, and is asked again, so that a
+	// copy confirmed first never leaves the genuine invitation unconfirmable.
+	if r, _, err := parseLink(a.Reply); err != nil || r.Machine != p.Machine {
+		return linkResult{}, false
+	}
+	res := linkResult{Kind: linkKindInvitation, RoomName: a.RoomName, Reply: a.Reply, From: d.members.calledOrKey(inviter)}
+	_, offered := d.members.FindOffer(a.Room)
+	_, held := d.members.RoomByID(a.Room)
+	res.In = !a.Admitted.IsZero() || offered || held
+	d.describeAcceptance(&res, a.Room, now)
+	return res, true
+}
+
+// describeAcceptance says, on an accepted invitation's result, where this machine's page is, whether
+// the machine is hosted, and whether it is the user's default, which joins the room once the inviting
+// user lets the user in (D-464, accepting an invitation by link is a pending join).
+func (d *Daemon) describeAcceptance(res *linkResult, roomID string, now time.Time) {
+	id := d.id
+	if d.isTask() || !id.HasUser() {
+		return
+	}
+	res.Keeps = d.members.defaultMachine(id.User) == id.PeerID && !d.members.IsEnclave(roomID)
+	// A hosted machine's own chain names the public name its page is served at, which the page that
+	// reached this machine came through.
+	if id.Chain != nil && id.Chain.Hosting != nil {
+		res.Hosted = true
+		if name := id.Chain.Hosting.Machine.PublicName; checkPublicName(name) == nil {
+			res.MachinePage = "https://" + name + "/"
+			if res.Keeps {
+				res.MachinePage += "#" + url.Values{"r": {res.RoomName}}.Encode()
+			}
+		}
+		return
+	}
+	if hostingStamp(d.homeDirectory()) == "" {
+		res.MachinePage = "http://" + addr() + "/"
+	}
 }
 
 // acceptReply records the colleague as verified by link under the name the invitation gave them,
@@ -691,14 +775,14 @@ func (d *Daemon) serveLink(c net.Conn, r *bufio.Reader, rest string) {
 	}
 	now := time.Now()
 	ans := linkOpenAnswer{User: id.User, Ask: d.previewLink(p, now)}
-	if ans.Ask.Refused == "" {
+	if ans.Ask.Refused == "" && ans.Ask.Accepted == nil {
 		if ans.Challenge, err = d.makePageChallenge(now.Add(linkConfirmChallengeTTL)); err != nil {
 			refuse(http.StatusInternalServerError, "this machine could not make a challenge")
 			return
 		}
 	}
 	body, _ := json.Marshal(ans)
-	if writeViewReply(c, http.StatusOK, "application/json", body) != nil || ans.Ask.Refused != "" {
+	if writeViewReply(c, http.StatusOK, "application/json", body) != nil || ans.Ask.Refused != "" || ans.Ask.Accepted != nil {
 		return
 	}
 	_ = c.SetReadDeadline(time.Now().Add(linkConfirmChallengeTTL))
