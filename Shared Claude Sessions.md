@@ -1632,7 +1632,7 @@ Events are immutable once created, and a room's store only appends.
 
 A room records two kinds of event: a user's prompt, and the assistant's response to it.
 
-Each event carries its own identifier, the user it belongs to and the name they went
+Each event carries the user it belongs to and the name they went
 by, the machine that created it, the name of that machine and that machine's sequence
 number, the room, the time it was created, the session it came from, its kind, its
 content, the signature of the machine that created it, and what ties that machine to
@@ -1655,9 +1655,14 @@ David's laptop:
 1828
 ```
 
-So an event has both a globally unique identifier and a position, its machine and that
-machine's sequence number. The position lets machines work out cheaply which events
-they are missing. Timestamps are for showing the conversation and for approximate
+So an event has a position, its machine and that machine's sequence number. The
+position lets machines work out cheaply which events they are missing.
+
+An event's identity is its room, the machine that created it and that machine's sequence
+number, and every machine works out the event's identifier from those three rather than
+taking one the event carries. No event can then take the identity of another, so a
+user's change to a room, such as an invitation, cannot be cancelled by a colleague who
+signs an event of their own under its identifier. Timestamps are for showing the conversation and for approximate
 ordering between machines.
 
 ## The lifecycle of a sequence
@@ -1732,10 +1737,9 @@ An event the receiver already holds, the same in everything its signature covers
 ordinary redelivery and is ignored. That is what makes
 anti-entropy and relaying safe to repeat.
 
-An event that shares its machine and sequence number, or its event identifier, with one
-the receiver holds, and differs from it in anything its signature covers, is not a
-duplicate. It means a machine has lost its state or an event has been forged, and it is
-reported and kept. Absorbing it would lose it for good, since the sender believes it
+An event that shares its machine and sequence number with one the receiver holds, and
+differs from it in anything its signature covers, is not a duplicate. It means a machine
+has lost its state or someone else has signed with its key, and it is reported and kept. Absorbing it would lose it for good, since the sender believes it
 shared the event and the receiver reports holding a higher sequence than the sender
 has. The rejected event is kept, because without it nobody can later tell lost state
 from forgery.
@@ -2447,8 +2451,8 @@ David's laptop → Alice's desktop → Carlos's laptop
 ```
 
 An event belongs to the user whose machine created it, whichever machine relays it,
-and a relaying machine never changes an event's user, the machine that created it, its
-sequence number or its identifier.
+and a relaying machine never changes an event's user, the machine that created it or its
+sequence number.
 
 Every event is signed by the machine that created it, over the event's own content,
 with a key the user's identity vouches for, so a relaying machine can carry an event
@@ -2479,8 +2483,7 @@ the same machine. When David submits
 Why is SessionLambda returning a timeout here?
 ```
 
-the daemon at once gives the event its identifier, advances the sequence of David's
-machine, stores the event, and shows it in the local view. The event reaches other
+the daemon at once advances the sequence of David's machine, stores the event, and shows it in the local view. The event reaches other
 machines when they next synchronize.
 
 A command that David types to cogmer, such as `/cogmer:room-status`, is not a turn of the

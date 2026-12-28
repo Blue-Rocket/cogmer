@@ -929,7 +929,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// Rejected rather than quarantined: a bad signature is not ambiguous the
 		// way a sequence conflict is. There is no benign reading of it.
 		if err := ev.Verify(); err != nil {
-			log.Printf("sync: REJECTED event %.12s from %s — %v", ev.EventID, addr, err)
+			log.Printf("sync: REJECTED event %.12s from %s — %v", ev.ID(), addr, err)
 			rejected++
 			continue
 		}
@@ -939,12 +939,12 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// in the room as a turn with no text. In a room held for its structure, a turn whole is
 		// refused, since such a room holds no turn's text.
 		if ev.Outline && !structure {
-			log.Printf("sync: REJECTED event %.12s from %s — it is an outline, and this machine takes the room's events whole", ev.EventID, addr)
+			log.Printf("sync: REJECTED event %.12s from %s — it is an outline, and this machine takes the room's events whole", ev.ID(), addr)
 			rejected++
 			continue
 		}
 		if structure && !ev.Outline && !isStructureEventType(ev.EventType) {
-			log.Printf("sync: REJECTED event %.12s from %s — it is a turn whole, and this machine holds only the room's structure", ev.EventID, addr)
+			log.Printf("sync: REJECTED event %.12s from %s — it is a turn whole, and this machine holds only the room's structure", ev.ID(), addr)
 			rejected++
 			continue
 		}
@@ -952,7 +952,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// room's, and stored here it would take the slot of this room's event with
 		// the same signer and sequence.
 		if ev.RoomID != room.RoomID {
-			log.Printf("sync: REJECTED event %.12s from %s — it is signed for another room", ev.EventID, addr)
+			log.Printf("sync: REJECTED event %.12s from %s — it is signed for another room", ev.ID(), addr)
 			rejected++
 			continue
 		}
@@ -968,7 +968,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 				notCounting++
 				continue
 			} else if refused != nil {
-				log.Printf("sync: REJECTED event %.12s from %s — %v", ev.EventID, addr, refused)
+				log.Printf("sync: REJECTED event %.12s from %s — %v", ev.ID(), addr, refused)
 				rejected++
 				continue
 			}
@@ -1023,7 +1023,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 				d.refuse(store, &ev)
 				continue
 			} else if err != nil {
-				log.Printf("sync: REJECTED event %.12s from %s — %v", ev.EventID, addr, err)
+				log.Printf("sync: REJECTED event %.12s from %s — %v", ev.ID(), addr, err)
 				rejected++
 				continue
 			}
@@ -1042,8 +1042,9 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			continue
 		}
 
-		// Nothing below rewrites peerId, peerSequence, or eventId; doing so would
-		// invalidate the signature, which is now how that rule is enforced.
+		// Nothing below rewrites the peer, the signer or the sequence; doing so would
+		// invalidate the signature, which is how that rule is enforced, and with it the
+		// identifier every machine works out from them.
 		res, err := store.Insert(&ev)
 		if err != nil {
 			return stored, false, err
@@ -1140,7 +1141,7 @@ func (d *Daemon) takeStructureEvent(store *Store, ev *Event) (res InsertResult, 
 // counts). Called with d.mu held.
 func (d *Daemon) refuse(store *Store, ev *Event) {
 	if err := store.RecordRefusal(ev); err != nil {
-		log.Printf("sync: could not record that %.12s was refused: %v", ev.EventID, err)
+		log.Printf("sync: could not record that %.12s was refused: %v", ev.ID(), err)
 	}
 }
 

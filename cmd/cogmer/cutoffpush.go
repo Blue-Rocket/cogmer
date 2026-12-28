@@ -88,7 +88,7 @@ func (d *Daemon) oweCutoff(room Room, ev *Event, removed string) int {
 			continue
 		}
 		if _, err := d.members.db.Exec(`INSERT OR IGNORE INTO identity_push (hash, kind, target, target_kind, room_id)
-			VALUES (?,?,?,?,?)`, ev.EventID, pushKindCutoff, user, pushToUser, room.RoomID); err != nil {
+			VALUES (?,?,?,?,?)`, ev.ID(), pushKindCutoff, user, pushToUser, room.RoomID); err != nil {
 			log.Printf("identity: could not record that %s is owed the cutoff in %s: %v", PeerName(user), room.RoomName, err)
 			continue
 		}
@@ -273,7 +273,7 @@ func (d *Daemon) handleRoomCutoff(w http.ResponseWriter, r *http.Request) {
 		d.roomStored(room.RoomID, false)
 		d.notify()
 	}
-	writeJSON(w, roomCutoffResponse{Protocol: wireVersion, Ack: ev.EventID})
+	writeJSON(w, roomCutoffResponse{Protocol: wireVersion, Ack: ev.ID()})
 }
 
 // verifyCutoffPush establishes who signed a pushed cutoff, and that they are a guest of room whom

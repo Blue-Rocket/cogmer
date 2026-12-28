@@ -21,7 +21,7 @@ func appendFrom(t *testing.T, d *Daemon, room Room, peer string, seq int64, cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ev.EventID
+	return ev.ID()
 }
 
 func markDelivered(t *testing.T, d *Daemon, room Room, session, eventID string) {

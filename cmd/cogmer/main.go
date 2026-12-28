@@ -2124,12 +2124,13 @@ func reportConflicts(store *Store, room Room) {
 	}
 	fmt.Printf("%d sequence conflict(s) in %s\n\n", len(cs), room.RoomName)
 	for _, c := range cs {
-		fmt.Printf("  %s  peer %s (%s) sequence %d\n", c.DetectedAt, PeerName(c.PeerID), c.PeerID, c.PeerSequence)
-		fmt.Printf("    held:     %s\n    rejected: %s\n\n", c.HeldEventID, c.IncomingEventID)
+		fmt.Printf("  %s  peer %s (%s) machine %s sequence %d\n", c.DetectedAt, PeerName(c.PeerID), c.PeerID, c.Signer, c.PeerSequence)
+		fmt.Printf("    held:     written %s\n    rejected: written %s\n\n", c.HeldAt, c.IncomingAt)
 	}
-	fmt.Println("A conflict means that peer's sequence counter went backwards.")
-	fmt.Println("Either it lost its local state, or an event was forged. Its events")
-	fmt.Println("since then have not been stored, and anti-entropy cannot recover them.")
+	fmt.Println("A conflict means that machine's key signed two different events at one")
+	fmt.Println("sequence: its sequence counter went backwards because it lost its local")
+	fmt.Println("state, or an event was forged with its key. Its events since then have")
+	fmt.Println("not been stored, and anti-entropy cannot recover them.")
 }
 
 // runConflicts is the one room-scoped command that may be run without a session.

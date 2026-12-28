@@ -178,7 +178,7 @@ func (d *Daemon) watchForLateImages(host Host, room Room, store *Store, req prom
 		return
 	}
 	d.inBackground(func() {
-		d.followLateImages(h, room, store, req, prompt.EventID)
+		d.followLateImages(h, room, store, req, prompt.ID())
 	})
 }
 

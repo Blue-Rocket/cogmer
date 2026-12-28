@@ -20,8 +20,9 @@ import (
 
 // Event is the immutable append-only unit defined in spec §7. Once written it
 // is never mutated; peers relay it verbatim (§13).
+// An Event carries no identifier: every machine works out an event's identifier from its room,
+// its signer and its sequence (Event.ID).
 type Event struct {
-	EventID         string `json:"eventId"`
 	PeerID          string `json:"peerId"`
 	PeerSequence    int64  `json:"peerSequence"`
 	RoomID          string `json:"roomId"`
@@ -97,6 +98,9 @@ INSERT INTO store_identity (id) SELECT lower(hex(randomblob(16))) WHERE NOT EXIS
 const schema = `
 CREATE TABLE IF NOT EXISTS events (
   rowid_alias       INTEGER PRIMARY KEY AUTOINCREMENT,
+  -- The event's identifier, which Insert works out from the room, the signer and the
+  -- sequence and never takes from a sender (D-463, an event's identifier is worked out
+  -- from its room, its signer and its sequence).
   event_id          TEXT NOT NULL UNIQUE,
   peer_id           TEXT NOT NULL,
   peer_sequence     INTEGER NOT NULL,
@@ -194,17 +198,17 @@ CREATE TABLE IF NOT EXISTS polled_held (
   PRIMARY KEY (room_id, machine, signer)
 );
 
--- Events that could not be stored because their (peer_id, peer_sequence) was
--- already held by a DIFFERENT event. Quarantined rather than dropped: discarding
--- one destroys the evidence needed to tell lost peer state from forgery.
+-- Events that could not be stored because their signer and sequence were already
+-- held by a DIFFERENT event. Quarantined rather than dropped: discarding one
+-- destroys the evidence needed to tell lost state from a second event signed with
+-- the machine's key (D-027, a sequence conflict is quarantined). The event held at
+-- the slot is the row of events with the same signer and sequence.
 CREATE TABLE IF NOT EXISTS event_conflicts (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
   detected_at       TEXT NOT NULL,
   room_id           TEXT NOT NULL,
   peer_id           TEXT NOT NULL,
   peer_sequence     INTEGER NOT NULL,
-  held_event_id     TEXT NOT NULL,
-  incoming_event_id TEXT NOT NULL,
   incoming          TEXT NOT NULL,
   -- The key whose sequence collided (D-239, an event a machine signs for its user names the signing key).
   signer            TEXT NOT NULL
@@ -405,7 +409,6 @@ func (s *Store) AppendAs(seq int64, id *Identity, removalsSeen []string, room, s
 		}
 	}
 	ev := &Event{
-		EventID:      fmt.Sprintf("%013d-%s", time.Now().UTC().UnixMilli(), randomID()),
 		PeerID:       id.Peer(),
 		PeerSequence: seq,
 		RoomID:       room,
@@ -495,19 +498,15 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 	defer tx.Rollback()
 
 	signer := ev.signerKey()
-	// An event is a redelivery only when the event held under its slot, or under its
-	// identifier, is the same in every signed field. One that differs is a conflict,
-	// whichever of the two it shares: an identifier is chosen by its signer, so a
-	// signed event can carry another's, and treating it as a redelivery would drop
-	// whichever arrived second (D-027, a sequence conflict is quarantined).
+	// An event is a redelivery only when the event held at its signer's sequence is the same
+	// in every signed field. One that differs is a conflict: one key signed two events at one
+	// sequence (D-027, a sequence conflict is quarantined). An event's identifier is worked out
+	// from its room, its signer and its sequence, so no event shares another's identifier
+	// without sharing its slot (D-463, an event's identifier is worked out from its room, its
+	// signer and its sequence).
 	held, err := heldEvent(tx, `signer = ? AND peer_sequence = ?`, signer, ev.PeerSequence)
 	if err != nil {
 		return InsertStored, err
-	}
-	if held == nil {
-		if held, err = heldEvent(tx, `event_id = ?`, ev.EventID); err != nil {
-			return InsertStored, err
-		}
 	}
 	if held != nil {
 		if sameSignedEvent(held, ev) {
@@ -526,13 +525,13 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		raw, _ := json.Marshal(ev)
 		if _, err := tx.Exec(`
 			INSERT INTO event_conflicts
-			  (detected_at, room_id, peer_id, peer_sequence, held_event_id, incoming_event_id, incoming, signer)
-			SELECT ?,?,?,?,?,?,?,?
+			  (detected_at, room_id, peer_id, peer_sequence, incoming, signer)
+			SELECT ?,?,?,?,?,?
 			WHERE NOT EXISTS (SELECT 1 FROM event_conflicts
-			  WHERE signer = ? AND peer_sequence = ? AND held_event_id = ? AND incoming = ?)`,
+			  WHERE signer = ? AND peer_sequence = ? AND incoming = ?)`,
 			time.Now().UTC().Format(time.RFC3339Nano), ev.RoomID, ev.PeerID, ev.PeerSequence,
-			held.EventID, ev.EventID, string(raw), signer,
-			signer, ev.PeerSequence, held.EventID, string(raw)); err != nil {
+			string(raw), signer,
+			signer, ev.PeerSequence, string(raw)); err != nil {
 			return InsertConflict, err
 		}
 		return InsertConflict, tx.Commit()
@@ -559,7 +558,7 @@ func (s *Store) Insert(ev *Event) (InsertResult, error) {
 		   user_display_name, machine_id, origin_session_id, event_type, content, metadata,
 		   digest, signature, signer, chain, removals_seen, size)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		ev.EventID, ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID,
+		ev.ID(), ev.PeerID, ev.PeerSequence, ev.RoomID, ev.Timestamp, ev.UserID,
 		ev.UserDisplayName, ev.MachineID, ev.OriginSessionID, ev.EventType, content,
 		meta, hex.EncodeToString(digest[:]), ev.Signature, signer, chain, removals,
 		len(content.String)+len(meta.String)+len(chain.String)); err != nil {
@@ -608,19 +607,24 @@ func (e *Event) signerKey() string {
 	return e.PeerID
 }
 
-// Conflict is a quarantined event, kept for diagnosis.
+// Conflict is a quarantined event, kept for diagnosis: a second event that the key Signer signed
+// at a sequence where this store holds another. HeldAt and IncomingAt are the times the two events
+// say they were written, which is what tells them apart for a person reading the report.
 type Conflict struct {
-	DetectedAt      string `json:"detectedAt"`
-	RoomID          string `json:"roomId"`
-	PeerID          string `json:"peerId"`
-	PeerSequence    int64  `json:"peerSequence"`
-	HeldEventID     string `json:"heldEventId"`
-	IncomingEventID string `json:"incomingEventId"`
+	DetectedAt   string `json:"detectedAt"`
+	RoomID       string `json:"roomId"`
+	PeerID       string `json:"peerId"`
+	Signer       string `json:"signer"`
+	PeerSequence int64  `json:"peerSequence"`
+	HeldAt       string `json:"heldAt"`
+	IncomingAt   string `json:"incomingAt"`
 }
 
 func (s *Store) ListConflicts() ([]Conflict, error) {
-	rows, err := s.db.Query(`SELECT detected_at, room_id, peer_id, peer_sequence,
-		held_event_id, incoming_event_id FROM event_conflicts ORDER BY id`)
+	rows, err := s.db.Query(`SELECT c.detected_at, c.room_id, c.peer_id, c.signer, c.peer_sequence,
+		COALESCE(e.timestamp, ''), COALESCE(json_extract(c.incoming, '$.timestamp'), '')
+		FROM event_conflicts c LEFT JOIN events e ON e.signer = c.signer AND e.peer_sequence = c.peer_sequence
+		ORDER BY c.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -628,8 +632,8 @@ func (s *Store) ListConflicts() ([]Conflict, error) {
 	var out []Conflict
 	for rows.Next() {
 		var c Conflict
-		if err := rows.Scan(&c.DetectedAt, &c.RoomID, &c.PeerID, &c.PeerSequence,
-			&c.HeldEventID, &c.IncomingEventID); err != nil {
+		if err := rows.Scan(&c.DetectedAt, &c.RoomID, &c.PeerID, &c.Signer, &c.PeerSequence,
+			&c.HeldAt, &c.IncomingAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -644,7 +648,7 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 		var e Event
 		var content, meta, chain, removals sql.NullString
 		var rowid int64
-		if err := rows.Scan(&rowid, &e.EventID, &e.PeerID, &e.PeerSequence, &e.RoomID, &e.Timestamp,
+		if err := rows.Scan(&rowid, &e.PeerID, &e.PeerSequence, &e.RoomID, &e.Timestamp,
 			&e.UserID, &e.UserDisplayName, &e.MachineID, &e.OriginSessionID, &e.EventType, &content,
 			&meta, &e.Digest, &e.Signature, &e.Signer, &chain, &removals); err != nil {
 			return nil, err
@@ -669,7 +673,7 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 }
 
 // selectCols is what scanEvents reads. A row whose content is NULL holds the event's outline.
-const selectCols = `rowid_alias, event_id, peer_id, peer_sequence, room_id, timestamp,
+const selectCols = `rowid_alias, peer_id, peer_sequence, room_id, timestamp,
 	user_id, user_display_name, machine_id, origin_session_id, event_type, content, metadata,
 	digest, signature, signer, chain, removals_seen`
 
@@ -703,7 +707,7 @@ func (s *Store) ListRoom(room string) ([]Event, error) {
 // identity records filled in, and returns the row and identifier of the last one. It
 // reads through idx_events_room and never reads an event's content.
 func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event)) (int64, string, error) {
-	rows, err := s.db.Query(`SELECT rowid_alias, event_id, peer_id, room_id, signer, removals_seen
+	rows, err := s.db.Query(`SELECT rowid_alias, peer_id, room_id, signer, peer_sequence, removals_seen
 		FROM events WHERE room_id = ? AND rowid_alias > ? ORDER BY rowid_alias`, room, after)
 	if err != nil {
 		return after, "", err
@@ -713,10 +717,10 @@ func (s *Store) eachIdentityClaimAfter(room string, after int64, fn func(Event))
 	for rows.Next() {
 		var e Event
 		var removals sql.NullString
-		if err := rows.Scan(&last, &e.EventID, &e.PeerID, &e.RoomID, &e.Signer, &removals); err != nil {
+		if err := rows.Scan(&last, &e.PeerID, &e.RoomID, &e.Signer, &e.PeerSequence, &removals); err != nil {
 			return after, "", err
 		}
-		lastID = e.EventID
+		lastID = e.ID()
 		if removals.Valid && removals.String != "" {
 			_ = json.Unmarshal([]byte(removals.String), &e.RemovalsSeen)
 		}
@@ -793,7 +797,7 @@ func (s *Store) RecordPending(promptID, sessionID string, events []Event, text s
 	}
 	ids := make([]string, len(events))
 	for i, e := range events {
-		ids[i] = e.EventID
+		ids[i] = e.ID()
 	}
 	blob, _ := json.Marshal(ids)
 	_, err := s.db.Exec(`
@@ -957,7 +961,7 @@ func eventsAfterQuery(n int) string {
 // machine's later events do not leave a gap that keeps everything after it on offer
 // (D-236, a revocation names the last turn that counts). A refusal is cleared when the
 // event would count, and the sequence is then asked for again. A quarantined
-// conflict counts as held too, so that an event whose identifier another event holds
+// conflict counts as held too, so that a second event its key signed at a held sequence
 // is quarantined once rather than asked for on every poll (D-027, a sequence
 // conflict is quarantined).
 //

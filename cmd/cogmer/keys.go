@@ -85,8 +85,8 @@ func loadOrCreateKey() (ed25519.PrivateKey, error) {
 // An event is signed under format 5, the only format a machine signs or reads (D-441, an event is
 // signed over a digest of its text and metadata, so that its outline verifies without them). Its
 // signature covers, after the tag peer-room/event/v5 and each as a length-prefixed field (D-152,
-// events are signed at origin over length-prefixed fields), the event's identifier, its peer, its
-// sequence as 8 bytes big-endian, its room, time, user, display name, machine, session and type, its
+// events are signed at origin over length-prefixed fields), the event's peer, its sequence as 8
+// bytes big-endian, its room, time, user, display name, machine, session and type, its
 // digest as a string of 32 bytes, the key that signed it, and the count of the removals seen as 8
 // bytes big-endian followed by each one's hash (D-239, an event a machine signs for its user names
 // the user, the signing key and the removals seen, all as signed fields). The count comes before the
@@ -157,7 +157,7 @@ func (e *Event) digest() ([32]byte, error) {
 func (e *Event) signingBytes() ([]byte, error) {
 	if e.SigVersion != eventFormat {
 		return nil, fmt.Errorf("event %.12s is signed under scheme v%d, which this build does not know; upgrade rather than discard it",
-			e.EventID, e.SigVersion)
+			e.ID(), e.SigVersion)
 	}
 	return e.signedFields()
 }
@@ -170,7 +170,6 @@ func (e *Event) signedFields() ([]byte, error) {
 	}
 	var b idBytes
 	b.str(protocolNamespace + "/event/v5")
-	b.str(e.EventID)
 	b.str(e.PeerID)
 	b.num(uint64(e.PeerSequence))
 	for _, s := range []string{e.RoomID, e.Timestamp, e.UserID, e.UserDisplayName, e.MachineID,
@@ -182,6 +181,23 @@ func (e *Event) signedFields() ([]byte, error) {
 		b.str(h)
 	}
 	return b, nil
+}
+
+// ID is the event's identifier, the SHA-256, in hex, of the tag peer-room/event-id, its room and the
+// key that signed it, each as a length-prefixed field, and that key's sequence as 8 bytes
+// big-endian. Every machine works it out from those signed fields and none is carried, so no event
+// can bear another's identifier (D-463, an event's identifier is worked out from its room, its
+// signer and its sequence), and two events share one only where one key signed both at one sequence
+// in one room, which is a conflict (D-027, a sequence conflict is quarantined). An event that names
+// no signer takes its peer's key, as signerKey does.
+func (e *Event) ID() string {
+	var b idBytes
+	b.str(protocolNamespace + "/event-id")
+	b.str(e.RoomID)
+	b.str(e.signerKey())
+	b.num(uint64(e.PeerSequence))
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // SignForUser signs the event with a machine's key on behalf of the user its chain ends at. PeerID

@@ -14,7 +14,7 @@ func storeOutline(t *testing.T, s *Store, room string) (whole, outline Event) {
 	id := testMachine(t)
 	id.UserDisplayName = "Alice"
 	for i, text := range []string{"the turn whose text is here", "the turn held as an outline"} {
-		e := Event{EventID: "evt-" + text, PeerSequence: int64(i + 1), RoomID: room,
+		e := Event{PeerSequence: int64(i + 1), RoomID: room,
 			Timestamp: fmt.Sprintf("2026-12-15T00:00:0%dZ", i+1), UserDisplayName: id.UserDisplayName,
 			OriginSessionID: "alice-session", EventType: EventUserPrompt, Content: text}
 		signFor(&e, id)
@@ -42,7 +42,7 @@ func TestAnOutlineRowIsNeverGivenToAnAssistant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(offered) != 1 || offered[0].EventID != whole.EventID {
+	if len(offered) != 1 || offered[0].ID() != whole.ID() {
 		t.Fatalf("a session is offered %+v, want only the turn whose text is here", offered)
 	}
 
@@ -52,7 +52,7 @@ func TestAnOutlineRowIsNeverGivenToAnAssistant(t *testing.T) {
 	}
 	out := formatRoomLog(Room{RoomID: "test", RoomName: "misty-canyon"}, evs, func(Event) standing { return standingCounts }, "f3nc3")
 	if !strings.Contains(out, `"turns":1`) || strings.Contains(out, fmt.Sprintf(`"sequence":%d`, outline.PeerSequence)) {
-		t.Errorf("room-log printed the outline of %s:\n%s", outline.EventID, out)
+		t.Errorf("room-log printed the outline of %s:\n%s", outline.ID(), out)
 	}
 }
 
@@ -74,14 +74,14 @@ func TestTheViewShowsAnOutlineRowAsATurnNotYetFetched(t *testing.T) {
 	for _, e := range st.Events {
 		shown[e.EventID] = e
 	}
-	o, ok := shown[outline.EventID]
+	o, ok := shown[outline.ID()]
 	if !ok {
 		t.Fatalf("the view leaves out the turn held as an outline: %+v", st.Events)
 	}
 	if o.NotFetched != notFetchedText || o.Content != "" || o.HTML != "" || o.NotInSession || o.Display != "Alice" || o.At == "" {
 		t.Errorf("the turn held as an outline is shown as %+v", o)
 	}
-	if w := shown[whole.EventID]; w.NotFetched != "" || w.Content != whole.Content || !w.NotInSession {
+	if w := shown[whole.ID()]; w.NotFetched != "" || w.Content != whole.Content || !w.NotInSession {
 		t.Errorf("the turn whose text is here is shown as %+v", w)
 	}
 }

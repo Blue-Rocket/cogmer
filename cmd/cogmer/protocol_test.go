@@ -13,7 +13,7 @@ import (
 // session is a fact about the adapter, not about the protocol.
 func TestWireFormatNamesNoAgent(t *testing.T) {
 	buf, err := json.Marshal(toWire(Event{
-		EventID: "e", PeerID: "ed25519:x", RoomID: "r", OriginSessionID: "s",
+		PeerID: "ed25519:x", RoomID: "r", OriginSessionID: "s",
 		EventType: EventUserPrompt, Content: "hi",
 	}))
 	if err != nil {
@@ -33,7 +33,7 @@ func TestWireFormatNamesNoAgent(t *testing.T) {
 // wire type exists to make visible rather than prevent.
 func TestWireRoundTripPreservesEverything(t *testing.T) {
 	in := Event{
-		EventID: "e1", PeerID: "ed25519:abc", PeerSequence: 7, RoomID: "r1",
+		PeerID: "ed25519:abc", PeerSequence: 7, RoomID: "r1",
 		Timestamp: "2026-09-17T00:00:00Z", UserID: "david", UserDisplayName: "David",
 		MachineID: "m", OriginSessionID: "sess", EventType: EventAssistantMessage,
 		Content: "text", Metadata: json.RawMessage(`{"toolCalls":2}`), Signature: "sig",
@@ -65,13 +65,13 @@ func TestProtocolVersionIsCarried(t *testing.T) {
 // it after a format is added. A peer that omits it is read as naming none, which
 // Verify refuses (TestAnEventWithNoRecordedSchemeIsRefused).
 func TestSigVersionSurvivesTheRoundTrip(t *testing.T) {
-	e := Event{EventID: "e1", PeerID: "ed25519:x", EventType: EventUserPrompt,
+	e := Event{PeerID: "ed25519:x", EventType: EventUserPrompt,
 		Content: "hi", Signature: "sig", SigVersion: eventFormat}
 	if got := fromWire(toWire(e)).SigVersion; got != eventFormat {
 		t.Errorf("wire round trip gave format %d, want %d", got, eventFormat)
 	}
 	var w wireEvent
-	if err := json.Unmarshal([]byte(`{"eventId":"e1","peerId":"ed25519:x","signature":"sig"}`), &w); err != nil {
+	if err := json.Unmarshal([]byte(`{"peerId":"ed25519:x","signature":"sig"}`), &w); err != nil {
 		t.Fatal(err)
 	}
 	if got := fromWire(w).SigVersion; got != 0 {

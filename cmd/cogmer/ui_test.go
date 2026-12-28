@@ -68,7 +68,7 @@ func TestEventsServeTheRoomAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := testMachine(t)
-	ev := Event{EventID: "e1", PeerSequence: 1, RoomID: room.RoomID,
+	ev := Event{PeerSequence: 1, RoomID: room.RoomID,
 		Timestamp: "2026-09-20T00:00:00Z", EventType: EventUserPrompt, Content: "hello"}
 	signFor(&ev, id)
 	if _, err := store.Insert(&ev); err != nil {

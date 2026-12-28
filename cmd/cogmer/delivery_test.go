@@ -181,7 +181,7 @@ func TestPrunePendingBoundsGrowth(t *testing.T) {
 func TestSequenceConflictIsQuarantinedNotAbsorbed(t *testing.T) {
 	s := testStore(t)
 	held := &Event{
-		EventID: "evt-original", PeerID: "peer-alice", PeerSequence: 1,
+		PeerID: "peer-alice", PeerSequence: 1,
 		RoomID: "test", Timestamp: "2026-09-16T00:00:00Z", EventType: EventUserPrompt,
 		Content: "the turn Alice actually sent",
 	}
@@ -191,7 +191,7 @@ func TestSequenceConflictIsQuarantinedNotAbsorbed(t *testing.T) {
 
 	// Same peer and sequence, different event: Alice restarted from a lost database.
 	conflicting := &Event{
-		EventID: "evt-after-restore", PeerID: "peer-alice", PeerSequence: 1,
+		PeerID: "peer-alice", PeerSequence: 1,
 		RoomID: "test", Timestamp: "2026-09-16T01:00:00Z", EventType: EventUserPrompt,
 		Content: "a different turn entirely",
 	}
@@ -208,7 +208,7 @@ func TestSequenceConflictIsQuarantinedNotAbsorbed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 1 || evs[0].EventID != "evt-original" {
+	if len(evs) != 1 || evs[0].Content != held.Content {
 		t.Fatalf("room was modified by a conflicting event: %+v", evs)
 	}
 
@@ -221,8 +221,9 @@ func TestSequenceConflictIsQuarantinedNotAbsorbed(t *testing.T) {
 	if len(cs) != 1 {
 		t.Fatalf("conflict not recorded: %d", len(cs))
 	}
-	if cs[0].HeldEventID != "evt-original" || cs[0].IncomingEventID != "evt-after-restore" {
-		t.Errorf("conflict record does not identify both events: %+v", cs[0])
+	if cs[0].Signer != "peer-alice" || cs[0].PeerSequence != 1 ||
+		cs[0].HeldAt != held.Timestamp || cs[0].IncomingAt != conflicting.Timestamp {
+		t.Errorf("conflict record does not identify the slot and both events: %+v", cs[0])
 	}
 }
 
@@ -231,7 +232,7 @@ func TestSequenceConflictIsQuarantinedNotAbsorbed(t *testing.T) {
 func TestRedeliveryIsNotAConflict(t *testing.T) {
 	s := testStore(t)
 	ev := &Event{
-		EventID: "evt-1", PeerID: "peer-alice", PeerSequence: 1,
+		PeerID: "peer-alice", PeerSequence: 1,
 		RoomID: "test", Timestamp: "2026-09-16T00:00:00Z", EventType: EventUserPrompt, Content: "hello",
 	}
 	if res, _ := s.Insert(ev); res != InsertStored {
@@ -256,7 +257,7 @@ func TestSequentialEventsStoreNormally(t *testing.T) {
 	s := testStore(t)
 	for i := int64(1); i <= 3; i++ {
 		ev := &Event{
-			EventID: "evt-" + string(rune('a'+i)), PeerID: "peer-alice", PeerSequence: i,
+			PeerID: "peer-alice", PeerSequence: i,
 			RoomID: "test", Timestamp: "2026-09-16T00:00:00Z", EventType: EventUserPrompt, Content: "x",
 		}
 		if res, err := s.Insert(ev); err != nil || res != InsertStored {
@@ -274,7 +275,7 @@ func TestStoredEventsVerifyOnTheWayOut(t *testing.T) {
 	s := testStore(t)
 	id := testMachine(t)
 	ev := Event{
-		EventID: "e1", PeerSequence: 1, RoomID: "r1",
+		PeerSequence: 1, RoomID: "r1",
 		Timestamp: "2026-09-18T00:00:00Z", EventType: EventUserPrompt, Content: "hi",
 	}
 	signFor(&ev, id)

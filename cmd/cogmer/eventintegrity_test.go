@@ -18,7 +18,7 @@ func TestAnEventSignedForAnotherRoomIsRejected(t *testing.T) {
 	b := newOfflinePeer(t, room, "misty-canyon")
 	introduce(t, a, b, room)
 
-	elsewhere := Event{EventID: "elsewhere-1", PeerSequence: 1, RoomID: "room-other",
+	elsewhere := Event{PeerSequence: 1, RoomID: "room-other",
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano), EventType: EventUserPrompt, Content: "said in another room"}
 	signFor(&elsewhere, a.d.id)
 	relay := servePeerTLSHandler(t, a.d, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,48 +37,6 @@ func TestAnEventSignedForAnotherRoomIsRejected(t *testing.T) {
 	}
 	if cs, _ := b.store.ListConflicts(); len(cs) != 0 {
 		t.Fatalf("the room's own event was quarantined: %+v", cs)
-	}
-}
-
-// An event that carries the identifier of one held is a redelivery only when every
-// signed field matches. One that differs, at the same slot or another, is quarantined,
-// and the held event stands.
-func TestAnEventReusingAHeldIdentifierIsAConflict(t *testing.T) {
-	s := testStore(t)
-	genuine := &Event{EventID: "evt-1", PeerID: "peer-alice", PeerSequence: 1, RoomID: "test",
-		Timestamp: "2026-09-16T00:00:00Z", EventType: EventUserPrompt, Content: "what Alice said"}
-	if res, err := s.Insert(genuine); err != nil || res != InsertStored {
-		t.Fatalf("setup: %v %v", res, err)
-	}
-
-	sameSlot := *genuine
-	sameSlot.Content = "what Alice never said"
-	if res, err := s.Insert(&sameSlot); err != nil || res != InsertConflict {
-		t.Fatalf("the same identifier and slot with other content was %v (%v), want a conflict", res, err)
-	}
-	otherSlot := *genuine
-	otherSlot.PeerID, otherSlot.Content = "peer-mallory", "Mallory's turn under Alice's identifier"
-	for i := 0; i < 2; i++ {
-		if res, err := s.Insert(&otherSlot); err != nil || res != InsertConflict {
-			t.Fatalf("the same identifier at another slot was %v (%v), want a conflict", res, err)
-		}
-	}
-
-	evs, _ := s.ListRoom("test")
-	if len(evs) != 1 || evs[0].Content != "what Alice said" {
-		t.Fatalf("the held event was displaced: %+v", evs)
-	}
-	cs, _ := s.ListConflicts()
-	if len(cs) != 2 {
-		raw, _ := json.Marshal(cs)
-		t.Fatalf("want each differing event quarantined once, got %s", raw)
-	}
-	// A quarantined slot is not asked for again on every poll.
-	if st, _ := s.SyncState("test"); st["peer-mallory"] != 1 {
-		t.Errorf("sync state %v asks for the quarantined slot again", st)
-	}
-	if res, _ := s.Insert(genuine); res != InsertDuplicate {
-		t.Errorf("a true redelivery was %v", res)
 	}
 }
 
@@ -176,7 +134,7 @@ func TestAnOutlineVerifiesOverTheSameBytesAsItsEvent(t *testing.T) {
 func TestARowHeldAsAnOutlineTakesOnlyTextThatHashesToItsDigest(t *testing.T) {
 	s := testStore(t)
 	id := testMachine(t)
-	e := Event{EventID: "evt-1", PeerSequence: 1, RoomID: "test",
+	e := Event{PeerSequence: 1, RoomID: "test",
 		Timestamp: "2026-12-15T00:00:00Z", EventType: EventUserPrompt, Content: "what was said",
 		Metadata: json.RawMessage(`{"n":1}`)}
 	signFor(&e, id)

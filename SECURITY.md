@@ -6,7 +6,7 @@ for it. Say what is affected, how to reproduce it, and what it lets someone do.
 
 ## Known limitations
 
-Two gaps in cogmer are known and not yet fixed. Each is tracked in [`docs/open.md`](docs/open.md),
+One gap in cogmer is known and not yet fixed. It is tracked in [`docs/open.md`](docs/open.md),
 which also says what would close it.
 
 Another account on the same computer can read your rooms through your daemon, the cogmer program
@@ -19,12 +19,3 @@ through your daemon. That was read from the code and not tried across accounts. 
 addresses, the other account's daemon finds yours already serving the address and exits, and that
 account's cogmer commands then reach your daemon. This affects any computer with more than one
 account, such as a shared workstation or a build server.
-
-Any guest of a room, meaning anyone the room has admitted, can undo another guest's change to the
-room's guest list on some machines. Every change to the guest list, such as inviting somebody or
-removing somebody from the room, is a signed record that carries an identifier, and whoever signs a
-record chooses its identifier. A guest who holds a change can therefore sign a different record of
-their own under the same identifier, and each machine that holds the change and then receives that
-record stops counting the change. A guest can do the same to a removed machine's cutoff, which marks
-the last of that machine's turns that counts in the room. This was found by reading the code on
-2026-12-15, nobody has observed it, and its fix waits for a security review.

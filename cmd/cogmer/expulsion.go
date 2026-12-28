@@ -98,7 +98,7 @@ func (d *Daemon) keepGuestEvents(store *Store, room Room, addr string, evs []wir
 			continue
 		}
 		if err := ev.Verify(); err != nil {
-			log.Printf("sync: REJECTED a guest-list change %.12s from %s — %v", ev.EventID, addr, err)
+			log.Printf("sync: REJECTED a guest-list change %.12s from %s — %v", ev.ID(), addr, err)
 			continue
 		}
 		g, ok := guestEventFrom(ev)
@@ -107,7 +107,7 @@ func (d *Daemon) keepGuestEvents(store *Store, room Room, addr string, evs []wir
 			continue
 		}
 		if err := d.judgeEvent(&ev); err != nil {
-			log.Printf("sync: a guest-list change %.12s from %s was not kept — %v", ev.EventID, addr, err)
+			log.Printf("sync: a guest-list change %.12s from %s was not kept — %v", ev.ID(), addr, err)
 			continue
 		}
 		if res, err := store.Insert(&ev); err == nil && res == InsertStored {
