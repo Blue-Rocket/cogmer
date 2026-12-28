@@ -170,3 +170,22 @@ func TestAClaudePreflightIsNotRunInACloudContainer(t *testing.T) {
 		t.Errorf("a machine of the user's own ran the checks %d times, want once", *calls)
 	}
 }
+
+func TestDoctorPassesOnlyWhenTheClaudeProbeRanAndEveryCheckPassed(t *testing.T) {
+	claudePreflightHome(t)
+	pass, fail := Result{B: Behavior{ID: "B11"}}, Result{B: Behavior{ID: "B01"}, Err: errors.New("no prompt")}
+	for name, c := range map[string]struct {
+		results []Result
+		err     error
+		want    bool
+	}{
+		"every check passed":      {[]Result{pass}, nil, true},
+		"a check failed":          {[]Result{pass, fail}, nil, false},
+		"the probe could not run": {[]Result{pass}, errors.New("probe session failed: not logged in"), false},
+	} {
+		standInForClaudeChecks(t, c.results, c.err)
+		if got := runDoctor(true); got != c.want {
+			t.Errorf("%s: runDoctor said %v, want %v", name, got, c.want)
+		}
+	}
+}

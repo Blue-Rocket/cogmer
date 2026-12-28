@@ -151,7 +151,9 @@ func RunChecks(deep bool) ([]Result, error) {
 	return results, nil
 }
 
-// runDoctor checks Claude Code and says whether every check passed.
+// runDoctor checks Claude Code and says whether every check ran and passed. A probe that could
+// not run checked nothing about Claude Code, so it is no pass, or a run whose login has ended
+// would report success to whatever reads the exit status.
 func runDoctor(deep bool) bool {
 	version := ClaudeVersion()
 	tier := "session"
@@ -166,7 +168,7 @@ func runDoctor(deep bool) bool {
 	}
 	fmt.Println()
 
-	results, err := RunChecks(deep)
+	results, err := runChecks(deep)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "probe failed: %v\n", err)
 	}
@@ -188,6 +190,10 @@ func runDoctor(deep bool) bool {
 	if len(failures) > 0 {
 		fmt.Println("\nA failure means Claude Code changed under an assumption this project depends on.")
 		fmt.Println("Read the failing behavior in docs/relied-on-behaviors.md before trusting the room.")
+		return false
+	}
+	if err != nil {
+		fmt.Println("\nThe checks that need a Claude Code session did not run, so this says nothing about them.")
 		return false
 	}
 	return true
