@@ -1401,7 +1401,7 @@ func runCreateRoom(args []string) {
 		}
 		bindInvokingSession(m, r)
 		fmt.Printf("%s\n", watchLine(r.RoomName))
-		fmt.Println("\ninvite someone you have paired with:")
+		fmt.Println("\ninvite a colleague, by the name you call them:")
 		fmt.Println(commandText("  /cogmer:room-invite <name>"))
 	})
 }
@@ -1739,7 +1739,7 @@ func runJoin(args []string) {
 			fmt.Print(showOnlyNote(r))
 		}
 		if host != "" {
-			fmt.Printf("admitted %s, who invited you.\n", m.calledOrKey(host))
+			fmt.Printf("you share %s with %s, who invited you.\n", r.RoomName, m.calledOrKey(host))
 			if !m.IsVerified(host) {
 				fmt.Printf("their key is UNVERIFIED, so nothing will sync yet.\n")
 				fmt.Print(unverifiedAdvice(m.calledOrKey(host)))

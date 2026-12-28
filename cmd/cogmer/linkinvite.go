@@ -407,8 +407,10 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 		a.Refused = err.Error()
 		return a
 	}
-	a.Notes = append(a.Notes, fmt.Sprintf("You made this invitation for %s %s ago. Confirm only if this reply reached you from %s, in the chat or email you sent the invitation to.",
-		inv.Label, roughDuration(now.Sub(inv.Made)), inv.Label))
+	// The signing page says before this answer to confirm only a reply that reached the user from the
+	// colleague invited, in the chat or email the invitation went to (web/sign/link.js), so the note
+	// says only whom the invitation was for and when.
+	a.Notes = append(a.Notes, fmt.Sprintf("You made this invitation for %s %s ago.", inv.Label, roughDuration(now.Sub(inv.Made))))
 	if claimed != "" && claimed != inv.Label {
 		a.Notes = append(a.Notes, fmt.Sprintf("You invited %s, and the reply says they call themselves %s.", inv.Label, claimed))
 	}
@@ -505,8 +507,13 @@ type linkResult struct {
 	// Added is the name of the colleague the inviting user added.
 	Added string `json:"added,omitempty"`
 	// From is the name of the inviting user, for a confirmed invitation.
-	From  string `json:"from,omitempty"`
-	Error string `json:"error,omitempty"`
+	From string `json:"from,omitempty"`
+	// RoomPage is the address of the room's page on the computer that made the invitation, for a
+	// confirmed reply. Only a browser that signed for this machine asks it what to ask, and a
+	// computer's machine is signed for on its own page at its loopback address, so the browser that
+	// confirmed the reply is on that computer. A hosted machine or a cloud session gives none.
+	RoomPage string `json:"roomPage,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // actOnLink records what the user's confirmation of p means. Only a machine whose user is a
@@ -615,7 +622,11 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
 	d.inBackground(func() { d.deliverPending(peer) })
 	log.Printf("link: added %s to %s by link", inv.Label, inv.RoomName)
 	d.notify()
-	return linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer)}, nil
+	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer)}
+	if !d.isTask() && hostingStamp(d.homeDirectory()) == "" {
+		res.RoomPage = "http://" + addr() + "/room/" + url.PathEscape(inv.RoomName)
+	}
+	return res, nil
 }
 
 func (d *Daemon) findInvitationLocked(all map[string]linkInvitation, p linkPayload, now time.Time) (linkInvitation, error) {
@@ -921,8 +932,9 @@ func writeLinkInvitation(w io.Writer, r Room, name string) {
 	fmt.Fprintf(w, "Send it to %s yourself, in a chat or email you already share with them, where you know it is them:\n\n", name)
 	fmt.Fprintf(w, "  %s\n\n", res.URL)
 	fmt.Fprintf(w, "It is no secret, and it admits nobody by itself. When %s opens it they get a reply link to send back\n", name)
-	fmt.Fprintln(w, "the same way; open their reply, check it came from them, and they join the room. The invitation")
-	fmt.Fprintln(w, "can be answered for 30 days. Someone new to cogmer starts from the same link.")
+	fmt.Fprintln(w, "the same way. Open their reply, and confirm it only if it reached you from them in that same chat")
+	fmt.Fprintln(w, "or email, and they join the room. The invitation can be answered for 30 days. Someone new to")
+	fmt.Fprintln(w, "cogmer starts from the same link.")
 }
 
 // hostedRoomPage is the address of the room named roomName on the page of a hosted machine of

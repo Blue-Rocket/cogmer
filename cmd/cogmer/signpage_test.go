@@ -630,7 +630,7 @@ func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 		"<details><summary>What will they see?</summary><ul>",
 		"<li>What you ask ${assistant} in this session, with any image you paste, and what it answers.</li>",
 		"<li>Nothing from a session of yours that is not in the room.</li>",
-		"Open it, and once you are sure it came from ${esc(name)}, confirm it with your passkey.",
+		"Open it, and confirm it with your passkey only if it reached you from ${esc(name)}, in the chat or email you sent the invitation to.",
 		"doneLine('Room made', '')", "doneLine('Invitation made', 'for ' + name)",
 		"at === 3 ? Name + ' is added to the room' : Name + ' is in the room'",
 		"together: ['You are working together',", "Ask it what ${esc(name)} has been working on.",

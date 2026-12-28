@@ -440,12 +440,13 @@ function read(path){
   function renderInvite(){
     const parts=[];
     if(inviteMade){
-      parts.push(node('p','Send this link to '+inviteMade.name+' yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. When '+inviteMade.name+' opens it, they get a reply link to send back the same way. Open their reply, check it came from them, and confirm it with your passkey, and they join the room. The invitation can be answered for 30 days.'));
+      parts.push(node('p','Send this link to '+inviteMade.name+' yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. When '+inviteMade.name+' opens it, they get a reply link to send back the same way. Open their reply, and confirm it with your passkey only if it reached you from them in that same chat or email, and they join the room. The invitation can be answered for 30 days.'));
       const code=node('code',inviteMade.url,'link');
       const copy=button('Copy link',()=>navigator.clipboard.writeText(inviteMade.url).then(()=>{copy.textContent='Copied';},()=>{copy.textContent='Select the link to copy it';}));
       parts.push(code,copy,button('Done',()=>{inviteMade=null; renderInvite();}));
     }else if(inviteOpen){
-      const p=node('p','What do you call the colleague you are inviting? The link is made for that name.');
+      // The field's label is the question it answers, so that a screen reader names the field by it.
+      const p=node('label','What do you call the colleague you are inviting? The link is made for that name.'); p.htmlFor='inviteName'; p.style.display='block'; p.style.margin='0 0 8px';
       const name=document.createElement('input'); name.type='text'; name.maxLength=32; name.id='inviteName';
       const go=button('Make the link',()=>{
         go.disabled=true; inviteError='';

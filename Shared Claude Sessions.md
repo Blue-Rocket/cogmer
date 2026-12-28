@@ -914,6 +914,10 @@ identity was made with no session waiting sees only what the next step needs. A 
 has already invited and let in, and who has no room yet, is shown joining that colleague's room
 instead, by the name they know the colleague by, so that they do not make a room nobody else is in.
 
+Once a session of that user's has joined the colleague's room, the page lists as done that the
+colleague invited them, that the colleague let them in and that their session joined, so that the
+page never credits the user with steps the colleague took.
+
 The page shows the same steps whenever the user opens or reloads it before a colleague has joined
 them, with a way to the user's machines, and the machines once a colleague has joined, so that a user
 who leaves the page in the middle of the steps comes back to the step they were on.
@@ -2104,6 +2108,17 @@ confirm a link the opener never chose.
 Somebody new to cogmer who opens an invitation is offered an identity first, and the one tap that
 signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the
 invitation itself.
+
+Once that tap has made the identity, on a hosted machine or on a computer of their own, the
+colleague is shown the reply to send back, with no second confirmation, so that they can send it
+without opening the invitation again.
+
+The reply's page tells the inviting user once, before they confirm, to confirm a reply only if it
+reached them from the colleague invited, in the chat or email the invitation went to, so that the
+user knows what to check before confirming.
+
+Once the inviting user has confirmed a reply on a computer's machine, the reply's page links to the
+room's page on that computer, so that the user is not left on a page with nothing to do.
 
 While a reply is awaited, the inviting user's room status and the room's page say that the
 colleague was invited by link and the reply is awaited, the page with a button that cancels the

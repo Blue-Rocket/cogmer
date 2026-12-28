@@ -219,6 +219,9 @@ type nextStepView struct {
 	Step string `json:"step"`
 	Name string `json:"name,omitempty"`
 	Room string `json:"room,omitempty"`
+	// Invited is whether, at "together", the colleague named invited this machine's user to the
+	// room, so that the page lists the steps the user took rather than the colleague's.
+	Invited bool `json:"invited,omitempty"`
 }
 
 // distributionVar names the repository the plugin is published from, which the plugin sets from
@@ -320,7 +323,7 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 	for _, r := range rooms {
 		for _, u := range d.members.RoomMachineUsers(r.RoomID) {
 			if !own[u] {
-				return nextStepView{Step: "together", Name: d.members.shownAs([]string{u})[u]}
+				return nextStepView{Step: "together", Name: d.members.shownAs([]string{u})[u], Invited: d.invitedBy(r.RoomID, u, own, now)}
 			}
 		}
 		if admitted == "" {
@@ -341,6 +344,38 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 		return nextStepView{Step: "reply", Name: made[0].For}
 	}
 	return nextStepView{Step: "invite"}
+}
+
+// invitedBy is whether colleague invited this machine's user to roomID, with own the user's
+// identifiers. The room's guest list says so once its events are here: a counted invitation of the
+// user by the colleague, in a room the user did not found. Before the inviting machine's events
+// arrive, the invitation this machine confirmed by link and still keeps says so.
+func (d *Daemon) invitedBy(roomID, colleague string, own map[string]bool, now time.Time) bool {
+	if g := d.guestList(roomID); g != nil {
+		invited := false
+		for _, c := range g.Changes {
+			if c.Kind != GuestInvite {
+				continue
+			}
+			if c.Author == c.Subject && own[c.Author] {
+				return false
+			}
+			if own[c.Subject] && c.Author == colleague {
+				invited = true
+			}
+		}
+		if invited {
+			return true
+		}
+	}
+	d.links.mu.Lock()
+	defer d.links.mu.Unlock()
+	for _, a := range d.linkAwaitingLocked(now) {
+		if a.Room == roomID && a.Inviter == colleague {
+			return true
+		}
+	}
+	return false
 }
 
 // machineViews is the user's machines as this machine knows them, this one first and the rest by

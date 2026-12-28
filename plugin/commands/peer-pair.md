@@ -27,7 +27,8 @@ says what the command takes.
 
 If the output says it opened the reply's page or gives its address, give an address whole,
 on a line of its own, and say in a sentence that the user confirms the reply there with
-their passkey, once they are sure it came from that colleague, and that nothing is
+their passkey only if it reached them from that colleague, in the chat or email they sent
+the invitation to, and that nothing is
 recorded until they do. Do not open or confirm it yourself, and never say it was
 confirmed: only the user's passkey on that page confirms it.
 

@@ -36,7 +36,7 @@ func nextStep(j journey) string {
 		return ""
 	case j.Awaiting != "":
 		return "Next step: when " + j.Awaiting + " accepts, open the reply link they send back, and confirm it " +
-			"with your passkey once you are sure it came from them."
+			"with your passkey only if it reached you from them, in the chat or email you sent the invitation to."
 	case j.Peers == 0 && !j.InRoom && !j.MachineRoom:
 		return "Next step: make a room with /cogmer:room-create."
 	case j.Peers == 0 && !j.InRoom:

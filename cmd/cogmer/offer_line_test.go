@@ -81,3 +81,35 @@ func TestTheInvitationPreviewDoesNotRepeatWhatTheSigningPageSays(t *testing.T) {
 		t.Error("the signing page no longer says to confirm only an invitation that reached the user from the colleague")
 	}
 }
+
+// The signing page says itself to confirm only a reply that reached the user from the colleague
+// invited, in the chat or email the invitation went to, before the machine answers, so the notes the
+// machine adds say only whom the invitation was for and when, and the warning is shown once.
+func TestTheReplyPreviewDoesNotRepeatWhatTheSigningPageSays(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newMachine(t)
+	newCloudUser(t, b)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := a.d.previewReply(mustParseLink(t, res.Reply), now)
+	for _, n := range ask.Notes {
+		if strings.Contains(n, "Confirm only") || strings.Contains(n, "chat or email") {
+			t.Errorf("the machine's note repeats the page's own: %q", n)
+		}
+	}
+	if !strings.Contains(strings.Join(ask.Notes, " "), "You made this invitation for Ben") {
+		t.Errorf("the notes no longer say whom the invitation was for: %q", ask.Notes)
+	}
+	if b := string(mustRead(t, filepath.Join("..", "..", "web", "sign", "link.js"))); !strings.Contains(b, "Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.") {
+		t.Error("the signing page no longer says to confirm only a reply that reached the user from the colleague invited")
+	}
+}

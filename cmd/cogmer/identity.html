@@ -143,7 +143,16 @@ function toSigningPage(fields){
   fields.return = location.origin + '/identity';
   location.assign(signPage() + '#' + new URLSearchParams(fields).toString());
 }
-function afterPasskey(res){
+// toInvitation opens the page of the invitation link the user opened before they had an identity, at
+// #resume, where the signing page that made the identity kept the acceptance its one tap signed. That
+// page sends the acceptance to this machine and shows the reply to send back, with no tap of its own
+// (D-404, an invitation link and its reply verify two colleagues over a channel they trust; D-397, a
+// first run's records are signed by one passkey assertion).
+async function toInvitation(){
+  try { state = await post('/identity/state'); } catch(e){ done('created'); return; }
+  location.assign('https://sign.' + state.domain + '/i#resume');
+}
+function afterPasskey(res, accepted){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
   if(res.status === 'create'){ const f = {mode: 'create'}; if(res.create) f.name = res.create; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); toSigningPage(f); return; }
   if(res.status === 'sign'){
@@ -153,7 +162,7 @@ function afterPasskey(res){
     toSigningPage(f);
     return;
   }
-  if(res.status === 'created'){ done('created'); return; }
+  if(res.status === 'created'){ accepted ? toInvitation() : done('created'); return; }
   if(res.status === 'joined'){ done('joined'); return; }
   if(res.status === 'unanswered'){ unanswered(res.error); return; }
   if(res.status === 'attested'){ load(); return; }
@@ -165,6 +174,7 @@ async function fromSigningPage(){
   const f = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, '', location.pathname);
   const mode = f.get('mode');
+  const accepted = mode === 'created' && !!f.get('accepts');
   let res;
   if(mode === 'joined'){
     const machines = (f.get('machines') || '').split(',').filter(Boolean);
@@ -179,7 +189,7 @@ async function fromSigningPage(){
     res = await post('/identity/passkey/signed', {id: f.get('id'), authenticatorData: f.get('authenticatorData'),
       clientDataJSON: f.get('clientDataJSON'), signature: f.get('signature')}).catch(e => ({error:e.message}));
   }
-  afterPasskey(res);
+  afterPasskey(res, accepted);
 }
 
 async function load(){
@@ -334,7 +344,7 @@ let codex = false, shownStep = '';
 function nextOf(){
   const n = (state && state.next) || {};
   if(n.step === 'offered' && n.room) return {step: 'offered', name: n.name || '', room: n.room};
-  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || ''};
+  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited};
 }
 function showSteps(kind){
   const n = nextOf();
@@ -378,8 +388,20 @@ function offeredView(n){
   out.push('<button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>');
   return out.join('');
 }
+// invitedTogetherView is the last step for a user who joined a colleague's room: the steps it lists
+// are the ones that user and the colleague took for them, not the colleague's own.
+function invitedTogetherView(n){
+  const name = n.name || 'your colleague', Name = n.name || 'Your colleague', assistant = codex ? 'Codex' : 'Claude';
+  return `<h1>You are working together</h1><p class="sub">${esc(Name)}\u2019s session and yours now share what each of you asks.</p>
+    <div class="steps">${doneLine(Name + ' invited you', '')}${doneLine(Name + ' let you in', '')}${doneLine('Your session joined the room', '')}
+    <div class="together"><h2>Keep working as you do</h2>
+      <p>From your next prompt, your ${assistant} is given what ${esc(name)} asks theirs and what it answers, and theirs is given yours. Ask it what ${esc(name)} has been working on.</p></div></div>
+    ${state.offerHosted ? `<div class="card" style="margin-top:16px">${hostedPart('h2')}</div>` : ''}
+    <button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>`;
+}
 function stepsView(kind, n){
   if(n.step === 'offered') return offeredView(n);
+  if(n.invited) return invitedTogetherView(n);
   const at = stepOrder.indexOf(n.step), name = n.name || 'your colleague', Name = n.name || 'Your colleague';
   const host = codex ? 'Codex' : 'Claude Code', assistant = codex ? 'Codex' : 'Claude';
   const heads = {
@@ -415,7 +437,7 @@ function stepsView(kind, n){
   }
   if(at === 2){
     out.push(`<div class="step"><span class="of">Step 3 of 3</span><h2>Let them in</h2>
-      <p>When ${esc(name)} accepts, their page gives them a reply link to send back to you. Open it, and once you are sure it came from ${esc(name)}, confirm it with your passkey.</p>
+      <p>When ${esc(name)} accepts, their page gives them a reply link to send back to you. Open it, and confirm it with your passkey only if it reached you from ${esc(name)}, in the chat or email you sent the invitation to.</p>
       <p class="hint">${esc(Name)} needs cogmer too. The page your link opens shows them how to start.</p></div>`);
   } else if(at > 2){
     out.push(doneLine(at === 3 ? Name + ' is added to the room' : Name + ' is in the room', ''));

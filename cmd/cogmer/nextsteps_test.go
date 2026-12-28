@@ -21,7 +21,7 @@ func nextFrom(t *testing.T, m *machine) nextStepView {
 		t.Fatalf("the identity state holds no step: %v", err)
 	}
 	for k := range fields {
-		if k != "step" && k != "name" && k != "room" {
+		if k != "step" && k != "name" && k != "room" && k != "invited" {
 			t.Errorf("the identity state's step carries %q, which the page does not show", k)
 		}
 	}
@@ -188,5 +188,52 @@ func TestTheIdentityStateShowsARoomOfferedToAUserWithNoRoom(t *testing.T) {
 	}
 	if n := nextFrom(t, b); n != want {
 		t.Errorf("with a room offered and none of their own the step is %+v; want %+v", n, want)
+	}
+}
+
+// A user who joined the room a colleague invited them to is told, at the last step, that the
+// colleague invited them, and the colleague, who made the room, is not: each page lists the steps
+// its own user took (D-429, with no command waiting, the identity page shows the next step of making
+// a room, inviting a colleague and letting them in).
+func TestTheLastStepSaysWhoInvitedWhom(t *testing.T) {
+	a := newMachine(t)
+	newCloudUser(t, a)
+	room := foundAndSay(t, a, "FROM THE INVITER")
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newMachine(t)
+	newCloudUser(t, b)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	// What each machine records once a session of the colleague's joins the room.
+	if err := a.d.members.RecordRoomMachine(room.RoomID, b.d.id.PeerID, b.d.id.User); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.d.members.RecordRoom(room.RoomID, room.RoomName, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.d.members.RecordRoomMachine(room.RoomID, a.d.id.User, a.d.id.User); err != nil {
+		t.Fatal(err)
+	}
+	if n := nextFrom(t, a); n.Step != "together" || n.Invited {
+		t.Errorf("the user who made the room is shown %+v", n)
+	}
+	if n := nextFrom(t, b); n.Step != "together" || !n.Invited || n.Name != b.d.members.ShownAs(a.d.id.User) {
+		t.Errorf("the colleague who was invited is shown %+v", n)
+	}
+	page := strings.Join(strings.Fields(identityPageSrc), " ")
+	for _, said := range []string{"if(n.invited) return invitedTogetherView(n);", "doneLine(Name + ' invited you', '')"} {
+		if !strings.Contains(page, said) {
+			t.Errorf("the identity page does not hold %q", said)
+		}
 	}
 }
