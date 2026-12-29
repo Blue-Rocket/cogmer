@@ -115,7 +115,13 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		toldOf[g.Subject] = true
 		switch {
 		case !told:
-			took := fmt.Sprintf("No session of %s's has taken part in the room yet, and their turns reach this session once one does.", name)
+			// The user's machine cannot tell whether the colleague sent the invitation's join command in a
+			// session, which joins by itself at their next message there (D-466, a session whose user sent
+			// the join with an invitation before being let in joins the room once let in), so the notice
+			// says what is true either way, and that nothing is left for the user to do.
+			took := fmt.Sprintf("No session of %s's has taken part in the room yet, and their turns reach this session once one does. "+
+				"A session of %s's joins once they send a message in the session where they pasted the invitation's join command, "+
+				"or once they send the room's join command in a session; nothing more is needed from your user.", name, name)
 			if hasTurn {
 				took = fmt.Sprintf("A session of %s's has taken part in the room.", name)
 			}

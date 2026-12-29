@@ -614,7 +614,7 @@ func TestChromeTheSigningPageSaysWhatANewHostedMachineSendsBehindItsControl(t *t
 }
 
 // The signing page a new hosted machine's page sends the user to, from a sign-up that began at an
-// invitation link, says on the name screen that the invitation is carried through, as every screen
+// invitation link, says on the name screen that the invitation comes with the user, as every screen
 // before the tap says, by who sent it and its room (D-404, an invitation link and its reply verify two
 // colleagues over a channel they trust, with no call).
 func TestChromeTheHostedClaimsNameScreenSaysTheInvitationIsCarriedThrough(t *testing.T) {
@@ -631,8 +631,8 @@ func TestChromeTheHostedClaimsNameScreenSaysTheInvitationIsCarriedThrough(t *tes
 	}
 	b.open("https://" + chromePageHost + "/#" + url.Values{"claim": {token}, "invitation-from": {"Sasha"}, "invitation-room": {"damp-islet"}}.Encode())
 	b.waitFor("the signing page's name screen", `location.origin === "`+signBase(testDomain)+`" && !!document.getElementById("name")`)
-	if shown, _ := eval[string](b, `document.getElementById("ask").innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet is carried through: the second tap, which signs for your new identity, also accepts it.") {
-		t.Errorf("the name screen says %q, want that the invitation is carried through", shown)
+	if shown, _ := eval[string](b, `document.getElementById("ask").innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet comes with you: the second tap, which signs for your new identity, also accepts it.") {
+		t.Errorf("the name screen says %q, want that the invitation comes with the user", shown)
 	}
 }
 

@@ -71,7 +71,7 @@ func TestTheIdentityStateSaysWhichStepIsOpen(t *testing.T) {
 	a.d.background.Wait()
 	// Ben's reply came from a computer, since it named no host (D-465, a reply link says when the
 	// replier's machine is hosted, and the inviting user is told before admitting them).
-	if n := nextFrom(t, a); n != (nextStepView{Step: "joining", Name: "Ben", Runs: "computer"}) {
+	if n := nextFrom(t, a); n != (nextStepView{Step: "joining", Name: "Ben", Room: room.RoomName, Runs: "computer"}) {
 		t.Errorf("with the colleague on the guest list the step is %+v", n)
 	}
 
@@ -79,7 +79,7 @@ func TestTheIdentityStateSaysWhichStepIsOpen(t *testing.T) {
 	if err := a.d.members.RecordRoomMachine(room.RoomID, b.d.id.PeerID, b.d.id.User); err != nil {
 		t.Fatal(err)
 	}
-	if n := nextFrom(t, a); n != (nextStepView{Step: "joining", Name: "Ben", Kept: true, Runs: "computer"}) {
+	if n := nextFrom(t, a); n != (nextStepView{Step: "joining", Name: "Ben", Room: room.RoomName, Kept: true, Runs: "computer"}) {
 		t.Errorf("with the colleague's machine in the room and no session of theirs the step is %+v", n)
 	}
 	// What a machine records when a colleague's machine answers that a session of theirs is in the room.

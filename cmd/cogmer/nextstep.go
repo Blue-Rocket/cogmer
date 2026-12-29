@@ -91,7 +91,8 @@ func nextStep(j journey) string {
 		return "Next step: put this session in a room with /cogmer:room-create, or with /cogmer:room-join " +
 			"<invitation> if a colleague invited you."
 	case !j.Others:
-		return "Next step: invite a colleague with /cogmer:room-invite <name>. They join with /cogmer:room-join."
+		return "Next step: invite a colleague with /cogmer:room-invite <what you call them>, which gives you a link " +
+			"to send them."
 	}
 	return ""
 }

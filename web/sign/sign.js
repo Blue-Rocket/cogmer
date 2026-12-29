@@ -401,7 +401,7 @@ function carried() {
   const kept = carriedAccept || pendingAccept.get();
   if (!kept || !kept.record) return "";
   const words = invitationWords(kept);
-  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the second tap, which signs for your new identity, also accepts it.`;
+  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} comes with you: the second tap, which signs for your new identity, also accepts it.`;
 }
 
 // approves is the page's one sentence before the tap that signs a first run, naming what the tap

@@ -101,7 +101,7 @@ func TestChromeAnInvitationCarriedToTheSigningPageIsKeptNowhereUntilSigned(t *te
 	templates, _ := json.Marshal([]map[string]any{{"scheme": custodyScheme, "machine": "ed25519:new-computer", "name": "laptop", "serial": 1, "where": CustodyControlled}})
 	b.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "return": {local.URL + "/identity"},
 		"templates": {base64.RawURLEncoding.EncodeToString(templates)}, "invitation": {frag}}.Encode())
-	b.waitFor("the signing page naming the invitation it was carried", `document.body.innerText.includes("is carried through")`)
+	b.waitFor("the signing page naming the invitation it was carried", `document.body.innerText.includes("comes with you")`)
 	if kept, _ := eval[bool](b, `localStorage.getItem("cogmer.pendingAccept") === null && localStorage.getItem("cogmer.pendingLink") === null`); !kept {
 		t.Error("the signing page kept the invitation it was carried in the browser before any passkey signed it")
 	}

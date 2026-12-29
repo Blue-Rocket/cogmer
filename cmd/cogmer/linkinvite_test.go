@@ -256,6 +256,45 @@ func TestALinksPageConfirmsItWithThePasskeyOnTheOpenersMachine(t *testing.T) {
 	}
 }
 
+// A reply's page names the room's page on the computer that made the invitation, where its user
+// cancels the invitation, so that the page can lead there once they decline the reply, which signs and
+// sends nothing (D-465, a reply link says when the replier's machine is hosted, and the inviting user is
+// told before admitting them).
+func TestAReplysPageNamesTheRoomPageWhereItsInvitationIsCancelled(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := a.d.previewLink(mustParseLink(t, res.Reply), now)
+	if want := "http://" + addr() + "/room/" + room.RoomName; ask.Refused != "" || ask.RoomPage != want {
+		t.Errorf("the reply's page names the room's page %q (refused %q), want %q", ask.RoomPage, ask.Refused, want)
+	}
+}
+
+// What room-invite says after an invitation link names both ways a session of the colleague's comes
+// into the room, since the inviting machine cannot tell which they take, and never that they join the
+// moment the reply is confirmed (D-466, a session whose user sent the join with an invitation before
+// being let in joins the room once let in).
+func TestTheInvitationLinksWordsSayHowTheColleaguesSessionJoinsEitherWay(t *testing.T) {
+	t.Setenv("COGMER_HOST", "claude")
+	got := strings.Join(strings.Fields(linkInvitationNext("Ben", "misty-canyon")), " ")
+	for _, want := range []string{"they are let in", "joins once they send a message in the session where they pasted the invitation's join command",
+		"or once they send /cogmer:room-join misty-canyon in a session"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the words after the link are %q, want %q", got, want)
+		}
+	}
+	if strings.Contains(got, "they join the room") {
+		t.Errorf("the words after the link say the colleague joins on confirming: %q", got)
+	}
+}
+
 // A user new to cogmer who opens an invitation accepts it with the tap that signs their first
 // run, and the machine that run made takes that acceptance once, and only from the run that made
 // its user's identity (D-404; D-397, a first run's records are signed by one passkey assertion).

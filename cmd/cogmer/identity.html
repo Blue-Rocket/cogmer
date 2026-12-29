@@ -349,7 +349,8 @@ function nextOf(){
   const n = (state && state.next) || {};
   if((n.step === 'offered' || n.step === 'accepted') && n.room) return {step: n.step, name: n.name || '', room: n.room, kept: !!n.kept, session: n.session || '', sessionRoom: n.sessionRoom || ''};
   return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited, kept: n.step === 'joining' && !!n.kept,
-    room: n.step === 'invite' ? (n.room || '') : '', roomId: n.step === 'invite' ? (n.roomId || '') : ''};
+    room: n.step === 'invite' || n.step === 'joining' ? (n.room || '') : '', roomId: n.step === 'invite' ? (n.roomId || '') : '',
+    runs: n.step === 'joining' ? (n.runs || '') : ''};
 }
 function showSteps(kind){
   const n = nextOf();
@@ -397,7 +398,7 @@ function linkView(){
   return `<div class="step"><h2>Send this link to ${esc(madeLink.name)}</h2>
       <p>Send it yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. The invitation can be answered for 30 days.</p>
       <div class="cmd"><code>${esc(madeLink.url)}</code><button type="button" data-copy="${esc(madeLink.url)}">Copy link</button></div>
-      <div class="row"><button type="button" id="linkDone">Done</button></div></div>`;
+      <div class="row"><button type="button" id="linkDone">I\u2019ve sent it</button></div></div>`;
 }
 function command(c){ return codex ? '$cogmer ' + c : '/cogmer:' + c; }
 function cmdLine(shown, copied){
@@ -448,14 +449,17 @@ function invitedTogetherView(n){
     ${state.offerHosted ? `<div class="card" style="margin-top:16px">${hostedPart('h2')}</div>` : ''}
     <button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>`;
 }
-// bringsIn is how the colleague at "joining" brings Claude in: from a session of theirs alone when their
-// reply named no host, from their hosted machine's page first when it or a certificate says a machine
-// of theirs is hosted, which a session of theirs on a computer can still do, and either way otherwise
-// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told before
-// admitting them).
-function bringsIn(n){
-  const session = 'from a session of theirs, with ' + command('room-join') + ' and the room\u2019s name';
-  if(n.runs === 'hosted') return 'from their hosted machine\u2019s page, whose buttons open Claude with that command filled in, or ' + session;
+// joinsWhen is how a session of the colleague's at "joining" comes into the room, true whichever way
+// they took, since this machine cannot tell: the session where they sent the invitation's join command
+// joins at their next message there (D-466, a session whose user sent the join with an invitation
+// before being let in joins the room once let in), and any other joins when they send the room's join
+// command in it. A reply that named no host leaves out the hosted machine's page, and one that names a
+// host, or a certificate that does, puts it first (D-465, a reply link says when the replier's machine
+// is hosted, and the inviting user is told before admitting them).
+function joinsWhen(n){
+  const join = command('room-join') + ' ' + n.room;
+  const session = 'once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a session';
+  if(n.runs === 'hosted') return 'once they open ' + n.room + ' on their hosted machine\u2019s page and press its button, which opens Claude with ' + join + ' filled in, or ' + session;
   if(n.runs === 'computer') return session;
   return session + ', or from their hosted machine\u2019s page';
 }
@@ -470,8 +474,8 @@ function stepsView(kind, n){
     invite: ['Your room is ready', 'Next, bring in someone to work with.'],
     reply: ['Almost there', 'One more step, once ' + name + ' answers.'],
     joining: n.kept
-      ? [Name + '\u2019s machine has the room', Name + ' brings Claude in ' + bringsIn(n) + '. This page moves on once a session of theirs is in the room.']
-      : [Name + ' can join now', 'Once their machine has the room, ' + name + ' brings Claude in ' + bringsIn(n) + '. This page moves on once they do.'],
+      ? [Name + '\u2019s machine has the room', 'A session of ' + name + '\u2019s joins ' + joinsWhen(n) + '. This page moves on once one is in the room.']
+      : [Name + ' can join now', 'Once their machine has the room, a session of theirs joins ' + joinsWhen(n) + '. This page moves on once one does.'],
     together: ['You are working together', Name + '\u2019s session and yours now share what each of you asks.'],
   };
   const out = [`<h1>${esc(heads[n.step][0])}</h1><p class="sub">${esc(heads[n.step][1])}</p><div class="steps">`];
@@ -563,7 +567,7 @@ function pendingCard(){
     ${doneText(p)}</div>`;
   if(p.failed) return `<div class="card stop"><h2>${esc(p.command)} did not complete</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
-  if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} is carried through</h2>
+  if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} comes with you</h2>
     <p style="margin:0">One tap makes your passkey, and the second, which signs for your new identity, also accepts it. The next page gives you the reply to send back to ${esc(p.from)}.
     Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} by itself, at your next message there.</p></div>`;
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
@@ -572,17 +576,24 @@ function pendingCard(){
     <p style="margin:0">The command you typed runs by itself in your session once your identity is made.</p></div>`;
 }
 
-// doneText is what a command typed before the identity existed printed, once it ran. The page links the
-// room it names, and points to the room page's Invite a colleague by link rather than to the command
-// that makes a link, since the room's page is where the user is, and nothing more needs typing for the
-// command to have done its work.
+// doneText is what a command typed before the identity existed did, once it ran, from what it printed.
+// The page keeps only what the user needs here: that the room is made and the session is in it, with
+// the room linked to its page, and any line that warns or explains. The room's identifier, and the
+// lines that tell the session how to pause, leave or stop for the day, which its assistant answers
+// from, are left out. The page points to the room page's Invite a colleague by link rather than to the
+// command that makes a link, since the room's page is where the user is, and nothing more needs
+// typing for the command to have done its work.
 function doneText(p){
   const lines = p.done.split('\n'), out = [];
   let room = '';
   for(let i = 0; i < lines.length; i++){
-    const watch = /^watch (\S+) at http:\/\/\S+\/room\/\S+$/.exec(lines[i].trim());
+    const line = lines[i].trim();
+    const made = /^created (?:the enclave )?(\S+)$/.exec(line);
+    if(made){ room = made[1]; out.push(`${esc(room)} is made, and your session is in it.`); continue; }
+    const watch = /^watch (\S+) at http:\/\/\S+\/room\/\S+$/.exec(line);
     if(watch){ room = watch[1]; out.push(`Watch it on <a href="/room/${encodeURIComponent(room)}">${esc(room)}'s page</a>.`); continue; }
-    if(/^invite a colleague, by the name you call them:$/.test(lines[i].trim()) && /cogmer[: ]room-invite/.test(lines[i + 1] || '')){ i++; continue; }
+    if(/^invite a colleague, by the name you call them:$/.test(line) && /cogmer[: ]room-invite/.test(lines[i + 1] || '')){ i++; continue; }
+    if(room && (/^[A-Za-z0-9_-]{40,}$/.test(line) || /^this session is now in /.test(line) || /^To (keep this session|stop )/.test(line))) continue;
     out.push(esc(lines[i]));
   }
   while(out.length && out[out.length - 1].trim() === '') out.pop();
