@@ -96,7 +96,7 @@ function card(lines) {
   // A record of where a machine runs is checked by the user's colleagues' machines (D-373).
   if (technical.some(([k]) => k === "It runs on")) {
     const n = document.createElement("p"); n.className = "card-note";
-    n.textContent = "Your colleagues' machines check where it runs before they take part with it.";
+    n.textContent = "Before your colleagues' machines share a room with it, they check whether it is a computer of yours or a machine an operator hosts.";
     top.append(n);
   }
   h.append(top);
@@ -377,7 +377,7 @@ function carried() {
   const kept = pendingAccept.get();
   if (!kept || !kept.record) return "";
   const words = invitationWords(kept);
-  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the tap that makes your identity also accepts it.`;
+  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the second tap, which signs for your new identity, also accepts it.`;
 }
 
 // approves is the page's one sentence before the tap that signs a first run, naming what the tap
@@ -556,11 +556,11 @@ async function continueWith(name, templates, hosted = false) {
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
         ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
       : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],
-        ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, shown above, and one of your machines adds it to your identity.", findPasskey]];
+        ["I already have a cogmer passkey", "On this device or your phone. It confirms that this machine, shown above, is yours, and one of your machines adds it to your identity.", findPasskey]];
     if (hosted) {
       head("Add a hosted machine", `Your new machine runs on a computer ${SITE} hosts. One tap of your cogmer passkey signs that, and then one of your machines adds it to your identity.`);
     } else if (remembered) {
-      head("Welcome back", "This browser remembers your cogmer passkey, so one tap signs where this machine runs, and then one of your machines adds it to your identity.");
+      head("Welcome back", "This browser remembers your cogmer passkey, so one tap confirms that this machine is yours, and then one of your machines adds it to your identity.");
     } else {
       head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.${carried()}`);
     }
@@ -644,7 +644,7 @@ async function main() {
       start("");
       return;
     }
-    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign where this machine runs. ${SAVE_ADVICE}`);
+    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it asks you to confirm that this machine is yours. ${SAVE_ADVICE}`);
     go.textContent = "Make my passkey";
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));

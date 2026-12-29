@@ -97,6 +97,10 @@ func confirmLinksInChrome(t *testing.T, hosted bool) {
 	if before != hosted {
 		t.Errorf("the reply's page says %q above the passkey's button: %v, want %v", hostLine, before, hosted)
 	}
+	meaning := hostedMeaning(room.RoomName, domain)
+	if shown, _ := eval[bool](inviter, `[...document.querySelectorAll("#notes p")].some((p) => p.textContent === `+jsString(meaning)+`)`); shown != hosted {
+		t.Errorf("the reply's page says %q: %v, want %v", meaning, shown, hosted)
+	}
 	inviter.click("the confirmation", `//button[normalize-space()="Yes, add them, with my passkey"]`)
 	inviter.waitFor("the page saying Ben is added", `document.body.innerText.includes("Ben is added to `+room.RoomName+`")`)
 	added, _ := eval[string](inviter, `document.getElementById("notes").innerText`)

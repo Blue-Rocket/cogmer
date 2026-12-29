@@ -352,10 +352,14 @@ func (d *Daemon) handleSharing(pause bool) http.HandlerFunc {
 			return
 		}
 		var err error
+		was := d.members.SessionPaused(sid)
 		if pause {
 			_, err = d.members.PauseSession(sid)
 		} else {
 			_, err = d.members.ResumeSession(sid)
+		}
+		if err == nil {
+			d.pageSharing.note(sid, was)
 		}
 		d.notify()
 		var already *AlreadyPausedError

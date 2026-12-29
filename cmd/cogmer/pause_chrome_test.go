@@ -58,6 +58,10 @@ func TestChromeAHostedPageShowsAPausedSessionWithNoButtons(t *testing.T) {
 	if strings.Contains(shown, "Paused") {
 		t.Errorf("the room's page says a session is paused before any is: %q", shown)
 	}
+	// A page with no button does not say "by typing", which would imply one.
+	if strings.Contains(shown, "by typing") || strings.Contains(shown, "Sharing: ") {
+		t.Errorf("the hosted page offers what it has no button for: %q", shown)
+	}
 	if n, _ := eval[int](b, buttons); n != 0 {
 		t.Errorf("the hosted page shows %d pause or resume buttons while the session shares", n)
 	}
@@ -114,7 +118,7 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 
 	const standing = `document.getElementById('standing').innerText`
 	b.waitFor("one Pause sharing button, on the latest turn, after the answer",
-		`document.querySelectorAll('button.pause').length === 1 && (() => { const t = `+latestTurnWith("THE LATEST ANSWER")+`; const b = t && t.querySelector('button.pause'); return !!b && b.textContent === 'Pause sharing' && !!(t.querySelector('.body').compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
+		`document.querySelectorAll('#feed button.pause').length === 1 && (() => { const t = `+latestTurnWith("THE LATEST ANSWER")+`; const b = t && t.querySelector('button.pause'); return !!b && b.textContent === 'Pause sharing' && !!(t.querySelector('.body').compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
 	for _, other := range []string{"AN OLDER ANSWER", "an older prompt", "the latest shared prompt", "A COLLEAGUE'S LATER TURN"} {
 		if has, _ := eval[bool](b, `!!(`+latestTurnWith(other)+`).querySelector('button')`); has {
 			t.Errorf("the turn %q carries a button", other)
@@ -123,8 +127,13 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 	if shown, _ := eval[string](b, standing); strings.Contains(shown, "Paused") {
 		t.Errorf("the page says a session is paused while it shares: %q", shown)
 	}
+	// The line under the room's name names the sharing session with its own Pause sharing, so that the
+	// button is found without scrolling to the latest turn.
+	sharingLine := "Sharing: your session on " + r.d.thisMachineName() + " that last shared “the latest shared prompt”."
+	b.waitFor("the line under the room's name with Pause sharing", standing+`.includes(`+jsString(sharingLine)+`) && !!document.querySelector('#standing button.pause') && `+
+		standing+`.includes('To pause or resume by typing')`)
 
-	b.click("the latest turn's Pause sharing", `//button[normalize-space()="Pause sharing"]`)
+	b.click("the latest turn's Pause sharing", `//main[@id="feed"]//button[normalize-space()="Pause sharing"]`)
 	machine := r.d.thisMachineName()
 	b.waitFor("the line under the room's name saying the session is paused, with its own Resume sharing",
 		standing+`.includes(`+jsString("Paused: your session on "+machine+" that last shared “the latest shared prompt”. Its later turns stay on that computer, and your colleagues’ turns still reach it.")+`) && !!document.querySelector('#standing button.resume')`)
@@ -147,7 +156,34 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 	if !r.sent("SHARED AFTER RESUMING") {
 		t.Fatal("a turn taken after resuming was not sent")
 	}
-	b.waitFor("the button on the new latest turn", `document.querySelectorAll('button.pause').length === 1 && !!(`+latestTurnWith("SHARED AFTER RESUMING")+`).querySelector('button.pause')`)
+	b.waitFor("the button on the new latest turn", `document.querySelectorAll('#feed button.pause').length === 1 && !!(`+latestTurnWith("SHARED AFTER RESUMING")+`).querySelector('button.pause')`)
+}
+
+// A session of the computer's in the room that has shared no turn yet has its line under the room's
+// name with Pause sharing, which pauses it, so that the commands said "by typing" sit beside a button
+// (D-462, pausing makes a session's turns private while the session goes on receiving its room).
+func TestChromeASessionWithNoTurnYetIsPausedFromTheLineUnderTheRoomsName(t *testing.T) {
+	r := newPauseRig(t)
+	r.colleagueSays("A COLLEAGUE'S TURN")
+	local := httptest.NewServer(r.d.LocalRoutes())
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
+	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
+	const standing = `document.getElementById('standing').innerText`
+	line := "Sharing: your session on " + r.d.thisMachineName() + ", which has shared no turn yet."
+	b.waitFor("the session's line with Pause sharing", standing+`.includes(`+jsString(line)+`) && !!document.querySelector('#standing button.pause') && `+
+		standing+`.includes('To pause or resume by typing')`)
+	b.click("Pause sharing under the room's name", `//div[@id="standing"]//button[normalize-space()="Pause sharing"]`)
+	deadline := time.Now().Add(10 * time.Second)
+	for !r.d.members.SessionPaused("mine") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !r.d.members.SessionPaused("mine") {
+		t.Fatal("Pause sharing under the room's name did not pause the session")
+	}
+	b.waitFor("the line saying the session is paused, with Resume sharing", standing+`.includes(`+
+		jsString("Paused: your session on "+r.d.thisMachineName()+", which has shared no turn yet.")+`) && !!document.querySelector('#standing button.resume')`)
 }
 
 // A cloud session's own page, which reaches the session directly, gives the session's latest turn the
@@ -169,11 +205,11 @@ func TestChromeACloudSessionsPagePausesTheSessionAndDisablesItsButtonsWhileAslee
 	b.open(link.URL)
 	b.click("the page's sign-in button", `//button[normalize-space()="Sign in with my passkey"]`)
 	b.waitFor("the session's turn with its Pause sharing button", `(() => { const t = `+latestTurnWith("THE CLOUD SESSION'S TURN")+`; return !!t && !!t.querySelector('button.pause'); })()`)
-	if n, _ := eval[int](b, `document.querySelectorAll('button.pause').length`); n != 1 {
+	if n, _ := eval[int](b, `document.querySelectorAll('#feed button.pause').length`); n != 1 {
 		t.Errorf("the cloud session's page shows %d Pause sharing buttons, want 1", n)
 	}
 
-	b.click("the turn's Pause sharing", `//button[normalize-space()="Pause sharing"]`)
+	b.click("the turn's Pause sharing", `//main[@id="feed"]//button[normalize-space()="Pause sharing"]`)
 	deadline := time.Now().Add(15 * time.Second)
 	for !c.d.members.SessionPaused(sid) && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
@@ -326,7 +362,7 @@ func TestChromeEveryDeliberateClickOnResumeSharingResumesTheSession(t *testing.T
 	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
 	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
 	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
-	b.waitFor("the Pause sharing button", `document.querySelectorAll('button.pause').length === 1`)
+	b.waitFor("the Pause sharing button", `document.querySelectorAll('#feed button.pause').length === 1`)
 
 	const top = `document.querySelector('#standing button.resume')`
 	onTurn := `(` + latestTurnWith("THE LATEST ANSWER") + `).querySelector('button.resume')`
@@ -344,7 +380,7 @@ func TestChromeEveryDeliberateClickOnResumeSharingResumesTheSession(t *testing.T
 			shown, _ := eval[string](b, `document.body.innerText`)
 			t.Fatalf("%s did not resume the session; the page shows %q", what, shown)
 		}
-		b.waitFor("the page showing the session sharing", `document.querySelectorAll('button.pause').length === 1 && !`+top)
+		b.waitFor("the page showing the session sharing", `document.querySelectorAll('#feed button.pause').length === 1 && !`+top)
 	}
 
 	// Paused by typing, and resumed by a click as soon as the button shows.

@@ -443,6 +443,11 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 	return a
 }
 
+// hostedMeaning is what a colleague's hosted machine means for the user who lets them in to room.
+func hostedMeaning(room, domain string) string {
+	return fmt.Sprintf("That means the newest turns of %s, yours included, are kept on a server the operator of %s runs, and that operator can read them.", room, domain)
+}
+
 func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	peer, _, claimed := parsePairing(p.Peer)
 	a := linkAsk{Kind: linkKindReply}
@@ -464,8 +469,12 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	// Where the colleague's machine runs is said before the passkey's tap, as the hosted sign-up
 	// promises its user, from the reply's own word, which the operator's certificate confirms once
 	// their machine joins (D-465).
+	// What hosting means for the inviting user is said in no more words than the hosting disclosure
+	// gives the hosted user: the room's newest turns are kept on a server the domain's operator runs,
+	// which that operator can read.
 	if p.HostedBy != "" {
-		a.Notes = append(a.Notes, fmt.Sprintf("%s's machine is hosted by %s.", inv.Label, p.HostedBy))
+		a.Notes = append(a.Notes, fmt.Sprintf("%s's machine is hosted by %s.", inv.Label, p.HostedBy),
+			hostedMeaning(inv.RoomName, p.HostedBy))
 	}
 	a.Notes = append(a.Notes, fmt.Sprintf("You made this invitation for %s %s ago.", inv.Label, roughDuration(now.Sub(inv.Made))))
 	if claimed != "" && claimed != inv.Label {

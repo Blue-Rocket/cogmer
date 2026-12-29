@@ -657,7 +657,7 @@ async function claimMachineNow() {
   async function form() {
     const inv = claiming.invitation;
     const carried = inv && inv.room
-      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the tap that makes your identity also accepts it.', 'sub carried')]
+      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the second tap, which signs for your new identity, also accepts it.', 'sub carried')]
       : [];
     show(el('p', 'Asking your machine for what your passkey signs…', 'sub'), ...carried);
     next(await claimStep('/identity/passkey/create', { displayName: '', machineName: 'hosted' }));

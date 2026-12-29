@@ -683,8 +683,9 @@ func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *te
 			}
 			a.use(t)
 			line := "Ben's machine is hosted by " + domain + "."
-			if ask := a.d.previewLink(reply, now); slices.Contains(ask.Notes, line) != hosted {
-				t.Errorf("confirming the reply says %q, want the line %q only for a hosted machine", ask.Notes, line)
+			meaning := "That means the newest turns of " + room.RoomName + ", yours included, are kept on a server the operator of " + domain + " runs, and that operator can read them."
+			if ask := a.d.previewLink(reply, now); slices.Contains(ask.Notes, line) != hosted || slices.Contains(ask.Notes, meaning) != hosted {
+				t.Errorf("confirming the reply says %q, want the lines %q and %q only for a hosted machine", ask.Notes, line, meaning)
 			}
 			added, err := a.d.actOnLink(reply, now)
 			if err != nil {

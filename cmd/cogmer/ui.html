@@ -93,6 +93,7 @@
   #standing p{margin:0 0 6px}
   #standing .paused,#standing .letin{color:var(--fg);font-weight:600}
   #standing p.paused{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--warn)}
+  #standing p.sharingNow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
   #standing .commands{font-size:12px}
   .sharing{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;margin-top:6px;font-size:12px;color:var(--dim)}
   .sharing .pausedNote{color:var(--warn)}
@@ -503,13 +504,24 @@ function read(path){
     const el=(tag,text,cls)=>{ const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e; };
     const code=t=>el('code',t);
     const sessions=state.sessionsInRoom||0, paused=state.pausedSessions||0, parts=[];
-    // While a session shares there is no line here, and its latest turn carries the button that pauses
-    // it. Each paused session of the machine whose page this is has a line of its own, named by its
-    // machine and the start of the last prompt it shared, with a button that resumes it where the page
-    // can pause. A session of the user's on another machine that answers is shown paused with no button.
-    (state.ownSessions||[]).filter(s=>s.paused).forEach(s=>{
+    // Each session of the machine whose page this is has a line of its own, named by its machine and
+    // the start of the last prompt it shared, so that its button is found without scrolling and before
+    // the session has a turn to carry one. A paused session's line says it is paused, with a button that
+    // resumes it where the page can pause; a sharing session's line has the button that pauses it, as its
+    // latest turn does, and only where the page can pause, since it asks nothing of a reader who cannot.
+    // A session of the user's on another machine that answers is shown paused with no button.
+    (state.ownSessions||[]).forEach(s=>{
+      const which=s.shared?' that last shared \u201c'+s.shared+'\u201d.':', which has shared no turn yet.';
+      if(!s.paused){
+        if(!CAN_PAUSE) return;
+        const p=el('p',undefined,'sharingNow');
+        p.append(el('span','Sharing: your session on '+s.machine+which));
+        p.append(sharingControls(s,state,false));
+        parts.push(p);
+        return;
+      }
       const p=el('p',undefined,'paused');
-      const span=el('span','Paused: your session on '+s.machine+(s.shared?' that last shared \u201c'+s.shared+'\u201d.':', which has shared no turn yet.')
+      const span=el('span','Paused: your session on '+s.machine+which
         +' Its later turns stay '+(VIEW?'there':'on that computer')+', and your colleagues\u2019 turns still reach it.');
       p.append(span);
       if(CAN_PAUSE) p.append(sharingControls(s,state,true));
@@ -521,7 +533,9 @@ function read(path){
     });
     if(sessions>0||paused>0){
       const p=el('p',undefined,'commands'); p.id='sharingHint';
-      p.append('To pause or resume by typing, run ',code('/cogmer:room-pause'),' or ',code('/cogmer:room-resume'),' in the session, and ',code('/cogmer:room-leave'),
+      // "By typing" is said only beside a button that pauses or resumes.
+      const buttons=CAN_PAUSE&&(state.ownSessions||[]).length>0;
+      p.append(buttons?'To pause or resume by typing, run ':'To pause or resume, run ',code('/cogmer:room-pause'),' or ',code('/cogmer:room-resume'),' in the session, and ',code('/cogmer:room-leave'),
         ' to stop it sending and receiving. In Codex, type ',code('$cogmer room-pause'),', ',code('$cogmer room-resume'),' or ',code('$cogmer room-leave'),'.');
       parts.push(p);
     }else if(CAN_ACT&&!state.removed){
