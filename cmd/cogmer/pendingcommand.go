@@ -231,18 +231,23 @@ func keepCommandForIdentity(in taskIntent) bool {
 	return true
 }
 
-// keptWords is what the gate says of a command the daemon kept for the identity. A create is not run
-// when the tap that signs for the identity also accepts a colleague's invitation, since the user came to
-// join that colleague's room (dropKeptCreate), so the words say so before the create is dropped, which is the
-// only time this session is told anything.
+// keptWords is what the gate says of a command the daemon kept for the identity. A user a colleague
+// invited joins with the invitation's join command, whose session joins by itself once they are let in
+// (D-466, a session whose user sent the join with an invitation before being let in joins the room once
+// let in), so a create's words send such a user there. A create is not run when the tap that signs for
+// the identity also accepts a colleague's invitation, since the user came to join that colleague's room
+// (dropKeptCreate), so the words say so before the create is dropped, which is the only time this
+// session is told anything.
 func keptWords(op string) string {
 	s := "The page asks for your passkey, and makes one if you have none. Once your identity\n" +
 		"is made, this command runs by itself for this session, and the page shows what it did.\n" +
 		"Nothing more is typed here.\n"
 	if op == "create" {
-		s += "\nIf the tap that signs for your identity also accepts a colleague's invitation, no room is\n" +
-			"made, since you are joining their room: send them the reply the invitation's page\n" +
-			"gives you, and once they let you in, send /cogmer:room-join with their room's name.\n"
+		s += "\nIf a colleague invited you, you are joining their room rather than making one: paste the\n" +
+			"join command from their invitation's page, /cogmer:room-join with the invitation link, into\n" +
+			"the session you want in the room. That session joins by itself once they let you in.\n" +
+			"If the tap that signs for your identity accepts their invitation anyway, no room is made\n" +
+			"here, and the page says how to bring Claude in.\n"
 	}
 	return commandText(s)
 }

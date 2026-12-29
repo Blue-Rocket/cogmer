@@ -67,8 +67,65 @@ func TestChromeTheIdentityPageMakesTheFirstInvitationLink(t *testing.T) {
 	if shown, _ := eval[bool](br, `!!document.querySelector('button[data-copy^="https://sign."]')`); !shown {
 		t.Error("the link was gone after the page asked the daemon again")
 	}
-	br.click("Done", `//button[@id="linkDone"]`)
+	// The button beside the link says what pressing it means: the user has sent the link.
+	if label, _ := eval[string](br, `document.getElementById("linkDone").textContent`); label != "I\u2019ve sent it" {
+		t.Errorf("the button that puts the link away reads %q", label)
+	}
+	br.click("I've sent it", `//button[@id="linkDone"]`)
 	if shown, _ := eval[bool](br, `!!document.querySelector('button[data-copy^="https://sign."]')`); shown {
-		t.Error("the link is still shown after Done")
+		t.Error("the link is still shown after I've sent it")
+	}
+}
+
+// Once the inviting user lets a colleague in, the identity page says how a session of the colleague's
+// comes into the room in words true whichever way the colleague took, since the inviting machine
+// cannot tell: the session where they pasted the invitation's join command joins at their next
+// message there, and any other joins when they send the room's join command in it (D-466, a session
+// whose user sent the join with an invitation before being let in joins the room once let in). A reply
+// that named a host puts the hosted machine's page first, and one that named none leaves it out (D-465,
+// a reply link says when the replier's machine is hosted, and the inviting user is told before
+// admitting them).
+func TestChromeTheInvitingUsersPageSaysHowTheColleaguesSessionJoinsEitherWay(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		a, b, _, pb, room := linkPair(t)
+		if hosted {
+			c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
+			b.d.id.Chain.Custody = &c
+		}
+		now := time.Now()
+		invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+			t.Fatal(err)
+		}
+		a.d.background.Wait()
+		_, _, base := useTestRelay(t)
+		site := newCloudPageSite(t, base)
+		local := httptest.NewServer(a.d.LocalRoutes())
+		t.Cleanup(local.Close)
+		t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+
+		br := openChrome(t, site)
+		br.open(local.URL + "/identity")
+		br.waitFor("the step after letting Ben in", `document.body.textContent.includes("Ben can join now") || document.body.textContent.includes("Ben’s machine has the room")`)
+		sub, _ := eval[string](br, `document.querySelector(".sub").innerText`)
+		for _, want := range []string{"once they send a message in the session where they pasted the invitation’s join command",
+			"or once they send /cogmer:room-join " + room.RoomName + " in a session"} {
+			if !strings.Contains(sub, want) {
+				t.Errorf("hosted %v: the step after letting Ben in reads %q, want %q", hosted, sub, want)
+			}
+		}
+		if first := "joins once they open " + room.RoomName + " on their hosted machine’s page"; strings.Contains(sub, first) != hosted {
+			t.Errorf("hosted %v: the step after letting Ben in reads %q, want the hosted machine's page first only for a hosted reply", hosted, sub)
+		}
+		if strings.Contains(sub, "brings Claude in") || (!hosted && strings.Contains(sub, "hosted machine")) {
+			t.Errorf("hosted %v: the step after letting Ben in reads %q", hosted, sub)
+		}
 	}
 }

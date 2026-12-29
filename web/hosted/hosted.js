@@ -18,7 +18,7 @@ import {
 } from './session.js';
 import { openMachines } from './machines.js';
 import { elsewhereReader, where } from './elsewhere.js';
-import { checkDistribution, addCogmerStep } from './distribution.js';
+import { checkDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 // The page reaches the relay, the wake host and the account service through its own origin, which
 // the operator's edge proxy forwards, so that its files name no domain and its policy allows only
@@ -658,7 +658,7 @@ async function claimMachineNow() {
   async function form() {
     const inv = claiming.invitation;
     const carried = inv && inv.room
-      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the second tap, which signs for your new identity, also accepts it.', 'sub carried')]
+      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' comes with you: the second tap, which signs for your new identity, also accepts it.', 'sub carried')]
       : [];
     show(el('p', 'Asking your machine for what your passkey signs…', 'sub'), ...carried);
     next(await claimStep('/identity/passkey/create', { displayName: '', machineName: 'hosted' }));
@@ -840,9 +840,7 @@ function pluginStep() {
   addCogmerStep(add, null, start);
   machineDistribution().then((dist) => { if (dist) addCogmerStep(add, dist, start); });
   const net = document.createElement('p');
-  net.append('In Claude Code on the web, the environment\u2019s network access has to allow ',
-    Object.assign(document.createElement('code'), { textContent: '*.' + DOMAIN }),
-    '. On a Team or Enterprise plan, an owner allows the same entry in the organization\u2019s network allowlist.');
+  networkStep(net, DOMAIN);
   const then = document.createElement('p');
   then.textContent = 'The new session then gives you a link where your passkey approves it, and joins the room once you do. It has worked when this page says a session of yours is in this room, and that session\u2019s turns appear here.';
   const ok = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Done, hide this' });

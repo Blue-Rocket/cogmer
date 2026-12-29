@@ -19,7 +19,7 @@ func TestTheNextStepFollowsHowFarAUserHasGot(t *testing.T) {
 		"no identity yet, which the command that needs one handles": {journey{}, ""},
 		"a peer not verified":              {journey{HasUser: true, Peers: 1, Unverified: "Bob"}, "/cogmer:peer-forget Bob and inviting them again with /cogmer:room-invite Bob"},
 		"a peer, no room":                  {journey{HasUser: true, Peers: 1, Verified: 1}, "/cogmer:room-create"},
-		"a room of one":                    {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true}, "/cogmer:room-invite"},
+		"a room of one":                    {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},
 		"a room with a colleague":          {journey{HasUser: true, Peers: 1, Verified: 1, InRoom: true, Others: true}, ""},
 		"a passkey user with no colleague": {journey{HasUser: true}, "make a room with /cogmer:room-create."},
 		"a passkey user alone in a room":   {journey{HasUser: true, InRoom: true}, "/cogmer:room-invite <what you call them>, which gives you a link"},

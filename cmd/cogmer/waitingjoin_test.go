@@ -110,10 +110,15 @@ func TestOnlyTheSessionThatSentTheJoinWithTheInvitationJoinsOnceLetIn(t *testing
 	if !strings.Contains(ctx, "This session joined the room "+room.RoomName) {
 		t.Errorf("the session was not told it joined:\n%s", ctx)
 	}
-	if !b.d.members.PromptWithheld("asked", "p2") {
-		t.Error("the prompt the user wrote before knowing the session was in the room is not withheld")
+	// The prompt at which the session joins is shared with the room as any later one is, and the
+	// prompts before the let-in are not.
+	if b.d.members.PromptWithheld("asked", "p2") {
+		t.Error("the prompt at which the session joined is withheld")
 	}
-	if holds(t, b, room, "THE PROMPT THAT JOINS") || holds(t, b, room, "BEFORE BEING LET IN") {
+	if !holds(t, b, room, "THE PROMPT THAT JOINS") {
+		t.Error("the prompt at which the session joined did not reach the room")
+	}
+	if holds(t, b, room, "BEFORE BEING LET IN") || holds(t, b, room, "BEFORE ACCEPTING") {
 		t.Error("a prompt written before the session was in the room reached the room")
 	}
 	if ctx := promptAs(t, b, "asked", "p3", "AFTER JOINING"); strings.Contains(ctx, "joined the room") {

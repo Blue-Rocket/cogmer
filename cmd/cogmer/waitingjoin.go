@@ -356,13 +356,13 @@ func (d *Daemon) joinWaiting(id *Identity, w waitingJoin, o Offer, offered bool)
 }
 
 // joinedNotice is what the session that joined is told at the prompt that joined it, for the model to
-// pass on. That prompt and its answer are not sent to the room, since the user wrote them before
-// knowing the session was in it.
+// pass on. That prompt and its answer are shared with the room as every later turn is, since the user
+// chose this session for the room when they sent the join command in it.
 func joinedNotice(room, from string) string {
 	from = noticeName(from)
 	return "<cogmer-notice>\nThis session joined the room " + room + ": " + from + " let the user in, and the user asked for this session" +
-		" to join when they sent the join command with " + from + "'s invitation. This message of the user's and your answer to it" +
-		" are not shared with the room; the user's next message and your answers from then on are. Tell the user in one line" +
+		" to join when they sent the join command with " + from + "'s invitation. This message of the user's, your answer to it" +
+		" and the turns from then on are shared with the room. Tell the user in one line" +
 		" that this session is in " + room + " now.\n</cogmer-notice>\n"
 }
 

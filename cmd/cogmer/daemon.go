@@ -527,8 +527,9 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// nothing injected, nothing shared (§12a).
 	room, ok := d.members.RoomForSession(req.SessionID)
 	// A session whose user sent the join command with an invitation link joins the room at its first
-	// prompt after the user is let in (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), and that prompt and its
-	// answer stay out of the room, since the user wrote them before knowing the session was in it.
+	// prompt after the user is let in (D-466, a session whose user sent the join with an invitation
+	// before being let in joins the room once let in), and that prompt is shared with the room as any
+	// other is, since the user chose the session for the room when they sent the join command there.
 	joined := ""
 	if !ok {
 		room, joined, ok = d.joinWaitingSession(req.SessionID, time.Now())
@@ -564,10 +565,9 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 
 	// A paused session's prompt is not stored, nor are its images, and its answer is withheld
 	// too, whenever it arrives; colleagues' turns are still offered below (D-462, pausing makes
-	// a session's turns private while the session goes on receiving its room). The prompt that
-	// joined a waiting session is withheld the same way.
+	// a session's turns private while the session goes on receiving its room).
 	paused := d.members.SessionPaused(req.SessionID)
-	withheld := paused || joined != ""
+	withheld := paused
 	if withheld {
 		if err := d.members.WithholdPrompt(req.SessionID, req.PromptID); err != nil {
 			log.Printf("USER_PROMPT session=%.8s: recording the withheld prompt failed: %v", req.SessionID, err)
@@ -716,9 +716,8 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	confirmed := d.confirmDelivery(store, req, host, t)
 	// An answer captured while the session is paused, or to a prompt it took while paused, is never
-	// sent (D-462, pausing makes a session's turns private), nor is the answer to the prompt at which a
-	// waiting session joined (D-466, a session whose user sent the join with an invitation joins the
-	// room once let in); what either showed of delivery is still recorded above.
+	// sent (D-462, pausing makes a session's turns private); what it showed of delivery is still
+	// recorded above.
 	if d.members.SessionPaused(req.SessionID) || d.members.PromptWithheld(req.SessionID, req.PromptID) {
 		if confirmed {
 			keepTranscriptCursor(store, req.SessionID, t)

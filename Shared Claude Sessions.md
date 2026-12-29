@@ -907,6 +907,11 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
+The page says what such a command did in the words the user needs there: that the room is made or
+joined and the session is in it, with the room linked to its page, and the next step. It leaves out
+the room's identifier and the lines that tell the session's assistant how to pause, leave or stop for
+the day, so that the user reads what happened without the room's identifier or text meant for the assistant.
+
 A join command given an invitation link, typed before the identity exists, opens the page with the
 invitation carried in, and the page's first screen names the invitation by who sent it and its room.
 The passkey's tap that signs for the new identity, after the tap that makes the passkey, also accepts
@@ -931,9 +936,9 @@ A user who has accepted a colleague's invitation and is not let in yet is shown 
 colleague, so that they know the next act is the colleague's.
 
 The page of a user who let a colleague in says the two are working together only once a session of
-the colleague's is in the room, and until then that the colleague's machine has the room and the
-colleague brings Claude in, so that a user is never told their colleague's assistant shares their
-turns while no session of the colleague's is there.
+the colleague's is in the room, and until then that the colleague's machine has the room and how a
+session of the colleague's joins, so that a user is never told their colleague's assistant shares
+their turns while no session of the colleague's is there.
 
 Once a session of that user's has joined the colleague's room, the page lists as done that the
 colleague invited them, that the colleague let them in and that their session joined, so that the
@@ -953,7 +958,7 @@ that makes the same link in a session in the room, so that a user's first invita
 a session and no copying out of a terminal.
 
 The link the step made stays on the page while the step after it waits for the colleague's reply,
-until the user says they are done with it, so that moving on to the next step does not take away a
+until the user says they have sent it, so that moving on to the next step does not take away a
 link the user has not sent yet.
 
 The daemon's page sends the user to the page where the passkey signs. That page asks first
@@ -2171,8 +2176,12 @@ the passkey, which signs for the new identity once the first has made the passke
 invitation, so that a colleague's first contact with cogmer can be the invitation itself.
 
 Every page between the invitation and that tap says that the invitation, named by who sent it and
-its room, is carried through, and the tap's own page names it the same way, so that a colleague
+its room, comes with the user, and the tap's own page names it the same way, so that a colleague
 accepts an invitation knowing which one.
+
+An invitation's page says in one line what cogmer does, with a link to the start page, before
+anything asks for a passkey, so that a colleague who has never heard of cogmer knows what they are
+being invited to.
 
 Somebody new to cogmer who chooses a computer of their own from an invitation is shown, in place on
 the invitation's page, two lines, each with a button that copies it: the line that installs cogmer
@@ -2189,6 +2198,13 @@ The page of an accepted invitation shows sending the reply as the step for now, 
 reply as its main action, and bringing Claude in as the step for after the inviting user lets the
 colleague in, apart from it, so that a colleague does not try to join before they are let in.
 
+The page of an accepted invitation, reloaded or opened again from the invitation's link, shows where
+the invitation stands as the colleague's machine knows it, and says that if the inviting user cancels
+the invitation rather than letting the colleague in, the page changes no further and the inviting user
+can send a new invitation. It never says its link
+cannot be read, so that a colleague waiting to be let in is not told their invitation is invalid
+because the page was reloaded.
+
 Accepting an invitation is joining the room, pending the inviting user's confirmation. From the
 moment the colleague accepts, the room is on the room list of the machine that accepted, as joining
 and waiting for the inviting user to let them in, and every page of that machine shows it so, so
@@ -2202,10 +2218,10 @@ session in the room. A colleague who accepted on another of their machines finds
 machine's pages as let in, with how to bring Claude in.
 
 No session joins a room by accepting an invitation or by being let in alone, because a session
-started for other work must never be tied to a room. Bringing Claude in is the colleague's one
-remaining step, and the page of the reply, the colleague's pages and the inviting user's page after
-confirming each say how: on a computer, the join command sent in a session there, and on a hosted
-machine's page, buttons that open Claude Code on the web or Cowork with that command filled in.
+started for other work must never be tied to a room. The page of the reply and the colleague's pages
+say how a session of the colleague's comes in: on a computer, the session where the colleague sent the
+join command with the invitation's link, or the join command sent in a session there, and on a hosted machine's page,
+buttons that open Claude Code on the web or Cowork with that command filled in.
 
 A session on a computer where the colleague sent the join command with the invitation's link, before
 being let in, joins the room at its first prompt after the inviting user lets them in, and no other
@@ -2227,8 +2243,9 @@ A session that has been in a room by the time the inviting user lets the colleag
 is told so at its next prompt, with how to join from another session, so that a session never carries
 one room's conversation into another.
 
-The prompt at which a session joins, and its answer, stay out of the room, and the session is told
-that it joined, since the user wrote that prompt before knowing the session was in the room.
+The prompt at which a session joins, and its answer, are shared with the room as every later turn of
+the session is, and the session is told that it joined, since the user chose that session for the room
+when they sent the join command in it.
 
 The page of the reply and the colleague's machine's page say where the session that sent the join
 command stands: joining once let in, joining at its next prompt with what to do if it was closed, in
@@ -2284,6 +2301,12 @@ once, that the user let the colleague in and at what time, and whether a session
 has taken part in the room yet, and is told once more when the colleague's first turn reaches it, so
 that the user's assistant never offers to invite a colleague who is already in, nor says they have
 not joined. A session that joined the room after the colleague was let in is told neither.
+
+Until a session of the colleague's has taken part, the notice also says how one joins, in words true
+whichever way the colleague took, since the user's machine cannot tell: the session where the colleague
+pasted the invitation's join command joins at their next message there, and any other session of theirs
+joins when they send the room's join command in it. The user's assistant then never tells the user that
+the colleague has a command left to send.
 
 While a reply is awaited, the inviting user's room status and the room's page say that the
 colleague was invited by link and the reply is awaited, the page with a button that cancels the
@@ -2997,8 +3020,9 @@ on another of their machines is in the room, the page says where that session is
 
 The buttons of a hosted machine's page that open Claude follow the one-time step that lets them
 work, in the start page's words: adding cogmer to the user's Claude account from the marketplace the
-user's domain publishes, named with a button that copies it, and allowing the operator's domain in
-the network access of a Claude Code environment. The step is a section the
+user's domain publishes, named with a button that copies it, and allowing the operator's domain where
+each host takes it, which in Claude Code on the web is the network access of the environment the
+session uses, and in Cowork the allowed domains. The step is a section the
 user can close once it is done, so that a user who works only in a browser is told it where they
 need it and is not shown it again after.
 
@@ -3532,9 +3556,16 @@ operator can read, in no more words than the hosting disclosure gives the hosted
 inviting user decides knowing what admitting the colleague exposes.
 
 Confirming a reply offers, beside the passkey's button and plainly secondary to it, a button that
-declines it, which signs and sends nothing and says that the colleague was not added and can be sent a
-new invitation, so that an inviting user told where the colleague's turns would be kept, or anything
-else unusual, can decline as the hosted sign-up promises they can.
+declines it, so that an inviting user told where the colleague's turns would be kept, or anything else
+unusual, can decline as the hosted sign-up promises they can.
+
+Declining a reply signs nothing, sends nothing and records nothing of the reply's sender, since only a
+confirmation verifies a colleague, so that declining costs the inviting user no passkey's tap.
+
+Declining leaves the invitation open to later replies, so the page then says "Not added. To stop the
+link working, cancel the invitation on your room page", where cancelling an invitation is offered,
+with a link to that page when the invitation was made on the inviting user's computer, so that the
+inviting user knows how to end the invitation.
 
 A reply that names a host other than the replying user's own domain is refused, since only the
 operator of a user's own domain hosts their machines, so that a reply cannot name a host it could only
@@ -3545,10 +3576,13 @@ closed list of who is in the room, when the colleague's reply said their machine
 certificate from that domain's operator for a machine of theirs counts there, so that a user who
 admitted a colleague on that word learns that it is not confirmed.
 
-After confirming a reply, the reply's page and the inviting user's identity page name a session on
-the colleague's computer as the one way they bring Claude in when the reply names no host, and put
-the hosted machine's page first when the reply or an operator's certificate names one, so that the
-inviting user can tell the colleague what to do.
+After confirming a reply, the reply's page and the inviting user's identity page say how a session of
+the colleague's joins, in words true whichever way the colleague took, since the inviting user's
+machine cannot tell: the session where the colleague pasted the invitation's join command joins at
+their next message there, and any other joins when they send the room's join command in it. The two
+pages put the hosted machine's page first when the reply or an operator's certificate names one, and leave it out
+when the reply names no host, so that the inviting user never tells a colleague to send a command
+their session does not need.
 
 A link establishes a colleague who is new and never replaces the key of one the user has,
 because a message saying "I set up again, here is my new link" is the one a channel carries
@@ -3796,8 +3830,9 @@ to.
 
 A user whom a colleague invited is told, wherever they can land, to make no room of their own:
 the start page says above every way in, and again in the steps of each, to start from the invitation
-link instead; the install script and the start command, typed with no identity yet, say to paste the
-join command from the invitation's page; and the start command names the invitation and never the
+link instead; the install script, the start command and the room command, typed with no identity yet,
+say to paste the join command from the invitation's page, and the session where they paste it joins
+the room by itself once they are let in; and the start command names the invitation and never the
 room command when a session on the machine has sent the join command with one. An invited user's
 room is the colleague's, and a room of their own made while the invitation waits would be one
 nobody else is in.

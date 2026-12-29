@@ -42,7 +42,10 @@ obstacle.
 **A link, for a colleague they have not verified.** Give the link whole, on a line of
 its own, and say in a sentence that they send it to that colleague themselves in a chat or
 email they already share, that the colleague sends a reply link back the same way, and that
-opening the reply and confirming it admits the colleague. Do not shorten or rewrite the link.
+opening the reply and confirming it admits the colleague. If the user asks how the colleague then
+joins, answer from the output: a session of theirs joins once they send a message in the session
+where they pasted the invitation's join command, or once they send the room's join command in a
+session, and nothing more is needed from the user. Do not shorten or rewrite the link.
 
 **No link, in a cloud session.** A cloud session makes no invitation link, and the output
 says where the user makes one: their hosted machine's page, with an address for this room

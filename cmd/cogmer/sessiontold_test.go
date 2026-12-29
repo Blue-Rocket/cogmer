@@ -93,7 +93,7 @@ func TestASessionIsToldItIsPausedAndOfAChangeOnThePageAndNoneOfItReachesTheRoom(
 	// Its turn is shared, with the transcript holding what the hook gave it, and the room receives
 	// the prompt the user typed and the assistant's answer, and none of cogmer's words.
 	hookPost(t, r.d, "/hook/stop", stopReq{Host: "claude", SessionID: "mine", PromptID: "p4",
-		TranscriptPath: transcriptTurn(t, "SHARED AFTER THE PAGE RESUMED", resumed, "THE SHARED ANSWER"),
+		TranscriptPath:       transcriptTurn(t, "SHARED AFTER THE PAGE RESUMED", resumed, "THE SHARED ANSWER"),
 		LastAssistantMessage: "THE SHARED ANSWER"})
 	if !r.sent("SHARED AFTER THE PAGE RESUMED") || !r.sent("THE SHARED ANSWER") {
 		t.Fatal("the turn after the resume was not shared")
@@ -141,6 +141,9 @@ func TestASessionIsToldOnceThatItsUserLetAColleagueInAndOnceWhenTheyTakePart(t *
 	name := firstNonEmpty(a.d.members.Label(ben.id), PeerName(ben.id))
 	letIn := "Your user let " + name + " in to this session's room at "
 	noneYet := "No session of " + name + "'s has taken part in the room yet"
+	// The user's machine cannot tell which way the colleague will join, so the notice names both and
+	// never that the colleague must send a command (D-466).
+	eitherWay := "joins once they send a message in the session where they pasted the invitation's join command, or once they send the room's join command in a session"
 	takesPart := "A session of " + name + "'s now takes part in this session's room"
 
 	if got := prompt(a.d, "mine", "p0"); strings.Contains(got, "<cogmer-notice>") {
@@ -152,7 +155,7 @@ func TestASessionIsToldOnceThatItsUserLetAColleagueInAndOnceWhenTheyTakePart(t *
 		t.Fatal(err)
 	}
 	told := prompt(a.d, "mine", "p1")
-	if !strings.Contains(told, letIn) || !strings.Contains(told, noneYet) || strings.Count(told, letIn) != 1 {
+	if !strings.Contains(told, letIn) || !strings.Contains(told, noneYet) || !strings.Contains(told, eitherWay) || strings.Count(told, letIn) != 1 {
 		t.Fatalf("the first prompt after the user let a colleague in was told:\n%s", told)
 	}
 	// Until the transcript shows the notice, it is told again, as a colleague's turn is offered again.
@@ -221,5 +224,40 @@ func TestASessionThatJoinedAfterTheColleagueWasLetInIsNotToldOfIt(t *testing.T) 
 	got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "late", PromptID: "l1", Prompt: "hello", CWD: "/tmp"})["context"].(string)
 	if strings.Contains(got, "<cogmer-notice>") {
 		t.Errorf("a session that joined after the colleague was let in was told:\n%s", got)
+	}
+}
+
+// A session of the inviting user's in the room is told at its next prompt that the user let in a
+// colleague whose reply link the user confirmed on the reply's page, as the user does for a colleague
+// they invited by link, and not only for one they invited by command (D-467, a session is told at its
+// next prompt what its user changed about its room outside it) (D-404, an invitation link and its
+// reply verify two colleagues over a channel they trust, with no call).
+func TestASessionIsToldOfAColleagueLetInByConfirmingTheirReply(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	if err := a.d.members.BindSession("mine", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	prompt := func(id string) string {
+		t.Helper()
+		got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: id, Prompt: "prompt " + id, CWD: "/tmp"})["context"].(string)
+		return got
+	}
+	if got := prompt("p0"); strings.Contains(got, "<cogmer-notice>") {
+		t.Fatalf("a session in a room nobody was let in to was told:\n%s", got)
+	}
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
+		t.Fatal(err)
+	}
+	if told := prompt("p1"); !strings.Contains(told, "Your user let Ben in to this session's room at ") {
+		t.Fatalf("the first prompt after the user confirmed Ben's reply was told:\n%s", told)
 	}
 }

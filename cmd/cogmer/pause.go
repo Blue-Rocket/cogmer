@@ -130,8 +130,7 @@ func (m *Membership) WithholdPrompt(sessionID, promptID string) error {
 	return err
 }
 
-// PromptWithheld reports whether a prompt is the one a session last withheld, while paused or by
-// joining at it. A database that cannot be read answers that it is.
+// PromptWithheld reports whether a prompt is the one a session last withheld while paused. A database that cannot be read answers that it is.
 func (m *Membership) PromptWithheld(sessionID, promptID string) bool {
 	if promptID == "" {
 		return false

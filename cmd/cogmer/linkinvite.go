@@ -395,6 +395,10 @@ type linkAsk struct {
 	Notes    []string `json:"notes,omitempty"`
 	Refused  string   `json:"refused,omitempty"`
 	RoomName string   `json:"roomName,omitempty"`
+	// RoomPage is, for a reply, the room's page on the computer that made the invitation, where its
+	// user cancels the invitation, which the page names when they decline the reply instead of
+	// confirming it.
+	RoomPage string `json:"roomPage,omitempty"`
 	// Accepted is, for an invitation this machine's user accepted already, what the page shows in place
 	// of asking again: the reply to send while the inviting user has not let them in, or that they are
 	// in (D-464, accepting an invitation by link is a pending join). The machine issues no challenge for
@@ -458,6 +462,7 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 		return a
 	}
 	a.RoomName = inv.RoomName
+	a.RoomPage = d.roomPageOf(inv.RoomName)
 	a.Ask = fmt.Sprintf("Add %s to %s?", inv.Label, inv.RoomName)
 	if err := d.checkReply(inv, peer); err != nil {
 		a.Refused = err.Error()
@@ -820,11 +825,19 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
 	d.inBackground(func() { d.deliverPending(peer) })
 	log.Printf("link: added %s to %s by link", inv.Label, inv.RoomName)
 	d.notify()
-	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: p.HostedBy != ""}
-	if !d.isTask() && hostingStamp(d.homeDirectory()) == "" {
-		res.RoomPage = "http://" + addr() + "/room/" + url.PathEscape(inv.RoomName)
-	}
+	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: p.HostedBy != "", RoomPage: d.roomPageOf(inv.RoomName)}
 	return res, nil
+}
+
+// roomPageOf is the address of the page of the room named roomName on the computer that made an
+// invitation to it, for a reply's page, which leads there once the reply is confirmed or declined. Only a browser that signed for this machine asks it what to
+// ask, and a computer's machine is signed for on its own page at its loopback address, so the
+// browser is on that computer. A hosted machine or a cloud session gives none.
+func (d *Daemon) roomPageOf(roomName string) string {
+	if d.isTask() || hostingStamp(d.homeDirectory()) != "" {
+		return ""
+	}
+	return "http://" + addr() + "/room/" + url.PathEscape(roomName)
 }
 
 func (d *Daemon) findInvitationLocked(all map[string]linkInvitation, p linkPayload, now time.Time) (linkInvitation, error) {
@@ -1129,10 +1142,21 @@ func writeLinkInvitation(w io.Writer, r Room, name string) {
 	fmt.Fprintf(w, "You have no colleague called %s, so here is an invitation link for them to %s.\n", name, r.RoomName)
 	fmt.Fprintf(w, "Send it to %s yourself, in a chat or email you already share with them, where you know it is them:\n\n", name)
 	fmt.Fprintf(w, "  %s\n\n", res.URL)
-	fmt.Fprintf(w, "It is no secret, and it admits nobody by itself. When %s opens it they get a reply link to send back\n", name)
-	fmt.Fprintln(w, "the same way. Open their reply, and confirm it only if it reached you from them in that same chat")
-	fmt.Fprintln(w, "or email, and they join the room. The invitation can be answered for 30 days. Someone new to")
-	fmt.Fprintln(w, "cogmer starts from the same link.")
+	fmt.Fprint(w, linkInvitationNext(name, r.RoomName))
+}
+
+// linkInvitationNext is what the room-invite command says after an invitation link of what happens
+// next. The inviting user's machine cannot tell whether the colleague will send the invitation's join
+// command in a session, which joins by itself once they are let in (D-466, a session whose user sent
+// the join with an invitation before being let in joins the room once let in), or the room's join
+// command later, so it says what is true either way.
+func linkInvitationNext(name, room string) string {
+	return fmt.Sprintf("It is no secret, and it admits nobody by itself. When %s opens it they get a reply link to send back\n", name) +
+		"the same way. Open their reply, and confirm it only if it reached you from them in that same chat\n" +
+		"or email, and they are let in. A session of theirs then joins once they send a message in the\n" +
+		commandText(fmt.Sprintf("session where they pasted the invitation's join command, or once they send /cogmer:room-join %s\n", room)) +
+		"in a session. The invitation can be answered for 30 days. Someone new to cogmer starts from\n" +
+		"the same link.\n"
 }
 
 // hostedRoomPage is the address of the room named roomName on the page of a hosted machine of

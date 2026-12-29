@@ -215,7 +215,8 @@ type identityState struct {
 // link here, whose room the colleague has not offered yet, is "accepted" (D-464, accepting an
 // invitation by link is a pending join). Name is whom the invitation is
 // for, or the colleague, as the user sees them, and Room is the offered room's name, which the
-// command to join it needs, or at "invite" the name of the room the page invites to. It says nothing
+// command to join it needs, at "joining" the name of the room the colleague was let in to, which the
+// command a session of theirs joins with names, or at "invite" the name of the room the page invites to. It says nothing
 // else about the rooms, so that the page is given only what it shows and what it acts on.
 type nextStepView struct {
 	Step string `json:"step"`
@@ -392,7 +393,7 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 		return nextStepView{Step: "room"}
 	}
 	own := map[string]bool{d.id.User: true, d.id.PeerID: true}
-	var admitted, kept string
+	var admitted, kept, admittedRoom, keptRoom string
 	for _, r := range rooms {
 		for _, u := range d.members.RoomMachineUsers(r.RoomID) {
 			if own[u] {
@@ -405,24 +406,24 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 				return nextStepView{Step: "together", Name: d.members.shownAs([]string{u})[u], Invited: d.invitedBy(r.RoomID, u, own, now)}
 			}
 			if kept == "" {
-				kept = u
+				kept, keptRoom = u, r.RoomName
 			}
 		}
 		if admitted == "" {
 			guests, _ := d.members.Guests(r.RoomID)
 			for _, g := range guests {
 				if !own[g] {
-					admitted = g
+					admitted, admittedRoom = g, r.RoomName
 					break
 				}
 			}
 		}
 	}
 	if kept != "" {
-		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{kept})[kept], Kept: true, Runs: d.colleagueRuns(kept, now)}
+		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{kept})[kept], Room: keptRoom, Kept: true, Runs: d.colleagueRuns(kept, now)}
 	}
 	if admitted != "" {
-		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{admitted})[admitted], Runs: d.colleagueRuns(admitted, now)}
+		return nextStepView{Step: "joining", Name: d.members.shownAs([]string{admitted})[admitted], Room: admittedRoom, Runs: d.colleagueRuns(admitted, now)}
 	}
 	if made, _ := d.linksWaiting(now); len(made) > 0 {
 		sort.Slice(made, func(i, j int) bool { return made[i].Invitation < made[j].Invitation })

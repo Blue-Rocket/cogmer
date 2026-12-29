@@ -62,3 +62,16 @@ export function addCogmerStep(p, dist, start) {
   const link = Object.assign(document.createElement('a'), { textContent: 'the start page', href: start, target: '_blank', rel: 'noopener' });
   p.append('Add cogmer’s marketplace, which ', link, ' names, then add Cogmer from it.');
 }
+
+// networkStep fills p with the step that lets a Claude session reach the user's domain: the one entry,
+// *.<domain>, which covers every name cogmer reaches there, and where each host takes it. Claude Code
+// on the web takes it in the settings of the environment the session uses. Cowork takes it among the
+// allowed domains, which a Pro or Max plan sets in Cowork's network settings and an owner of a Team or
+// Enterprise plan under Organization settings, Capabilities, for every member, in the words of the
+// README for Cowork.
+export function networkStep(p, domain) {
+  p.textContent = '';
+  p.append('Allow ', Object.assign(document.createElement('code'), { textContent: '*.' + domain }),
+    ', one entry for everything cogmer reaches. In Claude Code on the web, allow it in the network access of the environment the session uses. ' +
+    'In Cowork, add it to your account’s allowed domains in Cowork’s network settings, or, on a Team or Enterprise plan, an owner allows it under Organization settings, Capabilities.');
+}

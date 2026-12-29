@@ -33,17 +33,18 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 
 // A colleague on a hosted machine confirms an invitation as one on a computer does, and the inviting
 // user is told before the tap that the colleague's machine is hosted by the colleague's domain, and
-// after it that the colleague brings Claude in from their hosted machine's page (D-465).
+// after it that a session of the colleague's joins from their hosted machine's page first (D-465).
 func TestChromeTellsTheInvitingUserBeforeTheTapThatTheColleaguesMachineIsHosted(t *testing.T) {
 	confirmLinksInChrome(t, true, false)
 }
 
 // The inviting user told that the colleague's machine is hosted can decline the reply with a button
-// beside the passkey's, which is not the page's main button: the passkey signs nothing, the inviting
-// machine records nothing, and the page says the colleague was not added and can be invited again
-// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told before
-// admitting them).
-func TestChromeTheInvitingUserCanDeclineAReplyAndNothingIsSignedOrRecorded(t *testing.T) {
+// beside the passkey's, which is not the page's main button: the passkey signs nothing, the page sends
+// nothing, the inviting machine records nothing and the invitation still waits, and the page says that
+// cancelling the invitation on the room's page stops the link working, with a link to that page (D-465,
+// a reply link says when the replier's machine is hosted, and the inviting user is told before admitting
+// them).
+func TestChromeTheInvitingUserCanDeclineAReplyAndNothingIsSignedOrSent(t *testing.T) {
 	confirmLinksInChrome(t, true, true)
 }
 
@@ -83,6 +84,12 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	remember(colleague, b)
 	colleague.waitFor("the colleague's machine saying what to ask",
 		`document.body.innerText.includes("Join `+room.RoomName+`") && document.body.innerText.includes("Yes, it is from them, with my passkey")`)
+	// The invitation says in a line what cogmer does, and links the start page, before anything asks
+	// for a passkey.
+	what, _ := eval[string](colleague, `(() => { const w = document.getElementById("what"); return w && !w.hidden ? w.innerText + " " + w.querySelector("a").href : ""; })()`)
+	if !strings.Contains(what, "cogmer puts you and your colleagues in one conversation") || !strings.Contains(what, "https://"+testDomain+"/start") {
+		t.Errorf("the invitation's page says %q of what cogmer is", what)
+	}
 	colleague.click("the confirmation", `//button[normalize-space()="Yes, it is from them, with my passkey"]`)
 	colleague.waitFor("the reply to send back", `document.body.innerText.includes("Send this reply back")`)
 	reply, err := eval[string](colleague, `document.getElementById("replyLink").textContent`)
@@ -117,13 +124,21 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 		if !secondary {
 			t.Error("the reply's page does not show Don’t add them after the passkey's button, as a button that is not the main one")
 		}
+		// Every request the page could send from here on is counted, through its connection to the
+		// machine and through fetch.
+		if _, err := eval[bool](inviter, `(() => { window.sentAfterDecline = 0; const V = window.cogmerPoll.ViewConn.prototype;
+			for (const m of ["get", "ask"]) { const f = V[m]; if (f) V[m] = function (...x) { window.sentAfterDecline++; return f.apply(this, x); }; }
+			const ff = window.fetch; window.fetch = function (...x) { window.sentAfterDecline++; return ff.apply(this, x); }; return true; })()`); err != nil {
+			t.Fatal(err)
+		}
 		inviter.click("declining", `//button[normalize-space()="Don’t add them"]`)
-		inviter.waitFor("the page saying Ben was not added", `document.body.innerText.includes("Not added to `+room.RoomName+`")`)
-		shown, _ := eval[string](inviter, `document.body.innerText`)
-		for _, want := range []string{"your passkey signed nothing, nothing was sent", "you can send them a new invitation"} {
-			if !strings.Contains(shown, want) {
-				t.Errorf("once declined the page says %q, want it to say %q", shown, want)
-			}
+		inviter.waitFor("the page saying Ben was not added", `document.getElementById("ask").innerText === "Not added"`)
+		if shown, _ := eval[string](inviter, `document.getElementById("declined").innerText`); shown != "To stop the link working, cancel the invitation on your room page." {
+			t.Errorf("once declined the page says %q", shown)
+		}
+		page, err := eval[string](inviter, `(() => { const a = document.querySelector("#declined a"); return a && a.innerText === "your room page" ? a.href : ""; })()`)
+		if want := "http://" + addr() + "/room/" + room.RoomName; err != nil || page != want {
+			t.Errorf("once declined the page links %q (%v) as the room page, want %q", page, err, want)
 		}
 		if visible, _ := eval[bool](inviter, `document.getElementById("passkey").offsetParent !== null`); visible {
 			t.Error("once declined the page still offers the passkey's button")
@@ -132,8 +147,14 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 			t.Errorf("Chrome's authenticator gave %d assertions after declining, want none (%v)", held, err)
 		}
 		time.Sleep(500 * time.Millisecond)
+		if sent, err := eval[int](inviter, `window.sentAfterDecline`); err != nil || sent != 0 {
+			t.Errorf("the page sent %d requests after declining, want none (%v)", sent, err)
+		}
 		if a.d.members.IsVerified(b.d.id.User) || a.d.members.IsGuest(room.RoomID, b.d.id.User) {
 			t.Error("the inviting machine recorded the colleague after the reply was declined")
+		}
+		if made, _ := a.d.linksWaiting(time.Now()); len(made) != 1 {
+			t.Errorf("the room's page shows %+v as waiting once the reply was declined, want the invitation still waiting", made)
 		}
 		return
 	}
@@ -142,9 +163,17 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	}
 	inviter.click("the confirmation", `//button[normalize-space()="Yes, add them, with my passkey"]`)
 	inviter.waitFor("the page saying Ben is added", `document.body.innerText.includes("Ben is added to `+room.RoomName+`")`)
+	// The inviting machine cannot tell whether Ben sent the invitation's join command in a session,
+	// which joins by itself, so the page says what is true either way, with the hosted machine's page
+	// first when the reply named a host, and never that a command is the one step left.
 	added, _ := eval[string](inviter, `document.getElementById("notes").innerText`)
-	if way := "Ben brings Claude in from their hosted machine’s page"; strings.Contains(added, way) != hosted || strings.Contains(added, "in a session on their computer") == hosted {
-		t.Errorf("once Ben is added the page says %q, want the one way Ben brings Claude in", added)
+	for _, want := range []string{"once they send a message in the session where they pasted the invitation’s join command", "send /cogmer:room-join " + room.RoomName + " in a session"} {
+		if !strings.Contains(added, want) {
+			t.Errorf("once Ben is added the page says %q, want %q", added, want)
+		}
+	}
+	if way := "once they open " + room.RoomName + " on their hosted machine’s page"; strings.Contains(added, way) != hosted || strings.Contains(added, "one step left") {
+		t.Errorf("once Ben is added the page says %q, want the hosted machine's page named only when the reply named a host", added)
 	}
 	// The page leads back to the room's page on the inviting computer, and no longer shows what to
 	// check before the tap.
@@ -312,11 +341,11 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	if claimed != "" {
 		whose = claimed + "\u2019s invitation to " + room.RoomName
 	}
-	carried := capitalize(whose) + " is carried through"
+	carried := capitalize(whose) + " comes with you"
 	br.open(local.URL + "/identity")
 	// The computer's own first screen names the invitation it carries, before anything is pressed.
 	br.waitFor("the computer's first screen naming the invitation", `!!document.getElementById("carried") && !!document.getElementById("make")`)
-	if first, _ := eval[string](br, `document.getElementById("carried").innerText`); !strings.Contains(first, "invitation to "+room.RoomName+" is carried through") ||
+	if first, _ := eval[string](br, `document.getElementById("carried").innerText`); !strings.Contains(first, "invitation to "+room.RoomName+" comes with you") ||
 		!strings.Contains(first, "joins "+room.RoomName+" by itself") ||
 		!strings.Contains(first, "One tap makes your passkey, and the second, which signs for your new identity, also accepts it.") {
 		t.Errorf("the computer's first screen says %q", first)
@@ -435,6 +464,15 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	}
 	if p := mustParseLink(t, invitation); p.Machine != h.d.id.PeerID || p.Room != h.room.RoomID {
 		t.Fatalf("the link names machine %s and room %s, want the hosted machine and its room", p.Machine, p.Room)
+	}
+	// The card says how a session of the colleague's then joins, either way they take, and its button
+	// beside the link says what pressing it means.
+	card, _ := eval[string](inviter, `document.getElementById("invite").innerText`)
+	for _, want := range []string{"they are let in. A session of theirs then joins once they send a message in the session where they pasted the invitation’s join command, or once they send /cogmer:room-join " + h.room.RoomName + " in a session",
+		"I’ve sent it"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("the room's invitation card reads %q, want %q", card, want)
+		}
 	}
 
 	remember := func(br *chromeBrowser, user, credential, machine string) {
@@ -575,7 +613,8 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 	// publishes the distribution its users install from beside the newest release's version).
 	br.waitFor("the step naming the domain's marketplace", `!!document.querySelector("#later details.pluginStep code.marketplace")`)
 	step, _ := eval[string](br, `(() => { const d = document.querySelector("#later details.pluginStep"); return d && d.open ? d.innerText : ""; })()`)
-	for _, want := range []string{"While you wait: add cogmer to Claude", "In Claude, open Settings, then Customize, then Plugins.", "Add cogmer’s marketplace, " + testMarketplace, "*." + testDomain, "Done, hide this"} {
+	for _, want := range []string{"While you wait: add cogmer to Claude", "In Claude, open Settings, then Customize, then Plugins.", "Add cogmer’s marketplace, " + testMarketplace, "*." + testDomain,
+		"In Claude Code on the web, allow it in the network access of the environment the session uses.", "In Cowork, add it to your account’s allowed domains in Cowork’s network settings", "Done, hide this"} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the step while waiting reads %q, want it open and saying %q", step, want)
 		}
@@ -596,4 +635,27 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 	if kept, _ := eval[string](br, `localStorage.getItem("cogmer.pluginAdded")`); kept != "1" {
 		t.Errorf("the browser keeps %q for the step, want that it is done", kept)
 	}
+
+	// The address names the invitation once it is accepted, so that the page reloaded while the user
+	// waits reads the invitation again and says where it stands, rather than calling its link unreadable.
+	if hash, _ := eval[string](br, `location.hash.slice(1)`); hash != linkFragment(invitation) {
+		t.Errorf("the accepted invitation's page is at #%s, want the invitation's own fragment", hash)
+	}
+	if _, err := eval[bool](br, `window.beforeReload = true; location.reload(); true`); err != nil {
+		t.Fatal(err)
+	}
+	br.waitFor("the reloaded page showing where the invitation stands", `!window.beforeReload && (document.body.innerText.includes("cancels the invitation instead") || document.body.innerText.includes("not a cogmer"))`)
+	if shown, _ := eval[string](br, `document.body.innerText`); strings.Contains(shown, "not a cogmer") || !strings.Contains(shown, "cancels the invitation instead, nothing more happens here") {
+		t.Errorf("the reloaded page says %q", shown)
+	}
+	// A page opened at #resume once nothing is kept says to open the invitation again, and never calls
+	// its link unreadable.
+	br.open("about:blank")
+	br.open(signBase(testDomain) + "/i#resume")
+	br.waitFor("the page with nothing kept", `document.getElementById("ask").innerText !== "Reading the link…"`)
+	if shown, _ := eval[string](br, `document.body.innerText`); strings.Contains(shown, "not a cogmer") || !strings.Contains(shown, "Open your invitation link again") {
+		t.Errorf("a page at #resume with nothing kept says %q", shown)
+	}
+	br.open(signBase(testDomain) + "/i#" + linkFragment(invitation))
+	br.waitFor("the reply to send back again", `document.body.innerText.includes("Send this reply back")`)
 }

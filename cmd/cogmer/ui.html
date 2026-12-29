@@ -659,10 +659,10 @@ function read(path){
   function renderInvite(){
     const parts=[];
     if(inviteMade){
-      parts.push(node('p','Send this link to '+inviteMade.name+' yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. When '+inviteMade.name+' opens it, they get a reply link to send back the same way. Open their reply, and confirm it with your passkey only if it reached you from them in that same chat or email, and they join the room. The invitation can be answered for 30 days.'));
+      parts.push(node('p','Send this link to '+inviteMade.name+' yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. When '+inviteMade.name+' opens it, they get a reply link to send back the same way. Open their reply, and confirm it with your passkey only if it reached you from them in that same chat or email, and they are let in. A session of theirs then joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send /cogmer:room-join '+roomTitle+' in a session. The invitation can be answered for 30 days.'));
       const code=node('code',inviteMade.url,'link');
       const copy=button('Copy link',()=>navigator.clipboard.writeText(inviteMade.url).then(()=>{copy.textContent='Copied';},()=>{copy.textContent='Select the link to copy it';}));
-      parts.push(code,copy,button('Done',()=>{inviteMade=null; renderInvite();}));
+      parts.push(code,copy,button('I\u2019ve sent it',()=>{inviteMade=null; renderInvite();}));
     }else if(inviteOpen){
       // The field's label is the question it answers, so that a screen reader names the field by it.
       const p=node('label','What do you call the colleague you are inviting? The link is made for that name.'); p.htmlFor='inviteName'; p.style.display='block'; p.style.margin='0 0 8px';

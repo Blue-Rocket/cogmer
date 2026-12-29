@@ -83,7 +83,7 @@ nothing. Do not run the command again.
 
 If the output says that this session joins the room by itself once the colleague lets the user in,
 say so in one or two lines: the session joins at the user's first message after being let in, no
-other session of theirs does, the message that joins it is not shared with the room, and if they
+other session of theirs does, the message that joins it is shared with the room, and if they
 close this session first, nothing joins and they send the join command with the room's name in the
 session they want. Do not run the command again for it, and do not suggest making a room.
 
