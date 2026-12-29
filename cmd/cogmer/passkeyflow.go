@@ -87,8 +87,8 @@ type passkeyPage struct {
 	// (D-397).
 	Retires *Removal `json:"retires,omitempty"`
 	// Invitation is the fragment of the invitation link a join kept for the identity was sent with,
-	// which the signing page carries into the first run, so that the tap that makes the identity
-	// accepts it (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), with the one assertion a first run's records are signed by (D-397).
+	// which the signing page carries into the first run, so that the tap that signs for the
+	// identity accepts it (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), with the one assertion a first run's records are signed by (D-397).
 	Invitation string `json:"invitation,omitempty"`
 	Error      string `json:"error,omitempty"`
 }

@@ -276,8 +276,9 @@ CREATE TABLE IF NOT EXISTS session_rooms (
   -- paused session still receives its colleagues' turns (D-462, pausing makes a
   -- session's turns private while the session goes on receiving its room).
   paused_at  TEXT,
-  -- The last prompt this session took while paused. Its answer is never sent, even
-  -- when the session resumes before the answer is captured.
+  -- The last prompt this session withheld, taken while paused or the one it joined
+  -- the room at. Its answer is never sent, even when the session resumes before the
+  -- answer is captured. Whether the session is paused is paused_at alone.
   withheld_prompt TEXT
 );`
 

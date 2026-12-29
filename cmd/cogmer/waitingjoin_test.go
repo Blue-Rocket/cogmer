@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -291,7 +292,7 @@ func TestTheHookScriptHandsAWaitingSessionsPromptToTheDaemon(t *testing.T) {
 }
 
 // A join sent with an invitation link before the identity existed carries the invitation to the
-// signing page, and is not run once the identity is made, since the same tap accepted the invitation
+// signing page, and is not run once the identity is made, since the tap that signed for the identity accepted the invitation
 // and the session waits for the let-in; on a machine added to an identity that exists, the page links
 // to the invitation's page instead (D-466; D-394, a command typed on a computer before the identity
 // exists runs once the identity is made).
@@ -340,6 +341,11 @@ func TestAJoinSentWithAnInvitationBeforeTheIdentityWaitsForTheLetIn(t *testing.T
 		}
 		if !accepting && (p == nil || p.Link == "" || !strings.Contains(p.Done, "Accept")) {
 			t.Errorf("with no acceptance, the page is given %+v, want a link to the invitation's page", p)
+		}
+		// The invitation's page asks this machine first, so that the invitation is accepted where the
+		// session waits.
+		if !accepting && p != nil && !strings.HasSuffix(p.Link, "&machine="+url.QueryEscape(m.d.id.PeerID)) {
+			t.Errorf("the invitation's page is linked as %q, naming no machine that opened it", p.Link)
 		}
 	}
 }
@@ -405,5 +411,93 @@ func TestAWaitingJoinFromALinkDatedLaterExpires(t *testing.T) {
 	}
 	if got := waitingJoinsIn(dir, now.Add(linkInvitationTTL+time.Hour)); len(got) != 0 {
 		t.Errorf("a request from a link dated later than now outlived the invitation's life: %+v", got)
+	}
+}
+
+// acceptElsewhere is b's user accepting the invitation on another machine of theirs and a's user
+// letting them in: b holds what the user's lists bring it, the inviting user verified by link and the
+// offer of the room, and no acceptance of its own.
+func acceptElsewhere(t *testing.T, a, b *machine, inv linkPayload) {
+	t.Helper()
+	letIn(t, a, b, inv)
+	if err := os.Remove(filepath.Join(b.d.homeDirectory(), linkAwaitingFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.d.acceptedInvitation(inv.Room, a.d.id.User, time.Now()); ok {
+		t.Fatal("the machine still holds the acceptance")
+	}
+	if _, offered := b.d.members.FindOffer(inv.Room); !offered {
+		t.Fatal("the inviting user's offer did not reach the machine")
+	}
+}
+
+// A session whose user accepted the invitation on another of their machines joins nothing, though the
+// user's lists show the inviting user verified by link and the inviting user's offer reached its
+// machine, since that verification is the colleague's and names no invitation: a link the user pasted
+// and never confirmed would otherwise put the session in the room. It is told once, at its next
+// prompt, that the invitation was not accepted on this machine and what to send, and its request ends
+// (D-466, a session whose user sent the join with an invitation before being let in joins the room
+// once let in).
+func TestAWaitingSessionIsToldWhenTheInvitationWasAcceptedElsewhereAndJoinsNothing(t *testing.T) {
+	a, b, room, inv := waitingPair(t, "asked")
+	acceptElsewhere(t, a, b, inv)
+	if b.d.members.VerifiedBy(a.d.id.User) != verifiedByLink {
+		t.Fatal("the inviting user is not verified by link")
+	}
+	ctx := promptAs(t, b, "asked", "e1", "ACCEPTED ELSEWHERE")
+	if _, bound := boundTo(b, "asked"); bound {
+		t.Fatal("the session joined with no acceptance of this invitation on its machine")
+	}
+	for _, want := range []string{"let the user in to " + room.RoomName, "did not accept", "invitation on this machine",
+		"they send the join command with " + room.RoomName + " in this session"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("the session was told %q, want it to say %q", ctx, want)
+		}
+	}
+	if w := waitingFor(b.d.homeDirectory(), "asked", time.Now()); len(w) != 0 {
+		t.Errorf("the session's request still stands once it was told: %+v", w)
+	}
+	if ctx := promptAs(t, b, "asked", "e2", "AGAIN"); ctx != "" {
+		t.Errorf("the session was told again:\n%s", ctx)
+	}
+	if _, bound := boundTo(b, "asked"); bound {
+		t.Fatal("the session joined at a later prompt")
+	}
+	// Another session, which never asked, is told nothing.
+	if ctx := promptAs(t, b, "other", "o1", "OTHER"); ctx != "" {
+		t.Errorf("a session that never asked was told %q", ctx)
+	}
+}
+
+// A session is not told it was let in on an offer of the room from anybody but the inviting user.
+func TestAWaitingSessionIsNotToldOfAnOfferFromAnotherSender(t *testing.T) {
+	a, b, room, _ := waitingPair(t, "asked")
+	if err := b.d.members.RecordOffer(Offer{RoomID: room.RoomID, RoomName: room.RoomName, Host: b.d.id.User, Endpoint: a.addr}); err != nil {
+		t.Fatal(err)
+	}
+	if ctx := promptAs(t, b, "asked", "x1", "OTHER SENDER"); ctx != "" {
+		t.Errorf("the session was told %q of an offer from somebody other than the inviting user", ctx)
+	}
+	if w := waitingFor(b.d.homeDirectory(), "asked", time.Now()); len(w) != 1 {
+		t.Errorf("the session's request is %+v, want it standing", w)
+	}
+}
+
+// The page the join command opens names, after the invitation, the machine that opened it, which the
+// page asks first; a reply's page names none, since it asks first the machine the reply names (D-466).
+func TestTheJoinCommandsPageNamesTheMachineThatOpenedIt(t *testing.T) {
+	a, b, _, inv := waitingPair(t, "asked")
+	invitation := linkURL("cogmer.test", inv)
+	page, err := linkPageOpenedBy("other.test", invitation, b.d.id.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://sign.other.test/i#" + linkFragment(invitation) + "&machine=" + url.QueryEscape(b.d.id.PeerID); page != want {
+		t.Errorf("the command opens %s, want %s", page, want)
+	}
+	res := letIn(t, a, b, inv)
+	reply, err := linkPageOpenedBy("other.test", res.Reply, b.d.id.PeerID)
+	if err != nil || strings.Contains(reply, "machine=") {
+		t.Errorf("a reply's page is %q (%v), want no machine named", reply, err)
 	}
 }

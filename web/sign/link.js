@@ -3,14 +3,14 @@
 // they trust, with no call). The link is after #, so the domain's server never receives it. The
 // page confirms the link with the opener's passkey on one of their machines this browser
 // remembers, which is the only way a link is confirmed, and offers someone new to cogmer an
-// identity whose first tap also accepts the invitation (D-397, a first run's records are signed by
-// one passkey assertion). A command given a link opens this page among its user's domain's signing pages.
+// identity, whose passkey's second tap, which signs for the new identity, also accepts the
+// invitation (D-397, a first run's records are signed by one passkey assertion). A command given a link opens this page among its user's domain's signing pages.
 
 import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, askOrder, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readLink, question, askOrder, openedAt, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 import { readDistribution, addCogmerStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -43,8 +43,9 @@ function machinePage(s) {
 }
 
 // A page opened at #resume is the invitation its opener left to set an identity up, which the page
-// kept in this browser.
-let fragment = location.hash.slice(1);
+// kept in this browser. A page the join command opened names, after the link, the machine that opened
+// it, which the page asks first.
+let { fragment, opener } = openedAt(location.hash.slice(1));
 const resumed = fragment === 'resume';
 if (resumed) fragment = (pendingLink.get() || {}).fragment || '';
 
@@ -72,8 +73,8 @@ function copyButton(id, text) {
 
 // showComputer shows, in place, the two lines a user new to cogmer takes on a computer of their own:
 // the line that installs cogmer, for a computer without it, and the join command with this invitation,
-// for the session they want in the room. That session opens the page where the user's passkey makes
-// their identity and accepts this invitation with one tap, and joins the room by itself once the
+// for the session they want in the room. That session opens the page where one tap makes the user's
+// passkey and a second, which signs for their new identity, also accepts this invitation, and joins the room by itself once the
 // inviting user lets the user in (D-466, a join sent before being let in).
 // The install part shows once the page has read its domain's distribution, and links the start page,
 // which says how to install cogmer, when it has none.
@@ -95,7 +96,7 @@ function showComputer(link) {
   copyButton('copyJoin', join);
   copyButton('copyCodex', codex);
   const who = link.name || 'your colleague';
-  $('computerNext').textContent = 'That session opens a page where your passkey makes your identity and accepts this invitation with the same tap, and then gives you the reply to send back to ' + who +
+  $('computerNext').textContent = 'That session opens a page where one tap makes your passkey and the second, which signs for your new identity, also accepts this invitation. The page then gives you the reply to send back to ' + who +
     '. Once ' + who + ' lets you in, that session joins ' + (link.roomName || 'the room') + ' by itself, and no other session of yours does.';
   $('computer').hidden = false;
 }
@@ -285,7 +286,7 @@ function showReply(res, link) {
 // ask opens a session with each machine this browser remembers, in askOrder's order, until one tells
 // the page what to ask, and resolves to the open session and the answer, or null.
 async function ask(mem, link) {
-  for (const m of askOrder(mem.machines, link, MACHINES)) {
+  for (const m of askOrder(mem.machines, link, MACHINES, opener)) {
     if (!m.startsWith('ed25519:')) continue;
     let vc = null;
     let timer;
@@ -379,8 +380,27 @@ async function main() {
   if (a.ask.refused) { $('out').textContent = a.ask.refused; vc.close(); return; }
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';
+  // The inviting user can decline a reply, which the hosting disclosure promises a hosted colleague's
+  // inviter can do once told where the colleague's machine runs (D-465, a reply link says when the
+  // replier's machine is hosted, and the inviting user is told before admitting them). Declining
+  // signs nothing and sends nothing, so the machine records nothing (D-163, only a person's
+  // confirmation of a link records a verification, and a refused link records nothing).
+  if (link.kind === 'r') {
+    $('decline').hidden = false;
+    $('decline').onclick = () => {
+      vc.close();
+      $('passkey').hidden = true;
+      $('out').textContent = '';
+      $('notes').replaceChildren();
+      const room = a.ask.roomName || 'your room';
+      $('ask').textContent = 'Not added to ' + room;
+      note('You did not add the colleague who sent this reply, so your passkey signed nothing, nothing was sent, and they are not in ' + room +
+        '. If you want them in it later, you can send them a new invitation.', '');
+    };
+  }
   $('confirm').onclick = async () => {
     $('confirm').disabled = true;
+    $('decline').hidden = true;
     $('out').textContent = '';
     // A remembered passkey that fails to answer is named no more, so that the next try lets the
     // platform offer any passkey for the site.

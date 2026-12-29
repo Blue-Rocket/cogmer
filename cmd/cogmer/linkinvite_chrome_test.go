@@ -28,17 +28,26 @@ import (
 // link says when the replier's machine is hosted, and the inviting user is told before admitting
 // them).
 func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
-	confirmLinksInChrome(t, false)
+	confirmLinksInChrome(t, false, false)
 }
 
 // A colleague on a hosted machine confirms an invitation as one on a computer does, and the inviting
 // user is told before the tap that the colleague's machine is hosted by the colleague's domain, and
 // after it that the colleague brings Claude in from their hosted machine's page (D-465).
 func TestChromeTellsTheInvitingUserBeforeTheTapThatTheColleaguesMachineIsHosted(t *testing.T) {
-	confirmLinksInChrome(t, true)
+	confirmLinksInChrome(t, true, false)
 }
 
-func confirmLinksInChrome(t *testing.T, hosted bool) {
+// The inviting user told that the colleague's machine is hosted can decline the reply with a button
+// beside the passkey's, which is not the page's main button: the passkey signs nothing, the inviting
+// machine records nothing, and the page says the colleague was not added and can be invited again
+// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told before
+// admitting them).
+func TestChromeTheInvitingUserCanDeclineAReplyAndNothingIsSignedOrRecorded(t *testing.T) {
+	confirmLinksInChrome(t, true, true)
+}
+
+func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	a, b, pa, pb, room := linkPair(t)
 	if hosted {
 		c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
@@ -97,6 +106,40 @@ func confirmLinksInChrome(t *testing.T, hosted bool) {
 	if before != hosted {
 		t.Errorf("the reply's page says %q above the passkey's button: %v, want %v", hostLine, before, hosted)
 	}
+	meaning := hostedMeaning(room.RoomName, domain)
+	if shown, _ := eval[bool](inviter, `[...document.querySelectorAll("#notes p")].some((p) => p.textContent === `+jsString(meaning)+`)`); shown != hosted {
+		t.Errorf("the reply's page says %q: %v, want %v", meaning, shown, hosted)
+	}
+	if decline {
+		secondary, _ := eval[bool](inviter, `(() => { const d = document.getElementById("decline"), c = document.getElementById("confirm");
+			return d.offsetParent !== null && d.innerText.trim() === "Don’t add them" && !d.classList.contains("main") && c.classList.contains("main") &&
+				!!(c.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
+		if !secondary {
+			t.Error("the reply's page does not show Don’t add them after the passkey's button, as a button that is not the main one")
+		}
+		inviter.click("declining", `//button[normalize-space()="Don’t add them"]`)
+		inviter.waitFor("the page saying Ben was not added", `document.body.innerText.includes("Not added to `+room.RoomName+`")`)
+		shown, _ := eval[string](inviter, `document.body.innerText`)
+		for _, want := range []string{"your passkey signed nothing, nothing was sent", "you can send them a new invitation"} {
+			if !strings.Contains(shown, want) {
+				t.Errorf("once declined the page says %q, want it to say %q", shown, want)
+			}
+		}
+		if visible, _ := eval[bool](inviter, `document.getElementById("passkey").offsetParent !== null`); visible {
+			t.Error("once declined the page still offers the passkey's button")
+		}
+		if held, err := webauthnUses(inviter); err != nil || held != 0 {
+			t.Errorf("Chrome's authenticator gave %d assertions after declining, want none (%v)", held, err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		if a.d.members.IsVerified(b.d.id.User) || a.d.members.IsGuest(room.RoomID, b.d.id.User) {
+			t.Error("the inviting machine recorded the colleague after the reply was declined")
+		}
+		return
+	}
+	if visible, _ := eval[bool](inviter, `document.getElementById("decline").offsetParent !== null`); !visible {
+		t.Error("the reply's page offers no way to decline it")
+	}
 	inviter.click("the confirmation", `//button[normalize-space()="Yes, add them, with my passkey"]`)
 	inviter.waitFor("the page saying Ben is added", `document.body.innerText.includes("Ben is added to `+room.RoomName+`")`)
 	added, _ := eval[string](inviter, `document.getElementById("notes").innerText`)
@@ -119,6 +162,55 @@ func confirmLinksInChrome(t *testing.T, hosted bool) {
 		if held, err := webauthnUses(br); err != nil || held != 1 {
 			t.Errorf("Chrome's authenticator gave %d assertions, want the one tap (%v)", held, err)
 		}
+	}
+}
+
+// The invitation's page that the join command opens asks first the machine that opened it, when the
+// browser remembers it, rather than the machine the browser remembered last, so that the invitation is
+// accepted where the session that asked to join waits; opened with no machine named, it asks the
+// machine remembered last (D-466, a session whose user sent the join with an invitation before being
+// let in joins the room once let in). Here the machine remembered last is the inviting user's, whose
+// answer to its own invitation tells the two apart.
+func TestChromeTheInvitationsPageAsksTheMachineThatOpenedItFirst(t *testing.T) {
+	a, b, _, pb, room := linkPair(t)
+	_, _, base := useTestRelay(t)
+	for _, m := range []*machine{a, b} {
+		l := listenRelay(base, m.d.id.private, true)
+		t.Cleanup(func() { _ = l.Close() })
+		go m.d.ServeReads(l.View())
+		select {
+		case <-l.first:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a machine did not register with the relay")
+		}
+	}
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := newCloudPageSite(t, base)
+	br := openChrome(t, site)
+	br.importPasskey(pb.key, b.d.id.Passkey, "colleague")
+	br.open(invitation)
+	known, _ := json.Marshal(map[string]any{"user": b.d.id.User, "credential": b.d.id.Passkey, "machines": []string{b.d.id.PeerID, a.d.id.PeerID}})
+	if _, err := eval[any](br, `localStorage.setItem("cogmer.known", `+jsString(string(known))+`); location.reload(); true`); err != nil {
+		t.Fatal(err)
+	}
+	br.waitFor("the machine remembered last answering", `document.body.innerText.includes("this invitation is your own")`)
+
+	page, err := linkPageOpenedBy("example.test", invitation, b.d.id.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	br.open(strings.Replace(page, "https://sign.example.test", strings.SplitN(invitation, "/i#", 2)[0], 1))
+	br.waitFor("the machine that opened the page answering", `document.body.innerText.includes("Yes, it is from them, with my passkey")`)
+	if shown, _ := eval[string](br, `document.body.innerText`); strings.Contains(shown, "your own") {
+		t.Errorf("the page opened by a machine asked another first: %q", shown)
+	}
+	br.click("the confirmation", `//button[normalize-space()="Yes, it is from them, with my passkey"]`)
+	br.waitFor("the reply to send back", `document.body.innerText.includes("Send this reply back")`)
+	if _, ok := b.d.acceptedInvitation(room.RoomID, a.d.id.User, time.Now()); !ok {
+		t.Error("the invitation was not accepted on the machine that opened the page")
 	}
 }
 
@@ -163,8 +255,8 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	br := openChrome(t, site)
 	br.open(invitation)
 	br.waitFor("the choices for someone new to cogmer", `!document.getElementById("new").hidden`)
-	// The page says what the one tap makes and that the same tap accepts the invitation.
-	if shown, _ := eval[string](br, `document.getElementById("new").innerText`); !strings.Contains(shown, "The tap of your passkey that makes your identity also accepts this invitation.") {
+	// The page says that one tap makes the passkey and the second, which signs for the identity, accepts the invitation.
+	if shown, _ := eval[string](br, `document.getElementById("new").innerText`); !strings.Contains(shown, "One tap makes your passkey, and the second, which signs for your new identity, also accepts this invitation.") {
 		t.Errorf("the choices for someone new say %q", shown)
 	}
 	// A computer of their own is set up from the session they want in the room: the page shows, in
@@ -184,6 +276,9 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 		if got, _ := eval[string](br, `document.getElementById(`+jsString(id)+`).textContent`); got != want {
 			t.Errorf("the page shows %s as %q, want %q", id, got, want)
 		}
+	}
+	if next, _ := eval[string](br, `document.getElementById("computerNext").textContent`); !strings.Contains(next, "one tap makes your passkey and the second, which signs for your new identity, also accepts this invitation.") {
+		t.Errorf("the page says of the session's page %q", next)
 	}
 	if _, err := eval[bool](br, `navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }; true`); err != nil {
 		t.Fatal(err)
@@ -222,7 +317,8 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	// The computer's own first screen names the invitation it carries, before anything is pressed.
 	br.waitFor("the computer's first screen naming the invitation", `!!document.getElementById("carried") && !!document.getElementById("make")`)
 	if first, _ := eval[string](br, `document.getElementById("carried").innerText`); !strings.Contains(first, "invitation to "+room.RoomName+" is carried through") ||
-		!strings.Contains(first, "joins "+room.RoomName+" by itself") {
+		!strings.Contains(first, "joins "+room.RoomName+" by itself") ||
+		!strings.Contains(first, "One tap makes your passkey, and the second, which signs for your new identity, also accepts it.") {
 		t.Errorf("the computer's first screen says %q", first)
 	}
 	br.click("the computer's page's button", `//button[@id="make"]`)

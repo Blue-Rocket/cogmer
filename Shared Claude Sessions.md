@@ -909,14 +909,15 @@ what it did, so that the user does not type it a second time.
 
 A join command given an invitation link, typed before the identity exists, opens the page with the
 invitation carried in, and the page's first screen names the invitation by who sent it and its room.
-The one tap that makes the identity also accepts the invitation, and the command is not run then:
+The passkey's tap that signs for the new identity, after the tap that makes the passkey, also accepts
+the invitation, and the command is not run then:
 the session that typed it joins the room once the inviting user lets the user in, so that a user
 invited to a colleague's room types one command and sends no second one. On a machine added to an
 identity that exists, where no such tap accepts the invitation, the page sends the user to the
 invitation's page to accept it.
 
-A command that creates a room, typed before the identity exists, is not run when the tap that makes the identity also
-accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
+A command that creates a room, typed before the identity exists, is not run when the tap that signs for the identity
+also accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
 so that a user who came to join a colleague's room is shown the reply to send and the wait to be let
 in rather than a room nobody else is in.
 
@@ -2165,9 +2166,9 @@ command given a link opens that page on the opener's own service, or prints its 
 cloud session, and confirms nothing, so that a session whose model a room's content steers cannot
 confirm a link the opener never chose.
 
-Somebody new to cogmer who opens an invitation is offered an identity first, and the one tap that
-signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the
-invitation itself.
+Somebody new to cogmer who opens an invitation is offered an identity first, and the second tap of
+the passkey, which signs for the new identity once the first has made the passkey, also accepts the
+invitation, so that a colleague's first contact with cogmer can be the invitation itself.
 
 Every page between the invitation and that tap says that the invitation, named by who sent it and
 its room, is carried through, and the tap's own page names it the same way, so that a colleague
@@ -2210,6 +2211,17 @@ A session on a computer where the colleague sent the join command with the invit
 being let in, joins the room at its first prompt after the inviting user lets them in, and no other
 session of the colleague's does, so that the session that joins is the one its user asked for. A
 session closed before then never prompts again, so it joins nothing.
+
+The invitation's page that the join command opens asks first the machine where that session waits,
+when the browser has signed for it, so that the invitation is accepted where the session can join
+and a colleague with several machines is not left with a session that waits for nothing.
+
+When the colleague accepts on another of their machines anyway, the session joins nothing, and is told
+once, at its first prompt after its machine sees the colleague let in, that the invitation was not
+accepted on that machine and that the join command with the room's name, sent in that session, joins
+it, naming the colleague's machines that hold the room when its machine knows them. No session then
+waits silently until the invitation expires, and none joins on anything less than the colleague's
+acceptance of that invitation on its own machine.
 
 A session that has been in a room by the time the inviting user lets the colleague in joins none, and
 is told so at its next prompt, with how to join from another session, so that a session never carries
@@ -2266,6 +2278,12 @@ user knows what to check before confirming.
 
 Once the inviting user has confirmed a reply on a computer's machine, the reply's page links to the
 room's page on that computer, so that the user is not left on a page with nothing to do.
+
+Once a user lets a colleague in, each session of the user's in the room is told at its next prompt,
+once, that the user let the colleague in and at what time, and whether a session of the colleague's
+has taken part in the room yet, and is told once more when the colleague's first turn reaches it, so
+that the user's assistant never offers to invite a colleague who is already in, nor says they have
+not joined. A session that joined the room after the colleague was let in is told neither.
 
 While a reply is awaited, the inviting user's room status and the room's page say that the
 colleague was invited by link and the reply is awaited, the page with a button that cancels the
@@ -2508,6 +2526,11 @@ the session, or resumes it when it is paused, and a click does to that session a
 the command typed in it does, so that a user can keep their next turn private without asking in the
 session how, which would itself reach the room.
 
+That page also gives each session of its machine in the room a line under the room's name, by the
+machine and the start of the last prompt the session shared, or saying it has shared no turn yet,
+with the same button, so that a user finds the button without scrolling to the latest turn, and
+before the session has a turn to carry one.
+
 No other page pauses or resumes a session: a hosted page, and a page showing a session that runs on
 another machine, show that the session is paused and offer no button, so that a click never depends
 on which machine serves the page and whether the session's machine is awake.
@@ -2528,7 +2551,8 @@ of them.
 
 The room's page gives beneath the room's name the commands that pause, resume and leave, and the
 pane marks a room whose sessions there are paused, so that a user who would rather type finds the
-commands where the buttons are.
+commands where the buttons are. A page with no button gives the commands as the way to pause, and
+not as a way beside a button, so that it implies no button it lacks.
 
 While a cloud session is asleep, its page's pause and resume buttons are disabled and say that
 pausing works once the session is running, so that a click never seems to pause a session it did not
@@ -2542,6 +2566,17 @@ is never left believing a session private while it shares.
 
 A pause or a resume is saved in full before the user is told of it, so that a machine's records
 brought back from a copy made after the user was told never hold that session as sharing.
+
+While a session is paused, every prompt it takes tells its assistant that the session is paused,
+that nothing it does is being sent, that prompt and its answer included, and how the user resumes,
+so that the assistant never tells its user that a private turn was shared.
+
+A pause or a resume made on the room's page is told to the session at its next prompt, once, so that
+its assistant does not answer from what it knew before the click. A pause and a resume made on the
+page between two prompts change nothing the session knew, and are told nothing.
+
+What cogmer tells a session about its own sharing, or about who its user let in, is never sent to the
+room, since it is cogmer's words to the user's assistant and not the user's turn.
 
 ## Joining and rejoining
 
@@ -3491,6 +3526,16 @@ before the passkey's tap that the colleague's machine is hosted by that domain, 
 user learns where the colleague's turns will be kept before admitting them, as the hosted sign-up
 promises its users.
 
+Confirming such a reply also says in one sentence what it means for the inviting user: that the
+room's newest turns, theirs included, are kept on a server that domain's operator runs, which the
+operator can read, in no more words than the hosting disclosure gives the hosted user, so that the
+inviting user decides knowing what admitting the colleague exposes.
+
+Confirming a reply offers, beside the passkey's button and plainly secondary to it, a button that
+declines it, which signs and sends nothing and says that the colleague was not added and can be sent a
+new invitation, so that an inviting user told where the colleague's turns would be kept, or anything
+else unusual, can decline as the hosted sign-up promises they can.
+
 A reply that names a host other than the replying user's own domain is refused, since only the
 operator of a user's own domain hosts their machines, so that a reply cannot name a host it could only
 mislead with.
@@ -3715,7 +3760,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, right after installing, in the session to share
 /cogmer:room-create
 → the daemon's page: continue with your passkey
-→ no passkey yet: give your name, then make your passkey and sign where this machine runs on cogmer.ai, or on your service's domain
+→ no passkey yet: give your name, then make your passkey and confirm that this machine is yours, on cogmer.ai or on your service's domain
 → the room is made for the session, and the page shows each next step: invite a colleague, let them in
 
 # once with each colleague, by links in a chat you both use, from the page or a session in a room
@@ -3724,7 +3769,7 @@ the page's invitation for David, or /cogmer:room-invite David
 
 # once for each further machine, on that machine
 /cogmer:start
-→ the daemon's page: continue with your passkey → it signs where this machine runs → one of your machines adds it
+→ the daemon's page: continue with your passkey → it confirms that this machine is yours → one of your machines adds it
 
 # thereafter, per room, from inside a session
 /cogmer:room-create          → misty-canyon

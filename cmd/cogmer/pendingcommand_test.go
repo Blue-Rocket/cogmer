@@ -266,7 +266,7 @@ func TestAKeptCreateIsNotRunWhenTheFirstRunAcceptsAnInvitation(t *testing.T) {
 }
 
 // The gate's words for a kept create say, before the identity is made, that no room is made when the
-// same tap accepts a colleague's invitation, and what to do instead; a kept join's words do not.
+// tap that signs for the identity also accepts a colleague's invitation, and what to do instead; a kept join's words do not.
 func TestTheKeptCreatesWordsSayNoRoomIsMadeWhenAnInvitationIsAccepted(t *testing.T) {
 	t.Setenv("COGMER_HOST", "claude")
 	create := strings.Join(strings.Fields(keptWords("create")), " ")

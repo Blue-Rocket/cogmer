@@ -79,7 +79,7 @@ stop.
 | command | what it does |
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
-| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back, or, with no identity yet, the page that makes it and accepts the invitation with the same tap; on a computer, the session you sent it in then joins the room by itself at your next message there once your colleague lets you in, and no other session does |
+| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back, or, with no identity yet, the page that makes it, whose tap that signs for your new identity also accepts the invitation; on a computer, the page asks that computer first, and the session you sent it in then joins the room by itself at your next message there once your colleague lets you in, and no other session does; if you accept on another of your machines, the session is told at its first message after you are let in what to send to join |
 | `room-pause` | stop sending this session's turns to its room while colleagues' turns still arrive; what it does while paused is never sent, even after `room-resume` |
 | `room-resume` | send this session's turns to its room again, from the next turn |
 | `room-leave` | take this session out of its room, so that it neither sends nor receives; it may rejoin the same room later |
@@ -252,8 +252,8 @@ not be unpacked, so that a session asked why a command does not work answers fro
   session's approval while it fetches your lists from them, for up to 30 days, and a session none of them
   renews for three days pauses its sharing until one does or you approve it again. The browser also
   keeps there the session's request, with this browser's sign-in to the session, while you make your
-  identity elsewhere, and your passkey's answer to it until you return, so that the tap that makes
-  your identity approves the session and signs this browser in to it too. When you
+  identity elsewhere, and your passkey's answer to it until you return, so that the tap that signs
+  for your new identity approves the session and signs this browser in to it too. When you
   choose a hosted machine there, the page sends `account.cogmer.ai` its own address with nothing of
   the session's in it, and your new machine's page sends you back to it.
 - When a session's command joins a room by its name and this browser remembers your machines, the session's

@@ -101,7 +101,7 @@ func (d *Daemon) completePendingCommand() {
 		_ = os.Remove(d.pendingCommandPath())
 		return
 	}
-	// A join sent with an invitation link is not run: the tap that made the identity accepted the
+	// A join sent with an invitation link is not run: the tap that signed for the identity accepted the
 	// invitation, and the session that sent it joins the room once the colleague lets the user in
 	// (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), which running it now would put before the reply.
 	// A machine added to an identity that exists made no first run, so nothing accepted the
@@ -158,7 +158,8 @@ func (p *pendingCommand) invitation() (linkPayload, string, bool) {
 }
 
 // keptInvitation is the fragment of the invitation link a join kept for the identity was sent with,
-// which the page that makes the identity carries to the signing page so that the same tap accepts it,
+// which the page that makes the identity carries to the signing page so that the tap that signs for the
+// identity accepts it,
 // or "" when no such join is kept or it waited too long.
 func (d *Daemon) keptInvitation() string {
 	p := d.loadPendingCommand()
@@ -193,7 +194,7 @@ func (d *Daemon) pendingView() *pendingCommandView {
 	if l, _, ok := p.invitation(); ok {
 		_, _, claimed := parsePairing(l.Peer)
 		v.From, v.Room = firstNonEmpty(claimed, "your colleague"), l.RoomName
-		if page, err := linkPageFor(d.domain(), p.Intent.Args[0]); err == nil && v.Done != "" {
+		if page, err := linkPageOpenedBy(d.domain(), p.Intent.Args[0], d.id.PeerID); err == nil && v.Done != "" {
 			v.Link = page
 		}
 	}
@@ -231,7 +232,7 @@ func keepCommandForIdentity(in taskIntent) bool {
 }
 
 // keptWords is what the gate says of a command the daemon kept for the identity. A create is not run
-// when the tap that makes the identity also accepts a colleague's invitation, since the user came to
+// when the tap that signs for the identity also accepts a colleague's invitation, since the user came to
 // join that colleague's room (dropKeptCreate), so the words say so before the create is dropped, which is the
 // only time this session is told anything.
 func keptWords(op string) string {
@@ -239,7 +240,7 @@ func keptWords(op string) string {
 		"is made, this command runs by itself for this session, and the page shows what it did.\n" +
 		"Nothing more is typed here.\n"
 	if op == "create" {
-		s += "\nIf the tap that makes your identity also accepts a colleague's invitation, no room is\n" +
+		s += "\nIf the tap that signs for your identity also accepts a colleague's invitation, no room is\n" +
 			"made, since you are joining their room: send them the reply the invitation's page\n" +
 			"gives you, and once they let you in, send /cogmer:room-join with their room's name.\n"
 	}
@@ -247,7 +248,7 @@ func keptWords(op string) string {
 }
 
 // keptJoinWords is what the gate says of a join sent with an invitation link that the daemon kept for
-// the identity: the tap that makes the identity accepts the invitation, the page then gives the reply,
+// the identity: the tap that signs for the identity accepts the invitation, the page then gives the reply,
 // and this session joins once the colleague lets the user in (D-466).
 func keptJoinWords(in taskIntent) string {
 	from := "your colleague"
@@ -256,8 +257,9 @@ func keptJoinWords(in taskIntent) string {
 		from = firstNonEmpty(claimed, from)
 	}
 	room := firstNonEmpty(in.RoomName, "the room")
-	return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The same tap accepts\n"+
-		"%s's invitation to %s, and the page then gives you the reply to send back to %s.\n"+
+	return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The tap that signs for\n"+
+		"your identity also accepts %s's invitation to %s, and the page then gives you the reply to\n"+
+		"send back to %s.\n"+
 		"When %s lets you in, this session joins %s by itself, at your next message here, and\n"+
 		"your other sessions stay out of it. Nothing more is typed here. If you close this session\n"+
 		"before then, nothing joins: send /cogmer:room-join %s in the session you want.\n", from, room, from, from, room, room))
@@ -278,9 +280,9 @@ func startWords(now time.Time) string {
 				w = x
 			}
 		}
-		return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The same tap accepts the\n"+
-			"invitation to %s you sent the join command with, and the page then gives you the reply to send\n"+
-			"back. Make no room here: the session where you sent the join command joins %s by itself\n"+
+		return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The tap that signs for\n"+
+			"your identity also accepts the invitation to %s you sent the join command with, and the page\n"+
+			"then gives you the reply to send back. Make no room here: the session where you sent the join command joins %s by itself\n"+
 			"once you are let in.\n", w.RoomName, w.RoomName))
 	}
 	return commandText("The page asks for your passkey, and makes one if you have none. It then shows each next step.\n" +

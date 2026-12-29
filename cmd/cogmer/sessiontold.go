@@ -1,0 +1,179 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// A session is told at its next prompt what its user changed about its room outside it, in this
+// machine's words and outside the block of other people's turns (D-467, a session is told at its
+// next prompt what its user changed about its room outside it). An assistant that is not told
+// answers from what it last knew: that its turns are shared when they are not, or that a colleague
+// has yet to be invited when the user has let them in. Each notice is context the hook hands the
+// session, which is never a turn of the room: the prompt the room receives is the one the user
+// typed, and an answer is read from the assistant's own messages.
+
+// pageSharingChanges is, for each session paused or resumed on the room's page since its last
+// prompt, whether it was paused before the first such click. Only this daemon serves the click, so
+// memory holds it; a restart loses only the one line that says the page changed it, and a paused
+// session is still told it is paused at every prompt.
+type pageSharingChanges struct {
+	mu     sync.Mutex
+	before map[string]bool
+}
+
+// note records a click on the room's page that paused or resumed a session that was paused, or not,
+// as was says. A second click before the session's next prompt keeps what the first found.
+func (c *pageSharingChanges) note(session string, was bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.before == nil {
+		c.before = map[string]bool{}
+	}
+	if _, ok := c.before[session]; !ok {
+		c.before[session] = was
+	}
+}
+
+// take is what the clicks since the session's last prompt found before them, and forgets it.
+func (c *pageSharingChanges) take(session string) (was, clicked bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	was, clicked = c.before[session]
+	delete(c.before, session)
+	return was, clicked
+}
+
+// sharingNotice is what a session's prompt is told of its own sharing: at every prompt while it is
+// paused, that it is, that nothing it does is being sent, and how its user resumes, and once, when
+// the room's page paused or resumed it since its last prompt, that the page did. A session that
+// shares, and that nobody changed on the page, is given no notice, so that cogmer adds no words to a
+// session that needs none (D-462, pausing makes a session's turns private while the session goes on
+// receiving its room).
+func (d *Daemon) sharingNotice(session string, paused bool, prefix string) string {
+	was, clicked := d.pageSharing.take(session)
+	changed := clicked && was != paused
+	switch {
+	case paused:
+		lead := "This session is paused"
+		if changed {
+			lead = "This session was paused on the room's page since your user's last message, and is paused"
+		}
+		return "<cogmer-notice>\n" + lead + ": nothing it does is being sent to the room, your user's message and your answer to it included, " +
+			"and nothing it does while paused is sent later, so its turns are private. Colleagues' turns still reach it. " +
+			"If your user asks, " + prefix + "room-resume, or Resume sharing on the room's page, shares its turns again from the next turn.\n</cogmer-notice>\n"
+	case changed:
+		return "<cogmer-notice>\nThis session was resumed on the room's page since your user's last message: from this message on, its turns are sent to the room again. " +
+			"What it did while paused stays with this session and is never sent.\n</cogmer-notice>\n"
+	}
+	return ""
+}
+
+// admissionNotice is what a session's prompt is told of the colleagues its user let in to its room
+// since the session joined it, and the invitations it tells of, which are recorded as offered with
+// the turns so that each is told until the session's transcript shows it was. A colleague is told of
+// once as let in, and once more when the first of their turns is among those offered, unless both
+// are told at the same prompt. The colleague is named by the name the user gave them, or by the name
+// derived from their key, and never by a name they claim; the room is not named, since its name may
+// have reached this machine from a colleague's.
+func (d *Daemon) admissionNotice(store *Store, room Room, session string, pending []Event) (string, []Event) {
+	self := d.id.Peer()
+	joined, ok := d.members.SessionJoinedAt(session)
+	if !ok {
+		return "", nil
+	}
+	invites, err := store.GuestInvitesBy(room.RoomID, self)
+	if err != nil || len(invites) == 0 {
+		return "", nil
+	}
+	list := d.guestList(room.RoomID)
+	offered := map[string]bool{}
+	for _, e := range pending {
+		offered[e.ID()] = true
+	}
+	var out string
+	var tell []Event
+	toldOf := map[string]bool{}
+	for _, e := range invites {
+		g, ok := guestEventFrom(e)
+		if !ok || g.Subject == self || toldOf[g.Subject] || (list != nil && !list.Admitted[g.Subject]) {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+		if err != nil || at.Before(joined) {
+			continue
+		}
+		name := firstNonEmpty(d.members.Label(g.Subject), PeerName(g.Subject))
+		first, hasTurn := store.FirstTurnOf(room.RoomID, g.Subject)
+		told, err := store.DeliveredTo(session, e.ID())
+		if err != nil {
+			continue
+		}
+		toldOf[g.Subject] = true
+		switch {
+		case !told:
+			took := fmt.Sprintf("No session of %s's has taken part in the room yet, and their turns reach this session once one does.", name)
+			if hasTurn {
+				took = fmt.Sprintf("A session of %s's has taken part in the room.", name)
+			}
+			out += fmt.Sprintf("Your user let %s in to this session's room at %s, so %s is a guest of the room and needs no invitation. %s\n",
+				name, at.Local().Format("15:04"), name, took)
+			tell = append(tell, e)
+		case hasTurn && offered[first]:
+			out += fmt.Sprintf("A session of %s's now takes part in this session's room: the first of their turns is among the colleagues' turns below.\n", name)
+		}
+	}
+	if out == "" {
+		return "", nil
+	}
+	return "<cogmer-notice>\n" + out + "</cogmer-notice>\n", tell
+}
+
+// SessionJoinedAt is when a session in a room joined it.
+func (m *Membership) SessionJoinedAt(sessionID string) (time.Time, bool) {
+	var at string
+	if err := m.db.QueryRow(`SELECT joined_at FROM session_rooms WHERE session_id = ? AND left_at IS NULL`, sessionID).Scan(&at); err != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, at)
+	return t, err == nil
+}
+
+// GuestInvitesBy is every invitation in a room that user signed, in the room's order.
+func (s *Store) GuestInvitesBy(room, user string) ([]Event, error) {
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
+		WHERE room_id = ? AND event_type = ? AND peer_id = ? AND content IS NOT NULL
+		`+orderBy, room, GuestInvite, user)
+	if err != nil {
+		return nil, err
+	}
+	return scanEvents(rows)
+}
+
+// FirstTurnOf is the identifier of a user's first turn in a room, a prompt or an answer.
+func (s *Store) FirstTurnOf(room, user string) (string, bool) {
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
+		WHERE room_id = ? AND peer_id = ? AND event_type IN (?, ?) AND content IS NOT NULL
+		`+orderBy+` LIMIT 1`, room, user, EventUserPrompt, EventAssistantMessage)
+	if err != nil {
+		return "", false
+	}
+	evs, err := scanEvents(rows)
+	if err != nil || len(evs) == 0 {
+		return "", false
+	}
+	return evs[0].ID(), true
+}
+
+// DeliveredTo reports whether a session has been confirmed to hold an event.
+func (s *Store) DeliveredTo(sessionID, eventID string) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM session_delivered WHERE origin_session_id = ? AND event_id = ?`, sessionID, eventID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}

@@ -443,6 +443,11 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 	return a
 }
 
+// hostedMeaning is what a colleague's hosted machine means for the user who lets them in to room.
+func hostedMeaning(room, domain string) string {
+	return fmt.Sprintf("That means the newest turns of %s, yours included, are kept on a server the operator of %s runs, and that operator can read them.", room, domain)
+}
+
 func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	peer, _, claimed := parsePairing(p.Peer)
 	a := linkAsk{Kind: linkKindReply}
@@ -464,8 +469,12 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	// Where the colleague's machine runs is said before the passkey's tap, as the hosted sign-up
 	// promises its user, from the reply's own word, which the operator's certificate confirms once
 	// their machine joins (D-465).
+	// What hosting means for the inviting user is said in no more words than the hosting disclosure
+	// gives the hosted user: the room's newest turns are kept on a server the domain's operator runs,
+	// which that operator can read.
 	if p.HostedBy != "" {
-		a.Notes = append(a.Notes, fmt.Sprintf("%s's machine is hosted by %s.", inv.Label, p.HostedBy))
+		a.Notes = append(a.Notes, fmt.Sprintf("%s's machine is hosted by %s.", inv.Label, p.HostedBy),
+			hostedMeaning(inv.RoomName, p.HostedBy))
 	}
 	a.Notes = append(a.Notes, fmt.Sprintf("You made this invitation for %s %s ago.", inv.Label, roughDuration(now.Sub(inv.Made))))
 	if claimed != "" && claimed != inv.Label {
@@ -1170,6 +1179,19 @@ func linkPageFor(domain, link string) (string, error) {
 	return signBase(domain) + "/" + p.Kind + "#" + frag, nil
 }
 
+// linkPageOpenedBy is linkPageFor with, for an invitation, the machine that opens the page named after
+// the link, so that the page asks that machine first when the browser remembers it, and the
+// invitation is accepted on the machine where the session that asked to join waits (D-466, a session
+// whose user sent the join with an invitation before being let in joins the room once let in). A
+// reply's page asks first the machine the reply names, so it is given none.
+func linkPageOpenedBy(domain, link, machine string) (string, error) {
+	page, err := linkPageFor(domain, link)
+	if err != nil || machine == "" || !strings.Contains(page, "/"+linkKindInvitation+"#") {
+		return page, err
+	}
+	return page + "&" + url.Values{"machine": {machine}}.Encode(), nil
+}
+
 // runLinkCommand is /cogmer:room-join and /cogmer:peer-pair given an invitation or reply link. It
 // records nothing: it opens the link's page on the user's domain in a browser on a computer, and
 // prints its address in a cloud task, where the user's passkey confirms it (D-404, an invitation
@@ -1177,9 +1199,15 @@ func linkPageFor(domain, link string) (string, error) {
 // person's confirmation of a link records a verification, and a refused link records nothing). A session that a
 // room's content manipulates can therefore open the page and never confirm what it shows.
 func runLinkCommand(link string) {
+	runLinkCommandFrom(link, "")
+}
+
+// runLinkCommandFrom is runLinkCommand opening the page as linkPageOpenedBy names it for the machine
+// machine.
+func runLinkCommandFrom(link, machine string) {
 	var domain string
 	withMembership(func(_ *Membership, id *Identity) { domain = (&Daemon{id: id}).domain() })
-	page, err := linkPageFor(domain, link)
+	page, err := linkPageOpenedBy(domain, link, machine)
 	if err != nil {
 		fmt.Printf("Nothing was opened: %s.\n", strings.TrimSuffix(err.Error(), "."))
 		os.Exit(1)

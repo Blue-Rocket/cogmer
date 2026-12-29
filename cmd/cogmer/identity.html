@@ -156,7 +156,7 @@ async function toInvitation(){
 function afterPasskey(res, accepted){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
   // A join sent with an invitation link before the identity existed carries the invitation to the
-  // signing page, so that the tap that makes the identity also accepts it (D-466, a join sent before
+  // signing page, so that the tap that signs for the new identity also accepts it (D-466, a join sent before
   // being let in).
   if(res.status === 'create'){ const f = {mode: 'create'}; if(res.create) f.name = res.create; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); if(res.invitation) f.invitation = res.invitation; toSigningPage(f); return; }
   if(res.status === 'sign'){
@@ -305,12 +305,12 @@ function passkeyForm(msg){
     <details class="about"><summary>About this step: who serves the passkey page and what they can see</summary>
       <h2>Your passkey</h2>
       <p>Your identity is a passkey for <code>${d}</code>, which your device makes and keeps, and syncs to your other
-      devices. Nobody, cogmer included, can copy it. On the next page, at ${d}, your passkey signs where this machine runs,
-      which your colleagues are shown. It also signs that this machine runs on a computer you control, which your
-      colleagues' machines check before they take part with it.</p>
+      devices. Nobody, cogmer included, can copy it. On the next page, at ${d}, your passkey confirms that this machine is
+      yours and runs on a computer you control, which your colleagues are shown. Their machines check it before they share
+      a room with this one.</p>
       <p>If you already use cogmer, one of your machines then adds this one. If you have no cogmer passkey yet, that page
-      asks the name your colleagues will see, then makes your passkey and signs, with one tap, where this
-      machine runs. If ${d} is ever lost, no passkey made under it can sign again.</p>
+      asks the name your colleagues will see, then makes your passkey, and a second tap confirms that this
+      machine is yours. If ${d} is ever lost, no passkey made under it can sign again.</p>
       <h2>Who sees your network address</h2>
       <p>Whoever runs ${d} serves the next page and sees your network address.</p>
       <h2>What this machine fetches</h2>
@@ -560,16 +560,34 @@ function pendingCard(){
   if(p.done && p.link) return `<div class="card" id="carried"><h2>Next: accept ${esc(p.from)}'s invitation</h2>
     <p style="margin:0 0 6px">${esc(p.done)}</p><div class="row"><a class="button yes" href="${esc(p.link)}">Open the invitation</a></div></div>`;
   if(p.done) return `<div class="card ok"><h2>${esc(p.command)} ran in your session</h2>
-    <p style="margin:0;white-space:pre-wrap">${esc(p.done)}</p><p class="hint">Nothing more needs typing there.</p></div>`;
+    ${doneText(p)}</div>`;
   if(p.failed) return `<div class="card stop"><h2>${esc(p.command)} did not complete</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
   if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} is carried through</h2>
-    <p style="margin:0">The tap that makes your identity also accepts it, and the next page gives you the reply to send back to ${esc(p.from)}.
+    <p style="margin:0">One tap makes your passkey, and the second, which signs for your new identity, also accepts it. The next page gives you the reply to send back to ${esc(p.from)}.
     Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} by itself, at your next message there.</p></div>`;
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
     <p style="margin:0">The command you typed is running for your session.</p></div>`;
   return `<div class="card"><h2>${esc(p.command)} is waiting</h2>
     <p style="margin:0">The command you typed runs by itself in your session once your identity is made.</p></div>`;
+}
+
+// doneText is what a command typed before the identity existed printed, once it ran. The page links the
+// room it names, and points to the room page's Invite a colleague by link rather than to the command
+// that makes a link, since the room's page is where the user is, and nothing more needs typing for the
+// command to have done its work.
+function doneText(p){
+  const lines = p.done.split('\n'), out = [];
+  let room = '';
+  for(let i = 0; i < lines.length; i++){
+    const watch = /^watch (\S+) at http:\/\/\S+\/room\/\S+$/.exec(lines[i].trim());
+    if(watch){ room = watch[1]; out.push(`Watch it on <a href="/room/${encodeURIComponent(room)}">${esc(room)}'s page</a>.`); continue; }
+    if(/^invite a colleague, by the name you call them:$/.test(lines[i].trim()) && /cogmer[: ]room-invite/.test(lines[i + 1] || '')){ i++; continue; }
+    out.push(esc(lines[i]));
+  }
+  while(out.length && out[out.length - 1].trim() === '') out.pop();
+  const invite = room ? `<p style="margin:12px 0 0">Next, invite a colleague with Invite a colleague by link on <a href="/room/${encodeURIComponent(room)}">${esc(room)}'s page</a>.</p>` : '';
+  return `<p style="margin:0;white-space:pre-wrap">${out.join('\n')}</p>${invite}<p class="hint">The command is done, and nothing more needs typing for it.</p>`;
 }
 
 function stop(msg){

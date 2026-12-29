@@ -127,6 +127,23 @@ func dropWaitingFor(dir, session string, now time.Time) []string {
 	return rooms
 }
 
+// dropWaitingJoin removes the request w, and the session's file when it has no other request, for a
+// session told it was not let in here.
+func dropWaitingJoin(dir string, w waitingJoin, now time.Time) {
+	all := waitingJoinsIn(dir, now)
+	if cur, ok := all[w.Invitation]; !ok || cur.Session != w.Session {
+		return
+	}
+	delete(all, w.Invitation)
+	_ = writeWaitingJoins(dir, all)
+	for _, o := range all {
+		if o.Session == w.Session {
+			return
+		}
+	}
+	removeWaitingMarker(dir, w.Session)
+}
+
 // writeWaitingJoins replaces the requests kept in dir with all, through a file of its own name, so that
 // two commands writing at once never write into one file.
 func writeWaitingJoins(dir string, all map[string]waitingJoin) error {
@@ -165,13 +182,78 @@ func removeWaitingMarker(dir, session string) {
 // them: the user accepted that colleague's invitation to that room by link on this machine, and that
 // colleague's machine has offered the room, as an offer this machine holds from that colleague or as
 // a let-in recorded on the acceptance of a room this machine holds. It returns the offer when one is
-// held.
+// held. An invitation accepted on another machine of the user's leaves nothing here that names it: the
+// colleague's verification on the user's lists is the colleague's, from any link of theirs the user
+// confirmed, and says nothing of this invitation, so such a session is told where it stands instead
+// (acceptedElsewhereNotice).
 func (d *Daemon) letIn(w waitingJoin, now time.Time) (Offer, bool, bool) {
 	a, ok := d.acceptedInvitation(w.Room, w.Inviter, now)
 	if !ok {
 		return Offer{}, false, false
 	}
 	return letInWith(d.members, w, !a.Admitted.IsZero())
+}
+
+// acceptedElsewhereNotice tells a session in no room once, at a prompt, that the user was let in to a
+// room it asked to join and that it did not join, because the invitation was not accepted on this
+// machine (letIn), with what the user sends to have it join, and then ends the session's request, so
+// that its prompts stop reaching the daemon. The user is let in as far as this machine can tell when
+// it holds the inviting colleague's offer of that room, or the user's room list holds the room by the
+// invitation's name offered by that colleague, or held for its structure here with that colleague as
+// its guest, as a room a machine of the user's joined is. The machines of the user's that the list
+// says joined the room are named, as where the invitation was most likely accepted. It is called with
+// d.mu held.
+func (d *Daemon) acceptedElsewhereNotice(session string, now time.Time) string {
+	if !d.id.HasUser() || d.isTask() || inCloudContainer() {
+		return ""
+	}
+	for _, w := range waitingFor(d.homeDirectory(), session, now) {
+		if _, ok := d.acceptedInvitation(w.Room, w.Inviter, now); ok {
+			continue
+		}
+		var on []string
+		o, offered := d.members.FindOffer(w.Room)
+		in := offered && o.Host == w.Inviter && o.RoomID == w.Room && o.RoomName == w.RoomName
+		_, structure := d.members.StructureRoomByID(w.Room)
+		if v, listed := d.members.roomEntryOf(d.id.User, w.Room); listed && v.Name == w.RoomName &&
+			(v.OfferedBy == w.Inviter || (len(v.Machines) > 0 && structure && d.members.IsGuest(w.Room, w.Inviter))) {
+			in = true
+			names := d.ownMachineNames()
+			for _, k := range v.Machines {
+				if k != d.id.PeerID && names[k] != "" {
+					on = append(on, shownName(names[k]))
+				}
+			}
+		}
+		if !in {
+			continue
+		}
+		key := "elsewhere\x00" + session + "\x00" + w.Room
+		d.joinTold.mu.Lock()
+		told := d.joinTold.told[key]
+		if !told {
+			if d.joinTold.told == nil {
+				d.joinTold.told = map[string]bool{}
+			}
+			d.joinTold.told[key] = true
+		}
+		d.joinTold.mu.Unlock()
+		if told {
+			continue
+		}
+		dropWaitingJoin(d.homeDirectory(), w, now)
+		from := noticeName(d.members.calledOrKey(w.Inviter))
+		where := ""
+		if len(on) > 0 {
+			sort.Strings(on)
+			where = " It was most likely accepted on " + noticeName(strings.Join(on, " or ")) + ", which holds " + w.RoomName + "."
+		}
+		return "<cogmer-notice>\n" + from + " let the user in to " + w.RoomName + ", which the user asked this session to join, but the user" +
+			" did not accept " + from + "'s invitation on this machine, so this session did not join " + w.RoomName + " by itself." + where +
+			" Tell the user in one line that to have this session in " + w.RoomName + ", they send the join command with " + w.RoomName +
+			" in this session.\n</cogmer-notice>\n"
+	}
+	return ""
 }
 
 // letInWith is letIn once the acceptance is found, admitted saying whether the inviter's offer was
@@ -364,8 +446,8 @@ func (d *Daemon) waitingSessionState(roomID, inviter string, now time.Time) (str
 // runJoinByLink is the join command given an invitation link. On a computer it keeps, for the session
 // that sent it, the request to join the invitation's room once the user is let in (D-466), and then
 // opens the invitation's page, where the user's passkey accepts it, or, with no identity yet, keeps
-// the command and opens the page that makes the identity with the invitation carried in, whose one
-// tap also accepts it (D-394, a command typed on a computer before the identity exists runs once the
+// the command and opens the page that makes the identity with the invitation carried in, whose tap
+// that signs for the identity also accepts it (D-394, a command typed on a computer before the identity exists runs once the
 // identity is made, of which this is an exception: the kept join waits for the let-in). A session
 // already let in joins at once, as a join by the room's name does. A cloud session opens the page and
 // keeps nothing, since its rooms come through its own approval (D-388).
@@ -383,9 +465,10 @@ func runJoinByLink(link string) {
 	now := time.Now()
 	var hasUser, letIn, bound bool
 	var was Room
-	from := ""
+	from, machine := "", ""
 	withMembership(func(m *Membership, id *Identity) {
 		hasUser = id.HasUser()
+		machine = id.PeerID
 		inviter, _, claimed := parsePairing(p.Peer)
 		from = firstNonEmpty(firstNonEmpty(m.Label(inviter), claimed), "your colleague")
 		if sid != "" {
@@ -411,7 +494,8 @@ func runJoinByLink(link string) {
 		writeIdentityNeededFor(os.Stdout, taskIntent{Op: "join", Args: []string{link}, Room: p.Room, RoomName: p.RoomName})
 		return
 	}
-	runLinkCommand(link)
+	// The page asks this machine first, so that the invitation is accepted where this session waits.
+	runLinkCommandFrom(link, machine)
 	fmt.Println()
 	switch {
 	case waiting:

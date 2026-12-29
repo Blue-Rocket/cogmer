@@ -473,10 +473,10 @@ func TestTheIdentityPagePutsTheActionBeforeWhatItDisclosesInNode(t *testing.T) {
 	for _, said := range []string{
 		"<h2>Your passkey</h2>", "<h2>Who sees your network address</h2>", "<h2>What this machine fetches</h2>",
 		"which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it.",
-		"your passkey signs where this machine runs, which your colleagues are shown",
-		"signs that this machine runs on a computer you control, which your colleagues' machines check",
+		"your passkey confirms that this machine is yours and runs on a computer you control, which your colleagues are shown",
+		"Their machines check it before they share a room with this one.",
 		"If you already use cogmer, one of your machines then adds this one.",
-		"asks the name your colleagues will see, then makes your passkey and signs, with one tap, where this machine runs",
+		"asks the name your colleagues will see, then makes your passkey, and a second tap confirms that this machine is yours.",
 		"If example.test is ever lost, no passkey made under it can sign again.",
 		"Whoever runs example.test serves the next page and sees your network address.",
 		"Once a day this machine fetches from example.test the list of hosting operators cogmer has revoked, and whether example.test offers hosted machines.",

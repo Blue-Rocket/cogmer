@@ -23,6 +23,7 @@
   section { border-top: 1px solid var(--line); padding: 12px 0; }
   .warn { color: var(--warn); }
   button, a.button { font: inherit; font-weight: 600; padding: 12px 20px; margin: .25em .25em .25em 0; display: inline-block; border-radius: 14px; border: 1.5px solid var(--edge); background: var(--card); color: var(--fg); cursor: pointer; }
+  [hidden] { display: none !important; }
   .main { font-family: var(--display); font-size: 18px; background: var(--main); color: var(--on-main); border-color: var(--main); }
   a { color: var(--fg); }
   a.small { font-size: 14px; }
@@ -40,6 +41,7 @@
 <p id="out" class="warn"></p>
 <section id="passkey" hidden>
   <button id="confirm" class="main" type="button">Confirm with my passkey</button>
+  <button id="decline" type="button" hidden>Don’t add them</button>
 </section>
 <section id="reply" hidden>
   <h2>Now: send the reply</h2>
@@ -52,7 +54,7 @@
   <p id="laterText"></p>
 </section>
 <section id="new" hidden>
-  <p>New to cogmer? Your identity is a passkey, and it needs a machine that keeps your rooms. The tap of your passkey that makes your identity also accepts this invitation.</p>
+  <p>New to cogmer? Your identity is a passkey, and it needs a machine that keeps your rooms. One tap makes your passkey, and the second, which signs for your new identity, also accepts this invitation.</p>
   <button id="hosted" class="main" type="button">Get a hosted machine</button>
   <p><a id="ownComputer" class="small" href="#">Use a computer of my own</a>: no operator holds your rooms, and your cogmer works while that computer is on.</p>
   <div id="computer" hidden>
