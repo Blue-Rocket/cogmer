@@ -93,8 +93,8 @@ type colleagueEntry struct {
 
 // roomEntry is a room on the user's room list: its name, the user's machines from
 // which a session has joined it, and, for a room that was offered and not yet joined,
-// who offered it and where they listen (D-105, an offered room enters the user's room
-// list as offered, so the user can join from any machine). It holds nothing of the
+// who offered it and where they listen (D-105, an
+// invitation is delivered to a paired guest as an offer over the paired channel). It holds nothing of the
 // room's guests or turns, which stay on the machines that joined (D-228).
 type roomEntry struct {
 	Name     string

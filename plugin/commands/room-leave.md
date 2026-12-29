@@ -20,6 +20,9 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
+If the output says this was not done, relay what it says and stop: do not run the command
+again, and do not try another way.
+
 Report what the output says.
 
 Be precise about what leaving did and did not do, because the difference matters:

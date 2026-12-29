@@ -46,7 +46,7 @@ Partial rewrite, once the root questions are answered:
 | D-222 (a machine tells every machine it knows) | what passes between a user's machines besides identity records; questions R1 and R2 |
 
 Waiting on a root question before the words can be chosen: D-048 (R8), D-090 and D-095 and
-D-097 and D-099 (R5), D-096 (R9), D-105 (R6), D-112 and D-149 and D-204 (R4), D-135 (R7),
+D-097 and D-099 (R5), D-096 (R9), D-105 (an invitation is delivered to a paired guest as an offer) under R6, D-112 and D-149 and D-204 (R4), D-135 (R7),
 D-186 (R6), D-194 (R3), D-200 (R2), D-214 (R4), D-225 (R2).
 
 The machine is the right subject in the decisions on listeners, transport, addresses, TLS,

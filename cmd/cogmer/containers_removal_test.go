@@ -100,7 +100,7 @@ func TestContainerARemovedMachineStopsCountingAndTheDefaultHandsOver(t *testing.
 	bob.createUser("Bob", "bob-desktop")
 	pairBoxes(t, laptop, bob, "bob", "alice")
 	room := laptop.createRoom("laptop-1")
-	if out := laptop.mustCLI("laptop-1", "invite", "bob"); !strings.Contains(out, "Told them") {
+	if out := laptop.invite("laptop-1", "bob"); !strings.Contains(out, "Told them") {
 		t.Fatalf("alice's invitation did not reach bob:\n%s", out)
 	}
 	if out := bob.mustCLI("bob-1", "join", room); !strings.Contains(out, "joined "+room) {

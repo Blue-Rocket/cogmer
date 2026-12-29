@@ -237,7 +237,9 @@ type box struct {
 	// passkey is the passkey of the machine's user, once it has one, which signs where each of
 	// the user's machines runs (D-373, the user's passkey attests where each of their machines
 	// runs).
-	passkey   *softPasskey
+	passkey *softPasskey
+	// typedSeq numbers the records of commands the user typed, so each is a new message.
+	typedSeq  int
 	c         *cluster
 	name      string // its hostname, and the name it is reached by on the network
 	container string
@@ -419,9 +421,72 @@ func (m *box) cli(session string, args ...string) (string, error) {
 	var env []string
 	if session != "" {
 		env = append(env, "CLAUDE_CODE_SESSION_ID="+session)
+		m.typed(session, args)
 	}
 	out, errOut, err := m.exec(env, nil, append([]string{"/cogmer"}, args...)...)
 	return out + errOut, err
+}
+
+// typed hands the machine's daemon, through its prompt hook, the user of session typing the command
+// that runs args, as the host does before the command's shell line runs (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+func (m *box) typed(session string, args []string) {
+	m.c.t.Helper()
+	if len(args) == 0 || typedCommands[args[0]] == "" {
+		return
+	}
+	m.typedSeq++
+	prompt := strings.TrimSpace("/cogmer:" + typedCommands[args[0]] + " " + strings.Join(args[1:], " "))
+	// Through the program's own prompt hook, which reaches the daemon however the machine serves it.
+	payload, _ := json.Marshal(map[string]any{"session_id": session, "prompt_id": fmt.Sprintf("%s-typed-%d", m.name, m.typedSeq), "prompt": prompt, "cwd": "/h"})
+	if _, errOut, err := m.exec([]string{"CLAUDE_CODE_SESSION_ID=" + session}, payload, "/cogmer", "hook", "prompt"); err != nil {
+		m.c.t.Fatalf("%s: handing the daemon the typed command: %v %s", m.name, err, errOut)
+	}
+}
+
+// invite runs the invite command from session as the user typing it, and approves the invitation
+// with the user's passkey on their page, as the user does, returning what the page then says (D-478,
+// an act that changes who may read a room or whom the user knows completes only on the user's passkey
+// or a colleague's own act).
+func (m *box) invite(session, who string) string {
+	t := m.c.t
+	t.Helper()
+	out := m.mustCLI(session, "invite", who)
+	if !strings.Contains(out, "approve it with your passkey") {
+		t.Fatalf("%s: the invitation of %s does not wait for the passkey:\n%s", m.name, who, out)
+	}
+	return m.approveActs()
+}
+
+// approveActs approves, with the user's passkey, the act waiting on the user's page, and returns what
+// the page says once it is done.
+func (m *box) approveActs() string {
+	t := m.c.t
+	t.Helper()
+	if m.passkey == nil {
+		t.Fatalf("%s's user has no passkey to approve with", m.name)
+	}
+	var cards struct{ Acts []actCard }
+	m.mustPost("/act/list", struct{}{}, &cards)
+	if len(cards.Acts) == 0 {
+		t.Fatalf("%s: nothing waits on the user's page", m.name)
+	}
+	var page passkeyPage
+	m.mustPost("/act/approve", map[string]string{"id": cards.Acts[0].ID}, &page)
+	if page.Status != "sign" {
+		t.Fatalf("%s: approving gave %+v", m.name, page)
+	}
+	raw, _ := json.Marshal(page.Record)
+	var rec ActApproval
+	_ = json.Unmarshal(raw, &rec)
+	h := rec.Hash()
+	a := m.passkey.assert(t, h[:])
+	var done actResult
+	m.mustPost("/identity/passkey/signed", passkeySigned{Credential: boxCredential, AuthenticatorData: a.AuthenticatorData,
+		ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}, &done)
+	if done.Status != "act" {
+		t.Fatalf("%s: the passkey's approval answered %+v", m.name, done)
+	}
+	return done.Done
 }
 
 // mustCLI is cli that fails the test when the command fails.
@@ -643,7 +708,7 @@ func pairBoxes(t *testing.T, a, b *box, aCallsB, bCallsA string) {
 		t.Fatal(err)
 	}
 	inviter, _, _ := parsePairing(p.Peer)
-	b.mustCLI("", "rename", inviter, bCallsA)
+	b.mustCLI("renaming-"+bCallsA, "rename", inviter, bCallsA)
 	// The reply's confirmation sends the room's offer once. A hosted machine's chain carries its
 	// operator's certificates only once its daemon has read the file hostBox writes, and until then
 	// neither machine connects to the other, so the offer is sent again until it arrives, as the
@@ -820,7 +885,7 @@ func pairedRoom(t *testing.T, c *cluster, img string, withUsers bool) *sharedRoo
 	}
 	pairBoxes(t, r.alice, r.bob, "bob", "alice")
 	r.name = r.alice.createRoom(r.aliceS)
-	out := r.alice.mustCLI(r.aliceS, "invite", "bob")
+	out := r.alice.invite(r.aliceS, "bob")
 	if !strings.Contains(out, "Told them") {
 		t.Fatalf("alice's invitation did not reach bob:\n%s", out)
 	}
@@ -945,7 +1010,7 @@ func TestContainerUsersOfTwoDomainsShareARoom(t *testing.T) {
 	}
 	pairBoxes(t, r.alice, r.bob, "bob", "alice")
 	r.name = r.alice.createRoom(r.aliceS)
-	if out := r.alice.mustCLI(r.aliceS, "invite", "bob"); !strings.Contains(out, "Told them") {
+	if out := r.alice.invite(r.aliceS, "bob"); !strings.Contains(out, "Told them") {
 		t.Fatalf("alice's invitation did not reach bob:\n%s", out)
 	}
 	if out := r.bob.mustCLI(r.bobS, "join", r.name); !strings.Contains(out, "joined "+r.name) {

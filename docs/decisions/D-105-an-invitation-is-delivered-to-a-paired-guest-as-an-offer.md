@@ -1,42 +1,18 @@
 # D-105 — An invitation is delivered to a paired guest as an offer over the paired channel
 
-**Date:** 2026-09-21 · **Status:** active · **Areas:** admission, pairing, transport
+**Date:** 2026-09-21 · **Status:** active · **Areas:** admission, pairing, transport, rooms
 
-**Decision.** The host's daemon delivers an invitation to a paired guest as an offer, a message
-telling the guest that they have been admitted to a room, over the connection pairing set up.
-The offer is addressed to the guest, a user, and is sent to every machine of the guest that the
-host's daemon knows. A machine that receives it enters the room in the list of rooms the user's
-machines share, marked as offered (D-228, a user's colleagues, verifications, labels and rooms
-belong to the user and are copied between the user's machines), so a session on any of the
-guest's machines joins the room by name, including a machine the host never heard of. The host is
-given a string to send by hand only when the daemon reaches none of the guest's machines.
+**Decision.** The inviting user's machine tells a verified guest that they have been admitted to a room with an offer, sent over the connection their verification set up to every machine of the guest it knows, and an offer to a guest who is not verified waits until the two are verified, since a guest who joined before then would find a silent room. An offer carries the room's name, its identifier, an address where the inviting machine can be reached and the inviting user, all of them public and none of them admitting anybody (D-026, there is no join token at all), since the guest did not create the room and cannot invent its identity. A machine that receives an offer records it on the list of rooms the user's machines share (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines), so that a session on any of the guest's machines joins the room by its name, and joining records the room and puts the inviting user on the guest list this machine holds, so that each side can read the other (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count). Joining is the guest's own act, and the inviting user's invitation on the room's guest list is the admission (D-024, admission is a guest list), so an offer tells the guest that the admission exists, reading anything still needs verification (D-054, verification gates synchronization and injection, not just a marker), and an offer that arrives is data stored and not a turn taken (§3.7, a remote event never drives an interactive session).
 
-**Support.**
-- Delivering an offer is not pushing an admission. The invitation on the room's guest list
-  is the admission, and whom to admit is the inviting guest's judgment, so an offer tells the guest that the row
-  exists, joining remains the guest's own act and reading anything still requires
-  verification. D-024 (admission is a guest list), D-054 (verification gates synchronization
-  and injection).
-- An offer that arrives is data being stored and not a turn being taken. §3.7 (a remote event
-  never drives an interactive session), `cmd/cogmer/offer.go`, `handleOffer`.
-- A host who cannot reach the guest is told at the moment of inviting and handed the string to
-  send, where a string as the only path means nobody learns whether it was needed.
-  `cmd/cogmer/offer.go`.
-- Recovery from an address change is an outlier and forming a room is an everyday act, and a
-  machine's relay address is its machine key, the same at every start and on every network,
-  so a host fails to reach a guest only when the guest's machines or their relay cannot be
-  reached. D-335 (a machine's relay address is its machine key, and cogmer's relay serves it
-  unless the address names another), D-342 (a machine is reached through its domain's relay
-  or at a hosted machine's certified public name).
+**Why a decision.** It governs every way an invitation reaches a guest, what an offer carries, what joining from one records, and every later attempt to hand a guest a room some other way, which a maintainer would otherwise make a string the inviter sends by hand. The rule spans the inviting machine, the guest's machines and the user's shared lists, so no test, code or comment at one of them could hold it.
+
+**The maintainer's words.** On 2026-12-29, "yes to both" to approving a design whose choices included removing the older way of joining with an invitation string, asked as "should the older way of joining with an invitation string be removed?".
 
 **Rejected.**
-- *The guest polling for offers.* It requires every pair of paired users to keep contact
-  indefinitely, whether or not they share a room, which is standing traffic and standing
-  metadata for something that happens rarely, where a push fails at once and visibly and costs
-  nothing between invitations.
+- *A string the inviter sends by hand, which the guest's command takes to join.* Joining with it recorded the inviter as a colleague the user knows and put them on the room's guest list with no check that the user asked for it or that the inviter was who they said, so text a colleague or a web page supplied could make a steered session admit a stranger. A colleague is verified only by an invitation link and its reply (D-451, a colleague is verified only by an invitation link and its reply, each confirmed with a passkey).
+- *The guest polling for offers.* It requires every pair of verified users to keep contact indefinitely, whether or not they share a room, which is standing traffic and standing metadata for something that happens rarely, where a push fails at once and costs nothing between invitations.
+- *Refusing to invite a guest who is not verified.* It blocks a user at the moment they are motivated to verify and sends them on an errand.
+- *Delivering the offer marked as not verified.* A notification that produces a silent room is worse than none, since it reads as progress.
+- *An offer that leaves out the inviting user.* The joining machine could not tell whether the machine that answers at the address is the inviter's.
 
-**Limits.** The only remaining manual exchange is between people who have never paired, whom an invitation link and its reply pair as the invitation is made (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call), and between strangers. D-051
-(stranger pairing is not a supported case).
-
-**Revisit when** paired users acquire a standing reason to poll each other, since pull then
-costs nothing extra and is the better shape.
+**Revisit when** verified users acquire a standing reason to poll each other, since pull then costs nothing extra.

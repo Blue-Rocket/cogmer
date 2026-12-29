@@ -59,7 +59,7 @@ var CodexBehaviors = []Behavior{
 			return fmt.Errorf("Codex transcript contains no matching hook-context evidence")
 		}},
 	{ID: "B36", Title: "Codex offers the skills in the folder a plugin's manifest names",
-		Reliance: "If this changes so that Codex offers only a fixed folder of the plugin, or none, the cogmer skill that gives a Codex user every command is not offered, `$cogmer` finds nothing, and a Codex user has no way to run a room command. The skill sits in plugin/codex-skills so that Claude Code does not offer it (D-119), which depends on the manifest's skills path being honored. It fails visibly, since the commands do not exist, but nothing says why.", Tier: TierSession,
+		Reliance: "If this changes so that Codex offers only a fixed folder of the plugin, or none, the cogmer skill that gives a Codex user every command is not offered, `$cogmer` finds nothing, and a Codex user has no way to run a room command. The skill sits in plugin/codex-skills so that Claude Code does not offer it beside its own cogmer skill, which depends on the manifest's skills path being honored. It fails visibly, since the commands do not exist, but nothing says why.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			for _, name := range p.CodexPluginSkills {
 				if strings.HasSuffix(name, ":seen") {
@@ -67,6 +67,32 @@ var CodexBehaviors = []Behavior{
 				}
 			}
 			return fmt.Errorf("Codex did not offer the skill in the folder a plugin's manifest names (it offered %v), so the cogmer skill in plugin/codex-skills would not reach a Codex user", p.CodexPluginSkills)
+		}},
+	{ID: "B44", Title: "Codex marks the user's own text in a rollout apart from the context it adds",
+		Reliance: "If this changes, cogmer cannot read the message a Codex user last submitted, so every act on the user's own sharing or names that the user asks for in words goes to their page instead, which is loud and loses nothing; or a hook's context, which carries colleagues' turns, reads as the user's message, and text a colleague wrote could name an act the user never asked for, which fails silently (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			prompt, _ := p.field("UserPromptSubmit", "prompt")
+			var matched int
+			for _, m := range p.CodexUserMessages {
+				if p.Sentinel != "" && strings.Contains(m.Text, p.Sentinel) {
+					return fmt.Errorf("a rollout message cogmer reads as the user's holds the hook's context (%.60q)", m.Text)
+				}
+				if s, _ := prompt.(string); s != "" && m.Text == s {
+					matched++
+				}
+			}
+			if matched != 1 {
+				return fmt.Errorf("the prompt the hook was given is in %d rollout messages cogmer reads as the user's, want 1 (read %d); Codex changed how it marks the user's text", matched, len(p.CodexUserMessages))
+			}
+			return nil
+		}},
+	{ID: "B46", Title: "Codex records a shell call with its turn before the call's output, in the turn of the user's message",
+		Reliance: "If this changes, a cogmer command the Codex model runs cannot find, in its session's rollout, its own running call and the user's message of the same turn, so every act the user asks for in words goes to their page instead, which is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if p.CodexCallOrder != "" {
+				return fmt.Errorf("%s", p.CodexCallOrder)
+			}
+			return nil
 		}},
 	{ID: "B28", Title: "CODEX_THREAD_ID in a shell tool equals the hook session identifier",
 		Reliance: "If this changes, a room command cannot identify the session that invoked it. The command refuses rather than choosing another session's room.", Tier: TierSession,
@@ -275,6 +301,8 @@ func RunCodexChecks() ([]Result, error) {
 	p.Reassembled, _ = ReassembleCodexTurn(filepath.Join(dir, "at-stop.jsonl"), last, turnID)
 	if path, _ := p.Turn1Stop["transcript_path"].(string); path != "" {
 		p.ObservedBlocks, _ = CodexInjectedBlocks(path)
+		p.CodexUserMessages = codexUserMessagesIn(path)
+		p.CodexCallOrder = codexCallOrderIn(path)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "final.txt")); err == nil {
 		p.Final = string(b)
@@ -394,4 +422,78 @@ func EnsureCodexVerified() {
 	if len(v.Failures) > 0 {
 		fmt.Fprintln(os.Stderr, "cogmer: Codex behavior checks failed; collaboration continues unverified")
 	}
+}
+
+// codexUserMessagesIn is every message of the rollout at path that the message check reads as one the
+// user submitted.
+func codexUserMessagesIn(path string) []userMessage {
+	f, err := openTranscript(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil
+	}
+	var out []userMessage
+	for _, line := range strings.Split(string(raw), "\n") {
+		if m, ok := codexMessageOf([]byte(line)); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// codexCallOrderIn is why the probe's shell call in the rollout at path does not show what the message
+// check needs, or "" when it does: the call is recorded with the turn of the user's message, before its
+// output.
+func codexCallOrderIn(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "the probe's rollout could not be read: " + err.Error()
+	}
+	type rec struct {
+		Type    string `json:"type"`
+		Payload struct {
+			Type      string `json:"type"`
+			CallID    string `json:"call_id"`
+			Arguments string `json:"arguments"`
+			Input     string `json:"input"`
+			Metadata  struct {
+				TurnID string `json:"turn_id"`
+			} `json:"internal_chat_message_metadata_passthrough"`
+		} `json:"payload"`
+	}
+	userTurn, callTurn, callID := "", "", ""
+	call, output := -1, -1
+	outputs := map[string]int{}
+	for i, line := range strings.Split(string(raw), "\n") {
+		var r rec
+		if json.Unmarshal([]byte(line), &r) != nil || r.Type != "response_item" {
+			continue
+		}
+		p := r.Payload
+		if _, ok := codexMessageOf([]byte(line)); ok && userTurn == "" {
+			userTurn = p.Metadata.TurnID
+		}
+		if (p.Type == "function_call" || p.Type == "custom_tool_call") && call < 0 && strings.Contains(p.Arguments+p.Input, "tool-session.txt") {
+			call, callTurn, callID = i, p.Metadata.TurnID, p.CallID
+		}
+		if (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") && outputs[p.CallID] == 0 {
+			outputs[p.CallID] = i + 1
+		}
+	}
+	if o := outputs[callID]; callID != "" && o > 0 {
+		output = o - 1
+	}
+	switch {
+	case call < 0:
+		return "the rollout records no shell call of the probe's command"
+	case callTurn == "" || callTurn != userTurn:
+		return fmt.Sprintf("the shell call names the turn %q and the user's message the turn %q", callTurn, userTurn)
+	case output >= 0 && output < call:
+		return "the shell call's output is recorded before the call"
+	}
+	return ""
 }

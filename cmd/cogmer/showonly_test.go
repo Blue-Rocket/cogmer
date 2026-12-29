@@ -211,6 +211,7 @@ func TestTheCommandsCreateAndJoinShowOnlyAndRefuseToChangeIt(t *testing.T) {
 	bin := buildVersion(t, dir, testBuildVersion)
 	env := userDaemonProcess(t, bin, dir, filepath.Join(dir, "home"))
 	run := func(session string, args ...string) (string, int) {
+		typedFor(t, env, session, args...)
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(append([]string{}, env...), "CLAUDE_CODE_SESSION_ID="+session)
 		out, err := cmd.CombinedOutput()

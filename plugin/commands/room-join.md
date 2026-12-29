@@ -1,6 +1,6 @@
 ---
 description: Join a room you were invited to
-argument-hint: <invitation or invitation link> [name] [--show-only]
+argument-hint: <room or invitation link> [--show-only]
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" join:*)
 disable-model-invocation: true
 ---
@@ -54,10 +54,6 @@ undo what happened, and the useful parts are the reason and the way forward — 
 starting a second session works, and that this one can still rejoin the room it was
 in. A one-line "cannot join" leaves them stuck with a rule and no route.
 
-If the output asks for a name for whoever sent the invitation, they do not know that
-person yet. Ask what they want to call that person, offering the name the output
-says that person calls themselves, if it says one, and do not choose a name for them. Then run the command again with the invitation and that name.
-
 If it says the inviting peer is unverified, say so plainly and say that **nothing
 will synchronize until the two verify each other**, which an invitation link and its
 reply do. That is not a warning to soften: an unverified peer is refused, so the room
@@ -90,6 +86,9 @@ session they want. Do not run the command again for it, and do not suggest makin
 If the output says this session has been in another room and so will not join the invited room,
 relay that, and say that once they are let in they send the join command with the room's name in
 another session.
+
+If the output says the join was not done, relay what it says and stop. Do not run the command
+again and do not try another way.
 
 If the output says it opened an invitation's page, or gives the page's address, give an address
 whole, on a line of its own, and say in a sentence that the user confirms the invitation there

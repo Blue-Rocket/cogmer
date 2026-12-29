@@ -85,6 +85,16 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "custody, signed by its machine", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).SignedBy(m.priv),
 				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Name: laptop"}},
 			{Name: "restore", Record: restored, Hash: hx(restored.Hash()), Shows: []string{"signed together"}},
+			// An act an assistant asked for that the user's message did not is said so before what it does
+			// (D-482, a request the user's message did not make is put to the user as a question whose safe
+			// answer is the easier one).
+			{Name: "act approval, unasked", Record: ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id,
+				Challenge: "Y2hhbGxlbmdl", RoomName: "haze-creek", SubjectName: "Rachel", Unasked: true},
+				Hash:  hx(ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Y2hhbGxlbmdl"}.Hash()),
+				Shows: []string{"Warning: You never typed this", "Letting a colleague in to a room", "Who: Rachel", "Room: haze-creek"}},
+			{Name: "act approval, asked", Record: ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", SubjectName: "Sam"},
+				Hash:  hx(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw"}.Hash()),
+				Shows: []string{"Forgetting a colleague", "Who: Sam"}, Hides: []string{"Warning"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"Your cloud session takes part in this room as you", "Room's identifier: room-a", "Session's key: " + m.id}},
 			{Name: "cloud task's approving browser", Record: cloudSignIn, Hash: hx(cloudSignIn.Hash()),
@@ -638,7 +648,7 @@ func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 		"if(n.step !== 'together') setTimeout(() => followSteps(kind, shownStep), 3000);",
 		"try { state = await post('/identity/state'); } catch(e){}",
 		"if(state && state.pending){ pendingDone(kind, Date.now() + 60000); return; }",
-		"The command you typed runs by itself in your session once your identity is made.",
+		"The tap that makes your identity also approves it: it will ${esc(p.act)}, once, and then runs by itself.",
 	} {
 		if !strings.Contains(page, said) {
 			t.Errorf("the identity page does not hold %q", said)

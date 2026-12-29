@@ -83,9 +83,7 @@ func TestASessionIsToldItIsPausedAndOfAChangeOnThePageAndNoneOfItReachesTheRoom(
 		t.Fatalf("a prompt after a pause typed in the session was told:\n%s", got)
 	}
 
-	if code, body := r.sharingClick("/room/session/resume", r.room.RoomID, handle, true, ""); code != http.StatusOK {
-		t.Fatalf("the page's resume was answered %d %s", code, body)
-	}
+	r.resumeOnPage(handle)
 	resumed := r.prompt("p4", "SHARED AFTER THE PAGE RESUMED")
 	if !strings.Contains(resumed, resumedOnPage) || strings.Contains(resumed, paused) {
 		t.Fatalf("the first prompt after a resume on the page was told:\n%s", resumed)
@@ -109,7 +107,7 @@ func TestASessionIsToldItIsPausedAndOfAChangeOnThePageAndNoneOfItReachesTheRoom(
 
 	// A pause and a resume on the page before the next prompt change nothing the session knew.
 	r.sharingClick("/room/session/pause", r.room.RoomID, handle, true, "")
-	r.sharingClick("/room/session/resume", r.room.RoomID, handle, true, "")
+	r.resumeOnPage(handle)
 	if got := r.prompt("p6", "and another"); strings.Contains(got, "<cogmer-notice>") {
 		t.Errorf("a pause undone on the page before the next prompt was told:\n%s", got)
 	}

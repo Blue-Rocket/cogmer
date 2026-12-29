@@ -17,9 +17,8 @@ attached to no relay, or the test connection failed. A machine advertises no add
 daemon has recorded its relay address. The warning says which of three causes leaves the
 machine with no reachable address, so that the user is sent to the right remedy: no daemon has
 recorded an address, the daemon could not start, or the address recorded is not a relay
-address, as an address an older release recorded is not. When `/cogmer:room-invite` cannot reach the colleague,
-it prints an invitation to send by hand only when the address it would carry is a relay address,
-and otherwise says why there is none.
+address, as an address an older release recorded is not. When an invitation cannot reach the colleague, the user is told so and
+invites them again once they are online.
 
 **Support.**
 - The bind address is loopback by default and remains so while the machine advertises its

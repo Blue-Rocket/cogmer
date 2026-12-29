@@ -62,8 +62,6 @@ D-457 (a Codex command asks Codex each time for the access cogmer needs beyond t
 
 On the test Mac, opening the address the command gives in the browser and making the passkey there would answer the first, and a new install of the app would answer the second.
 
-**In a Codex chat that grants requests for access beyond the sandbox without asking, the model can run a cogmer command nobody typed.** Since D-457 (a Codex command asks Codex each time for the access cogmer needs beyond the sandbox), every cogmer command in Codex asks for access beyond the sandbox with the same reason, and a chat whose permissions grant such requests on their own, as auto-review does, lets it run. A command the model starts because room content steered it, such as an invitation or a removal, then runs with nobody asked, where before it failed inside the sandbox. D-291 (a command gives the model its shell lines to run when the host did not run them) records that a model reaches a session's commands through its shell in Claude Code and Codex, and that Claude Code in its default permission mode asks the user first. Nobody has observed it, and it waits for a fix that a security review has vetted.
-
 **Whether Codex and a Claude account's plugin sync follow a distribution repository whose one commit is replaced is not known.** B37 (a marketplace whose one commit is replaced by an unrelated commit updates to it) checks Claude Code, which followed it on 2026-12-02 at 2.1.328. A Codex marketplace or an account sync that refused to update across the replacement would leave its users on the release they installed, with nothing saying so. Publishing two releases to the staging repository and updating from it in Codex and on a Claude account would answer it.
 
 **Whether a Claude account takes a plugin that carries compressed programs is not known.** The run that showed a 47 MB plugin arriving intact in cloud sessions carried random bytes (D-392's limits), and Claude Desktop refused an uploaded plugin with a `bin/` folder because executables there reach `PATH` unreviewed (`9c88af4:docs/work/host-probe-cloud-sessions-20261118T180600Z.txt`). Installing the staged 0.11 plugin on a Claude account and running `/cogmer:self-status` in a Cowork cloud task would show it.
@@ -265,6 +263,16 @@ The options, each with its cost:
 - Read the alert the machine sent after a write fails, and count the failure as a refusal when one is there. That needs the connection's TLS layer in cogmer's hands, and every peer connection goes through it: `clientFor` in `cmd/cogmer/transport.go` lets `http.Transport` do TLS, and `cloud.go` and `peerconns.go` read the machine's certificate from `resp.TLS`.
 - Count a broken pipe or a reset right after a completed handshake as a refusal. That is a change to `fetchListsFrom` alone, and it calls a real network drop at that moment a refusal, which tells the user that every machine refused the session when one only lost its connection.
 
+**No run has shown that a block pasted into an interactive Claude Code session reaches the transcript expanded.** D-479 (an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it) reads the user's message from the host's own record of the session, and the registry checks it only through non-interactive sessions, where nothing can be pasted. If interactive Claude Code records a long paste as a placeholder, a room name or a link the user pasted is not found, and the act waits on the user's page instead. A run in a terminal Claude Code driven through tmux, pasting a block that holds a room name, would answer it.
+
+**A Cowork session completes no act on the user's words, since it keeps no transcript cogmer can read.** A Cowork cloud task sends no transcript path to its hooks (D-295, a turn with no transcript path is recorded from the Stop hook's last message), and cogmer finds no record of the session's messages, so resuming, leaving, renaming and naming oneself in words are refused there, and the refusal tells the user to type the command, which is refused for the same reason. Joining and creating rest on the passkey's approval of the session instead. Finding where a Cowork session keeps its messages, or approving these acts on the cloud session's own page, would close it.
+
+**What Codex records for a skill picked in the desktop app, and for a prompt that names the skill, is not observed.** The message check in Codex takes only a message every item of which Codex marks as the user's own text (B44, Codex marks the user's own text in a rollout apart from the context it adds), seen on 2026-12-22 in a Codex 0.175 rollout made by `codex exec`. A picked skill may add an item of another kind, which would refuse every such act from a prompt that used the picker. A hand run in the ChatGPT or Codex app, recorded in a commit, would answer it.
+
+**A turn in which the model ran a cogmer command still shares its prompt.** D-209 (a command in a session is no turn of the room) holds back the answer of such a turn, but the prompt was sent when it was submitted, before cogmer could know a command would run, so "who's in the room?" asked in words reaches colleagues. Holding every prompt until the turn's stop would close it at the cost of colleagues seeing each prompt only with its answer.
+
+**An offer a verified guest's machines cannot take when the invitation is made is never sent again.** §12 has the offer reach the guest once one of their machines can be reached, and D-105 (an invitation is delivered to a paired guest as an offer over the paired channel) sends no string by hand in its place. As of 2026-12-29 the daemon sends waiting offers again only when a colleague's reply link is confirmed, so a guest whose machines were asleep when they were let in is not told until the user invites them again, which sends the offer with no tap since they are on the guest list already. Sending waiting offers again whenever a colleague's machine next answers would fix it.
+
 ## Somebody else uses it
 
 A colleague who did not write cogmer installs it, is invited to a room, joins it and works in it.
@@ -381,7 +389,7 @@ What a room, and the sessions in it, do as people create, leave, return and join
 
 **A user whose session is refused a second room is told only to use another session.** `/cogmer:room-join` and `/cogmer:room-create` in a session already in a room tell the user which room it is and that a second room is entered from another session (`plugin/commands/room-create.md` and `bindInvokingSession` in `cmd/cogmer/main.go`, read on 2026-12-24), since a session belongs to one room at most (§12a). The user is left to work out how to read the other room or start a session for it.
 
-The refusal could offer two things. One is the link to read the other room in the browser, which a user who only wants to see what a colleague said may need and nothing more. The other is a press that opens a new session with `/cogmer:room-join <name>` filled in, for the user to send: `claude://code/new?q=` in Claude's desktop app, `https://claude.ai/code/new?q=` in Claude Code on the web and `claude://cowork/new?q=` in Cowork, which the start page already uses, and the line to run in a new window in terminal Claude Code and in Codex, which have no such link. Nothing can send the command for the user, since only the user runs cogmer's commands. Unknown: whether a task opened on the web by such a link uses the environment whose allowlist holds the domain, and whether a phone, where the link opens the Claude app, runs the command at all.
+The refusal could offer two things. One is the link to read the other room in the browser, which a user who only wants to see what a colleague said may need and nothing more. The other is a press that opens a new session with `/cogmer:room-join <name>` filled in, for the user to send: `claude://code/new?q=` in Claude's desktop app, `https://claude.ai/code/new?q=` in Claude Code on the web and `claude://cowork/new?q=` in Cowork, which the start page already uses, and the line to run in a new window in terminal Claude Code and in Codex, which have no such link. The press fills the command in for the user to send, since the new session joins only on the user's own message (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Unknown: whether a task opened on the web by such a link uses the environment whose allowlist holds the domain, and whether a phone, where the link opens the Claude app, runs the command at all.
 
 An offer to write a summary of this session for the user to paste into the new one was considered and left out, since it would carry what one room said into another.
 
@@ -713,10 +721,11 @@ The computer has to be on, awake and running its daemon. Nothing wakes a compute
 The plugin's commands sit in the layout Claude Code prefers, and each has a reason to exist.
 
 **Move `plugin/commands/*.md` to the `skills/<name>/SKILL.md` layout.** The
-documentation calls `commands/` legacy and says the two are loaded identically. D-119
-deliberately did not do it in the same pass, because a directory restructure is a bad
-thing to bury a §3.1 fix inside. `TestNoCommandIsModelInvocable` reads the old path
-and would need to follow.
+documentation calls `commands/` legacy and says the two are loaded identically. Each moved
+command would still need to stay out of the model's reach, so that the one cogmer skill is all a
+session holds (D-477, the model may run any cogmer command, and cogmer decides whether each act
+happens), and `TestNoCommandIsModelInvocable` and `TestEachHostHasOneSkillForCogmer` read the old
+layout and would need to follow.
 
 ## Pasted images
 

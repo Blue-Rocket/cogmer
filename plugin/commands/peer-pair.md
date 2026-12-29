@@ -21,6 +21,9 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
+If the output says this was not done, relay what it says and stop: do not run the command
+again, and do not try another way.
+
 The command takes the reply link a colleague sent back after the user invited them with
 `/cogmer:room-invite`. The output says it opened the reply's page, gives its address, or
 says what the command takes.

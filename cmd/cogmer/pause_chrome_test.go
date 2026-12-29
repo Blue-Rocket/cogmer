@@ -148,6 +148,7 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 	}
 
 	b.click("Resume sharing under the room's name", `//div[@id="standing"]//button[normalize-space()="Resume sharing"]`)
+	approvePageResume(t, r.d, b, "mine")
 	b.waitFor("no line under the room's name saying the session is paused", `!`+standing+`.includes('Paused') && !document.body.innerText.includes('Paused after this turn')`)
 	if r.d.members.SessionPaused("mine") {
 		t.Fatal("the click did not resume the session")
@@ -372,6 +373,7 @@ func TestChromeEveryDeliberateClickOnResumeSharingResumesTheSession(t *testing.T
 	}
 	waitResumed := func(what string) {
 		t.Helper()
+		approvePageResume(t, r.d, b, "mine")
 		deadline := time.Now().Add(10 * time.Second)
 		for r.d.members.SessionPaused("mine") && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)

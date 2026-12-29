@@ -455,6 +455,12 @@ function read(path){
       sharingPending.set(s.handle,p);
       if(lastState) repaintSharing(lastState);
       sharingPost('/room/session/'+(paused?'resume':'pause'),{roomId:state.room,session:s.handle}).then(r=>{
+        // On the computer's own page a resume waits as a card that only the user's passkey completes.
+        if(r&&r.card){
+          clearTimeout(p.timer); sharingPending.delete(s.handle); if(lastState) repaintSharing(lastState);
+          if(window.cogmerPollActs) window.cogmerPollActs();
+          return;
+        }
         if(r&&r.error&&sharingPending.get(s.handle)===p){
           clearTimeout(p.timer); sharingPending.delete(s.handle);
           sharingErrors.set(s.handle,r.error); if(lastState) repaintSharing(lastState);
@@ -1157,5 +1163,23 @@ function read(path){
     box.replaceChildren(div);
     box.hidden=false;
   });
+})();
+// An act an assistant asked for that waits for the user is shown over the room's page as a card,
+// whose small answer leads to the identity page and the user's passkey there (D-482, a request the
+// user's message did not make is put to the user as a question whose safe answer is the easier one).
+// Only the daemon's own page shows it: a page another machine serves, which defines VIEW, does not.
+/*cogmer:actcard*/
+(function(){
+  if(VIEW) return;
+  const actPost=(path,body)=>post(path,body);
+  const poll=()=>actPost('/act/list',{}).then(r=>{
+    if(!r||r.error) return;
+    showActCards(r.acts||[], id=>{
+      actPost('/act/approve',{id}).then(a=>{ if(a&&a.signUrl) location.assign(a.signUrl); else location.assign('/identity#acts'); });
+    }, actPost);
+  });
+  window.cogmerPollActs=poll;
+  poll();
+  setInterval(poll,4000);
 })();
 </script>

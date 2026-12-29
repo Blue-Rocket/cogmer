@@ -27,6 +27,10 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 		if page.Retires != nil {
 			h = restorePair{Custody: c, Retirement: *page.Retires}.record().Hash()
 		}
+	case actApprovalScheme:
+		var a ActApproval
+		_ = json.Unmarshal(raw, &a)
+		h = a.Hash()
 	default:
 		var r Removal
 		_ = json.Unmarshal(raw, &r)
@@ -114,7 +118,12 @@ func (m *machine) localSign(t *testing.T, p *softPasskey, credential string, pag
 func makePasskeyUser(t *testing.T, m *machine, p *softPasskey) string {
 	t.Helper()
 	var start passkeyPage
-	m.local(t, "/identity/passkey/create", createRequest{DisplayName: "Ann", MachineName: "laptop"}, &start)
+	// The page names back the kept command it shows, as identity.html does.
+	kept := ""
+	if pv := m.d.identityState().Pending; pv != nil {
+		kept = pv.Digest
+	}
+	m.local(t, "/identity/passkey/create", createRequest{DisplayName: "Ann", MachineName: "laptop", Kept: kept}, &start)
 	if start.Status != "create" || start.Create != "Ann" {
 		t.Fatalf("the page was not sent to make a passkey: %+v", start)
 	}

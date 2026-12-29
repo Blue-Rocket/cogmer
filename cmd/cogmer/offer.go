@@ -209,7 +209,7 @@ func (d *Daemon) handleOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only from somebody this machine has verified. A host withholds until then
-	// (D-106), so an offer arriving early is either an older build or a peer
+	// (D-105, an invitation is delivered to a paired guest as an offer over the paired channel), so an offer arriving early is either an older build or a peer
 	// ignoring the rule — and accepting it would produce the silent room the
 	// withholding exists to prevent.
 	if !d.members.IsVerified(req.PeerID) {
@@ -320,7 +320,7 @@ func (d *Daemon) deliverOfferTo(peerID, addr string, r Room) error {
 // deliverPending sends whatever was waiting for a peer, which is every room they
 // have been admitted to. Called when a verification completes: the sequence a host
 // expects — invite, then verify — produces the room at the end of it rather than a
-// silent one in the middle (D-106).
+// silent one in the middle (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
 func (d *Daemon) deliverPending(peerID string) {
 	for _, r := range d.members.RoomsAdmitting(peerID) {
 		if err := d.deliverOffer(peerID, r); err != nil {
@@ -342,8 +342,8 @@ type sendOfferResponse struct {
 
 // handleSendOffer lets a typed command ask the daemon to deliver, because the
 // daemon is what holds the tunnel and the peer certificates. A failure is returned
-// rather than logged: the host must be told at the time so they can send the line
-// by hand instead (D-105).
+// rather than logged: the host must be told at the time so they can invite again once the
+// guest is online (D-105).
 func (d *Daemon) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 	var req sendOfferRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

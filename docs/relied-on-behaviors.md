@@ -85,7 +85,7 @@ If this changes so that the host's limit falls below the budget, every block ove
 
 ### B35: Claude Code offers the skills in a plugin's skills/ folder and in no other folder of the plugin
 
-If this changes so that a skill in another folder of the plugin is offered, the Codex skill in plugin/codex-skills reaches a Claude Code session's model as a route to every command, which D-119 keeps closed, and the model can run a command nobody asked for, including one that binds a session to a room or admits a colleague. It fails silently, since nothing in a session says a skill was offered. If skills/ stops being loaded, nothing breaks.
+If this changes so that a skill in another folder of the plugin is offered, the Codex skill in plugin/codex-skills reaches a Claude Code session's model beside the cogmer skill in skills/, with instructions for Codex's sandbox that do not hold there, and its description costs every session context (D-477, the model may run any cogmer command, and cogmer decides whether each act happens). It fails silently, since nothing in a session says a skill was offered. If skills/ stops being loaded, a Claude Code user's assistant cannot run a command when asked in words, and typed commands still work.
 
 ### B24: A slash command whose ! line exits non-zero produces no model turn
 
@@ -94,6 +94,18 @@ If this changes, nothing breaks: cli.sh exits 0 on every path, which is correct 
 ### B37: A marketplace whose one commit is replaced by an unrelated commit updates to it, and its plugin updates with it
 
 If this changes, a user who installed cogmer from its distribution repository receives no release after the one they installed, since each release replaces that repository's one commit with a new one that shares no history with it. It fails silently: the plugin stays at the old version and runs the program it carries.
+
+### B42: A submitted prompt's transcript record carries its text as given and a source naming how it was submitted, and the context a hook adds is in no such record
+
+If this changes, cogmer cannot read the message the user last submitted, so it refuses every act on the user's own sharing or names that the user asks for in words, and the user sees each go to their page instead: that is loud and loses nothing. If a hook's context or a plugin's text starts arriving in a record that carries such a source, text a colleague wrote could name an act the user never asked for, and that fails silently (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+
+### B43: A turn's prompt record is written to the transcript before the turn's first tool call
+
+If this changes, a cogmer command the model runs in a turn reads the user's previous message instead of the one it answers, and an act the user asked for is refused and sent to their page, or an act an earlier message asked for passes again on that message once it is no longer spent (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+
+### B45: A typed command reaches UserPromptSubmit before the command's shell lines run
+
+If this changes, a command the user typed runs before the daemon hears that the session typed it, and the host has not written the turn to its record yet either, so the command finds no message of the user's and every act the user types goes to their page instead. It is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
 
 ## Tier: compaction
 
@@ -138,7 +150,15 @@ If this changes, a colleague's turns are never confirmed as delivered and are of
 
 ### B36: Codex offers the skills in the folder a plugin's manifest names
 
-If this changes so that Codex offers only a fixed folder of the plugin, or none, the cogmer skill that gives a Codex user every command is not offered, `$cogmer` finds nothing, and a Codex user has no way to run a room command. The skill sits in plugin/codex-skills so that Claude Code does not offer it (D-119), which depends on the manifest's skills path being honored. It fails visibly, since the commands do not exist, but nothing says why.
+If this changes so that Codex offers only a fixed folder of the plugin, or none, the cogmer skill that gives a Codex user every command is not offered, `$cogmer` finds nothing, and a Codex user has no way to run a room command. The skill sits in plugin/codex-skills so that Claude Code does not offer it beside its own cogmer skill, which depends on the manifest's skills path being honored. It fails visibly, since the commands do not exist, but nothing says why.
+
+### B44: Codex marks the user's own text in a rollout apart from the context it adds
+
+If this changes, cogmer cannot read the message a Codex user last submitted, so every act on the user's own sharing or names that the user asks for in words goes to their page instead, which is loud and loses nothing; or a hook's context, which carries colleagues' turns, reads as the user's message, and text a colleague wrote could name an act the user never asked for, which fails silently (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+
+### B46: Codex records a shell call with its turn before the call's output, in the turn of the user's message
+
+If this changes, a cogmer command the Codex model runs cannot find, in its session's rollout, its own running call and the user's message of the same turn, so every act the user asks for in words goes to their page instead, which is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
 
 ### B28: CODEX_THREAD_ID in a shell tool equals the hook session identifier
 

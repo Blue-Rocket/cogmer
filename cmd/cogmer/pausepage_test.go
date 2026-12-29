@@ -32,6 +32,33 @@ func (r *pauseRig) sharingClick(path, roomID, handle string, header bool, origin
 	return w.Code, w.Body.String()
 }
 
+// resumeOnPage clicks Resume sharing on the computer's page for the session handle names, checks that
+// the click alone resumed nothing and made a card, and approves the card as the user's passkey would,
+// through what the daemon does once the passkey signs (D-479, an act that starts or widens the user's
+// own sharing, or changes a name they give, completes only when their own message in its turn names it).
+func (r *pauseRig) resumeOnPage(handle string) {
+	r.t.Helper()
+	sid, ok := r.d.sessionByHandle(r.room.RoomID, handle)
+	if !ok {
+		r.t.Fatal("no session by that handle")
+	}
+	was := r.d.members.SessionPaused(sid)
+	code, body := r.sharingClick("/room/session/resume", r.room.RoomID, handle, true, "")
+	var res struct{ Card string }
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &res) != nil || res.Card == "" {
+		r.t.Fatalf("the page's resume was answered %d %s", code, body)
+	}
+	if r.d.members.SessionPaused(sid) != was {
+		r.t.Fatal("the click alone changed the session")
+	}
+	r.d.acts.mu.Lock()
+	r.d.acts.drop(res.Card)
+	r.d.acts.mu.Unlock()
+	if _, err := r.d.resumeFromPage(sid); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // ownSession is what the room's snapshot says of the rig's session.
 func (r *pauseRig) ownSession() uiSession {
 	r.t.Helper()
@@ -89,9 +116,7 @@ func TestTheRoomPagesButtonsPauseAndResumeTheSessionAsTheCommandsDo(t *testing.T
 		t.Errorf("the paused session's latest shared turn is %s, want %s", got.Turn, answer)
 	}
 
-	if code, body := r.sharingClick("/room/session/resume", r.room.RoomID, s.Handle, true, ""); code != http.StatusOK {
-		t.Fatalf("the page's resume was answered %d %s", code, body)
-	}
+	r.resumeOnPage(s.Handle)
 	if r.d.members.SessionPaused("mine") {
 		t.Fatal("the page's resume did not resume the session")
 	}

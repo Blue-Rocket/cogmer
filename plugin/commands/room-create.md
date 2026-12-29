@@ -21,6 +21,9 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
+If the output says this was not done, relay what it says and stop: do not run the command
+again, and do not try another way.
+
 Tell the user the room's name, and that this session is in it. A session they start later
 joins only when they run `/cogmer:room-join` with the room's name inside that session. Then give
 the output's two lines about pausing and leaving as they are: `/cogmer:room-pause` keeps this

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +32,15 @@ const pendingCommandLife = time.Hour
 type pendingCommand struct {
 	Intent taskIntent `json:"intent"`
 	Asked  time.Time  `json:"asked"`
+	// Typed is whether the prompt hook heard the session's user type this command, which alone the
+	// tap that makes the identity may approve (D-479).
+	Typed bool `json:"typed,omitempty"`
+}
+
+// digest names the kept command as the page shows it and the tap approves it.
+func (p *pendingCommand) digest() string {
+	h := sha256.Sum256([]byte(strings.Join(append([]string{p.Asked.UTC().Format(time.RFC3339Nano), p.Intent.Op, p.Intent.Host, p.Intent.Session}, p.Intent.Args...), "\x00")))
+	return hex.EncodeToString(h[:16])
 }
 
 func (d *Daemon) pendingCommandPath() string {
@@ -81,10 +92,12 @@ func (d *Daemon) handlePendingCommand(w http.ResponseWriter, r *http.Request) {
 	if len(in.Room) > maxJoinRoom || strings.IndexFunc(in.Room, unicode.IsControl) >= 0 {
 		in.Room = ""
 	}
-	if err := d.savePendingCommand(pendingCommand{Intent: in, Asked: time.Now().UTC()}); err != nil {
+	kept := pendingCommand{Intent: in, Asked: time.Now().UTC(), Typed: d.sessionTyped(in)}
+	if err := d.savePendingCommand(kept); err != nil {
 		writeJSON(w, taskIntentResponse{Error: err.Error()})
 		return
 	}
+	d.notify()
 	writeJSON(w, taskIntentResponse{URL: identityPageURL("")})
 }
 
@@ -181,6 +194,11 @@ type pendingCommandView struct {
 	// Link is the invitation's page, for a machine added to an identity that exists, where the
 	// passkey accepts the invitation, since no first run did.
 	Link string `json:"link,omitempty"`
+	// Act is what the tap that makes the identity also approves, in words, which the page says before
+	// the tap, since that tap is what lets the command run (D-479).
+	Act string `json:"act,omitempty"`
+	// Digest names the kept command as shown, which the page sends back when the user makes the passkey.
+	Digest string `json:"digest,omitempty"`
 }
 
 // pendingView is the kept command for the page, or nil when there is none or it waited too long.
@@ -191,6 +209,15 @@ func (d *Daemon) pendingView() *pendingCommandView {
 	}
 	name := map[string]string{"create": "room-create", "join": "room-join"}[p.Intent.Op]
 	v := &pendingCommandView{Command: strings.TrimSpace(commandText("/cogmer:" + name)), Done: p.Intent.Done, Failed: p.Intent.Failed}
+	if req, ok := keptAct(p.Intent); ok && p.Typed && !d.id.HasUser() {
+		v.Digest = p.digest()
+		switch req.Act {
+		case actCreate:
+			v.Act = "make a new room and put the session where you typed " + v.Command + " in that room"
+		case actJoin:
+			v.Act = "put the session where you typed " + v.Command + " in the room " + quotedName(req.Operand)
+		}
+	}
 	if l, _, ok := p.invitation(); ok {
 		_, _, claimed := parsePairing(l.Peer)
 		v.From, v.Room = firstNonEmpty(claimed, "your colleague"), l.RoomName
@@ -347,4 +374,78 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	}
 	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")
 	fmt.Fprintln(w, "done, run this command again.")
+}
+
+// keptAct is the act a kept command carries out, as its command asks for it when it runs again for
+// the session that typed it.
+func keptAct(in taskIntent) (actRequest, bool) {
+	h, ok := hostByName(firstNonEmpty(in.Host, "claude"))
+	if !ok || in.Session == "" {
+		return actRequest{}, false
+	}
+	req := actRequest{Session: h.SessionID(in.Session)}
+	var names []string
+	for _, a := range in.Args {
+		if a != "--show-only" {
+			names = append(names, a)
+		}
+	}
+	switch {
+	case in.Op == "create":
+		req.Act = actCreate
+	// A join names one room, as the command takes it; a link is opened on its own page, which takes
+	// the passkey's confirmation itself, and is approved here for nothing.
+	case in.Op == "join" && len(names) == 1 && !strings.ContainsAny(names[0], "/@#"):
+		req.Act, req.Operand = actJoin, names[0]
+	default:
+		return actRequest{}, false
+	}
+	req.clean()
+	return req, true
+}
+
+// authorizeKeptCommand approves, once and for its session, the command kept for the identity, when it
+// is the command the identity page named before the tap that made the identity, since that tap is the
+// user's passkey approving it (D-479, an act that starts or widens the user's own sharing, or changes a
+// name they give, completes only when their own message in its turn names it). A command kept after the
+// page sent the user to the passkey, or changed since, is not approved, and waits as any other.
+func (d *Daemon) authorizeKeptCommand(shown *pendingCommand) *actRequest {
+	cur := d.loadPendingCommand()
+	if shown == nil || cur == nil || !cur.Asked.Equal(shown.Asked) || cur.Intent.Op != shown.Intent.Op ||
+		cur.digest() != shown.digest() || !cur.Typed {
+		return nil
+	}
+	req, ok := keptAct(cur.Intent)
+	if !ok {
+		return nil
+	}
+	d.putApprovedAct(req)
+	return &req
+}
+
+// sessionTyped reports whether the prompt hook just heard the session in typing the command kept,
+// without taking it.
+func (d *Daemon) sessionTyped(in taskIntent) bool {
+	h, ok := hostByName(firstNonEmpty(in.Host, "claude"))
+	if !ok || in.Session == "" {
+		return false
+	}
+	want := map[string]string{"create": "room-create", "join": "room-join"}[in.Op]
+	d.typedMu.Lock()
+	defer d.typedMu.Unlock()
+	t, ok := d.typed[h.SessionID(in.Session)]
+	return ok && want != "" && t.Command == want && time.Since(t.At) <= typedTTL
+}
+
+// dropApprovedAct removes an approval whatever became of the run it was made for, so that it
+// outlives that run in no case.
+func (d *Daemon) dropApprovedAct(req actRequest) {
+	d.acts.mu.Lock()
+	defer d.acts.mu.Unlock()
+	for _, a := range d.acts.acts {
+		if !a.Approved.IsZero() && a.Req.key() == req.key() {
+			d.acts.drop(a.ID)
+			return
+		}
+	}
 }

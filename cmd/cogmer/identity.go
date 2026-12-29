@@ -280,7 +280,11 @@ func SetDisplayName(name string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(homeDir(), "identity.json"), buf, 0o600); err != nil {
+	tmp := filepath.Join(homeDir(), "identity.json.tmp")
+	if err := os.WriteFile(tmp, buf, 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp, filepath.Join(homeDir(), "identity.json")); err != nil {
 		return nil, err
 	}
 	return id, nil

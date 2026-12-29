@@ -71,7 +71,7 @@ func TestAnInvitationArrivesOverTheChannel(t *testing.T) {
 
 // A host withholds until verification, and an offer that arrives early is refused
 // rather than stored: accepting it would produce the silent room the withholding
-// exists to prevent (D-106).
+// exists to prevent (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
 func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
 	host, _ := testDaemon(t)
 	guest, _ := testDaemon(t)
@@ -109,7 +109,7 @@ func TestAnOfferFromAnUnverifiedPeerIsRefused(t *testing.T) {
 }
 
 // Completing a verification delivers whatever was waiting, so invite-then-verify
-// ends with a working room rather than a silent one (D-106).
+// ends with a working room rather than a silent one (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
 func TestVerifyingDeliversWhatWasWaiting(t *testing.T) {
 	host, _ := testDaemon(t)
 	guest, _ := testDaemon(t)

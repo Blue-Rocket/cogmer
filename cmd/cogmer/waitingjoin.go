@@ -481,7 +481,7 @@ func runJoinByLink(link string) {
 		}
 	})
 	if letIn && (!bound || was.RoomID == p.Room) {
-		runJoin([]string{p.Room})
+		joinNamed(p.Room, false, []string{p.Room}, false)
 		return
 	}
 	waiting := false

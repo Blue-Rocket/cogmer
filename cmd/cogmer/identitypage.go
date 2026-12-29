@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -28,7 +29,9 @@ import (
 // either writes the identity or reads what only the user's own page should.
 
 //go:embed identity.html
-var identityPageSrc string
+var identityPageRaw string
+
+var identityPageSrc = strings.Replace(identityPageRaw, string(actCardMarker), string(actCardSrc), 1)
 
 // selfFlows holds the identity page's work in progress.
 type selfFlows struct {
@@ -43,6 +46,10 @@ type selfFlows struct {
 	// machines added, waiting for the user to go on without them (D-398, a machine is added with the
 	// user's passkey alone).
 	passkeyAlone *pendingAlone
+	// keptShown is the command kept for the identity, as it stood when the page sent the user to make
+	// the passkey, which the identity page named as what the tap also does; the tap authorizes that
+	// command alone (D-478; D-479).
+	keptShown *pendingCommand
 	// custody is the custody record a hosted page's "custody" line was given to sign, which the
 	// line that carries the passkey's assertion signs (serveCustody).
 	custody *MachineCustody
@@ -598,6 +605,9 @@ func (m *Membership) countingMachines(user string) map[string]MachineCustody {
 type createRequest struct {
 	DisplayName string `json:"displayName"`
 	MachineName string `json:"machineName"`
+	// Kept is the digest of the command kept for the identity as the page showed it, so that the tap
+	// approves that command alone and not one kept since (D-479).
+	Kept string `json:"kept,omitempty"`
 }
 
 type identityResult struct {
@@ -652,11 +662,21 @@ func (d *Daemon) becomeUser(user, display string, chain Chain) error {
 	if !d.isTask() {
 		accepts := chain.Custody != nil && chain.Custody.Assertion != nil && chain.Custody.Assertion.FirstRun != nil &&
 			chain.Custody.Assertion.FirstRun.Accepts != ""
+		d.flows.mu.Lock()
+		shown := d.flows.keptShown
+		d.flows.keptShown = nil
+		d.flows.mu.Unlock()
 		go func() {
 			if accepts {
 				d.dropKeptCreate()
 			}
+			// The tap that made the identity also approves the command the page named before it, for
+			// the session that typed it, once.
+			approved := d.authorizeKeptCommand(shown)
 			d.completePendingCommand()
+			if approved != nil {
+				d.dropApprovedAct(*approved)
+			}
 		}()
 	}
 	return nil
@@ -687,7 +707,13 @@ func saveIdentityIn(dir string, id *Identity) error {
 	if err := ensureDir(dir); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "identity.json"), buf, 0o600)
+	// Written beside and renamed into place, so that a command reading the identity while the daemon
+	// writes it, such as the command a first run runs for its session, never reads half a file.
+	tmp := filepath.Join(dir, "identity.json.tmp")
+	if err := os.WriteFile(tmp, buf, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, "identity.json"))
 }
 
 func zero(b []byte) {
@@ -972,7 +998,7 @@ func (d *Daemon) userHasHosted() bool {
 }
 
 // identityPageSections are the parts of the identity page a command opens it at.
-var identityPageSections = map[string]bool{"": true, "machines": true}
+var identityPageSections = map[string]bool{"": true, "machines": true, "acts": true}
 
 // handleIdentityOpen opens the identity page in the browser for a command whose own attempt failed.
 // Codex's sandbox refuses a command the system's opener, and the daemon, which a hook started outside

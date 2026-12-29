@@ -39,7 +39,9 @@ Invoke the cogmer skill with a command name and its arguments: `$cogmer self-sta
 select the cogmer skill from the skill picker. The names and arguments in the table
 below apply to both hosts; Codex uses the skill in place of the `/cogmer:` prefix.
 
-The skill runs only when invoked. It obtains this session's identity from the tool
+Codex also uses the skill when you ask in your own words, such as "add David to this room",
+without naming a command, and the same checks apply as in Claude Code (see "Asking your
+assistant" below). It obtains this session's identity from the tool
 process environment, so running a command from a terminal cannot choose a session
 on your behalf. Review the hooks when Codex says they need trust; until trusted,
 no prompts or responses are captured and no colleague's turns reach the model, and each
@@ -61,6 +63,29 @@ another machine's installation. Set `COGMER_CODEX_BIN` to an absolute executable
 path to check a different runtime, such as the desktop app's bundled Codex binary.
 Codex compaction checks are not available.
 
+## Asking your assistant
+
+You do not have to type the commands. Ask your assistant in your own words, such as "who's in the
+room?", "create a room for this", "join misty-canyon", "stop sharing for a bit" or "add David to
+misty-canyon", and it runs the command through cogmer's skill. cogmer, not the assistant, decides
+whether anything changes:
+
+- Reading the room and its colleagues, pausing, and stopping or restarting cogmer happen whenever you ask.
+- Creating a room, joining one, resuming sharing, leaving, renaming a colleague and changing your own
+  name happen only when the message you sent names what changes. For the ones that name nothing,
+  say "create a room", "resume sharing" or "leave the room". Each message makes one such change.
+  A link is opened only when you paste it into your message.
+- Inviting a colleague you know, removing one from a room and forgetting one wait until you approve
+  them with your passkey on your own cogmer page, even when you asked.
+
+When your assistant asks for something your message did not, because something in the room, a file
+or a web page steered it, nothing happens. Your cogmer page asks you, with a large No, whether you
+really meant it. Answer No unless you did.
+
+A turn in which your assistant ran a cogmer command is not shared with the room, though the message
+that started it is. Start a message with "off the record:" to keep that message and its answer out of
+the room, with no pause to undo.
+
 ## Command reference
 
 In Claude Code, invoke a command with `/cogmer:` before its name. In Codex, invoke
@@ -79,19 +104,19 @@ stop.
 | command | what it does |
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
-| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back, or, with no identity yet, the page that makes it, whose tap that signs for your new identity also accepts the invitation; on a computer, the page asks that computer first, and the session you sent it in then joins the room by itself at your next message there once your colleague lets you in, and no other session does; if you accept on another of your machines, the session is told at its first message after you are let in what to send to join |
+| `room-join <room or invitation link> [--show-only]` | join a room on your list or offered to you, by its name, optionally show-only; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back, or, with no identity yet, the page that makes it, whose tap that signs for your new identity also accepts the invitation; on a computer, the page asks that computer first, and the session you sent it in then joins the room by itself at your next message there once your colleague lets you in, and no other session does; if you accept on another of your machines, the session is told at its first message after you are let in what to send to join |
 | `room-pause` | stop sending this session's turns to its room while colleagues' turns still arrive; what it does while paused is never sent, even after `room-resume` |
 | `room-resume` | send this session's turns to its room again, from the next turn |
 | `room-leave` | take this session out of its room, so that it neither sends nor receives; it may rejoin the same room later |
-| `room-invite <peer>` | admit a colleague you have verified to this room; given a name no colleague of yours has, print an invitation link for them, which the room's page also makes with Invite a colleague by link; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
-| `room-revoke <peer>` | withdraw a peer's admission to this room |
+| `room-invite <peer>` | admit a colleague you know to this room, once you approve it with your passkey on your cogmer page, which the command opens; given a name no colleague of yours has, print an invitation link for them, which the room's page also makes with Invite a colleague by link; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
+| `room-revoke <peer>` | withdraw a peer's admission to this room, once you approve it with your passkey on your cogmer page |
 | `room-status` | the room this session is in, and who is in it |
 | `room-log` | the room's conversation so far |
 | `room-conflicts` | events set aside because a peer's sequence counter went backwards |
 | `room-list` | your rooms as one list, each marked joined, let in, joining or not joined on this machine, then the invitations by link you made that wait for a reply |
 | `peer-list` | the peers this machine knows, and whether each is verified, and which were verified by link |
 | `peer-rename <peer> <new name>` | change what you call a colleague, on all your machines; whether they are verified, and their place in rooms, are unchanged |
-| `peer-forget <peer>` | stop recognizing a colleague on all your machines; their place in rooms is unchanged |
+| `peer-forget <peer>` | stop recognizing a colleague on all your machines, once you approve it with your passkey on your cogmer page; their place in rooms is unchanged |
 | `peer-pair <reply link>` | open the page of the reply a colleague sent to your invitation link, where your passkey confirms it |
 | `start` | open the page where your passkey makes your identity or adds this machine, which then shows each next step until a colleague has joined you; in a cloud session with no identity, print the link where your passkey approves the session |
 | `self-status` | who you are, whether colleagues can reach you, your machines, and which versions are running |

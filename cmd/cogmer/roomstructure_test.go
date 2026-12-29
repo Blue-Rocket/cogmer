@@ -254,6 +254,10 @@ func TestLeavingTheLastSessionKeepsTheRoomsTurnsAndItsEntryInTheLists(t *testing
 	a.use(t)
 	t.Setenv("COGMER_HOST", "claude")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "a-leaving-session")
+	// The user asked to leave in their own message (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	writeTranscript(t, config, "a-leaving-session", userPrompt("u-leave", "typed", "please leave the room"), pendingCall("leave"))
 	sid := sessionID()
 	if err := a.d.members.BindSession(sid, room.RoomID); err != nil {
 		t.Fatal(err)

@@ -279,6 +279,16 @@ CREATE TABLE IF NOT EXISTS session_rooms (
   -- The last prompt this session withheld while paused. Its answer is never sent, even when the session resumes before the
   -- answer is captured. Whether the session is paused is paused_at alone.
   withheld_prompt TEXT
+);
+
+-- Each message of a user's that completed an act on their own sharing or names, so that a
+-- message completes at most one (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). A message is named by the host's record of it.
+CREATE TABLE IF NOT EXISTS spent_messages (
+  session_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  act        TEXT NOT NULL,
+  spent_at   TEXT NOT NULL,
+  PRIMARY KEY (session_id, message_id)
 );`
 
 type Membership struct{ db *sql.DB }
@@ -1886,7 +1896,7 @@ func (m *Membership) DropOffer(roomID string) error {
 
 // RoomsAdmitting lists the rooms a peer has been admitted to, which is what a host
 // owes them an invitation for. Used to deliver whatever was waiting when a
-// verification completes (D-106).
+// verification completes (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
 func (m *Membership) RoomsAdmitting(peerID string) []Room {
 	rows, err := m.db.Query(`
 		SELECT r.room_id, r.room_name, r.state, r.created_at, r.show_only FROM rooms r

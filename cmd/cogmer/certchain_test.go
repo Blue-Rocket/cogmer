@@ -392,10 +392,18 @@ func TestNoMachineInvitesAColleagueWhoIsNotAPasskeyUser(t *testing.T) {
 	a := newMachine(t)
 	makePasskeyUser(t, a, newSoftPasskey(t))
 	phrase := newPhraseTestUser(t).id
-	var changed guestChangeResponse
-	a.local(t, "/room/guests", guestChangeRequest{Op: "invite", RoomID: "room", User: phrase}, &changed)
-	if !strings.Contains(changed.Error, "not a passkey user") {
-		t.Errorf("an invitation of a key that is no passkey user's was answered %+v", changed)
+	room, err := a.d.foundRoom(false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An invitation completes only once the user's passkey approves it (D-478, an act that changes who
+	// may read a room or whom the user knows completes only on the user's passkey or a colleague's own
+	// act), and even then not for a key that is no passkey user's.
+	if err := a.d.members.Allow(phrase, "Phrase"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.carryOut(actRequest{Act: actInvite, RoomID: room.RoomID, Peer: phrase}); err == nil || !strings.Contains(err.Error(), "not a passkey user") {
+		t.Errorf("an approved invitation of a key that is no passkey user's was answered %v", err)
 	}
 	var offered sendOfferResponse
 	a.local(t, "/offer/send", sendOfferRequest{Peer: phrase, RoomID: "room"}, &offered)

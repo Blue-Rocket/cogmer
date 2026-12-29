@@ -48,6 +48,19 @@ function hashField(s) {
 
 // signingBytes is the bytes of a record under one of the passkey's schemes, or throws
 // for any other record, which the page refuses to sign.
+// ACTS are the acts an approval names, each as the card says what it does.
+const ACTS = {
+  invite: "Letting a colleague in to a room",
+  revoke: "Removing a colleague from a room",
+  forget: "Forgetting a colleague on every machine of yours",
+  create: "Putting this session in a new room",
+  join: "Putting this session in a room",
+  resume: "Sharing this session's turns again",
+  leave: "Taking this session out of its room",
+  rename: "Renaming a colleague",
+  name: "Changing the name colleagues see for you",
+};
+
 export function signingBytes(r) {
   const b = new Bytes();
   switch (r.scheme) {
@@ -100,6 +113,16 @@ export function signingBytes(r) {
       b.str(NS + "/link-confirm/v11");
       b.num(11);
       b.str(r.kind); b.str(r.link); b.str(r.challenge || "");
+      return b.done();
+    case 19:
+      // The user's approval of one act an assistant asked for, which completes it: what the act is,
+      // the user, the room it changes, what it names and a challenge from the user's machine (D-478, an
+      // act that changes who may read a room or whom the user knows completes only on the user's
+      // passkey or a colleague's own act).
+      if (!ACTS[r.act] || typeof r.user !== "string" || !r.user || typeof r.challenge !== "string" || !r.challenge) break;
+      b.str(NS + "/act-approval/v19");
+      b.num(19);
+      b.str(r.act); b.str(r.user); b.str(r.room || ""); b.str(r.subject || ""); b.str(r.challenge);
       return b.done();
     case 15:
       // A user's first run: the hashes of the records one assertion signs together, the first
@@ -199,6 +222,18 @@ export async function describe(r, site) {
     if (r.roomName) lines.push(["Room", r.roomName]);
     tech("Link", r.link);
     if (r.challenge) tech("Challenge", r.challenge);
+  } else if (r.scheme === 19) {
+    // An act an assistant asked for and the user's own message did not is said so first, since the
+    // tap is the last moment the user can refuse it (D-482, a request the user's message did not make
+    // is put to the user as a question whose safe answer is the easier one).
+    if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    lines.push(["What", r.act === "invite" && !r.subject ? "Making a link that invites a colleague" : ACTS[r.act]]);
+    if (r.subjectName) lines.push([r.act === "join" ? "Room" : r.act === "name" ? "Name" : "Who", r.subjectName]);
+    if (r.roomName) lines.push(["Room", r.roomName]);
+    tech("You", r.user);
+    if (r.room) tech("Room's identifier", r.room);
+    if (r.subject && r.subject !== r.subjectName) tech("What it names", r.subject);
+    tech("Challenge", r.challenge);
   } else if (r.scheme === 18) {
     lines.push(["What", "This browser shows your cloud session\u2019s rooms, with no tap of its own"]);
     tech("Page", r.page);

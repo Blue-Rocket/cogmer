@@ -22,7 +22,19 @@ import (
 // machine.
 //
 //go:embed ui.html
-var uiPage []byte
+var uiPageSrc []byte
+
+// actCardSrc lays out the card of an act waiting for the user, on the room's page and the identity
+// page (D-482, a request the user's message did not make is put to the user as a question whose safe
+// answer is the easier one).
+//
+//go:embed actcard.js
+var actCardSrc []byte
+
+// actCardMarker is where a page takes the card's script, inside a script of its own.
+var actCardMarker = []byte("/*cogmer:actcard*/")
+
+var uiPage = bytes.Replace(uiPageSrc, actCardMarker, actCardSrc, 1)
 
 // uiEvent is an event as a person reads it. Attribution anchors on the derived
 // peer name, never on the self-asserted display name (D-021) -- two peers claimed

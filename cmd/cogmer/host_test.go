@@ -355,10 +355,8 @@ func TestCreateAndJoinRefuseBeforeWritingWhenTheHostCannotBeTold(t *testing.T) {
 	}
 	both := []string{"CLAUDE_CODE_SESSION_ID=a", "CODEX_THREAD_ID=b"}
 	unknown := []string{"COGMER_HOST=emacs"}
-	invitation := "misty-canyon/00000000-0000-4000-8000-000000000000@127.0.0.1:9#" + testUserID(t)
-
 	for name, extra := range map[string][]string{"both hosts' variables": both, "a host nobody supports": unknown} {
-		for _, args := range [][]string{{"create"}, {"create", "--show-only"}, {"join", invitation}} {
+		for _, args := range [][]string{{"create"}, {"create", "--show-only"}, {"join", "misty-canyon"}} {
 			out, code := run(extra, args...)
 			if code == 0 || !strings.Contains(out, "Nothing was created or recorded") {
 				t.Errorf("%s: %v was not refused: exit %d\n%s", name, args, code, out)
@@ -372,16 +370,24 @@ func TestCreateAndJoinRefuseBeforeWritingWhenTheHostCannotBeTold(t *testing.T) {
 		}
 	}
 
-	// The same commands go through when the host is clear: declared, one variable, or a
-	// terminal with neither.
-	for name, extra := range map[string][]string{
-		"declared":      {"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=a", "CODEX_THREAD_ID=b"},
-		"one variable":  {"CLAUDE_CODE_SESSION_ID=a2"},
-		"at a terminal": nil,
+	// The same commands go through when the host is clear, declared or by one variable, and the user
+	// typed them. A terminal with neither has no message of the user's to check, so its create waits on
+	// the user's page (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+	for _, c := range []struct {
+		name, session string
+		extra         []string
+	}{
+		{"declared", "a", []string{"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=a", "CODEX_THREAD_ID=b"}},
+		{"one variable", "a2", []string{"CLAUDE_CODE_SESSION_ID=a2"}},
 	} {
+		name, extra := c.name, c.extra
+		typedFor(t, env, c.session, "create")
 		if out, code := run(extra, "create"); code != 0 || !strings.Contains(out, "created") {
 			t.Errorf("%s: create was refused: exit %d\n%s", name, code, out)
 		}
+	}
+	if out, code := run(nil, "create"); code == 0 || strings.Contains(out, "created") || !strings.Contains(out, "did not run from a session") {
+		t.Errorf("at a terminal: create was not refused: exit %d\n%s", code, out)
 	}
 }
 
@@ -406,10 +412,12 @@ func TestCommandsNameTheNextCommandTheWayTheHostInvokesIt(t *testing.T) {
 		invite string
 		join   string
 	}{
-		{"claude", []string{"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=a"}, "/cogmer:room-invite <name>", "/cogmer:room-join <invitation>"},
-		{"codex", []string{"COGMER_HOST=codex", "CODEX_THREAD_ID=b"}, "$cogmer room-invite <name>", "$cogmer room-join <invitation>"},
+		{"claude", []string{"COGMER_HOST=claude", "CLAUDE_CODE_SESSION_ID=a"}, "/cogmer:room-invite <name>", "/cogmer:room-join <room or invitation link>"},
+		{"codex", []string{"COGMER_HOST=codex", "CODEX_THREAD_ID=b"}, "$cogmer room-invite <name>", "$cogmer room-join <room or invitation link>"},
 	} {
 		daemon := userDaemonProcess(t, bin, dir, filepath.Join(dir, c.host))
+		typedFor(t, daemon, "a", "create")
+		writeCodexRollout(t, filepath.Join(dir, ".codex"), "b", "$cogmer room-create", "create")
 		if out := run(daemon, c.env, "create"); !strings.Contains(out, c.invite) || strings.Contains(out, "cogmer invite") {
 			t.Errorf("%s: create does not name the invite command as %q:\n%s", c.host, c.invite, out)
 		}

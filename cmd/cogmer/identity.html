@@ -166,6 +166,7 @@ function afterPasskey(res, accepted){
     toSigningPage(f);
     return;
   }
+  if(res.status === 'act'){ show(`<div class="card"><h2>Done</h2><p>${esc(res.done)}</p></div><div class="row"><button id="again">Back to your page</button></div>`); el('again').onclick = load; return; }
   if(res.status === 'created'){ accepted ? toInvitation() : done('created'); return; }
   if(res.status === 'joined'){ done('joined'); return; }
   if(res.status === 'unanswered'){ unanswered(res.error); return; }
@@ -196,8 +197,25 @@ async function fromSigningPage(){
   afterPasskey(res, accepted);
 }
 
+// An act an assistant asked for that waits for the user is shown over this page as a card. Its small
+// answer sends the user to the signing page to approve it with their passkey, which alone completes
+// it, and the room's page sends the user here, where the card is shown again (D-482, a request the
+// user's message did not make is put to the user as a question whose safe answer is the easier one).
+/*cogmer:actcard*/
+async function approveAct(id){
+  const res = await post('/act/approve', {id}).catch(e => ({error: e.message}));
+  if(!res.error && res.status === 'sign'){ try { state = state || await post('/identity/state'); } catch(e){} }
+  afterPasskey(res);
+}
+function pollActs(){
+  post('/act/list', {}).then(r => showActCards(r.acts || [], approveAct, post)).catch(() => {});
+}
 async function load(){
   if(/^#mode=(created|signed|joined)&/.test(location.hash)){ fromSigningPage(); return; }
+  // A link to an act shows its card, whose safe answer stays the large one; only the card's own small
+  // answer goes to the passkey.
+  if(/^#approve=/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  if(!load.polling){ load.polling = true; pollActs(); setInterval(pollActs, 4000); }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It speaks for you
@@ -322,7 +340,8 @@ function passkeyForm(msg){
       address.</p>
     </details>`);
   el('make').onclick = async () => {
-    const res = await post('/identity/passkey/create', {machineName: el('machine').value}).catch(e => ({error:e.message}));
+    // The kept command the page shows is named back, so that the tap approves that command alone.
+    const res = await post('/identity/passkey/create', {machineName: el('machine').value, kept: (state.pending && state.pending.digest) || ''}).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
   };
@@ -573,7 +592,7 @@ function pendingCard(){
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
     <p style="margin:0">The command you typed is running for your session.</p></div>`;
   return `<div class="card"><h2>${esc(p.command)} is waiting</h2>
-    <p style="margin:0">The command you typed runs by itself in your session once your identity is made.</p></div>`;
+    <p style="margin:0">${p.act ? `The tap that makes your identity also approves it: it will ${esc(p.act)}, once, and then runs by itself.` : 'A command asked from a session on this computer waits for your identity. Once it is made, the command runs, and asks you on this page before it changes anything.'}</p></div>`;
 }
 
 // doneText is what a command typed before the identity existed did, once it ran, from what it printed.

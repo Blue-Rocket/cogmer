@@ -472,6 +472,29 @@ func (d *Daemon) handleGuestChange(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	d.guestChange(w, req)
+}
+
+// handleLocalGuestChange is handleGuestChange for a request on this machine's loopback address,
+// which any program running as the user can make as a command or a page does. It invites and
+// revokes nobody: those complete only on the user's passkey, through an act that waits on the user's
+// page (D-478, an act that changes who may read a room or whom the user knows completes only on the
+// user's passkey or a colleague's own act).
+func (d *Daemon) handleLocalGuestChange(w http.ResponseWriter, r *http.Request) {
+	var req guestChangeRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if req.Op == "invite" || req.Op == "revoke" {
+		writeJSON(w, guestChangeResponse{Error: "a colleague is let in to a room or removed from it only with your passkey, on your page"})
+		return
+	}
+	d.guestChange(w, req)
+}
+
+// guestChange makes the change req asks for and answers it.
+func (d *Daemon) guestChange(w http.ResponseWriter, req guestChangeRequest) {
 	var err error
 	var out guestChangeResponse
 	// No machine invites a colleague who is not a passkey user (D-372, a state directory from a
