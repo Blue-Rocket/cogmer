@@ -706,13 +706,22 @@ type hostedMachinesState struct {
 	Domain      string        `json:"domain"`
 	Statement   string        `json:"statement,omitempty"`
 	Install     string        `json:"install,omitempty"`
+	// Marketplace is the repository the user's domain publishes cogmer from, which the room's step
+	// that adds cogmer to Claude names with a Copy button, and empty when the machine has not read
+	// its domain's release document (D-468, each domain publishes the distribution its users install
+	// from beside the newest release's version).
+	Marketplace string `json:"marketplace,omitempty"`
+	// Installer is the address of the install script at the root of Marketplace, which the page
+	// checks with it.
+	Installer string `json:"installer,omitempty"`
 }
 
 // handleHostedMachines answers the hosted page's machines card.
 func (d *Daemon) handleHostedMachines(w http.ResponseWriter, r *http.Request) {
 	id := d.id
+	dist := d.domainDistribution()
 	st := hostedMachinesState{User: id.User, UserName: PeerName(id.User), DisplayName: id.UserDisplayName, Machines: d.machineViews(),
-		Domain: d.domain(), Install: installLine(os.Getenv(distributionVar))}
+		Domain: d.domain(), Install: dist.install(), Marketplace: dist.Marketplace, Installer: dist.Installer}
 	if id.Chain != nil && id.Chain.Domain != nil {
 		st.Statement = id.Chain.Domain.Statement
 	}

@@ -11,6 +11,7 @@ import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
 import { readLink, question, askOrder, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readDistribution, addCogmerStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
 const SITE = siteOf(location.hostname);
@@ -54,13 +55,15 @@ function note(text, cls) {
   $('notes').appendChild(p);
 }
 
-// REPOSITORY is the distribution repository whose install script installs the plugin, as
-// plugin/distribution.txt names it. The signing pages are the same files on every domain and name
-// none, so the page names cogmer's own repository, as the cloud session's page does.
-const REPOSITORY = 'Blue-Rocket/cogmer-plugin';
-// INSTALL is the line that installs cogmer on a computer and does nothing more: it starts no session
-// and opens no page, since the session the user pastes the join command into does that.
-const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/' + REPOSITORY + '/main/install.sh | sh -s -- --install-only';
+// DISTRIBUTION is the distribution this domain publishes, which the page reads from the release
+// document its own origin serves, since the page is the same files on every domain and names none
+// (D-468, each domain publishes the distribution its users install from beside the newest release's
+// version), or null when the document cannot be read or names none the page takes.
+const DISTRIBUTION = readDistribution();
+// installLine is the line that installs cogmer on a computer from dist and does nothing more: it
+// starts no session and opens no page, since the session the user pastes the join command into does
+// that.
+const installLine = (dist) => 'curl -fsSL ' + dist.installer + ' | sh -s -- --install-only';
 
 // copyButton has the button whose id is id copy text, and say so.
 function copyButton(id, text) {
@@ -72,14 +75,23 @@ function copyButton(id, text) {
 // for the session they want in the room. That session opens the page where the user's passkey makes
 // their identity and accepts this invitation with one tap, and joins the room by itself once the
 // inviting user lets the user in (D-466, a join sent before being let in).
+// The install part shows once the page has read its domain's distribution, and links the start page,
+// which says how to install cogmer, when it has none.
 function showComputer(link) {
   const url = location.origin + '/i#' + fragment;
   const join = '/cogmer:room-join ' + url;
   const codex = '$cogmer room-join ' + url;
-  $('installLine').textContent = INSTALL;
+  $('installStartLink').href = START;
+  DISTRIBUTION.then((dist) => {
+    if (dist) {
+      $('installLine').textContent = installLine(dist);
+      copyButton('copyInstall', installLine(dist));
+    }
+    $('installPart').hidden = !dist;
+    $('installStart').hidden = !!dist;
+  });
   $('joinLine').textContent = join;
   $('codexLine').textContent = codex;
-  copyButton('copyInstall', INSTALL);
   copyButton('copyJoin', join);
   copyButton('copyCodex', codex);
   const who = link.name || 'your colleague';
@@ -154,8 +166,9 @@ const PLUGIN_DONE = 'cogmer.pluginAdded';
 
 // pluginStep is the one-time step a user on a hosted machine takes before the hosted machine's page
 // can open Claude in the room, given while they wait to be let in, when nothing else can happen: cogmer
-// added to the user's Claude account, in the words of the start page of this domain, which names the
-// marketplace, and this domain allowed in the network access of a Claude Code environment. It is a
+// added to the user's Claude account from the marketplace this domain publishes, named with a button
+// that copies it, or, when the page has none, in the words of the start page of this domain, which
+// names it; and this domain allowed in the network access of a Claude Code environment. It is a
 // section that closes, open until the user says it is done in this browser, which is the only place
 // the page can tell, since nothing it reads says whether the plugin is added. The hosted machine's
 // page gives the same step beside its Claude buttons, for a user who did not take it here. It returns
@@ -170,8 +183,8 @@ function pluginStep(waiting) {
   const summary = document.createElement('summary');
   summary.textContent = waiting ? 'While you wait: add cogmer to Claude, once' : 'Once, before Claude can join: add cogmer to Claude';
   const add = document.createElement('p');
-  const start = Object.assign(document.createElement('a'), { textContent: 'the start page', href: START + '#claude-account', target: '_blank', rel: 'noopener' });
-  add.append('In Claude, open Settings, then Customize, then Plugins. Add cogmer\u2019s marketplace, which ', start, ' names, then add Cogmer from it.');
+  addCogmerStep(add, null, START + '#claude-account');
+  DISTRIBUTION.then((dist) => { if (dist) addCogmerStep(add, dist, START + '#claude-account'); });
   const net = document.createElement('p');
   net.append('In Claude Code on the web, the environment\u2019s network access has to allow ',
     Object.assign(document.createElement('code'), { textContent: '*.' + SITE }),

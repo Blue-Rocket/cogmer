@@ -22,9 +22,10 @@ if [ -z "${COGMER_DOMAIN:-}" ]; then
 fi
 
 # The repository this plugin is published from, from distribution.txt, which the daemon's
-# machines page gives in the line that installs cogmer on another computer (D-437, the machines
-# page gives the line that installs the plugin from its own distribution repository). A value
-# already in the environment wins, as a test sets it.
+# machines page gives in the line that installs cogmer on another computer until the daemon has read
+# the distribution its user's domain publishes (D-437, the machines page gives the line that
+# installs the plugin from its own distribution repository), and from which the daemon offers to
+# update this copy. A value already in the environment wins, as a test sets it.
 if [ -z "${COGMER_DISTRIBUTION:-}" ]; then
   _ct_dist_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/distribution.txt"
   if [ -r "$_ct_dist_file" ]; then

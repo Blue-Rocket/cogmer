@@ -1,3 +1,4 @@
+import { checkDistribution } from './distribution.js';
 // The user's machines on a hosted user's page, for a user with no computer whose own page lists them
 // (D-231, a user's machines are managed from one command that opens the view). The card lists each
 // machine, marks the default, and renames, removes and makes a machine the default over the routes
@@ -148,9 +149,14 @@ export function openMachines(api, signed) {
       el('h3', 'Add a computer of yours', 'margin:16px 0 6px;font:600 15px/22px var(--display,system-ui)'),
       el('p', 'Install cogmer there, send /cogmer:start in Claude Code there, and continue with your passkey on the page it opens. A machine of yours that is on lets the new one in, and it then shows up in your machines above.', P),
     ];
-    if (state.install) {
-      const line = el('code', state.install, 'display:block;margin:4px 0;overflow-wrap:anywhere;font-size:12px');
-      const copy = button('Copy install line', () => navigator.clipboard.writeText(state.install).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Select the line to copy it'; }));
+    // The line is made here from the distribution the machine gives, checked as a page that reads its
+    // domain's document checks it (D-468, each domain publishes the distribution its users install
+    // from beside the newest release's version).
+    const dist = checkDistribution({ marketplace: state.marketplace, installer: state.installer });
+    if (dist) {
+      const install = 'curl -fsSL ' + dist.installer + ' | sh';
+      const line = el('code', install, 'display:block;margin:4px 0;overflow-wrap:anywhere;font-size:12px');
+      const copy = button('Copy install line', () => navigator.clipboard.writeText(install).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Select the line to copy it'; }));
       parts.push(line, copy);
     }
     return parts;

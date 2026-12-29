@@ -5,7 +5,8 @@
 #
 # The page is the view the daemon serves, cmd/cogmer/ui.html, with its style and its script moved
 # into files of their own, so that the page's policy allows no inline script, and with
-# web/view/poll.js, web/view/relay-client.js, web/view/elsewhere.js and the scripts of web/hosted/
+# web/view/poll.js, web/view/relay-client.js, web/view/elsewhere.js, web/view/distribution.js and the
+# scripts of web/hosted/
 # added at the place the view marks. The build reads only files of this tree and writes only text it copies
 # or fixed lines, so the same commit builds the same bytes on any machine. Nothing in it is secret.
 #
@@ -60,6 +61,6 @@ awk -v policy="$policy" '
   $0 == "</script>" { skip = 0; next }
   !skip { print }
 ' "$ui" > "$out/index.html"
-cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/view/elsewhere.js" "$root/web/hosted/session.js" \
+cp "$root/web/view/poll.js" "$root/web/view/relay-client.js" "$root/web/view/elsewhere.js" "$root/web/view/distribution.js" "$root/web/hosted/session.js" \
   "$root/web/hosted/machines.js" "$root/web/hosted/hosted.js" "$out/"
 echo "built the hosted page in $out"

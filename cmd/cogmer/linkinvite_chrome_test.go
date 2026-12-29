@@ -151,6 +151,10 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 		t.Fatal(err)
 	}
 	site := newCloudPageSite(t, base)
+	// The domain publishes the distribution its users install from, which the page names (D-468,
+	// each domain publishes the distribution its users install from beside the newest release's
+	// version).
+	serveReleaseDocument(t, testReleaseDocument)
 	// The colleague's computer serves its own page on loopback, as its daemon does.
 	local := httptest.NewServer(b.d.LocalRoutes())
 	t.Cleanup(local.Close)
@@ -167,12 +171,12 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	// place, the line that installs cogmer and does nothing more, and the join command with this
 	// invitation for Claude Code and for Codex, each with a button that copies it (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
 	br.click("a computer of their own", `//a[@id="ownComputer"]`)
-	br.waitFor("the two lines for a computer of their own, in place", `!document.getElementById("computer").hidden`)
+	br.waitFor("the two lines for a computer of their own, in place", `!document.getElementById("computer").hidden && !document.getElementById("installPart").hidden`)
 	if here, _ := eval[string](br, `location.href`); here != invitation {
 		t.Errorf("choosing a computer of their own left the invitation's page for %q", here)
 	}
 	lines := map[string]string{
-		"installLine": "curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh -s -- --install-only",
+		"installLine": "curl -fsSL https://raw.githubusercontent.com/" + testMarketplace + "/main/install.sh | sh -s -- --install-only",
 		"joinLine":    "/cogmer:room-join " + invitation,
 		"codexLine":   "$cogmer room-join " + invitation,
 	}
@@ -410,6 +414,7 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 		t.Fatal(err)
 	}
 	site := newCloudPageSite(t, base)
+	serveReleaseDocument(t, testReleaseDocument)
 	br := openChrome(t, site)
 	br.open(invitation)
 	br.waitFor("the choices for someone new to cogmer", `!document.getElementById("new").hidden`)
@@ -468,17 +473,23 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 	}
 
 	// While the colleague waits, the page gives the one-time step that adds cogmer to their Claude
-	// account and allows the domain in a Claude Code environment's network access, open, in the words
-	// of the hosted machine's page, and "Done, hide this" closes it and keeps it closed in this browser.
+	// account from the marketplace the domain publishes, with a button that copies it, and allows the
+	// domain in a Claude Code environment's network access, open, in the words of the hosted machine's
+	// page, and "Done, hide this" closes it and keeps it closed in this browser (D-468, each domain
+	// publishes the distribution its users install from beside the newest release's version).
+	br.waitFor("the step naming the domain's marketplace", `!!document.querySelector("#later details.pluginStep code.marketplace")`)
 	step, _ := eval[string](br, `(() => { const d = document.querySelector("#later details.pluginStep"); return d && d.open ? d.innerText : ""; })()`)
-	for _, want := range []string{"While you wait: add cogmer to Claude", "In Claude, open Settings, then Customize, then Plugins.", "*." + testDomain, "Done, hide this"} {
+	for _, want := range []string{"While you wait: add cogmer to Claude", "In Claude, open Settings, then Customize, then Plugins.", "Add cogmer’s marketplace, " + testMarketplace, "*." + testDomain, "Done, hide this"} {
 		if !strings.Contains(step, want) {
 			t.Errorf("the step while waiting reads %q, want it open and saying %q", step, want)
 		}
 	}
-	start, _ := eval[string](br, `document.querySelector("#later details.pluginStep a").href`)
-	if start != "https://"+testDomain+"/start#claude-account" {
-		t.Errorf("the step names the start page at %q", start)
+	if _, err := eval[bool](br, `navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }; true`); err != nil {
+		t.Fatal(err)
+	}
+	br.click("the button that copies the marketplace", `//details[contains(@class,"pluginStep")]//button[normalize-space()="Copy"]`)
+	if got, _ := eval[string](br, `window.copied`); got != testMarketplace {
+		t.Errorf("the step's Copy button copied %q, want %q", got, testMarketplace)
 	}
 	if _, err := eval[bool](br, `(() => { [...document.querySelectorAll("#later details.pluginStep button")].find((b) => b.textContent === "Done, hide this").click(); return true; })()`); err != nil {
 		t.Fatal(err)

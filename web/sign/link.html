@@ -56,9 +56,12 @@
   <button id="hosted" class="main" type="button">Get a hosted machine</button>
   <p><a id="ownComputer" class="small" href="#">Use a computer of my own</a>: no operator holds your rooms, and your cogmer works while that computer is on.</p>
   <div id="computer" hidden>
-    <p>If cogmer is not installed on that computer, run this in a terminal there. It installs cogmer in Claude Code and Codex and does nothing more.</p>
-    <p><code id="installLine"></code></p>
-    <button id="copyInstall" type="button">Copy</button>
+    <div id="installPart" hidden>
+      <p>If cogmer is not installed on that computer, run this in a terminal there. It installs cogmer in Claude Code and Codex and does nothing more.</p>
+      <p><code id="installLine"></code></p>
+      <button id="copyInstall" type="button">Copy</button>
+    </div>
+    <p id="installStart" hidden>If cogmer is not installed on that computer, install it as <a id="installStartLink" href="#" target="_blank" rel="noopener">the start page</a> says.</p>
     <p>Paste this into the Claude Code session you want in the room, started after cogmer was installed:</p>
     <p><code id="joinLine"></code></p>
     <button id="copyJoin" class="main" type="button">Copy</button>

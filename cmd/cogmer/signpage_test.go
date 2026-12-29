@@ -502,9 +502,10 @@ func TestTheIdentityPagePutsTheActionBeforeWhatItDisclosesInNode(t *testing.T) {
 }
 
 // The machines page's card for adding a machine says what to do on the other computer and gives the
-// line that installs cogmer from the repository this machine's plugin is published from, which the
-// plugin names in the daemon's environment, and no line where it named none (D-437, the machines
-// page gives the line that installs the plugin from its own distribution repository). Nothing on the
+// line that installs cogmer, which comes, on a machine that has not read its domain's distribution,
+// from the repository this machine's plugin is published from, which the plugin names in the
+// daemon's environment, and no line where it named none (D-437, the machines page gives the line
+// that installs the plugin from its own distribution repository). Nothing on the
 // identity page speaks of a price or of anything being free, so that a change to what hosting costs
 // changes no text here.
 func TestTheMachinesPageGivesTheInstallLineOfItsOwnDistributionInNode(t *testing.T) {

@@ -66,7 +66,7 @@ func TestTheInstallLinesNameTheDistributionRepository(t *testing.T) {
 		}
 	}
 	add := regexp.MustCompile(`(?:marketplace add|--marketplace|add the marketplace\s+)\s*` + "`?" + `(Blue-Rocket/[A-Za-z0-9_.-]+)`)
-	for _, doc := range []string{"../../README.md", "../../plugin/README.md", "../../Shared Claude Sessions.md", "../../web/sign/cloud.js"} {
+	for _, doc := range []string{"../../README.md", "../../plugin/README.md", "../../Shared Claude Sessions.md"} {
 		b, err := os.ReadFile(doc)
 		if err != nil {
 			t.Fatal(err)
@@ -79,6 +79,17 @@ func TestTheInstallLinesNameTheDistributionRepository(t *testing.T) {
 			if m[1] != repo {
 				t.Errorf("%s adds the marketplace %s, and releases are published to %s", doc, m[1], repo)
 			}
+		}
+	}
+	// The pages served at every domain name the marketplace their domain publishes, and write in
+	// none (D-468, each domain publishes the distribution its users install from beside the newest release's version).
+	for _, page := range []string{"../../web/sign/cloud.js", "../../web/sign/link.js", "../../web/hosted/hosted.js", "../../web/hosted/machines.js", "../../web/view/distribution.js"} {
+		b, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := regexp.MustCompile(`Blue-Rocket/[A-Za-z0-9_.-]+`).FindString(string(b)); m != "" {
+			t.Errorf("%s writes in the repository %s", page, m)
 		}
 	}
 }

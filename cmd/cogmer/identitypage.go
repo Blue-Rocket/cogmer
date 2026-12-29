@@ -163,9 +163,9 @@ type identityState struct {
 	// own domain's relay, which forwards to that domain's relay).
 	WakeHost  string `json:"wakeHost"`
 	RelayHost string `json:"relayHost"`
-	// Install is the line that installs cogmer on another computer from the repository this
-	// machine's plugin is published from, and empty when the plugin named none (D-437, the
-	// machines page gives the line that installs the plugin from its own distribution repository).
+	// Install is the line that installs cogmer on another computer from the distribution the user's
+	// domain publishes, and empty when this machine knows none (D-437, the machines page gives the
+	// line that installs the plugin from its own distribution repository).
 	Install string `json:"install,omitempty"`
 	// OfferHosted is true when the page offers a hosted machine, at AccountPage, the account service
 	// of the user's domain: for a passkey user none of whose machines is hosted, on a machine that is
@@ -279,6 +279,31 @@ func installLine(repo string) string {
 	return "curl -fsSL https://raw.githubusercontent.com/" + repo + "/main/install.sh | sh"
 }
 
+// domainDistribution is the distribution the user's domain publishes, as this daemon last read its
+// release document (D-468, each domain publishes the distribution its users install from beside the
+// newest release's version), and otherwise the repository this machine's plugin is published from,
+// when the plugin named one. A hosted machine has no plugin, so it names a distribution only once it
+// has read its domain's document.
+func (d *Daemon) domainDistribution() distribution {
+	if dist := d.newest.distribution(); dist.Marketplace != "" {
+		return dist
+	}
+	repo := os.Getenv(distributionVar)
+	if installLine(repo) == "" {
+		return distribution{}
+	}
+	return distribution{Marketplace: repo, Installer: "https://raw.githubusercontent.com/" + repo + "/main/install.sh"}
+}
+
+// install is the line that installs cogmer on another computer of the user's from dist, or "" when
+// dist names none.
+func (dist distribution) install() string {
+	if dist.Installer == "" {
+		return ""
+	}
+	return "curl -fsSL " + dist.Installer + " | sh"
+}
+
 // machineKind names the kind of computer a machine on the system goos is, for the identity page's
 // heading, and "" for a machine that is not on a computer its user sits at, a cloud session's or
 // a hosted one, and for a system it does not name, which the page calls "this computer".
@@ -311,7 +336,7 @@ func (d *Daemon) identityState() identityState {
 	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isTask()}
 	st.Kind = machineKind(runtime.GOOS, st.Cloud || hostingStamp(d.homeDirectory()) != "")
 	st.WakeHost, st.RelayHost = wakeHostOf(d.domain()), relayHostOf(relayBaseURL(d.domain()))
-	st.Install = installLine(os.Getenv(distributionVar))
+	st.Install = d.domainDistribution().install()
 	if !st.Cloud {
 		st.Pending = d.pendingView()
 	}

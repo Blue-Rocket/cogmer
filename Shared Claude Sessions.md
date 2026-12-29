@@ -1122,8 +1122,14 @@ their machines apart.
 
 The page listing the user's machines says how to add another computer: install cogmer there, start
 it, continue with the passkey, and keep a machine of theirs on until the new one is listed, with the
-line that installs cogmer from the same place as the user's own plugin to copy, so that a user adding
-a computer has what to type there and a staging or operator's plugin installs its own release.
+line that installs cogmer from the place the user's domain publishes it to copy, so that a user adding
+a computer has what to type there and a user of a staging or operator's domain installs that domain's
+release.
+
+Whenever the user's domain gives the machine no valid place to install from, the machines page gives
+the line that installs cogmer from the place the machine's own plugin came from, and no line when the
+machine has no plugin, so that a user adding a computer is given a working line wherever the machine
+knows one.
 
 When none of the user's machines answers, the new machine's page says so and offers to try again or to go on without them, taking the user's lists from the first of their machines to answer later, so that a user whose other machines are off is not left waiting without knowing why.
 
@@ -2169,10 +2175,10 @@ accepts an invitation knowing which one.
 
 Somebody new to cogmer who chooses a computer of their own from an invitation is shown, in place on
 the invitation's page, two lines, each with a button that copies it: the line that installs cogmer
-from a terminal and does nothing more, for a computer without it, and the join command with the
-invitation's link, in the form for Claude Code and the form for Codex, to paste into the session
-they want in the room. A user invited to a room then needs the start page for nothing, and the
-session that joins is the one they chose.
+that the invitation's domain publishes, which runs in a terminal and does nothing more, for a
+computer without it, and the join command with the invitation's link, in the form for Claude Code
+and the form for Codex, to paste into the session they want in the room. A user invited to a room
+then needs the start page for nothing, and the session that joins is the one they chose.
 
 Once that tap has made the identity, on a hosted machine or on a computer of their own, the
 colleague is shown the reply to send back, with no second confirmation, so that they can send it
@@ -2955,8 +2961,9 @@ one a colleague let them in to, says what the user does next. When a session of 
 on another of their machines is in the room, the page says where that session is instead.
 
 The buttons of a hosted machine's page that open Claude follow the one-time step that lets them
-work, in the start page's words: adding cogmer to the user's Claude account, and allowing the
-operator's domain in the network access of a Claude Code environment. The step is a section the
+work, in the start page's words: adding cogmer to the user's Claude account from the marketplace the
+user's domain publishes, named with a button that copies it, and allowing the operator's domain in
+the network access of a Claude Code environment. The step is a section the
 user can close once it is done, so that a user who works only in a browser is told it where they
 need it and is not shown it again after.
 
@@ -3839,6 +3846,15 @@ page's choices, so that a user who tried the line learns the way that works on t
 
 The script that line runs is published with each release beside the plugin, so that the script a
 user runs always installs the plugin published with it.
+
+Every page that names the marketplace or the line that installs cogmer names the ones the user's
+domain publishes, apart from the machines page's fallback above, so that a user of a staging or
+operator's domain is not given another domain's release to install.
+
+A page that cannot read its domain's marketplace and install line, or reads them in any form but
+the one cogmer publishes, shows neither, so that a page never shows a line to run in a terminal
+that the user's own domain did not publish, except the machines page, which falls back as said
+above. A page for a user who has no identity yet sends them to the start page in their place.
 
 Claude Code loads a plugin wherever it loads plugins, so cogmer reaches every surface
 Claude Code runs on without knowing which they are (section 3.8).
