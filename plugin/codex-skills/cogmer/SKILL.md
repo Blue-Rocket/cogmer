@@ -64,7 +64,9 @@ that line to the user as it is, then relay the rest. Relay the command's result.
 failed, report that result and stop. Do not repeat a command that creates a room
 or changes membership. A command given an invitation or reply link opens the link's page,
 where the user confirms it with their passkey; never confirm a link, or say that one was
-confirmed, through the model.
+confirmed, through the model. Given an invitation link on a computer, `join` also has this session
+join the room by itself at its first prompt after the colleague lets the user in, and no other
+session; relay what the output says about that, and do not run `join` again for it.
 
 `create` refuses a session that already has a room and says which. Ask the user before adding
 `--another`, which makes a second room anyway, and never add it yourself.

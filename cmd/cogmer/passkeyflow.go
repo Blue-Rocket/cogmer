@@ -68,7 +68,7 @@ func (d *Daemon) startPasskeyCreate(pc *pendingPasskeyCreate) (passkeyPage, erro
 	d.flows.mu.Unlock()
 	return passkeyPage{Status: "create", Create: pc.display, Templates: []any{
 		NewCustody("", machineKey, pc.machine, serial, pc.where),
-	}}, nil
+	}, Invitation: d.keptInvitation()}, nil
 }
 
 // passkeyPage is what the daemon's page needs to send the user to the signing page for
@@ -86,7 +86,11 @@ type passkeyPage struct {
 	// custody record in Record, over the restore record the signing page builds from the two
 	// (D-397).
 	Retires *Removal `json:"retires,omitempty"`
-	Error   string   `json:"error,omitempty"`
+	// Invitation is the fragment of the invitation link a join kept for the identity was sent with,
+	// which the signing page carries into the first run, so that the tap that makes the identity
+	// accepts it (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), with the one assertion a first run's records are signed by (D-397).
+	Invitation string `json:"invitation,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // restorePair is the custody record of a restored machine's new key and the retirement of its

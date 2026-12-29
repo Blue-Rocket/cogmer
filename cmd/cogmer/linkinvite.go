@@ -580,7 +580,13 @@ type linkResult struct {
 	// computer's machine is signed for on its own page at its loopback address, so the browser that
 	// confirmed the reply is on that computer. A hosted machine or a cloud session gives none.
 	RoomPage string `json:"roomPage,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// Session is, for a confirmed invitation, where the session on this machine that sent the join
+	// command with it stands: waiting to be let in, joined, or in another room, which SessionRoom
+	// names, so that it joins none (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in). It is empty when no
+	// session here sent it.
+	Session     string `json:"session,omitempty"`
+	SessionRoom string `json:"sessionRoom,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // actOnLink records what the user's confirmation of p means. Only a machine whose user is a
@@ -635,7 +641,7 @@ func (d *Daemon) acceptInvitation(p linkPayload, now time.Time) (linkResult, err
 	log.Printf("link: confirmed an invitation to %s from %s", p.RoomName, PeerName(inviter))
 	d.notify()
 	res := linkResult{Kind: linkKindInvitation, RoomName: p.RoomName, Reply: reply, From: d.members.calledOrKey(inviter)}
-	d.describeAcceptance(&res, p.Room, now)
+	d.describeAcceptance(&res, p.Room, inviter, now)
 	return res, nil
 }
 
@@ -663,18 +669,20 @@ func (d *Daemon) acceptedLink(p linkPayload, now time.Time) (linkResult, bool) {
 	_, offered := d.members.FindOffer(a.Room)
 	_, held := d.members.RoomByID(a.Room)
 	res.In = !a.Admitted.IsZero() || offered || held
-	d.describeAcceptance(&res, a.Room, now)
+	d.describeAcceptance(&res, a.Room, inviter, now)
 	return res, true
 }
 
 // describeAcceptance says, on an accepted invitation's result, where this machine's page is, whether
 // the machine is hosted, and whether it is the user's default, which joins the room once the inviting
-// user lets the user in (D-464, accepting an invitation by link is a pending join).
-func (d *Daemon) describeAcceptance(res *linkResult, roomID string, now time.Time) {
+// user lets the user in (D-464, accepting an invitation by link is a pending join), and where the
+// session that sent the join command with the invitation stands (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
+func (d *Daemon) describeAcceptance(res *linkResult, roomID, inviter string, now time.Time) {
 	id := d.id
 	if d.isTask() || !id.HasUser() {
 		return
 	}
+	res.Session, res.SessionRoom = d.waitingSessionState(roomID, inviter, now)
 	res.Keeps = d.members.defaultMachine(id.User) == id.PeerID && !d.members.IsEnclave(roomID)
 	// A hosted machine is one whose custody record, which its user's passkey signed as it made the
 	// identity, says it is hosted, so that the page says how to bring Claude in on a hosted machine

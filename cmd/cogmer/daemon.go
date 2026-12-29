@@ -522,8 +522,21 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// A session in no room is an ordinary agent session: nothing captured,
 	// nothing injected, nothing shared (§12a).
 	room, ok := d.members.RoomForSession(req.SessionID)
+	// A session whose user sent the join command with an invitation link joins the room at its first
+	// prompt after the user is let in (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), and that prompt and its
+	// answer stay out of the room, since the user wrote them before knowing the session was in it.
+	joined := ""
 	if !ok {
-		writeJSON(w, map[string]any{"context": ""})
+		room, joined, ok = d.joinWaitingSession(req.SessionID, time.Now())
+	}
+	if !ok {
+		// A session that has been in a room and left it is told once that a room it asked to join let
+		// the user in, as a session in its room is below.
+		var told string
+		if was, _, bound := d.members.SessionBinding(req.SessionID); bound {
+			told = d.waitingElsewhereNotice(req.SessionID, was, time.Now())
+		}
+		writeJSON(w, map[string]any{"context": told})
 		return
 	}
 	store, err := d.storeFor(room.RoomID)
@@ -538,25 +551,28 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// A session in a room its user was removed from is told so once, and keeps
 	// capturing its own turns (D-241, an expelled user is told; capture continues). A
 	// failure to read the room's list tells nothing and blocks nothing.
-	notice := d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.taskPausedNotice(req.SessionID) + d.cloudJoinNotice(req.SessionID, room)
+	notice := joined + d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.taskPausedNotice(req.SessionID) +
+		d.cloudJoinNotice(req.SessionID, room) + d.waitingElsewhereNotice(req.SessionID, room, time.Now())
 
 	// A paused session's prompt is not stored, nor are its images, and its answer is withheld
 	// too, whenever it arrives; colleagues' turns are still offered below (D-462, pausing makes
-	// a session's turns private while the session goes on receiving its room).
+	// a session's turns private while the session goes on receiving its room). The prompt that
+	// joined a waiting session is withheld the same way.
 	paused := d.members.SessionPaused(req.SessionID)
-	if paused {
+	withheld := paused || joined != ""
+	if withheld {
 		if err := d.members.WithholdPrompt(req.SessionID, req.PromptID); err != nil {
-			log.Printf("USER_PROMPT session=%.8s: recording the paused prompt failed: %v", req.SessionID, err)
+			log.Printf("USER_PROMPT session=%.8s: recording the withheld prompt failed: %v", req.SessionID, err)
 		}
 	}
 	meta := map[string]any{"cwd": req.CWD, "promptId": req.PromptID}
-	if !paused {
+	if !withheld {
 		if refs := storeImages(store, pasted); len(refs) > 0 {
 			meta["images"] = refs
 		}
 	}
 	capture := func() (*Event, error) {
-		if paused {
+		if withheld {
 			return nil, nil
 		}
 		ev, err := d.appendLocal(store, room, req.SessionID, EventUserPrompt, req.Prompt, meta)

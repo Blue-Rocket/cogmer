@@ -155,7 +155,10 @@ async function toInvitation(){
 }
 function afterPasskey(res, accepted){
   if(res.error){ show(errorBox(res.error) + '<div class="row"><button id="again">Start again</button></div>'); el('again').onclick = load; return; }
-  if(res.status === 'create'){ const f = {mode: 'create'}; if(res.create) f.name = res.create; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); toSigningPage(f); return; }
+  // A join sent with an invitation link before the identity existed carries the invitation to the
+  // signing page, so that the tap that makes the identity also accepts it (D-466, a join sent before
+  // being let in).
+  if(res.status === 'create'){ const f = {mode: 'create'}; if(res.create) f.name = res.create; if(res.templates) f.templates = b64uText(JSON.stringify(res.templates)); if(res.invitation) f.invitation = res.invitation; toSigningPage(f); return; }
   if(res.status === 'sign'){
     const f = {mode: 'sign', record: b64uText(JSON.stringify(res.record))};
     if(res.retires) f.retires = b64uText(JSON.stringify(res.retires));
@@ -344,7 +347,7 @@ const stepOrder = ['room', 'invite', 'reply', 'joining', 'together'];
 let codex = false, shownStep = '';
 function nextOf(){
   const n = (state && state.next) || {};
-  if((n.step === 'offered' || n.step === 'accepted') && n.room) return {step: n.step, name: n.name || '', room: n.room, kept: !!n.kept};
+  if((n.step === 'offered' || n.step === 'accepted') && n.room) return {step: n.step, name: n.name || '', room: n.room, kept: !!n.kept, session: n.session || '', sessionRoom: n.sessionRoom || ''};
   return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited, kept: n.step === 'joining' && !!n.kept,
     room: n.step === 'invite' ? (n.room || '') : '', roomId: n.step === 'invite' ? (n.roomId || '') : ''};
 }
@@ -410,7 +413,9 @@ function offeredView(n){
   const out = [`<h1>${esc(Name)} let you in to ${esc(n.room)}</h1>
     <p class="sub">A room links sessions, yours and your colleagues’. Each session sees what the others asked and what their assistant answered.${n.kept ? ` This computer keeps ${esc(n.room)}, so <a href="/room/${room}">its page</a> shows what ${esc(Name)} wrote, with no session in it.` : ''}</p>
     <div class="steps"><div class="step"><h2>Bring Claude in</h2>
-      <p>No session joins by itself. Open ${host} in the folder you are working in, and send:</p>
+      ${n.session === 'waiting' ? `<p id="waitingSession">The session where you sent the join command joins ${esc(n.room)} at your next message there, and no other session of yours does. If you closed that session, nothing joins: open ${host} in the folder you are working in, and send:</p>` :
+        n.session === 'elsewhere' ? `<p id="waitingSession">The session where you sent the join command has been in ${esc(n.sessionRoom || 'another room')}, and a session is in one room at most, so it did not join ${esc(n.room)}. Open ${host} in the folder you are working in, and send this in a new session:</p>` :
+        `<p>No session joins by itself. Open ${host} in the folder you are working in, and send:</p>`}
       ${cmdLine(command('room-join') + ' ' + n.room, command('room-join') + ' ' + n.room)}
       <button type="button" class="linkish" id="host">${codex ? 'Using Claude Code instead?' : 'Using Codex instead?'}</button>
       <p class="hint">This page moves on by itself once a session joins.</p></div></div>`];
@@ -427,7 +432,8 @@ function acceptedView(n){
     <p class="sub">Waiting for ${esc(name)} to let you in.</p>
     <div class="steps">${doneLine(Name + ' invited you', '')}${doneLine('You accepted', '')}
     <div class="step"><h2>${esc(Name)} lets you in</h2>
-      <p>Send the reply link you were given back to ${esc(name)}, the way the invitation reached you. Once ${esc(name)} opens it, this machine keeps ${esc(n.room)}, and you bring Claude in from a session.</p>
+      <p>Send the reply link you were given back to ${esc(name)}, the way the invitation reached you. Once ${esc(name)} opens it, this machine keeps ${esc(n.room)}, and ${n.session === 'waiting'
+        ? `the session where you sent the join command joins ${esc(n.room)} by itself, at your next message there.` : 'you bring Claude in from a session.'}</p>
       <p class="hint">This page moves on by itself once ${esc(name)} lets you in.</p></div></div>
     <button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>`;
 }
@@ -551,10 +557,15 @@ function pendingDone(kind, deadline){
 function pendingCard(){
   const p = state && state.pending;
   if(!p) return '';
+  if(p.done && p.link) return `<div class="card" id="carried"><h2>Next: accept ${esc(p.from)}'s invitation</h2>
+    <p style="margin:0 0 6px">${esc(p.done)}</p><div class="row"><a class="button yes" href="${esc(p.link)}">Open the invitation</a></div></div>`;
   if(p.done) return `<div class="card ok"><h2>${esc(p.command)} ran in your session</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(p.done)}</p><p class="hint">Nothing more needs typing there.</p></div>`;
   if(p.failed) return `<div class="card stop"><h2>${esc(p.command)} did not complete</h2>
     <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
+  if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} is carried through</h2>
+    <p style="margin:0">The tap that makes your identity also accepts it, and the next page gives you the reply to send back to ${esc(p.from)}.
+    Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} by itself, at your next message there.</p></div>`;
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
     <p style="margin:0">The command you typed is running for your session.</p></div>`;
   return `<div class="card"><h2>${esc(p.command)} is waiting</h2>

@@ -54,6 +54,60 @@ function note(text, cls) {
   $('notes').appendChild(p);
 }
 
+// REPOSITORY is the distribution repository whose install script installs the plugin, as
+// plugin/distribution.txt names it. The signing pages are the same files on every domain and name
+// none, so the page names cogmer's own repository, as the cloud session's page does.
+const REPOSITORY = 'Blue-Rocket/cogmer-plugin';
+// INSTALL is the line that installs cogmer on a computer and does nothing more: it starts no session
+// and opens no page, since the session the user pastes the join command into does that.
+const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/' + REPOSITORY + '/main/install.sh | sh -s -- --install-only';
+
+// copyButton has the button whose id is id copy text, and say so.
+function copyButton(id, text) {
+  $(id).onclick = () => navigator.clipboard.writeText(text).then(() => { $(id).textContent = 'Copied'; }, () => { $(id).textContent = 'Select the line to copy it'; });
+}
+
+// showComputer shows, in place, the two lines a user new to cogmer takes on a computer of their own:
+// the line that installs cogmer, for a computer without it, and the join command with this invitation,
+// for the session they want in the room. That session opens the page where the user's passkey makes
+// their identity and accepts this invitation with one tap, and joins the room by itself once the
+// inviting user lets the user in (D-466, a join sent before being let in).
+function showComputer(link) {
+  const url = location.origin + '/i#' + fragment;
+  const join = '/cogmer:room-join ' + url;
+  const codex = '$cogmer room-join ' + url;
+  $('installLine').textContent = INSTALL;
+  $('joinLine').textContent = join;
+  $('codexLine').textContent = codex;
+  copyButton('copyInstall', INSTALL);
+  copyButton('copyJoin', join);
+  copyButton('copyCodex', codex);
+  const who = link.name || 'your colleague';
+  $('computerNext').textContent = 'That session opens a page where your passkey makes your identity and accepts this invitation with the same tap, and then gives you the reply to send back to ' + who +
+    '. Once ' + who + ' lets you in, that session joins ' + (link.roomName || 'the room') + ' by itself, and no other session of yours does.';
+  $('computer').hidden = false;
+}
+
+// sessionWords is what the page says of the session on the user's computer that sent the join command
+// with this invitation, once res says where it stands (D-466, a join sent before being let in), or ""
+// when no session there sent it.
+function sessionWords(res, who) {
+  const room = res.roomName;
+  const again = 'send /cogmer:room-join ' + room + ' in the session you want, or $cogmer room-join ' + room + ' in Codex.';
+  switch (res.session) {
+    case 'waiting':
+      return res.in
+        ? 'The session where you sent the join command joins ' + room + ' at your next message there, and no other session of yours does. If you closed that session, nothing joins: ' + again
+        : 'The session where you sent the join command joins ' + room + ' by itself once ' + who + ' lets you in, at your next message there, and no other session of yours does.';
+    case 'joined':
+      return 'The session where you sent the join command is in ' + room + '.';
+    case 'elsewhere':
+      return 'The session where you sent the join command has been in ' + (res.sessionRoom || 'another room') + ', and a session is in one room at most, so it did not join ' + room + '. To work in ' + room + ', ' + again;
+    default:
+      return '';
+  }
+}
+
 // bringClaude is what the user who accepted an invitation does once the inviting user lets them in,
 // since no session joins by itself (D-464, accepting an invitation by link is a pending join): on a
 // hosted machine, open the room on the hosted machine's page, whose buttons open Claude Code on the
@@ -136,7 +190,8 @@ function pluginStep(waiting) {
 // showIn says that the inviting user let the user in, and what the user does next.
 function showIn(res) {
   $('ask').textContent = (res.from || 'Your colleague') + ' let you in to ' + res.roomName;
-  note((res.keeps ? 'Your machine keeps ' + res.roomName + ' now. ' : '') + 'Next, bring Claude in. ' + bringClaude(res), '');
+  const session = sessionWords(res, res.from || 'your colleague');
+  note((res.keeps ? 'Your machine keeps ' + res.roomName + ' now. ' : '') + (session || 'Next, bring Claude in. ' + bringClaude(res)), '');
   pageLink(res, 'notes');
   const step = res.hosted ? pluginStep(false) : null;
   if (step) $('notes').appendChild(step);
@@ -160,7 +215,8 @@ function watchLetIn(link) {
             $('later').hidden = true;
             $('notes').replaceChildren();
             showIn(acc);
-            return;
+            // A session waiting to join at its next message is asked after until it has joined.
+            if (acc.session !== 'waiting') return;
           }
         }
       }
@@ -184,8 +240,9 @@ function showReply(res, link) {
     $('replyLink').textContent = res.reply;
     $('copyReply').onclick = () => navigator.clipboard.writeText(res.reply).then(() => { $('copyReply').textContent = 'Copied'; });
     $('reply').hidden = false;
-    $('laterHead').textContent = 'Later, once ' + who + ' lets you in: bring Claude in';
-    $('laterText').textContent = (res.keeps ? 'Your machine then keeps ' + res.roomName + '. ' : res.roomName + ' is then on your machine\u2019s page. ') + bringClaude(res)
+    const session = sessionWords(res, who);
+    $('laterHead').textContent = 'Later, once ' + who + ' lets you in' + (session ? '' : ': bring Claude in');
+    $('laterText').textContent = (res.keeps ? 'Your machine then keeps ' + res.roomName + '. ' : res.roomName + ' is then on your machine\u2019s page. ') + (session || bringClaude(res))
       + (link ? ' This page says so once ' + who + ' lets you in.' : '');
     $('later').hidden = false;
     pageLink(res, 'later');
@@ -247,10 +304,6 @@ async function main() {
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
   $('start').href = START;
-  // A user who chooses a computer of their own lands at the start page's section for one, at the line
-  // that says which command an invited user sends first, since its routes name the room command,
-  // which would make a room of their own.
-  $('ownComputer').href = START + '#invited';
 
   const mem = known();
   const kept = pendingAccepted.get();
@@ -287,9 +340,14 @@ async function main() {
         location.assign('https://account.' + SITE + '/#' + new URLSearchParams({ return: location.origin + '/i#resume',
           'invitation-from': link.name || '', 'invitation-room': link.roomName || '' }).toString());
       };
-      $('ownComputer').onclick = () => {
+      // A computer of the user's own is set up from the session they want in the room, so the page
+      // shows in place what to run and paste there. The invitation is kept in this browser as well,
+      // so that a first run started any other way on that computer also accepts it.
+      $('ownComputer').onclick = (e) => {
+        e.preventDefault();
         pendingLink.set({ fragment });
         pendingAccept.set({ record: confirmation('i', fragment, ''), link: fragment, inviter: link.name, roomName: link.roomName });
+        showComputer(link);
       };
     }
     return;

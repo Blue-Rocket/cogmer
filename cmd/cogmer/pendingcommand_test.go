@@ -134,7 +134,9 @@ func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
 	out := strings.Join(strings.Fields(w.String()), " ")
 	// The page's first step is sending the command that makes a room in a session, and this session
 	// can, so start says so rather than that nothing more is typed here.
-	if !strings.Contains(out, "It then shows each next step. The first is making a room, which you can do in this session: once your identity is made, send /cogmer:room-create here.") ||
+	// A user a colleague invited is told to make no room before the room command is named for a user
+	// nobody invited.
+	if !strings.Contains(out, "It then shows each next step. If a colleague invited you, make no room here: paste the join command from their invitation's page into the session you want in the room. Otherwise the first step is making a room, which you can do in this session: once your identity is made, send /cogmer:room-create here.") ||
 		strings.Contains(out, "nothing more") || strings.Contains(out, "run this command again") {
 		t.Errorf("start with no identity said %q", out)
 	}
@@ -142,6 +144,26 @@ func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
 	// nothing was done, which read as a failure beside the page it opened.
 	if !strings.HasPrefix(out, "Setup goes on in a page in your browser") || strings.Contains(out, "Nothing was done") {
 		t.Errorf("start with no identity began %q", out)
+	}
+}
+
+// /cogmer:start on a computer where a session sent the join command with an invitation names that
+// invitation and never the room command, since that user makes no room of their own (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
+func TestStartWithAnInvitationWaitingNeverNamesTheRoomCommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COGMER_HOME", home)
+	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
+	t.Setenv("COGMER_HOST", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s2")
+	p := linkPayload{Kind: linkKindInvitation, Peer: "mira#Mira", Room: "room-eastern-badlands", RoomName: "eastern-badlands", Invitation: "0123456789abcdef0123", Made: time.Now().Unix()}
+	if err := recordWaitingJoin(home, p, "s1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var w bytes.Buffer
+	writeIdentityNeededFor(&w, taskIntent{Op: "start"})
+	out := strings.Join(strings.Fields(w.String()), " ")
+	if strings.Contains(out, "room-create") || !strings.Contains(out, "invitation to eastern-badlands") || !strings.Contains(out, "Make no room here") {
+		t.Errorf("start with an invitation waiting said %q", out)
 	}
 }
 
@@ -185,10 +207,15 @@ func TestStartWithAnIdentityOpensTheIdentityPageOnAComputer(t *testing.T) {
 // as the signing page does for a user who opened an invitation link before they had an identity.
 func makeUserAccepting(t *testing.T, m *machine, p *softPasskey) {
 	t.Helper()
+	makeUserAcceptingHash(t, m, p, HashString([32]byte{1, 2, 3}))
+}
+
+// makeUserAcceptingHash is makeUserAccepting with the hash of the acceptance the first run signs.
+func makeUserAcceptingHash(t *testing.T, m *machine, p *softPasskey, accepts string) {
+	t.Helper()
 	var start passkeyPage
 	m.local(t, "/identity/passkey/create", createRequest{DisplayName: "Ann", MachineName: "laptop"}, &start)
 	out, fr := createdWith(t, p, "Y3JlZA", start, "")
-	accepts := HashString([32]byte{1, 2, 3})
 	out.Accepts, fr.Accepts = accepts, accepts
 	h := fr.Hash()
 	a := p.assert(t, h[:])

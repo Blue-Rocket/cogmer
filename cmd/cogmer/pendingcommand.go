@@ -101,6 +101,27 @@ func (d *Daemon) completePendingCommand() {
 		_ = os.Remove(d.pendingCommandPath())
 		return
 	}
+	// A join sent with an invitation link is not run: the tap that made the identity accepted the
+	// invitation, and the session that sent it joins the room once the colleague lets the user in
+	// (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), which running it now would put before the reply.
+	// A machine added to an identity that exists made no first run, so nothing accepted the
+	// invitation: the page links to the invitation's page, where the passkey accepts it.
+	if l, frag, ok := p.invitation(); ok {
+		if firstRunAccepted(d.id, frag) {
+			_ = os.Remove(d.pendingCommandPath())
+			log.Printf("identity: the join typed with an invitation link before the identity existed waits for the let-in rather than running now")
+		} else {
+			_, _, claimed := parsePairing(l.Peer)
+			from := firstNonEmpty(claimed, "your colleague")
+			p.Intent.Done = fmt.Sprintf("Accept %s's invitation to %s on its page, with your passkey. It gives you the reply to send back to %s, and once %s lets you in, the session where you sent the command joins %s by itself, at your next message there.",
+				from, l.RoomName, from, from, l.RoomName)
+			if err := d.savePendingCommand(*p); err != nil {
+				log.Printf("identity: what the join typed with an invitation link waits for was not kept for the page: %v", err)
+			}
+		}
+		d.notify()
+		return
+	}
 	in := p.Intent
 	env := []string{"COGMER_HOST=" + firstNonEmpty(in.Host, "claude")}
 	if h, ok := hostByName(in.Host); ok && h.SessionEnv() != "" && in.Session != "" {
@@ -123,11 +144,42 @@ func (d *Daemon) completePendingCommand() {
 	d.notify()
 }
 
-// pendingCommandView is the kept command as the identity page shows it.
+// invitation is the invitation link a kept join was sent with, read, with its fragment, when the
+// join holds one.
+func (p *pendingCommand) invitation() (linkPayload, string, bool) {
+	if p == nil || p.Intent.Op != "join" || len(p.Intent.Args) == 0 || !isLinkArg(p.Intent.Args[0], linkKindInvitation) {
+		return linkPayload{}, "", false
+	}
+	l, frag, err := parseLink(p.Intent.Args[0])
+	if err != nil || l.Kind != linkKindInvitation {
+		return linkPayload{}, "", false
+	}
+	return l, frag, true
+}
+
+// keptInvitation is the fragment of the invitation link a join kept for the identity was sent with,
+// which the page that makes the identity carries to the signing page so that the same tap accepts it,
+// or "" when no such join is kept or it waited too long.
+func (d *Daemon) keptInvitation() string {
+	p := d.loadPendingCommand()
+	if p == nil || time.Since(p.Asked) > pendingCommandLife {
+		return ""
+	}
+	_, frag, _ := p.invitation()
+	return frag
+}
+
+// pendingCommandView is the kept command as the identity page shows it. From and Room name the
+// invitation a join was sent with, which the page says it carries.
 type pendingCommandView struct {
 	Command string `json:"command"`
 	Done    string `json:"done,omitempty"`
 	Failed  string `json:"failed,omitempty"`
+	From    string `json:"from,omitempty"`
+	Room    string `json:"room,omitempty"`
+	// Link is the invitation's page, for a machine added to an identity that exists, where the
+	// passkey accepts the invitation, since no first run did.
+	Link string `json:"link,omitempty"`
 }
 
 // pendingView is the kept command for the page, or nil when there is none or it waited too long.
@@ -137,7 +189,26 @@ func (d *Daemon) pendingView() *pendingCommandView {
 		return nil
 	}
 	name := map[string]string{"create": "room-create", "join": "room-join"}[p.Intent.Op]
-	return &pendingCommandView{Command: strings.TrimSpace(commandText("/cogmer:" + name)), Done: p.Intent.Done, Failed: p.Intent.Failed}
+	v := &pendingCommandView{Command: strings.TrimSpace(commandText("/cogmer:" + name)), Done: p.Intent.Done, Failed: p.Intent.Failed}
+	if l, _, ok := p.invitation(); ok {
+		_, _, claimed := parsePairing(l.Peer)
+		v.From, v.Room = firstNonEmpty(claimed, "your colleague"), l.RoomName
+		if page, err := linkPageFor(d.domain(), p.Intent.Args[0]); err == nil && v.Done != "" {
+			v.Link = page
+		}
+	}
+	return v
+}
+
+// firstRunAccepted reports whether the first run that made id's identity on this machine also accepted
+// the invitation whose link's fragment is frag, rather than another one.
+func firstRunAccepted(id *Identity, frag string) bool {
+	c := id.Chain
+	if c == nil || c.Custody == nil || c.Custody.Assertion == nil || c.Custody.Assertion.FirstRun == nil {
+		return false
+	}
+	want := LinkConfirm{Scheme: linkConfirmScheme, Kind: linkKindInvitation, Link: frag}
+	return c.Custody.Assertion.FirstRun.Accepts == HashString(want.Hash())
 }
 
 // keepCommandForIdentity is the command's side: it asks the daemon to keep in, with the session
@@ -173,6 +244,49 @@ func keptWords(op string) string {
 			"gives you, and once they let you in, send /cogmer:room-join with their room's name.\n"
 	}
 	return commandText(s)
+}
+
+// keptJoinWords is what the gate says of a join sent with an invitation link that the daemon kept for
+// the identity: the tap that makes the identity accepts the invitation, the page then gives the reply,
+// and this session joins once the colleague lets the user in (D-466).
+func keptJoinWords(in taskIntent) string {
+	from := "your colleague"
+	if l, _, err := parseLink(in.Args[0]); err == nil {
+		_, _, claimed := parsePairing(l.Peer)
+		from = firstNonEmpty(claimed, from)
+	}
+	room := firstNonEmpty(in.RoomName, "the room")
+	return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The same tap accepts\n"+
+		"%s's invitation to %s, and the page then gives you the reply to send back to %s.\n"+
+		"When %s lets you in, this session joins %s by itself, at your next message here, and\n"+
+		"your other sessions stay out of it. Nothing more is typed here. If you close this session\n"+
+		"before then, nothing joins: send /cogmer:room-join %s in the session you want.\n", from, room, from, from, room, room))
+}
+
+// startWords is what /cogmer:start says on a computer with no identity, after the page opens. start
+// sets up without a room, and the page shows each step after the identity (D-432, every way in to
+// cogmer on a computer names the room command first). A user a colleague invited makes no room of
+// their own: when a session here sent the join command with an invitation, the words name that
+// invitation and say the session joins once let in (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), and
+// otherwise they tell an invited user to send nothing here before they name the room command, which a
+// session here can send for a user nobody invited.
+func startWords(now time.Time) string {
+	if waits := waitingJoinsIn(homeDir(), now); len(waits) > 0 {
+		var w waitingJoin
+		for _, x := range waits {
+			if x.Asked.After(w.Asked) {
+				w = x
+			}
+		}
+		return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The same tap accepts the\n"+
+			"invitation to %s you sent the join command with, and the page then gives you the reply to send\n"+
+			"back. Make no room here: the session where you sent the join command joins %s by itself\n"+
+			"once you are let in.\n", w.RoomName, w.RoomName))
+	}
+	return commandText("The page asks for your passkey, and makes one if you have none. It then shows each next step.\n" +
+		"If a colleague invited you, make no room here: paste the join command from their invitation's\n" +
+		"page into the session you want in the room. Otherwise the first step is making a room, which you\n" +
+		"can do in this session: once your identity is made, send /cogmer:room-create here.\n")
 }
 
 // dropKeptCreate removes a create kept for the identity, unrun, when the first run that makes the
@@ -211,16 +325,15 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	openPage(w, "")
 	fmt.Fprintln(w)
 	if kept {
+		if len(in.Args) > 0 && isLinkArg(in.Args[0], linkKindInvitation) {
+			fmt.Fprint(w, keptJoinWords(in))
+			return
+		}
 		fmt.Fprint(w, keptWords(in.Op))
 		return
 	}
 	if in.Op == "start" {
-		// start sets up without a room, and the page shows each step after the identity (D-432). The first of
-		// them, making a room, is a command a session sends, and this session is one that can, so the
-		// words agree with the page's first step rather than say nothing more is typed here.
-		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. It then shows")
-		fmt.Fprint(w, commandText("each next step. The first is making a room, which you can do in this session: once your\n"+
-			"identity is made, send /cogmer:room-create here.\n"))
+		fmt.Fprint(w, startWords(time.Now()))
 		return
 	}
 	fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. When it is")

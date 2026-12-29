@@ -16,8 +16,9 @@ import (
 // is the machine that accepted, joins the room and keeps its turns with no session there, as it
 // keeps every other ordinary room of the user's (D-443, the user's first machine is their default
 // machine, which joins every ordinary room and keeps its turns). No session joins by any of this
-// (D-016, a session is in one room at most, and never joins a second): the user brings Claude in
-// from a session of their choosing.
+// alone (D-016, a session is in one room at most, and never joins a second): the user brings Claude in
+// from a session of their choosing, which may be one where they asked before being let in (D-466, a
+// session whose user sent the join with an invitation before being let in joins the room once let in).
 
 // acceptedInvitation is the invitation this machine's user accepted by link on this machine to
 // roomID from host, the user whose machine offers it, when one is kept. The offer's sender is the

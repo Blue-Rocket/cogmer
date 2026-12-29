@@ -55,6 +55,18 @@
   <p>New to cogmer? Your identity is a passkey, and it needs a machine that keeps your rooms. The tap of your passkey that makes your identity also accepts this invitation.</p>
   <button id="hosted" class="main" type="button">Get a hosted machine</button>
   <p><a id="ownComputer" class="small" href="#">Use a computer of my own</a>: no operator holds your rooms, and your cogmer works while that computer is on.</p>
+  <div id="computer" hidden>
+    <p>If cogmer is not installed on that computer, run this in a terminal there. It installs cogmer in Claude Code and Codex and does nothing more.</p>
+    <p><code id="installLine"></code></p>
+    <button id="copyInstall" type="button">Copy</button>
+    <p>Paste this into the Claude Code session you want in the room, started after cogmer was installed:</p>
+    <p><code id="joinLine"></code></p>
+    <button id="copyJoin" class="main" type="button">Copy</button>
+    <p>In Codex, paste this instead:</p>
+    <p><code id="codexLine"></code></p>
+    <button id="copyCodex" type="button">Copy</button>
+    <p class="note" id="computerNext"></p>
+  </div>
   <p class="note">Or start from <a id="start" href="#">the start page</a>.</p>
 </section>
 <details id="about" class="about">

@@ -907,6 +907,14 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
+A join command given an invitation link, typed before the identity exists, opens the page with the
+invitation carried in, and the page's first screen names the invitation by who sent it and its room.
+The one tap that makes the identity also accepts the invitation, and the command is not run then:
+the session that typed it joins the room once the inviting user lets the user in, so that a user
+invited to a colleague's room types one command and sends no second one. On a machine added to an
+identity that exists, where no such tap accepts the invitation, the page sends the user to the
+invitation's page to accept it.
+
 A command that creates a room, typed before the identity exists, is not run when the tap that makes the identity also
 accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
 so that a user who came to join a colleague's room is shown the reply to send and the wait to be let
@@ -2159,9 +2167,12 @@ Every page between the invitation and that tap says that the invitation, named b
 its room, is carried through, and the tap's own page names it the same way, so that a colleague
 accepts an invitation knowing which one.
 
-Somebody new to cogmer who chooses a computer of their own from an invitation is taken to the part
-of the start page for a computer of one's own, so that they do not read past the parts for a
-hosted machine to find it.
+Somebody new to cogmer who chooses a computer of their own from an invitation is shown, in place on
+the invitation's page, two lines, each with a button that copies it: the line that installs cogmer
+from a terminal and does nothing more, for a computer without it, and the join command with the
+invitation's link, in the form for Claude Code and the form for Codex, to paste into the session
+they want in the room. A user invited to a room then needs the start page for nothing, and the
+session that joins is the one they chose.
 
 Once that tap has made the identity, on a hosted machine or on a computer of their own, the
 colleague is shown the reply to send back, with no second confirmation, so that they can send it
@@ -2183,11 +2194,32 @@ theirs, so that the colleague reads what the inviting user wrote on their machin
 session in the room. A colleague who accepted on another of their machines finds the room on that
 machine's pages as let in, with how to bring Claude in.
 
-No session joins a room by accepting an invitation or by being let in, because a session started
-for other work must never be tied to a room. Bringing Claude in is the colleague's one remaining
-step, and the page of the reply, the colleague's pages and the inviting user's page after
+No session joins a room by accepting an invitation or by being let in alone, because a session
+started for other work must never be tied to a room. Bringing Claude in is the colleague's one
+remaining step, and the page of the reply, the colleague's pages and the inviting user's page after
 confirming each say how: on a computer, the join command sent in a session there, and on a hosted
 machine's page, buttons that open Claude Code on the web or Cowork with that command filled in.
+
+A session on a computer where the colleague sent the join command with the invitation's link, before
+being let in, joins the room at its first prompt after the inviting user lets them in, and no other
+session of the colleague's does, so that the session that joins is the one its user asked for. A
+session closed before then never prompts again, so it joins nothing.
+
+A session that has been in a room by the time the inviting user lets the colleague in joins none, and
+is told so at its next prompt, with how to join from another session, so that a session never carries
+one room's conversation into another.
+
+The prompt at which a session joins, and its answer, stay out of the room, and the session is told
+that it joined, since the user wrote that prompt before knowing the session was in the room.
+
+The page of the reply and the colleague's machine's page say where the session that sent the join
+command stands: joining once let in, joining at its next prompt with what to do if it was closed, in
+the room, or in another room with how to join from another session, so that the colleague knows
+whether to send the command again.
+
+The leave command sent in that session before it joins ends its request, and the request otherwise
+lasts as long as the invitation can be answered, so that a session the user takes out of rooms stays
+out.
 
 The page of the reply links to the page of the machine that accepted, when that machine is a
 computer the browser is on or a hosted machine of the user's domain, below what the page says and in
@@ -2379,7 +2411,9 @@ Before a room exists, a session is an ordinary agent session: nothing is
 captured, injected or shared. Collaboration is something a user starts, not a state
 they are in.
 
-A session in no room hands cogmer nothing but the commands its user types in it.
+A session in no room hands cogmer nothing but the commands its user types in it. Once its user has
+sent the join command with an invitation's link in it, it also hands cogmer its prompts until it
+joins that room, and cogmer records none of them.
 Installing cogmer then exposes none of a user's other work to it, since that work stays
 with the host until the user starts collaborating.
 
@@ -2505,8 +2539,9 @@ brought back from a copy made after the user was told never hold that session as
 
 ## Joining and rejoining
 
-A session joins a room by accepting an invitation, or, when the room is already in the
-user's room list (section 6), by naming it. A session that joins a room already in
+A session joins a room by accepting an invitation, by having been sent the join command with an
+invitation's link before its user was let in, or, when the room is already in the user's room list
+(section 6), by naming it. A session that joins a room already in
 progress receives the room from its beginning, except that a session of a guest admitted to
 an enclave after it began receives the enclave from that guest's admission (section 6).
 
@@ -3707,10 +3742,13 @@ The start command, `/cogmer:start`, or `$cogmer start` in Codex, opens the same 
 waiting and shows each next step, so that a user who wants to set up without making a room has a way
 to.
 
-A user whom a colleague invited, and who chooses a computer of their own, is sent from the
-invitation's page to the start page's line for them. That line says to send the start command in
-place of the room command the routes name, and the install script says the same, so that an invited user makes no room of their own
-while the invitation they accept waits for their colleague.
+A user whom a colleague invited is told, wherever they can land, to make no room of their own:
+the start page says above every way in, and again in the steps of each, to start from the invitation
+link instead; the install script and the start command, typed with no identity yet, say to paste the
+join command from the invitation's page; and the start command names the invitation and never the
+room command when a session on the machine has sent the join command with one. An invited user's
+room is the colleague's, and a room of their own made while the invitation waits would be one
+nobody else is in.
 
 The line a Codex command gives when cogmer's hooks have not run in its session names the start
 command, so that a user who skipped trusting the hooks sets up without making a second room, since

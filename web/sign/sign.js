@@ -9,9 +9,9 @@
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
-import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
+import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
-import { checkAcceptance } from "./link-confirm.js";
+import { checkAcceptance, readLink, confirmation, THIRTY_DAYS } from "./link-confirm.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
@@ -313,7 +313,7 @@ async function signFirstRun(made, name, templates) {
   // An invitation the user opened before they had an identity is accepted with the same tap
   // (D-404; D-397).
   let accept = null;
-  const keptAccept = pendingAccept.get();
+  const keptAccept = carriedAccept || pendingAccept.get();
   if (keptAccept && keptAccept.record) {
     try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
   }
@@ -357,9 +357,33 @@ async function signFirstRun(made, name, templates) {
     // the machine and so before the machine can name its own page.
     const page = custody.where === "hosted" ? ret : undefined;
     pendingAccepted.set({ record: Object.assign({}, accept, { assertion }), link: keptAccept.link, user, machines: [custody.machine], page });
-    pendingAccept.clear();
+    // An invitation the page that sent the user here carried is kept for the invitation's page opened
+    // at #resume only once the passkey has signed its acceptance (carryInvitation).
+    if (keptAccept === carriedAccept) pendingLink.set({ fragment: keptAccept.link });
+    else pendingAccept.clear();
   }
   return back_;
+}
+
+// carriedAccept is the acceptance of the invitation the page that sent the user here carried, for
+// this page's first run alone (carryInvitation).
+let carriedAccept = null;
+
+// carryInvitation has this page's first run accept the invitation whose link's fragment the page that
+// sent the user here carried, which a join sent with that link before the identity existed gave it
+// (D-466, a session whose user sent the join with an invitation before being let in joins the room
+// once let in), as the invitation's own page keeps one its opener leaves to set an identity up. It is
+// held for this page load only and written to nothing in this browser until the passkey signs it, so
+// that a page that sends a browser here with an invitation of its choosing leaves nothing behind for
+// a later first run to accept, and never replaces an invitation the user kept from its own page. The
+// signing card names it before the tap. A fragment that is no invitation, or one that has expired, is
+// ignored.
+function carryInvitation(fragment) {
+  if (!fragment) return;
+  let link;
+  try { link = readLink(fragment); } catch { return; }
+  if (link.kind !== "i" || (link.made && Date.now() - link.made > THIRTY_DAYS)) return;
+  carriedAccept = { record: confirmation("i", fragment, ""), link: fragment, inviter: link.name, roomName: link.roomName };
 }
 
 // invitationWords names an invitation kept for the first run to accept, by who sent it and its room,
@@ -374,7 +398,7 @@ function invitationWords(kept) {
 // kept to accept with that tap, so that no screen between the invitation and the tap leaves it out,
 // and "" otherwise.
 function carried() {
-  const kept = pendingAccept.get();
+  const kept = carriedAccept || pendingAccept.get();
   if (!kept || !kept.record) return "";
   const words = invitationWords(kept);
   return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the tap that makes your identity also accepts it.`;
@@ -627,6 +651,7 @@ async function main() {
         head("Nothing to do here", `Nothing to do: ${e.message}.`);
         return;
       }
+      carryInvitation(params.get("invitation"));
       await continueWith(given, templates);
       return;
     }

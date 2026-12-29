@@ -237,6 +237,11 @@ type nextStepView struct {
 	// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told
 	// before admitting them).
 	Runs string `json:"runs,omitempty"`
+	// Session is, at "offered" and "accepted", where the session here that sent the join command with
+	// the invitation stands, and SessionRoom the room it has been in when that is another, as an
+	// accepted invitation's page says (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
+	Session     string `json:"session,omitempty"`
+	SessionRoom string `json:"sessionRoom,omitempty"`
 }
 
 // colleagueRuns is where colleague u's machine runs as far as this machine knows: "hosted" when a
@@ -347,13 +352,17 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 			sort.Slice(offers, func(i, j int) bool { return offers[i].RoomName < offers[j].RoomName })
 			o := offers[0]
 			r, held := d.members.RoomByID(o.RoomID)
-			return nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName, Kept: held && r.kept()}
+			v := nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName, Kept: held && r.kept()}
+			v.Session, v.SessionRoom = d.waitingSessionState(o.RoomID, o.Host, now)
+			return v
 		}
 		// A user who accepted a colleague's invitation by link here waits for the colleague to let them
 		// in (D-464, accepting an invitation by link is a pending join).
 		if _, confirmed := d.linksWaiting(now); err == nil && len(confirmed) > 0 {
 			sort.Slice(confirmed, func(i, j int) bool { return confirmed[i].RoomName < confirmed[j].RoomName })
-			return nextStepView{Step: "accepted", Name: confirmed[0].From, Room: confirmed[0].RoomName}
+			v := nextStepView{Step: "accepted", Name: confirmed[0].From, Room: confirmed[0].RoomName}
+			v.Session, v.SessionRoom = d.waitingSessionState(confirmed[0].Room, "", now)
+			return v
 		}
 		return nextStepView{Step: "room"}
 	}

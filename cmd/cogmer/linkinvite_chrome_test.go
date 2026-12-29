@@ -163,8 +163,50 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	if shown, _ := eval[string](br, `document.getElementById("new").innerText`); !strings.Contains(shown, "The tap of your passkey that makes your identity also accepts this invitation.") {
 		t.Errorf("the choices for someone new say %q", shown)
 	}
+	// A computer of their own is set up from the session they want in the room: the page shows, in
+	// place, the line that installs cogmer and does nothing more, and the join command with this
+	// invitation for Claude Code and for Codex, each with a button that copies it (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
 	br.click("a computer of their own", `//a[@id="ownComputer"]`)
-	br.waitFor("the start page's line for an invited user on a computer of their own", `location.origin === `+jsString("https://"+testDomain)+` && location.hash === "#invited"`)
+	br.waitFor("the two lines for a computer of their own, in place", `!document.getElementById("computer").hidden`)
+	if here, _ := eval[string](br, `location.href`); here != invitation {
+		t.Errorf("choosing a computer of their own left the invitation's page for %q", here)
+	}
+	lines := map[string]string{
+		"installLine": "curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh -s -- --install-only",
+		"joinLine":    "/cogmer:room-join " + invitation,
+		"codexLine":   "$cogmer room-join " + invitation,
+	}
+	for id, want := range lines {
+		if got, _ := eval[string](br, `document.getElementById(`+jsString(id)+`).textContent`); got != want {
+			t.Errorf("the page shows %s as %q, want %q", id, got, want)
+		}
+	}
+	if _, err := eval[bool](br, `navigator.clipboard.writeText = (t) => { window.copied = t; return Promise.resolve(); }; true`); err != nil {
+		t.Fatal(err)
+	}
+	for button, id := range map[string]string{"copyInstall": "installLine", "copyJoin": "joinLine", "copyCodex": "codexLine"} {
+		br.click("the button that copies "+id, `//button[@id=`+jsString(button)+`]`)
+		br.waitFor("the button saying it copied "+id, `document.getElementById(`+jsString(button)+`).textContent === "Copied"`)
+		if got, _ := eval[string](br, `window.copied`); got != lines[id] {
+			t.Errorf("%s copied %q, want %q", button, got, lines[id])
+		}
+	}
+	// The browser's own copy of the invitation is cleared, so that only the join command's page can
+	// carry it into the first run, as on a computer whose browser never opened the invitation.
+	if _, err := eval[bool](br, `localStorage.removeItem("cogmer.pendingAccept"); localStorage.removeItem("cogmer.pendingLink"); true`); err != nil {
+		t.Fatal(err)
+	}
+	// The join command pasted into a session on the computer keeps the join for that session and opens
+	// the computer's page, as the command does on a machine with no identity.
+	b.use(t)
+	var kept taskIntentResponse
+	b.local(t, "/identity/pending", taskIntentRequest{Intent: taskIntent{Op: "join", Args: []string{invitation}, Room: room.RoomID, RoomName: room.RoomName, Session: "pasted", Host: "claude"}}, &kept)
+	if kept.Error != "" {
+		t.Fatalf("the join was not kept: %+v", kept)
+	}
+	if err := recordWaitingJoin(b.d.homeDirectory(), mustParseLink(t, invitation), "pasted", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	// The invitation is named by the name its sender gave themselves, when it carries one, and its room.
 	_, _, claimed := parsePairing(mustParseLink(t, invitation).Peer)
 	whose := "the invitation to " + room.RoomName
@@ -173,6 +215,12 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	}
 	carried := capitalize(whose) + " is carried through"
 	br.open(local.URL + "/identity")
+	// The computer's own first screen names the invitation it carries, before anything is pressed.
+	br.waitFor("the computer's first screen naming the invitation", `!!document.getElementById("carried") && !!document.getElementById("make")`)
+	if first, _ := eval[string](br, `document.getElementById("carried").innerText`); !strings.Contains(first, "invitation to "+room.RoomName+" is carried through") ||
+		!strings.Contains(first, "joins "+room.RoomName+" by itself") {
+		t.Errorf("the computer's first screen says %q", first)
+	}
 	br.click("the computer's page's button", `//button[@id="make"]`)
 	br.waitFor("the first screen naming the invitation it carries", `document.body.innerText.includes(`+jsString(carried)+`)`)
 	br.click("the signing page's first choice", `//button[@id="go" and starts-with(normalize-space(), "I am new to cogmer")]`)
@@ -197,9 +245,10 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	if page != local.URL+"/" {
 		t.Errorf("the reply's page links to %q, want the computer's page %q in a tab of its own, after the step for later", page, local.URL+"/")
 	}
-	// Bringing Claude in on a computer is the join command sent in a session there, in the section for
-	// after the inviting user lets the colleague in.
-	if later, _ := eval[string](br, `document.getElementById("later").innerText`); !strings.HasPrefix(later, "Later, once") || !strings.Contains(later, "/cogmer:room-join "+room.RoomName) {
+	// The session that sent the join command joins by itself once the inviting user lets the colleague
+	// in, which the section for after says, in place of a command to send.
+	if later, _ := eval[string](br, `document.getElementById("later").innerText`); !strings.HasPrefix(later, "Later, once") ||
+		!strings.Contains(later, "The session where you sent the join command joins "+room.RoomName+" by itself") {
 		t.Errorf("the step for later reads %q", later)
 	}
 	// A computer needs no step in the Claude account, so the page gives none.
@@ -215,6 +264,25 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	if made != 1 || used != 1 {
 		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 1: the passkey and the first run's one tap", made, used)
 	}
+	// The kept join did not run: the session waits for the let-in.
+	if _, _, bound := b.d.members.SessionBinding("pasted"); bound {
+		t.Fatal("the session joined before the inviting user let the colleague in")
+	}
+	// Once the inviting user confirms the reply, the page says the session joins at its next message,
+	// and once it has, that it is in the room.
+	a.use(t)
+	if _, err := a.d.actOnLink(mustParseLink(t, reply), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	b.use(t)
+	br.waitFor("the page saying the session joins at its next message", `document.body.innerText.includes("let you in to `+room.RoomName+`") &&
+		document.body.innerText.includes("The session where you sent the join command joins `+room.RoomName+` at your next message there")`)
+	b.local(t, "/hook/prompt", promptReq{SessionID: "pasted", PromptID: "p1", Prompt: "hello"}, nil)
+	if r, _, bound := b.d.members.SessionBinding("pasted"); !bound || r.RoomID != room.RoomID {
+		t.Fatalf("the session is in %+v (bound %v) after its next prompt", r, bound)
+	}
+	br.waitFor("the page saying the session is in the room", `document.body.innerText.includes("The session where you sent the join command is in `+room.RoomName+`.")`)
 }
 
 // A user whose only machine is hosted invites a colleague by link from the room on their hosted

@@ -79,7 +79,7 @@ stop.
 | command | what it does |
 |---|---|
 | `room-create [--show-only] [--another]` | create a room and put this session in it; a session that already has a room is refused, and `--another` makes a second room anyway, which this session cannot enter; with `--show-only` none of it is given to your agent, and that cannot change for the room |
-| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back |
+| `room-join <invitation> [name] [--show-only]` | join a room you were invited to, optionally show-only; an invitation from somebody you do not know takes a name for them; given an invitation link, open its page, where your passkey confirms it and gives the reply to send back, or, with no identity yet, the page that makes it and accepts the invitation with the same tap; on a computer, the session you sent it in then joins the room by itself at your next message there once your colleague lets you in, and no other session does |
 | `room-pause` | stop sending this session's turns to its room while colleagues' turns still arrive; what it does while paused is never sent, even after `room-resume` |
 | `room-resume` | send this session's turns to its room again, from the next turn |
 | `room-leave` | take this session out of its room, so that it neither sends nor receives; it may rejoin the same room later |
@@ -148,7 +148,10 @@ browser has signed for, which the page reaches through the relay, sealed to that
 the machine says what to ask before you tap. Your tap on that page is the only thing that
 confirms a link. `room-join` given an invitation link, and `peer-pair` given a reply link, open
 the link's page at your own domain in your browser, or print its address in a cloud session, and
-record nothing. Each machine keeps the invitations it made for 30 days,
+confirm nothing. On a computer, `room-join` given an invitation link also records that the session
+you sent it in asks to join that room, which it does at your first message there after your
+colleague lets you in; a session you close first joins nothing, and one that has been in another
+room joins none. Each machine keeps the invitations it made for 30 days,
 and a reply is confirmed on the machine that made its invitation. Your passkey confirms each
 link on its page, never the model, because the model reads room content from peers that may not
 be verified. `peer-list` says which colleagues links verified, so that if a chat account of yours
