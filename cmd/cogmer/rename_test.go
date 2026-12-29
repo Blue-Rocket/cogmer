@@ -29,7 +29,7 @@ func TestRenamingAColleagueChangesTheLabelOnEveryMachineAndNothingElse(t *testin
 		t.Fatal("a derived name found a colleague to rename")
 	}
 	out, err := renamePeer(a.d.members, a.d.id, carol, "carol")
-	if err != nil || !strings.Contains(out, "renamed "+carol+" to carol") {
+	if err != nil || !strings.Contains(out, "renamed "+carol+` to "carol"`) {
 		t.Fatalf("renaming: %q, %v", out, err)
 	}
 	if a.d.members.Label(carol) != "carol" || !a.d.members.IsVerified(carol) || a.d.members.VerifiedAt(carol) != verifiedAt {
@@ -44,7 +44,7 @@ func TestRenamingAColleagueChangesTheLabelOnEveryMachineAndNothingElse(t *testin
 
 	// found by the name just given, and given another
 	out, err = renamePeer(a.d.members, a.d.id, "carol", "Carol Ames")
-	if err != nil || !strings.Contains(out, "renamed carol to Carol Ames") {
+	if err != nil || !strings.Contains(out, `renamed "carol" to "Carol Ames"`) {
 		t.Fatalf("renaming by the new name: %q, %v", out, err)
 	}
 	a.d.exchangeSelfLists()
@@ -104,7 +104,7 @@ func TestRenamingNobodyKnownOrToNothingSaysSo(t *testing.T) {
 	if a.d.members.Label(carol) != "carol" {
 		t.Errorf("a refused rename changed the label to %q", a.d.members.Label(carol))
 	}
-	if out, err := renamePeer(a.d.members, a.d.id, "carol", "carol"); err != nil || !strings.Contains(out, "already called carol") {
+	if out, err := renamePeer(a.d.members, a.d.id, "carol", "carol"); err != nil || !strings.Contains(out, `already called "carol"`) {
 		t.Errorf("renaming to the same name: %q, %v", out, err)
 	}
 }
@@ -137,7 +137,7 @@ func TestRenamingAColleagueShownWithTheEndOfTheirKey(t *testing.T) {
 	}
 	stand := m.Called(other)
 	out, err := renamePeer(m, id, stand, "Sam Ortiz")
-	if err != nil || !strings.Contains(out, "renamed "+stand+" to Sam Ortiz") {
+	if err != nil || !strings.Contains(out, "renamed "+quotedName(stand)+` to "Sam Ortiz"`) {
 		t.Fatalf("renaming %q: %q, %v", stand, out, err)
 	}
 	if m.Label(other) != "Sam Ortiz" || m.Called(other) != "Sam Ortiz" || m.Label(sam) != "Sam" {

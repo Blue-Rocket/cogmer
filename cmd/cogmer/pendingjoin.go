@@ -193,7 +193,7 @@ func pendingJoinNamed(m *Membership, name string, now time.Time) (linkWaiting, b
 // in to yet: that they wait for the inviting user, and that the same command joins once that user
 // opens the reply, with the reply to send again.
 func pendingJoinText(w linkWaiting) string {
-	from := firstNonEmpty(w.From, "your colleague")
+	from := nameOrColleague(w.From)
 	s := fmt.Sprintf("You are waiting for %s to let you in to %s, so this session has not joined it yet.\n", from, w.RoomName) +
 		fmt.Sprintf("%s lets you in by opening the reply you were given when you accepted the invitation. Once they have, send /cogmer:room-join %s again and this session joins.\n", capitalize(from), w.RoomName)
 	if w.Reply != "" {

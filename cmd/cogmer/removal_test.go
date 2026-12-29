@@ -522,7 +522,7 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 	a, _, first, second := expelledSetup(t)
 
 	got := promptOn(t, a, "in-first", "p1", "STILL HERE ONE")
-	for _, want := range []string{"You were removed from this room by ben", "This session cannot join another room; a new session can"} {
+	for _, want := range []string{`You were removed from this room by "ben"`, "This session cannot join another room; a new session can"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the first prompt lacks %q: %s", want, got)
 		}

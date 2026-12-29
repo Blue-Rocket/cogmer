@@ -467,10 +467,19 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 }
 
 // sentence is the summary as one sentence, in names this user knows and words cogmer
-// wrote; a room's name is left out, since whoever invited the user chose it.
+// wrote; a room's name is left out, since whoever invited the user chose it. The sentence is
+// given to the model, so each colleague who removed the user is named by a quotation their name
+// cannot close (D-475, a name in cogmer's own words to a model is written as a quotation).
 func (s removalSummary) sentence() string {
+	by := make([]string, len(s.By))
+	for i, n := range s.By {
+		by[i] = n
+		if n != "you" {
+			by[i] = quotedName(n)
+		}
+	}
 	return fmt.Sprintf("You were removed from this room by %s. What counts of yours stops at: %s.",
-		strings.Join(s.By, " and "), strings.Join(s.From, "; "))
+		strings.Join(by, " and "), strings.Join(s.From, "; "))
 }
 
 // expulsionNotice is what the next prompt of a session in a room its user was removed

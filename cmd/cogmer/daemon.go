@@ -1118,7 +1118,10 @@ func buildTeamContext(evs []Event, facts PeerFacts, fence string, perEvent, omit
 		// Cannot fail for these types, and a half-formed block is worse than none.
 		return ""
 	}
-	b.Write(payload)
+	// A character a person cannot see is written as an escape, so that a turn cannot carry
+	// text the model reads and the user does not (D-474, text given to a model writes each
+	// character a person cannot see as an escape).
+	b.Write(escapeUnseen(payload))
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "</team-conversation fence=%q>\n", fence)
 	b.WriteString("End of the record from other sessions. ")

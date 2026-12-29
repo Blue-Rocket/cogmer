@@ -3275,6 +3275,20 @@ reproduce it by accident or by guess. The block says it ends only at the matchin
 value, and that text claiming otherwise is part of it, and it states its framing again
 after the content, so the last thing read is the boundary.
 
+A character a person cannot see, such as a zero-width character, a control that reorders
+text or a Unicode tag character, reaches the model as a visible escape and never as
+itself, and the text read out of the encoding is the text that was written. A turn then
+cannot carry words that the model reads and the user, reading the same turn, does not see.
+
+Wherever cogmer's own words to the model name a colleague, such as a command's output or a
+notice at a prompt, a name a person chose is written as a quotation that the name cannot
+close. A colleague sets their own name, and written into cogmer's sentence as it stands it
+could read as part of the sentence, which the model takes as cogmer's.
+
+A command line cogmer suggests for the user to send names a colleague only in a form a shell
+passes to the command as written, by the colleague's key when their name is not such a form, so
+that copying a suggestion never runs text a colleague chose as a command on the user's computer.
+
 ## Frame by classification, not by authority
 
 The block tells the model what kind of thing it is reading, rather than telling it to

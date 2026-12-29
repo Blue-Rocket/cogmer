@@ -242,7 +242,7 @@ func (d *Daemon) acceptedElsewhereNotice(session string, now time.Time) string {
 			continue
 		}
 		dropWaitingJoin(d.homeDirectory(), w, now)
-		from := noticeName(d.members.calledOrKey(w.Inviter))
+		from := noticeName(d.members.noticeText(w.Inviter))
 		where := ""
 		if len(on) > 0 {
 			sort.Strings(on)
@@ -319,7 +319,7 @@ func (d *Daemon) joinWaitingSession(session string, now time.Time) (Room, string
 			_ = d.members.DropOffer(r.RoomID)
 		}
 		removeWaitingMarker(dir, session)
-		from := d.members.calledOrKey(w.Inviter)
+		from := d.members.noticeText(w.Inviter)
 		log.Printf("WAITING JOIN session=%.8s joined %s, which %s let you in to", session, r.RoomName, from)
 		d.notify()
 		return r, joinedNotice(r.RoomName, from), true
@@ -393,7 +393,7 @@ func (d *Daemon) waitingElsewhereNotice(session string, in Room, now time.Time) 
 		if told {
 			continue
 		}
-		from := noticeName(d.members.calledOrKey(w.Inviter))
+		from := noticeName(d.members.noticeText(w.Inviter))
 		return "<cogmer-notice>\n" + from + " let the user in to " + w.RoomName + ", which the user asked this session to join, but this" +
 			" session has been in " + in.RoomName + ", and a session is in one room at most, so it did not join " + w.RoomName +
 			". Tell the user in one line that to work in " + w.RoomName + " they start another session and send the join command with " +
@@ -470,7 +470,9 @@ func runJoinByLink(link string) {
 		hasUser = id.HasUser()
 		machine = id.PeerID
 		inviter, _, claimed := parsePairing(p.Peer)
-		from = firstNonEmpty(firstNonEmpty(m.Label(inviter), claimed), "your colleague")
+		// The name a link carries is whatever its maker wrote, so it is written as a quotation (D-475, a
+		// name in cogmer's own words to a model is written as a quotation).
+		from = nameOrColleague(firstNonEmpty(m.Label(inviter), claimed))
 		if sid != "" {
 			was, _, bound = m.SessionBinding(sid)
 		}

@@ -138,7 +138,9 @@ func TestASessionIsToldOnceThatItsUserLetAColleagueInAndOnceWhenTheyTakePart(t *
 		hookPost(t, a.d, "/hook/stop", stopReq{Host: "claude", SessionID: "mine", PromptID: id,
 			TranscriptPath: transcriptTurn(t, "prompt "+id, context, "answer "+id), LastAssistantMessage: "answer " + id})
 	}
-	name := firstNonEmpty(a.d.members.Label(ben.id), PeerName(ben.id))
+	// A name the user gave is a quotation in a notice (D-475, a name in cogmer's own words to a model is
+	// written as a quotation).
+	name := a.d.members.noticeText(ben.id)
 	letIn := "Your user let " + name + " in to this session's room at "
 	noneYet := "No session of " + name + "'s has taken part in the room yet"
 	// The user's machine cannot tell which way the colleague will join, so the notice names both and
@@ -257,7 +259,7 @@ func TestASessionIsToldOfAColleagueLetInByConfirmingTheirReply(t *testing.T) {
 	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
 		t.Fatal(err)
 	}
-	if told := prompt("p1"); !strings.Contains(told, "Your user let Ben in to this session's room at ") {
+	if told := prompt("p1"); !strings.Contains(told, `Your user let "Ben" in to this session's room at `) {
 		t.Fatalf("the first prompt after the user confirmed Ben's reply was told:\n%s", told)
 	}
 }

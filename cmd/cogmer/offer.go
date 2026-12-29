@@ -60,9 +60,11 @@ type EnclaveFounding struct {
 	Custodians []string `json:"custodians,omitempty"`
 }
 
-// founds reports whether f founds the enclave room.
+// founds reports whether f founds the enclave room. A founding whose custodians are not domains
+// founds nothing, as a guest event naming them is refused, since the custodians are printed into
+// what the user and their model read, and a founder chooses them.
 func (f *EnclaveFounding) founds(room string) bool {
-	return f != nil && founds(f.Founder, f.Nonce, true, f.Custodians, room)
+	return f != nil && checkCustodianList(f.Custodians) == nil && founds(f.Founder, f.Nonce, true, f.Custodians, room)
 }
 
 // offerBytes is a signing scheme of its own rather than a reuse of the sync one.

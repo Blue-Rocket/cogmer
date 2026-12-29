@@ -80,8 +80,8 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 
 	labelled := formatPeer(KnownPeer{PeerID: key, Name: "alice", VerifiedAt: "2026-10-12T09:00:00Z", Origin: "their invitation link"}, "Arielle", "")
 	for _, want := range []string{
-		"alice  verified 2026-10-12",
-		"what you call them:         alice",
+		`"alice"  verified 2026-10-12`,
+		`what you call them:         "alice"`,
 		"fingerprint from their key: " + derived,
 		"what they call themselves:  \"Arielle\" (their own claim)",
 		"where they came from:       their invitation link",
@@ -109,7 +109,7 @@ func TestAPeersEntryNamesEachOfItsThreeNames(t *testing.T) {
 	}
 
 	unfinished := formatPeer(KnownPeer{PeerID: key, Name: "alice"}, "", "")
-	if !strings.Contains(unfinished, "alice  not finished") {
+	if !strings.Contains(unfinished, `"alice"  not finished`) {
 		t.Errorf("an unverified peer's entry does not say so:\n%s", unfinished)
 	}
 }

@@ -41,7 +41,7 @@ func TestTheRoomListIsOneListWithEachRowMarkedByItsState(t *testing.T) {
 	if l := rows["offered-room"]; !strings.Contains(l, m.ShownAs(host.Peer())+" let you in.") || !strings.Contains(l, "/cogmer:room-join offered-room") {
 		t.Errorf("the offered room is not marked as let in, with how to join it: %q", l)
 	}
-	if l := rows["joining-room"]; !strings.Contains(l, "joining, waiting for bo to let you in.") || !strings.Contains(l, "https://example.test/reply") {
+	if l := rows["joining-room"]; !strings.Contains(l, `joining, waiting for "bo" to let you in.`) || !strings.Contains(l, "https://example.test/reply") {
 		t.Errorf("the room being joined is not marked as waiting, with the reply: %q", l)
 	}
 	if len(rows) != 3 {
