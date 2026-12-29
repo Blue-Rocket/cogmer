@@ -38,7 +38,10 @@ If the sections above show cogmer's output, run nothing.
 
 Summarize in a few lines: which room this session is in, who may enter it, and whether this
 session is sharing its turns or is paused, as the output's last line says.
-Mark anyone unverified as unverified — their turns are not being exchanged.
+Say for each guest what the output says of them: verified by the user; accepted through a
+colleague, by the name and the "let in by", "who let in" or "vouched for by" words the output gives,
+which is how to answer the user asking who that person is; or UNVERIFIED, with their turns held
+back, which inviting them by link clears.
 
 If the output says THIS MACHINE CANNOT BE REACHED, say that before anything else, and
 how long: colleagues pull each other's turns, so a machine nobody can reach hands its

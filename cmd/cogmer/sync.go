@@ -888,6 +888,8 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	})
 	guestStored, cutoffStored, listRead := false, false, false
 	var list *GuestList
+	var trust *roomTrust
+	heldAuthors := map[string]bool{}
 	readList := func() {
 		if listRead {
 			return
@@ -908,6 +910,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			}
 		}
 		list = d.guestList(room.RoomID)
+		trust = d.trustIn(room.RoomID)
 	}
 	defer readList()
 	for i := range events {
@@ -1005,10 +1008,19 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// user as its peer, so a colleague verified once is verified for every
 		// machine of theirs, and the user's own events from another of the user's
 		// machines pass as the user's own (D-054, verification gates synchronization and
-		// injection; D-219, a user is a master key
-		// that certifies each of their machines).
-		if !d.authorVerified(ev.PeerID) {
+		// injection, not just a marker), since a user is a master key that certifies each of
+		// their machines (D-219). A guest the user did not verify passes
+		// when a chain of vouches in the room joins them to somebody the user did, and the
+		// vouches are signed by their authors' machines, so the machine that carried the
+		// event can neither make nor stand in for one (D-470, a room accepts the people its
+		// verified members verified).
+		if !trust.acceptsEvent(ev.PeerID, ev.signerKey(), ev.PeerSequence) {
 			unverified++
+			// Only a guest is named on the page as held back, so that a machine sending events
+			// signed by keys it made up adds nobody to it.
+			if list != nil && list.Admitted[ev.PeerID] || list == nil && d.members.IsGuest(room.RoomID, ev.PeerID) {
+				heldAuthors[ev.PeerID] = true
+			}
 			continue
 		}
 
@@ -1069,9 +1081,13 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	}
 	if unverified > 0 {
 		// Said once per poll and made actionable: this is not a fault, it is the
-		// gate doing its job, and the only thing that clears it is the user verifying
-		// the colleague. Silence here would look like an empty room.
-		log.Printf("sync: %d event(s) held back — their origin peer is UNVERIFIED. "+
+		// gate doing its job, and what clears it is the user verifying the colleague,
+		// or a colleague the user verified vouching for them. Silence here would look
+		// like an empty room, so the page names them too.
+		for p := range heldAuthors {
+			d.held.note(room.RoomID, p)
+		}
+		log.Printf("sync: %d event(s) held back — their origin peer is UNVERIFIED and nobody you verified vouched for them. "+
 			"An invitation link and its reply verify them; "+
 			"their turns arrive in full once they do.", unverified)
 	}

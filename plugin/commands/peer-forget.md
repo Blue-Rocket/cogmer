@@ -23,8 +23,11 @@ If the section above shows cogmer's output, run nothing.
 
 Report what the output says. Forgetting discards the colleague's identity on every one
 of the user's machines, so the user's machines stop recognizing them and their turns
-stop reaching the user, since a colleague the user does not know is unverified. It
-leaves every room's guest list as it is, and the other guests keep working with them.
+stop reaching the user, since a colleague the user does not know is unverified, unless
+colleagues the user verified verified them in that room, in which case their turns still arrive
+and they are shown as let in through those colleagues. It leaves every room's guest list as it
+is, and the other guests keep working with them. Revoking them from a room, with
+`/cogmer:room-revoke`, is what takes them out of it for everyone.
 Inviting them again with `/cogmer:room-invite` gives a new invitation link, and once
 the two of you confirm it and its reply they are known and verified again, and a guest
 of every room they were never revoked from.

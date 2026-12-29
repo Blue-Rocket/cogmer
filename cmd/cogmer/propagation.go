@@ -353,6 +353,7 @@ func (d *Daemon) RunIdentity(every time.Duration) {
 		d.scanWithheld()
 		d.fetchIdentityWants(now)
 		d.postCutoffs()
+		d.postVouches()
 		d.pushIdentityRecords(now)
 		d.askErasures(now)
 		if d.eraseOnceDelivered() {

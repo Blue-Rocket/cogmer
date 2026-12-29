@@ -159,14 +159,16 @@ is ever taken over you can find them, forget them, and invite them again over a 
 trust. A link never takes a new key for a colleague you have: forget the old one with
 `peer-forget` and invite them again.
 
-## Nothing is exchanged with an unverified peer
+## Nothing is exchanged with a peer nobody you trust verified
 
 Admitting a peer to a room says that its key may enter. Verifying the peer, by an
 invitation link and its reply, says that the key is your colleague's. A key substituted in
 transit passes every check except that confirmation, so a room exchanges turns only with
-peers that are both admitted and verified. A room whose only other member is
-unverified looks quiet rather than broken, and `room-status` marks that
-member as unverified.
+guests you verified, and with guests a chain of the room's guests who verified each other
+joins to someone you verified. Such a guest is shown by the name the colleague who verified
+them gave them, with how they came in, such as "Ben, let in by Tara". A guest nobody you
+trust verified is held back: the room's page names them, and `room-status` marks them as
+unverified with their turns held back.
 
 ## Where the hooks look for the binary
 

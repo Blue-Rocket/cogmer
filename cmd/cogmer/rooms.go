@@ -208,15 +208,33 @@ func summarize(r Room, st uiState) roomSummary {
 		s.LastMine = e.Mine
 		s.LastBy = shownAuthor(e)
 	}
+	// Each colleague counts once, whether a line of the room's machines stands for them or they are
+	// a guest the user accepts, verified or vouched for (D-470, a room accepts the people its
+	// verified members verified), whose turns may reach this machine through another's.
+	colleagues, reachable := map[string]bool{}, map[string]bool{}
 	for _, p := range st.Peers {
 		if p.Own {
 			continue
 		}
-		s.Colleagues++
+		if p.PeerID == "" {
+			s.Colleagues++
+			if p.Online {
+				s.Reachable++
+			}
+			continue
+		}
+		colleagues[p.PeerID] = true
 		if p.Online {
-			s.Reachable++
+			reachable[p.PeerID] = true
 		}
 	}
+	for _, g := range st.Guests {
+		if !g.Self && g.State == "guest" && (g.Verified || g.Vouched != "") {
+			colleagues[g.PeerID] = true
+		}
+	}
+	s.Colleagues += len(colleagues)
+	s.Reachable += len(reachable)
 	return s
 }
 

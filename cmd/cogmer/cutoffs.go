@@ -54,7 +54,7 @@ func isStructureEventType(t string) bool {
 }
 
 // structureTypesSQL is the event types of a room's structure that are not turns.
-var structureTypesSQL = fmt.Sprintf("('%s','%s','%s','%s')", GuestInvite, GuestRevoke, GuestAck, EventMachineCutoff)
+var structureTypesSQL = fmt.Sprintf("('%s','%s','%s','%s','%s')", GuestInvite, GuestRevoke, GuestAck, GuestVouch, EventMachineCutoff)
 
 // heldCutoff is a cutoff this machine holds, with the user whose machine posted it, which is the
 // user of the key it names.

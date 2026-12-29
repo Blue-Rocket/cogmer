@@ -25,6 +25,10 @@ const (
 	// GuestAck is a guest's acknowledgment of a newcomer to an enclave, which releases the
 	// guest's turns held from them (D-377).
 	GuestAck = "GUEST_ACK"
+	// GuestVouch is a guest's word that their user verified another guest themselves, which lets
+	// a colleague who trusts the guest accept the other guest's turns (D-470, a room accepts the
+	// people its verified members verified). It changes nobody's place on the list.
+	GuestVouch = "GUEST_VOUCH"
 )
 
 type GuestEvent struct {
@@ -54,6 +58,9 @@ type GuestEvent struct {
 	// Cutoffs, on a GuestRevoke, maps each of Subject's machine keys to the
 	// machine's last sequence that counts (D-236).
 	Cutoffs map[string]int64
+	// Name, on a GuestVouch, is the name the vouching user gave Subject, which a colleague who
+	// knows Subject only through the vouch is shown them by.
+	Name string
 }
 
 type GuestList struct {
@@ -72,8 +79,14 @@ type GuestList struct {
 	Custodians []string
 	// Founding is the enclave's counted founding, which an offer of the room carries so
 	// that the invited user is told, before joining, that it is an enclave (D-371).
-	Founding  *EnclaveFounding
-	Changes   []GuestEvent // the counted changes, in the order they say they were made, for the view
+	Founding *EnclaveFounding
+	Changes  []GuestEvent // the counted changes, in the order they say they were made, for the view
+	// Vouches is every vouch whose author and subject are both on the list, oldest first by the
+	// time each says it was made (D-470, a room accepts the people its verified members verified),
+	// so a revocation ends every vouch its subject made and every vouch made for them. Whether the
+	// machine that signed each still counts is judged where the vouch is read, since a removal can
+	// arrive after the list was computed.
+	Vouches   []GuestEvent
 	Discarded []Discarded
 }
 
@@ -369,7 +382,7 @@ func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 		slot[at][k.key] = true
 	}
 
-	var founding, invites, revokes []GuestEvent
+	var founding, invites, revokes, vouches []GuestEvent
 	for _, e := range unique {
 		if len(slot[place{e.Machine, e.Sequence}]) > 1 {
 			discard(e, "a change that shares its machine's sequence with a different change, so it counts for nobody (D-027, a sequence conflict is quarantined)")
@@ -404,6 +417,12 @@ func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 		case GuestAck:
 			// An acknowledgment changes nobody's place on the list (D-377, in an enclave a
 			// guest's turns are held from a newcomer until the guest acknowledges them).
+			continue
+		case GuestVouch:
+			// Neither does a vouch, which is read once the list is known.
+			if e.Author != e.Subject {
+				vouches = append(vouches, e)
+			}
 			continue
 		default:
 			discard(e, "not a guest-list change")
@@ -459,6 +478,8 @@ func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 		}
 	}
 
+	g.Vouches = countedVouches(vouches, g.Admitted)
+
 	settled := len(loop) == 1
 	changes := append([]GuestEvent{}, founding...)
 	for i, e := range invites {
@@ -504,6 +525,25 @@ func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 		return a.Reason < b.Reason
 	})
 	return g, rounds
+}
+
+// countedVouches is the vouches whose author and subject are both on the list, ordered by the
+// time each says it was made and then by its identifier, so that every machine holding the same
+// events reads the same latest name for a guest.
+func countedVouches(vouches []GuestEvent, admitted map[string]bool) []GuestEvent {
+	sort.Slice(vouches, func(i, j int) bool {
+		if vouches[i].At != vouches[j].At {
+			return vouches[i].At < vouches[j].At
+		}
+		return vouches[i].EventID < vouches[j].EventID
+	})
+	var out []GuestEvent
+	for _, e := range vouches {
+		if admitted[e.Author] && admitted[e.Subject] {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Counts reports whether user's event with this sequence from machine counts in

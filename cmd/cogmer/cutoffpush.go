@@ -178,11 +178,13 @@ type roomCutoffResponse struct {
 // pushCutoff sends a cutoff owed to a colleague to each of their machines in turn until one
 // acknowledges it, waking a hosted machine first, since a pushed cutoff must reach it (D-350, a
 // sender wakes a hosted machine before a request that must reach it, and never before a poll). A
-// colleague this machine's user has not verified is sent nothing, as a poll of theirs is answered
-// with nothing (D-054, verification gates sync and injection), and the attempt counts as failed, so
-// that a colleague verified within the week of attempts is sent the cutoff then.
+// colleague this machine's user does not accept in the room is sent nothing, as a poll of theirs is
+// answered with nothing (D-054, verification gates synchronization and injection, not just a
+// marker), and the attempt counts as failed, so that a colleague accepted within the week of attempts
+// is sent the cutoff then. A colleague accepted through the room's records is sent it as a colleague
+// the user verified is (D-470, a room accepts the people its verified members verified).
 func (d *Daemon) pushCutoff(p owedPush) bool {
-	if !d.authorVerified(p.Target) {
+	if !d.trustIn(p.RoomID).accepts(p.Target) {
 		return false
 	}
 	store, err := d.storeFor(p.RoomID)

@@ -752,14 +752,32 @@ func (s *Store) eventAtRow(row int64) (string, error) {
 // signed over a digest of its text and metadata, so that its outline verifies without them).
 func (s *Store) UndeliveredFor(room, sessionID string) ([]Event, error) {
 	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events
-		WHERE room_id = ? AND origin_session_id != ? AND event_type NOT IN (?, ?, ?, ?, ?)
+		WHERE room_id = ? AND origin_session_id != ? AND event_type NOT IN (?, ?, ?, ?, ?, ?)
 		  AND content IS NOT NULL
 		  AND event_id NOT IN (SELECT event_id FROM session_delivered WHERE origin_session_id = ?)
-		`+orderBy, room, sessionID, EventUserImage, GuestInvite, GuestRevoke, GuestAck, EventMachineCutoff, sessionID)
+		`+orderBy, room, sessionID, EventUserImage, GuestInvite, GuestRevoke, GuestAck, GuestVouch, EventMachineCutoff, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	return scanEvents(rows)
+}
+
+// turnAuthors is every user who wrote a turn this store holds in room, sorted.
+func (s *Store) turnAuthors(room string) []string {
+	rows, err := s.db.Query(`SELECT DISTINCT peer_id FROM events WHERE room_id = ? AND event_type NOT IN `+structureTypesSQL+`
+		ORDER BY peer_id`, room)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if rows.Scan(&p) == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // DeliveredEventIDs is every event any session on this machine has been confirmed to

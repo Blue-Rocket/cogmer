@@ -15,7 +15,7 @@ given a string to send by hand only when the daemon reaches none of the guest's 
 - Delivering an offer is not pushing an admission. The invitation on the room's guest list
   is the admission, and whom to admit is the inviting guest's judgment, so an offer tells the guest that the row
   exists, joining remains the guest's own act and reading anything still requires
-  verification. D-024 (admission is a guest list), D-054 (verification gates synchronization
+  that the guest accept whoever wrote it. D-024 (admission is a guest list), D-054 (verification gates synchronization
   and injection).
 - An offer that arrives is data being stored and not a turn being taken. §3.7 (a remote event
   never drives an interactive session), `cmd/cogmer/offer.go`, `handleOffer`.

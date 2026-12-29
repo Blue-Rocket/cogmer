@@ -215,9 +215,15 @@ func (d *Daemon) verifyRequest(req syncRequest, roomID string) error {
 	//
 	// By user: a colleague verified once is verified for every machine of theirs,
 	// and this machine's own user is its own (D-219, a user is a master key that certifies each of their machines).
-	if roomID != "" && !d.authorVerified(req.PeerID) {
-		return fmt.Errorf("%s is a guest but is UNVERIFIED — nothing has confirmed this key is theirs; "+
-			"only an invitation link and its reply verify a colleague, so forget them and invite them again by link", PeerName(req.PeerID))
+	//
+	// A guest this machine's user did not verify passes when a chain of vouches in the room
+	// joins them to somebody the user did (D-470, a room accepts the people its verified
+	// members verified).
+	if roomID != "" && !d.trustIn(roomID).accepts(req.PeerID) {
+		d.held.note(roomID, req.PeerID)
+		return fmt.Errorf("%s is a guest but is UNVERIFIED — nothing has confirmed this key is theirs, "+
+			"and nobody this user verified vouched for them; "+
+			"only an invitation link and its reply verify a colleague", PeerName(req.PeerID))
 	}
 	return nil
 }
