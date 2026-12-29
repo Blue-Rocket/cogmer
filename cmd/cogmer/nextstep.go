@@ -8,18 +8,22 @@ import (
 
 // journey is how far a user is from a first shared room, as far as this machine can tell.
 type journey struct {
-	HasUser     bool
-	Peers       int    // peers this machine knows
-	Verified    int    // of them, those verified
-	Unverified  string // the name of one that was not, when none was
-	InRoom      bool   // this session is in a room
-	MachineRoom bool   // a session on this machine has joined a room, whether or not this session is in it
-	Others      bool   // somebody besides this user may enter that room
-	Awaiting    string // whom an invitation by link this machine made is for, while it awaits its reply
-	Offered     string // a room a colleague let the user in to, which this machine holds an offer of
-	OfferedFrom string // the colleague who offered it, as the user sees them
-	Joining     string // a room whose invitation by link this machine's user accepted here, while not let in
-	JoiningFrom string // the colleague who made that invitation, as the user knows them
+	HasUser    bool
+	Peers      int    // peers this machine knows
+	Verified   int    // of them, those verified
+	Unverified string // the name of one that was not, when none was
+	// UnverifiedTyped and UnverifiedInvite name that peer in the commands the line suggests, in forms
+	// a shell passes on as written (D-476, a command line suggested to the user never carries a name in
+	// a form a shell would change); empty, the line uses Unverified.
+	UnverifiedTyped, UnverifiedInvite string
+	InRoom                            bool   // this session is in a room
+	MachineRoom                       bool   // a session on this machine has joined a room, whether or not this session is in it
+	Others                            bool   // somebody besides this user may enter that room
+	Awaiting                          string // whom an invitation by link this machine made is for, while it awaits its reply
+	Offered                           string // a room a colleague let the user in to, which this machine holds an offer of
+	OfferedFrom                       string // the colleague who offered it, as the user sees them
+	Joining                           string // a room whose invitation by link this machine's user accepted here, while not let in
+	JoiningFrom                       string // the colleague who made that invitation, as the user knows them
 }
 
 // nextStep is the one line, beginning "Next step", that /cogmer:self-status and
@@ -85,8 +89,8 @@ func nextStep(j journey) string {
 		return "Next step: invite a colleague with /cogmer:room-invite <what you call them>, which gives you a link " +
 			"to send them."
 	case j.Verified == 0:
-		return "Next step: verify " + j.Unverified + " by forgetting them with /cogmer:peer-forget " + j.Unverified +
-			" and inviting them again with /cogmer:room-invite " + j.Unverified + ", which gives you a link to send them."
+		return "Next step: verify " + j.Unverified + " by forgetting them with /cogmer:peer-forget " + firstNonEmpty(j.UnverifiedTyped, j.Unverified) +
+			" and inviting them again with /cogmer:room-invite " + firstNonEmpty(j.UnverifiedInvite, j.Unverified) + ", which gives you a link to send them."
 	case !j.InRoom:
 		return "Next step: put this session in a room with /cogmer:room-create, or with /cogmer:room-join " +
 			"<invitation> if a colleague invited you."
@@ -110,12 +114,12 @@ func nextStepLine(m *Membership, id *Identity) string {
 	if offers := m.Offers(); len(offers) > 0 {
 		// The room the identity page shows the user let in to, chosen as it chooses it (identitySteps).
 		sort.Slice(offers, func(i, k int) bool { return offers[i].RoomName < offers[k].RoomName })
-		j.Offered, j.OfferedFrom = offers[0].RoomName, m.ShownAs(offers[0].Host)
+		j.Offered, j.OfferedFrom = offers[0].RoomName, m.shownText(offers[0].Host)
 	}
 	if pending := pendingJoins(m, linkAwaitingIn(homeDir(), now)); len(pending) > 0 {
 		// The room the identity page shows the user joining, chosen as it chooses it (identitySteps).
 		sort.Slice(pending, func(i, k int) bool { return pending[i].RoomName < pending[k].RoomName })
-		j.Joining, j.JoiningFrom = pending[0].RoomName, pending[0].From
+		j.Joining, j.JoiningFrom = pending[0].RoomName, nameOrColleague(pending[0].From)
 	}
 	known, err := m.KnownPeers()
 	if err != nil {
@@ -132,7 +136,7 @@ func nextStepLine(m *Membership, id *Identity) string {
 		if p.VerifiedAt != "" {
 			j.Verified++
 		} else if j.Unverified == "" {
-			j.Unverified = m.calledOrKey(p.PeerID)
+			j.Unverified, j.UnverifiedTyped, j.UnverifiedInvite = m.calledText(p.PeerID), m.typedName(p.PeerID), m.inviteName(p.PeerID)
 		}
 	}
 	if room, ok := m.RoomForSession(sessionID()); ok {

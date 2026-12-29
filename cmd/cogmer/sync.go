@@ -805,9 +805,12 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 		// (D-065, the daemon reads a range of wire versions).
 		why, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		if strings.Contains(string(why), "reads protocol") {
-			return 0, false, fmt.Errorf("peer %s — upgrade the older side", strings.TrimSpace(string(why)))
+			return 0, false, fmt.Errorf("peer %s — upgrade the older side", quotedName(strings.TrimSpace(string(why))))
 		}
-		return 0, false, fmt.Errorf("peer refused the request: %s", strings.TrimSpace(string(why)))
+		// The peer wrote the body, and the error is printed into what a model reads, so it is written
+		// as a quotation the body cannot close, as a name is (D-475, a name in cogmer's own words to a
+		// model is written as a quotation).
+		return 0, false, fmt.Errorf("peer refused the request: %s", quotedName(strings.TrimSpace(string(why))))
 	}
 
 	// An answer past the backstop is refused rather than read into memory, since a

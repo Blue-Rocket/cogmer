@@ -351,34 +351,37 @@ func (m *Membership) MarkNamingAsked(peer string) error {
 // each came from, as the colleague list prints it.
 func clashNotice(m *Membership, c NameClash) string {
 	var b strings.Builder
-	b.WriteString(clashNoticeText(m, c))
+	// The notice is printed by a command, whose output the model is given, so each name is a
+	// quotation (D-475, a name in cogmer's own words to a model is written as a quotation).
+	b.WriteString(clashNoticeText(m, c, m.calledText, quotedName))
 	b.WriteString("\n")
 	for _, k := range c.Peers {
 		state := "not verified"
 		if m.IsVerified(k) {
 			state = "verified"
 		}
-		fmt.Fprintf(&b, "  %s: %s, %s\n", m.calledOrKey(k), state, originText(m.Origin(k)))
+		fmt.Fprintf(&b, "  %s, %s: %s, %s\n", m.calledText(k), k, state, originText(m.Origin(k)))
 	}
-	b.WriteString(commandText("Renaming all but one ends this: /cogmer:peer-rename <name shown> <new name>."))
+	b.WriteString(commandText("Renaming all but one ends this: /cogmer:peer-rename <name shown or key> <new name>."))
 	return b.String()
 }
 
 // clashNoticeText is the notice each machine of the user's shows once: the user gave
 // one name to more than one key, which of them the user verified, and that one not
-// verified is not to be verified until the user has checked with them (D-315).
-func clashNoticeText(m *Membership, c NameClash) string {
+// verified is not to be verified until the user has checked with them (D-315). called names a key
+// and name writes the name the user gave, each as the text the notice is shown in needs.
+func clashNoticeText(m *Membership, c NameClash, called, name func(string) string) string {
 	var verified, unverified []string
 	for _, k := range c.Peers {
 		if m.IsVerified(k) {
-			verified = append(verified, m.calledOrKey(k))
+			verified = append(verified, called(k))
 		} else {
-			unverified = append(unverified, m.calledOrKey(k))
+			unverified = append(unverified, called(k))
 		}
 	}
 	sort.Strings(verified)
 	sort.Strings(unverified)
-	text := fmt.Sprintf("You call %d keys %s, which happens when two of your machines name different keys before they hear of each other, and when a key is sent in somebody's place. Each is shown with the end of its key until you rename all but one.", len(c.Peers), c.Name)
+	text := fmt.Sprintf("You call %d keys %s, which happens when two of your machines name different keys before they hear of each other, and when a key is sent in somebody's place. Each is shown with the end of its key until you rename all but one.", len(c.Peers), name(c.Name))
 	if len(verified) > 0 {
 		text += fmt.Sprintf(" You verified %s.", strings.Join(verified, " and "))
 	}
@@ -445,7 +448,7 @@ func (d *Daemon) namesView() *namesView {
 	for _, c := range m.NameClashes() {
 		cv := clashView{Name: c.Name}
 		if !c.Noticed {
-			cv.Notice = clashNoticeText(m, c)
+			cv.Notice = clashNoticeText(m, c, m.calledOrKey, func(s string) string { return s })
 		}
 		for _, k := range c.Peers {
 			h := holderView{PeerID: k, Name: m.calledOrKey(k), Verified: m.IsVerified(k), Origin: originText(m.Origin(k))}

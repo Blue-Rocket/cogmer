@@ -106,7 +106,7 @@ func TestTheNextStepIsReadFromThisMachinesState(t *testing.T) {
 	if err := m.Allow(bob, "Bob"); err != nil {
 		t.Fatal(err)
 	}
-	if got := nextStepLine(m, id); !strings.Contains(got, "verify Bob") {
+	if got := nextStepLine(m, id); !strings.Contains(got, `verify "Bob"`) {
 		t.Errorf("a peer not verified: %q", got)
 	}
 	if err := m.MarkVerified(bob); err != nil {
@@ -176,7 +176,7 @@ func TestAUserWhoAcceptedAnInvitationIsToldTheyAreWaitingToBeLetIn(t *testing.T)
 	if err := os.WriteFile(filepath.Join(homeDir(), linkAwaitingFile), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := "Next step: you are joining misty-canyon, waiting for Bob to let you in."
+	want := `Next step: you are joining misty-canyon, waiting for "Bob" to let you in.`
 	if got := nextStepLine(m, id); got != want {
 		t.Errorf("a user whose acceptance is pending: %q, want %q", got, want)
 	}

@@ -262,8 +262,10 @@ func keptWords(op string) string {
 func keptJoinWords(in taskIntent) string {
 	from := "your colleague"
 	if l, _, err := parseLink(in.Args[0]); err == nil {
+		// The name a link carries is whatever its maker wrote (D-475, a name in cogmer's own words to
+		// a model is written as a quotation).
 		_, _, claimed := parsePairing(l.Peer)
-		from = firstNonEmpty(claimed, from)
+		from = nameOrColleague(claimed)
 	}
 	room := firstNonEmpty(in.RoomName, "the room")
 	return commandText(fmt.Sprintf("The page asks for your passkey, and makes one if you have none. The tap that signs for\n"+

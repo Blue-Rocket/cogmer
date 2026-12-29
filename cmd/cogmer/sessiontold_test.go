@@ -138,7 +138,9 @@ func TestASessionIsToldOnceThatItsUserLetAColleagueInAndOnceWhenTheyTakePart(t *
 		hookPost(t, a.d, "/hook/stop", stopReq{Host: "claude", SessionID: "mine", PromptID: id,
 			TranscriptPath: transcriptTurn(t, "prompt "+id, context, "answer "+id), LastAssistantMessage: "answer " + id})
 	}
-	name := firstNonEmpty(a.d.members.Label(ben.id), PeerName(ben.id))
+	// A name the user gave is a quotation in a notice (D-475, a name in cogmer's own words to a model is
+	// written as a quotation).
+	name := a.d.members.noticeText(ben.id)
 	letIn := "Your user let " + name + " in to this session's room at "
 	noneYet := "No session of " + name + "'s has taken part in the room yet"
 	// The user's machine cannot tell which way the colleague will join, so the notice names both and
@@ -219,7 +221,7 @@ func TestASessionIsToldTheHostedWayInForAColleagueWhoseReplySaidTheirMachineIsHo
 		t.Fatal(err)
 	}
 	got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: "p1", Prompt: "prompt p1", CWD: "/tmp"})["context"].(string)
-	name := firstNonEmpty(a.d.members.Label(ben.id), PeerName(ben.id))
+	name := a.d.members.noticeText(ben.id)
 	hosted := name + "'s machine is hosted, so a session of theirs joins once they open the room on their hosted machine's page and press its button"
 	if !strings.Contains(got, hosted) || strings.Index(got, hosted) > strings.Index(got, "pasted the invitation's join command") {
 		t.Errorf("the prompt after the user let in a hosted colleague was told:\n%s\nwant the hosted machine's page first: %q", got, hosted)
@@ -285,7 +287,7 @@ func TestASessionIsToldOfAColleagueLetInByConfirmingTheirReply(t *testing.T) {
 	if _, err := a.d.actOnLink(mustParseLink(t, res.Reply), now); err != nil {
 		t.Fatal(err)
 	}
-	if told := prompt("p1"); !strings.Contains(told, "Your user let Ben in to this session's room at ") {
+	if told := prompt("p1"); !strings.Contains(told, `Your user let "Ben" in to this session's room at `) {
 		t.Fatalf("the first prompt after the user confirmed Ben's reply was told:\n%s", told)
 	}
 }

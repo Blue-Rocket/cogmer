@@ -106,7 +106,7 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 		if err != nil || at.Before(joined) {
 			continue
 		}
-		name := firstNonEmpty(d.members.Label(g.Subject), PeerName(g.Subject))
+		name := d.members.noticeText(g.Subject)
 		first, hasTurn := store.FirstTurnOf(room.RoomID, g.Subject)
 		told, err := store.DeliveredTo(session, e.ID())
 		if err != nil {

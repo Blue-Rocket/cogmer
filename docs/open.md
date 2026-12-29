@@ -150,26 +150,26 @@ source repository can change the source and publish a program built from it. The
 and earlier were built without `build-program.sh` and hold the path of the directory they were built
 in, so a rebuild elsewhere does not match their hashes.
 
-**Text a colleague sends reaches a shell command line, and Claude Code's permission check is
-the only thing in the way.** `/cogmer:room-join` and `/cogmer:peer-pair` take an invitation or a
-link a colleague sent, and Claude Code substitutes it into the command's shell line, such as
-`"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS`, before bash runs it. Text sent in place of a link
-can hold `;`, `$` and backticks, and a name the user gives beside an invitation can too, because
-`sanitizeName` strips only `#`, `@`, control and unprintable characters. A throwaway plugin of the same shape, run on Claude Code 2.1.312 in
-default permission mode on 2026-10-27, had both `x;touch <file>` and `x$(touch <file>)` refused by the
-permission check and no file created. Not tried: a user who has allowed other commands, a mode that
-skips the check, other Claude Code versions, and the Codex skill. `cli.sh` cannot check the string,
-since the substitution happens before it runs. Two things can limit it. Cogmer can limit the characters
-in the names the lines it prints carry, which costs names with other characters and stops no
-attacker. The prompt hook the daemon already runs on every prompt sees a command as typed (B33, a
-project or plugin command reaches UserPromptSubmit with the text as typed) and could exit 2 for a
-`/cogmer:` command whose text holds a character outside an alphabet. On 2026-10-28 on a Mac, such a hook
-blocked `x;touch <file>` before the command file's shell line ran, showed its message as the result, and
-no file was created (`4b70323`). That check would also protect a user who has allowed other commands,
-while the hook runs. It costs an entry in `behaviors.go` with a negative test, a block the user sees,
-and no protection where the hook is disabled or fails open because the daemon is down. Not tried: an
-interactive session, Windows, Codex and Cowork. Running the same test with an allowed command, and
-with the Codex skill, would show how much the permission check covers.
+**A link a colleague sends reaches a shell command line when the user pastes it into a command, and
+Claude Code's permission check is the only thing in the way.** `/cogmer:room-join` and
+`/cogmer:peer-pair` take an invitation or a link a colleague sent, and Claude Code substitutes it into
+the command's shell line, such as `"${CLAUDE_PLUGIN_ROOT}/cli.sh" pair $ARGUMENTS`, before bash runs it.
+Text sent in place of a link can hold `;`, `$` and backticks. A command line cogmer suggests never
+carries a colleague's name in a form a shell would change (D-476, a command line suggested to the user
+never carries a name in a form a shell would change), so what remains is text the user pastes. A
+throwaway plugin of the same shape, run on Claude Code 2.1.312 in default permission mode on
+2026-10-27, had both `x;touch <file>` and `x$(touch <file>)` refused by the permission check and no
+file created. Not tried: a user who has allowed other commands, a mode that skips the check, other
+Claude Code versions, and the Codex skill. `cli.sh` cannot check the string, since the substitution
+happens before it runs. The prompt hook the daemon already runs on every prompt sees a command as
+typed (B33, a project or plugin command reaches UserPromptSubmit with the text as typed) and could
+exit 2 for a `/cogmer:` command whose text holds a character outside an alphabet. On 2026-10-28 on a
+Mac, such a hook blocked `x;touch <file>` before the command file's shell line ran, showed its message
+as the result, and no file was created (`4b70323`). That check would also protect a user who has
+allowed other commands, while the hook runs. It costs an entry in `behaviors.go` with a negative test,
+a block the user sees, and no protection where the hook is disabled or fails open because the daemon
+is down. Not tried: an interactive session, Windows, Codex and Cowork. Running the same test with an
+allowed command, and with the Codex skill, would show how much the permission check covers.
 
 **The four users of a release before the general release cannot run the general release until each has backed up and installed cogmer fresh.** The general release refuses a state directory from before passkey identities, whether its identity was made from a recovery phrase or a release before user identities such as 0.10.5 wrote it, and changes nothing in it (D-372, a state directory from a release before passkey identities is never run by the general release), as `TestContainerAnEarlierStateIsLeftUntouchedAndToldToBackUpAndStartFresh` shows for both kinds with `main` at 0.10.5. The four users are the maintainer and three others, and each runs `scripts/fresh-start-backup.sh` and installs as a new user does (D-434, a user of a release before passkey identities backs up their state directory with a script and installs cogmer fresh). On 2026-12-09 the script ran only on a state directory made up for the run, on Linux, so a run on a Mac with a copy of a state directory of each kind would show whether it reads every room store an earlier release wrote. A release would:
 

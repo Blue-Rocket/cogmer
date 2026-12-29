@@ -69,15 +69,24 @@ func formatPeer(p KnownPeer, reported, shown string) string {
 	if p.VerifiedAt == "" {
 		state = "not finished"
 	}
-	given, claim := label, "\""+reported+"\" (their own claim)"
-	if given == "" {
+	// Every name a person chose is written as a quotation the name cannot close (D-475, a name in
+	// cogmer's own words to a model is written as a quotation), since this list is given to the model.
+	given, claim := quotedName(label), quotedName(reported)+" (their own claim)"
+	if label == "" {
 		given = "none given yet"
 	}
 	if reported == "" {
 		claim = "not seen yet"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "  %s  %s\n", firstNonEmpty(label, firstNonEmpty(shown, p.PeerID)), state)
+	lead := p.PeerID
+	switch {
+	case label != "":
+		lead = quotedName(label)
+	case shown != "":
+		lead = peerNameText(p.PeerID, shown)
+	}
+	fmt.Fprintf(&b, "  %s  %s\n", lead, state)
 	fmt.Fprintf(&b, "      what you call them:         %s\n", given)
 	fmt.Fprintf(&b, "      fingerprint from their key: %s\n", derived)
 	fmt.Fprintf(&b, "      what they call themselves:  %s\n", claim)

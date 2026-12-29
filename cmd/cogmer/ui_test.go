@@ -290,3 +290,25 @@ func eventFrom(t *testing.T, st uiState, peerID string) uiEvent {
 	t.Fatalf("the snapshot holds no event from %s", peerID)
 	return uiEvent{}
 }
+
+// The page of a room held only for its structure names colleagues and what they changed, and it
+// builds every element of it as text, never as markup, so that a name a colleague chose cannot run
+// on the page, whose policy allows inline script. Its other places that name a colleague escape
+// what they write, which the browser tests in hostilenames_chrome_test.go hold.
+func TestTheStructurePageWritesColleaguesNamesOnlyAsText(t *testing.T) {
+	src := string(uiPage)
+	start := strings.Index(src, "const structureEl=")
+	end := strings.Index(src, "structureEl.hidden=false")
+	if start < 0 || end < start {
+		t.Fatal("the structure page's code is not where this test looks for it")
+	}
+	body := src[start:end]
+	for _, frag := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
+		if strings.Contains(body, frag) {
+			t.Errorf("the structure page writes markup with %s", frag)
+		}
+	}
+	if !strings.Contains(body, "e.textContent=text") {
+		t.Error("the structure page's elements are no longer made with their text as text")
+	}
+}
