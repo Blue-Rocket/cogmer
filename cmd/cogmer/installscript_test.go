@@ -220,6 +220,18 @@ func TestTheInstallScriptRunsOnlyEachHostsOwnInstallCommands(t *testing.T) {
 				t.Errorf("the commands told to keep the install's line were %q, want %q", kept, wantKept)
 			}
 			hasCodex := hosts[len(hosts)-1] == "codex"
+			// The script ends by naming the room command, the first command the start page gives a new
+			// user, in each host's form: the Claude Code session it ran opened the page, and a room is
+			// made in a session the user works in (D-432).
+			// A user a colleague invited is told to send nothing yet, since a room of their own is not
+			// what they came for.
+			if hasClaude := hosts[0] == "claude"; strings.Contains(out, "send /cogmer:room-create there") != hasClaude ||
+				strings.Contains(out, "If a colleague invited you, send\nnothing yet") != hasClaude {
+				t.Errorf("with %s, the lines naming /cogmer:room-create and what an invited user does were printed %v, want %v:\n%s", name, !hasClaude, hasClaude, out)
+			}
+			if strings.Contains(out, "run $cogmer room-create") != hasCodex || strings.Contains(out, "$cogmer start") {
+				t.Errorf("with %s, the line naming $cogmer room-create was printed %v, want %v:\n%s", name, !hasCodex, hasCodex, out)
+			}
 			if strings.Contains(out, codexTrustStep) != hasCodex {
 				t.Errorf("with %s, the step to trust Codex's hooks was printed %v, want %v:\n%s",
 					name, !hasCodex, hasCodex, out)
@@ -537,7 +549,7 @@ func TestTheInstallScriptInstallsCogmerInTheCodexTheChatGPTAppCarries(t *testing
 			if err != nil {
 				t.Fatalf("claude app %v: the script failed: %v\n%s%s", withClaude, err, out, errOut)
 			}
-			for _, s := range []string{codex, "$cogmer start", "trust them", codexTrustAgain} {
+			for _, s := range []string{codex, "$cogmer room-create", "trust them", codexTrustAgain} {
 				if !strings.Contains(out, s) {
 					t.Errorf("claude app %v: the script did not say %q:\n%s", withClaude, s, out)
 				}

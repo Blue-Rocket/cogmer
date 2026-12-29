@@ -15,11 +15,12 @@ import (
 
 func installNoticePath() string { return filepath.Join(homeDir(), "install-notice") }
 
-// installNoticeText is the line that says a first install has finished and what to run next, which
-// is /cogmer:start, the one way in (D-432, every way in to cogmer leads to /cogmer:start, which opens
-// the identity page): on a machine with no identity it makes one or adds the machine, and on one
-// whose identity exists, as when the install script's page made it, it opens the page at the step
-// the user is on.
+// installNoticeText is the line that says a first install has finished and what to run next (D-432).
+// On a machine with no identity that is /cogmer:room-create, the first command a new user is told,
+// which opens the page where the passkey makes the identity and makes the room for this session once
+// the identity exists (D-394, a command typed on a computer before the identity exists runs once the
+// identity is made), with /cogmer:start for setting up without a room. On one whose identity exists,
+// as when the install script's page made it, /cogmer:start opens the page at the step the user is on.
 func installNoticeText(version string, hasUser bool) string {
 	name := "cogmer"
 	if version != "" {
@@ -28,8 +29,8 @@ func installNoticeText(version string, hasUser bool) string {
 	if hasUser {
 		return name + " is installed and set up here. Run /cogmer:start to see your next step."
 	}
-	return name + " is installed. Run /cogmer:start to set it up: it opens a page where your passkey " +
-		"makes your identity, and the page then shows each next step."
+	return name + " is installed. Run /cogmer:room-create to share this session: it opens a page where your " +
+		"passkey makes your identity, and makes the room once it exists. To set up without a room, run /cogmer:start."
 }
 
 // userOnFile is whether identity.json names this machine's user and the chain that ties the machine

@@ -121,9 +121,9 @@ func TestTheGateSaysToRunTheCommandAgainWhenNothingKeepsIt(t *testing.T) {
 	}
 }
 
-// /cogmer:start is the way in, and the page it opens shows each step after the identity, so the gate
-// never tells a user who ran it to run it again (D-432, every way in to cogmer leads to /cogmer:start,
-// which opens the identity page).
+// /cogmer:start sets up without a room, and the page it opens shows each step after the identity, so
+// the gate never tells a user who ran it to run it again (D-432, every way in to cogmer on a computer
+// names the room command first).
 func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
 	t.Setenv("COGMER_ADDR", "127.0.0.1:1")
@@ -178,5 +178,114 @@ func TestStartWithAnIdentityOpensTheIdentityPageOnAComputer(t *testing.T) {
 	out = strings.Join(strings.Fields(string(captureStdout(t, runStart))), " ")
 	if !strings.Contains(out, "/cogmer:room-create makes a room") || strings.Contains(out, "identity page") {
 		t.Errorf("start in a cloud container with an identity said %q", out)
+	}
+}
+
+// makeUserAccepting makes m's user with p's passkey in a first run that also accepts an invitation,
+// as the signing page does for a user who opened an invitation link before they had an identity.
+func makeUserAccepting(t *testing.T, m *machine, p *softPasskey) {
+	t.Helper()
+	var start passkeyPage
+	m.local(t, "/identity/passkey/create", createRequest{DisplayName: "Ann", MachineName: "laptop"}, &start)
+	out, fr := createdWith(t, p, "Y3JlZA", start, "")
+	accepts := HashString([32]byte{1, 2, 3})
+	out.Accepts, fr.Accepts = accepts, accepts
+	h := fr.Hash()
+	a := p.assert(t, h[:])
+	out.Signed = []passkeySigned{{Credential: "Y3JlZA", AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}}
+	var done identityResult
+	m.local(t, "/identity/passkey/created", out, &done)
+	if done.Status != "created" {
+		t.Fatalf("the identity was not made: %+v", done)
+	}
+}
+
+// A create kept for the identity is not run when the first run that makes the identity also accepts
+// a colleague's invitation, since the user came to join that colleague's room: nothing kept is left
+// for the identity page, which then shows the steps, and so the invitation accepted and the wait to
+// be let in. A kept join runs as it would (D-394, a command typed on a computer before the identity
+// exists runs once the identity is made; D-464, accepting an invitation by link is a pending join).
+func TestAKeptCreateIsNotRunWhenTheFirstRunAcceptsAnInvitation(t *testing.T) {
+	for _, op := range []string{"create", "join"} {
+		t.Run(op, func(t *testing.T) {
+			m := newMachine(t)
+			ran := stubTaskCommand(t, "done")
+			var res taskIntentResponse
+			m.local(t, "/identity/pending", taskIntentRequest{Intent: taskIntent{Op: op, Args: []string{"x"}, Session: "s1", Host: "claude"}}, &res)
+			if res.Error != "" {
+				t.Fatalf("the %s was not kept: %+v", op, res)
+			}
+			makeUserAccepting(t, m, newSoftPasskey(t))
+			select {
+			case got := <-ran:
+				if op == "create" {
+					t.Errorf("the kept create ran though the first run accepted an invitation: %+v", got.in)
+				}
+			case <-time.After(2 * time.Second):
+				if op == "join" {
+					t.Error("the kept join did not run once the identity was made")
+				}
+			}
+			if op == "create" {
+				if p := m.d.identityState().Pending; p != nil {
+					t.Errorf("the identity page is still given the dropped create: %+v", p)
+				}
+				if rooms, _ := m.d.members.SessionRooms(); len(rooms) != 0 {
+					t.Errorf("a room was made: %+v", rooms)
+				}
+			}
+		})
+	}
+}
+
+// The gate's words for a kept create say, before the identity is made, that no room is made when the
+// same tap accepts a colleague's invitation, and what to do instead; a kept join's words do not.
+func TestTheKeptCreatesWordsSayNoRoomIsMadeWhenAnInvitationIsAccepted(t *testing.T) {
+	t.Setenv("COGMER_HOST", "claude")
+	create := strings.Join(strings.Fields(keptWords("create")), " ")
+	for _, want := range []string{"runs by itself for this session", "also accepts a colleague's invitation, no room is made, since you are joining their room",
+		"send them the reply the invitation's page gives you", "send /cogmer:room-join with their room's name"} {
+		if !strings.Contains(create, want) {
+			t.Errorf("a kept create's words are %q, want %q", create, want)
+		}
+	}
+	if strings.Contains(keptWords("join"), "no room is") {
+		t.Errorf("a kept join's words speak of no room: %q", keptWords("join"))
+	}
+}
+
+// A kept create is dropped only once the identity is made: a first run that accepts an invitation
+// and then fails to make the identity, here because identity.json cannot be written, keeps the create
+// for the identity a later try makes.
+func TestAKeptCreateStaysWhenMakingTheIdentityFails(t *testing.T) {
+	m := newMachine(t)
+	stubTaskCommand(t, "done")
+	var res taskIntentResponse
+	m.local(t, "/identity/pending", taskIntentRequest{Intent: taskIntent{Op: "create", Session: "s1", Host: "claude"}}, &res)
+	if res.Error != "" {
+		t.Fatalf("the create was not kept: %+v", res)
+	}
+	p := newSoftPasskey(t)
+	var start passkeyPage
+	m.local(t, "/identity/passkey/create", createRequest{DisplayName: "Ann", MachineName: "laptop"}, &start)
+	out, fr := createdWith(t, p, "Y3JlZA", start, "")
+	accepts := HashString([32]byte{1, 2, 3})
+	out.Accepts, fr.Accepts = accepts, accepts
+	h := fr.Hash()
+	a := p.assert(t, h[:])
+	out.Signed = []passkeySigned{{Credential: "Y3JlZA", AuthenticatorData: a.AuthenticatorData, ClientDataJSON: a.ClientDataJSON, Signature: a.Signature}}
+	path := filepath.Join(m.d.homeDirectory(), "identity.json")
+	_ = os.Remove(path)
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var done passkeyPage
+	m.local(t, "/identity/passkey/created", out, &done)
+	if done.Error == "" || m.d.id.HasUser() {
+		t.Fatalf("the identity was made though identity.json could not be written: %+v", done)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if kept := m.d.loadPendingCommand(); kept == nil || kept.Intent.Op != "create" {
+		t.Errorf("the kept create is gone after the identity failed to be made: %+v", kept)
 	}
 }

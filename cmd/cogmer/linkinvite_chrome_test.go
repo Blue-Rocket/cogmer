@@ -164,7 +164,7 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 		t.Errorf("the choices for someone new say %q", shown)
 	}
 	br.click("a computer of their own", `//a[@id="ownComputer"]`)
-	br.waitFor("the start page's part for a computer of one's own", `location.origin === `+jsString("https://"+testDomain)+` && location.hash === "#computer"`)
+	br.waitFor("the start page's line for an invited user on a computer of their own", `location.origin === `+jsString("https://"+testDomain)+` && location.hash === "#invited"`)
 	// The invitation is named by the name its sender gave themselves, when it carries one, and its room.
 	_, _, claimed := parsePairing(mustParseLink(t, invitation).Peer)
 	whose := "the invitation to " + room.RoomName
@@ -201,6 +201,10 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	// after the inviting user lets the colleague in.
 	if later, _ := eval[string](br, `document.getElementById("later").innerText`); !strings.HasPrefix(later, "Later, once") || !strings.Contains(later, "/cogmer:room-join "+room.RoomName) {
 		t.Errorf("the step for later reads %q", later)
+	}
+	// A computer needs no step in the Claude account, so the page gives none.
+	if step, _ := eval[bool](br, `!!document.querySelector("details.pluginStep")`); step {
+		t.Error("the page gives a colleague on a computer the step that adds cogmer to their Claude account")
 	}
 	if b.d.members.VerifiedBy(a.d.id.User) != verifiedByLink {
 		t.Error("the colleague's new machine did not record the inviting user as verified by link")
@@ -312,7 +316,8 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 // waits for its operator's certificates. The page already says how to bring Claude in on a hosted
 // machine once let in, from the hosted machine's page and its Claude buttons, and links that page,
 // since a closed tab would otherwise lose its address (D-464, accepting an invitation by link is a
-// pending join).
+// pending join). It gives the one-time step in the colleague's Claude account then too, while nothing
+// else can happen, which the hosted machine's page also gives beside its Claude buttons.
 func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhileWaiting(t *testing.T) {
 	a := newMachine(t)
 	newCloudUser(t, a)
@@ -392,5 +397,28 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 	link, _ := eval[string](br, `(() => { const a = document.querySelector("#later a#machinePage"); return a && a.target === "_blank" ? a.href : ""; })()`)
 	if link != machinePage {
 		t.Errorf("the reply's page links to %q while waiting, want the hosted machine's page %q", link, machinePage)
+	}
+
+	// While the colleague waits, the page gives the one-time step that adds cogmer to their Claude
+	// account and allows the domain in a Claude Code environment's network access, open, in the words
+	// of the hosted machine's page, and "Done, hide this" closes it and keeps it closed in this browser.
+	step, _ := eval[string](br, `(() => { const d = document.querySelector("#later details.pluginStep"); return d && d.open ? d.innerText : ""; })()`)
+	for _, want := range []string{"While you wait: add cogmer to Claude", "In Claude, open Settings, then Customize, then Plugins.", "*." + testDomain, "Done, hide this"} {
+		if !strings.Contains(step, want) {
+			t.Errorf("the step while waiting reads %q, want it open and saying %q", step, want)
+		}
+	}
+	start, _ := eval[string](br, `document.querySelector("#later details.pluginStep a").href`)
+	if start != "https://"+testDomain+"/start#claude-account" {
+		t.Errorf("the step names the start page at %q", start)
+	}
+	if _, err := eval[bool](br, `(() => { [...document.querySelectorAll("#later details.pluginStep button")].find((b) => b.textContent === "Done, hide this").click(); return true; })()`); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := eval[bool](br, `document.querySelector("#later details.pluginStep").open`); open {
+		t.Error("the step is still open after Done, hide this")
+	}
+	if kept, _ := eval[string](br, `localStorage.getItem("cogmer.pluginAdded")`); kept != "1" {
+		t.Errorf("the browser keeps %q for the step, want that it is done", kept)
 	}
 }

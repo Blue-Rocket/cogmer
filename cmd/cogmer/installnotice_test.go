@@ -48,11 +48,11 @@ func TestTheInstallNoticeIsTakenOnceAndNamesTheVersionAndTheNextCommand(t *testi
 // identityWithUser is the part of identity.json that says a machine speaks for a user.
 const identityWithUser = `{"peerId": "ed25519:m", "user": "p256:u", "chain": {"shared": {}}}`
 
-// The line for a finished install sends the user to /cogmer:start, the one way in (D-432, every way in
-// to cogmer leads to /cogmer:start, which opens the identity page): to make the identity where there
-// is none, and to see the next step where the identity exists, as when the install script's page made
-// it before any session showed the line.
-func TestTheInstallNoticeSendsTheUserToStart(t *testing.T) {
+// The line for a finished install sends a user with no identity to /cogmer:room-create, which makes the
+// identity and then the room, with /cogmer:start for setting up without a room, and a user whose
+// identity exists to /cogmer:start, to see the next step, as when the install script's page made it
+// before any session showed the line (D-432).
+func TestTheInstallNoticeSendsANewUserToMakeARoom(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("COGMER_HOME", home)
 	notice := func() string {
@@ -62,13 +62,13 @@ func TestTheInstallNoticeSendsTheUserToStart(t *testing.T) {
 		}
 		return takeInstallNotice()
 	}
-	if got := notice(); got != "cogmer 0.11.12 is installed. Run /cogmer:start to set it up: it opens a page where "+
-		"your passkey makes your identity, and the page then shows each next step." {
+	if got := notice(); got != "cogmer 0.11.12 is installed. Run /cogmer:room-create to share this session: it opens a page where "+
+		"your passkey makes your identity, and makes the room once it exists. To set up without a room, run /cogmer:start." {
 		t.Errorf("with no identity the line is %q", got)
 	}
 	for _, partial := range []string{`{"peerId": "ed25519:m"}`, `{"peerId": "ed25519:m", "user": "p256:u"}`, `{"user": "p256:u", "chain": null}`, "{not json"} {
 		writeFile(t, filepath.Join(home, "identity.json"), []byte(partial))
-		if got := notice(); !strings.Contains(got, "to set it up") {
+		if got := notice(); !strings.Contains(got, "Run /cogmer:room-create") {
 			t.Errorf("identity.json %s gave %q", partial, got)
 		}
 	}
@@ -94,7 +94,7 @@ func TestTheSessionStartTellsTheModelSetupIsUnfinishedOnlyWithNoIdentity(t *test
 	}
 	for _, c := range []struct {
 		host, start, other string
-	}{{"claude", "send /cogmer:start in a session", "$cogmer"}, {"codex", "send $cogmer start in a session", "/cogmer:"}} {
+	}{{"claude", "send /cogmer:room-create in the session they want to share", "$cogmer"}, {"codex", "send $cogmer room-create in the session they want to share", "/cogmer:"}} {
 		home := t.TempDir()
 		var args []string
 		if c.host == "codex" {

@@ -159,12 +159,47 @@ func keepCommandForIdentity(in taskIntent) bool {
 	return true
 }
 
+// keptWords is what the gate says of a command the daemon kept for the identity. A create is not run
+// when the tap that makes the identity also accepts a colleague's invitation, since the user came to
+// join that colleague's room (dropKeptCreate), so the words say so before the create is dropped, which is the
+// only time this session is told anything.
+func keptWords(op string) string {
+	s := "The page asks for your passkey, and makes one if you have none. Once your identity\n" +
+		"is made, this command runs by itself for this session, and the page shows what it did.\n" +
+		"Nothing more is typed here.\n"
+	if op == "create" {
+		s += "\nIf the tap that makes your identity also accepts a colleague's invitation, no room is\n" +
+			"made, since you are joining their room: send them the reply the invitation's page\n" +
+			"gives you, and once they let you in, send /cogmer:room-join with their room's name.\n"
+	}
+	return commandText(s)
+}
+
+// dropKeptCreate removes a create kept for the identity, unrun, when the first run that makes the
+// identity also accepts a colleague's invitation: the user came to join that colleague's room, and a
+// room of their own would put the identity page past the step that shows the reply to send and the
+// wait to be let in (D-432, every way in to cogmer on a computer names the room command first). That
+// entry makes this an exception to D-394 (a command typed on a computer before the identity exists
+// runs once the identity is made), and D-464 (accepting an invitation by link is a pending join) says
+// what the user is shown instead. A kept join runs as it would.
+func (d *Daemon) dropKeptCreate() {
+	p := d.loadPendingCommand()
+	if p == nil || p.Intent.Op != "create" || p.Intent.Done != "" || p.Intent.Failed != "" {
+		return
+	}
+	if err := os.Remove(d.pendingCommandPath()); err != nil {
+		log.Printf("identity: the create typed before the identity existed was not dropped: %v", err)
+		return
+	}
+	log.Printf("identity: the create typed before the identity existed was not run, since the first run accepted an invitation")
+}
+
 // writeIdentityNeededFor is the gate's word on a computer with no identity: the page that makes
 // it, and whether the command runs by itself once it is made.
 func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	kept := (in.Op == "create" || in.Op == "join" || in.Op == "link") && daemonAlreadyServing(addr()) && keepCommandForIdentity(in)
 	if in.Op == "start" {
-		// start is the way in, so nothing it was asked for is left undone: its words say where setup
+		// start sets up without a room, so nothing it was asked for is left undone: its words say where setup
 		// goes next rather than that nothing was done, which read as a failure beside the page opening.
 		fmt.Fprintln(w, "Setup goes on in a page in your browser, where you make your cogmer identity, once,")
 		fmt.Fprintln(w, "with a passkey.")
@@ -176,13 +211,11 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	openPage(w, "")
 	fmt.Fprintln(w)
 	if kept {
-		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. Once your identity")
-		fmt.Fprintln(w, "is made, this command runs by itself for this session, and the page shows what it did.")
-		fmt.Fprintln(w, "Nothing more is typed here.")
+		fmt.Fprint(w, keptWords(in.Op))
 		return
 	}
 	if in.Op == "start" {
-		// start is the way in, and the page shows each step after the identity (D-432). The first of
+		// start sets up without a room, and the page shows each step after the identity (D-432). The first of
 		// them, making a room, is a command a session sends, and this session is one that can, so the
 		// words agree with the page's first step rather than say nothing more is typed here.
 		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. It then shows")

@@ -5,12 +5,14 @@ and how to install it, are in the repository's `README.md`. To install it on ano
 machine, run `/plugin install cogmer --marketplace Blue-Rocket/cogmer-plugin`, or follow the
 start page, https://cogmer.ai/start, which covers Claude Code, Codex and Cowork.
 
-Right after installing, run `/cogmer:start` in the same Claude Code session. In Codex, trust
-cogmer's hooks, with `/hooks` in the Codex CLI or under Settings, then Hooks, in the ChatGPT or
-Codex app, start a new session and send `$cogmer start`. Either opens the page where your passkey
-makes your identity or adds this machine, which then shows each next step. In the app, the session
-is a Codex chat on this computer, reached by switching the app to Codex: a ChatGPT chat runs its
-tools in OpenAI's cloud, where cogmer cannot run.
+Right after installing, run `/cogmer:room-create` in the Claude Code session you want to share. In
+Codex, trust cogmer's hooks, with `/hooks` in the Codex CLI or under Settings, then Hooks, in the
+ChatGPT or Codex app, start a new session and send `$cogmer room-create`. Either opens the page where
+your passkey makes your identity or adds this machine, and the room is made for that session once
+your identity exists. To set up without making a room, run `/cogmer:start`, or `$cogmer start` in Codex, instead:
+the page then shows each next step. In the app, the session is a Codex chat on this computer,
+reached by switching the app to Codex: a ChatGPT chat runs its tools in OpenAI's cloud, where cogmer
+cannot run.
 
 ## What it adds to a session
 
@@ -19,7 +21,7 @@ Claude Code or Codex starts, and it replaces or wraps nothing.
 
 | hook | what it does |
 |---|---|
-| `SessionStart` | unpacks the program the plugin carries when this machine has none of the plugin's version or newer, starts the daemon if it is not running, and replaces a running daemon of an older version; while this machine has no identity, it tells the model that setup is unfinished and that the start command comes next; in Claude Code it also shows one line when the program could not be unpacked, or the daemon or an upgrade needs repair |
+| `SessionStart` | unpacks the program the plugin carries when this machine has none of the plugin's version or newer, starts the daemon if it is not running, and replaces a running daemon of an older version; while this machine has no identity, it tells the model that setup is unfinished and that the room command comes next; in Claude Code it also shows one line when the program could not be unpacked, or the daemon or an upgrade needs repair |
 | `UserPromptSubmit` | captures your prompt, and injects the colleagues' turns this session has not seen; in Claude Code, when a first install has just finished, it also shows one line that says so; in Codex, it and `Stop` mark the session, so that a command in a session whose hooks have not run says so |
 | `Stop` | captures the completed response |
 

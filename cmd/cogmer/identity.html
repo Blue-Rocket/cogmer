@@ -52,7 +52,7 @@
   code{background:var(--code);padding:2px 6px;border-radius:4px;font:13px/1.5 var(--mono);overflow-wrap:anywhere}
   .fp{display:block;padding:10px 12px;margin:12px 0}
   .cmd{display:flex;align-items:center;gap:12px;padding:10px 12px;margin:12px 0;background:var(--code);border-radius:10px}
-  .cmd code{flex:1;min-width:0;background:none;padding:0;font-size:15px;color:var(--fg)}
+  .cmd code{flex:1;min-width:0;background:none;padding:0;font-size:15px;color:var(--fg);overflow-wrap:anywhere}
   .cmd button{padding:6px 14px;font-weight:500;font-size:14px}
   /* The steps once the identity is made: the open step on a card, a finished one as a line, a later one as its title. */
   .steps{display:flex;flex-direction:column;gap:10px}
@@ -113,7 +113,8 @@
 const stage = document.getElementById('stage');
 let state = null;
 
-function esc(s){ const d=document.createElement('div'); d.textContent=s==null?'':String(s); return d.innerHTML; }
+// esc escapes quotes as well, since the page puts text in attributes such as data-copy.
+function esc(s){ const d=document.createElement('div'); d.textContent=s==null?'':String(s); return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function show(html){ stage.innerHTML = html; }
 function el(id){ return document.getElementById(id); }
 
@@ -197,7 +198,7 @@ async function load(){
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It speaks for you
-      once you approve it with your passkey, on the link a cogmer command such as <code>/cogmer:start</code> prints in
+      once you approve it with your passkey, on the link a cogmer command such as <code>/cogmer:room-create</code> prints in
       the session.</p></div>`);
     return;
   }
@@ -344,7 +345,8 @@ let codex = false, shownStep = '';
 function nextOf(){
   const n = (state && state.next) || {};
   if((n.step === 'offered' || n.step === 'accepted') && n.room) return {step: n.step, name: n.name || '', room: n.room, kept: !!n.kept};
-  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited, kept: n.step === 'joining' && !!n.kept};
+  return {step: stepOrder.includes(n.step) ? n.step : 'room', name: n.name || '', invited: n.step === 'together' && !!n.invited, kept: n.step === 'joining' && !!n.kept,
+    room: n.step === 'invite' ? (n.room || '') : '', roomId: n.step === 'invite' ? (n.roomId || '') : ''};
 }
 function showSteps(kind){
   const n = nextOf();
@@ -355,6 +357,8 @@ function showSteps(kind){
     catch(e){ b.textContent = 'Select it to copy'; }
   });
   if(el('host')) el('host').onclick = () => { codex = !codex; showSteps(kind); };
+  if(el('makeInvite')) el('makeInvite').onclick = () => makeInvite(kind, n);
+  if(el('linkDone')) el('linkDone').onclick = () => { madeLink = null; showSteps(kind); };
   el('toMachines').onclick = () => { history.replaceState(null, '', location.pathname + '#machines'); machines(); };
   if(n.step !== 'together') setTimeout(() => followSteps(kind, shownStep), 3000);
 }
@@ -366,6 +370,31 @@ async function followSteps(kind, was){
     if(n.step + '\n' + n.name + '\n' + (n.room || '') + (n.kept ? '\nkept' : '') !== was){ showSteps(kind); return; }
   }
   setTimeout(() => followSteps(kind, was), 3000);
+}
+// makeInvite makes the invitation link the step that invites a colleague offers, from the name the
+// user calls them, through the route the room's page makes one with, which takes only a request
+// carrying the header no other site's page can send (D-087), and shows the link with a button that
+// copies it. The daemon then has an invitation awaiting its reply, so the steps move on to letting
+// the colleague in, and the link stays shown there until the user says they are done with it (D-404,
+// an invitation link and its reply verify two colleagues over a channel they trust, with no call).
+let madeLink = null;
+async function makeInvite(kind, n){
+  const b = el('makeInvite'), name = el('inviteName').value;
+  b.disabled = true;
+  el('inviteErr').textContent = '';
+  let r;
+  try { r = await post('/link/invite', {room: n.roomId, name}); } catch(e){ r = {error: e.message}; }
+  if(r.error || !r.url){ b.disabled = false; el('inviteErr').textContent = 'No link was made: ' + (r.error || 'the daemon gave none.'); return; }
+  madeLink = {name: name.trim(), url: r.url};
+  try { state = await post('/identity/state'); } catch(e){}
+  showSteps(kind);
+}
+function linkView(){
+  if(!madeLink) return '';
+  return `<div class="step"><h2>Send this link to ${esc(madeLink.name)}</h2>
+      <p>Send it yourself, in a chat or email you already share with them, where you know it is them. It is no secret and admits nobody by itself. The invitation can be answered for 30 days.</p>
+      <div class="cmd"><code>${esc(madeLink.url)}</code><button type="button" data-copy="${esc(madeLink.url)}">Copy link</button></div>
+      <div class="row"><button type="button" id="linkDone">Done</button></div></div>`;
 }
 function command(c){ return codex ? '$cogmer ' + c : '/cogmer:' + c; }
 function cmdLine(shown, copied){
@@ -452,14 +481,21 @@ function stepsView(kind, n){
   }
   if(at === 1){
     out.push(`<div class="step"><span class="of">Step 2 of 3</span><h2>Invite a colleague</h2>
-      <p>In the same session, send this with the name you call them. It gives you a link to send them in a chat or email you already share with them.</p>
-      ${cmdLine(command('room-invite') + ' <name>', command('room-invite') + ' ')}
+      <p>Make a link for them to ${esc(n.room || 'your room')}, and send it to them yourself in a chat or email you already share with them.</p>
+      <label for="inviteName">What do you call the colleague you are inviting? The link is made for that name.</label>
+      <input id="inviteName" maxlength="32" autocomplete="off">
+      <div class="row"><button type="button" class="yes" id="makeInvite">Make the link</button></div>
+      <p class="err" id="inviteErr"></p>
       <details><summary>What will they see?</summary><ul>
-        <li>What you ask ${assistant} in this session, with any image you paste, and what it answers.</li>
+        <li>What you ask ${assistant} in the room's session, with any image you paste, and what it answers.</li>
         <li>Nothing from a session of yours that is not in the room.</li>
-      </ul></details></div>`);
+      </ul></details>
+      <p class="hint">Or, in the session in the room, send this with the name you call them:</p>
+      ${cmdLine(command('room-invite') + ' <name>', command('room-invite') + ' ')}
+      <button type="button" class="linkish" id="host">${codex ? 'Using Claude Code instead?' : 'Using Codex instead?'}</button></div>`);
   } else if(at > 1){
     out.push(doneLine('Invitation made', 'for ' + name));
+    if(at === 2) out.push(linkView());
   } else {
     out.push('<div class="later">2 \u00b7 Invite a colleague</div>');
   }

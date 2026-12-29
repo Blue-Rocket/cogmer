@@ -27,6 +27,11 @@
   a { color: var(--fg); }
   a.small { font-size: 14px; }
   code { font: 0.9em var(--mono); word-break: break-all; }
+  details.pluginStep { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  details.pluginStep summary { cursor: pointer; font-weight: 600; }
+  details.about { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 8px; }
+  details.about summary { cursor: pointer; color: var(--muted); }
+  details.about h2 { font-size: 15px; }
 </style>
 </head>
 <body>
@@ -52,6 +57,19 @@
   <p><a id="ownComputer" class="small" href="#">Use a computer of my own</a>: no operator holds your rooms, and your cogmer works while that computer is on.</p>
   <p class="note">Or start from <a id="start" href="#">the start page</a>.</p>
 </section>
+<details id="about" class="about">
+<summary>About this page: who serves it and what they can see</summary>
+<h2>Your passkey</h2>
+<p>Your passkey for <code class="domain"></code> is your identity in cogmer. Your device makes and keeps its key, and
+no page, machine or operator can copy it. This page asks for the passkey only to confirm the link shown above.</p>
+<h2>What this page sends</h2>
+<p>This page sends your passkey's identifier and the link, through the relay, to the machines this browser has
+signed for, newest first, until one answers, and sends what your passkey signs only to the machine that answered.</p>
+<h2>Who sees your network address</h2>
+<p>This page is served from <code class="sign"></code>, a name the operator of <code class="domain"></code>
+registers. Whoever serves it sees your network address and supplies the script that chooses what your passkey signs.
+The page reaches your machines through the relay at the same name, which sees your network address too.</p>
+</details>
 <script src="/sign/poll.js"></script>
 <script type="module" src="/sign/link.js"></script>
 </body>

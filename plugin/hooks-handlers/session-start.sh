@@ -70,16 +70,15 @@ if ! cogmer_binary > /dev/null 2>&1; then
 fi
 
 # While this machine has no identity, setup is unfinished, and the model is told so and what comes
-# next, so that a user who asks their assistant how to start with cogmer is answered with the one way
-# in, and is told to say nothing of it otherwise, so that a session started for something else is
-# not steered to cogmer (D-432, every way in to cogmer leads to /cogmer:start, which opens the
-# identity page). The check
+# next, so that a user who asks their assistant how to start with cogmer is answered with the first
+# command every way in names, and is told to say nothing of it otherwise, so that a session started
+# for something else is not steered to cogmer (D-432). The check
 # reads one small file and runs nothing. A cloud session takes its identity from its user's approval,
 # which its daemon may not have written yet, so it is told nothing here.
 if cogmer_binary > /dev/null 2>&1 && [ "${CLAUDE_CODE_REMOTE:-}" != true ] &&
   [ "${CLAUDE_CODE_ENTRYPOINT:-}" != remote_cowork ] && ! user_identity_here; then
-  if [ "$host" = codex ]; then start_cmd='$cogmer start'; else start_cmd='/cogmer:start'; fi
-  ct_context="$ct_context cogmer is installed on this machine, and its setup is unfinished: this machine has no cogmer identity yet. Do not mention cogmer or its setup unless the user asks about cogmer. If they ask how to start with cogmer or set it up, the next step is to send $start_cmd in a session. It opens a page in their browser where their passkey makes their identity, or adds this machine to the one they have, and the page then shows each step after that."
+  if [ "$host" = codex ]; then room_cmd='$cogmer room-create' start_cmd='$cogmer start'; else room_cmd='/cogmer:room-create' start_cmd='/cogmer:start'; fi
+  ct_context="$ct_context cogmer is installed on this machine, and its setup is unfinished: this machine has no cogmer identity yet. Do not mention cogmer or its setup unless the user asks about cogmer. If they ask how to start with cogmer or set it up, the next step is to send $room_cmd in the session they want to share. It opens a page in their browser where their passkey makes their identity, or adds this machine to the one they have, and makes the room for that session once the identity exists. To set up without making a room, they send $start_cmd instead, and the page shows each step after the identity."
 fi
 
 # A daemon that could not bind reports why, because nothing else will.

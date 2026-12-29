@@ -907,6 +907,11 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
+A command that creates a room, typed before the identity exists, is not run when the tap that makes the identity also
+accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
+so that a user who came to join a colleague's room is shown the reply to send and the wait to be let
+in rather than a room nobody else is in.
+
 When the page has made the identity, or added the machine to it, and no such command is waiting, the
 page shows the steps to working with a colleague, making a room, inviting a colleague and letting them
 in, with only the next one open, and moves on by itself as the user takes each, so that a user whose
@@ -933,6 +938,15 @@ The step that invites a colleague says what the colleague will see: what the use
 session and what it answers, and nothing from the user's sessions that are not in the room, so that the
 user knows what they share before they invite anyone.
 
+The step that invites a colleague makes the invitation link on the page, from the name the user calls
+the colleague, with a button that copies it, as a room's page does, and gives beside it the command
+that makes the same link in a session in the room, so that a user's first invitation needs no turn to
+a session and no copying out of a terminal.
+
+The link the step made stays on the page while the step after it waits for the colleague's reply,
+until the user says they are done with it, so that moving on to the next step does not take away a
+link the user has not sent yet.
+
 The daemon's page sends the user to the page where the passkey signs. That page asks first
 whether the user is new to cogmer or has a cogmer passkey, and asks a new user for no passkey
 before it makes one, so that a new user is never shown a request for a passkey they do not have,
@@ -941,6 +955,10 @@ and a user who has one uses it rather than becoming a second peer.
 A browser that remembers the user's passkey offers it first, for one tap, beside a different
 passkey and a new identity, so that a returning user adds a machine with one tap and a user whose
 remembered passkey is gone still has a way on.
+
+The record a returning user's passkey signs to add a machine is shown with the choices, and the press
+of a choice that uses the passkey is the press that signs it, so that adding a machine asks for no
+press before the passkey's prompt beyond the one the browser requires.
 
 A page that asks the device for the passkey its browser remembers, and gets no answer, asks for
 that passkey no more and tells the user to press its button again, and the next press lets the
@@ -965,9 +983,9 @@ browser asks for the passkey twice, once to make it and once to sign, and a page
 only signs does not, so that a first-time user expects the second prompt rather than taking it for a
 fault.
 
-Before a new passkey is made, the daemon's page, a new hosted machine's page and the page where the
-passkey signs each ask the user to choose a store that syncs to all their devices when the browser
-asks where to save the passkey, and name stores that do, so that the user's passkey can add each of their other machines and
+Before a new passkey is made, the daemon's page and the page where the passkey signs each ask the
+user to choose a store that syncs to all their devices when the browser asks where to save the
+passkey, and name stores that do, so that the user's passkey can add each of their other machines and
 survives the loss of one computer.
 
 When the passkey the device makes can be used on that computer alone, because the passkey neither
@@ -1009,6 +1027,11 @@ While the browser's passkey prompt is open, the page's button does nothing and t
 answer the prompt in the window the browser opened, so that a user who looks back at the page knows
 where the next step is.
 
+Every page where the passkey answers or signs that no other paragraph of this section describes keeps
+what it discloses below its action and behind one closed control: who serves it, who sees the user's
+network address and what it sends, so that a user
+who uses their passkey anywhere can find who sees what without reading through it first.
+
 The daemon's page, on a machine with no identity, opens with a heading naming the kind of computer
 the machine is and one sentence saying what the passkey does for the user, then the machine's name
 and the button that continues with the passkey. What the passkey is, who sees the user's network
@@ -1016,11 +1039,15 @@ address and what the machine fetches come below that, behind one control, and na
 user's own service, so that the user sees first what they are asked to do and why, while everything
 the page discloses is on it and true for the service they use.
 
-A new hosted machine's page, where the user makes their identity, opens with a heading and one
-sentence saying what the passkey does for the user, then the name colleagues will see and the button
-that makes the passkey. What the passkey is, who sees the user's network address and what the page
-sends the service that hosts the machine come below that, behind one control, so that the user sees
-first what they are asked to do while everything the page discloses is on it.
+A new hosted machine's page, where the user makes their identity, asks the user for nothing and sends
+them at once to the page where the passkey signs, which asks the name colleagues will see beside the
+button that makes the passkey, as it does for a computer, so that one press there gives the name and
+makes the passkey.
+
+The page where the passkey signs, when a new hosted machine's page sent the user there, says behind
+its one control what the hosted machine and its page
+send the service that hosts the machine once the passkey has signed, so that everything the user is
+told before making their identity is still on a page they see first.
 
 A page of the service that asks the user to show that they hold the passkey, as the service's
 sign-in does, has the passkey answer the service's challenge on that page, and the service takes
@@ -2902,6 +2929,11 @@ The one-time step says that the session a button opens asks for the user's passk
 the room, and that it has worked when the page shows a session of the user's in the room, so that a
 user knows what to expect and when they are done.
 
+The page of an invitation that a colleague on a hosted machine accepted gives the same one-time step
+while they wait to be let in, open until they say it is done in that browser, so that the colleague
+takes it while nothing else can happen rather than after being let in. The hosted machine's page
+still gives it beside its buttons, for a colleague who did not take it there.
+
 A hosted machine's page says that it shows the user's rooms and sends nothing to them, so that a
 user does not look on it for a way to write in a room.
 
@@ -3638,14 +3670,15 @@ machines. These examples use Claude Code commands; in Codex, use the same comman
 and arguments with `$cogmer`, such as `$cogmer room-create`:
 
 ```
-# once, right after installing, in the same session
-/cogmer:start
+# once, right after installing, in the session to share
+/cogmer:room-create
 → the daemon's page: continue with your passkey
 → no passkey yet: give your name, then make your passkey and sign where this machine runs on cogmer.ai, or on your service's domain
-→ the page then shows each next step: make a room, invite a colleague, let them in
+→ the room is made for the session, and the page shows each next step: invite a colleague, let them in
 
-# once with each colleague, by links in a chat you both use, from a session in a room
-/cogmer:room-invite David   → a link you send David → David taps, sends a reply → you tap → verified
+# once with each colleague, by links in a chat you both use, from the page or a session in a room
+the page's invitation for David, or /cogmer:room-invite David
+→ a link you send David → David taps, sends a reply → you tap → verified
 
 # once for each further machine, on that machine
 /cogmer:start
@@ -3663,20 +3696,34 @@ Every place that tells a user how to start, the READMEs, the pages a cloud sessi
 every invitation, points to one start page on the user's domain, `cogmer.ai/start` for cogmer, so
 that a user is told one current way to start wherever they meet cogmer.
 
-On a user's own computer, every way in leads to one command, `/cogmer:start`, or `$cogmer start` in
-Codex: the line shown when the install finishes, what a session's model is told while setup is
-unfinished, the line a Codex command gives when cogmer's hooks have not run in its session, and the
-READMEs. The command opens the daemon's page, which makes the identity or adds
-the machine and then shows each next step, so that a user who has just installed cogmer has one thing
-to type and is guided from there.
+On a user's own computer, every way in names one first command, the room command,
+`/cogmer:room-create`, or `$cogmer room-create` in Codex: the start page's routes, the install script,
+the line shown when the install finishes, what a session's model is told while setup is unfinished,
+and the READMEs. The command opens the daemon's page, which makes the identity or adds the machine,
+and once the identity exists the command runs and makes the room for the session that typed it, so that a user who has just installed cogmer
+types one command and reaches a room without returning to the session to type a second.
+
+The start command, `/cogmer:start`, or `$cogmer start` in Codex, opens the same page with no room
+waiting and shows each next step, so that a user who wants to set up without making a room has a way
+to.
+
+A user whom a colleague invited, and who chooses a computer of their own, is sent from the
+invitation's page to the start page's line for them. That line says to send the start command in
+place of the room command the routes name, and the install script says the same, so that an invited user makes no room of their own
+while the invitation they accept waits for their colleague.
+
+The line a Codex command gives when cogmer's hooks have not run in its session names the start
+command, so that a user who skipped trusting the hooks sets up without making a second room, since
+the command that gave the line has already run.
 
 The start command's reply and the page's first step agree that making a room is a command sent in a
 session, which the session the user typed the start command in can be, so that the user is not told
 in one place that nothing more is typed and in the other to type a command.
 
 While a machine has no identity, the model in each session on it is told at the session's start that
-cogmer's setup is unfinished and that the start command comes next, so that a user who asks their
-assistant how to start with cogmer is told the one way in. The model is told to mention none of it
+cogmer's setup is unfinished and that the room command comes next, with the start command for setting
+up without a room, so that a user who asks their assistant how to start with cogmer is told the first
+command every way in names. The model is told to mention none of it
 unless the user asks about cogmer, so that a session started for something else is not steered to
 cogmer. Once the identity exists, a session's start says nothing of setup.
 
@@ -3717,7 +3764,7 @@ release's files however many releases there have been.
 
 A user with Claude's desktop app alone installs cogmer from the start page's button, which opens a
 new session in the app's Code tab with a prompt that installs the plugin, and then types
-`/cogmer:start` in a second new session the install opens, so that a user who works in the desktop app needs no
+`/cogmer:room-create` in a second new session the install opens, so that a user who works in the desktop app needs no
 terminal, no git and no visit to the app's settings.
 
 The button's prompt is filled in and never sent, and it names the one command it asks Claude to run,
@@ -3737,7 +3784,12 @@ Codex. The notices say what to do, and nothing of how cogmer is installed.
 
 A user with Claude Code or Codex on their own computer can instead run one line in a terminal,
 which adds the marketplace and installs the plugin in Claude Code, Codex or both, whichever the
-computer has, and starts cogmer, so that the user installs without typing each host's commands.
+computer has, runs one Claude Code session that opens the daemon's page, and ends by naming the room
+command, so that the user installs without typing each host's commands.
+
+The start page offers that line first to a user of Claude Code, and the host's own commands after it,
+for a user who would rather not run a script, so that the shortest way in is the one a user meets
+first.
 
 On a computer with neither command and the ChatGPT or Codex app, the line installs the plugin in the
 Codex that app carries, from a download that needs no git, so that a user who works in the Codex app
@@ -3893,7 +3945,8 @@ A Cowork session in a sandbox where a session is in a room starts the daemon, so
 the user approved shares its turns when the user returns to it.
 
 When cogmer's first install has finished, the user is told once, in one line, that cogmer is installed
-and to run the start command next, so that a user knows the install worked and what to type. After that line, a session
+and what to run next, the room command on a machine with no identity and the start command on one
+that has it, so that a user knows the install worked and what to type. After that line, a session
 shows nothing of cogmer unless something needs repair.
 
 A command typed in a session whose machine has no program of the plugin's version, such as the

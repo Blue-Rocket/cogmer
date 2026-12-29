@@ -16,6 +16,11 @@ const { ViewConn } = window.cogmerPoll;
 const SITE = siteOf(location.hostname);
 const RELAY = 'wss://' + location.host + '/.cogmer/relay';
 const START = 'https://' + SITE + '/start';
+// The page's paragraphs on who serves it name the domain it is served at, which it is written with as
+// cogmer's (D-428, the passkey pages put the action first, and what they disclose below it behind
+// one control).
+for (const c of document.querySelectorAll('code.domain')) c.textContent = SITE;
+for (const c of document.querySelectorAll('code.sign')) c.textContent = location.hostname;
 const ASK_WITHIN = 8000;
 const MACHINES = 4;
 // LET_IN_EVERY is how often the page of an accepted invitation asks whether the user is let in.
@@ -89,11 +94,52 @@ function pageLink(res, where) {
   $(where).appendChild(p);
 }
 
+// PLUGIN_DONE is where this browser keeps, for this domain, that the user said the step that adds
+// cogmer to Claude is done, under the name the hosted machine's page keeps it under at its own origin.
+const PLUGIN_DONE = 'cogmer.pluginAdded';
+
+// pluginStep is the one-time step a user on a hosted machine takes before the hosted machine's page
+// can open Claude in the room, given while they wait to be let in, when nothing else can happen: cogmer
+// added to the user's Claude account, in the words of the start page of this domain, which names the
+// marketplace, and this domain allowed in the network access of a Claude Code environment. It is a
+// section that closes, open until the user says it is done in this browser, which is the only place
+// the page can tell, since nothing it reads says whether the plugin is added. The hosted machine's
+// page gives the same step beside its Claude buttons, for a user who did not take it here. It returns
+// null once the user has said it is done, so that the page that says they are let in leaves it out.
+function pluginStep(waiting) {
+  let done = false;
+  try { done = localStorage.getItem(PLUGIN_DONE) === '1'; } catch { /* shown open */ }
+  if (done && !waiting) return null;
+  const d = document.createElement('details');
+  d.className = 'pluginStep';
+  d.open = !done;
+  const summary = document.createElement('summary');
+  summary.textContent = waiting ? 'While you wait: add cogmer to Claude, once' : 'Once, before Claude can join: add cogmer to Claude';
+  const add = document.createElement('p');
+  const start = Object.assign(document.createElement('a'), { textContent: 'the start page', href: START + '#claude-account', target: '_blank', rel: 'noopener' });
+  add.append('In Claude, open Settings, then Customize, then Plugins. Add cogmer\u2019s marketplace, which ', start, ' names, then add Cogmer from it.');
+  const net = document.createElement('p');
+  net.append('In Claude Code on the web, the environment\u2019s network access has to allow ',
+    Object.assign(document.createElement('code'), { textContent: '*.' + SITE }),
+    '. On a Team or Enterprise plan, an owner allows the same entry in the organization\u2019s network allowlist.');
+  const then = document.createElement('p');
+  then.textContent = 'Your hosted machine\u2019s page then opens Claude with the room\u2019s command filled in, and the new session gives you a link where your passkey approves it.';
+  const ok = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Done, hide this' });
+  ok.addEventListener('click', () => {
+    try { localStorage.setItem(PLUGIN_DONE, '1'); } catch { /* it opens again next time */ }
+    d.open = false;
+  });
+  d.append(summary, add, net, then, ok);
+  return d;
+}
+
 // showIn says that the inviting user let the user in, and what the user does next.
 function showIn(res) {
   $('ask').textContent = (res.from || 'Your colleague') + ' let you in to ' + res.roomName;
   note((res.keeps ? 'Your machine keeps ' + res.roomName + ' now. ' : '') + 'Next, bring Claude in. ' + bringClaude(res), '');
   pageLink(res, 'notes');
+  const step = res.hosted ? pluginStep(false) : null;
+  if (step) $('notes').appendChild(step);
 }
 
 // watchLetIn asks the user's machines, as the page asked them what to ask, every few seconds while the
@@ -143,6 +189,7 @@ function showReply(res, link) {
       + (link ? ' This page says so once ' + who + ' lets you in.' : '');
     $('later').hidden = false;
     pageLink(res, 'later');
+    if (res.hosted) $('later').appendChild(pluginStep(true));
     if (link) watchLetIn(link);
   } else {
     $('ask').textContent = res.added + ' is added to ' + res.roomName;
@@ -200,8 +247,10 @@ async function main() {
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
   $('start').href = START;
-  // A user who chooses a computer of their own lands at the start page's section for one.
-  $('ownComputer').href = START + '#computer';
+  // A user who chooses a computer of their own lands at the start page's section for one, at the line
+  // that says which command an invited user sends first, since its routes name the room command,
+  // which would make a room of their own.
+  $('ownComputer').href = START + '#invited';
 
   const mem = known();
   const kept = pendingAccepted.get();
