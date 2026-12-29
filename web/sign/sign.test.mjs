@@ -66,16 +66,17 @@ function browser({ remembered = null, kept = {}, get, create, ret = 'http://127.
     assert.ok(b, `no button "${label}" among ${JSON.stringify(buttons().map((x) => x.textContent))}`);
     b.onclick();
   };
-  // field is the input the page made with the id given, such as the name a new user is asked.
-  const field = (id) => made.find((e) => e.id === id);
+  // field is the input the page made last with the id given, such as the name a new user is asked.
+  const field = (id) => [...made].reverse().find((e) => e.id === id);
   return { ids, calls, forgotten, buttons, press, tap, field, store };
 }
 
 let loads = 0;
 async function load(page) {
   await import(`./sign.js?load=${++loads}`);
-  // The page's script finishes setting up its first choices before a person could press anything.
-  await new Promise((r) => setTimeout(r, 0));
+  // The page's script finishes setting up its first screen, which it heads, before a person could
+  // press anything; the hashes it computes first can take a few turns of the event loop.
+  for (let i = 0; i < 200 && !(page.ids.title && page.ids.title.textContent); i++) await new Promise((r) => setTimeout(r, 1));
   return page;
 }
 
@@ -133,11 +134,10 @@ test('with nothing remembered, the page asks whether the user is new, and a new 
 
 test('a user who says they have a passkey and cancels its request is brought back to the choices, and nothing is made', async () => {
   const page = await load(browser({ get: cancelled, create: cancelled }));
+  // The page shows the record, which names no user, with the choices, and the press of the choice is
+  // the one tap that signs it, with no second press first (D-373).
+  assert.equal(page.ids.what.className, 'cards');
   await page.press('I already have a cogmer passkey');
-  // The page shows the record, which names no user, and the passkey signs it with one tap (D-373).
-  assert.deepEqual(page.calls, []);
-  assert.deepEqual(labels(page), ['Sign with my passkey']);
-  await page.press('Sign with my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
   assert.equal(page.calls[0][1].publicKey.allowCredentials, undefined);
   assert.deepEqual(labels(page), ['I am new to cogmer', 'I already have a cogmer passkey']);
@@ -150,9 +150,8 @@ test('a remembered user is offered one tap first, and a new identity, and a canc
   const remembered = { user: 'p256:Ag@example.test', credential: 'Y3JlZA', machines: ['other'] };
   const page = await load(browser({ remembered, get: cancelled, create: cancelled }));
   assert.deepEqual(labels(page), ['Continue with my passkey', 'Use a different cogmer passkey', 'Start a new cogmer identity']);
+  // One press of the choice asks the remembered passkey to sign, with no second press first.
   await page.press('Continue with my passkey');
-  assert.deepEqual(labels(page), ['Sign with my passkey']);
-  await page.press('Sign with my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
   assert.equal(Buffer.from(page.calls[0][1].publicKey.allowCredentials[0].id).toString(), 'cred');
   assert.deepEqual(labels(page), ['Continue with my passkey', 'Use a different cogmer passkey', 'Start a new cogmer identity']);
@@ -168,7 +167,6 @@ test('a remembered passkey that does not answer is named no more, so the next pr
   const remembered = { user: 'p256:Ag@example.test', credential: 'Y3JlZA', machines: ['other'] };
   const page = await load(browser({ remembered, get: cancelled, create: cancelled }));
   await page.press('Continue with my passkey');
-  await page.press('Sign with my passkey');
   assert.equal(Buffer.from(page.calls[0][1].publicKey.allowCredentials[0].id).toString(), 'cred');
   // Each request waits on a press of its own, which iOS requires of every request for a passkey.
   await new Promise((r) => setTimeout(r, 20));
@@ -180,14 +178,11 @@ test('a remembered passkey that does not answer is named no more, so the next pr
   assert.equal(kept.credential, remembered.credential);
   assert.deepEqual(kept.machines, remembered.machines);
   await page.press('Continue with my passkey');
-  assert.deepEqual(labels(page), ['Sign with my passkey']);
-  await page.press('Sign with my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get', 'get']);
   assert.equal(page.calls[1][1].publicKey.allowCredentials, undefined);
   // A load of the page later names it no more either.
   const again = await load(browser({ remembered: kept, get: cancelled, create: cancelled }));
   await again.press('Continue with my passkey');
-  await again.press('Sign with my passkey');
   assert.equal(again.calls[0][1].publicKey.allowCredentials, undefined);
 });
 
@@ -229,17 +224,38 @@ test('a new user whose passkey made again does not sign is brought back to the c
   assert.deepEqual(page.calls.map((c) => c[0]), ['create', 'create', 'get']);
 });
 
+test('a hosted claim asks the name colleagues will see on the page whose one press makes the passkey', async () => {
+  const page = await load(browser({ get: cancelled, create: cancelled, ret: 'https://ann.example.test/' }));
+  // The hosted machine's page asked nothing, so the name is asked here, empty and required, with the
+  // one button that makes the passkey and no way back to choices the claim does not offer (D-426).
+  assert.equal(page.ids.title.textContent, 'What should colleagues call you?');
+  assert.deepEqual(labels(page), ['Make my passkey']);
+  assert.equal(page.ids.stop.hidden, true);
+  assert.equal(page.field('name').value, '');
+  await page.press('Make my passkey');
+  assert.deepEqual(page.calls, []);
+  assert.match(page.ids.out.textContent, /Give the name/);
+  page.field('name').value = 'Ann';
+  await page.press('Make my passkey');
+  assert.deepEqual(page.calls.map((c) => c[0]), ['create']);
+  assert.equal(page.calls[0][1].publicKey.user.name, 'Ann');
+  // The passkey is made for the hosted page it returns to.
+  assert.equal(Buffer.from(page.calls[0][1].publicKey.user.id).toString(), 'ann');
+});
+
 test('a hosted claim whose signature fails puts the page back at its start, whose button makes a passkey again', async () => {
   const page = await load(browser({ get: cancelled, create: bound, ret: 'https://ann.example.test/' }));
   assert.deepEqual(labels(page), ['Make my passkey']);
+  page.field('name').value = 'Ann';
   page.tap('Make my passkey');
   await until('the warning', () => page.ids.title.textContent === 'Check where your passkey is kept');
   await page.press('Go on with this passkey');
   await until('the records to sign', () => labels(page)[0] === 'Sign with my passkey');
   await page.press('Sign with my passkey');
   await until('the start', () => labels(page)[0] === 'Make my passkey');
-  assert.equal(page.ids.title.textContent, 'Make your cogmer passkey');
+  assert.equal(page.ids.title.textContent, 'What should colleagues call you?');
   assert.match(page.ids.out.textContent, /did not sign/);
+  page.field('name').value = 'Ann';
   page.tap('Make my passkey');
   await until('the warning again', () => page.ids.title.textContent === 'Check where your passkey is kept');
   assert.deepEqual(page.calls.map((c) => c[0]), ['create', 'get', 'create']);
@@ -248,9 +264,11 @@ test('a hosted claim whose signature fails puts the page back at its start, whos
 test('a hosted claim that stops at the warning and whose passkey made again is cancelled puts the page back at its start', async () => {
   let n = 0;
   const page = await load(browser({ get: cancelled, create: () => (++n === 1 ? bound() : cancelled()), ret: 'https://ann.example.test/' }));
+  page.field('name').value = 'Ann';
   await madeAgain(page, 'Make my passkey');
-  await until('the start', () => labels(page)[0] === 'Make my passkey' && page.ids.title.textContent === 'Make your cogmer passkey');
+  await until('the start', () => labels(page)[0] === 'Make my passkey' && page.ids.title.textContent === 'What should colleagues call you?');
   assert.match(page.ids.out.textContent, /No passkey was made/);
+  page.field('name').value = 'Ann';
   page.tap('Make my passkey');
   await until('a third request', () => page.calls.length === 3);
   assert.deepEqual(page.calls.map((c) => c[0]), ['create', 'create', 'create']);
@@ -281,6 +299,7 @@ test('a new user whose passkey is made and whose signature is cancelled has the 
 
 test('a hosted claim whose passkey is made and whose signature is cancelled has the browser forget that passkey', async () => {
   const page = await load(browser({ get: cancelled, create: synced, ret: 'https://ann.example.test/' }));
+  page.field('name').value = 'Ann';
   page.tap('Make my passkey');
   await until('the records to sign', () => labels(page)[0] === 'Sign with my passkey');
   await page.press('Sign with my passkey');
@@ -318,19 +337,11 @@ test('a user whose passkey the page makes and then signs with is told to expect 
   const remembered = { user: 'p256:Ag@example.test', credential: 'Y3JlZA', machines: ['other'] };
   const back = await load(browser({ remembered, get: cancelled, create: cancelled }));
   assert.doesNotMatch(back.ids.ask.textContent, twice);
-  await back.press('Continue with my passkey');
-  assert.deepEqual(labels(back), ['Sign with my passkey']);
-  assert.doesNotMatch(back.ids.ask.textContent, twice);
-  // A user who says they have a passkey.
+  // A user who says they have a passkey, on the screen whose choice signs.
   const has = await load(browser({ get: cancelled, create: cancelled }));
-  await has.press('I already have a cogmer passkey');
-  assert.deepEqual(labels(has), ['Sign with my passkey']);
   assert.doesNotMatch(has.ids.ask.textContent, twice);
   // The account service's join of a hosted machine, which only signs.
   const join = await load(browser({ get: cancelled, create: cancelled, hash: joinHash() }));
-  assert.doesNotMatch(join.ids.ask.textContent, twice);
-  await join.press('Continue with my passkey');
-  assert.deepEqual(labels(join), ['Sign with my passkey']);
   assert.doesNotMatch(join.ids.ask.textContent, twice);
 });
 
@@ -363,9 +374,9 @@ test('join mode signs a hosted machine\'s custody record with the passkey alone 
   const page = await load(browser({ remembered, get: signedBy, create: cancelled, hash: joinHash() }));
   // A user who already has an identity is offered their passkey and no new identity.
   assert.deepEqual(labels(page), ['Continue with my passkey', 'Use a different cogmer passkey']);
+  // The record is on the page with the choices, and the choice's one press signs it.
+  assert.equal(page.ids.what.className, 'cards');
   await page.press('Continue with my passkey');
-  assert.deepEqual(labels(page), ['Sign with my passkey']);
-  await page.press('Sign with my passkey');
   await until('the return', () => page.calls.some((c) => c[0] === 'back'));
   assert.deepEqual(page.calls.map((c) => c[0]), ['get', 'back']);
   const back = new URL(page.calls[1][1]);
@@ -381,8 +392,6 @@ test('join mode with nothing remembered asks only for the user\'s passkey', asyn
   const page = await load(browser({ get: cancelled, create: cancelled, hash: joinHash() }));
   assert.deepEqual(labels(page), ['Continue with my passkey']);
   await page.press('Continue with my passkey');
-  assert.deepEqual(labels(page), ['Sign with my passkey']);
-  await page.press('Sign with my passkey');
   assert.deepEqual(page.calls.map((c) => c[0]), ['get']);
   assert.deepEqual(labels(page), ['Continue with my passkey']);
   assert.match(page.ids.out.textContent, /did not sign/);
@@ -407,6 +416,20 @@ test('join mode signs only a custody record that says hosted, with the first ser
   }
 });
 
+test('a computer\'s way in signs only a record of where a new machine runs, which its first press would sign at once', async () => {
+  // A cloud task's certificate, a first run, an approval, a removal and a record already signed are
+  // each refused before any choice is shown.
+  for (const t of [{ scheme: 8, session: 'ed25519:attacker', expires: '2099-01-01T00:00:00Z' }, { scheme: 15, custody: 'Ag' },
+    { scheme: 17, task: 'Ag', signIn: 'Ag' }, { scheme: 13, user: 'p256:Ag@example.test', machine: 'm' },
+    { scheme: 14, machine: 'm', name: 'laptop', serial: 1, where: 'controlled', assertion: {} }]) {
+    const page = await load(browser({ get: signedBy, create: cancelled,
+      hash: { mode: 'create', templates: b64u(JSON.stringify([t])), return: 'http://127.0.0.1:4782/identity' } }));
+    assert.equal(page.ids.title.textContent, 'Nothing to do here', JSON.stringify(t));
+    assert.deepEqual(labels(page).filter((l) => l), [], JSON.stringify(t));
+    assert.deepEqual(page.calls, [], JSON.stringify(t));
+  }
+});
+
 test('no other mode returns to the account service', async () => {
   const page = await load(browser({ get: signedBy, create: cancelled, ret: 'https://account.example.test/#added' }));
   assert.equal(page.ids.title.textContent, 'Nothing to do here');
@@ -415,14 +438,13 @@ test('no other mode returns to the account service', async () => {
 test('while the passkey prompt is up, the page disables its button and says where to answer', async () => {
   let answer;
   const page = await load(browser({ get: () => new Promise((_, reject) => { answer = reject; }), create: cancelled }));
-  await page.press('I already have a cogmer passkey');
-  page.tap('Sign with my passkey');
+  page.tap('I already have a cogmer passkey');
   await until('the request', () => page.calls.length === 1);
   assert.equal(page.ids.go.disabled, true);
   assert.equal(page.ids.busy.hidden, false);
   assert.equal(page.ids.busy.textContent, 'Confirm with your passkey in the window your browser opened.');
   answer(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' }));
-  await until('the choices again', () => labels(page)[0] === 'I am new to cogmer');
+  await until('the choices again, with what happened', () => labels(page)[0] === 'I am new to cogmer' && /did not sign/.test(page.ids.out.textContent));
   assert.equal(page.ids.go.disabled, false);
   assert.equal(page.ids.busy.hidden, true);
 });

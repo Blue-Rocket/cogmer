@@ -193,30 +193,39 @@ LIST
 [ -z "$codex_bin" ] || codex_asking "$codex_bin"
 
 # The session's start unpacks cogmer's program and starts its daemon, and /cogmer:start opens
-# the page where your passkey makes your identity. The session runs in your home folder, so
-# that no project's own settings or hooks run with it. `claude -p` shows no hook's line, so
+# the page where your passkey makes your identity, which then names /cogmer:room-create, the first
+# command the start page gives a new user. The session runs in your home folder, so that no
+# project's own settings or hooks run with it, and it ends at once, so it is not the session to make
+# a room for: a room command run here would make its room for a session nobody can type in. The
+# start command opens the same page with no room waiting. `claude -p` shows no hook's line, so
 # COGMER_KEEP_INSTALL_NOTICE leaves the line that says the install finished for your next
 # Claude Code session.
 if has claude; then
   echo
   echo "Starting cogmer with one Claude Code session."
-  if ! (cd "$HOME" && COGMER_KEEP_INSTALL_NOTICE=1 claude -p /cogmer:start < /dev/null); then
+  if (cd "$HOME" && COGMER_KEEP_INSTALL_NOTICE=1 claude -p /cogmer:start < /dev/null); then
     echo
-    echo "That session did not finish. If Claude Code asked you to log in, start claude, log in,"
-    echo "and run /cogmer:start in that session."
+    echo "Once your passkey has made your identity on the page that opened, start claude in the"
+    echo "folder you work in and send /cogmer:room-create there. If a colleague invited you, send"
+    echo "nothing yet: once they let you in, the invitation's page names the room to join."
+  else
+    echo
+    echo "That session did not finish. If Claude Code asked you to log in, start claude in the"
+    echo "folder you work in, log in, and send /cogmer:room-create in that session. It opens the"
+    echo "page where your passkey makes your identity, and makes the room once it exists."
   fi
 fi
 if [ "$codex_bin" = codex ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
   echo "for you. Start codex, run /hooks, review cogmer's hooks and trust them. Then, in a new"
-  echo "session, run \$cogmer start."
+  echo "session in the folder you work in, run \$cogmer room-create."
   echo "Codex asks you to trust them again after each update of cogmer, with /hooks."
 elif [ -n "$codex_bin" ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
   echo "for you. In the app, open Settings, then Hooks, review cogmer's hooks and trust them. Then"
-  echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer start there. A"
-  echo "ChatGPT chat cannot run cogmer, since it runs in OpenAI's cloud."
+  echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer room-create there."
+  echo "A ChatGPT chat cannot run cogmer, since it runs in OpenAI's cloud."
   echo "Codex asks you to trust them again after each update of cogmer, in the same place."
 fi

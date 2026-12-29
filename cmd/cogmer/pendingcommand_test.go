@@ -121,9 +121,9 @@ func TestTheGateSaysToRunTheCommandAgainWhenNothingKeepsIt(t *testing.T) {
 	}
 }
 
-// /cogmer:start is the way in, and the page it opens shows each step after the identity, so the gate
-// never tells a user who ran it to run it again (D-432, every way in to cogmer leads to /cogmer:start,
-// which opens the identity page).
+// /cogmer:start sets up without a room, and the page it opens shows each step after the identity, so
+// the gate never tells a user who ran it to run it again (D-432, every way in to cogmer on a computer
+// names the room command first).
 func TestStartWithNoIdentitySaysThePageShowsEachNextStep(t *testing.T) {
 	t.Setenv("COGMER_HOME", t.TempDir())
 	t.Setenv("COGMER_ADDR", "127.0.0.1:1")

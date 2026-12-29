@@ -164,7 +164,7 @@ func keepCommandForIdentity(in taskIntent) bool {
 func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 	kept := (in.Op == "create" || in.Op == "join" || in.Op == "link") && daemonAlreadyServing(addr()) && keepCommandForIdentity(in)
 	if in.Op == "start" {
-		// start is the way in, so nothing it was asked for is left undone: its words say where setup
+		// start sets up without a room, so nothing it was asked for is left undone: its words say where setup
 		// goes next rather than that nothing was done, which read as a failure beside the page opening.
 		fmt.Fprintln(w, "Setup goes on in a page in your browser, where you make your cogmer identity, once,")
 		fmt.Fprintln(w, "with a passkey.")
@@ -182,7 +182,7 @@ func writeIdentityNeededFor(w io.Writer, in taskIntent) {
 		return
 	}
 	if in.Op == "start" {
-		// start is the way in, and the page shows each step after the identity (D-432). The first of
+		// start sets up without a room, and the page shows each step after the identity (D-432). The first of
 		// them, making a room, is a command a session sends, and this session is one that can, so the
 		// words agree with the page's first step rather than say nothing more is typed here.
 		fmt.Fprintln(w, "The page asks for your passkey, and makes one if you have none. It then shows")

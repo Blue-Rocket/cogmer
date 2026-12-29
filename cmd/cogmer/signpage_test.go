@@ -347,7 +347,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "sign.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 22") {
+	if err != nil || !strings.Contains(string(out), "# pass 24") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
@@ -359,7 +359,7 @@ func TestTheSigningPageAsksWhetherTheUserIsNewInNode(t *testing.T) {
 // one control).
 func TestTheSigningPageKeepsWhoSeesTheUsersAddressBehindOneControl(t *testing.T) {
 	page := strings.Join(strings.Fields(string(mustRead(t, filepath.Join("..", "..", "web", "sign", "index.html")))), " ")
-	about := strings.Index(page, `<details class="about"> <summary>About this page: who serves it and what they can see</summary>`)
+	about := strings.Index(page, `<details id="about" class="about"> <summary>About this page: who serves it and what they can see</summary>`)
 	end := -1
 	if about >= 0 {
 		end = strings.Index(page[about:], "</details>") + about
@@ -628,7 +628,7 @@ func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 		"<p class=\"hint\">This page moves on by itself once the room is made.</p>",
 		"cmdLine(command('room-invite') + ' <name>', command('room-invite') + ' ')",
 		"<details><summary>What will they see?</summary><ul>",
-		"<li>What you ask ${assistant} in this session, with any image you paste, and what it answers.</li>",
+		"<li>What you ask ${assistant} in the room's session, with any image you paste, and what it answers.</li>",
 		"<li>Nothing from a session of yours that is not in the room.</li>",
 		"Open it, and confirm it with your passkey only if it reached you from ${esc(name)}, in the chat or email you sent the invitation to.",
 		"doneLine('Room made', '')", "doneLine('Invitation made', 'for ' + name)",
@@ -654,4 +654,21 @@ func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 // and the nonce of a room it founds.
 func taskCardFixture(session, room, founds string) CloudTask {
 	return CloudTask{Scheme: cloudTaskScheme, Session: session, Expires: "2026-12-27T00:00:00Z", Room: room, Founds: founds}
+}
+
+// The identity page escapes quotes in what it puts in an attribute, such as a machine's name in its
+// field's value or a link in a button's data-copy, so that no text the page shows ends the attribute
+// early.
+func TestTheIdentityPageEscapesQuotesInAttributesInNode(t *testing.T) {
+	m := newMachine(t)
+	var st map[string]any
+	if err := json.Unmarshal([]byte(m.local(t, "/identity/state", struct{}{}, nil)), &st); err != nil {
+		t.Fatal(err)
+	}
+	st["hostname"] = `a"b'c`
+	raw, _ := json.Marshal(st)
+	shown := showIdentityPage(t, string(raw), "")
+	if !strings.Contains(shown, `value="a&quot;b&#39;c"`) {
+		t.Errorf("the identity page puts the machine's name in its field as:\n%s", shown)
+	}
 }

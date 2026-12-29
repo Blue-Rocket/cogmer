@@ -21,8 +21,8 @@ func nextFrom(t *testing.T, m *machine) nextStepView {
 		t.Fatalf("the identity state holds no step: %v", err)
 	}
 	for k := range fields {
-		if k != "step" && k != "name" && k != "room" && k != "invited" && k != "kept" && k != "runs" {
-			t.Errorf("the identity state's step carries %q, which the page does not show", k)
+		if k != "step" && k != "name" && k != "room" && k != "roomId" && k != "invited" && k != "kept" && k != "runs" {
+			t.Errorf("the identity state's step carries %q, which the page neither shows nor acts on", k)
 		}
 	}
 	var n nextStepView
@@ -42,7 +42,8 @@ func TestTheIdentityStateSaysWhichStepIsOpen(t *testing.T) {
 		t.Errorf("with no room the step is %+v", n)
 	}
 	room := foundAndSay(t, a, "FROM THE INVITER")
-	if n := nextFrom(t, a); n != (nextStepView{Step: "invite"}) {
+	// The step names the room it invites to, whose identifier the page sends to make the link.
+	if n := nextFrom(t, a); n != (nextStepView{Step: "invite", Room: room.RoomName, RoomID: room.RoomID}) {
 		t.Errorf("with a room and nobody invited the step is %+v", n)
 	}
 
@@ -97,7 +98,7 @@ func TestTheUsersOwnMachineInTheRoomIsNoColleague(t *testing.T) {
 	if err := a.d.members.RecordRoomMachine(room.RoomID, "another-machine-of-mine", a.d.id.User); err != nil {
 		t.Fatal(err)
 	}
-	if n := nextFrom(t, a); n != (nextStepView{Step: "invite"}) {
+	if n := nextFrom(t, a); n.Step != "invite" || n.RoomID != room.RoomID {
 		t.Errorf("with only the user's own machines in the room the step is %+v", n)
 	}
 }
@@ -132,14 +133,16 @@ func TestTheStepIsToldOnlyToTheDaemonsOwnPage(t *testing.T) {
 }
 
 // The identity page asks only its own daemon, at a path of the daemon's, so its steps tell no other
-// host that the page is open.
+// host that the page is open. Besides its own routes and the machines', it posts only to the route
+// that makes an invitation link, as the room's page does, which takes the same header no other site's
+// page can send (D-087).
 func TestTheIdentityPageAsksOnlyItsOwnDaemon(t *testing.T) {
 	calls := regexp.MustCompile(`\b(fetch|EventSource|WebSocket|XMLHttpRequest|sendBeacon)\b\(?\s*([^,)]*)`).FindAllStringSubmatch(identityPageSrc, -1)
 	if len(calls) != 1 || calls[0][1] != "fetch" || calls[0][2] != "path" {
 		t.Errorf("the identity page calls %q, want only fetch(path) in post", calls)
 	}
 	for _, path := range regexp.MustCompile(`\bpost\('([^']*)'`).FindAllStringSubmatch(identityPageSrc, -1) {
-		if !strings.HasPrefix(path[1], "/identity/") && !strings.HasPrefix(path[1], "/machines/") {
+		if !strings.HasPrefix(path[1], "/identity/") && !strings.HasPrefix(path[1], "/machines/") && path[1] != "/link/invite" {
 			t.Errorf("the identity page posts to %s", path[1])
 		}
 	}

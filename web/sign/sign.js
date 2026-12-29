@@ -405,7 +405,8 @@ const TWICE = "Your browser asks for your passkey twice: once to make it, and on
 // askName asks a user who said they are new to cogmer for the name their colleagues will see, which
 // also names their passkey, and runs then with it. The field starts with the name the page that sent
 // the user here gave, or empty, since a guessed name is never presented as one the user chose (D-095,
-// whether a name was chosen is recorded, and never inferred). Back returns to the choices.
+// whether a name was chosen is recorded, and never inferred). Back returns to the choices, where
+// there are any.
 function askName(given, then, back) {
   out.textContent = "";
   const box = document.createElement("div");
@@ -441,7 +442,7 @@ function askName(given, then, back) {
   };
   stop.className = "secondary";
   stop.textContent = "Back";
-  stop.hidden = false;
+  stop.hidden = !back;
   stop.onclick = back;
   input.focus();
 }
@@ -460,66 +461,64 @@ function askName(given, then, back) {
 // passkey that does not answer or does not sign brings the user back to the choices, and nothing is
 // made in its place.
 //
+// The record is on the page with the choices, so that the press of a choice that uses the user's
+// passkey is the press that signs it, and the page asks for no second press before the passkey's
+// prompt. Its hash and its card are made before the choices are named, so that the press signs at
+// once, as a browser asks of each use of a passkey.
+//
 // For a hosted machine the account service adds to an identity that exists (D-439), hosted is true:
 // the page offers the user's passkey alone, since the user has an identity, and says the machine is
 // hosted (D-426).
-function continueWith(name, templates, hosted = false) {
+async function continueWith(name, templates, hosted = false) {
   let mem = known();
   const remembered = Boolean(mem.user && mem.credential);
   const custody = Object.assign({}, templates[0]);
   delete custody.user;
+  const challenge = await recordHash(custody);
+  // The record as the page shows it: naming the user while the browser names the passkey it
+  // remembers, and naming nobody when the browser is to ask which passkey to use.
+  const unnamed = await describe(custody, SITE);
+  const named = remembered ? await describe(Object.assign({}, custody, { user: mem.user }), SITE) : unnamed;
   // The choices after the first are buttons of their own, after go.
   const more = [document.createElement("button"), document.createElement("button")];
   for (const b of more) { b.type = "button"; b.hidden = true; }
   go.after(...more);
   const busy = () => { for (const b of more) b.hidden = true; stop.hidden = true; };
-  // signCustody shows the record, naming the user when the browser remembers them, and has the
-  // passkey sign it with one tap. Once it has, the user is the remembered one, or the one the
-  // domain's copy files under the passkey that answered whose key verifies the signature.
+  // signCustody has the passkey sign the record shown, from the press of the choice. Once it has, the
+  // user is the remembered one, or the one the domain's copy files under the passkey that answered
+  // whose key verifies the signature.
   const signCustody = async (user, credential, machines) => {
-    busy();
     out.textContent = "";
-    show([await describe(user ? Object.assign({}, custody, { user }) : custody, SITE)]);
-    if (hosted) {
-      head("Add your hosted machine", `One tap of your passkey signs that your new machine runs on a computer ${SITE} hosts. Then one of your machines adds it to your identity.`);
-    } else {
-      head("Add this computer to your identity", "One tap of your passkey signs where this machine runs. Then one of your machines adds it to your identity.");
+    let s;
+    try {
+      s = await sign(challenge, credential);
+    } catch (e) {
+      // A remembered passkey that fails to answer, as one the authenticator no longer holds does,
+      // is named no more, so that the next press lets the platform offer any passkey for the site.
+      if (credential) unanswered(credential);
+      choose(credential
+        ? "Your passkey did not answer, so nothing was sent. Press “Continue with my passkey” again to choose your cogmer passkey."
+        : e.name === "NotAllowedError"
+        ? "Your passkey did not sign, so nothing was sent. If that passkey is gone, use a different one or start a new cogmer identity."
+        : `Your passkey did not sign: ${e.name}: ${e.message}`);
+      return;
     }
-    go.className = "primary";
-    go.textContent = "Sign with my passkey";
-    go.hidden = false;
-    const challenge = await recordHash(custody);
-    go.onclick = async () => {
-      let s;
-      try {
-        s = await sign(challenge, credential);
-      } catch (e) {
-        // A remembered passkey that fails to answer, as one the authenticator no longer holds does,
-        // is named no more, so that the next press lets the platform offer any passkey for the site.
-        if (credential) unanswered(credential);
-        choose(credential
-          ? "Your passkey did not answer, so nothing was sent. Press “Continue with my passkey” again to choose your cogmer passkey."
-          : e.name === "NotAllowedError"
-          ? "Your passkey did not sign, so nothing was sent. If that passkey is gone, use a different one or start a new cogmer identity."
-          : `Your passkey did not sign: ${e.name}: ${e.message}`);
+    busy();
+    let who = user;
+    if (!who) {
+      who = await userOfCredential(s.id, { authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
+        signature: s.signature }, challenge);
+      if (!who) {
+        choose(hosted
+          ? `${SITE} knows no cogmer identity of that passkey. Choose the passkey you use cogmer with; if you made it on another device, choose it there.`
+          : `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
         return;
       }
-      let who = user;
-      if (!who) {
-        who = await userOfCredential(s.id, { authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
-          signature: s.signature }, challenge);
-        if (!who) {
-          choose(hosted
-            ? `${SITE} knows no cogmer identity of that passkey. Choose the passkey you use cogmer with; if you made it on another device, choose it there.`
-            : `${SITE} knows no cogmer identity of that passkey. If you made it for cogmer on another device, choose it there, or start a new cogmer identity here.`);
-          return;
-        }
-      }
-      const known = who === mem.user ? machines.concat(mem.machines || []) : machines;
-      remember(who, s.id, custody.machine);
-      back({ mode: "joined", id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
-        signature: s.signature, user: who, machines: [...new Set(known)].join(",") });
-    };
+    }
+    const known_ = who === mem.user ? machines.concat(mem.machines || []) : machines;
+    remember(who, s.id, custody.machine);
+    back({ mode: "joined", id: s.id, authenticatorData: s.authenticatorData, clientDataJSON: s.clientDataJSON,
+      signature: s.signature, user: who, machines: [...new Set(known_)].join(",") });
   };
   // findPasskey has the browser offer any of the user's passkeys, which signs the record, and the
   // page then learns from the domain whose passkey it is.
@@ -535,15 +534,16 @@ function continueWith(name, templates, hosted = false) {
       return createAndSign(n, templates, fail).catch(fail);
     }, () => choose(""));
   };
-  // choose offers the choices, with why the user is back at them, when they are.
+  // choose offers the choices, beneath the record a passkey's choice signs, with why the user is back
+  // at them, when they are.
   const choose = (why) => {
     mem = known();
     // The remembered passkey is named only while it answers; once it has not, continuing lets the
     // browser ask which passkey to use, and the domain then says whose it is.
     const mine = mem.named
-      ? ["Continue with my passkey", "The passkey this browser remembers.", () => signCustody(mem.user, mem.named, mem.machines)]
+      ? ["Continue with my passkey", "The passkey this browser remembers signs it.", () => signCustody(mem.user, mem.named, mem.machines)]
       : ["Continue with my passkey", "Your browser asks which passkey to use.", findPasskey];
-    show([]);
+    show([mem.named ? named : unnamed]);
     busy();
     out.textContent = why || "";
     // Each choice is its name, what it does and what a press runs.
@@ -556,11 +556,11 @@ function continueWith(name, templates, hosted = false) {
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
         ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
       : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],
-        ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, and one of your machines adds it to your identity.", findPasskey]];
+        ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, shown above, and one of your machines adds it to your identity.", findPasskey]];
     if (hosted) {
       head("Add a hosted machine", `Your new machine runs on a computer ${SITE} hosts. One tap of your cogmer passkey signs that, and then one of your machines adds it to your identity.`);
     } else if (remembered) {
-      head("Welcome back", "This browser remembers your cogmer passkey, so one tap adds this machine to your identity.");
+      head("Welcome back", "This browser remembers your cogmer passkey, so one tap signs where this machine runs, and then one of your machines adds it to your identity.");
     } else {
       head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.${carried()}`);
     }
@@ -577,6 +577,20 @@ function continueWith(name, templates, hosted = false) {
   choose("");
 }
 
+// hostedSends adds to the page's paragraphs on what it discloses what a new hosted machine's page,
+// which sent the user here to make their identity, sends once the passkey has signed, since that page
+// asks the user for nothing and sends them here at once (D-428, the passkey pages put the action
+// first, and what they disclose below it behind one control).
+function hostedSends() {
+  const about = document.getElementById("about");
+  if (!about) return;
+  const h = document.createElement("h2");
+  h.textContent = "What your hosted machine sends";
+  const p = document.createElement("p");
+  p.textContent = `Your new machine sends ${SITE} the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone. Once your identity is made, your machine's page sends the account service of ${SITE} the code from your sign-up, that record and your passkey's identifier, so that its operator certifies the machine as one it hosts for you.`;
+  about.append(h, p);
+}
+
 async function main() {
   // The account service of this domain sends the user here to have their passkey sign where a new
   // hosted machine runs, and takes the signature back (D-439). Join mode returns nowhere else and
@@ -591,7 +605,7 @@ async function main() {
       head("Nothing to do here", `Nothing to do: only the account service of ${SITE} adds a hosted machine here.`);
       return;
     }
-    continueWith("", [template], true);
+    await continueWith("", [template], true);
     return;
   }
   if (!returnAllowed(ret, null, SITE)) {
@@ -606,21 +620,25 @@ async function main() {
     // A hosted machine's claim makes its user's first identity (D-360), and a daemon on the user's
     // own computer takes the passkey's answer either way (D-398).
     if (templates && hostedName(ret) === null) {
-      continueWith(given, templates);
+      // The first choice's press signs the first record at once, so it is signed only when it reads
+      // as where a new machine runs, with no user and no signature yet, as a first run's is
+      // (completeTemplate); any other record a page sends here is refused before it is shown.
+      try { completeTemplate((Array.isArray(templates) && templates[0]) || {}, ""); } catch (e) {
+        head("Nothing to do here", `Nothing to do: ${e.message}.`);
+        return;
+      }
+      await continueWith(given, templates);
       return;
     }
     if (templates) {
-      // start is where the page begins, and where a passkey that is not made or does not sign brings
-      // the user back, with what happened.
+      // A hosted machine's page sends the user here as soon as the machine has made the records to
+      // sign, and the name colleagues will see is asked here, as for a computer, so that the press that
+      // gives it is the press that makes the passkey (D-426). start is where the page begins, and where
+      // a passkey that is not made or does not sign brings the user back, with what happened.
+      hostedSends();
       const start = (why) => {
-        show([]);
-        head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then your passkey signs where this machine runs, shown to you first.${carried()} ${TWICE} ${SAVE_ADVICE}`);
+        askName(given, (n) => createAndSign(n, templates, fail).catch(fail), null);
         out.textContent = why || "";
-        go.className = "primary";
-        go.textContent = "Make my passkey";
-        go.onclick = () => createAndSign(name, templates, fail).catch(fail);
-        go.hidden = false;
-        stop.hidden = true;
       };
       const fail = (e) => start(e.unused ? didNotSign(e) : `No passkey was made, or it did not sign: ${e.name}: ${e.message}`);
       start("");

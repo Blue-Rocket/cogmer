@@ -252,9 +252,10 @@ var taskAskWait = 15 * time.Second
 // startTaskDaemon starts the task's daemon, which a test replaces.
 var startTaskDaemon = startDaemon
 
-// runStart is the one way in (D-432, every way in to cogmer leads to /cogmer:start, which opens the
-// identity page): a machine with no identity is sent to the page that makes one, a cloud task with no
-// identity prints the link where the user's passkey approves it (D-388, a command in a cloud task
+// runStart sets cogmer up without making a room, which every way in offers beside the room command
+// it names first (D-432, every way in to cogmer on a computer names the room command first): a
+// machine with no identity is sent to the page that makes one, a cloud task with no identity prints
+// the link where the user's passkey approves it (D-388, a command in a cloud task
 // with no identity runs once the user approves the task on the link it prints), and a computer whose identity exists opens the same
 // page, which shows the step the user is on until a colleague has joined them (D-429, with no command
 // waiting, the identity page shows the next step of making a room, inviting a colleague and letting

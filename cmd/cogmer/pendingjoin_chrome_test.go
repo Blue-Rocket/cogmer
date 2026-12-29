@@ -84,6 +84,10 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 	if err != nil || !isLinkArg(reply, linkKindReply) {
 		t.Fatalf("the page shows the reply %q (%v)", reply, err)
 	}
+	// While waiting, the page gives the one-time step in the Claude account, open.
+	if open, _ := eval[bool](br, `(() => { const d = document.querySelector("#later details.pluginStep"); return !!d && d.open; })()`); !open {
+		t.Error("the reply's page does not give the Claude account's step, open, while the colleague waits")
+	}
 
 	br.open("https://" + chromePageHost + "/")
 	br.signInOnTheSigningPage()
@@ -114,6 +118,11 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 	br.waitFor("the reply's page saying the inviting user let the colleague in", `document.getElementById("ask").textContent === `+jsString(inviter+" let you in to "+room.RoomName))
 	if hidden, _ := eval[bool](br, `document.getElementById("reply").hidden && document.getElementById("later").hidden`); !hidden {
 		t.Error("the reply's page still asks to send the reply once the colleague is let in")
+	}
+	// The one-time step in the Claude account, not yet said to be done in this browser, stays on the
+	// page once the colleague is let in, beside the way to bring Claude in.
+	if step, _ := eval[string](br, `(() => { const d = document.querySelector("#notes details.pluginStep"); return d && d.open ? d.innerText : ""; })()`); !strings.Contains(step, "Settings, then Customize, then Plugins") {
+		t.Errorf("once let in, the reply's page gives the Claude account's step as %q", step)
 	}
 	if r, held := h.d.members.RoomByID(room.RoomID); !held || !r.kept() {
 		t.Fatalf("the hosted machine holds the room as %+v (%v), want it kept as the default", r, held)

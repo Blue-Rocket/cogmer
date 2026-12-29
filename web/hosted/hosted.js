@@ -566,10 +566,9 @@ async function claimStep(path, body) {
   }
 }
 
-// claimCard is the dialog in which the page makes the user's identity, which opens, as the daemon's
-// identity page does, with its heading, then what it asks of the user, and keeps what it discloses
-// inside one control that is closed when it opens (D-428, the passkey pages put the action first,
-// and what they disclose below it behind one control).
+// claimCard is the dialog that says where the claim stands while the page makes the user's identity:
+// that it is asking the machine before it sends the user to the signing page, that the identity is
+// being made once the user is back, and what failed, with a way to try again.
 function claimCard() {
   const el = (tag, text, className) => {
     const e = document.createElement(tag);
@@ -605,7 +604,7 @@ async function claimMachineNow() {
   const next = (res) => {
     if (res.refused) { show(el('p', 'Your machine did not take this page\'s claim: ' + res.refused), button('Continue', dropClaim)); return; }
     if (res.error) { failed(res.error, form); return; }
-    if (res.status === 'create') { location.assign(createURL(signPage(null), res.create, location.origin + '/', res.templates)); return; }
+    if (res.status === 'create') { location.assign(createURL(signPage(null), res.create || '', location.origin + '/', res.templates)); return; }
     if (res.status === 'sign') { location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/')); return; }
     failed('Your machine gave an answer this page does not know.', form);
   };
@@ -624,43 +623,19 @@ async function claimMachineNow() {
     if (returnPage(then)) { location.assign(returnPage(then)); return; }
     location.reload();
   }
-  function form() {
-    const name = el('input');
-    name.type = 'text';
-    name.id = 'cogmerClaimName';
-    name.maxLength = 32;
-    const label = el('label', 'The name your colleagues will see');
-    label.htmlFor = name.id;
-    const go = button('Make my passkey', async () => {
-      go.disabled = true;
-      show(el('p', 'Asking your machine…'));
-      next(await claimStep('/identity/passkey/create', { displayName: name.value, machineName: 'hosted' }));
-    }, 'yes');
-    // The advice the identity page gives a user about to make a passkey, between the field and the
-    // button as that page places it, since a passkey kept on one computer alone can never add another
-    // machine (D-428, the passkey pages put the action first, and what they disclose below it behind
-    // one control).
-    const save = el('p', 'If your browser asks where to save your passkey, choose a store that syncs to all your devices, such as Google Password Manager, iCloud Keychain or another password manager that syncs.', 'save');
-    const action = el('div', undefined, 'card');
-    action.append(label, name, save, go);
-    // Everything the dialog discloses, under the headings the identity page uses, inside one control
-    // that is closed when the dialog opens.
-    const about = el('details', undefined, 'about');
-    about.append(
-      el('summary', 'About this step: who serves the passkey page and what they can see'),
-      el('h2', 'Your passkey'),
-      el('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and syncs to your other devices. Nobody, cogmer included, can copy it. You will go to a page at ' + DOMAIN + ' once, where your passkey is made and then signs, with one tap, that this machine runs on a computer ' + DOMAIN + ' holds, which your colleagues are shown. If ' + DOMAIN + ' is ever lost, no passkey made under it can sign again.'),
-      el('h2', 'Who sees your network address'),
-      el('p', 'Whoever runs ' + DOMAIN + ' serves that page and sees your network address.'),
-      el('h2', 'What this page sends'),
-      el('p', 'Your machine sends ' + DOMAIN + ' the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone. Once your identity is made, this page sends the account service of ' + DOMAIN + ' the code from your sign-up, that record and your passkey\'s identifier, so that its operator certifies this machine as one it hosts for you.'));
+  // form asks the machine for the records the passkey is to sign and sends the user to the signing
+  // page with them at once. The signing page asks the name colleagues will see, as it does for a
+  // computer, and says what this page sends, so that the press there that gives the name is the press
+  // that makes the passkey, and the user presses nothing here first (D-426, the signing page asks
+  // whether the user is new to cogmer before it asks for a passkey; D-428, the passkey pages put the
+  // action first, and what they disclose below it behind one control).
+  async function form() {
     const inv = claiming.invitation;
     const carried = inv && inv.room
       ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the tap that makes your identity also accepts it.', 'sub carried')]
       : [];
-    show(
-      el('p', 'Your passkey shows your colleagues that this machine is really you. A tap or two on the next page, and you\'re ready to share sessions.', 'sub'),
-      ...carried, action, about);
+    show(el('p', 'Asking your machine for what your passkey signs…', 'sub'), ...carried);
+    next(await claimStep('/identity/passkey/create', { displayName: '', machineName: 'hosted' }));
   }
   // join has the machine join the identity the user has, with the record the account service handed
   // this page, and is tried again with the same record when none of the user's machines answers.
@@ -681,7 +656,7 @@ async function claimMachineNow() {
   if (created || signed) {
     show(el('p', 'Making your identity…'));
     const res = created
-      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created), task: created.task || undefined, accepts: created.accepts || undefined })
+      ? await claimStep('/identity/passkey/created', { id: created.id, publicKey: created.publicKey, signed: createdSignatures(created), task: created.task || undefined, accepts: created.accepts || undefined, name: created.name || undefined })
       : await claimStep('/identity/passkey/signed', {
         id: signed.id, authenticatorData: signed.authenticatorData, clientDataJSON: signed.clientDataJSON, signature: signed.signature,
       });

@@ -215,12 +215,15 @@ type identityState struct {
 // link here, whose room the colleague has not offered yet, is "accepted" (D-464, accepting an
 // invitation by link is a pending join). Name is whom the invitation is
 // for, or the colleague, as the user sees them, and Room is the offered room's name, which the
-// command to join it needs. It says nothing else about the rooms, so that the page is given only
-// what it shows.
+// command to join it needs, or at "invite" the name of the room the page invites to. It says nothing
+// else about the rooms, so that the page is given only what it shows and what it acts on.
 type nextStepView struct {
 	Step string `json:"step"`
 	Name string `json:"name,omitempty"`
 	Room string `json:"room,omitempty"`
+	// RoomID is, at "invite", the identifier of the room the page makes an invitation link to, which
+	// it sends with the name the user calls the colleague, as the room's page does.
+	RoomID string `json:"roomId,omitempty"`
 	// Invited is whether, at "together", the colleague named invited this machine's user to the
 	// room, so that the page lists the steps the user took rather than the colleague's.
 	Invited bool `json:"invited,omitempty"`
@@ -391,7 +394,16 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 		sort.Slice(made, func(i, j int) bool { return made[i].Invitation < made[j].Invitation })
 		return nextStepView{Step: "reply", Name: made[0].For}
 	}
-	return nextStepView{Step: "invite"}
+	// The page invites to the room made last, which is the one the step before had the user make, and
+	// to the first by name among rooms made at the same moment, so that each look at the page picks the
+	// same one.
+	sort.Slice(rooms, func(i, j int) bool {
+		if rooms[i].CreatedAt != rooms[j].CreatedAt {
+			return rooms[i].CreatedAt > rooms[j].CreatedAt
+		}
+		return rooms[i].RoomName < rooms[j].RoomName
+	})
+	return nextStepView{Step: "invite", Room: rooms[0].RoomName, RoomID: rooms[0].RoomID}
 }
 
 // colleagueInSession is whether a session of colleague's has been in roomID: one of their machines

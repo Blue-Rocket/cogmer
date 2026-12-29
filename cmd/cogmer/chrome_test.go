@@ -461,11 +461,15 @@ func certifiedAtThePage(d *Daemon) {
 	d.id.Chain = &chain
 }
 
-// A new hosted machine is claimed on its page in Chrome: the page makes the user's passkey on the
-// signing page with navigator.credentials.create, the passkey signs where the machine runs there (D-373, the user's passkey attests where each of their machines runs), the
-// machine becomes the passkey's user, and the account service is sent the claim (D-360). A
-// browser that then loses the key the page kept signs in again with that passkey on the signing
-// page, and the page reads and acts in its session (D-345).
+// A new hosted machine is claimed on its page in Chrome: the page sends the user straight to the
+// signing page, which asks the name colleagues will see, as it does for a computer, and whose one
+// press makes the user's passkey with navigator.credentials.create; the passkey signs where the
+// machine runs there (D-373, the user's passkey attests where each of their machines runs), the
+// machine becomes the passkey's user under that name, and the account service is sent the claim
+// (D-360). Nothing on the hosted page asks for a press before the signing page's (D-426, the signing
+// page asks whether the user is new to cogmer before it asks for a passkey). A browser that then
+// loses the key the page kept signs in again with that passkey on the signing page, and the page
+// reads and acts in its session (D-345).
 func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *testing.T) {
 	const token = "the token from the sign-up"
 	m := newUnclaimedMachine(t, token)
@@ -473,10 +477,11 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b := openChrome(t, site)
 
 	b.open("https://" + chromePageHost + "/#claim=" + url.QueryEscape(token))
-	b.waitFor("the claim's form", `!!document.querySelector('input[type=text]')`)
-	b.do("typing a name", chromedp.SendKeys(chromedp.CSS(`input[type=text]`), "Ada"))
-	b.click("the claim's button", `//button[normalize-space()="Make my passkey" and not(@id)]`)
-	b.waitFor("the signing page making the passkey", `location.origin === "`+signBase(testDomain)+`" && document.getElementById("ask").innerText.includes("make your cogmer passkey")`)
+	b.waitFor("the signing page asking the name colleagues will see", `location.origin === "`+signBase(testDomain)+`" && !!document.getElementById("name") && document.getElementById("title").innerText === "What should colleagues call you?"`)
+	if v, _ := eval[string](b, `document.getElementById("name").value`); v != "" {
+		t.Errorf("the name field starts with %q, want it empty, since no name was chosen yet", v)
+	}
+	b.do("typing a name", chromedp.SendKeys(chromedp.CSS(`#name`), "Ada"))
 	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Make my passkey"]`)
 	b.waitFor("the signing page signing where the machine runs", `location.origin === "`+signBase(testDomain)+`" && document.body.innerText.includes("Your new machine, hosted by")`+
 		// The card names the machine on one line.
@@ -507,6 +512,9 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	}
 	if m.d.id.User != user || m.d.id.Passkey != b64Strict.EncodeToString(c.CredentialID) {
 		t.Errorf("the machine's user is %q with the credential %q, want the passkey Chrome made, %q", m.d.id.User, m.d.id.Passkey, user)
+	}
+	if m.d.id.UserDisplayName != "Ada" {
+		t.Errorf("the machine's user is called %q, want the name given on the signing page", m.d.id.UserDisplayName)
 	}
 	if cust := m.d.id.Chain.Custody; cust == nil || cust.User != user || cust.Machine != m.d.id.PeerID || cust.Assertion == nil {
 		t.Errorf("the machine's chain carries the custody record %+v, want one Chrome's passkey signed for this machine", cust)
@@ -545,102 +553,80 @@ func TestChromeMakesAPasskeyOnTheHostedPageClaimsTheMachineAndSignsInWithIt(t *t
 	b.logWhatThePasskeyGave()
 }
 
-// The dialog in which a new hosted machine's page makes the user's identity opens with its heading,
-// one sentence, the name field, the advice on where to save the passkey and the button, and keeps
-// every fact it discloses inside one control that is closed when it opens and opens on a click
-// (D-428, the passkey pages put the action first, and what they disclose below it behind one control).
-func TestChromeTheClaimDialogPutsTheActionFirstAndItsDisclosuresBehindOneControl(t *testing.T) {
+// The signing page a new hosted machine's page sends the user to puts the name colleagues will see,
+// the advice on where to save the passkey and its one button first, and keeps behind its one closed
+// control, beside who serves it, what the hosted machine and its page send once the passkey has
+// signed, which the hosted page that asked for nothing no longer says (D-428, the passkey pages put
+// the action first, and what they disclose below it behind one control). A computer's first run is
+// not told it.
+func TestChromeTheSigningPageSaysWhatANewHostedMachineSendsBehindItsControl(t *testing.T) {
 	const token = "the token from the sign-up"
 	m := newUnclaimedMachine(t, token)
 	site := newChromeSite(t, m)
 	b := openChrome(t, site)
 
 	b.open("https://" + chromePageHost + "/#claim=" + url.QueryEscape(token))
-	b.waitFor("the claim's form", `!!document.querySelector('.dialog input[type=text]')`)
-	order, err := eval[[]string](b, `[...document.querySelector('.dialog').children].map(e => e.tagName + (e.className ? '.' + e.className : ''))`)
-	if err != nil {
-		t.Fatal(err)
+	b.waitFor("the signing page's name screen", `location.origin === "`+signBase(testDomain)+`" && !!document.getElementById("name")`)
+	if ask, _ := eval[string](b, `document.getElementById("ask").innerText`); !strings.Contains(ask, "When your browser asks where to save your passkey, choose a store that syncs to all your devices") {
+		t.Errorf("the name screen says %q, want the advice on where to save the passkey", ask)
 	}
-	if strings.Join(order, " ") != "H1 P.sub DIV.card DETAILS.about" {
-		t.Errorf("the dialog holds %v, want its heading, one sentence, the form and then the control", order)
-	}
-	form, err := eval[[]string](b, `[...document.querySelector('.dialog .card').children].map(e => e.tagName + ':' + e.textContent)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The form holds the name field, the identity page's advice on where to save the passkey and the
-	// button, and nothing else.
-	const save = "If your browser asks where to save your passkey, choose a store that syncs to all your devices, such as Google Password Manager, iCloud Keychain or another password manager that syncs."
-	if strings.Join(form, "|") != "LABEL:The name your colleagues will see|INPUT:|P:"+save+"|BUTTON:Make my passkey" {
-		t.Errorf("the dialog's form holds %q, want the name field, the advice on where to save the passkey and the button alone", form)
-	}
-
 	d := testDomain
 	disclosed := []string{
-		"Your identity is a passkey for " + d + ", which your device makes and keeps, and syncs to your other devices.",
-		"Nobody, cogmer included, can copy it.",
-		"You will go to a page at " + d + " once, where your passkey is made and then signs, with one tap, that this machine runs on a computer " + d + " holds, which your colleagues are shown.",
-		"If " + d + " is ever lost, no passkey made under it can sign again.",
-		"Whoever runs " + d + " serves that page and sees your network address.",
-		"Your machine sends " + d + " the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone.",
-		"Once your identity is made, this page sends the account service of " + d + " the code from your sign-up, that record and your passkey's identifier, so that its operator certifies this machine as one it hosts for you.",
+		"Your new machine sends " + d + " the record your passkey signs of where it runs, so that a new machine of yours finds it from your passkey alone.",
+		"Once your identity is made, your machine's page sends the account service of " + d + " the code from your sign-up, that record and your passkey's identifier, so that its operator certifies the machine as one it hosts for you.",
 	}
-	// shown is the text a user sees in the dialog, which leaves out what a closed control holds.
-	shown := func() string {
-		t.Helper()
-		s, err := eval[string](b, `document.querySelector('.dialog').innerText`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	held, err := eval[string](b, `document.querySelector('.dialog details.about').textContent`)
+	held, err := eval[string](b, `document.getElementById("about").textContent`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := shown()
-	if !strings.Contains(before, "About this step: who serves the passkey page and what they can see") {
-		t.Errorf("the dialog does not show the control that holds what it discloses: %q", before)
-	}
-	for _, s := range disclosed {
+	shown, _ := eval[string](b, `document.body.innerText`)
+	for _, s := range append(disclosed, "What your hosted machine sends") {
 		if !strings.Contains(held, s) {
-			t.Errorf("the dialog's control does not hold %q", s)
+			t.Errorf("the signing page's control does not hold %q", s)
 		}
-		if strings.Contains(before, s) {
-			t.Errorf("the dialog shows %q before its control is opened", s)
+		if strings.Contains(shown, s) {
+			t.Errorf("the signing page shows %q before its control is opened", s)
 		}
 	}
-
-	b.click("the control that holds what the dialog discloses", `//div[contains(@class,"dialog")]//summary`)
-	after := shown()
+	b.click("the control that holds what the page discloses", `//details[@id="about"]/summary`)
+	after, _ := eval[string](b, `document.body.innerText`)
 	for _, s := range disclosed {
 		if !strings.Contains(after, s) {
 			t.Errorf("the opened control does not show %q", s)
 		}
 	}
-	for _, h := range []string{"Your passkey", "Who sees your network address", "What this page sends"} {
-		if !strings.Contains(after, h) {
-			t.Errorf("the opened control has no heading %q", h)
-		}
+
+	// A first run for a computer is sent from its own page, and is told nothing of a hosted machine. A
+	// navigation that changes only the part after # loads no new page, so the browser leaves first.
+	b.open("about:blank")
+	b.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "return": {"http://127.0.0.1:4782/identity"},
+		"templates": {base64.RawURLEncoding.EncodeToString([]byte(`[{"scheme":14,"machine":"m","name":"laptop","serial":1,"where":"controlled"}]`))}}.Encode())
+	b.waitFor("the computer's choices", `document.body.innerText.includes("I am new to cogmer")`)
+	if held, _ := eval[string](b, `document.getElementById("about").textContent`); strings.Contains(held, "What your hosted machine sends") {
+		t.Error("a computer's first run is told what a hosted machine sends")
 	}
 }
 
-// The dialog that makes a new hosted machine's identity, opened from a sign-up that began at an
-// invitation link, says that the invitation is carried through, as every screen before the tap says,
-// by who sent it and its room (D-404, an invitation link and its reply verify two colleagues over a
-// channel they trust, with no call).
-func TestChromeTheClaimDialogSaysTheInvitationIsCarriedThrough(t *testing.T) {
+// The signing page a new hosted machine's page sends the user to, from a sign-up that began at an
+// invitation link, says on the name screen that the invitation is carried through, as every screen
+// before the tap says, by who sent it and its room (D-404, an invitation link and its reply verify two
+// colleagues over a channel they trust, with no call).
+func TestChromeTheHostedClaimsNameScreenSaysTheInvitationIsCarriedThrough(t *testing.T) {
 	const token = "the token from the sign-up"
 	m := newUnclaimedMachine(t, token)
 	site := newChromeSite(t, m)
 	b := openChrome(t, site)
-	b.open("https://" + chromePageHost + "/#" + url.Values{"claim": {token}, "invitation-from": {"Sasha"}, "invitation-room": {"damp-islet"}}.Encode())
-	b.waitFor("the claim's form", `!!document.querySelector('.dialog input[type=text]')`)
-	if shown, _ := eval[string](b, `document.querySelector('.dialog').innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet is carried through: the tap that makes your identity also accepts it.") {
-		t.Errorf("the dialog says %q, want that the invitation is carried through", shown)
+	// The invitation's page keeps the acceptance at the signing page's origin before it sends the user
+	// to the account service.
+	b.open(signBase(testDomain) + "/sign/")
+	kept, _ := json.Marshal(map[string]any{"record": map[string]any{"scheme": 11, "kind": "i", "link": "x"}, "inviter": "Sasha", "roomName": "damp-islet"})
+	if _, err := eval[any](b, `localStorage.setItem('cogmer.pendingAccept', `+jsString(string(kept))+`)`); err != nil {
+		t.Fatal(err)
 	}
-	if at, _ := eval[string](b, `location.hash`); strings.Contains(at, "invitation") {
-		t.Errorf("the page's address keeps the invitation: %q", at)
+	b.open("https://" + chromePageHost + "/#" + url.Values{"claim": {token}, "invitation-from": {"Sasha"}, "invitation-room": {"damp-islet"}}.Encode())
+	b.waitFor("the signing page's name screen", `location.origin === "`+signBase(testDomain)+`" && !!document.getElementById("name")`)
+	if shown, _ := eval[string](b, `document.getElementById("ask").innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet is carried through: the tap that makes your identity also accepts it.") {
+		t.Errorf("the name screen says %q, want that the invitation is carried through", shown)
 	}
 }
 

@@ -82,9 +82,10 @@ func TestChromeAddsAHostedMachineToAnIdentityWithOneTap(t *testing.T) {
 	if shown, _ := eval[string](b, `document.body.innerText`); strings.Contains(shown, "Start a new cogmer identity") {
 		t.Error("the signing page offered a new identity to a user adding a hosted machine")
 	}
+	// The record the passkey signs is on the page with the choice, so that the press of the choice is
+	// the press that signs it, with no second press before the passkey's prompt.
+	b.waitFor("the record beside the choice", `document.getElementById("what").innerText.includes("Your new machine, hosted by")`)
 	b.click("the passkey choice", `//button[@id="go" and starts-with(normalize-space(), "Continue with my passkey")]`)
-	b.waitFor("the record to sign", `document.body.innerText.includes("Add your hosted machine")`)
-	b.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	b.waitFor("the hosted machine's rooms", signedInShowing("No rooms yet"))
 
 	if n.d.id.User != p.ID(t) {

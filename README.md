@@ -34,16 +34,18 @@ they arrive as a single command, and the first one fails.
 /plugin install cogmer@blue-rocket
 ```
 
-Then, in the same session, run `/cogmer:start`. It opens a page in your browser where your passkey
-makes your identity, or adds this computer to the one you have, and the page then shows each step
-to working with a colleague: making a room, inviting them and letting them in.
+Then, in the same session or a new one in the folder you work in, run `/cogmer:room-create`. It opens
+a page in your browser where your passkey makes your identity, or adds this computer to the one you
+have, and once your identity exists, the room is made for that session and the page shows the steps to working with
+a colleague: inviting them and letting them in. To set up without making a room, run `/cogmer:start`
+instead.
 
 In Claude's desktop app, with no `claude` command in a terminal, press "Install cogmer in Claude" in
 the start page's section for the desktop app, https://cogmer.ai/start#claude-desktop. It opens a new
 session in the app's Code tab with a prompt, unsent, that asks Claude to run one command. The command
 downloads the newest release from GitHub into `~/.cogmer-plugin`, with no git, installs cogmer from
 that folder with Claude Code's own plugin commands, and opens a second new session. Send the prompt,
-and type `/cogmer:start` in the second session, which opens the same page. Your browser may ask
+and type `/cogmer:room-create` in the second session, which opens the same page. Your browser may ask
 whether to open Claude, and Claude may stop the command and ask whether to let it run: allow both. Claude Code loads cogmer
 from that folder, so leave it where it is.
 
@@ -77,10 +79,10 @@ needs. Codex leaves it off and calls it under development, and without it Codex'
 approvals refuse every way a cogmer command can ask.
 
 Then review cogmer's hooks and trust them, with `/hooks` in the Codex CLI or under Settings, then
-Hooks, in the ChatGPT or Codex app, start a new session, and send `$cogmer start` there. Installing a plugin does not trust its hooks, and until you trust
+Hooks, in the ChatGPT or Codex app, start a new session, and send `$cogmer room-create` there. Installing a plugin does not trust its hooks, and until you trust
 them nothing in a session is captured or shared. Codex asks you to trust them again after each update of
-cogmer, and `$cogmer self-status` and your computer's cogmer page say so until you do. `$cogmer start` opens the same page as
-`/cogmer:start` in Claude Code. Each cogmer command asks Codex for access to `~/.cogmer` and the
+cogmer, and `$cogmer self-status` and your computer's cogmer page say so until you do. `$cogmer room-create` opens the same page as
+`/cogmer:room-create` in Claude Code. Each cogmer command asks Codex for access to `~/.cogmer` and the
 network, or to run it outside its sandbox, since cogmer keeps its files there and talks to its
 program on your computer: allow it when Codex asks.
 
@@ -104,8 +106,9 @@ checkout with `codex plugin marketplace add .`. A checkout's plugin carries no p
 ## Or install from a terminal
 
 On a computer with Claude Code's `claude` or Codex's `codex` command on your PATH, this line takes
-the steps above in each of them, starts cogmer with one Claude Code session, and tells you how
-to trust cogmer's hooks in Codex. With neither command and the ChatGPT or Codex app, it installs
+the steps above in each of them, starts cogmer with one Claude Code session, which opens the page
+where your passkey makes your identity, and tells you how to trust cogmer's hooks in Codex. It ends
+by naming `/cogmer:room-create`, to send in a session in the folder you work in. With neither command and the ChatGPT or Codex app, it installs
 cogmer in the Codex the app carries. On Windows, run it in Git Bash.
 
 ```sh
@@ -219,7 +222,8 @@ Make a room, and in a session in the room name the colleague you want to invite:
 /cogmer:room-invite Ben
 ```
 
-It prints a link to `sign.cogmer.ai/i`. Send it to Ben yourself, in a chat or email you already
+It prints a link to `sign.cogmer.ai/i`, which your computer's cogmer page and the room's page also
+make from the name you type there. Send it to Ben yourself, in a chat or email you already
 share, where you know it is Ben. When Ben opens it, they confirm it with their passkey, and the
 page gives them a reply link to send back the same way. Giving the link to `/cogmer:room-join`
 opens the same page, or prints its address in a cloud session, and confirms nothing by itself. When
