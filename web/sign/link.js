@@ -10,13 +10,16 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, askOrder, openedAt, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
 const SITE = siteOf(location.hostname);
 const RELAY = 'wss://' + location.host + '/.cogmer/relay';
 const START = 'https://' + SITE + '/start';
+// HOME is the domain's front page, which says what cogmer does, where the start page sends a user who
+// was invited back to their invitation.
+const HOME = 'https://' + SITE + '/';
 // The page's paragraphs on who serves it name the domain it is served at, which it is written with as
 // cogmer's (D-428, the passkey pages put the action first, and what they disclose below it behind
 // one control).
@@ -101,7 +104,7 @@ function showComputer(link) {
   copyButton('copyCodex', codex);
   const who = link.name || 'your colleague';
   $('computerNext').textContent = 'That session opens a page where one tap makes your passkey and the second, which signs for your new identity, also accepts this invitation. The page then gives you the reply to send back to ' + who +
-    '. Once ' + who + ' lets you in, that session joins ' + (link.roomName || 'the room') + ' by itself, and no other session of yours does.';
+    '. Once ' + who + ' lets you in, that session joins ' + (link.roomName || 'the room') + ' at your next message there, and no other session of yours does.';
   $('computer').hidden = false;
 }
 
@@ -114,7 +117,7 @@ function sessionWords(res, who) {
   switch (res.session) {
     case 'waiting':
       return res.in
-        ? 'The session where you sent the join command joins ' + room + ' at your next message there, and no other session of yours does. If you closed that session, nothing joins: ' + again
+        ? 'The session where you sent the join command joins ' + room + ' at your next message there, and that message is shared with the room. No other session of yours joins. If you closed that session, nothing joins: ' + again
         : 'The session where you sent the join command joins ' + room + ' by itself once ' + who + ' lets you in, at your next message there, and no other session of yours does.';
     case 'joined':
       return 'The session where you sent the join command is in ' + room + '.';
@@ -249,8 +252,21 @@ function watchLetIn(link) {
 function joinsWhen(who, room, hosted) {
   const join = '/cogmer:room-join ' + room;
   return hosted
-    ? 'A session of ' + who + '\u2019s joins once they open ' + room + ' on their hosted machine\u2019s page and press its button, which opens Claude with ' + join + ' filled in, or, on a computer of theirs, once they send a message in the session where they pasted the invitation\u2019s join command, or send ' + join + ' in a session.'
+    ? 'A session of ' + who + '\u2019s joins once they open ' + room + ' on their hosted machine\u2019s page and press its button, which opens Claude with ' + join + ' filled in. On a computer of theirs, a session joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a session.'
     : 'A session of ' + who + '\u2019s joins once they send a message in the session where they pasted the invitation\u2019s join command, or once they send ' + join + ' in a session.';
+}
+
+// roomPlace is the words, with a link where the page can trust one, that name the room's page on the
+// machine that made an invitation, as ask gives it: the computer's room page, at its loopback address,
+// which is on this browser's computer, or the room on the hosted machine's page, or, when the hosted
+// machine names no page yet, where the user finds it.
+function roomPlace(ask) {
+  const a = (href, text) => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener' });
+  if (typeof ask.roomPage === 'string' && ROOM_PAGE.test(ask.roomPage)) return [a(ask.roomPage, 'your room page')];
+  const room = ask.roomName || 'the room';
+  if (ask.hosted && machinePage(ask.machinePage)) return [room + ' on ', a(ask.machinePage, 'your hosted machine\u2019s page')];
+  if (ask.hosted) return [room + ' on your hosted machine\u2019s page, which ', a('https://account.' + SITE + '/', 'account.' + SITE), ' links'];
+  return ['your room page'];
 }
 
 // roomButton adds a button that opens the room's page on the computer that made the invitation, at its
@@ -342,13 +358,17 @@ async function main() {
   // An invitation may reach someone who has never heard of cogmer, so its page says in a line what
   // cogmer does, before anything asks for a passkey, and links the start page.
   if (link.kind === 'i') {
-    $('whatLink').href = START;
+    $('whatLink').href = HOME;
     $('what').hidden = false;
   }
   if (link.kind === 'i' && link.made && Date.now() - link.made > THIRTY_DAYS) {
     note('This invitation has expired, since an invitation can be answered for 30 days. Ask ' + (link.name || 'whoever sent it') + ' for a new one.', 'warn');
     return;
   }
+  // Where the inviting user's machine runs is said before anything can accept the invitation, as the
+  // hosted sign-up promises the inviting user's colleagues (D-469, an invitation link says when the
+  // inviting user's machine is hosted, and the colleague is told before accepting).
+  for (const n of hostedNotes(link)) note(n, 'hosted');
   if (link.kind === 'i') note('Confirm only an invitation that reached you from ' + (link.name || 'the colleague it names') + ' in a chat or email you share with them.');
   else note('Confirm only a reply that reached you from the colleague you invited, in the chat or email you sent the invitation to.');
 
@@ -412,7 +432,19 @@ async function main() {
   if (a.ask.accepted) { vc.close(); showReply(a.ask.accepted, link); return; }
   $('ask').textContent = a.ask.ask;
   for (const n of a.ask.notes || []) note(n);
-  if (a.ask.refused) { $('out').textContent = a.ask.refused; vc.close(); return; }
+  if (a.ask.refused) {
+    $('out').textContent = a.ask.refused;
+    // A reply refused on the machine that made its invitation names where the room's page is, since
+    // what the user does next, cancelling or inviting again, is done there.
+    if (link.kind === 'r' && a.ask.roomName) {
+      const p = document.createElement('p');
+      p.id = 'roomPlace';
+      p.append('The room\u2019s page: ', ...roomPlace(a.ask), '.');
+      $('notes').appendChild(p);
+    }
+    vc.close();
+    return;
+  }
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';
   // The inviting user can decline a reply, which the hosting disclosure promises a hosted colleague's
@@ -431,13 +463,7 @@ async function main() {
       $('ask').textContent = 'Not added';
       const p = document.createElement('p');
       p.id = 'declined';
-      const page = a.ask.roomPage;
-      if (typeof page === 'string' && ROOM_PAGE.test(page)) {
-        p.append('To stop the link working, cancel the invitation on ',
-          Object.assign(document.createElement('a'), { href: page, textContent: 'your room page' }), '.');
-      } else {
-        p.textContent = 'To stop the link working, cancel the invitation on your room page.';
-      }
+      p.append('To stop the link working, cancel the invitation on ', ...roomPlace(a.ask), '.');
       $('notes').appendChild(p);
     };
   }

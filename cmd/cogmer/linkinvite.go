@@ -75,11 +75,13 @@ type linkPayload struct {
 	Invitation string `json:"i"`
 	Machine    string `json:"m"`
 	Made       int64  `json:"t,omitempty"`
-	// HostedBy is, in a reply made on a hosted machine or by a user whose default machine is hosted,
-	// the domain whose operator keeps the user's rooms, which is the replying user's own domain, since
-	// an operator hosts machines only for its own users, so that the inviting user is told before
-	// admitting them (D-465, a reply link says when the replier's machine is hosted, and the inviting
-	// user is told before admitting them). An invitation carries none.
+	// HostedBy is, in a link made on a hosted machine or by a user whose default machine is hosted,
+	// the domain whose operator keeps the user's rooms, which is the sending user's own domain, since
+	// an operator hosts machines only for its own users, so that whoever the link reaches is told
+	// before the two share a room: the inviting user before admitting the colleague who replied (D-465,
+	// a reply link says when the replier's machine is hosted, and the inviting user is told before
+	// admitting them), and the colleague before accepting the invitation (D-469, an invitation link
+	// says when the inviting user's machine is hosted, and the colleague is told before accepting).
 	HostedBy string `json:"h,omitempty"`
 }
 
@@ -108,6 +110,25 @@ func isLinkArg(s, kind string) bool {
 	return ok && strings.HasPrefix(rest, kind+"#")
 }
 
+// linkKeys is every key a link's JSON can hold, as its page reads them.
+var linkKeys = map[string]bool{"k": true, "p": true, "r": true, "n": true, "i": true, "m": true, "t": true, "h": true}
+
+// linkKeysExact reports whether every key of a link's JSON is one of linkKeys, spelled exactly, so that
+// no key that Go's decoder matches regardless of case reads differently on the link's page, which
+// matches keys exactly, as a second "H" beside "h" would.
+func linkKeysExact(raw []byte) bool {
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(raw, &keys) != nil {
+		return false
+	}
+	for k := range keys {
+		if !linkKeys[k] {
+			return false
+		}
+	}
+	return true
+}
+
 // parseLink reads a link's fragment and checks what each field can be checked for here.
 func parseLink(s string) (linkPayload, string, error) {
 	frag := linkFragment(s)
@@ -116,7 +137,7 @@ func parseLink(s string) (linkPayload, string, error) {
 		return p, "", errors.New("that is not a cogmer invitation or reply link")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(frag)
-	if err != nil || json.Unmarshal(raw, &p) != nil {
+	if err != nil || json.Unmarshal(raw, &p) != nil || !linkKeysExact(raw) {
 		return p, "", errors.New("that is not a cogmer invitation or reply link")
 	}
 	peer, _, _ := parsePairing(p.Peer)
@@ -131,17 +152,14 @@ func parseLink(s string) (linkPayload, string, error) {
 		if _, ok := receivedRoomName(p.RoomName); !ok || !isRoomID(p.Room) {
 			return p, "", errors.New("the invitation names no room cogmer made")
 		}
-		if p.HostedBy != "" {
-			return p, "", errors.New("an invitation never says its sender's machine is hosted")
-		}
 	case linkKindReply:
-		// A reply names as its machine's host only the replying user's own domain, the one operator
-		// that can host a machine of theirs, so that a reply can say nothing else there.
-		if _, domain, err := splitUserID(peer); p.HostedBy != "" && (err != nil || p.HostedBy != domain) {
-			return p, "", errors.New("the reply names a host other than its sender's own domain")
-		}
 	default:
 		return p, "", errors.New("that is not a cogmer invitation or reply link")
+	}
+	// A link names as its sender's host only the sending user's own domain, the one operator that can
+	// host a machine of theirs, so that a link can say nothing else there.
+	if _, domain, err := splitUserID(peer); p.HostedBy != "" && (err != nil || p.HostedBy != domain) {
+		return p, "", fmt.Errorf("the %s names a host other than its sender's own domain", map[string]string{linkKindInvitation: "invitation", linkKindReply: "reply"}[p.Kind])
 	}
 	return p, frag, nil
 }
@@ -318,7 +336,7 @@ func (d *Daemon) makeLinkInvitation(roomID, label string, now time.Time) (string
 		return "", err
 	}
 	p := linkPayload{Kind: linkKindInvitation, Peer: pairingString(id.Peer(), d.advertised(), chosenName(id)),
-		Room: room.RoomID, RoomName: room.RoomName, Invitation: inv.ID, Machine: id.PeerID, Made: now.Unix()}
+		Room: room.RoomID, RoomName: room.RoomName, Invitation: inv.ID, Machine: id.PeerID, Made: now.Unix(), HostedBy: d.hostedBy()}
 	log.Printf("link: an invitation to %s for %s", room.RoomName, label)
 	d.notify()
 	return linkURL(d.domain(), p), nil
@@ -399,12 +417,21 @@ type linkAsk struct {
 	// user cancels the invitation, which the page names when they decline the reply instead of
 	// confirming it.
 	RoomPage string `json:"roomPage,omitempty"`
+	// Hosted is, for a reply, that the machine that made the invitation is hosted, and MachinePage the
+	// room's place on that hosted machine's page when its operator's certificate names the page, so
+	// that the page that declines or refuses the reply says where its user cancels or makes an
+	// invitation.
+	Hosted      bool   `json:"hosted,omitempty"`
+	MachinePage string `json:"machinePage,omitempty"`
 	// Accepted is, for an invitation this machine's user accepted already, what the page shows in place
 	// of asking again: the reply to send while the inviting user has not let them in, or that they are
 	// in (D-464, accepting an invitation by link is a pending join). The machine issues no challenge for
 	// it, so it is never confirmed twice.
 	Accepted *linkResult `json:"accepted,omitempty"`
 }
+
+// errLinkCancelled is a reply to an invitation the inviting user cancelled.
+var errLinkCancelled = errors.New("you cancelled the invitation this reply answers")
 
 // errLinkExpired is an invitation older than linkInvitationTTL.
 var errLinkExpired = errors.New("this invitation has expired, since an invitation can be answered for 30 days; ask whoever sent it for a new one")
@@ -452,17 +479,42 @@ func hostedMeaning(room, domain string) string {
 	return fmt.Sprintf("That means the newest turns of %s, yours included, are kept on a server the operator of %s runs, and that operator can read them.", room, domain)
 }
 
+// placeRoom says on a reply's page where the room's page is, on which the user cancels an invitation
+// or makes one: the room's page on the computer that made the invitation, or, on a hosted machine, the
+// room's place on that machine's page when the operator's certificate names it.
+func (d *Daemon) placeRoom(a *linkAsk, roomName string, now time.Time) {
+	a.RoomName = roomName
+	a.RoomPage = d.roomPageOf(roomName)
+	if !d.isTask() && hostingStamp(d.homeDirectory()) != "" {
+		a.Hosted = true
+		if d.id.HasUser() {
+			a.MachinePage = hostedRoomPage(d.members, d.id.User, roomName, now)
+		}
+	}
+}
+
 func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	peer, _, claimed := parsePairing(p.Peer)
 	a := linkAsk{Kind: linkKindReply}
 	inv, err := d.findInvitation(p, now)
-	if err != nil {
+	switch {
+	case errors.Is(err, errLinkCancelled):
+		// A reply to a cancelled invitation adds nobody, so the page asks nothing and says what each of
+		// the two can do next: the colleague's page cannot learn of the cancel, so the inviting user
+		// tells them, and a new invitation is the way to add them.
+		d.placeRoom(&a, inv.RoomName, now)
+		a.Ask = "You cancelled this invitation"
+		a.Refused = fmt.Sprintf("This reply from %s answers your invitation to %s, which you cancelled, so it adds nobody. "+
+			"Their page cannot tell that you cancelled it, so tell %s yourself. "+
+			"To add them after all, make a new invitation for them with Invite a colleague by link on the room's page, and send it to them; their reply to that one lets them in.",
+			inv.Label, inv.RoomName, inv.Label)
+		return a
+	case err != nil:
 		a.Refused = err.Error()
-		a.Ask = "Add " + firstNonEmpty(claimed, PeerName(peer)) + "?"
+		a.Ask = "This reply can’t be confirmed here"
 		return a
 	}
-	a.RoomName = inv.RoomName
-	a.RoomPage = d.roomPageOf(inv.RoomName)
+	d.placeRoom(&a, inv.RoomName, now)
 	a.Ask = fmt.Sprintf("Add %s to %s?", inv.Label, inv.RoomName)
 	if err := d.checkReply(inv, peer); err != nil {
 		a.Refused = err.Error()
@@ -545,7 +597,7 @@ func (d *Daemon) findInvitation(p linkPayload, now time.Time) (linkInvitation, e
 	case now.Sub(inv.Made) > linkInvitationTTL:
 		return inv, errors.New("the invitation this reply answers has expired, since an invitation can be answered for 30 days; make a new one")
 	case inv.Cancelled:
-		return inv, errors.New("you cancelled the invitation this reply answers")
+		return inv, errLinkCancelled
 	}
 	return inv, nil
 }
@@ -848,7 +900,7 @@ func (d *Daemon) findInvitationLocked(all map[string]linkInvitation, p linkPaylo
 	case !ok:
 		return inv, errors.New("this reply answers no invitation this machine made, or one that has expired")
 	case inv.Cancelled:
-		return inv, errors.New("you cancelled the invitation this reply answers")
+		return inv, errLinkCancelled
 	}
 	return inv, nil
 }

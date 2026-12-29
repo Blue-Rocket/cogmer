@@ -3,7 +3,7 @@
 // links a daemon made in the environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readLink, question, askOrder, openedAt, confirmation, checkAcceptance } from './link-confirm.js';
+import { readLink, question, hostedNotes, askOrder, openedAt, confirmation, checkAcceptance } from './link-confirm.js';
 
 const env = process.env;
 const frag = (u) => u.slice(u.indexOf('#') + 1);
@@ -57,4 +57,28 @@ test('the page asks the machine that opened an invitation first, only when the b
   assert.deepEqual(openedAt(f + '&machine=' + encodeURIComponent('ed25519:a')), { fragment: f, opener: 'ed25519:a' });
   assert.deepEqual(openedAt(f + '&machine=other:a'), { fragment: f, opener: '' });
   assert.equal(readLink(openedAt(f + '&machine=ed25519%3Aa').fragment).invitation, inv.invitation);
+});
+
+test('an invitation from a hosted machine has its page say so before anything is accepted, and only then', () => {
+  const plain = readLink(frag(env.COGMER_TEST_INVITATION));
+  assert.equal(plain.hostedBy, '');
+  assert.deepEqual(hostedNotes(plain), []);
+  assert.deepEqual(hostedNotes(readLink(frag(env.COGMER_TEST_REPLY))), []);
+  const hosted = readLink(frag(env.COGMER_TEST_HOSTED_INVITATION));
+  assert.equal(hosted.hostedBy, env.COGMER_TEST_HOST);
+  const who = env.COGMER_TEST_NAME || 'The colleague who invited you';
+  assert.deepEqual(hostedNotes(hosted), [
+    who + '\u2019s machine is hosted by ' + env.COGMER_TEST_HOST + '.',
+    'That means the newest turns of ' + env.COGMER_TEST_ROOM + ', yours included, are kept on a server the operator of ' + env.COGMER_TEST_HOST + ' runs, and that operator can read them.',
+    'If you would rather not join, close this page: nothing is recorded unless you accept.',
+  ]);
+  // A link naming any host but its sender's own domain is no link the page reads.
+  const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(frag(env.COGMER_TEST_HOSTED_INVITATION).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+  const enc = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  for (const h of ['evil.example', 7]) {
+    assert.throws(() => readLink(enc(Object.assign({}, p, { h }))), Error, String(h));
+  }
+  // Only a passkey user's identifier names a domain, so a machine key with an address names no host.
+  assert.throws(() => readLink(enc(Object.assign({}, p, { p: 'ed25519:abc@relay.example:443#Bob', h: 'relay.example:443' }))), Error, 'a machine key');
+  assert.equal(readLink(enc(Object.assign({}, p, { h: null }))).hostedBy, '');
 });

@@ -66,7 +66,11 @@ or changes membership. A command given an invitation or reply link opens the lin
 where the user confirms it with their passkey; never confirm a link, or say that one was
 confirmed, through the model. Given an invitation link on a computer, `join` also has this session
 join the room by itself at its first prompt after the colleague lets the user in, and no other
-session; relay what the output says about that, and do not run `join` again for it.
+session; relay what the output says about that, and do not run `join` again for it. While the
+session waits, never run a command to find out whether the user has been let in: the first prompt
+after the colleague lets them in joins the session, and a cogmer notice in that prompt's context says
+so. Asked before then whether they are in, answer without running anything: not yet, and the
+invitation's page in their browser says when they are let in.
 
 `create` refuses a session that already has a room and says which. Ask the user before adding
 `--another`, which makes a second room anyway, and never add it yourself.

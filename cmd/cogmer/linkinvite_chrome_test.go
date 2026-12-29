@@ -33,7 +33,10 @@ func TestChromeConfirmsAnInvitationLinkAndItsReplyWithOneTapEach(t *testing.T) {
 
 // A colleague on a hosted machine confirms an invitation as one on a computer does, and the inviting
 // user is told before the tap that the colleague's machine is hosted by the colleague's domain, and
-// after it that a session of the colleague's joins from their hosted machine's page first (D-465).
+// after it that a session of the colleague's joins from their hosted machine's page first (D-465). An
+// inviting user whose machine is hosted has the colleague told so on the invitation's page, before the
+// tap that accepts it (D-469, an invitation link says when the inviting user's machine is hosted, and
+// the colleague is told before accepting).
 func TestChromeTellsTheInvitingUserBeforeTheTapThatTheColleaguesMachineIsHosted(t *testing.T) {
 	confirmLinksInChrome(t, true, false)
 }
@@ -53,6 +56,8 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	if hosted {
 		c := signedTestCustody(t, pb, NewCustody(b.d.id.User, b.d.id.PeerID, hostedMachineName, 1, CustodyHosted), b.d.id.private)
 		b.d.id.Chain.Custody = &c
+		ca := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+		a.d.id.Chain.Custody = &ca
 	}
 	_, _, base := useTestRelay(t)
 	for _, m := range []*machine{a, b} {
@@ -84,11 +89,20 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	remember(colleague, b)
 	colleague.waitFor("the colleague's machine saying what to ask",
 		`document.body.innerText.includes("Join `+room.RoomName+`") && document.body.innerText.includes("Yes, it is from them, with my passkey")`)
-	// The invitation says in a line what cogmer does, and links the start page, before anything asks
-	// for a passkey.
+	// The invitation says in a line what cogmer does, and links the domain's front page, which says
+	// more, before anything asks for a passkey.
 	what, _ := eval[string](colleague, `(() => { const w = document.getElementById("what"); return w && !w.hidden ? w.innerText + " " + w.querySelector("a").href : ""; })()`)
-	if !strings.Contains(what, "cogmer puts you and your colleagues in one conversation") || !strings.Contains(what, "https://"+testDomain+"/start") {
+	if !strings.Contains(what, "cogmer puts you and your colleagues in one conversation") || !strings.HasSuffix(what, " https://"+testDomain+"/") {
 		t.Errorf("the invitation's page says %q of what cogmer is", what)
+	}
+	_, inviterDomain, _ := splitUserID(a.d.id.User)
+	_, _, inviterName := parsePairing(mustParseLink(t, invitation).Peer)
+	for _, line := range []string{firstNonEmpty(inviterName, "The colleague who invited you") + "'s machine is hosted by " + inviterDomain + ".", hostedMeaning(room.RoomName, inviterDomain)} {
+		above, _ := eval[bool](colleague, `(() => { const n = [...document.querySelectorAll("#notes p")].find((p) => p.textContent.replace("\u2019", "'") === `+jsString(line)+`);
+			return !!n && !!(n.compareDocumentPosition(document.getElementById("confirm")) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)
+		if above != hosted {
+			t.Errorf("the invitation's page says %q above the passkey's button: %v, want %v", line, above, hosted)
+		}
 	}
 	colleague.click("the confirmation", `//button[normalize-space()="Yes, it is from them, with my passkey"]`)
 	colleague.waitFor("the reply to send back", `document.body.innerText.includes("Send this reply back")`)
@@ -457,7 +471,7 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	inviter.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	inviter.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
 	inviter.waitFor("the link and the invitation awaiting a reply", `(() => { const i = document.getElementById("invite");
-		return !!i.querySelector(".link") && i.innerText.includes("Invited Ben by link, waiting for their reply"); })()`)
+		return !!i.querySelector(".link") && i.innerText.includes("Invited Ben by link. No reply to it is confirmed"); })()`)
 	invitation, err := eval[string](inviter, `document.querySelector("#invite .link").textContent`)
 	if err != nil || !isLinkArg(invitation, linkKindInvitation) {
 		t.Fatalf("the hosted page shows the link %q (%v)", invitation, err)
@@ -511,7 +525,7 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	inviter.open("https://" + chromePageHost + "/#" + url.Values{"r": {h.room.RoomName}}.Encode())
 	inviter.waitFor("the room naming Ben among its colleagues and no invitation awaiting a reply", `(() => {
 		const p = document.getElementById("peers"), i = document.getElementById("invite");
-		return !!p && p.textContent.includes("Ben") && !!i && !i.hidden && !i.innerText.includes("waiting for their reply"); })()`)
+		return !!p && p.textContent.includes("Ben") && !!i && !i.hidden && !i.innerText.includes("Invited Ben by link"); })()`)
 	if used, err := webauthnUses(inviter); err != nil || used != 2 {
 		t.Errorf("the inviting user's authenticator gave %d assertions, want 2: the sign-in and the reply (%v)", used, err)
 	}

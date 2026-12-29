@@ -178,6 +178,10 @@ type pendingCommandView struct {
 	Failed  string `json:"failed,omitempty"`
 	From    string `json:"from,omitempty"`
 	Room    string `json:"room,omitempty"`
+	// HostedBy is the domain hosting the inviting user's machine, when the invitation says so, which
+	// the page says before the tap that accepts it (D-469, an invitation link says when the inviting
+	// user's machine is hosted, and the colleague is told before accepting).
+	HostedBy string `json:"hostedBy,omitempty"`
 	// Link is the invitation's page, for a machine added to an identity that exists, where the
 	// passkey accepts the invitation, since no first run did.
 	Link string `json:"link,omitempty"`
@@ -193,7 +197,7 @@ func (d *Daemon) pendingView() *pendingCommandView {
 	v := &pendingCommandView{Command: strings.TrimSpace(commandText("/cogmer:" + name)), Done: p.Intent.Done, Failed: p.Intent.Failed}
 	if l, _, ok := p.invitation(); ok {
 		_, _, claimed := parsePairing(l.Peer)
-		v.From, v.Room = firstNonEmpty(claimed, "your colleague"), l.RoomName
+		v.From, v.Room, v.HostedBy = firstNonEmpty(claimed, "your colleague"), l.RoomName, l.HostedBy
 		if page, err := linkPageOpenedBy(d.domain(), p.Intent.Args[0], d.id.PeerID); err == nil && v.Done != "" {
 			v.Link = page
 		}

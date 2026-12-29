@@ -764,9 +764,32 @@ func TestTheGuestListSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 	}
 }
 
-// A reply that names a host other than its sender's own domain, and an invitation that names any, is
-// no link cogmer reads, so that a link can say nothing about a machine's host but the one thing an
-// honest hosted machine says (D-465).
+// An invitation a hosted machine makes, or one made by a user whose default machine is hosted, names
+// the inviting user's own domain as the host, and one a computer makes names none, so that the
+// colleague is told before accepting it (D-469, an invitation link says when the inviting user's
+// machine is hosted, and the colleague is told before accepting).
+func TestAHostedMachinesInvitationSaysSo(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		t.Run(fmt.Sprint("hosted=", hosted), func(t *testing.T) {
+			a, _, pa, _, room := linkPair(t)
+			_, domain, _ := splitUserID(a.d.id.User)
+			if hosted {
+				c := signedTestCustody(t, pa, NewCustody(a.d.id.User, a.d.id.PeerID, hostedMachineName, 1, CustodyHosted), a.d.id.private)
+				a.d.id.Chain.Custody = &c
+			}
+			invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := mustParseLink(t, invitation).HostedBy, map[bool]string{true: domain}[hosted]; got != want {
+				t.Errorf("the invitation names %q as its sender's host, want %q", got, want)
+			}
+		})
+	}
+}
+
+// A link that names a host other than its sender's own domain is no link cogmer reads, so that a link
+// can say nothing about a machine's host but the one thing an honest hosted machine says (D-465; D-469).
 func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 	a, b, _, _, room := linkPair(t)
 	now := time.Now()
@@ -779,6 +802,7 @@ func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, domain, _ := splitUserID(b.d.id.User)
+	_, inviterDomain, _ := splitUserID(a.d.id.User)
 	for _, c := range []struct {
 		link, host string
 		ok         bool
@@ -787,7 +811,9 @@ func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 		{res.Reply, "evil.example", false},
 		{res.Reply, domain + "<script>", false},
 		{res.Reply, strings.Repeat("a", 300), false},
-		{invitation, domain, false},
+		{invitation, inviterDomain, true},
+		{invitation, "evil.example", false},
+		{invitation, inviterDomain + "<script>", false},
 	} {
 		p := mustParseLink(t, c.link)
 		p.HostedBy = c.host
@@ -795,6 +821,13 @@ func TestALinkNamingAHostOtherThanItsSendersDomainIsRefused(t *testing.T) {
 		if (err == nil) != c.ok {
 			t.Errorf("a %s link naming the host %.40q read with %v, want accepted=%v", p.Kind, c.host, err, c.ok)
 		}
+	}
+	// A key spelled in another case, which Go's decoder would match and the link's page would not, is
+	// no link either, so that the page and the machine never read two hosts from one link.
+	raw, _ := json.Marshal(mustParseLink(t, invitation))
+	sneaky := strings.Replace(string(raw), "{", `{"H":"`+inviterDomain+`",`, 1)
+	if _, _, err := parseLink(signBase(domain) + "/i#" + base64.RawURLEncoding.EncodeToString([]byte(sneaky))); err == nil {
+		t.Error("an invitation naming its host under a key in another case was read")
 	}
 }
 

@@ -682,7 +682,7 @@ function read(path){
       parts.push(button('Invite a colleague by link',()=>{inviteOpen=true; renderInvite(); const f=document.getElementById('inviteName'); if(f) f.focus();}));
     }
     waiting.forEach(w=>{
-      const p=node('p','Invited '+w.for+' by link, waiting for their reply. ');
+      const p=node('p','Invited '+w.for+' by link. No reply to it is confirmed, and it stays open until you cancel it. ');
       p.append(button('Cancel the invitation',()=>post('/link/cancel',{invitation:w.invitation}).then(refreshWaiting)));
       parts.push(p);
     });
