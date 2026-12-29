@@ -253,7 +253,10 @@ var taskAskWait = 15 * time.Second
 var startTaskDaemon = startDaemon
 
 // runStart sets cogmer up without making a room, which every way in offers beside the room command
-// it names first (D-432, every way in to cogmer on a computer names the room command first): a
+// it names first (D-432, every way in to cogmer on a computer names the room command first). The
+// start command is the one named first where a room of the user's own is not their next step:
+// adding a machine to an identity that exists, a machine whose identity exists, a user a colleague
+// invited, and a Codex session whose hooks have not run. A
 // machine with no identity is sent to the page that makes one, a cloud task with no identity prints
 // the link where the user's passkey approves it (D-388, a command in a cloud task
 // with no identity runs once the user approves the task on the link it prints), and a computer whose identity exists opens the same

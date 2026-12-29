@@ -907,6 +907,11 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
+A command that creates a room, typed before the identity exists, is not run when the tap that makes the identity also
+accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
+so that a user who came to join a colleague's room is shown the reply to send and the wait to be let
+in rather than a room nobody else is in.
+
 When the page has made the identity, or added the machine to it, and no such command is waiting, the
 page shows the steps to working with a colleague, making a room, inviting a colleague and letting them
 in, with only the next one open, and moves on by itself as the user takes each, so that a user whose
@@ -1021,6 +1026,11 @@ approve without wading through keys while every value the passkey signs is still
 While the browser's passkey prompt is open, the page's button does nothing and the page says to
 answer the prompt in the window the browser opened, so that a user who looks back at the page knows
 where the next step is.
+
+Every page where the passkey answers or signs that no other paragraph of this section describes keeps
+what it discloses below its action and behind one closed control: who serves it, who sees the user's
+network address and what it sends, so that a user
+who uses their passkey anywhere can find who sees what without reading through it first.
 
 The daemon's page, on a machine with no identity, opens with a heading naming the kind of computer
 the machine is and one sentence saying what the passkey does for the user, then the machine's name

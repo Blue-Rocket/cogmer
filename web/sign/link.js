@@ -16,6 +16,11 @@ const { ViewConn } = window.cogmerPoll;
 const SITE = siteOf(location.hostname);
 const RELAY = 'wss://' + location.host + '/.cogmer/relay';
 const START = 'https://' + SITE + '/start';
+// The page's paragraphs on who serves it name the domain it is served at, which it is written with as
+// cogmer's (D-428, the passkey pages put the action first, and what they disclose below it behind
+// one control).
+for (const c of document.querySelectorAll('code.domain')) c.textContent = SITE;
+for (const c of document.querySelectorAll('code.sign')) c.textContent = location.hostname;
 const ASK_WITHIN = 8000;
 const MACHINES = 4;
 // LET_IN_EVERY is how often the page of an accepted invitation asks whether the user is let in.

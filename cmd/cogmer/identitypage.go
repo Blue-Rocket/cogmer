@@ -611,9 +611,18 @@ func (d *Daemon) becomeUser(user, display string, chain Chain) error {
 	d.tls.reset()
 	// A command typed before the identity existed runs now, once the lock this holds is let go
 	// (D-394, a command typed on a computer before the identity exists runs once the identity is
-	// made).
+	// made). A first run that also accepted an invitation drops a kept create first, so that the
+	// create is dropped only once the identity is made and kept whenever making it fails
+	// (dropKeptCreate).
 	if !d.isTask() {
-		go d.completePendingCommand()
+		accepts := chain.Custody != nil && chain.Custody.Assertion != nil && chain.Custody.Assertion.FirstRun != nil &&
+			chain.Custody.Assertion.FirstRun.Accepts != ""
+		go func() {
+			if accepts {
+				d.dropKeptCreate()
+			}
+			d.completePendingCommand()
+		}()
 	}
 	return nil
 }

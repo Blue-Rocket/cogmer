@@ -220,7 +220,31 @@ custodyButton.type = 'button';
 custodyButton.textContent = 'Sign with my passkey';
 custodyButton.style.cssText = signInButton.style.cssText;
 custodyButton.hidden = true;
-banner.append(bannerText, signInButton, finishButton, custodyButton);
+// finishAbout is what the step that finishes setting the machine up discloses, beneath its button,
+// under the headings the other passkey pages use and inside one control that is closed when the step
+// is offered, since the passkey answers the account service's challenge here, on this page (D-428,
+// the passkey pages put the action first, and what they disclose below it behind one control).
+const finishAbout = document.createElement('details');
+finishAbout.className = 'about';
+finishAbout.id = 'finishAbout';
+finishAbout.style.cssText = 'text-align:left;max-width:38rem;margin:.5em auto 0';
+finishAbout.hidden = true;
+{
+  const part = (tag, text) => {
+    const e = Object.assign(document.createElement(tag), { textContent: text });
+    if (tag === 'h2') e.style.cssText = 'font-size:14px;margin:.6em 0 .2em';
+    return e;
+  };
+  finishAbout.append(
+    part('summary', 'About this step: who serves this page and what they can see'),
+    part('h2', 'Your passkey'),
+    part('p', 'Your identity is a passkey for ' + DOMAIN + ', which your device makes and keeps, and which syncs to your other devices when it is saved in a store that syncs. Nobody, cogmer included, can copy it. On this page your passkey answers one challenge from the account service of ' + DOMAIN + ', which shows only that you hold it, and signs nothing your machines keep.'),
+    part('h2', 'Who sees your network address'),
+    part('p', 'Whoever runs ' + DOMAIN + ' serves this page and its account service, and sees your network address.'),
+    part('h2', 'What this page sends'),
+    part('p', 'This page sends the account service of ' + DOMAIN + ' your machine\u2019s signed records, the record your passkey signed of where it runs, your passkey\u2019s identifier and its answer to the challenge, so that its operator certifies this machine as one it hosts for you.'));
+}
+banner.append(bannerText, signInButton, finishButton, custodyButton, finishAbout);
 // custodyOffer is what the banner says while the machine waits for the passkey to sign where it
 // runs, which stays in place of an empty banner or an offer to sign in, since signing it needs no
 // sign-in.
@@ -231,6 +255,7 @@ function say(text, offer) {
   bannerText.textContent = text || '';
   signInButton.hidden = offer !== 'signin';
   finishButton.hidden = offer !== 'finish';
+  if (finishAbout.hidden !== (offer !== 'finish')) { finishAbout.hidden = offer !== 'finish'; finishAbout.open = false; }
   custodyButton.hidden = offer !== 'custody';
   banner.hidden = !text;
 }
