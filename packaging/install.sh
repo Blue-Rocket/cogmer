@@ -21,6 +21,16 @@
 # input, and a command that read it would swallow the rest of the script.
 set -u
 
+# --install-only installs and does nothing more: no session is started and no page opened, for a user
+# whose invitation's page gives them the join command to paste into the session they want in the room,
+# which opens the page that makes their identity itself (D-466, a join sent before being let in).
+install_only=
+case "${1:-}" in
+  --install-only) install_only=1 ;;
+  "") ;;
+  *) printf '%s\n' "usage: install.sh [--install-only]" >&2; exit 2 ;;
+esac
+
 # scripts/publish.sh sets marketplace to the repository it publishes this script to, and start_page
 # to the start page of the domain the plugin there names, so the script installs the plugin
 # published beside it (D-427, the install script is published at the root of the distribution
@@ -200,14 +210,19 @@ LIST
 # start command opens the same page with no room waiting. `claude -p` shows no hook's line, so
 # COGMER_KEEP_INSTALL_NOTICE leaves the line that says the install finished for your next
 # Claude Code session.
-if has claude; then
+if [ -n "$install_only" ]; then
+  echo
+  echo "cogmer is installed. Start a new Claude Code session in the folder you work in, or a new Codex"
+  echo "session, and paste the join command from your invitation's page there. A session started before"
+  echo "this install has no cogmer commands."
+elif has claude; then
   echo
   echo "Starting cogmer with one Claude Code session."
   if (cd "$HOME" && COGMER_KEEP_INSTALL_NOTICE=1 claude -p /cogmer:start < /dev/null); then
     echo
     echo "Once your passkey has made your identity on the page that opened, start claude in the"
-    echo "folder you work in and send /cogmer:room-create there. If a colleague invited you, send"
-    echo "nothing yet: once they let you in, the invitation's page names the room to join."
+    echo "folder you work in and send /cogmer:room-create there. If a colleague invited you, make no"
+    echo "room: paste the join command from their invitation's page into the session you want instead."
   else
     echo
     echo "That session did not finish. If Claude Code asked you to log in, start claude in the"
@@ -219,13 +234,22 @@ if [ "$codex_bin" = codex ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
   echo "for you. Start codex, run /hooks, review cogmer's hooks and trust them. Then, in a new"
-  echo "session in the folder you work in, run \$cogmer room-create."
+  if [ -n "$install_only" ]; then
+    echo "session in the folder you work in, paste the join command from your invitation's page."
+  else
+    echo "session in the folder you work in, run \$cogmer room-create."
+  fi
   echo "Codex asks you to trust them again after each update of cogmer, with /hooks."
 elif [ -n "$codex_bin" ]; then
   echo
   echo "Codex runs cogmer's hooks only once you trust them, and this script does not trust them"
   echo "for you. In the app, open Settings, then Hooks, review cogmer's hooks and trust them. Then"
-  echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer room-create there."
+  if [ -n "$install_only" ]; then
+    echo "switch the app to Codex, start a new chat on this computer, and paste the join command from"
+    echo "your invitation's page there."
+  else
+    echo "switch the app to Codex, start a new chat on this computer, and run \$cogmer room-create there."
+  fi
   echo "A ChatGPT chat cannot run cogmer, since it runs in OpenAI's cloud."
   echo "Codex asks you to trust them again after each update of cogmer, in the same place."
 fi

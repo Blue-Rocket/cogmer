@@ -121,14 +121,17 @@ func (m *Membership) SessionPaused(sessionID string) bool {
 	return err != nil || at.Valid
 }
 
-// WithholdPrompt records the prompt a paused session took, whose answer is never sent.
+// WithholdPrompt records a prompt whose answer is never sent: one a paused session took, or the one
+// at which a waiting session joined its room (D-466, a session whose user sent the join with an
+// invitation joins the room once let in). It records nothing about whether the session is
+// paused, which only paused_at says.
 func (m *Membership) WithholdPrompt(sessionID, promptID string) error {
 	_, err := m.db.Exec(`UPDATE session_rooms SET withheld_prompt = ? WHERE session_id = ?`, promptID, sessionID)
 	return err
 }
 
-// PromptWithheld reports whether a prompt is the one a session last took while paused. A database
-// that cannot be read answers that it is.
+// PromptWithheld reports whether a prompt is the one a session last withheld, while paused or by
+// joining at it. A database that cannot be read answers that it is.
 func (m *Membership) PromptWithheld(sessionID, promptID string) bool {
 	if promptID == "" {
 		return false
@@ -352,10 +355,14 @@ func (d *Daemon) handleSharing(pause bool) http.HandlerFunc {
 			return
 		}
 		var err error
+		was := d.members.SessionPaused(sid)
 		if pause {
 			_, err = d.members.PauseSession(sid)
 		} else {
 			_, err = d.members.ResumeSession(sid)
+		}
+		if err == nil {
+			d.pageSharing.note(sid, was)
 		}
 		d.notify()
 		var already *AlreadyPausedError

@@ -81,6 +81,16 @@ passkey up first if they have none, that the command completes by itself once th
 page shows this session's rooms only once their passkey signs them in there, so the link alone reads
 nothing. Do not run the command again.
 
+If the output says that this session joins the room by itself once the colleague lets the user in,
+say so in one or two lines: the session joins at the user's first message after being let in, no
+other session of theirs does, the message that joins it is not shared with the room, and if they
+close this session first, nothing joins and they send the join command with the room's name in the
+session they want. Do not run the command again for it, and do not suggest making a room.
+
+If the output says this session has been in another room and so will not join the invited room,
+relay that, and say that once they are let in they send the join command with the room's name in
+another session.
+
 If the output says it opened an invitation's page, or gives the page's address, give an address
 whole, on a line of its own, and say in a sentence that the user confirms the invitation there
 with their passkey, which gives them the reply link to send back the same way the invitation

@@ -121,6 +121,7 @@ func pageShows(t *testing.T, node string, st identityState, result identityResul
 	files := map[string]string{
 		"identity.html": identityPageSrc, "state.json": string(raw), "run.cjs": machinesPageRunner,
 		"machines.mjs": string(mustRead(t, "../../web/hosted/machines.js")), "hosted.json": string(hostedRaw), "run.mjs": hostedMachinesRunner,
+		"distribution.js": string(mustRead(t, "../../web/view/distribution.js")),
 	}
 	for f, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte(body), 0o600); err != nil {

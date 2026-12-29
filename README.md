@@ -229,8 +229,8 @@ page gives them a reply link to send back the same way. Giving the link to `/cog
 opens the same page, or prints its address in a cloud session, and confirms nothing by itself. When
 you open the reply, or give it to `/cogmer:peer-pair`, and confirm with your passkey that it came
 from Ben, Ben is verified and admitted, and the room is offered to Ben's machines. Someone new to
-cogmer starts from the same link: the page sets up their identity first, and the same tap accepts
-the invitation.
+cogmer starts from the same link: the page sets up their identity first, and the passkey's second
+tap, which signs for the new identity, also accepts the invitation.
 
 This is how you and a colleague verify each other, once: it shows the key each of you received
 is the other's, and not one substituted on the way. Your passkey confirms each link on its page,

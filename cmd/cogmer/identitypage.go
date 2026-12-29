@@ -163,9 +163,9 @@ type identityState struct {
 	// own domain's relay, which forwards to that domain's relay).
 	WakeHost  string `json:"wakeHost"`
 	RelayHost string `json:"relayHost"`
-	// Install is the line that installs cogmer on another computer from the repository this
-	// machine's plugin is published from, and empty when the plugin named none (D-437, the
-	// machines page gives the line that installs the plugin from its own distribution repository).
+	// Install is the line that installs cogmer on another computer from the distribution the user's
+	// domain publishes, and empty when this machine knows none (D-437, the machines page gives the
+	// line that installs the plugin from its own distribution repository).
 	Install string `json:"install,omitempty"`
 	// OfferHosted is true when the page offers a hosted machine, at AccountPage, the account service
 	// of the user's domain: for a passkey user none of whose machines is hosted, on a machine that is
@@ -237,6 +237,11 @@ type nextStepView struct {
 	// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told
 	// before admitting them).
 	Runs string `json:"runs,omitempty"`
+	// Session is, at "offered" and "accepted", where the session here that sent the join command with
+	// the invitation stands, and SessionRoom the room it has been in when that is another, as an
+	// accepted invitation's page says (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
+	Session     string `json:"session,omitempty"`
+	SessionRoom string `json:"sessionRoom,omitempty"`
 }
 
 // colleagueRuns is where colleague u's machine runs as far as this machine knows: "hosted" when a
@@ -274,6 +279,31 @@ func installLine(repo string) string {
 	return "curl -fsSL https://raw.githubusercontent.com/" + repo + "/main/install.sh | sh"
 }
 
+// domainDistribution is the distribution the user's domain publishes, as this daemon last read its
+// release document (D-468, each domain publishes the distribution its users install from beside the
+// newest release's version), and otherwise the repository this machine's plugin is published from,
+// when the plugin named one. A hosted machine has no plugin, so it names a distribution only once it
+// has read its domain's document.
+func (d *Daemon) domainDistribution() distribution {
+	if dist := d.newest.distribution(); dist.Marketplace != "" {
+		return dist
+	}
+	repo := os.Getenv(distributionVar)
+	if installLine(repo) == "" {
+		return distribution{}
+	}
+	return distribution{Marketplace: repo, Installer: "https://raw.githubusercontent.com/" + repo + "/main/install.sh"}
+}
+
+// install is the line that installs cogmer on another computer of the user's from dist, or "" when
+// dist names none.
+func (dist distribution) install() string {
+	if dist.Installer == "" {
+		return ""
+	}
+	return "curl -fsSL " + dist.Installer + " | sh"
+}
+
 // machineKind names the kind of computer a machine on the system goos is, for the identity page's
 // heading, and "" for a machine that is not on a computer its user sits at, a cloud session's or
 // a hosted one, and for a system it does not name, which the page calls "this computer".
@@ -306,7 +336,7 @@ func (d *Daemon) identityState() identityState {
 	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isTask()}
 	st.Kind = machineKind(runtime.GOOS, st.Cloud || hostingStamp(d.homeDirectory()) != "")
 	st.WakeHost, st.RelayHost = wakeHostOf(d.domain()), relayHostOf(relayBaseURL(d.domain()))
-	st.Install = installLine(os.Getenv(distributionVar))
+	st.Install = d.domainDistribution().install()
 	if !st.Cloud {
 		st.Pending = d.pendingView()
 	}
@@ -347,13 +377,17 @@ func (d *Daemon) identitySteps(now time.Time) nextStepView {
 			sort.Slice(offers, func(i, j int) bool { return offers[i].RoomName < offers[j].RoomName })
 			o := offers[0]
 			r, held := d.members.RoomByID(o.RoomID)
-			return nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName, Kept: held && r.kept()}
+			v := nextStepView{Step: "offered", Name: d.members.ShownAs(o.Host), Room: o.RoomName, Kept: held && r.kept()}
+			v.Session, v.SessionRoom = d.waitingSessionState(o.RoomID, o.Host, now)
+			return v
 		}
 		// A user who accepted a colleague's invitation by link here waits for the colleague to let them
 		// in (D-464, accepting an invitation by link is a pending join).
 		if _, confirmed := d.linksWaiting(now); err == nil && len(confirmed) > 0 {
 			sort.Slice(confirmed, func(i, j int) bool { return confirmed[i].RoomName < confirmed[j].RoomName })
-			return nextStepView{Step: "accepted", Name: confirmed[0].From, Room: confirmed[0].RoomName}
+			v := nextStepView{Step: "accepted", Name: confirmed[0].From, Room: confirmed[0].RoomName}
+			v.Session, v.SessionRoom = d.waitingSessionState(confirmed[0].Room, "", now)
+			return v
 		}
 		return nextStepView{Step: "room"}
 	}

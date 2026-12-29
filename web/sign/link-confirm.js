@@ -34,14 +34,29 @@ export function question(link) {
   return 'Add ' + (link.name || 'a colleague') + ' to your room?';
 }
 
+// openedAt splits what follows # in the page's address into the link's fragment and the machine that
+// opened the page, which the join command on a computer names after the link, so that the invitation
+// is accepted on the machine where the session that asked to join waits (D-466, a session whose user
+// sent the join with an invitation before being let in joins the room once let in). A link's fragment
+// is base64url, which holds no &, so whatever follows the first & is the opener's.
+export function openedAt(hash) {
+  const at = hash.indexOf('&');
+  if (at < 0) return { fragment: hash, opener: '' };
+  const opener = new URLSearchParams(hash.slice(at + 1)).get('machine') || '';
+  return { fragment: hash.slice(0, at), opener: opener.startsWith('ed25519:') ? opener : '' };
+}
+
 // askOrder is the order in which the page asks the machines a browser remembers, the latest first
-// and at most four of them, with the machine a reply names first when the browser remembers it,
-// since a reply is confirmed only on the machine that made its invitation, whether that is a
-// computer or a hosted machine.
-export function askOrder(machines, link, most = 4) {
+// and at most four of them, with one machine first when the browser remembers it: for a reply, the
+// machine the reply names, since a reply is confirmed only on the machine that made its invitation,
+// whether that is a computer or a hosted machine, and for an invitation, the machine that opened the
+// page, opener, so that the invitation is accepted where the session that asked to join waits. A
+// machine the browser does not remember is never asked, whatever an address names.
+export function askOrder(machines, link, most = 4, opener = '') {
   const order = machines.slice(-most).reverse();
-  if (link.kind !== 'r' || !machines.includes(link.machine)) return order;
-  return [link.machine, ...order.filter((m) => m !== link.machine)];
+  const first = link.kind === 'r' ? link.machine : opener;
+  if (!first || !machines.includes(first)) return order;
+  return [first, ...order.filter((m) => m !== first)];
 }
 
 // linkOpening is the first line of the session with one of the user's machines.

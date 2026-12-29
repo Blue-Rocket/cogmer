@@ -3,7 +3,7 @@
 // links a daemon made in the environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readLink, question, askOrder, confirmation, checkAcceptance } from './link-confirm.js';
+import { readLink, question, askOrder, openedAt, confirmation, checkAcceptance } from './link-confirm.js';
 
 const env = process.env;
 const frag = (u) => u.slice(u.indexOf('#') + 1);
@@ -43,4 +43,18 @@ test('the page asks the machine a reply names first, when the browser remembers 
   assert.deepEqual(askOrder(others, reply), ['ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
   assert.deepEqual(askOrder([reply.machine, ...others], reply), [reply.machine, 'ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
   assert.deepEqual(askOrder([...others, inv.machine], inv), [inv.machine, 'ed25519:e', 'ed25519:d', 'ed25519:c']);
+});
+
+test('the page asks the machine that opened an invitation first, only when the browser remembers it', () => {
+  const inv = readLink(frag(env.COGMER_TEST_INVITATION));
+  const reply = readLink(frag(env.COGMER_TEST_REPLY));
+  const others = ['ed25519:a', 'ed25519:b', 'ed25519:c', 'ed25519:d', 'ed25519:e'];
+  assert.deepEqual(askOrder(others, inv, 4, 'ed25519:a'), ['ed25519:a', 'ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
+  assert.deepEqual(askOrder(others, inv, 4, 'ed25519:z'), ['ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
+  assert.deepEqual(askOrder([reply.machine, ...others], reply, 4, 'ed25519:a'), [reply.machine, 'ed25519:e', 'ed25519:d', 'ed25519:c', 'ed25519:b']);
+  const f = frag(env.COGMER_TEST_INVITATION);
+  assert.deepEqual(openedAt(f), { fragment: f, opener: '' });
+  assert.deepEqual(openedAt(f + '&machine=' + encodeURIComponent('ed25519:a')), { fragment: f, opener: 'ed25519:a' });
+  assert.deepEqual(openedAt(f + '&machine=other:a'), { fragment: f, opener: '' });
+  assert.equal(readLink(openedAt(f + '&machine=ed25519%3Aa').fragment).invitation, inv.invitation);
 });

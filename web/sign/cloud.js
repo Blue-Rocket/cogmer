@@ -18,6 +18,7 @@ import { keyIn, askChallenge, signSignIn, sendSignIn, challengeExpiry } from './
 import { makePageKey, proof } from './session.js';
 import { askTask, checkTaskAsk, shown as shownTask, signTask, sendTask, signInFor, roomLookup, foundRoom, keptApproval } from './cloud-task.js';
 import { pending, known, pendingTaskRecord, pendingApproval, pendingJoin, pendingSignIn } from './memory.js';
+import { readDistribution, copyButton } from './distribution.js';
 
 const { ViewConn, showImages: showImagesBy } = window.cogmerPoll;
 
@@ -171,12 +172,34 @@ const startLink = element('a', '', 'the start page');
 startLink.href = 'https://' + SITE + '/start';
 const startLine = element('p', 'margin:0');
 startLine.append('Or follow ', startLink, '.');
+// The commands that add cogmer in Claude Code name the marketplace this domain publishes, which the
+// page reads from the release document its own origin serves, since the page is the same files on
+// every domain and names none (D-468, each domain publishes the distribution its users install from
+// beside the newest release's version). Until it has one, and when it has none, the steps send the
+// user to the start page, which names it.
+const addSteps = element('div', '');
+addSteps.hidden = true;
+const noAddSteps = element('p', 'margin:0 0 .25em');
+const noAddStart = element('a', '', 'the start page');
+noAddStart.href = 'https://' + SITE + '/start';
+noAddSteps.append('On your computer, add cogmer to Claude Code as ', noAddStart, ' says, then run /cogmer:start in a new session there, which makes your passkey.');
 computerSteps.append(
-  element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
-  element('pre', 'margin:0 0 .5em;white-space:pre-wrap', '/plugin marketplace add Blue-Rocket/cogmer-plugin\n/plugin install cogmer@blue-rocket'),
+  addSteps,
+  noAddSteps,
   element('p', 'margin:0 0 .25em', 'The passkey you make there approves this cloud session too, and the cloud session starts sharing when you open this page again.'),
   startLine,
 );
+readDistribution().then((dist) => {
+  if (!dist) return;
+  const commands = '/plugin marketplace add ' + dist.marketplace + '\n/plugin install cogmer@blue-rocket';
+  addSteps.append(
+    element('p', 'margin:0 0 .25em', 'On your computer, in a Claude Code session, run these two commands one at a time, then run /cogmer:start in a new session there, which makes your passkey:'),
+    element('pre', 'margin:0 0 .25em;white-space:pre-wrap', commands),
+    copyButton(commands),
+  );
+  addSteps.hidden = false;
+  noAddSteps.hidden = true;
+});
 const ownLine = element('p', 'margin:.75em 0 0;font-size:14px');
 ownLine.append(ownComputer, ': no operator holds your rooms, and your cloud sessions share only while that computer is on.');
 firstTime.append(

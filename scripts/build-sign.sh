@@ -11,7 +11,8 @@
 # The signing page needs no build step: it is the files of web/sign/ but its tests, with its fonts
 # under fonts/. The cloud session's page is the view as scripts/build-hosted.sh builds it, with
 # the same policy, and with web/sign/cloud.js at the place the hosted page's own script goes, beside the relay client,
-# poll.js and the sign-in of session.js that page uses. The build reads only files of this tree
+# poll.js, the sign-in of session.js and the reading of the domain's distribution, distribution.js,
+# that page uses. The build reads only files of this tree
 # and writes only text it copies or fixed lines, so the same commit builds the same bytes on any
 # machine, whose hashes release.sh publishes in plugin/sign-checksums.txt (D-349, each release
 # publishes the hashes of a hosted user's page and of the signing pages).
@@ -42,7 +43,7 @@ if [ "$(grep -cxF -- "$hook" "$work/hosted/index.html")" != 1 ]; then
 fi
 awk -v hook="$hook" '$0 == hook { print "<script type=\"module\" src=\"cloud.js\"></script>"; next } { print }' \
   "$work/hosted/index.html" > "$out/cloud.html"
-for f in view.css view.js poll.js relay-client.js session.js; do
+for f in view.css view.js poll.js relay-client.js session.js distribution.js; do
   cp "$work/hosted/$f" "$out/$f"
 done
 echo "built the signing page and the cloud session's page into $out"

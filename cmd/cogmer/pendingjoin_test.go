@@ -631,7 +631,7 @@ func TestBeingLetInIsAnnouncedUntilASessionOfTheColleaguesIsInTheRoom(t *testing
 }
 
 // A hosted machine that accepts an invitation before its operator's certificates reach it, as a new
-// hosted machine does when the tap that made its identity accepted the invitation, is said to be
+// hosted machine does when the tap that signed for its identity accepted the invitation, is said to be
 // hosted from that first answer, by the custody record its user's passkey signed, so that the reply's
 // page says from the start how to bring Claude in on a hosted machine, and names no page on a
 // computer (D-464, accepting an invitation by link is a pending join).
@@ -683,8 +683,9 @@ func TestAHostedMachinesReplySaysSoAndTheInvitingUserIsToldBeforeAdmitting(t *te
 			}
 			a.use(t)
 			line := "Ben's machine is hosted by " + domain + "."
-			if ask := a.d.previewLink(reply, now); slices.Contains(ask.Notes, line) != hosted {
-				t.Errorf("confirming the reply says %q, want the line %q only for a hosted machine", ask.Notes, line)
+			meaning := "That means the newest turns of " + room.RoomName + ", yours included, are kept on a server the operator of " + domain + " runs, and that operator can read them."
+			if ask := a.d.previewLink(reply, now); slices.Contains(ask.Notes, line) != hosted || slices.Contains(ask.Notes, meaning) != hosted {
+				t.Errorf("confirming the reply says %q, want the lines %q and %q only for a hosted machine", ask.Notes, line, meaning)
 			}
 			added, err := a.d.actOnLink(reply, now)
 			if err != nil {

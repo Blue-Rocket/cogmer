@@ -29,35 +29,80 @@ const releaseDocPath = "/release.json"
 // releaseCheckEvery is how often a daemon reads the document.
 const releaseCheckEvery = 6 * time.Hour
 
-// maxReleaseDoc bounds the document, which is one short field.
+// maxReleaseDoc bounds the document, which is a few short fields.
 const maxReleaseDoc = 4 << 10
 
-// releaseDoc is the document: {"version": "0.11.2"}, the newest release's version as dotted
-// numbers. Any other field is read past, so that a field added later breaks no daemon.
+// releaseDoc is the document: the newest release's version as dotted numbers, and the distribution
+// the domain's users install from, the repository they add as their marketplace and the address of
+// the install script at its root (D-468, each domain publishes the distribution its users install
+// from beside the newest release's version), such as {"version": "0.11.2", "marketplace":
+// "Blue-Rocket/cogmer-plugin", "installer":
+// "https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh"}. Any other field is
+// read past, so that a field added later breaks no daemon, and a daemon that reads only the version
+// reads a document that names a distribution as it reads one that does not.
 type releaseDoc struct {
-	Version string `json:"version"`
+	Version     string `json:"version"`
+	Marketplace string `json:"marketplace"`
+	Installer   string `json:"installer"`
+}
+
+// distribution is the distribution a domain's release document names, or none.
+type distribution struct {
+	Marketplace string
+	Installer   string
 }
 
 // releaseDocURL is where this daemon reads the document: id.<domain>, its user's domain's (D-401,
 // a daemon reaches its user's domain only at names under it).
 func releaseDocURL(domain string) string { return idBase(domain) + releaseDocPath }
 
-// parseReleaseDoc reads the document and refuses a version that is not dotted numbers.
-func parseReleaseDoc(body []byte) (string, error) {
+// parseReleaseDoc reads the document and refuses a version that is not dotted numbers. The
+// distribution is taken only when releaseDistribution takes it, and a document whose distribution
+// is not taken still gives its version, so that a domain whose document names none, or names one
+// wrong, still says when a plugin is older.
+func parseReleaseDoc(body []byte) (string, distribution, error) {
 	var doc releaseDoc
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return "", fmt.Errorf("not a release document: %w", err)
+		return "", distribution{}, fmt.Errorf("not a release document: %w", err)
 	}
+	// Go's decoding matches a field's name in any case, and a page's JSON.parse only its exact name,
+	// so the distribution is read again by exact names, so that the daemon's pages and the pages that
+	// read the document themselves name the same one.
+	var exact map[string]json.RawMessage
+	_ = json.Unmarshal(body, &exact)
+	doc.Marketplace, doc.Installer = "", ""
+	_ = json.Unmarshal(exact["marketplace"], &doc.Marketplace)
+	_ = json.Unmarshal(exact["installer"], &doc.Installer)
 	if versionNumbers(doc.Version) == nil {
-		return "", fmt.Errorf("the release document names the version %q, which is not dotted numbers", doc.Version)
+		return "", distribution{}, fmt.Errorf("the release document names the version %q, which is not dotted numbers", doc.Version)
 	}
-	return doc.Version, nil
+	dist, _ := releaseDistribution(doc.Marketplace, doc.Installer)
+	return doc.Version, dist, nil
 }
 
-// newestRelease is the newest release's version as the daemon last read it.
+// releaseDistribution takes a distribution only when its marketplace is a GitHub repository written
+// as owner/name, whose name is not dots alone, and its installer is the address of the install
+// script at the root of that repository's main branch on GitHub's raw file host (D-427, the install
+// script is published at the root of the distribution repository with each release). A page shows
+// the installer as a line its user runs in a terminal, so nothing else is taken from the document.
+// The pages that read the document themselves check it the same way (web/view/distribution.js).
+func releaseDistribution(marketplace, installer string) (distribution, bool) {
+	name := marketplace[strings.Index(marketplace, "/")+1:]
+	if !distributionRepo.MatchString(marketplace) || name == "." || name == ".." {
+		return distribution{}, false
+	}
+	if installer != "https://raw.githubusercontent.com/"+marketplace+"/main/install.sh" {
+		return distribution{}, false
+	}
+	return distribution{Marketplace: marketplace, Installer: installer}, true
+}
+
+// newestRelease is the newest release's version and the domain's distribution as the daemon last
+// read them.
 type newestRelease struct {
 	mu      sync.Mutex
 	version string
+	dist    distribution
 }
 
 func (n *newestRelease) set(v string) {
@@ -70,6 +115,18 @@ func (n *newestRelease) get() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.version
+}
+
+func (n *newestRelease) setDistribution(d distribution) {
+	n.mu.Lock()
+	n.dist = d
+	n.mu.Unlock()
+}
+
+func (n *newestRelease) distribution() distribution {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.dist
 }
 
 // fetchNewestRelease reads the document once.
@@ -93,11 +150,12 @@ func (d *Daemon) fetchNewestRelease(ctx context.Context, client *http.Client, ur
 	if len(body) > maxReleaseDoc {
 		return errors.New("the release document is longer than it can be")
 	}
-	v, err := parseReleaseDoc(body)
+	v, dist, err := parseReleaseDoc(body)
 	if err != nil {
 		return err
 	}
 	d.newest.set(v)
+	d.newest.setDistribution(dist)
 	return nil
 }
 

@@ -223,10 +223,10 @@ func TestTheInstallScriptRunsOnlyEachHostsOwnInstallCommands(t *testing.T) {
 			// The script ends by naming the room command, the first command the start page gives a new
 			// user, in each host's form: the Claude Code session it ran opened the page, and a room is
 			// made in a session the user works in (D-432).
-			// A user a colleague invited is told to send nothing yet, since a room of their own is not
+			// A user a colleague invited is told to make no room and to paste the join command, since a room of their own is not
 			// what they came for.
 			if hasClaude := hosts[0] == "claude"; strings.Contains(out, "send /cogmer:room-create there") != hasClaude ||
-				strings.Contains(out, "If a colleague invited you, send\nnothing yet") != hasClaude {
+				strings.Contains(out, "If a colleague invited you, make no\nroom: paste the join command") != hasClaude {
 				t.Errorf("with %s, the lines naming /cogmer:room-create and what an invited user does were printed %v, want %v:\n%s", name, !hasClaude, hasClaude, out)
 			}
 			if strings.Contains(out, "run $cogmer room-create") != hasCodex || strings.Contains(out, "$cogmer start") {
@@ -679,4 +679,43 @@ func TestTheInstallScriptTurnsOnCodexsFeatureForAskingOnlyWhenItIsOff(t *testing
 			r.leftNothing(t)
 		})
 	}
+}
+
+// With --install-only, as an invitation's page gives it, the script installs cogmer through each
+// host's own commands and does nothing more: it starts no session, opens no page and names no room
+// command, and says to paste the join command into a new session (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in). Piped to a shell, the flag reaches it after sh -s --.
+func TestTheInstallScriptWithInstallOnlyStartsNoSession(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	r := newInstallRun(t, "claude", "codex")
+	script, err := os.ReadFile(installScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bash, "-s", "--", "--install-only")
+	cmd.Stdin = bytes.NewReader(script)
+	cmd.Dir = r.cwd
+	cmd.Env = []string{"PATH=" + r.stubs, "HOME=" + r.home, "TMPDIR=" + r.tmp, "STUB_LOG=" + r.log}
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("the script failed: %v\n%s%s", err, o.String(), e.String())
+	}
+	got, _ := r.calls(t)
+	var want []string
+	for _, c := range expectedInstallCalls(t, "claude", "codex") {
+		if c != "claude -p /cogmer:start" {
+			want = append(want, c)
+		}
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("with --install-only the script ran\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+	out := o.String()
+	if strings.Contains(out, "room-create") || !strings.Contains(out, "paste the join command") {
+		t.Errorf("with --install-only the script said:\n%s", out)
+	}
+	r.leftNothing(t)
 }

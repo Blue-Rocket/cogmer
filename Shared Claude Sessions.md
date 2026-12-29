@@ -907,8 +907,17 @@ A command that creates or joins a room, typed before the identity exists, comple
 for the session that typed it once the user has made the identity in the page, and the page shows
 what it did, so that the user does not type it a second time.
 
-A command that creates a room, typed before the identity exists, is not run when the tap that makes the identity also
-accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
+A join command given an invitation link, typed before the identity exists, opens the page with the
+invitation carried in, and the page's first screen names the invitation by who sent it and its room.
+The passkey's tap that signs for the new identity, after the tap that makes the passkey, also accepts
+the invitation, and the command is not run then:
+the session that typed it joins the room once the inviting user lets the user in, so that a user
+invited to a colleague's room types one command and sends no second one. On a machine added to an
+identity that exists, where no such tap accepts the invitation, the page sends the user to the
+invitation's page to accept it.
+
+A command that creates a room, typed before the identity exists, is not run when the tap that signs for the identity
+also accepts a colleague's invitation, and the command says so when it is kept, with what to do instead,
 so that a user who came to join a colleague's room is shown the reply to send and the wait to be let
 in rather than a room nobody else is in.
 
@@ -1114,8 +1123,14 @@ their machines apart.
 
 The page listing the user's machines says how to add another computer: install cogmer there, start
 it, continue with the passkey, and keep a machine of theirs on until the new one is listed, with the
-line that installs cogmer from the same place as the user's own plugin to copy, so that a user adding
-a computer has what to type there and a staging or operator's plugin installs its own release.
+line that installs cogmer from the place the user's domain publishes it to copy, so that a user adding
+a computer has what to type there and a user of a staging or operator's domain installs that domain's
+release.
+
+Whenever the user's domain gives the machine no valid place to install from, the machines page gives
+the line that installs cogmer from the place the machine's own plugin came from, and no line when the
+machine has no plugin, so that a user adding a computer is given a working line wherever the machine
+knows one.
 
 When none of the user's machines answers, the new machine's page says so and offers to try again or to go on without them, taking the user's lists from the first of their machines to answer later, so that a user whose other machines are off is not left waiting without knowing why.
 
@@ -2151,17 +2166,20 @@ command given a link opens that page on the opener's own service, or prints its 
 cloud session, and confirms nothing, so that a session whose model a room's content steers cannot
 confirm a link the opener never chose.
 
-Somebody new to cogmer who opens an invitation is offered an identity first, and the one tap that
-signs it also accepts the invitation, so that a colleague's first contact with cogmer can be the
-invitation itself.
+Somebody new to cogmer who opens an invitation is offered an identity first, and the second tap of
+the passkey, which signs for the new identity once the first has made the passkey, also accepts the
+invitation, so that a colleague's first contact with cogmer can be the invitation itself.
 
 Every page between the invitation and that tap says that the invitation, named by who sent it and
 its room, is carried through, and the tap's own page names it the same way, so that a colleague
 accepts an invitation knowing which one.
 
-Somebody new to cogmer who chooses a computer of their own from an invitation is taken to the part
-of the start page for a computer of one's own, so that they do not read past the parts for a
-hosted machine to find it.
+Somebody new to cogmer who chooses a computer of their own from an invitation is shown, in place on
+the invitation's page, two lines, each with a button that copies it: the line that installs cogmer
+that the invitation's domain publishes, which runs in a terminal and does nothing more, for a
+computer without it, and the join command with the invitation's link, in the form for Claude Code
+and the form for Codex, to paste into the session they want in the room. A user invited to a room
+then needs the start page for nothing, and the session that joins is the one they chose.
 
 Once that tap has made the identity, on a hosted machine or on a computer of their own, the
 colleague is shown the reply to send back, with no second confirmation, so that they can send it
@@ -2183,11 +2201,43 @@ theirs, so that the colleague reads what the inviting user wrote on their machin
 session in the room. A colleague who accepted on another of their machines finds the room on that
 machine's pages as let in, with how to bring Claude in.
 
-No session joins a room by accepting an invitation or by being let in, because a session started
-for other work must never be tied to a room. Bringing Claude in is the colleague's one remaining
-step, and the page of the reply, the colleague's pages and the inviting user's page after
+No session joins a room by accepting an invitation or by being let in alone, because a session
+started for other work must never be tied to a room. Bringing Claude in is the colleague's one
+remaining step, and the page of the reply, the colleague's pages and the inviting user's page after
 confirming each say how: on a computer, the join command sent in a session there, and on a hosted
 machine's page, buttons that open Claude Code on the web or Cowork with that command filled in.
+
+A session on a computer where the colleague sent the join command with the invitation's link, before
+being let in, joins the room at its first prompt after the inviting user lets them in, and no other
+session of the colleague's does, so that the session that joins is the one its user asked for. A
+session closed before then never prompts again, so it joins nothing.
+
+The invitation's page that the join command opens asks first the machine where that session waits,
+when the browser has signed for it, so that the invitation is accepted where the session can join
+and a colleague with several machines is not left with a session that waits for nothing.
+
+When the colleague accepts on another of their machines anyway, the session joins nothing, and is told
+once, at its first prompt after its machine sees the colleague let in, that the invitation was not
+accepted on that machine and that the join command with the room's name, sent in that session, joins
+it, naming the colleague's machines that hold the room when its machine knows them. No session then
+waits silently until the invitation expires, and none joins on anything less than the colleague's
+acceptance of that invitation on its own machine.
+
+A session that has been in a room by the time the inviting user lets the colleague in joins none, and
+is told so at its next prompt, with how to join from another session, so that a session never carries
+one room's conversation into another.
+
+The prompt at which a session joins, and its answer, stay out of the room, and the session is told
+that it joined, since the user wrote that prompt before knowing the session was in the room.
+
+The page of the reply and the colleague's machine's page say where the session that sent the join
+command stands: joining once let in, joining at its next prompt with what to do if it was closed, in
+the room, or in another room with how to join from another session, so that the colleague knows
+whether to send the command again.
+
+The leave command sent in that session before it joins ends its request, and the request otherwise
+lasts as long as the invitation can be answered, so that a session the user takes out of rooms stays
+out.
 
 The page of the reply links to the page of the machine that accepted, when that machine is a
 computer the browser is on or a hosted machine of the user's domain, below what the page says and in
@@ -2228,6 +2278,12 @@ user knows what to check before confirming.
 
 Once the inviting user has confirmed a reply on a computer's machine, the reply's page links to the
 room's page on that computer, so that the user is not left on a page with nothing to do.
+
+Once a user lets a colleague in, each session of the user's in the room is told at its next prompt,
+once, that the user let the colleague in and at what time, and whether a session of the colleague's
+has taken part in the room yet, and is told once more when the colleague's first turn reaches it, so
+that the user's assistant never offers to invite a colleague who is already in, nor says they have
+not joined. A session that joined the room after the colleague was let in is told neither.
 
 While a reply is awaited, the inviting user's room status and the room's page say that the
 colleague was invited by link and the reply is awaited, the page with a button that cancels the
@@ -2379,7 +2435,9 @@ Before a room exists, a session is an ordinary agent session: nothing is
 captured, injected or shared. Collaboration is something a user starts, not a state
 they are in.
 
-A session in no room hands cogmer nothing but the commands its user types in it.
+A session in no room hands cogmer nothing but the commands its user types in it. Once its user has
+sent the join command with an invitation's link in it, it also hands cogmer its prompts until it
+joins that room, and cogmer records none of them.
 Installing cogmer then exposes none of a user's other work to it, since that work stays
 with the host until the user starts collaborating.
 
@@ -2468,6 +2526,11 @@ the session, or resumes it when it is paused, and a click does to that session a
 the command typed in it does, so that a user can keep their next turn private without asking in the
 session how, which would itself reach the room.
 
+That page also gives each session of its machine in the room a line under the room's name, by the
+machine and the start of the last prompt the session shared, or saying it has shared no turn yet,
+with the same button, so that a user finds the button without scrolling to the latest turn, and
+before the session has a turn to carry one.
+
 No other page pauses or resumes a session: a hosted page, and a page showing a session that runs on
 another machine, show that the session is paused and offer no button, so that a click never depends
 on which machine serves the page and whether the session's machine is awake.
@@ -2488,7 +2551,8 @@ of them.
 
 The room's page gives beneath the room's name the commands that pause, resume and leave, and the
 pane marks a room whose sessions there are paused, so that a user who would rather type finds the
-commands where the buttons are.
+commands where the buttons are. A page with no button gives the commands as the way to pause, and
+not as a way beside a button, so that it implies no button it lacks.
 
 While a cloud session is asleep, its page's pause and resume buttons are disabled and say that
 pausing works once the session is running, so that a click never seems to pause a session it did not
@@ -2503,10 +2567,22 @@ is never left believing a session private while it shares.
 A pause or a resume is saved in full before the user is told of it, so that a machine's records
 brought back from a copy made after the user was told never hold that session as sharing.
 
+While a session is paused, every prompt it takes tells its assistant that the session is paused,
+that nothing it does is being sent, that prompt and its answer included, and how the user resumes,
+so that the assistant never tells its user that a private turn was shared.
+
+A pause or a resume made on the room's page is told to the session at its next prompt, once, so that
+its assistant does not answer from what it knew before the click. A pause and a resume made on the
+page between two prompts change nothing the session knew, and are told nothing.
+
+What cogmer tells a session about its own sharing, or about who its user let in, is never sent to the
+room, since it is cogmer's words to the user's assistant and not the user's turn.
+
 ## Joining and rejoining
 
-A session joins a room by accepting an invitation, or, when the room is already in the
-user's room list (section 6), by naming it. A session that joins a room already in
+A session joins a room by accepting an invitation, by having been sent the join command with an
+invitation's link before its user was let in, or, when the room is already in the user's room list
+(section 6), by naming it. A session that joins a room already in
 progress receives the room from its beginning, except that a session of a guest admitted to
 an enclave after it began receives the enclave from that guest's admission (section 6).
 
@@ -2920,8 +2996,9 @@ one a colleague let them in to, says what the user does next. When a session of 
 on another of their machines is in the room, the page says where that session is instead.
 
 The buttons of a hosted machine's page that open Claude follow the one-time step that lets them
-work, in the start page's words: adding cogmer to the user's Claude account, and allowing the
-operator's domain in the network access of a Claude Code environment. The step is a section the
+work, in the start page's words: adding cogmer to the user's Claude account from the marketplace the
+user's domain publishes, named with a button that copies it, and allowing the operator's domain in
+the network access of a Claude Code environment. The step is a section the
 user can close once it is done, so that a user who works only in a browser is told it where they
 need it and is not shown it again after.
 
@@ -3449,6 +3526,16 @@ before the passkey's tap that the colleague's machine is hosted by that domain, 
 user learns where the colleague's turns will be kept before admitting them, as the hosted sign-up
 promises its users.
 
+Confirming such a reply also says in one sentence what it means for the inviting user: that the
+room's newest turns, theirs included, are kept on a server that domain's operator runs, which the
+operator can read, in no more words than the hosting disclosure gives the hosted user, so that the
+inviting user decides knowing what admitting the colleague exposes.
+
+Confirming a reply offers, beside the passkey's button and plainly secondary to it, a button that
+declines it, which signs and sends nothing and says that the colleague was not added and can be sent a
+new invitation, so that an inviting user told where the colleague's turns would be kept, or anything
+else unusual, can decline as the hosted sign-up promises they can.
+
 A reply that names a host other than the replying user's own domain is refused, since only the
 operator of a user's own domain hosts their machines, so that a reply cannot name a host it could only
 mislead with.
@@ -3673,7 +3760,7 @@ and arguments with `$cogmer`, such as `$cogmer room-create`:
 # once, right after installing, in the session to share
 /cogmer:room-create
 → the daemon's page: continue with your passkey
-→ no passkey yet: give your name, then make your passkey and sign where this machine runs on cogmer.ai, or on your service's domain
+→ no passkey yet: give your name, then make your passkey and confirm that this machine is yours, on cogmer.ai or on your service's domain
 → the room is made for the session, and the page shows each next step: invite a colleague, let them in
 
 # once with each colleague, by links in a chat you both use, from the page or a session in a room
@@ -3682,7 +3769,7 @@ the page's invitation for David, or /cogmer:room-invite David
 
 # once for each further machine, on that machine
 /cogmer:start
-→ the daemon's page: continue with your passkey → it signs where this machine runs → one of your machines adds it
+→ the daemon's page: continue with your passkey → it confirms that this machine is yours → one of your machines adds it
 
 # thereafter, per room, from inside a session
 /cogmer:room-create          → misty-canyon
@@ -3707,10 +3794,13 @@ The start command, `/cogmer:start`, or `$cogmer start` in Codex, opens the same 
 waiting and shows each next step, so that a user who wants to set up without making a room has a way
 to.
 
-A user whom a colleague invited, and who chooses a computer of their own, is sent from the
-invitation's page to the start page's line for them. That line says to send the start command in
-place of the room command the routes name, and the install script says the same, so that an invited user makes no room of their own
-while the invitation they accept waits for their colleague.
+A user whom a colleague invited is told, wherever they can land, to make no room of their own:
+the start page says above every way in, and again in the steps of each, to start from the invitation
+link instead; the install script and the start command, typed with no identity yet, say to paste the
+join command from the invitation's page; and the start command names the invitation and never the
+room command when a session on the machine has sent the join command with one. An invited user's
+room is the colleague's, and a room of their own made while the invitation waits would be one
+nobody else is in.
 
 The line a Codex command gives when cogmer's hooks have not run in its session names the start
 command, so that a user who skipped trusting the hooks sets up without making a second room, since
@@ -3801,6 +3891,15 @@ page's choices, so that a user who tried the line learns the way that works on t
 
 The script that line runs is published with each release beside the plugin, so that the script a
 user runs always installs the plugin published with it.
+
+Every page that names the marketplace or the line that installs cogmer names the ones the user's
+domain publishes, apart from the machines page's fallback above, so that a user of a staging or
+operator's domain is not given another domain's release to install.
+
+A page that cannot read its domain's marketplace and install line, or reads them in any form but
+the one cogmer publishes, shows neither, so that a page never shows a line to run in a terminal
+that the user's own domain did not publish, except the machines page, which falls back as said
+above. A page for a user who has no identity yet sends them to the start page in their place.
 
 Claude Code loads a plugin wherever it loads plugins, so cogmer reaches every surface
 Claude Code runs on without knowing which they are (section 3.8).

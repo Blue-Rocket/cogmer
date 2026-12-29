@@ -602,6 +602,12 @@ func TestChromeTheSigningPageSaysWhatANewHostedMachineSendsBehindItsControl(t *t
 	b.open(signBase(testDomain) + "/sign/#" + url.Values{"mode": {"create"}, "return": {"http://127.0.0.1:4782/identity"},
 		"templates": {base64.RawURLEncoding.EncodeToString([]byte(`[{"scheme":14,"machine":"m","name":"laptop","serial":1,"where":"controlled"}]`))}}.Encode())
 	b.waitFor("the computer's choices", `document.body.innerText.includes("I am new to cogmer")`)
+	// The page says in plain words what the passkey confirms, and what colleagues' machines check.
+	if shown, _ := eval[string](b, `document.body.innerText`); !strings.Contains(shown, "It confirms that this machine, shown above, is yours") ||
+		!strings.Contains(shown, "they check whether it is a computer of yours or a machine an operator hosts") ||
+		strings.Contains(shown, "where this machine runs") || strings.Contains(shown, "take part with it") {
+		t.Errorf("the computer's choices say %q", shown)
+	}
 	if held, _ := eval[string](b, `document.getElementById("about").textContent`); strings.Contains(held, "What your hosted machine sends") {
 		t.Error("a computer's first run is told what a hosted machine sends")
 	}
@@ -625,7 +631,7 @@ func TestChromeTheHostedClaimsNameScreenSaysTheInvitationIsCarriedThrough(t *tes
 	}
 	b.open("https://" + chromePageHost + "/#" + url.Values{"claim": {token}, "invitation-from": {"Sasha"}, "invitation-room": {"damp-islet"}}.Encode())
 	b.waitFor("the signing page's name screen", `location.origin === "`+signBase(testDomain)+`" && !!document.getElementById("name")`)
-	if shown, _ := eval[string](b, `document.getElementById("ask").innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet is carried through: the tap that makes your identity also accepts it.") {
+	if shown, _ := eval[string](b, `document.getElementById("ask").innerText`); !strings.Contains(shown, "Sasha’s invitation to damp-islet is carried through: the second tap, which signs for your new identity, also accepts it.") {
 		t.Errorf("the name screen says %q, want that the invitation is carried through", shown)
 	}
 }

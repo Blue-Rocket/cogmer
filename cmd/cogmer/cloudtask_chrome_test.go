@@ -64,6 +64,9 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 		t.Fatalf("the command was answered %+v", res)
 	}
 	site := newCloudPageSite(t, base)
+	// The steps for a computer of one's own name the marketplace the domain publishes (D-468, each
+	// domain publishes the distribution its users install from beside the newest release's version).
+	serveReleaseDocument(t, testReleaseDocument)
 	b := openChrome(t, site)
 	b.importPasskey(p.key, credential, "cloud-user")
 	b.open(res.URL)
@@ -80,7 +83,8 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 		`document.body.innerText.includes("Get a hosted machine") && document.body.innerText.includes("Use a computer of my own")`+
 			` && document.body.innerText.includes("no operator holds your rooms")`)
 	b.click("the link for a computer of one's own", `//a[normalize-space()="Use a computer of my own"]`)
-	b.waitFor("the steps for a computer of one's own", `document.body.innerText.includes("/plugin install cogmer@blue-rocket")`)
+	b.waitFor("the steps for a computer of one's own, naming the domain's marketplace",
+		`document.body.innerText.includes(`+jsString("/plugin marketplace add "+testMarketplace+"\n/plugin install cogmer@blue-rocket")+`)`)
 	b.click("the panel's button", `//button[normalize-space()="I have a cogmer passkey: approve with it"]`)
 	// The one tap signed this browser in, so the page opens the room the task created and says in its
 	// own words, not the command's, that it is ready, with the way back to the task.

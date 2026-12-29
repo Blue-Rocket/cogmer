@@ -81,6 +81,10 @@ type Daemon struct {
 	// newcomerShown is each session, enclave and newcomer whose arrival a session's prompt
 	// hook has told the user of, so that it is told once in each session (D-377). Guarded by mu.
 	newcomerShown map[string]bool
+	// pageSharing is each session paused or resumed on the room's page since its last prompt, which
+	// that prompt is told of once (D-467, a session is told at its next prompt what its user changed
+	// about its room outside it).
+	pageSharing pageSharingChanges
 	// The version each host reports, remembered for a few minutes. The daemon serves
 	// the sessions of every host at once and holds no host of its own (D-203).
 	versions hostVersions
@@ -522,8 +526,25 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// A session in no room is an ordinary agent session: nothing captured,
 	// nothing injected, nothing shared (§12a).
 	room, ok := d.members.RoomForSession(req.SessionID)
+	// A session whose user sent the join command with an invitation link joins the room at its first
+	// prompt after the user is let in (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in), and that prompt and its
+	// answer stay out of the room, since the user wrote them before knowing the session was in it.
+	joined := ""
 	if !ok {
-		writeJSON(w, map[string]any{"context": ""})
+		room, joined, ok = d.joinWaitingSession(req.SessionID, time.Now())
+	}
+	if !ok {
+		// A session that has been in a room and left it is told once that a room it asked to join let
+		// the user in, as a session in its room is below.
+		// A session in no room whose invitation was accepted on another machine of the user's, and that
+		// this machine cannot let in, is told once where it stands and what the user sends to have it join.
+		var told string
+		if was, _, bound := d.members.SessionBinding(req.SessionID); bound {
+			told = d.waitingElsewhereNotice(req.SessionID, was, time.Now())
+		} else {
+			told = d.acceptedElsewhereNotice(req.SessionID, time.Now())
+		}
+		writeJSON(w, map[string]any{"context": told})
 		return
 	}
 	store, err := d.storeFor(room.RoomID)
@@ -538,25 +559,28 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// A session in a room its user was removed from is told so once, and keeps
 	// capturing its own turns (D-241, an expelled user is told; capture continues). A
 	// failure to read the room's list tells nothing and blocks nothing.
-	notice := d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.taskPausedNotice(req.SessionID) + d.cloudJoinNotice(req.SessionID, room)
+	notice := joined + d.expulsionNotice(room, req.SessionID) + d.cloudRefusalNotice(req.SessionID) + d.taskPausedNotice(req.SessionID) +
+		d.cloudJoinNotice(req.SessionID, room) + d.waitingElsewhereNotice(req.SessionID, room, time.Now())
 
 	// A paused session's prompt is not stored, nor are its images, and its answer is withheld
 	// too, whenever it arrives; colleagues' turns are still offered below (D-462, pausing makes
-	// a session's turns private while the session goes on receiving its room).
+	// a session's turns private while the session goes on receiving its room). The prompt that
+	// joined a waiting session is withheld the same way.
 	paused := d.members.SessionPaused(req.SessionID)
-	if paused {
+	withheld := paused || joined != ""
+	if withheld {
 		if err := d.members.WithholdPrompt(req.SessionID, req.PromptID); err != nil {
-			log.Printf("USER_PROMPT session=%.8s: recording the paused prompt failed: %v", req.SessionID, err)
+			log.Printf("USER_PROMPT session=%.8s: recording the withheld prompt failed: %v", req.SessionID, err)
 		}
 	}
 	meta := map[string]any{"cwd": req.CWD, "promptId": req.PromptID}
-	if !paused {
+	if !withheld {
 		if refs := storeImages(store, pasted); len(refs) > 0 {
 			meta["images"] = refs
 		}
 	}
 	capture := func() (*Event, error) {
-		if paused {
+		if withheld {
 			return nil, nil
 		}
 		ev, err := d.appendLocal(store, room, req.SessionID, EventUserPrompt, req.Prompt, meta)
@@ -565,6 +589,12 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		return ev, err
 	}
+
+	// A paused session is told so at every prompt, so that its assistant never tells its user that a
+	// private turn was shared (D-462, pausing makes a session's turns private while the session goes on
+	// receiving its room). A pause or a resume made on the room's page is told once (D-467, a session is
+	// told at its next prompt what its user changed about its room outside it).
+	standing := d.sharingNotice(req.SessionID, paused, host.CommandPrefix())
 
 	// A room joined show-only gives nothing to this machine's sessions (D-200). The
 	// prompt is still captured, since the room's members read it in the view, and
@@ -577,7 +607,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		d.notify()
 		log.Printf("USER_PROMPT room=%s session=%.8s show-only, nothing offered", room.RoomName, req.SessionID)
-		writeJSON(w, map[string]any{"context": notice, "notice": shown})
+		writeJSON(w, map[string]any{"context": notice + standing, "notice": shown})
 		return
 	}
 
@@ -611,12 +641,19 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// one a fetched removal has cut off (D-221, an event whose removal notices the receiver
 	// lacks is withheld from the assistant until fetched).
 	pending = d.onlyIdentityKnown(pending, room.RoomID)
+	// A colleague the user let in is told of once, and so is the first turn of theirs a session here
+	// is given, in this machine's words (D-467, a session is told at its next prompt what its user
+	// changed about its room outside it). The invitation is recorded as offered with the turns, so that
+	// it counts as told only once the transcript shows the block, and a notice that never reached the
+	// session is told again rather than lost, as a colleague's turn is offered again.
+	told, invites := d.admissionNotice(store, room, req.SessionID, pending)
 	// The receiving machine says which turns are this user's own, from the user the
 	// turn's chain proved (D-232, a user's own turn from another session is injected as
 	// a report marked as the user's).
-	text := notice + FormatTeamContext(pending, receivingFacts{m: d.members, self: d.id.Peer(),
+	text := notice + standing + told + FormatTeamContext(pending, receivingFacts{m: d.members, self: d.id.Peer(),
 		session: &sessionStanding{paused: paused, prefix: host.CommandPrefix()}})
-	if err := store.RecordPending(req.PromptID, req.SessionID, pending, text); err != nil {
+	offered := append(append([]Event(nil), pending...), invites...)
+	if err := store.RecordPending(req.PromptID, req.SessionID, offered, text); err != nil {
 		hookFailed(w, "USER_PROMPT", req.SessionID, "recording what was offered", err)
 		return
 	}
@@ -678,13 +715,15 @@ func (d *Daemon) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	confirmed := d.confirmDelivery(store, req, host, t)
-	// An answer captured while the session is paused, or to a prompt it took while paused, is
-	// never sent; what it showed of delivery is still recorded above (D-462).
+	// An answer captured while the session is paused, or to a prompt it took while paused, is never
+	// sent (D-462, pausing makes a session's turns private), nor is the answer to the prompt at which a
+	// waiting session joined (D-466, a session whose user sent the join with an invitation joins the
+	// room once let in); what either showed of delivery is still recorded above.
 	if d.members.SessionPaused(req.SessionID) || d.members.PromptWithheld(req.SessionID, req.PromptID) {
 		if confirmed {
 			keepTranscriptCursor(store, req.SessionID, t)
 		}
-		log.Printf("ASSISTANT_MESSAGE session=%.8s paused, not sent", req.SessionID)
+		log.Printf("ASSISTANT_MESSAGE session=%.8s paused or withheld, not sent", req.SessionID)
 		writeJSON(w, map[string]any{"stored": false})
 		return
 	}

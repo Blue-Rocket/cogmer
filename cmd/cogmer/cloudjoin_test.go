@@ -367,7 +367,7 @@ func TestTheSigningPagesBuildToTheSameBytesInAnotherPlace(t *testing.T) {
 		return out
 	}
 	fa, fb := files(a), files(b)
-	if len(fa) != 22 || fmt.Sprint(fa) != fmt.Sprint(fb) {
+	if len(fa) != 23 || fmt.Sprint(fa) != fmt.Sprint(fb) {
 		t.Errorf("two builds differ:\n%v\n%v", fa, fb)
 	}
 	for _, f := range []string{"quicksand.ttf", "inter-latin.woff2", "OFL-Quicksand.txt", "OFL-Inter.txt"} {
@@ -395,7 +395,7 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 	if m := regexp.MustCompile(`(?i)\son[a-z]+=`).FindString(page); m != "" || strings.Contains(page, "<style") || strings.Contains(page, " style=") {
 		t.Errorf("the page holds an inline handler or style %q", m)
 	}
-	for _, f := range []string{"cloud.html", "cloud.js", "cloud-join.js", "cloud-task.js", "cloud-signin.js", "memory.js", "view.css", "view.js", "poll.js", "relay-client.js", "session.js", "link.html", "link.js", "link-confirm.js"} {
+	for _, f := range []string{"cloud.html", "cloud.js", "cloud-join.js", "cloud-task.js", "cloud-signin.js", "memory.js", "view.css", "view.js", "poll.js", "relay-client.js", "session.js", "distribution.js", "link.html", "link.js", "link-confirm.js"} {
 		b := string(mustRead(t, filepath.Join(dir, f)))
 		for _, domain := range []string{"cogmer.ai", "cogmer.dev", "github.io"} {
 			if strings.Contains(b, domain) {
@@ -403,8 +403,8 @@ func TestTheCloudSessionsPageIsBuiltBesideTheSigningPageWithTheHostedPagesPolicy
 			}
 		}
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 19 {
-		t.Errorf("the build holds %d entries, want the 18 files above, the signing page's and the link page's, and fonts/", len(entries))
+	if entries, _ := os.ReadDir(dir); len(entries) != 20 {
+		t.Errorf("the build holds %d entries, want the 19 files above, the signing page's and the link page's, and fonts/", len(entries))
 	}
 }
 

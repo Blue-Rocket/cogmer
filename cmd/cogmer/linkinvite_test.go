@@ -336,8 +336,9 @@ func TestTheLinkConfirmationHashesAsFrozen(t *testing.T) {
 }
 
 // The link's page reads the invitation and reply a daemon made, has the passkey sign with a first run
-// only an invitation's acceptance, and asks the machine a reply names first, in Node (D-404). It
-// skips without Node.
+// only an invitation's acceptance, and asks first the machine a reply names, or the machine that opened
+// an invitation's page, in Node (D-404, an invitation link and its reply verify two colleagues; D-466, a
+// session whose user sent the join with an invitation joins the room once let in). It skips without Node.
 func TestTheLinksPageReadsALink(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -358,7 +359,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 	cmd.Env = append(os.Environ(), "COGMER_TEST_INVITATION="+invitation, "COGMER_TEST_REPLY="+res.Reply,
 		"COGMER_TEST_ROOM="+room.RoomName, "COGMER_TEST_FROM="+firstNonEmpty(from, "a colleague"))
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 3") {
+	if err != nil || !strings.Contains(string(out), "# pass 4") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

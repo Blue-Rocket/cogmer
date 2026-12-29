@@ -9,9 +9,9 @@
 
 import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
-import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted } from "./memory.js";
+import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
-import { checkAcceptance } from "./link-confirm.js";
+import { checkAcceptance, readLink, confirmation, THIRTY_DAYS } from "./link-confirm.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
@@ -96,7 +96,7 @@ function card(lines) {
   // A record of where a machine runs is checked by the user's colleagues' machines (D-373).
   if (technical.some(([k]) => k === "It runs on")) {
     const n = document.createElement("p"); n.className = "card-note";
-    n.textContent = "Your colleagues' machines check where it runs before they take part with it.";
+    n.textContent = "Before your colleagues' machines share a room with it, they check whether it is a computer of yours or a machine an operator hosts.";
     top.append(n);
   }
   h.append(top);
@@ -313,7 +313,7 @@ async function signFirstRun(made, name, templates) {
   // An invitation the user opened before they had an identity is accepted with the same tap
   // (D-404; D-397).
   let accept = null;
-  const keptAccept = pendingAccept.get();
+  const keptAccept = carriedAccept || pendingAccept.get();
   if (keptAccept && keptAccept.record) {
     try { accept = checkAcceptance(keptAccept.record); } catch { accept = null; }
   }
@@ -357,9 +357,33 @@ async function signFirstRun(made, name, templates) {
     // the machine and so before the machine can name its own page.
     const page = custody.where === "hosted" ? ret : undefined;
     pendingAccepted.set({ record: Object.assign({}, accept, { assertion }), link: keptAccept.link, user, machines: [custody.machine], page });
-    pendingAccept.clear();
+    // An invitation the page that sent the user here carried is kept for the invitation's page opened
+    // at #resume only once the passkey has signed its acceptance (carryInvitation).
+    if (keptAccept === carriedAccept) pendingLink.set({ fragment: keptAccept.link });
+    else pendingAccept.clear();
   }
   return back_;
+}
+
+// carriedAccept is the acceptance of the invitation the page that sent the user here carried, for
+// this page's first run alone (carryInvitation).
+let carriedAccept = null;
+
+// carryInvitation has this page's first run accept the invitation whose link's fragment the page that
+// sent the user here carried, which a join sent with that link before the identity existed gave it
+// (D-466, a session whose user sent the join with an invitation before being let in joins the room
+// once let in), as the invitation's own page keeps one its opener leaves to set an identity up. It is
+// held for this page load only and written to nothing in this browser until the passkey signs it, so
+// that a page that sends a browser here with an invitation of its choosing leaves nothing behind for
+// a later first run to accept, and never replaces an invitation the user kept from its own page. The
+// signing card names it before the tap. A fragment that is no invitation, or one that has expired, is
+// ignored.
+function carryInvitation(fragment) {
+  if (!fragment) return;
+  let link;
+  try { link = readLink(fragment); } catch { return; }
+  if (link.kind !== "i" || (link.made && Date.now() - link.made > THIRTY_DAYS)) return;
+  carriedAccept = { record: confirmation("i", fragment, ""), link: fragment, inviter: link.name, roomName: link.roomName };
 }
 
 // invitationWords names an invitation kept for the first run to accept, by who sent it and its room,
@@ -374,10 +398,10 @@ function invitationWords(kept) {
 // kept to accept with that tap, so that no screen between the invitation and the tap leaves it out,
 // and "" otherwise.
 function carried() {
-  const kept = pendingAccept.get();
+  const kept = carriedAccept || pendingAccept.get();
   if (!kept || !kept.record) return "";
   const words = invitationWords(kept);
-  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the tap that makes your identity also accepts it.`;
+  return ` ${words.charAt(0).toUpperCase() + words.slice(1)} is carried through: the second tap, which signs for your new identity, also accepts it.`;
 }
 
 // approves is the page's one sentence before the tap that signs a first run, naming what the tap
@@ -556,11 +580,11 @@ async function continueWith(name, templates, hosted = false) {
         ["Use a different cogmer passkey", "Your browser asks which passkey to use.", findPasskey],
         ["Start a new cogmer identity", "Makes a new passkey and a second identity, which colleagues meet as someone new and which is in no room yet.", makeNew]]
       : [["I am new to cogmer", "Asks the name your colleagues will see, then makes your passkey.", makeNew],
-        ["I already have a cogmer passkey", "On this device or your phone. It signs where this machine runs, shown above, and one of your machines adds it to your identity.", findPasskey]];
+        ["I already have a cogmer passkey", "On this device or your phone. It confirms that this machine, shown above, is yours, and one of your machines adds it to your identity.", findPasskey]];
     if (hosted) {
       head("Add a hosted machine", `Your new machine runs on a computer ${SITE} hosts. One tap of your cogmer passkey signs that, and then one of your machines adds it to your identity.`);
     } else if (remembered) {
-      head("Welcome back", "This browser remembers your cogmer passkey, so one tap signs where this machine runs, and then one of your machines adds it to your identity.");
+      head("Welcome back", "This browser remembers your cogmer passkey, so one tap confirms that this machine is yours, and then one of your machines adds it to your identity.");
     } else {
       head("Set up cogmer on this computer", `Your identity in cogmer is a passkey for ${SITE}. Your device keeps its key, and no page, machine or operator can copy it.${carried()}`);
     }
@@ -627,6 +651,7 @@ async function main() {
         head("Nothing to do here", `Nothing to do: ${e.message}.`);
         return;
       }
+      carryInvitation(params.get("invitation"));
       await continueWith(given, templates);
       return;
     }
@@ -644,7 +669,7 @@ async function main() {
       start("");
       return;
     }
-    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it will ask you to sign where this machine runs. ${SAVE_ADVICE}`);
+    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it asks you to confirm that this machine is yours. ${SAVE_ADVICE}`);
     go.textContent = "Make my passkey";
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));

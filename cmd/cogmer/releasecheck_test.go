@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,14 +25,79 @@ func TestTheReleaseDocumentNamesAVersionOfDottedNumbers(t *testing.T) {
 		`{"version":"0.11.2"}`:                       "0.11.2",
 		`{"version":"1.0","published":"2026-12-02"}`: "1.0",
 	} {
-		if got, err := parseReleaseDoc([]byte(body)); err != nil || got != want {
+		if got, _, err := parseReleaseDoc([]byte(body)); err != nil || got != want {
 			t.Errorf("%s read as %q, %v", body, got, err)
 		}
 	}
 	for _, body := range []string{`{"version":"v0.11.2"}`, `{"version":""}`, `{}`, `0.11.2`, `{"version":"0.11.2-rc1"}`} {
-		if got, err := parseReleaseDoc([]byte(body)); err == nil {
+		if got, _, err := parseReleaseDoc([]byte(body)); err == nil {
 			t.Errorf("%s was read as %q", body, got)
 		}
+	}
+}
+
+// The release document names the distribution the domain's users install from beside the version
+// (D-468, each domain publishes the distribution its users install from beside the newest release's
+// version). A daemon takes it only as a GitHub repository and the install script at its root on
+// GitHub's raw file host, since a page shows the installer as a line to run, and a distribution it
+// does not take leaves the version read. A daemon released before the distribution was added reads
+// the version alone, with the struct it was released with, and reads the same version from the same
+// document.
+func TestTheReleaseDocumentsDistributionIsTakenOnlyAsARepositoryAndItsInstallScript(t *testing.T) {
+	const good = `{"version":"0.11.5","marketplace":"Blue-Rocket/cogmer-staging","installer":"https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh"}`
+	v, dist, err := parseReleaseDoc([]byte(good))
+	if err != nil || v != "0.11.5" || dist.Marketplace != "Blue-Rocket/cogmer-staging" || dist.Installer != "https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh" {
+		t.Errorf("the document read as %q, %+v, %v", v, dist, err)
+	}
+	var older struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(good), &older); err != nil || older.Version != v {
+		t.Errorf("a daemon reading only the version read %q, %v, and this one %q", older.Version, err, v)
+	}
+	for _, body := range []string{
+		`{"version":"0.11.5","marketplace":"Blue-Rocket/cogmer-staging"}`,
+		`{"version":"0.11.5","installer":"https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":"Blue-Rocket/cogmer-staging","installer":"https://raw.githubusercontent.com/Other/repo/main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":"Blue-Rocket/cogmer-staging","installer":"https://evil.test/Blue-Rocket/cogmer-staging/main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":"Blue-Rocket/cogmer-staging","installer":"http://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":"Blue-Rocket/..","installer":"https://raw.githubusercontent.com/Blue-Rocket/../main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":"a/b; rm -rf ~","installer":"https://raw.githubusercontent.com/a/b; rm -rf ~/main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":"evil.test/a/b","installer":"https://raw.githubusercontent.com/evil.test/a/b/main/install.sh"}`,
+		`{"version":"0.11.5","marketplace":["a/b"],"installer":"x"}`,
+		`{"version":"0.11.5","Marketplace":"Blue-Rocket/cogmer-staging","Installer":"https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh"}`,
+	} {
+		v, dist, err := parseReleaseDoc([]byte(body))
+		if dist != (distribution{}) {
+			t.Errorf("%s gave the distribution %+v", body, dist)
+		}
+		if strings.Contains(body, `["a/b"]`) {
+			continue
+		}
+		if err != nil || v != "0.11.5" {
+			t.Errorf("%s did not give its version: %q, %v", body, v, err)
+		}
+	}
+}
+
+// The line the machines page copies for another computer comes from the distribution the user's
+// domain publishes once the daemon has read it, so that a hosted machine, which has no plugin, gives
+// it too, and before that from the repository this machine's plugin names.
+// D-437 (the machines page gives the line that installs the plugin from its own distribution repository).
+// D-468 (each domain publishes the distribution its users install from beside the newest release's version).
+func TestTheMachinesPagesInstallLineComesFromTheDomainsDistribution(t *testing.T) {
+	t.Setenv(distributionVar, "Blue-Rocket/cogmer-plugin")
+	d := &Daemon{}
+	if got := d.domainDistribution().install(); got != "curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-plugin/main/install.sh | sh" {
+		t.Errorf("before the document is read the line is %q", got)
+	}
+	d.newest.setDistribution(distribution{Marketplace: "Blue-Rocket/cogmer-staging", Installer: "https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh"})
+	if got := d.domainDistribution().install(); got != "curl -fsSL https://raw.githubusercontent.com/Blue-Rocket/cogmer-staging/main/install.sh | sh" {
+		t.Errorf("once the domain's document is read the line is %q", got)
+	}
+	t.Setenv(distributionVar, "")
+	if got := (&Daemon{}).domainDistribution(); got != (distribution{}) {
+		t.Errorf("with no document and no plugin the distribution is %+v", got)
 	}
 }
 

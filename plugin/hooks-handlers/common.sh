@@ -22,9 +22,10 @@ if [ -z "${COGMER_DOMAIN:-}" ]; then
 fi
 
 # The repository this plugin is published from, from distribution.txt, which the daemon's
-# machines page gives in the line that installs cogmer on another computer (D-437, the machines
-# page gives the line that installs the plugin from its own distribution repository). A value
-# already in the environment wins, as a test sets it.
+# machines page gives in the line that installs cogmer on another computer until the daemon has read
+# the distribution its user's domain publishes (D-437, the machines page gives the line that
+# installs the plugin from its own distribution repository), and from which the daemon offers to
+# update this copy. A value already in the environment wins, as a test sets it.
 if [ -z "${COGMER_DISTRIBUTION:-}" ]; then
   _ct_dist_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/distribution.txt"
   if [ -r "$_ct_dist_file" ]; then
@@ -76,6 +77,10 @@ ct_state_dir() {
 # room, because the daemon records it so that the reply to it is never captured once
 # the command has put the session in a room (D-209). The reverse error, answering "no
 # room" for a session that is in one, would stop capture with nothing saying so.
+#
+# A session with a file in waiting-sessions/ asked, with an invitation link, to join a
+# room once its user is let in, and joins at its first prompt after that, so its hooks
+# call the daemon too (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
 hook_for_session_in_no_room() {
   local payload="$1" host=claude dir id
   shift
@@ -93,7 +98,7 @@ hook_for_session_in_no_room() {
     codex) id="codex_$id" ;;
     *) return 1 ;;
   esac
-  [ ! -e "$dir/$id" ]
+  [ ! -e "$dir/$id" ] && [ ! -e "${COGMER_HOME:-$HOME/.cogmer}/waiting-sessions/$id" ]
 }
 
 # codex_hook_mark records that a hook of the Codex session named in the payload ran, as a file named

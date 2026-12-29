@@ -1549,7 +1549,7 @@ func runJoin(args []string) {
 		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [name] [--show-only]   (or a room you already know)"))
 	}
 	if isLinkArg(args[0], linkKindInvitation) {
-		runLinkCommand(args[0])
+		runJoinByLink(args[0])
 		return
 	}
 	refuseWhenTheHostIsUnclear()
@@ -1702,6 +1702,15 @@ func runJoin(args []string) {
 			// in yet, is one the user is joining, and the join works once that user opens the reply
 			// (D-464, accepting an invitation by link is a pending join).
 			if w, ok := pendingJoinNamed(m, name, time.Now()); ok {
+				// This session joins by itself when it sent the join command with the invitation's link
+				// (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
+				for _, wj := range waitingFor(homeDir(), sessionID(), time.Now()) {
+					if wj.Room == w.Room {
+						fmt.Printf("You are waiting for %s to let you in to %s. This session sent the join command with\n", firstNonEmpty(w.From, "your colleague"), w.RoomName)
+						fmt.Println("the invitation, so it joins by itself, at your next message here, once they have.")
+						return
+					}
+				}
 				fmt.Print(commandText(pendingJoinText(w)))
 				return
 			}
@@ -1798,6 +1807,14 @@ func runLeave() {
 	withMembership(func(m *Membership, _ *Identity) {
 		room, err := m.LeaveSession(sid)
 		if err != nil {
+			// A session waiting to join a room once its user is let in is taken out of that wait,
+			// since its user has asked for it to be in no room (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in).
+			if _, ok := m.RoomForSession(sid); !ok {
+				if rooms := dropWaitingFor(homeDir(), sid, time.Now()); len(rooms) > 0 {
+					fmt.Printf("This session will not join %s once you are let in. It was in no room yet.\n", strings.Join(rooms, " or "))
+					return
+				}
+			}
 			fmt.Printf("%v\n", err)
 			return
 		}

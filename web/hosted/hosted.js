@@ -18,6 +18,7 @@ import {
 } from './session.js';
 import { openMachines } from './machines.js';
 import { elsewhereReader, where } from './elsewhere.js';
+import { checkDistribution, addCogmerStep } from './distribution.js';
 
 // The page reaches the relay, the wake host and the account service through its own origin, which
 // the operator's edge proxy forwards, so that its files name no domain and its policy allows only
@@ -657,7 +658,7 @@ async function claimMachineNow() {
   async function form() {
     const inv = claiming.invitation;
     const carried = inv && inv.room
-      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the tap that makes your identity also accepts it.', 'sub carried')]
+      ? [el('p', (inv.from ? inv.from + '\u2019s invitation' : 'The invitation') + ' to ' + inv.room + ' is carried through: the second tap, which signs for your new identity, also accepts it.', 'sub carried')]
       : [];
     show(el('p', 'Asking your machine for what your passkey signs…', 'sub'), ...carried);
     next(await claimStep('/identity/passkey/create', { displayName: '', machineName: 'hosted' }));
@@ -797,9 +798,26 @@ function roomsPending() {
   return Date.now() < wakingUntil ? wakingNote : asleepNote;
 }
 
-// pluginStep is the one-time step before either button can work, in the words of the start page of
-// the operator's domain, which names the marketplace: cogmer's plugin added to the user's Claude
-// account, and the operator's domain allowed in the network access of a Claude Code environment. It
+// machineDistribution is the distribution the user's domain publishes, as the machine last read its
+// domain's release document, or null when the machine has read none or cannot be asked (D-468, each
+// domain publishes the distribution its users install from beside the newest release's version). The
+// page asks its machine rather than the domain, so that its policy contacts only its own origin
+// (D-369, a hosted page reaches every service through its own origin), and checks what the machine
+// gives as a page that reads the document itself does. It is asked once for the page.
+let distributionAsked = null;
+function machineDistribution() {
+  if (!distributionAsked) {
+    distributionAsked = request('/identity/state').then(parse)
+      .then((st) => checkDistribution({ marketplace: st.marketplace, installer: st.installer }), () => null);
+  }
+  return distributionAsked;
+}
+
+// pluginStep is the one-time step before either button can work: cogmer's plugin added to the user's
+// Claude account from the marketplace the user's domain publishes, named with a button that copies
+// it, or, while the page has no marketplace from its machine, in the words of the start page of the
+// operator's domain, which names it; and the operator's domain allowed in the network access of a
+// Claude Code environment. It
 // says that the session a button opens asks for the user's passkey before it joins, and what the user
 // sees once it has. It is a section that closes, open until the
 // user says it is done in this browser, which is the only place the page can tell, since nothing it
@@ -818,8 +836,9 @@ function pluginStep() {
   const summary = document.createElement('summary');
   summary.textContent = 'Once, before the buttons work: add cogmer to Claude';
   const add = document.createElement('p');
-  const start = Object.assign(document.createElement('a'), { textContent: 'the start page', href: 'https://' + DOMAIN + '/start#claude-account', target: '_blank', rel: 'noopener' });
-  add.append('In Claude, open Settings, then Customize, then Plugins. Add cogmer\u2019s marketplace, which ', start, ' names, then add Cogmer from it.');
+  const start = 'https://' + DOMAIN + '/start#claude-account';
+  addCogmerStep(add, null, start);
+  machineDistribution().then((dist) => { if (dist) addCogmerStep(add, dist, start); });
   const net = document.createElement('p');
   net.append('In Claude Code on the web, the environment\u2019s network access has to allow ',
     Object.assign(document.createElement('code'), { textContent: '*.' + DOMAIN }),

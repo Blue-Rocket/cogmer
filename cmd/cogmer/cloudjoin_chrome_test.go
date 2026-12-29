@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -90,6 +91,25 @@ func (s *chromeSite) pause() {
 	s.relayConns = nil
 }
 
+// signRelease is the release document the signing host serves in a test, empty for none.
+var signRelease struct {
+	sync.Mutex
+	doc string
+}
+
+// serveReleaseDocument has the signing host serve doc as its domain's release document for the rest
+// of the test.
+func serveReleaseDocument(t *testing.T, doc string) {
+	signRelease.Lock()
+	signRelease.doc = doc
+	signRelease.Unlock()
+	t.Cleanup(func() {
+		signRelease.Lock()
+		signRelease.doc = ""
+		signRelease.Unlock()
+	})
+}
+
 // signPagesHandler serves what https://sign.<the test users' domain> serves: the signing page's
 // directory as scripts/build-sign.sh builds it under /sign/, the page of an invitation link and of
 // its reply at /i and /r, each with the hosted page's policy as its header, and the relay at base
@@ -120,6 +140,19 @@ func signPagesHandler(t *testing.T, base string) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/sign/"):
 			w.Header().Set("Content-Security-Policy", policy)
 			files.ServeHTTP(w, r)
+		case r.URL.Path == "/release.json":
+			// The domain's release document, which a test sets with serveReleaseDocument, and which
+			// is missing otherwise (D-468, each domain publishes the distribution its users install
+			// from beside the newest release's version).
+			signRelease.Lock()
+			doc := signRelease.doc
+			signRelease.Unlock()
+			if doc == "" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(doc))
 		default:
 			http.NotFound(w, r)
 		}
