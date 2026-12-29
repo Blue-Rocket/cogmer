@@ -558,6 +558,14 @@ function pendingDone(kind, deadline){
     setTimeout(async () => { try { state = await post('/identity/state'); } catch(e){} pendingDone(kind, deadline); }, 1500);
   }
 }
+// hostedCard is what the page says, before the tap that accepts an invitation, when the invitation says
+// the inviting user's machine is hosted, in the words the invitation's own page gives (D-469, an
+// invitation link says when the inviting user's machine is hosted, and the colleague is told before
+// accepting).
+function hostedCard(p){
+  if(!p.hostedBy) return '';
+  return `<p id="hostedBy" style="margin:8px 0 0">${esc(p.from)}'s machine is hosted by ${esc(p.hostedBy)}. That means the newest turns of ${esc(p.room)}, yours included, are kept on a server the operator of ${esc(p.hostedBy)} runs, and that operator can read them. If you would rather not join, close this page: nothing is recorded unless you go on.</p>`;
+}
 function pendingCard(){
   const p = state && state.pending;
   if(!p) return '';
@@ -569,7 +577,7 @@ function pendingCard(){
     <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
   if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} comes with you</h2>
     <p style="margin:0">One tap makes your passkey, and the second, which signs for your new identity, also accepts it. The next page gives you the reply to send back to ${esc(p.from)}.
-    Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} by itself, at your next message there.</p></div>`;
+    Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} by itself, at your next message there.</p>${hostedCard(p)}</div>`;
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
     <p style="margin:0">The command you typed is running for your session.</p></div>`;
   return `<div class="card"><h2>${esc(p.command)} is waiting</h2>

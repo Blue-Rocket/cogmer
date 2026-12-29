@@ -9,6 +9,8 @@
 import { b64u, unb64u, recordHash } from './record.js';
 
 export const LINK_SCHEME = 11;
+// HOST_NAME is a lowercase host name of two labels or more, the form a passkey user's domain takes.
+const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const dec = new TextDecoder();
 
 // readLink is what the link's fragment carries, or throws for one that is no cogmer link.
@@ -22,7 +24,34 @@ export function readLink(fragment) {
   const at = p.p.indexOf('#');
   const name = at >= 0 ? p.p.slice(at + 1) : '';
   const made = typeof p.t === 'number' ? p.t * 1000 : 0;
-  return { kind: p.k, name, room: p.r || '', roomName: p.n || '', made, invitation: p.i, machine: p.m || '' };
+  // A link names as its sender's host only the sending user's own domain, the part of their identifier
+  // after its first @, as the machine that reads it requires (D-469, an invitation link says when the
+  // inviting user's machine is hosted, and the colleague is told before accepting).
+  // Only a passkey user's identifier names a domain, which is a lowercase host name.
+  let hostedBy = '';
+  if (p.h !== undefined && p.h !== null && p.h !== '') {
+    const id = at >= 0 ? p.p.slice(0, at) : p.p;
+    const domain = id.startsWith('p256:') ? id.split('@')[1] || '' : '';
+    if (typeof p.h !== 'string' || p.h !== domain || !HOST_NAME.test(domain)) throw new Error('this link names a host other than its sender\u2019s own domain');
+    hostedBy = p.h;
+  }
+  return { kind: p.k, name, room: p.r || '', roomName: p.n || '', made, invitation: p.i, machine: p.m || '', hostedBy };
+}
+
+// hostedNotes is what an invitation's page says, before anything is accepted, when the invitation says
+// the inviting user's machine is hosted: who hosts it, and what that means for the colleague, in the
+// words the inviting user is given for a hosted colleague's reply, and that declining records nothing
+// (D-469, an invitation link says when the inviting user's machine is hosted, and the colleague is told
+// before accepting). It is empty for any other link.
+export function hostedNotes(link) {
+  if (link.kind !== 'i' || !link.hostedBy) return [];
+  const who = link.name || 'The colleague who invited you';
+  const room = link.roomName || 'the room';
+  return [
+    who + '\u2019s machine is hosted by ' + link.hostedBy + '.',
+    'That means the newest turns of ' + room + ', yours included, are kept on a server the operator of ' + link.hostedBy + ' runs, and that operator can read them.',
+    'If you would rather not join, close this page: nothing is recorded unless you accept.',
+  ];
 }
 
 // THIRTY_DAYS is how long an invitation can be answered.

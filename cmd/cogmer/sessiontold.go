@@ -118,10 +118,20 @@ func (d *Daemon) admissionNotice(store *Store, room Room, session string, pendin
 			// The user's machine cannot tell whether the colleague sent the invitation's join command in a
 			// session, which joins by itself at their next message there (D-466, a session whose user sent
 			// the join with an invitation before being let in joins the room once let in), so the notice
-			// says what is true either way, and that nothing is left for the user to do.
+			// says what is true either way, and that nothing is left for the user to do. A colleague whose
+			// reply or an operator's certificate says their machine is hosted is given the hosted
+			// machine's page first, whose button opens Claude with the room's join command filled in
+			// (D-465, a reply link says when the replier's machine is hosted, and the inviting user is told
+			// before admitting them).
+			joins := fmt.Sprintf("A session of %s's joins once they send a message in the session where they pasted the invitation's join command, "+
+				"or once they send the room's join command in a session", name)
+			if d.colleagueRuns(g.Subject, time.Now()) == "hosted" {
+				joins = fmt.Sprintf("%s's machine is hosted, so a session of theirs joins once they open the room on their hosted machine's page "+
+					"and press its button, which opens Claude with the room's join command filled in. On a computer of theirs, a session joins "+
+					"once they send a message in the session where they pasted the invitation's join command, or once they send the room's join command in a session", name)
+			}
 			took := fmt.Sprintf("No session of %s's has taken part in the room yet, and their turns reach this session once one does. "+
-				"A session of %s's joins once they send a message in the session where they pasted the invitation's join command, "+
-				"or once they send the room's join command in a session; nothing more is needed from your user.", name, name)
+				"%s; nothing more is needed from your user.", name, joins)
 			if hasTurn {
 				took = fmt.Sprintf("A session of %s's has taken part in the room.", name)
 			}

@@ -177,6 +177,38 @@ func TestALinkIsRefusedWhereConfirmingItCouldMisleadTheUser(t *testing.T) {
 	}
 }
 
+// A reply to an invitation the inviting user cancelled is not asked about: its page says plainly that
+// the invitation was cancelled and what each of the two can do next, and names the room's page where a
+// new invitation is made.
+func TestAReplyToACancelledInvitationSaysSoAndWhatToDoNext(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	if err := a.d.cancelLinkInvitation(mustParseLink(t, invitation).Invitation); err != nil {
+		t.Fatal(err)
+	}
+	ask := a.d.previewLink(mustParseLink(t, res.Reply), now)
+	if ask.Ask != "You cancelled this invitation" || strings.Contains(ask.Ask, "?") {
+		t.Errorf("the reply's page asks %q, want it to say the invitation was cancelled", ask.Ask)
+	}
+	for _, want := range []string{"which you cancelled, so it adds nobody", "tell Ben yourself", "make a new invitation for them"} {
+		if !strings.Contains(ask.Refused, want) {
+			t.Errorf("the reply's page says %q, want %q", ask.Refused, want)
+		}
+	}
+	if ask.RoomName != room.RoomName || ask.RoomPage != a.d.roomPageOf(room.RoomName) || ask.RoomPage == "" {
+		t.Errorf("the reply's page names the room %q at %q, want %s's page", ask.RoomName, ask.RoomPage, room.RoomName)
+	}
+}
+
 // On the link's page, the opener's passkey confirms the link on one of their machines through the
 // relay: the machine says what to ask and gives a challenge, and acts only on a confirmation the
 // user's passkey signed over the link and that challenge, once (D-404).
@@ -393,12 +425,17 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, from := parsePairing(mustParseLink(t, invitation).Peer)
+	// The same invitation as a hosted machine of the inviting user's makes it, naming their domain.
+	_, domain, _ := splitUserID(a.d.id.User)
+	hosted := mustParseLink(t, invitation)
+	hosted.HostedBy = domain
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "link-confirm.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	cmd.Env = append(os.Environ(), "COGMER_TEST_INVITATION="+invitation, "COGMER_TEST_REPLY="+res.Reply,
-		"COGMER_TEST_ROOM="+room.RoomName, "COGMER_TEST_FROM="+firstNonEmpty(from, "a colleague"))
+		"COGMER_TEST_ROOM="+room.RoomName, "COGMER_TEST_FROM="+firstNonEmpty(from, "a colleague"),
+		"COGMER_TEST_NAME="+from, "COGMER_TEST_HOSTED_INVITATION="+linkURL(domain, hosted), "COGMER_TEST_HOST="+domain)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 4") {
+	if err != nil || !strings.Contains(string(out), "# pass 5") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }

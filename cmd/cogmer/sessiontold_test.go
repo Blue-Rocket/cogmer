@@ -198,6 +198,34 @@ func TestASessionIsToldOnceThatItsUserLetAColleagueInAndOnceWhenTheyTakePart(t *
 	}
 }
 
+// A session of the inviting user's is told, of a colleague whose reply said their machine is hosted,
+// that a session of theirs joins from their hosted machine's page first, so that the user's assistant
+// never gives a hosted colleague a command to paste as their first step (D-465, a reply link says when
+// the replier's machine is hosted, and the inviting user is told before admitting them).
+func TestASessionIsToldTheHostedWayInForAColleagueWhoseReplySaidTheirMachineIsHosted(t *testing.T) {
+	ana, ben := newTestUser(t), newTestUser(t)
+	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
+	room := rooms[0]
+	b := newUserPeer(t, room.RoomID, room.RoomName, ben.machine(t, "desktop"))
+	introduceUsers(t, a, b, room.RoomID)
+	if err := a.d.members.BindSession("mine", room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	_, domain, _ := splitUserID(ben.id)
+	if err := a.d.writeLinkFile(linkHostsFile, map[string]linkHost{ben.id: {HostedBy: domain}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.InviteUser(room.RoomID, ben.id); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := hookPost(t, a.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "mine", PromptID: "p1", Prompt: "prompt p1", CWD: "/tmp"})["context"].(string)
+	name := firstNonEmpty(a.d.members.Label(ben.id), PeerName(ben.id))
+	hosted := name + "'s machine is hosted, so a session of theirs joins once they open the room on their hosted machine's page and press its button"
+	if !strings.Contains(got, hosted) || strings.Index(got, hosted) > strings.Index(got, "pasted the invitation's join command") {
+		t.Errorf("the prompt after the user let in a hosted colleague was told:\n%s\nwant the hosted machine's page first: %q", got, hosted)
+	}
+}
+
 // A session that joined the room after the user let a colleague in is not told of it.
 func TestASessionThatJoinedAfterTheColleagueWasLetInIsNotToldOfIt(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)

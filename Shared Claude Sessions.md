@@ -2179,9 +2179,10 @@ Every page between the invitation and that tap says that the invitation, named b
 its room, comes with the user, and the tap's own page names it the same way, so that a colleague
 accepts an invitation knowing which one.
 
-An invitation's page says in one line what cogmer does, with a link to the start page, before
-anything asks for a passkey, so that a colleague who has never heard of cogmer knows what they are
-being invited to.
+An invitation's page says in one line what cogmer does, with a link that opens the front page of the
+invitation's domain in a tab of its own, before anything asks for a passkey, so that a colleague who
+has never heard of cogmer knows what they are being invited to, and is not sent to a page that sends
+an invited user back to the invitation.
 
 Somebody new to cogmer who chooses a computer of their own from an invitation is shown, in place on
 the invitation's page, two lines, each with a button that copies it: the line that installs cogmer
@@ -2227,6 +2228,11 @@ A session on a computer where the colleague sent the join command with the invit
 being let in, joins the room at its first prompt after the inviting user lets them in, and no other
 session of the colleague's does, so that the session that joins is the one its user asked for. A
 session closed before then never prompts again, so it joins nothing.
+
+The assistant in a session waiting to be let in answers whether the user is in from what its session
+has been told, without running anything, since the prompt that follows being let in tells it, and
+nothing it could run would tell it without asking the user's permission, so that the question never
+brings a prompt the user did not expect.
 
 The invitation's page that the join command opens asks first the machine where that session waits,
 when the browser has signed for it, so that the invitation is accepted where the session can join
@@ -2275,6 +2281,10 @@ The page of an accepted invitation asks the colleague's machine, while the page 
 the inviting user has let them in, and says so once they have, with the next step, so that the
 colleague learns it where they are looking.
 
+The page of an accepted invitation that says the colleague is let in says that the session where they
+sent the join command joins at their next message there, and that this message is shared with the
+room, so that the colleague does not send something there they meant to keep to themselves.
+
 Once the inviting user has let the colleague in, and until a session of the colleague's is in the
 room, the colleague's pages say that the inviting user let them in, by the name the colleague knows
 them by, with the next step for that machine, so that being let in is announced rather than seen
@@ -2305,12 +2315,15 @@ not joined. A session that joined the room after the colleague was let in is tol
 Until a session of the colleague's has taken part, the notice also says how one joins, in words true
 whichever way the colleague took, since the user's machine cannot tell: the session where the colleague
 pasted the invitation's join command joins at their next message there, and any other session of theirs
-joins when they send the room's join command in it. The user's assistant then never tells the user that
-the colleague has a command left to send.
+joins when they send the room's join command in it. When the colleague's reply or an operator's
+certificate says their machine is hosted, the notice puts the hosted machine's page first, whose
+button opens Claude with the room's join command filled in. The user's assistant then never tells the
+user that the colleague has a command left to send.
 
-While a reply is awaited, the inviting user's room status and the room's page say that the
-colleague was invited by link and the reply is awaited, the page with a button that cancels the
-invitation, and the colleague's room list shows the room as waiting for the inviting user to open
+While no reply to an invitation is confirmed, the inviting user's room status and the room's page say
+that the colleague was invited by link and that the invitation is open until a reply is confirmed or
+the invitation is cancelled, which stays true after the user declines a reply, the page with a button
+that cancels the invitation, and the colleague's room list shows the room as waiting for the inviting user to open
 the reply, with the reply to copy again, so that neither wonders whether the other has acted and
 the inviting user can withdraw a link sent to the wrong place.
 
@@ -3564,12 +3577,28 @@ confirmation verifies a colleague, so that declining costs the inviting user no 
 
 Declining leaves the invitation open to later replies, so the page then says "Not added. To stop the
 link working, cancel the invitation on your room page", where cancelling an invitation is offered,
-with a link to that page when the invitation was made on the inviting user's computer, so that the
-inviting user knows how to end the invitation.
+with a link to that page when the invitation was made on the inviting user's computer. When it was
+made on the user's hosted machine, the page names the room on the hosted machine's page instead, with
+a link when the machine's page has an address the operator's certificate gives, and otherwise says
+that the account service's page links it, so that the inviting user knows how to end the invitation
+wherever they made it.
 
-A reply that names a host other than the replying user's own domain is refused, since only the
-operator of a user's own domain hosts their machines, so that a reply cannot name a host it could only
-mislead with.
+A reply to an invitation the inviting user cancelled asks nothing: its page says that the invitation
+was cancelled and the reply adds nobody, that the colleague's page cannot tell, so the inviting user
+tells them, and that a new invitation, made on the room's page, which the page names as a declined
+reply's page does, is how to add the colleague after all, so that neither user is left with a question
+they cannot answer or without a next step.
+
+An invitation made on a hosted machine, or by a user whose default machine is hosted and so keeps the
+room's turns, says so, naming the inviting user's own domain as the host, and the invitation's page
+says before anything can accept it that the inviting user's machine is hosted by that domain, what that
+means for the colleague in the words confirming a hosted colleague's reply gives the inviting user, and
+that closing the page records nothing, so that a colleague learns where their turns will be kept before
+they join a room with a hosted user, as the hosted sign-up promises its users. The page that makes a
+new user's identity with such an invitation carried in says the same before its tap.
+
+A link that names a host other than its sender's own domain is refused, since only the operator of a
+user's own domain hosts their machines, so that a link cannot name a host it could only mislead with.
 
 Once a machine of the colleague's has joined the room, the room's page says plainly, outside the
 closed list of who is in the room, when the colleague's reply said their machine is hosted and no

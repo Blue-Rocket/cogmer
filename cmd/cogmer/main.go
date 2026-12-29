@@ -1293,7 +1293,7 @@ func runRooms() {
 		// Invitations by link this machine made, until the reply is confirmed (D-404). They are not
 		// rooms of the user's, so they follow the list, as the room page shows them apart from it.
 		if len(waiting.Made) > 0 {
-			fmt.Println("\ninvited by link, waiting for a reply:")
+			fmt.Println("\ninvited by link, open until you confirm a reply or cancel the invitation:")
 			for _, w := range waiting.Made {
 				fmt.Printf("  %-24s %s\n", w.RoomName, w.For)
 			}

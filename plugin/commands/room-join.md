@@ -87,6 +87,14 @@ other session of theirs does, the message that joins it is shared with the room,
 close this session first, nothing joins and they send the join command with the room's name in the
 session they want. Do not run the command again for it, and do not suggest making a room.
 
+While this session waits, never run cogmer or any other command to find out whether the user has
+been let in: nothing here can tell without asking the user's permission, and nothing needs to. The
+first message the user sends after the colleague lets them in joins this session, and a cogmer notice
+in that message's context says so. If the user asks whether they are in yet and the context of their
+message holds no such notice, answer at once, without running anything: not yet, the colleague lets
+them in by opening the reply, the invitation's page in their browser says when they are let in, and
+their next message here after that joins the session.
+
 If the output says this session has been in another room and so will not join the invited room,
 relay that, and say that once they are let in they send the join command with the room's name in
 another session.
