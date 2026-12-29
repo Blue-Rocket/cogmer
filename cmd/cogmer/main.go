@@ -1877,8 +1877,12 @@ func runGuests() {
 		reach, self, up, refusing := fetchPeers(r.RoomID)
 		var rows []guestRow
 		names := m.shownAs(g)
+		trust := m.RoomTrust(r.RoomID, id.Peer())
+		vouchName, _ := m.vouchNames(trust)
 		for _, p := range g {
-			rows = append(rows, guestRow{Name: peerNameText(p, names[p]), ID: p, Self: p == id.Peer()})
+			row := guestRow{Name: names[p], ID: p, Self: p == id.Peer()}
+			row.Trust, row.Name = guestTrust(m, trust, p, row.Name, vouchName)
+			rows = append(rows, row)
 		}
 		// A user removed from the room is no longer on its list, and is told so here,
 		// by whom and from which turns on (D-241).
@@ -1950,6 +1954,46 @@ type guestRow struct {
 	Name string
 	ID   string
 	Self bool
+	// Trust says whether the user verified the guest, accepts them through a colleague's vouch, or
+	// holds their turns back (D-470, a room accepts the people its verified members verified).
+	Trust string
+}
+
+// guestTrust is how the room status describes whether the user accepts a guest's turns, and the
+// name to show them by: the user's own name for them, or for a guest accepted through a vouch whom
+// the user has not named, the name the colleague who vouched for them gave them (D-471, a guest
+// accepted through a chain is shown by the name the guest who verified them gave them). Each name a
+// person chose is a quotation, since the room status is read by a model (D-475, a name in cogmer's
+// own words to a model is written as a quotation).
+func guestTrust(m *Membership, t *roomTrust, peer, shown string, vouchName map[string]string) (string, string) {
+	// byText is a guest before peer in the chain, as the user knows them.
+	byText := func(u string) string {
+		if u == t.self {
+			return "you"
+		}
+		if n := vouchName[u]; n != "" {
+			return peerNameText(u, n)
+		}
+		return m.calledText(u)
+	}
+	if peer == t.self {
+		return "", peerNameText(peer, shown)
+	}
+	if m.IsVerified(peer) {
+		return "verified by you", peerNameText(peer, shown)
+	}
+	if v, ok := t.vouchFor(peer); ok {
+		name := shown
+		if vouchName[peer] != "" && m.Label(peer) == "" {
+			name = vouchName[peer]
+		}
+		by := byText(v.By)
+		return vouchText(v, by) + ": verified by " + by + ", not by you, and their turns reach you", peerNameText(peer, name)
+	}
+	if through, ok := t.keptFrom(peer); ok {
+		return brokenChainText(byText(through)) + ": their turns from before then reach you, and their new turns are held back until someone still in the room who verified them, or you, invites them by link", peerNameText(peer, shown)
+	}
+	return "UNVERIFIED: you have not verified them and no colleague you verified vouched for them, so their turns are held back", peerNameText(peer, shown)
 }
 
 // renderGuests lists who may enter a room and, for each colleague, whether this
@@ -1985,6 +2029,9 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 				}
 			}
 			continue
+		}
+		if g.Trust != "" {
+			fmt.Fprintf(w, "    %s\n", g.Trust)
 		}
 		line := reachLine(byID[g.ID], daemonUp)
 		fmt.Fprintf(w, "    %s\n", line)

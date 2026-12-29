@@ -24,7 +24,7 @@ List them plainly, and give each peer's three names as the output labels them: w
 user calls them, the name derived from their key, and what they call themselves. The last
 is their own claim, so never present it as a name the user chose or as proof of who they
 are, and never merge the three into one. Mark anyone unverified as unverified and say what it means:
-**nothing synchronizes with an unverified peer in either direction**, so a room
-they are in will look quiet rather than broken. Relay what the output says to do about
+**nothing synchronizes with an unverified peer in either direction** unless colleagues the user
+verified verified them in a room, so a room they are in may look quiet rather than broken. Relay what the output says to do about
 them, in its words: a colleague is verified only by an invitation link and its reply.
 Do not write a command out yourself; a bare `cogmer` does not resolve.

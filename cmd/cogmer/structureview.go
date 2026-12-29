@@ -44,6 +44,9 @@ type structureGuest struct {
 	PeerID   string `json:"peerId"`
 	Self     bool   `json:"self,omitempty"`
 	Verified bool   `json:"verified"`
+	// Vouched is how a guest the user did not verify and accepts through a vouch came in, as the
+	// room page's list gives it (D-470, a room accepts the people its verified members verified).
+	Vouched string `json:"vouched,omitempty"`
 	// State is the guest's state as the room page's list gives it, "guest", "removed" or
 	// "unsettled", and empty for a writer the list does not name.
 	State     string `json:"state,omitempty"`
@@ -120,7 +123,7 @@ func (d *Daemon) structureSnapshot(cur Room) (uiState, error) {
 	for _, g := range d.guestView(store, cur.RoomID) {
 		listed[g.PeerID] = true
 		sv.Guests = append(sv.Guests, structureGuest{Name: g.Name, PeerName: g.PeerName, PeerID: g.PeerID, Self: g.Self,
-			Verified: g.Verified, State: g.State})
+			Verified: g.Verified, Vouched: g.Vouched, State: g.State})
 	}
 	var unlisted []string
 	for u := range turns {

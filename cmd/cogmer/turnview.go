@@ -197,6 +197,12 @@ func shownName(s string) string {
 type receivingFacts struct {
 	m    *Membership
 	self string
+	// trust is whom the user accepts in the room, through which a guest the user did not verify
+	// is given with the name the guest who vouched for them gave them (D-470, a room accepts the
+	// people its verified members verified). Nil gives no such name.
+	trust *roomTrust
+	// vouched caches VouchedAs for every guest accepted through a vouch, worked out once per block.
+	vouched *map[string]*injectedVouch
 	// session is the room the receiving session is in and whether it is paused, which the
 	// block says, with the commands that change it (D-462).
 	session *sessionStanding
@@ -259,6 +265,33 @@ func (f receivingFacts) TellApart(peer string) string {
 }
 func (f receivingFacts) IsOwn(peer string) bool { return peer == f.self }
 
+// VouchedAs is, for a guest the user did not verify and accepts through a chain of vouches, the
+// name the guest who vouched for them gave them, that guest, and how they came in, and nil for
+// anyone else (D-470, a room accepts the people its verified members verified).
+func (f receivingFacts) VouchedAs(peer string) *injectedVouch {
+	if f.trust == nil {
+		return nil
+	}
+	_, vouchedFor := f.trust.vouchFor(peer)
+	_, kept := f.trust.keptFrom(peer)
+	if !vouchedFor && !kept {
+		return nil
+	}
+	if f.vouched == nil {
+		f.vouched = new(map[string]*injectedVouch)
+	}
+	if *f.vouched == nil {
+		*f.vouched = f.m.injectedVouches(f.trust)
+	}
+	return (*f.vouched)[peer]
+}
+
+// vouchFacts is the fact a PeerFacts may also know: how a guest the user did not verify is
+// accepted through a vouch. Facts that do not know it, such as a probe's, give none.
+type vouchFacts interface {
+	VouchedAs(peerID string) *injectedVouch
+}
+
 // ownFacts is the fact a PeerFacts may also know: whether a peer is the receiving
 // user. Facts that do not know it, such as a probe's, mark no turn as the user's own.
 type ownFacts interface {
@@ -279,6 +312,18 @@ type uiGuest struct {
 	// computed from their key beside it (D-073, forgetting a peer changes no room's guest
 	// list).
 	Verified bool `json:"verified"`
+	// Vouched is, for a guest the user did not verify and accepts because a colleague they trust
+	// verified them and vouched for them in the room, how they came in, such as "let in by Tara",
+	// and Name is then the name that colleague gave them. Such a guest is not marked unverified
+	// (D-470, a room accepts the people its verified members verified).
+	Vouched string `json:"vouched,omitempty"`
+	// VouchedBy is the colleague Vouched names, as the user knows them, and VouchLetIn says
+	// whether the guest let that colleague in rather than being let in by them.
+	VouchedBy  string `json:"vouchedBy,omitempty"`
+	VouchLetIn bool   `json:"vouchLetIn,omitempty"`
+	// ChainBroke says the chain through VouchedBy broke, so that only the guest's turns from
+	// before it broke are accepted.
+	ChainBroke bool `json:"chainBroke,omitempty"`
 	// State is "guest", "removed", or "unsettled" for a user an invitation counted
 	// for whom the list does not admit, because the room's record of changes never
 	// settles (D-235), so the view does not present them as a guest.
@@ -323,17 +368,34 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		users = append(users, u)
 	}
 	shown := d.members.shownAs(users)
+	trust := d.trustIn(roomID)
+	vouchName, vouchText := d.members.vouchNames(trust)
 	name := func(u string) string {
 		if u == self {
 			return "you"
+		}
+		// A guest accepted through a vouch whom the user has not named is shown by the name the
+		// colleague who vouched for them gave them (D-471, a guest accepted through a chain is shown
+		// by the name the guest who verified them gave them).
+		if n := vouchName[u]; n != "" && d.members.Label(u) == "" {
+			return n
 		}
 		// A guest is shown as the view shows a colleague: the name the user gave, or
 		// their claim with the end of their key, or the name derived from their key
 		// (D-316; D-073).
 		return shown[u]
 	}
+	// A guest has joined when a machine of theirs is one of the room's, when this machine holds a
+	// turn of theirs, or when it refused one of theirs or a request of theirs for the room, since
+	// each needs a machine of theirs that holds the room.
 	joined := map[string]bool{}
 	for _, u := range d.members.RoomMachineUsers(roomID) {
+		joined[u] = true
+	}
+	for _, u := range store.turnAuthors(roomID) {
+		joined[u] = true
+	}
+	for _, u := range d.held.of(roomID) {
 		joined[u] = true
 	}
 	claims := d.hostClaims()
@@ -348,7 +410,11 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		// The fingerprint is shown beside a guest who is not verified or has no label,
 		// and nowhere else (D-198).
 		// A guest known by nothing but the fingerprint is shown by it once (D-073).
-		if !v.Self && (!v.Verified || d.members.Label(u) == "") && v.Name != PeerName(u) {
+		if vv, ok := trust.vouchFor(u); ok && !v.Verified {
+			v.Vouched, v.VouchedBy, v.VouchLetIn = vouchText[u], name(vv.By), vv.How == vouchLetIn
+		} else if through, ok := trust.keptFrom(u); ok && !v.Verified {
+			v.Vouched, v.VouchedBy, v.ChainBroke = vouchText[u], name(through), true
+		} else if !v.Self && (!v.Verified || d.members.Label(u) == "") && v.Name != PeerName(u) {
 			v.PeerName = PeerName(u)
 		}
 		for _, c := range g.Changes {
@@ -381,6 +447,121 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		}
 		return out[i].PeerID < out[j].PeerID
 	})
+	return out
+}
+
+// uiHeld is a guest whose turns this machine refused because the user did not verify them and
+// nobody the user verified vouched for them (D-470, a room accepts the people its verified members
+// verified).
+type uiHeld struct {
+	Name     string   `json:"name"`
+	PeerName string   `json:"peerName,omitempty"`
+	PeerID   string   `json:"peerId"`
+	LetInBy  []string `json:"letInBy,omitempty"`
+}
+
+// heldBackView is each guest on the room's list whose events this machine refused because the
+// user does not accept them, and still does not, with who let them in, so that the page names
+// them and says what clears it (§25, verification is a gate, not a label).
+func (d *Daemon) heldBackView(roomID string, trust *roomTrust) []uiHeld {
+	held := d.held.of(roomID)
+	if len(held) == 0 {
+		return nil
+	}
+	g := d.guestList(roomID)
+	shown := d.members.shownAs(held)
+	letIn := map[string][]string{}
+	if g != nil {
+		var authors []string
+		for _, c := range g.Changes {
+			if c.Kind == GuestInvite && c.Author != c.Subject {
+				authors = append(authors, c.Author)
+			}
+		}
+		names := d.members.shownAs(authors)
+		vouchName, _ := d.members.vouchNames(trust)
+		for _, c := range g.Changes {
+			if c.Kind != GuestInvite || c.Author == c.Subject {
+				continue
+			}
+			n := names[c.Author]
+			switch {
+			case c.Author == d.id.Peer():
+				n = "you"
+			case vouchName[c.Author] != "" && d.members.Label(c.Author) == "":
+				n = vouchName[c.Author]
+			}
+			letIn[c.Subject] = appendOnce(letIn[c.Subject], n)
+		}
+	}
+	var out []uiHeld
+	for _, u := range held {
+		if trust.accepts(u) || (g != nil && !g.Admitted[u]) || (g == nil && !d.members.IsGuest(roomID, u)) {
+			continue
+		}
+		if _, kept := trust.keptFrom(u); kept {
+			continue
+		}
+		h := uiHeld{Name: shown[u], PeerID: u, LetInBy: letIn[u]}
+		if h.Name != PeerName(u) {
+			h.PeerName = PeerName(u)
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// uiBroken is a guest through whom the user reached colleagues whose chain broke, as the user knows
+// the guest, and those colleagues.
+type uiBroken struct {
+	Through string   `json:"through"`
+	Names   []string `json:"names"`
+}
+
+// brokenView is, for each guest through whom the user reached colleagues whose chain broke and whom
+// the user does not accept again, those colleagues (D-470, a room accepts the people its verified
+// members verified).
+func (d *Daemon) brokenView(trust *roomTrust) []uiBroken {
+	byThrough := map[string]map[string]bool{}
+	var users []string
+	for _, k := range trust.kept {
+		if trust.accepts(k.User) {
+			continue
+		}
+		if byThrough[k.Through] == nil {
+			byThrough[k.Through] = map[string]bool{}
+		}
+		byThrough[k.Through][k.User] = true
+		users = append(users, k.User, k.Through)
+	}
+	if len(byThrough) == 0 {
+		return nil
+	}
+	shown := d.members.shownAs(users)
+	vouchName, _ := d.members.vouchNames(trust)
+	nameOf := func(u string) string {
+		if u == d.id.Peer() {
+			return "you"
+		}
+		if n := vouchName[u]; n != "" && d.members.Label(u) == "" {
+			return n
+		}
+		return shown[u]
+	}
+	var out []uiBroken
+	for through, set := range byThrough {
+		b := uiBroken{Through: nameOf(through)}
+		for u := range set {
+			n := shown[u]
+			if v := vouchName[u]; v != "" && d.members.Label(u) == "" {
+				n = v
+			}
+			b.Names = append(b.Names, n)
+		}
+		sort.Strings(b.Names)
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Through < out[j].Through })
 	return out
 }
 

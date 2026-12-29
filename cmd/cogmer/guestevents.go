@@ -53,10 +53,49 @@ type guestContent struct {
 	Cutoffs map[string]int64 `json:"cutoffs,omitempty"`
 }
 
+// vouchFormat is the version of the content a vouch carries, which is a format of its own beside
+// guestFormat, since a vouch names a name and no other guest event does. A vouch in a format this
+// build does not know is not a vouch to it.
+const vouchFormat = 1
+
+// maxVouchName is the longest name a vouch carries, in bytes. A name is shown cut to
+// maxShownName; the bound keeps a vouch from carrying a large text nobody is shown.
+const maxVouchName = 256
+
+// vouchContent is a vouch's content, as JSON: the user vouched for, and the name the vouching
+// user gave them (D-470, a room accepts the people its verified members verified).
+type vouchContent struct {
+	Format int    `json:"format"`
+	User   string `json:"user"`
+	Name   string `json:"name,omitempty"`
+}
+
 // isGuestEventType reports whether an event type is a change to a room's guest
-// list, which is never a turn of the room.
+// list, or a word about who is on it, which is never a turn of the room.
 func isGuestEventType(t string) bool {
-	return t == GuestInvite || t == GuestRevoke || t == GuestAck
+	return t == GuestInvite || t == GuestRevoke || t == GuestAck || t == GuestVouch
+}
+
+// vouchEventFrom reads a vouch, which guestEventFrom gives as a GuestEvent of the kind
+// GuestVouch.
+func vouchEventFrom(ev Event) (GuestEvent, bool) {
+	var c vouchContent
+	dec := json.NewDecoder(bytes.NewReader([]byte(ev.Content)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil || dec.More() || c.Format != vouchFormat || len(c.Name) > maxVouchName {
+		return GuestEvent{}, false
+	}
+	if err := CheckUserID(c.User); err != nil || c.User == ev.PeerID {
+		return GuestEvent{}, false
+	}
+	ref, ok := liftRef(ev)
+	if !ok {
+		return GuestEvent{}, false
+	}
+	return GuestEvent{
+		EventID: ev.ID(), At: ev.Timestamp, Ref: ref, Author: ev.PeerID, Machine: ev.signerKey(), Sequence: ev.PeerSequence,
+		Kind: GuestVouch, Subject: c.User, Name: c.Name,
+	}, true
 }
 
 // guestEventFrom reads a stored or received event as a change to its room's guest
@@ -66,6 +105,9 @@ func isGuestEventType(t string) bool {
 func guestEventFrom(ev Event) (GuestEvent, bool) {
 	if !isGuestEventType(ev.EventType) || !ev.forUser() {
 		return GuestEvent{}, false
+	}
+	if ev.EventType == GuestVouch {
+		return vouchEventFrom(ev)
 	}
 	var c guestContent
 	dec := json.NewDecoder(bytes.NewReader([]byte(ev.Content)))
@@ -144,10 +186,10 @@ func liftRef(ev Event) (string, bool) {
 // different event also arrived with, which counts for nobody (D-235, a change to the
 // list that shares its machine's sequence with a different event counts for nobody).
 func (s *Store) GuestEvents(room string) ([]GuestEvent, error) {
-	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type IN (?, ?, ?)
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type IN (?, ?, ?, ?)
 		AND NOT EXISTS (SELECT 1 FROM event_conflicts c
 		  WHERE c.signer = events.signer AND c.peer_sequence = events.peer_sequence) `+orderBy,
-		room, GuestInvite, GuestRevoke, GuestAck)
+		room, GuestInvite, GuestRevoke, GuestAck, GuestVouch)
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +245,7 @@ func (d *Daemon) resolveRoomGuests(store *Store, roomID string) (*GuestList, []G
 // since it reads what the write left.
 func (d *Daemon) refreshGuestList(store *Store, roomID string) (*GuestList, error) {
 	before, _ := d.members.CachedGuestList(roomID)
+	oldVouches := d.members.cachedVouches(roomID)
 	g, evs, err := d.resolveRoomGuests(store, roomID)
 	if err != nil {
 		return nil, err
@@ -210,6 +253,9 @@ func (d *Daemon) refreshGuestList(store *Store, roomID string) (*GuestList, erro
 	if err := d.members.CacheGuestList(g); err != nil {
 		return nil, err
 	}
+	// A revocation can break a chain of vouches, and the turns written before it stay (D-470, a room
+	// accepts the people its verified members verified).
+	d.checkChains(store, g, roomID, oldVouches, true)
 	d.notePending(store, before, g)
 	d.settleResumption(g, evs)
 	return g, nil
@@ -432,6 +478,8 @@ func guestChangeText(e Event, shownAs func(string) string) string {
 		return "let " + who + " in"
 	case g.Kind == GuestAck:
 		return "acknowledged " + who
+	case g.Kind == GuestVouch:
+		return "vouched for " + who
 	default:
 		return "revoked " + who
 	}

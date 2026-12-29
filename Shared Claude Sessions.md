@@ -752,6 +752,12 @@ peer is shown as unverified, with its identifier. Verification gates what is
 exchanged (section 25), so an unverified peer's turns do not arrive at all, and the
 marker is a backstop.
 
+A guest the user did not verify, whose turns arrive because colleagues the user trusts verified
+them (section 25), is shown by the name the colleague next to them gave them, with how they came
+in, such as "Ben, let in by Tara" or "Tara, who let in Cleo", naming that colleague as the user
+knows them, and is not marked unverified, so that the user knows who the person is and through
+whom, and a marker is never shown on turns that a check did pass.
+
 ## Three names, and what each is for
 
 A peer is referred to by three names, and confusing them is how a colleague ends up
@@ -783,8 +789,9 @@ A colleague has a name only when the user gives one, when inviting them, when co
 a link from them, when joining a room they offered, when the view asks, or by renaming them.
 Nothing names a colleague from what they claim, so that every name the user reads is one
 they chose. Every colleague is unverified until an invitation link and its reply between the
-user and the colleague are confirmed. An unverified colleague exchanges nothing, so a name on
-one names nothing the user relies on.
+user and the colleague are confirmed. An unverified colleague exchanges nothing unless colleagues
+the user verified vouch for them in a room (section 25), so a name on one names nothing the user
+relies on.
 
 A colleague the user has not named is shown by the name they claim on the latest of their
 turns that carries one, followed by the last four characters of their key, such as Sam·3f9A,
@@ -1980,8 +1987,11 @@ The list is created with the room and archived with it. A user may know six coll
 and admit two of them to a room about customer data.
 
 A room has one guest list, and every guest's machines that have joined the room hold the
-same one, so that guests never disagree about who is in the room and a turn one guest
-accepts is never refused by another.
+same one, so that guests never disagree about who is in the room.
+
+A turn one guest accepts is refused by another only when the writer is somebody that guest did not
+verify and no chain of guests who verified each other joins them to anyone that guest verified
+(section 25), so that guests who joined through different colleagues read one conversation.
 
 Each invitation and each revocation is part of the room's history and reaches every guest
 the way a turn does, through any machine that holds it, so that every machine holding the
@@ -2040,7 +2050,7 @@ name, with whether this machine can reach each, so that a user can tell which of
 own machines is out of step with the room.
 
 A peer can be recorded without being verified, for scripts and tests, and such a peer
-cannot collaborate while it is unverified.
+cannot collaborate while it is unverified and no colleague the user verified vouches for it.
 
 A room's creator is its first guest, admitted by inviting themselves when the room is
 founded, so every machine of the creating user may join the room, and the creator can be
@@ -2083,9 +2093,11 @@ they wrote in the meantime is lost.
 
 Forgetting a colleague is the forgetting user's act alone. It discards the colleague on
 every one of that user's machines, and the colleague's turns stop reaching that user,
-because a colleague the user does not know is unverified to them. It changes no room's
-guest list, so that one user's forgetting never takes a colleague away from the other
-guests, or out of a room the user has half forgotten.
+because a colleague the user does not know is unverified to them, unless colleagues the user
+verified vouch for them in the room. It changes no room's guest list and withdraws no vouch the
+forgetting user made, so that one user's forgetting never takes a colleague away from the other
+guests, or out of a room the user has half forgotten. Revoking a guest is how a user takes them out
+of a room for everyone.
 
 A forgotten colleague is met again as at a first meeting, unverified until a new
 invitation link and its reply between the two are confirmed, and is a guest of every room they were never
@@ -2984,8 +2996,8 @@ turns in the separate room view without interrupting their own session.
 ## Asking
 
 A user can ask their own assistant what the room has been discussing, and it answers
-from the context already injected, naming who said what and which of them are
-unverified. It tells a user only what they thought to ask about, and never that
+from the context already injected, naming who said what, which of them are
+unverified, and through whom each colleague the user did not verify came in. It tells a user only what they thought to ask about, and never that
 something has arrived. For a pair working on one problem, asking what the team has
 found answers most of what a view would.
 
@@ -3103,7 +3115,8 @@ The view:
 - updates live;
 - shows who wrote each turn, and whose assistant wrote each response, by the name the
   user gave the colleague, or by the name they claim with the end of their key, with the
-  derived name beside a colleague not verified or not named;
+  derived name beside a colleague not verified or not named, and a colleague accepted through
+  vouches by the name the colleague next to them gave them, with how they came in;
 - shows the name of the machine each turn came from, apart from the user's name and as
   a name the user asserts, so a reader can tell which of a user's machines a turn came
   from;
@@ -3318,6 +3331,10 @@ An unverified speaker does not appear in injected context at all, because
 verification gates what is synchronized and injected (section 25). Every speaker is
 still marked verified or not inside the injected text, so that if a filter ever fails,
 the text says so where the model can read it.
+
+A speaker accepted through vouches is marked as not verified by the user and given with the name
+the colleague next to them gave them and how they came in, so that the model can tell the user who
+the person is, and through whom, when asked.
 
 A display name is asserted by the peer, and is a claim. Two peers may assert the same
 one. So attribution rests on the name derived from the identifier, which cannot be
@@ -3639,9 +3656,11 @@ forget them, and invite them again over a channel they trust.
 
 ## Verification is a gate, not a label
 
-No transcript crosses to or from a peer that has not been verified, and no unverified
-peer's turn enters anyone's model context. Admission and verification are separate
-requirements, and both must hold.
+No transcript crosses to or from a peer the user does not trust, and no such peer's turn
+enters the user's model context. A user trusts a colleague they verified, and a guest of the
+room whom a chain of the room's guests joins to a colleague they verified, each two neighbours in
+the chain having each recorded in the room that they verified the other. Admission and trust are
+separate requirements, and both must hold.
 
 Admission says a key may enter a room, and is a decision about a key. Verification says
 the key belongs to the person it is meant to, and is a decision about a person. Every
@@ -3653,20 +3672,44 @@ Marking an unverified peer inside injected text is necessary, and not enough. A 
 that is optional and costs nothing to skip will be skipped, and afterwards nothing
 looks wrong, so verification is a gate.
 
+A colleague's record that they verified a guest exists to stand in for the user's own check of
+that guest: whoever verified the guest made the check that catches a substituted key, and a
+colleague the user verified can already pass every turn of the room to anyone, so trusting whom
+they verified exposes the user to nothing that trusting them does not.
+
 An event relayed by another machine (section 13) is judged by the user whose machine
-wrote it, never by the machine that carried it, so that a verified relay cannot pass
-on an unverified author.
+wrote it, never by the machine that carried it, and a record that a guest verified another
+counts only as signed by a machine of that guest's in the room it names, and only as that
+machine's turns count once it is removed, so that a relay can neither pass on an untrusted author nor speak for a
+guest who verified nobody, and a stolen machine cannot vouch for anyone once it is removed.
 
-Events from an unverified peer are held, not discarded. Synchronization is a pull, so
-refusing to store an event leaves it on offer, and once the two users verify, the next
-poll brings everything that was waiting.
+A record that a guest verified another counts only while both are on the room's guest list, so
+that revoking a guest withdraws, for what is written from then on, the trust every guest held
+through them.
 
-A room that is silent because of the gate says so. Both the refusal and the holding
-back name the peer, and the command that clears it, because a room silenced by a gate
-looks the same as a room where nobody is talking.
+What a chain brought before a revocation broke it stays: the turns of the guests a user reached
+through it that the user's machine holds when it learns of the revocation stay accepted and are
+given to the user's assistant, as do the revoked guest's turns up to the revocation's cutoff, so
+that a revocation never takes back what a user has read.
 
-Inviting an unverified peer is permitted, and has no effect until they are verified.
-Whom to admit is the host's judgment, and the gate is a different question asked of a
+A user whose chain broke is told on the room's page whom they reached through which guest, and that
+their new turns arrive once someone still in the room who verified them, or the user, invites them
+by link, so that the user knows why those colleagues went quiet and how to bring them back.
+
+Trust through a chain verifies nobody: it adds nobody to the user's colleagues and lasts only
+in the room whose records make it, so that verifying a colleague stays one act the user performs.
+
+Events from a peer the user does not trust are held, not discarded. Synchronization is a
+pull, so refusing to store an event leaves it on offer, and once the two users verify, or a
+colleague the user trusts records verifying the peer, the next poll brings everything that was
+waiting.
+
+A room that is silent because of the gate says so. The refusal and the room's page both name the
+peer, and say that inviting them by link clears it, because a room silenced by a gate looks the
+same as a room where nobody is talking.
+
+Inviting an unverified peer is permitted, and has no effect for a guest until that guest trusts
+them. Whom to admit is the host's judgment, and the gate is a different question asked of a
 different party, not a second opinion about that judgment.
 
 What waits is the delivery of the invitation, not the admission. The entry on the

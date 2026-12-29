@@ -47,7 +47,12 @@ type uiEvent struct {
 	// which now refuses an unverified peer's events outright. So the marker sat on
 	// every turn that could exist, and a warning that is always on is not a
 	// warning. Seeing one now means a filter failed, which is worth shouting about.
-	Verified  bool   `json:"verified"`
+	Verified bool `json:"verified"`
+	// Vouched is, for a colleague the user did not verify and accepts because a colleague they
+	// trust verified them and vouched for them in the room, how they came in, such as "let in by
+	// Tara", and Label is then the name that colleague gave them. Such a turn carries no unverified
+	// marker (D-470, a room accepts the people its verified members verified).
+	Vouched   string `json:"vouched,omitempty"`
 	EventType string `json:"eventType"`
 	Content   string `json:"content"`
 	// HTML is Content rendered as Markdown by the daemon that shows the room, never by the
@@ -156,6 +161,15 @@ type uiState struct {
 	// Guests is the room's list as its events compute it, with who invited and who
 	// revoked each guest (D-235), for a room that keeps its list as events.
 	Guests []uiGuest `json:"guests,omitempty"`
+	// HeldBack is each guest whose turns this machine refused because the user did not verify
+	// them and nobody the user verified vouched for them, which the page names with what clears
+	// it (§25, verification is a gate, not a label; D-470, a room accepts the people its verified
+	// members verified).
+	HeldBack []uiHeld `json:"heldBack,omitempty"`
+	// ChainsBroken is, for each guest whose link to colleagues the user reached through them no
+	// longer counts, those colleagues, of whom only turns from before then reach the user (D-470, a
+	// room accepts the people its verified members verified).
+	ChainsBroken []uiBroken `json:"chainsBroken,omitempty"`
 	// Enclave says the room is an enclave (D-374), and Newcomers is each guest admitted to it
 	// whom this machine's user has not acknowledged, from whom the user's turns are held (D-377).
 	Enclave   bool         `json:"enclave,omitempty"`
@@ -274,7 +288,11 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	self := d.id.Peer()
 	st := uiState{Room: cur.RoomID, RoomName: cur.RoomName, SelfPeerID: self, Peers: d.roomPeerStatus(cur.RoomID),
 		SessionsInRoom: len(d.members.SessionIDsInRoom(cur.RoomID)), PausedSessions: d.members.PausedInRoom(cur.RoomID)}
+	trust := d.trustIn(cur.RoomID)
+	vouchName, vouchText := d.members.vouchNames(trust)
 	st.Guests = d.guestView(store, cur.RoomID)
+	st.HeldBack = d.heldBackView(cur.RoomID, trust)
+	st.ChainsBroken = d.brokenView(trust)
 	if d.members.IsEnclave(cur.RoomID) {
 		st.Enclave, st.Newcomers = true, d.newcomers(cur.RoomID)
 		st.EnclaveNote = d.enclaveViewNote(cur.RoomID)
@@ -296,6 +314,12 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		standing := judge.of(e)
 		if standing == standingHidden {
 			st.hidden = append(st.hidden, e.ID())
+			continue
+		}
+		// A vouch changes nobody's place on the list, and the guest list says what vouches
+		// mean for each guest, so a vouch is no line of the room's stream (D-470, a room accepts
+		// the people its verified members verified).
+		if e.EventType == GuestVouch {
 			continue
 		}
 		// Images that a host showed after their prompt belong to that prompt's turn, and are no
@@ -333,7 +357,16 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 		// without it a colleague with no label is shown only by the name they claim
 		// (D-198, D-094). A colleague shown by their claim with the end of their key has
 		// no label, and the end of a key proves nothing (D-316).
-		if !ue.Mine && (!ue.Verified || labels[e.PeerID] == "") {
+		// A colleague accepted through a vouch is shown by the name the colleague who vouched for
+		// them gave them, with how they came in, and with no fingerprint, unless the user named them
+		// (D-471, a guest accepted through a chain is shown by the name the guest who verified them
+		// gave them).
+		if text, ok := vouchText[e.PeerID]; ok && !ue.Verified && !ue.Mine {
+			ue.Vouched = text
+			if labels[e.PeerID] == "" && vouchName[e.PeerID] != "" {
+				ue.Label = vouchName[e.PeerID]
+			}
+		} else if !ue.Mine && (!ue.Verified || labels[e.PeerID] == "") {
 			ue.PeerName = PeerName(e.PeerID)
 		}
 		// A turn written on this machine is held by the session that wrote it. Any other,

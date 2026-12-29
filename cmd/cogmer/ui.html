@@ -134,6 +134,7 @@
   #newcomers{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px}
   #newcomers[hidden]{display:none}
   #newcomers p.unconfirmedHost{margin:0 0 6px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--card);color:var(--fg)}
+  #newcomers p.heldBack{margin:0 0 6px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--card);color:var(--fg)}
   #guests{max-width:820px;margin:12px auto 0;padding:0 20px;font-size:13px;color:var(--dim)}
   #guests[hidden]{display:none}
   #guests summary{cursor:pointer}
@@ -307,9 +308,14 @@ function read(path){
     // The fingerprint computed from the key is sent only for a colleague who is not
     // verified or has no label, and the unverified marker only for one not verified;
     // beside your own turns and a verified colleague's label they are noise (D-198).
+    // A colleague the reader did not verify, whom a colleague the reader trusts verified and vouched
+    // for, is shown by that colleague's name for them with how they came in, such as "let in by
+    // Tara", and is not marked unverified (D-471, a guest accepted through a chain is shown by the
+    // name the guest who verified them gave them).
     const ident = mine ? ''
       : (e.peerName&&!derived?'<span class="peer">'+esc(e.peerName)+'</span>':'')
-        +(e.verified?'':'<span class="unverified">unverified</span>');
+        +(e.vouched?'<span class="peer">'+esc(e.vouched)+'</span>':'')
+        +(e.verified||e.vouched?'':'<span class="unverified">unverified</span>');
     // A turn shown here that no session has been given is the one difference between
     // reading the room and the model having it.
     // The tag says one thing about this turn. Why it matters, how many are waiting and what to do
@@ -575,7 +581,7 @@ function read(path){
       let line='<b>'+esc(g.name)+'</b>';
       // The name derived from a guest's key is a fingerprint, said to be one where it is shown (D-094).
       if(g.peerName&&g.peerName!==g.name) line+=' <span class="peer" title="The name computed from their key, which nobody chose">key '+esc(g.peerName)+'</span>';
-      if(!g.self&&!g.verified) line+=' <span class="unverified">unverified</span>';
+      if(!g.self&&!g.verified&&!g.vouched) line+=' <span class="unverified">unverified</span>';
       const how=[];
       if(g.founder) how.push(g.self?'you made the room':'made the room');
       // A guest with a machine an operator hosts is shown with the operator, whose server
@@ -589,6 +595,12 @@ function read(path){
       // joined once a machine of theirs has joined the room (D-464, accepting an invitation by link is
       // a pending join).
       if(g.invitedBy&&g.invitedBy.length) how.push('let in by '+g.invitedBy.map(esc).join(', '));
+      // A guest the user did not verify, accepted because a colleague the user trusts verified them
+      // and vouched for them, says through whom (D-470, a room accepts the people its verified
+      // members verified). A guest let in by that colleague already says so above.
+      if(g.chainBroke) how.push(esc(g.vouched)+'; only their turns from before then reach you');
+      else if(g.vouched&&!(g.invitedBy||[]).includes(g.vouchedBy)) how.push(g.vouchLetIn?'let in '+esc(g.vouchedBy):'vouched for by '+esc(g.vouchedBy));
+      if(g.vouched&&!g.chainBroke) how.push('verified by '+esc(g.vouchedBy)+', not by you');
       if(!g.self&&!g.founder&&g.state==='guest') how.push(g.joined?'joined':'can join now');
       if(g.revokedBy&&g.revokedBy.length) how.push('revoked by '+g.revokedBy.map(esc).join(', '));
       if(g.unconfirmed) how.push('said their machine is hosted by '+esc(g.unconfirmed)+', which no certificate confirms');
@@ -635,7 +647,31 @@ function read(path){
       p.textContent=g.name+'\u2019s reply said their machine is hosted by '+g.unconfirmed+', and no certificate from '+g.unconfirmed+' says so for a machine of theirs here, so where their machine runs is not confirmed.';
       nc.appendChild(p); unconfirmed++;
     });
-    nc.hidden=!state.enclave&&!unconfirmed;
+    // A guest whose turns are held back because the user did not verify them and nobody the user
+    // verified vouched for them is named outside the closed list, with what clears it, since a room
+    // silenced by the gate looks like one where nobody is talking (§25, verification is a gate, not a
+    // label; D-470, a room accepts the people its verified members verified).
+    let held=0;
+    (state.heldBack||[]).forEach(h=>{
+      const p=document.createElement('p'); p.className='heldBack';
+      const by=(h.letInBy||[]).length?', whom '+h.letInBy.join(' and ')+' let in,':'';
+      p.textContent='Turns from '+h.name+(h.peerName?' (key '+h.peerName+')':'')+by+' are held back: you have not verified them, and no colleague you verified has vouched for them. '
+        +'They arrive once you invite '+h.name+' by link yourself, or once a colleague you verified invites them by link.';
+      nc.appendChild(p); held++;
+    });
+    // Colleagues the user reached through a guest whose link no longer counts, because the guest was
+    // revoked or the machine that vouched was removed, are named with whom the user reached them
+    // through, since only their turns from before then reach the user (D-470, a room accepts the
+    // people its verified members verified).
+    let broken=0;
+    (state.chainsBroken||[]).forEach(b=>{
+      const p=document.createElement('p'); p.className='heldBack';
+      const who=b.names.length>1?b.names.slice(0,-1).join(', ')+' and '+b.names[b.names.length-1]:b.names[0];
+      p.textContent='You reached '+who+' through '+b.through+', and that link no longer counts in this room. '
+        +'Their turns from before then stay. Their new turns reach you once someone still in the room who verified them, or you, invites '+(b.names.length>1?'them':who)+' by link.';
+      nc.appendChild(p); broken++;
+    });
+    nc.hidden=!state.enclave&&!unconfirmed&&!held&&!broken;
   }
 
   // A colleague the user has not verified is invited by a link the user sends them over a chat or an
@@ -782,7 +818,7 @@ function read(path){
       const li=el('li');
       li.append(el('b',g.name));
       if(g.peerName&&g.peerName!==g.name) li.append(' ',el('span',g.peerName,'peer'));
-      const bits=[g.self?'you':(g.verified?'verified':'not verified')];
+      const bits=[g.self?'you':(g.verified?'verified':(g.vouched||'not verified'))];
       bits.push(g.turns?g.turns+(g.turns===1?' turn':' turns')+', the last at '+g.lastWrote:'no turns');
       if(g.state==='removed') bits.push('not a guest now');
       if(g.state==='unsettled') bits.push('an invitation of them counted, but the room\u2019s changes do not settle, so they are not on the list');

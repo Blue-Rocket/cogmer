@@ -125,6 +125,40 @@ CREATE TABLE IF NOT EXISTS enclave_pending (
   user    TEXT NOT NULL,
   PRIMARY KEY (room_id, user)
 );
+-- A cache of the vouches each room's events hold whose author and subject are on the list, one
+-- row for each, with the machine and sequence that signed it, its place in the order the list
+-- gives the vouches, the name it gives and whether a counted invitation of its author's let its
+-- subject in (D-470, a room accepts the people its verified
+-- members verified). Like the guest list's cache, it is rebuilt from the room's events whenever
+-- they change.
+CREATE TABLE IF NOT EXISTS room_vouches (
+  room_id     TEXT NOT NULL,
+  voucher     TEXT NOT NULL,
+  subject     TEXT NOT NULL,
+  name        TEXT NOT NULL DEFAULT '',
+  let_in      INTEGER NOT NULL DEFAULT 0,
+  machine_key TEXT NOT NULL,
+  sequence    INTEGER NOT NULL,
+  position    INTEGER NOT NULL,
+  PRIMARY KEY (room_id, machine_key, sequence)
+);
+-- The turns this machine's user keeps accepting from a guest after the chain of vouches that
+-- joined the guest to the user broke, because a guest in it was revoked or the machine that
+-- vouched was removed: for each machine of the guest's, the first and last of its sequences that
+-- count, the guest through whom the user reached them, the colleague the user verified at the start
+-- of that chain, and the name the chain gave them (D-470, a room accepts the people its verified
+-- members verified). Each sequence only rises.
+CREATE TABLE IF NOT EXISTS chain_kept (
+  room_id     TEXT NOT NULL,
+  machine_key TEXT NOT NULL,
+  user        TEXT NOT NULL,
+  low         INTEGER NOT NULL,
+  sequence    INTEGER NOT NULL,
+  through     TEXT NOT NULL DEFAULT '',
+  root        TEXT NOT NULL DEFAULT '',
+  name        TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (room_id, user, machine_key)
+);
 CREATE TABLE IF NOT EXISTS room_guest_cutoffs (
   room_id     TEXT NOT NULL,
   user        TEXT NOT NULL,
@@ -887,6 +921,10 @@ func (m *Membership) Forget(peerID string) error {
 	_, err := m.db.Exec(`DELETE FROM known_peers WHERE peer_id = ?`, peerID)
 	if err == nil {
 		_, _ = m.db.Exec(`DELETE FROM naming_asked WHERE peer_id = ?`, peerID)
+		// Turns kept from a chain that broke are kept on the strength of the colleague the user
+		// verified at its start, so forgetting either that colleague or the guest stops them too
+		// (D-470, a room accepts the people its verified members verified).
+		_, _ = m.db.Exec(`DELETE FROM chain_kept WHERE user = ? OR root = ?`, peerID, peerID)
 	}
 	return err
 }
@@ -2221,6 +2259,7 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 	for _, stmt := range []string{
 		`DELETE FROM room_guests_cache WHERE room_id = ?`,
 		`DELETE FROM room_guest_cutoffs WHERE room_id = ?`,
+		`DELETE FROM room_vouches WHERE room_id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, g.Room); err != nil {
 			return err
@@ -2246,6 +2285,19 @@ func (m *Membership) CacheGuestList(g *GuestList) error {
 				g.Room, user, machine, seq); err != nil {
 				return err
 			}
+		}
+	}
+	letIn := map[[2]string]bool{}
+	for _, c := range g.Changes {
+		if c.Kind == GuestInvite && c.Author != c.Subject {
+			letIn[[2]string{c.Author, c.Subject}] = true
+		}
+	}
+	for i, v := range g.Vouches {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO room_vouches (room_id, voucher, subject, name, let_in, machine_key, sequence, position)
+			VALUES (?,?,?,?,?,?,?,?)`,
+			g.Room, v.Author, v.Subject, v.Name, boolInt(letIn[[2]string{v.Author, v.Subject}]), v.Machine, v.Sequence, i); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

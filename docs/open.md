@@ -355,18 +355,6 @@ The same three steps, each naming the control on the hosted page in place of a c
 
 **A hosted user cannot export a room.** D-308 (the static page is sent a page of a room's turns and asks for the earlier ones) has the page that reads a room through the daemon's lines offer no export, so that a page of turns is never taken for the room, and D-452 (the hosted machine's page offers what the pages of a user's own computer offer, apart from three kinds of act) leaves the export out with it. The hosted session serves `/export`, which the daemon writes from every turn it holds, not from the page's turns, so the reason D-308 gives may not hold for an export the hosted page asks its machine for. Showing it would take the page fetching `/export` over its session and saving the answer as a file, about 20 lines, and a decision that narrows D-308.
 
-## Three peers
-
-A room works with three members, including one whose turns reach another only through a third.
-
-**Nobody has checked that a peer's events reach a third peer through a second.** A
-room of three in which two members cannot reach each other directly depends on the
-third relaying their events with each one's origin kept (§13, transitive
-synchronization). Every run so far has had two peers. Blocking the direct path between
-two of three peers, and checking that each one's events arrive attributed to their
-origin, would answer it. Pairs are the case that exists, so this waits until somebody
-wants a third member.
-
 ## A room's structure, the default machine and removal
 
 Every machine of a user that is not a cloud session holds the structure of each ordinary room the user is in, one default machine holds every ordinary room's turns, and removing a machine is a notice with a mark in each room.
@@ -378,6 +366,10 @@ Every machine of a user that is not a cloud session holds the structure of each 
 ## Rooms and sessions
 
 What a room, and the sessions in it, do as people create, leave, return and join from more than one session.
+
+**A room's cost grows with the square of its size, and a large room behind one shared address loses machines.** Every machine connects to and polls every other machine in the room, so each daemon's connections and polls grow with the room and the relay's connections with its square. A room-size measurement on 2026-12-29, run on one saturated 4-core machine and recorded in the commit that added this item, found the counts reliable and the timings not past 20 people: about 190 relay connections at 10 people and 780 at 20, idle CPU per daemon rising with the room, the relay's limit on connections from one address refusing machines at 30 behind one address, as an office behind one shared address would be, and, at 50 with only one member who had verified everyone, nearly no turns reaching that member. Memory and disk stayed small, and small rooms are unaffected.
+
+A direction, not decided: above some room size, each machine pulls from a few colleagues that rotate and passes on what it holds, with a nudge on each new turn, while small rooms keep every machine asking every other. Turns are signed and judged by the user who wrote them, and a machine accepts turns relayed from colleagues it did not verify when a chain of the room's guests vouches for them (D-470, a room accepts the people its verified members verified), so passing turns on needs no new trust. An enclave's audience must not be carried through members outside it (D-377, in an enclave a guest's turns are held from a newcomer until the guest acknowledges them). A ring was considered and is worse: one sleeping member breaks it, and the delay grows with the room. Act when usage shows rooms nearing about eight to ten guests, as the maintainer asked on 2026-12-29: "let's just make an open item to address when we see usage near the 8-10 guest per room level". A timing run that can be trusted needs several machines, not one.
 
 **A user whose session is refused a second room is told only to use another session.** `/cogmer:room-join` and `/cogmer:room-create` in a session already in a room tell the user which room it is and that a second room is entered from another session (`plugin/commands/room-create.md` and `bindInvokingSession` in `cmd/cogmer/main.go`, read on 2026-12-24), since a session belongs to one room at most (§12a). The user is left to work out how to read the other room or start a session for it.
 

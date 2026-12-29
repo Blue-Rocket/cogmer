@@ -513,7 +513,14 @@ type injectedTurnSeen struct {
 	Label    string `json:"label"`
 	PeerName string `json:"peerName"`
 	Verified bool   `json:"verified"`
-	YourUser bool   `json:"yourUser"`
+	// VouchedAs is the name and the way in of a colleague accepted through a chain of the room's
+	// guests (D-470, a room accepts the people its verified members verified).
+	VouchedAs *struct {
+		Name string `json:"name"`
+		By   string `json:"by"`
+		How  string `json:"how"`
+	} `json:"vouchedAs"`
+	YourUser bool `json:"yourUser"`
 	Machine  *struct {
 		Name string `json:"name"`
 	} `json:"machine"`
