@@ -16,8 +16,8 @@ import (
 // The user's machines on a hosted page: the page renames, removes and chooses the default among the
 // user's machines in its signed-in session, through the handlers a computer's page uses, and the
 // passkey's signature comes back to it from the signing page (D-231, a user's machines are managed
-// from one command that opens the view; D-220, a removal is a notice, and every removal is made from
-// a machine's page; D-443, the user's first machine is their default machine until the user
+// from one command that opens the view; D-220, a removal is a notice, and each room's cutoff is an
+// event the user's machines post; D-443, the user's first machine is their default machine until the user
 // designates another).
 
 // pipeSession is a page's side of a session with m's daemon, served as a hosted machine serves one,

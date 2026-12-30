@@ -2,12 +2,35 @@ package main
 
 import (
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// recordOfSignURL is the record a signing page's address carries, as the page reads it.
+func recordOfSignURL(t *testing.T, signURL string) json.RawMessage {
+	t.Helper()
+	_, frag, ok := strings.Cut(signURL, "#")
+	v, err := url.ParseQuery(frag)
+	if !ok || err != nil || v.Get("mode") != "sign" {
+		t.Fatalf("%s is not the signing page's address with a record to sign", signURL)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(v.Get("record"))
+	if err != nil {
+		t.Fatalf("the record in %s does not read: %v", signURL, err)
+	}
+	return raw
+}
+
+// signedFromURL is what the signing page hands back for the record its address carries.
+func signedFromURL(t *testing.T, p *softPasskey, signURL string) passkeySigned {
+	t.Helper()
+	return signedBy(t, p, "Y3JlZA", passkeyPage{Record: recordOfSignURL(t, signURL)})
+}
 
 // signedBy is what the signing page hands back for the record a page response names,
 // as softPasskey signs it.
@@ -31,6 +54,10 @@ func signedBy(t *testing.T, p *softPasskey, credential string, page passkeyPage)
 		var a ActApproval
 		_ = json.Unmarshal(raw, &a)
 		h = a.Hash()
+	case linkInviteScheme:
+		var l LinkInvite
+		_ = json.Unmarshal(raw, &l)
+		h = l.Hash()
 	default:
 		var r Removal
 		_ = json.Unmarshal(raw, &r)

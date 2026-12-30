@@ -30,8 +30,11 @@ import (
 // colleagues over a channel they trust, with no call). Both links carry everything after `#`, so
 // the domain's server never receives it, and none of it is a secret: the invitation names the
 // inviting user's pairing string, the room's identifier and name, a random value naming the
-// invitation, the inviting machine and when it was made; the reply names the colleague's pairing
-// string, the invitation's value and the inviting machine.
+// invitation, the inviting machine, when it was made and the user's passkey's approval of making it
+// (LinkInvite); the reply names the colleague's pairing string and copies the rest of the invitation,
+// its approval included, so that the page that confirms the reply admits the colleague only to the
+// room the user's passkey named (D-499, making an invitation link takes the user's passkey, which signs
+// the room the link invites to).
 //
 // Opening a link acts on it only once its opener confirms it on the link's page with their
 // passkey, which signs a record naming the link and a challenge from the opener's machine
@@ -45,9 +48,13 @@ import (
 
 const (
 	// linkConfirmScheme is the passkey's record that confirms a link, under the tag
-	// peer-room/link-confirm/v22. A later format takes a new number, and this one is never
+	// peer-room/link-confirm/v25. A later format takes a new number, and this one is never
 	// edited.
-	linkConfirmScheme = 22
+	linkConfirmScheme = 25
+
+	// linkInviteScheme is the passkey's record that approves making an invitation link, under the tag
+	// peer-room/link-invite/v24. A later format takes a new number, and this one is never edited.
+	linkInviteScheme = 24
 
 	// linkClockSkew is how far from this machine's clock the time a link's page put on a
 	// confirmation may be when the machine acts on it.
@@ -68,8 +75,9 @@ const (
 	// colleague's user, kept for as long as the colleague is (D-465).
 	linkHostsFile = "link-hosts.json"
 
-	// maxLinkPayload bounds a link's fragment, which carries two keys, an address and names.
-	maxLinkPayload = 2048
+	// maxLinkPayload bounds a link's fragment, which carries two keys, an address, names and the
+	// passkey's approval of the invitation.
+	maxLinkPayload = 4096
 )
 
 // linkPayload is what a link carries after `#`, as base64url of its JSON.
@@ -89,6 +97,15 @@ type linkPayload struct {
 	// admitting them), and the colleague before accepting the invitation (D-469, an invitation link
 	// says when the inviting user's machine is hosted, and the colleague is told before accepting).
 	HostedBy string `json:"h,omitempty"`
+	// Shown and Approval are, in an invitation and in a reply, which copies them, the digest of what
+	// the signing page showed beside the invitation's record and the assertion the inviting user's
+	// passkey made over that record, as its authenticator data, client data and signature, so that
+	// whoever reads the link can check that the inviting user's passkey named this room by this name
+	// (D-499, making an invitation link takes the user's passkey, which signs the room the link invites
+	// to). An array rather than an object, so that no key read regardless of case reads differently on
+	// the link's page.
+	Shown    string   `json:"s,omitempty"`
+	Approval []string `json:"a,omitempty"`
 }
 
 // linkURL is the link to the page that opens payload among domain's signing pages: /i for an
@@ -117,7 +134,7 @@ func isLinkArg(s, kind string) bool {
 }
 
 // linkKeys is every key a link's JSON can hold, as its page reads them.
-var linkKeys = map[string]bool{"k": true, "p": true, "r": true, "n": true, "i": true, "m": true, "t": true, "h": true}
+var linkKeys = map[string]bool{"k": true, "p": true, "r": true, "n": true, "i": true, "m": true, "t": true, "h": true, "s": true, "a": true}
 
 // linkKeysExact reports whether every key of a link's JSON is one of linkKeys, spelled exactly, so that
 // no key that Go's decoder matches regardless of case reads differently on the link's page, which
@@ -165,6 +182,14 @@ func parseLink(s string) (linkPayload, string, error) {
 	default:
 		return p, "", errors.New("that is not a cogmer invitation or reply link")
 	}
+	// Every link carries the inviting user's passkey's approval of the invitation, which a reply
+	// copies, and a link made before invitations took the passkey carries none.
+	if p.Shown == "" || len(p.Approval) != 3 || p.Made <= 0 {
+		if p.Kind == linkKindReply {
+			return p, "", errors.New("this reply answers an invitation your passkey did not approve; make a new invitation and ask for a reply to it")
+		}
+		return p, "", errors.New("this invitation carries no approval of its sender's passkey; ask whoever sent it for a new one")
+	}
 	// A link names as its sender's host only the sending user's own domain, the one operator that can
 	// host a machine of theirs, so that a link can say nothing else there.
 	if _, domain, err := splitUserID(peer); p.HostedBy != "" && (err != nil || p.HostedBy != domain) {
@@ -179,7 +204,10 @@ func parseLink(s string) (linkPayload, string, error) {
 // signed by one passkey assertion over a record that names each of their hashes), and the time the
 // link's page put on it from its own clock, so that a forgetting of the colleague undoes every
 // confirmation of them made before it, one a copied machine key kept unseen among them (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes). A first run's acceptance carries no time, since it comes before anything
-// the identity it makes could forget. The fragment itself
+// the identity it makes could forget. It commits to the room the link names, by a hash of the room's
+// identifier with the link's hash, so that a machine that judges an invitation the confirmation
+// approves checks that it is to that room, whatever challenge the page signed, and a vouch that
+// carries the record into another room names no room there (D-497). The fragment itself
 // is not signed, so that the record proves the verification without the link, which names the room it
 // invited to and its sender's address: a vouch and an invitation event carry the record without it
 // (D-497, the user's tap that makes a change to who reads a room is the approval the change carries).
@@ -188,7 +216,9 @@ type LinkConfirm struct {
 	Kind    string `json:"kind"`
 	Subject string `json:"subject"`
 	// LinkHash is the SHA-256 of the link's fragment, in base64url.
-	LinkHash  string `json:"linkHash"`
+	LinkHash string `json:"linkHash"`
+	// RoomHash commits to the room the link names: roomCommit of its identifier and LinkHash.
+	RoomHash  string `json:"roomHash"`
 	Challenge string `json:"challenge,omitempty"`
 	// At is when the link's page says the passkey confirmed the link, in Unix seconds, and 0 on a
 	// first run's acceptance.
@@ -209,8 +239,19 @@ func newLinkConfirm(kind, frag, challenge string) LinkConfirm {
 	}
 	if p, _, err := parseLink(frag); err == nil {
 		r.Subject, _, _ = parsePairing(p.Peer)
+		r.RoomHash = roomCommit(p.Room, r.LinkHash)
 	}
 	return r
+}
+
+// roomCommit is how a link's confirmation names the room the link names: a hash of the room's
+// identifier with the link's hash, which only a holder of the identifier can check.
+func roomCommit(room, linkHash string) string {
+	var b idBytes
+	b.str(protocolNamespace + "/link-confirm-room/v25")
+	b.str(room)
+	b.str(linkHash)
+	return HashString(sha256.Sum256(b))
 }
 
 // linkHashOf is how a confirmation names a link's fragment.
@@ -225,7 +266,8 @@ func (r LinkConfirm) withoutLink() *LinkConfirm {
 // namesLink reports whether r confirms the link whose fragment is frag, of kind.
 func (r LinkConfirm) namesLink(kind, frag string) bool {
 	want := newLinkConfirm(kind, frag, r.Challenge)
-	return r.Scheme == linkConfirmScheme && r.Kind == kind && want.Subject != "" && r.Subject == want.Subject && r.LinkHash == want.LinkHash
+	return r.Scheme == linkConfirmScheme && r.Kind == kind && want.Subject != "" && r.Subject == want.Subject && r.LinkHash == want.LinkHash &&
+		r.RoomHash == want.RoomHash
 }
 
 func (r LinkConfirm) signingBytes() ([]byte, error) {
@@ -233,11 +275,12 @@ func (r LinkConfirm) signingBytes() ([]byte, error) {
 		return nil, unknownScheme("link confirmation", r.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/link-confirm/v22")
+	b.str(protocolNamespace + "/link-confirm/v25")
 	b.num(linkConfirmScheme)
 	b.str(r.Kind)
 	b.str(r.Subject)
 	b.str(r.LinkHash)
+	b.str(r.RoomHash)
 	b.str(r.Challenge)
 	b.num(uint64(r.At))
 	return b, nil
@@ -246,17 +289,123 @@ func (r LinkConfirm) signingBytes() ([]byte, error) {
 // Hash is what the passkey signs.
 func (r LinkConfirm) Hash() [32]byte { return recordHash(r.signingBytes()) }
 
+// LinkInvite is the record the user's passkey signs to make an invitation link: the user, the room the
+// link invites to by its identifier and by its name, the invitation's random value and when the
+// invitation was made (D-499, making an invitation link takes the user's passkey, which signs the room
+// the link invites to). The link carries what it signs, and a reply copies it, so that the page that
+// confirms the reply checks the room against what the user's passkey named, whatever machine answers
+// the page. Label, Theirs, Unasked and FromPage are what the signing page shows beside the record: the
+// name the user calls the colleague, whether a colleague chose the room's name, which the page then
+// quotes, and whether the user's own message asked or a click on a page did. They are signed only
+// through Shown, a digest of them with Salt, so that whoever hands the signing page the record cannot
+// change what it shows and keep the hash, and the link carries the digest and none of them.
+type LinkInvite struct {
+	Scheme     int        `json:"scheme"`
+	User       string     `json:"user"`
+	Room       string     `json:"room"`
+	RoomName   string     `json:"roomName"`
+	Invitation string     `json:"invitation"`
+	At         int64      `json:"at"`
+	Shown      string     `json:"shown"`
+	Assertion  *Assertion `json:"assertion,omitempty"`
+	Label      string     `json:"label,omitempty"`
+	Theirs     bool       `json:"theirs,omitempty"`
+	Unasked    bool       `json:"unasked,omitempty"`
+	FromPage   bool       `json:"fromPage,omitempty"`
+	Salt       string     `json:"salt,omitempty"`
+}
+
+// shownDigest is the digest of what the signing page shows beside r, with r's salt, which the page
+// computes itself from what it shows.
+func (r LinkInvite) shownDigest() string {
+	var b idBytes
+	b.str(protocolNamespace + "/link-invite-shown/v24")
+	b.str(r.Salt)
+	b.str(r.Label)
+	for _, v := range []bool{r.Theirs, r.Unasked, r.FromPage} {
+		if v {
+			b.num(1)
+		} else {
+			b.num(0)
+		}
+	}
+	return HashString(sha256.Sum256(b))
+}
+
+func (r LinkInvite) signingBytes() ([]byte, error) {
+	if r.Scheme != linkInviteScheme {
+		return nil, unknownScheme("invitation approval", r.Scheme)
+	}
+	var b idBytes
+	b.str(protocolNamespace + "/link-invite/v24")
+	b.num(linkInviteScheme)
+	b.str(r.User)
+	b.str(r.Room)
+	b.str(r.RoomName)
+	b.str(r.Invitation)
+	b.num(uint64(r.At))
+	b.str(r.Shown)
+	return b, nil
+}
+
+// Hash is what the passkey signs.
+func (r LinkInvite) Hash() [32]byte { return recordHash(r.signingBytes()) }
+
+// invitationRecord is the record the inviting user's passkey signed to make the invitation p names or,
+// for a reply, answers, as the link carries it, with user as the inviting user.
+func invitationRecord(user string, p linkPayload) LinkInvite {
+	return LinkInvite{Scheme: linkInviteScheme, User: user, Room: p.Room, RoomName: p.RoomName, Invitation: p.Invitation, At: p.Made, Shown: p.Shown}
+}
+
+// approvedBy refuses a link whose invitation the passkey of user, the inviting user, did not approve
+// for the room and the room's name the link gives.
+func (p linkPayload) approvedBy(user string) error {
+	if len(p.Approval) != 3 {
+		return errors.New("the link carries no approval of the invitation")
+	}
+	a := Assertion{AuthenticatorData: p.Approval[0], ClientDataJSON: p.Approval[1], Signature: p.Approval[2]}
+	return a.VerifyBy(user, invitationRecord(user, p).Hash())
+}
+
 // --- what each side keeps ---
 
 // linkInvitation is an invitation this machine made, kept until it expires.
 type linkInvitation struct {
-	ID        string      `json:"id"`
-	Room      string      `json:"room"`
-	RoomName  string      `json:"roomName"`
-	Label     string      `json:"label"`
-	Made      time.Time   `json:"made"`
-	Cancelled bool        `json:"cancelled,omitempty"`
-	Replies   []linkReply `json:"replies,omitempty"`
+	ID       string    `json:"id"`
+	Room     string    `json:"room"`
+	RoomName string    `json:"roomName"`
+	Label    string    `json:"label"`
+	Made     time.Time `json:"made"`
+	// Shown is the digest of what the signing page showed beside the invitation's record, which the
+	// passkey's approval signs, so that a reply is checked against the record the passkey signed.
+	Shown string `json:"shown,omitempty"`
+	// Salt, Theirs, Unasked and FromPage are, with Label, what the signing page showed beside the
+	// record, from which a reply's page can check that a record this machine gives it is the one the
+	// passkey signed, and name its room as the user approved it.
+	Salt     string `json:"salt,omitempty"`
+	Theirs   bool   `json:"theirs,omitempty"`
+	Unasked  bool   `json:"unasked,omitempty"`
+	FromPage bool   `json:"fromPage,omitempty"`
+	// Unapproved is an invitation whose record went to the signing page, which shows the link itself
+	// once the passkey signs, and whose approval this machine has not seen yet: it waits for no reply
+	// on the room's page, and a reply that carries its approval, or the signing page's answer, approves
+	// it.
+	Unapproved bool        `json:"unapproved,omitempty"`
+	Cancelled  bool        `json:"cancelled,omitempty"`
+	Replies    []linkReply `json:"replies,omitempty"`
+}
+
+// record is the record the passkey signed, or was sent to sign, to make inv, with what the signing
+// page showed beside it, for user.
+func (inv linkInvitation) record(user string) LinkInvite {
+	return LinkInvite{Scheme: linkInviteScheme, User: user, Room: inv.Room, RoomName: inv.RoomName, Invitation: inv.ID, At: inv.Made.Unix(),
+		Shown: inv.Shown, Label: inv.Label, Theirs: inv.Theirs, Unasked: inv.Unasked, FromPage: inv.FromPage, Salt: inv.Salt}
+}
+
+// invitationOf is what this machine keeps of the invitation rec makes.
+func invitationOf(rec LinkInvite) linkInvitation {
+	return linkInvitation{ID: rec.Invitation, Room: rec.Room, RoomName: rec.RoomName, Label: rec.Label, Made: time.Unix(rec.At, 0).UTC(), Shown: rec.Shown,
+		Salt: rec.Salt, Theirs: rec.Theirs, Unasked: rec.Unasked, FromPage: rec.FromPage}
 }
 
 // linkReply is a reply the user confirmed for an invitation.
@@ -334,7 +483,9 @@ func linkInvitationsIn(dir string, now time.Time) map[string]linkInvitation {
 
 // awaitsReply is whether an invitation this machine made waits for its reply: nobody cancelled it
 // and no reply has answered it.
-func (inv linkInvitation) awaitsReply() bool { return !inv.Cancelled && len(inv.Replies) == 0 }
+func (inv linkInvitation) awaitsReply() bool {
+	return !inv.Cancelled && !inv.Unapproved && len(inv.Replies) == 0
+}
 
 func (d *Daemon) linkAwaitingLocked(now time.Time) map[string]linkAwaiting {
 	return linkAwaitingIn(d.homeDirectory(), now)
@@ -357,47 +508,164 @@ func linkAwaitingIn(dir string, now time.Time) map[string]linkAwaiting {
 
 // --- the inviting user: making an invitation ---
 
-// makeLinkInvitation makes an invitation to roomID for a colleague the user calls label, and gives
-// its link. Only a machine whose user is a passkey user's, and which is in the room, makes one,
-// since the reply has to reach a machine that can put the colleague on the room's guest list.
-func (d *Daemon) makeLinkInvitation(roomID, label string, now time.Time) (string, error) {
+// prepareLinkInvite is the record the user's passkey signs to make an invitation to roomID for a
+// colleague the user calls label, prepared before the tap, with what the signing page shows beside it:
+// unasked when the user's own message did not ask for it, and fromPage when a click on a page did (D-499,
+// making an invitation link takes the user's passkey, which signs the room the link invites to). Only a
+// machine whose user is a passkey user's, and which is in the room, makes one, since the reply has to
+// reach a machine that can put the colleague on the room's guest list.
+func (d *Daemon) prepareLinkInvite(roomID, label string, unasked, fromPage bool, now time.Time) (LinkInvite, error) {
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) || d.isTask() {
+		return LinkInvite{}, errors.New("only a machine of a user whose identity is a passkey makes an invitation link")
+	}
+	label = sanitizeName(label)
+	if label == "" {
+		return LinkInvite{}, errors.New("say what you call the colleague the invitation is for")
+	}
+	if err := d.linkLabelFree(label); err != nil {
+		return LinkInvite{}, err
+	}
+	room, ok := d.members.RoomByID(roomID)
+	if !ok {
+		return LinkInvite{}, errors.New("this machine holds no such room")
+	}
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return LinkInvite{}, err
+	}
+	rec := LinkInvite{Scheme: linkInviteScheme, User: id.User, Room: room.RoomID, RoomName: room.RoomName,
+		Invitation: base64.RawURLEncoding.EncodeToString(raw), At: now.Unix(), Label: label,
+		Theirs: !d.foundedHere(room.RoomID), Unasked: unasked, FromPage: fromPage, Salt: randomActValue()}
+	rec.Shown = rec.shownDigest()
+	return rec, nil
+}
+
+// linkLabelFree refuses a name the user already calls a colleague by, whom they invite with no link.
+func (d *Daemon) linkLabelFree(label string) error {
+	if err := d.members.NameFree(label, ""); err != nil {
+		var taken *NameTakenError
+		if errors.As(err, &taken) {
+			return fmt.Errorf("you already call a colleague %s; to invite them, which needs no link, run %s", label, inEachHost("room-invite "+label))
+		}
+		return err
+	}
+	return nil
+}
+
+// foundedHere reports whether this machine's user founded the room, and so chose its name, which the
+// signing page then shows as it is rather than quoted as a colleague's choice.
+func (d *Daemon) foundedHere(roomID string) bool {
+	store, err := d.storeFor(roomID)
+	if err != nil {
+		return false
+	}
+	return d.foundersOf(store, roomID)[d.id.User]
+}
+
+// makeSignedLinkInvitation makes the invitation that rec, signed by the user's passkey, approves, and
+// gives its link, which carries what the passkey signed so that the reply's page checks the room
+// against it (D-499, making an invitation link takes the user's passkey, which signs the room the link
+// invites to). An approval makes one invitation, once.
+func (d *Daemon) makeSignedLinkInvitation(rec LinkInvite) (string, error) {
 	id := d.id
 	if !id.HasUser() || !IsP256ID(id.User) || d.isTask() {
 		return "", errors.New("only a machine of a user whose identity is a passkey makes an invitation link")
 	}
-	label = sanitizeName(label)
-	if label == "" {
-		return "", errors.New("say what you call the colleague the invitation is for")
+	if rec.Scheme != linkInviteScheme || rec.User != id.User || rec.Assertion == nil || rec.Shown != rec.shownDigest() {
+		return "", errors.New("the passkey approved no invitation this machine prepared")
 	}
-	if err := d.members.NameFree(label, ""); err != nil {
-		var taken *NameTakenError
-		if errors.As(err, &taken) {
-			return "", fmt.Errorf("you already call a colleague %s; to invite them, which needs no link, run %s", label, inEachHost("room-invite "+label))
-		}
+	if err := rec.Assertion.VerifyBy(id.User, rec.Hash()); err != nil {
+		return "", fmt.Errorf("the passkey's approval of the invitation does not verify: %w", err)
+	}
+	// The invitation can be answered for a while from when the record says it was made, so a record
+	// dated far from this machine's clock makes none.
+	if at := time.Unix(rec.At, 0); at.Before(time.Now().Add(-linkClockSkew)) || at.After(time.Now().Add(linkClockSkew)) {
+		return "", errors.New("the invitation's time is far from this machine's clock")
+	}
+	if err := d.linkLabelFree(rec.Label); err != nil {
 		return "", err
 	}
-	room, ok := d.members.RoomByID(roomID)
-	if !ok {
+	room, ok := d.members.RoomByID(rec.Room)
+	if !ok || room.RoomName != rec.RoomName {
 		return "", errors.New("this machine holds no such room")
 	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	inv := linkInvitation{ID: base64.RawURLEncoding.EncodeToString(raw), Room: room.RoomID, RoomName: room.RoomName, Label: label, Made: now.UTC()}
+	inv := invitationOf(rec)
 	d.links.mu.Lock()
-	all := d.linkInvitationsLocked(now)
+	all := d.linkInvitationsLocked(time.Now())
+	// An invitation whose link the signing page showed is kept before the tap, unapproved, and its
+	// approval coming back approves it; any other made already is made once.
+	if had, done := all[inv.ID]; done && !(had.Unapproved && had.record(id.User).Hash() == rec.Hash()) {
+		d.links.mu.Unlock()
+		return "", errors.New("this invitation was made once already")
+	} else if done {
+		inv = had
+		inv.Unapproved = false
+	}
 	all[inv.ID] = inv
 	err := d.writeLinkFile(linkInvitationsFile, all)
 	d.links.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
+	a := rec.Assertion
 	p := linkPayload{Kind: linkKindInvitation, Peer: pairingString(id.Peer(), d.advertised(), chosenName(id)),
-		Room: room.RoomID, RoomName: room.RoomName, Invitation: inv.ID, Machine: id.PeerID, Made: now.Unix(), HostedBy: d.hostedBy()}
-	log.Printf("link: an invitation to %s for %s", room.RoomName, label)
+		Room: room.RoomID, RoomName: room.RoomName, Invitation: inv.ID, Machine: id.PeerID, Made: rec.At, HostedBy: d.hostedBy(),
+		Shown: rec.Shown, Approval: []string{a.AuthenticatorData, a.ClientDataJSON, a.Signature}}
+	log.Printf("link: an invitation to %s for %s", room.RoomName, rec.Label)
 	d.notify()
 	return linkURL(d.domain(), p), nil
+}
+
+// keepUnapprovedInvitation keeps the invitation rec makes before the passkey signs it, for an
+// invitation whose link the signing page shows itself once the passkey signs, as it does for a request
+// the user typed, so that a reply carrying the approval finds the invitation here whether or not the
+// user comes back from the signing page.
+func (d *Daemon) keepUnapprovedInvitation(rec LinkInvite) error {
+	inv := invitationOf(rec)
+	inv.Unapproved = true
+	d.links.mu.Lock()
+	defer d.links.mu.Unlock()
+	all := d.linkInvitationsLocked(time.Now())
+	if _, done := all[inv.ID]; done {
+		return errors.New("this invitation was made once already")
+	}
+	all[inv.ID] = inv
+	return d.writeLinkFile(linkInvitationsFile, all)
+}
+
+// linkTemplate is what an invitation link carries besides what the passkey signs: the user's pairing
+// string, this machine and the domain hosting the user's rooms, which the signing page joins to the
+// record it shows and the passkey's approval to show the link itself.
+func (d *Daemon) linkTemplate() string {
+	raw, _ := json.Marshal(linkPayload{Kind: linkKindInvitation, Peer: pairingString(d.id.Peer(), d.advertised(), chosenName(d.id)),
+		Machine: d.id.PeerID, HostedBy: d.hostedBy()})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// awaitLinkInvite has rec wait for the user's passkey on the signing page, and gives what the page
+// sends the user there with. Once the passkey signs, the invitation is made and its link shown on the
+// page the signing page brings the user back to.
+func (d *Daemon) awaitLinkInvite(rec LinkInvite) (passkeyPage, error) {
+	act := &passkeyAct{created: time.Now(), queue: []any{rec}, finish: func(signed []any) (any, error) {
+		return d.finishLinkInvite(signed[0].(LinkInvite))
+	}}
+	return d.awaitPasskey(act, d.id.Passkey)
+}
+
+// finishLinkInvite makes the invitation the passkey approved, and says what the user's page shows: the
+// link, and what to do with it.
+func (d *Daemon) finishLinkInvite(signed LinkInvite) (any, error) {
+	defer d.notify()
+	if why := d.unreachableForLinks(context.Background()); why != "" {
+		return nil, fmt.Errorf("No invitation link was made: %s.", why)
+	}
+	u, err := d.makeSignedLinkInvitation(signed)
+	if err != nil {
+		return nil, fmt.Errorf("No invitation link was made: %v", err)
+	}
+	return actResult{Status: "act", Link: u, For: signed.Label, Done: "Send this link to " + signed.Label + " yourself, in a chat or email you already share with them, where you know it is them. " +
+		"It admits nobody by itself: once they reply, you confirm their reply with your passkey."}, nil
 }
 
 // cancelLinkInvitation cancels an invitation, so that its reply is refused.
@@ -486,6 +754,46 @@ type linkAsk struct {
 	// in (D-464, accepting an invitation by link is a pending join). The machine issues no challenge for
 	// it, so it is never confirmed twice.
 	Accepted *linkResult `json:"accepted,omitempty"`
+	// Approved is, for a reply that answers an invitation this machine made but names it otherwise, the
+	// record the user's passkey signed for that invitation, with what the signing page showed beside it,
+	// which the reply's page checks against the approval the reply carries before it names the room the
+	// user approved.
+	Approved *LinkInvite `json:"approved,omitempty"`
+}
+
+// errLinkMismatch is a reply that names an invitation this machine made otherwise than the user's
+// passkey approved it.
+var errLinkMismatch = errors.New("this reply does not match the invitation it answers")
+
+// nobodyAdded is the heading of a reply's page that adds nobody.
+const nobodyAdded = "Nobody was added"
+
+// mismatchText is what a reply's page says of a reply that answers the user's own invitation to the
+// room named roomShown but names it otherwise: what to do, and what it may mean if it happens again.
+func mismatchText(roomShown string) string {
+	return "This reply doesn’t match the invitation you made for " + roomShown + ". Make a new invitation from that room’s page and send it again. " +
+		"If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page."
+}
+
+// roomShown is a room's name as a page shows it, quoted when a colleague chose it.
+func roomShown(name string, theirs bool) string {
+	if theirs {
+		return "\u201c" + name + "\u201d"
+	}
+	return name
+}
+
+// sentence is an error's text as a page shows it: capitalized, ending with a full stop.
+func sentence(err error) string {
+	s := strings.TrimSpace(err.Error())
+	if s == "" {
+		return s
+	}
+	s = strings.ToUpper(s[:1]) + s[1:]
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
 }
 
 // errLinkCancelled is a reply to an invitation the inviting user cancelled.
@@ -518,7 +826,8 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 		return a
 	}
 	if err := d.checkInvitation(p, now); err != nil {
-		a.Refused = err.Error()
+		a.Ask = "Nothing was accepted"
+		a.Refused = sentence(err)
 		return a
 	}
 	if d.members.Knows(inviter) {
@@ -561,21 +870,29 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 		// the two can do next: the colleague's page cannot learn of the cancel, so the inviting user
 		// tells them, and a new invitation is the way to add them.
 		d.placeRoom(&a, inv.RoomName, now)
-		a.Ask = "You cancelled this invitation"
-		a.Refused = fmt.Sprintf("This reply from %s answers your invitation to %s, which you cancelled, so it adds nobody. "+
-			"Their page cannot tell that you cancelled it, so tell %s yourself. "+
-			"To add them after all, make a new invitation for them with Invite a colleague by link on the room's page, and send it to them; their reply to that one lets them in.",
-			inv.Label, inv.RoomName, inv.Label)
+		a.Ask = nobodyAdded
+		a.Refused = fmt.Sprintf("You cancelled the invitation to %s that this reply from %s answers. %s’s page can’t tell, so let them know yourself. "+
+			"To add them after all, make a new invitation for them with Invite a colleague by link on the room’s page, and send it to them.",
+			roomShown(inv.RoomName, inv.Theirs), inv.Label, inv.Label)
+		return a
+	case errors.Is(err, errLinkMismatch):
+		// The page checks the record against the approval the reply carries before it names the room.
+		d.placeRoom(&a, inv.RoomName, now)
+		a.Ask = nobodyAdded
+		a.Refused = mismatchText(roomShown(inv.RoomName, inv.Theirs))
+		rec := inv.record(d.id.User)
+		a.Approved = &rec
 		return a
 	case err != nil:
-		a.Refused = err.Error()
-		a.Ask = "This reply can’t be confirmed here"
+		a.Refused = sentence(err)
+		a.Ask = nobodyAdded
 		return a
 	}
 	d.placeRoom(&a, inv.RoomName, now)
 	a.Ask = fmt.Sprintf("Add %s to %s?", inv.Label, inv.RoomName)
 	if err := d.checkReply(inv, peer); err != nil {
-		a.Refused = err.Error()
+		a.Ask = nobodyAdded
+		a.Refused = sentence(err)
 		return a
 	}
 	// The signing page says before this answer to confirm only a reply that reached the user from the
@@ -621,6 +938,12 @@ func (d *Daemon) checkInvitation(p linkPayload, now time.Time) error {
 	if p.Made != 0 && now.Sub(time.Unix(p.Made, 0)) > linkInvitationTTL {
 		return errLinkExpired
 	}
+	// The reply copies the invitation's approval, which the inviting user's page checks, so an
+	// invitation whose sender's passkey did not approve it gives no reply (D-499, making an invitation
+	// link takes the user's passkey, which signs the room the link invites to).
+	if err := p.approvedBy(inviter); err != nil {
+		return errors.New("ask whoever sent this invitation to send you a new one")
+	}
 	return d.linkNameFree(claimed, inviter, true)
 }
 
@@ -656,10 +979,20 @@ func (d *Daemon) findInvitation(p linkPayload, now time.Time) (linkInvitation, e
 		return inv, errors.New("the invitation this reply answers has expired, since an invitation can be answered for 30 days; make a new one")
 	case inv.Cancelled:
 		return inv, errLinkCancelled
-	case p.Room != inv.Room:
-		return inv, errors.New("this reply names another room than the invitation it answers, so it adds nobody")
+	case !d.answersInvitation(p, inv):
+		return inv, errLinkMismatch
 	}
 	return inv, nil
+}
+
+// answersInvitation reports whether the reply p copies the invitation inv as this machine's user's
+// passkey approved it: its room by identifier and name, when it was made and what the signing page
+// showed, under an approval that verifies, so that a reply that names the room under another name adds
+// nobody (D-499, making an invitation link takes the user's passkey, which signs the room the link
+// invites to).
+func (d *Daemon) answersInvitation(p linkPayload, inv linkInvitation) bool {
+	return p.Room == inv.Room && p.RoomName == inv.RoomName && p.Made == inv.Made.Unix() && inv.Shown != "" && p.Shown == inv.Shown &&
+		p.approvedBy(d.id.User) == nil
 }
 
 // checkReply refuses a reply the inviting user cannot confirm: their own key, a second key after
@@ -774,8 +1107,12 @@ func (d *Daemon) acceptInvitation(p linkPayload, now time.Time, conf *LinkConfir
 	}
 	// The reply names the invitation's room, so that the inviting user's page asks to add the colleague
 	// to that room, read from the link, whatever a machine answering the page says (D-497).
+	// It copies the invitation's approval too, so that the page checks the room's name against what the
+	// inviting user's passkey signed (D-499, making an invitation link takes the user's passkey, which
+	// signs the room the link invites to).
 	reply := linkURL(inviterDomain, linkPayload{Kind: linkKindReply, Peer: pairingString(d.id.Peer(), d.advertised(), chosenName(d.id)),
-		Room: p.Room, RoomName: p.RoomName, Invitation: p.Invitation, Machine: p.Machine, HostedBy: d.hostedBy()})
+		Room: p.Room, RoomName: p.RoomName, Invitation: p.Invitation, Machine: p.Machine, HostedBy: d.hostedBy(),
+		Made: p.Made, Shown: p.Shown, Approval: p.Approval})
 	d.links.mu.Lock()
 	all := d.linkAwaitingLocked(now)
 	all[p.Invitation] = linkAwaiting{ID: p.Invitation, Room: p.Room, RoomName: p.RoomName, Inviter: inviter, Reply: reply, Made: now.UTC(),
@@ -975,6 +1312,8 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 	}
 	if len(inv.Replies) == 0 {
 		inv.Replies = append(inv.Replies, linkReply{Peer: peer, Name: claimed, At: now.UTC()})
+		// The reply carried the passkey's approval, which answersInvitation checked.
+		inv.Unapproved = false
 		all[inv.ID] = inv
 		if err := d.writeLinkFile(linkInvitationsFile, all); err != nil {
 			log.Printf("link: the reply to the invitation for %s was not kept: %v", inv.Label, err)
@@ -1007,8 +1346,8 @@ func (d *Daemon) findInvitationLocked(all map[string]linkInvitation, p linkPaylo
 		return inv, errors.New("this reply answers no invitation this machine made, or one that has expired")
 	case inv.Cancelled:
 		return inv, errLinkCancelled
-	case p.Room != inv.Room:
-		return inv, errors.New("this reply names another room than the invitation it answers, so it adds nobody")
+	case !d.answersInvitation(p, inv):
+		return inv, errLinkMismatch
 	}
 	return inv, nil
 }
@@ -1257,17 +1596,22 @@ type linkInviteRequest struct {
 }
 
 type linkInviteResponse struct {
-	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
 	// Card is the card a click on the computer's own page made, which waits for the user's passkey.
 	Card string `json:"card,omitempty"`
+	// SignURL is the signing page's address with the invitation's record for the user's passkey, which
+	// makes the link, shown once the signing page brings the user back (D-499, making an invitation link
+	// takes the user's passkey, which signs the room the link invites to).
+	SignURL string `json:"signUrl,omitempty"`
 }
 
-// handleLinkInvite makes an invitation link for a command or the room's page, on a computer or a
-// hosted machine. The link carries this machine's pairing string, so none is made while a
-// connection from outside does not reach this machine through its relay, as the command checks
-// before it asks (D-089, the reachability warning asks about the advertised address, and travels
-// with the pairing string).
+// handleLinkInvite is a click on a hosted machine's room page that invites a colleague by link. The
+// link carries this machine's pairing string, so none is made while a connection from outside does not
+// reach this machine through its relay (D-089, the reachability warning asks about the advertised
+// address, and travels with the pairing string). The click is not the approval: the page is given the
+// signing page's address, to which it adds where to come back, and the user's passkey makes the link
+// there, as any program using the signed-in page could make the click (D-499, making an invitation link
+// takes the user's passkey, which signs the room the link invites to).
 func (d *Daemon) handleLinkInvite(w http.ResponseWriter, r *http.Request) {
 	var req linkInviteRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
@@ -1278,12 +1622,17 @@ func (d *Daemon) handleLinkInvite(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, linkInviteResponse{Error: why})
 		return
 	}
-	u, err := d.makeLinkInvitation(req.Room, req.Name, time.Now())
+	rec, err := d.prepareLinkInvite(req.Room, req.Name, false, true, time.Now())
 	if err != nil {
 		writeJSON(w, linkInviteResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, linkInviteResponse{URL: u})
+	page, err := d.awaitLinkInvite(rec)
+	if err != nil {
+		writeJSON(w, linkInviteResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, linkInviteResponse{SignURL: d.signURL(page, "")})
 }
 
 // unreachableForLinks says why no invitation link can be made now, or is "" when one can: the link
@@ -1305,11 +1654,15 @@ func (d *Daemon) unreachableForLinks(ctx context.Context) string {
 }
 
 // handleLocalLinkInvite is handleLinkInvite on the computer's own address, which any program running
-// as the user can reach as a command or the page does. A command's request makes a link only when the
-// user's message in the command's turn asks for it, or the user's passkey approved it and the command
-// took that approval (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). A request from no session
-// is a click on the page, which waits as a card until the user's passkey approves it, as that decision
-// has a click on the computer's own page do, and the link is shown once it has.
+// as the user can reach as a command or the page does. Every link is made by the user's passkey (D-499,
+// making an invitation link takes the user's passkey, which signs the room the link invites to). A
+// command's request whose turn's message asked for it is given the signing page's address, which the
+// command opens, and the passkey's tap there makes the link, shown on the identity page the signing
+// page brings the user back to; a command's request no message asked for makes nothing, and the
+// command puts a card on the user's page instead (D-482, a request the user's message did not make is
+// put to the user as a question whose safe answer is the easier one). A request from no session is a
+// click on the page, which waits as a card until the user's passkey approves it, the same tap making
+// the link.
 func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 	var req linkInviteRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
@@ -1332,8 +1685,8 @@ func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 		// one link.
 		msg, ok := d.askedMessage(req.Session, actInvite, req.Names)
 		ok = ok && d.namesFit(asked) && d.roomFits(asked) && d.members.spentFor(req.Session, msg.ID, actInvite)
-		if !(ok && d.useLinkMessage(req.Session, msg.ID)) && !d.acts.spendTaken(asked) {
-			writeJSON(w, linkInviteResponse{Error: "the message the command is answering did not ask for it, and the user's passkey did not approve it"})
+		if !(ok && d.useLinkMessage(req.Session, msg.ID)) {
+			writeJSON(w, linkInviteResponse{Error: "the message the command is answering did not ask for it"})
 			return
 		}
 	}
@@ -1342,12 +1695,23 @@ func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Session != "" {
-		u, err := d.makeLinkInvitation(room.RoomID, name, time.Now())
+		rec, err := d.prepareLinkInvite(room.RoomID, name, false, false, time.Now())
 		if err != nil {
 			writeJSON(w, linkInviteResponse{Error: err.Error()})
 			return
 		}
-		writeJSON(w, linkInviteResponse{URL: u})
+		// The user typed the request in a session, so no page of theirs is open, and the signing page
+		// shows the link itself once the passkey signs, from the record and what else the link carries.
+		if err := d.keepUnapprovedInvitation(rec); err != nil {
+			writeJSON(w, linkInviteResponse{Error: err.Error()})
+			return
+		}
+		page, err := d.awaitLinkInvite(rec)
+		if err != nil {
+			writeJSON(w, linkInviteResponse{Error: err.Error()})
+			return
+		}
+		writeJSON(w, linkInviteResponse{SignURL: d.signURL(page, "http://"+addr()+"/identity") + "&" + url.Values{"link": {d.linkTemplate()}}.Encode()})
 		return
 	}
 	id := d.putAct(actRequest{Act: actInvite, RoomID: room.RoomID, Operand: name, Asked: true, FromPage: true})
@@ -1387,10 +1751,12 @@ func (d *Daemon) machineLabel(key string) string {
 
 // --- the commands ---
 
-// writeLinkInvitation prints an invitation link to r for a colleague the user calls name, with
-// what to do with it. The link carries this machine's pairing string, so it is made only when the
-// address in it can be reached, as a pairing string is printed only then (D-089, the reachability
-// warning asks about the advertised address, and travels with the pairing string).
+// writeLinkInvitation has the user's passkey make an invitation link to r for a colleague the user
+// calls name: it opens the signing page, where the tap makes the link, which the page the user comes
+// back to shows (D-499, making an invitation link takes the user's passkey, which signs the room the
+// link invites to). The link carries this machine's pairing string, so it is made only when the address
+// in it can be reached, as a pairing string is printed only then (D-089, the reachability warning asks
+// about the advertised address, and travels with the pairing string).
 func writeLinkInvitation(w io.Writer, r Room, name string, names []string) {
 	if ok, why, _ := checkReachable(AdvertisedEndpoint()); !ok {
 		fmt.Fprintf(w, "No invitation link was made: the link tells %s's machine where to reach yours, and %s\n", name, why)
@@ -1401,13 +1767,18 @@ func writeLinkInvitation(w io.Writer, r Room, name string, names []string) {
 		fmt.Fprintf(w, "No invitation link was made: the daemon did not answer (%v).\n", err)
 		return
 	}
-	if res.Error != "" || res.URL == "" {
-		fmt.Fprintf(w, "No invitation link was made: %s.\n", strings.TrimSuffix(firstNonEmpty(res.Error, "it waits for the user's passkey on their own page"), "."))
+	if res.Error != "" || res.SignURL == "" {
+		fmt.Fprintf(w, "No invitation link was made: %s.\n", strings.TrimSuffix(firstNonEmpty(res.Error, "the daemon gave no page for your passkey"), "."))
 		return
 	}
-	fmt.Fprintf(w, "You have no colleague called %s, so here is an invitation link for them to %s.\n", name, r.RoomName)
-	fmt.Fprintf(w, "Send it to %s yourself, in a chat or email you already share with them, where you know it is them:\n\n", name)
-	fmt.Fprintf(w, "  %s\n\n", res.URL)
+	fmt.Fprintf(w, "You have no colleague called %s, so your passkey makes an invitation link for them to %s.\n", name, r.RoomName)
+	if !inCloudContainer() && openInBrowser(res.SignURL) == nil {
+		fmt.Fprint(w, "Confirm it with your passkey on the page that opened in your browser, which then shows the link.\n")
+		fmt.Fprintf(w, "If no page opened, open this address yourself:\n\n  %s\n\n", res.SignURL)
+	} else {
+		fmt.Fprintf(w, "Open this address in your browser and confirm it with your passkey, and the page then shows the link:\n\n  %s\n\n", res.SignURL)
+	}
+	fmt.Fprintf(w, "Send the link to %s yourself, in a chat or email you already share with them, where you know it is them.\n", name)
 	fmt.Fprint(w, linkInvitationNext(name, r.RoomName))
 }
 

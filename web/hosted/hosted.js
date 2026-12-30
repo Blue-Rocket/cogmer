@@ -123,6 +123,17 @@ const machinesKept = {
   clear() { try { sessionStorage.removeItem('cogmer.machines'); } catch { /* nothing kept */ } },
 };
 let machinesSigned = null;
+// An invitation by link asked for on this page sends the user to the signing page with the invitation's
+// record, and the passkey's answer comes back with mode=signed while inviteKept holds the room and the
+// name the invitation is for, and the page where the user clicked hands it to the machine, which makes
+// the link, and shows the link there (D-499, making an invitation link takes the user's passkey, which
+// signs the room the link invites to).
+const inviteKept = {
+  get() { try { return JSON.parse(sessionStorage.getItem('cogmer.invite') || 'null'); } catch { return null; } },
+  set(v) { try { sessionStorage.setItem('cogmer.invite', JSON.stringify(v)); } catch { /* the answer is then taken for a sign-in's */ } },
+  clear() { try { sessionStorage.removeItem('cogmer.invite'); } catch { /* nothing kept */ } },
+};
+let inviteSigned = null;
 if (params.get('mode') === 'signed' && custodyKept.get()) {
   custodySigned = Object.fromEntries(params);
   custodyKept.clear();
@@ -130,6 +141,12 @@ if (params.get('mode') === 'signed' && custodyKept.get()) {
 } else if (params.get('mode') === 'signed' && machinesKept.get()) {
   machinesSigned = Object.fromEntries(params);
   machinesKept.clear();
+  history.replaceState(null, '', location.pathname);
+} else if (params.get('mode') === 'signed' && inviteKept.get()) {
+  const kept = inviteKept.get();
+  inviteSigned = { room: String(kept.room || ''), roomName: String(kept.roomName || ''), name: String(kept.name || ''), fields: {
+    id: params.get('id'), authenticatorData: params.get('authenticatorData'), clientDataJSON: params.get('clientDataJSON'), signature: params.get('signature') } };
+  inviteKept.clear();
   history.replaceState(null, '', location.pathname);
 } else if (params.get('mode') === 'signed') {
   signed = Object.fromEntries(params);
@@ -194,7 +211,7 @@ let claiming = claimKept.get();
 let machineError = null;
 const machineKnown = pageMachine(location.origin, location.host).catch((err) => { machineError = err; throw err; });
 machineKnown.catch(() => { /* open() and the page's message say why */ });
-const room = params.get('r') || (signed && waiting ? waiting.room || '' : '');
+const room = params.get('r') || (signed && waiting ? waiting.room || '' : '') || (inviteSigned ? inviteSigned.roomName : '');
 
 // ---- what the page says ----------------------------------------------------------------------
 
@@ -424,6 +441,7 @@ const machinesAPI = {
   post,
   toSigningPage(res) {
     machinesKept.set();
+    inviteKept.clear();
     location.assign(signURL(signPage(res.record.user), res.record, res.credential, location.origin + '/', res.retires));
   },
 };
@@ -444,6 +462,7 @@ async function signIn() {
     const record = signInRecord(ch, location.origin, await pageKey());
     pending.set({ record, room });
     machinesKept.clear();
+    inviteKept.clear();
     location.assign(signURL(signPage(record.user), record, ch.credential, location.origin + '/'));
   } catch (err) {
     needsSignIn = true;
@@ -547,6 +566,7 @@ async function signCustody() {
     if (a.error) { say('Could not ask your machine what to sign: ' + a.error, 'custody'); return; }
     if (!a.needed) { custodyOffer = null; say('Your passkey has already signed where your machine runs.'); setTimeout(() => say(''), 5000); return; }
     custodyKept.set();
+    inviteKept.clear();
     location.assign(signURL(signPage(a.record.user), a.record, a.credential, location.origin + '/', a.retires));
   } finally {
     custodyButton.disabled = false;
@@ -889,6 +909,15 @@ window.cogmerView = {
   connDown,
   roomHref(name) {
     return location.pathname + '#' + new URLSearchParams({ r: name }).toString();
+  },
+  inviteSigned,
+  // inviteReturn keeps the room and the name an invitation is for while the user is on the signing
+  // page, and is where that page brings them back.
+  inviteReturn(kept) {
+    inviteKept.set(kept);
+    machinesKept.clear();
+    custodyKept.clear();
+    return location.origin + '/';
   },
 };
 

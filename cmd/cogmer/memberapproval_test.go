@@ -504,7 +504,8 @@ func TestAReplysChallengeCommitsToTheWholeHashOfTheInvitation(t *testing.T) {
 // testVerificationAt is testVerification with the time the link's page put on the confirmation.
 func testVerificationAt(t testing.TB, user, subject string, at int64) *LinkConfirm {
 	t.Helper()
-	p := linkPayload{Kind: linkKindReply, Peer: pairingString(subject, "127.0.0.1:1", ""), Room: "room-" + randomActValue(), RoomName: "test-room", Invitation: "inv-" + randomActValue(), Machine: subject}
+	p := linkPayload{Kind: linkKindReply, Peer: pairingString(subject, "127.0.0.1:1", ""), Room: "room-" + randomActValue(), RoomName: "test-room", Invitation: "inv-" + randomActValue(), Machine: subject,
+		Made: time.Now().Unix(), Shown: "c2hvd24", Approval: []string{"YQ", "Yg", "Yw"}}
 	conf := newLinkConfirm(linkKindReply, testLinkFragment(p), "c")
 	conf.At = at
 	a, err := assertFor(user, conf.Hash())
@@ -571,5 +572,40 @@ func TestAWithdrawalTakesAwayEveryVouchConfirmedBeforeItsForgetting(t *testing.T
 	}, map[string]bool{forget.User: true, forget.Subject: true})
 	if len(got) != 1 || got[0].EventID != "later" {
 		t.Fatalf("the vouches counted are %+v, not only the one confirmed after the forgetting", got)
+	}
+}
+
+// A reply's confirmation approves an invitation only to the room of the link it confirms: one whose
+// challenge commits to admitting the colleague to another room, as a page a copied machine key answered
+// could be made to sign, approves nothing on any machine (D-499, making an invitation link takes the
+// user's passkey, which signs the room the link invites to).
+func TestAReplysConfirmationApprovesAnInvitationOnlyToItsLinksRoom(t *testing.T) {
+	m := newMachine(t)
+	m.use(t)
+	user, colleague := newSoftPasskey(t).ID(t), newSoftPasskey(t).ID(t)
+	p := linkPayload{Kind: linkKindReply, Peer: pairingString(colleague, "127.0.0.1:1", ""), Room: "room-y", RoomName: "test-room",
+		Invitation: "inv-" + randomActValue(), Machine: colleague, Made: time.Now().Unix(), Shown: "c2hvd24", Approval: []string{"YQ", "Yg", "Yw"}}
+	proof := func(room string) error {
+		c := memberChange{Kind: GuestInvite, User: user, Room: room, Subject: colleague}
+		nonce := newChangeNonce()
+		c.Nonce = nonce
+		h := c.hash()
+		ch, err := m.d.makePageChallengeFor(time.Now().Add(time.Minute), h[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf := newLinkConfirm(linkKindReply, testLinkFragment(p), ch)
+		a, err := assertFor(user, conf.Hash())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf.Assertion = a
+		return memberProof{Nonce: nonce, Link: conf.withoutLink()}.check(c)
+	}
+	if err := proof("room-y"); err != nil {
+		t.Fatalf("a confirmation committing to its own link's room was refused: %v", err)
+	}
+	if err := proof("room-x"); err == nil {
+		t.Fatal("a confirmation of a link to one room approved an invitation to another")
 	}
 }

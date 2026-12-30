@@ -782,7 +782,15 @@ function read(path){
   // machine, which keeps the invitation and takes the reply (D-452, the hosted machine's page offers
   // what a computer's pages offer). Built from text nodes, since a name is text the user typed.
   const inviteEl=document.getElementById('invite');
-  let inviteRoom='', inviteOpen=false, inviteMade=null, inviteError='', waiting=[], waitingAt=0;
+  let inviteRoom='', inviteOpen=false, inviteMade=null, inviteError='', inviteNote='', waiting=[], waitingAt=0;
+  // The computer's own room page the signing page brought the user back to carries the passkey's answer
+  // after #, which the page takes out of the address at once.
+  let localSigned=null;
+  if(!VIEW&&location.hash.includes('mode=signed')){
+    const f=new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null,'',location.pathname);
+    localSigned={fields:{id:f.get('id'),authenticatorData:f.get('authenticatorData'),clientDataJSON:f.get('clientDataJSON'),signature:f.get('signature')}};
+  }
   const node=(tag,text,cls)=>{ const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e; };
   const button=(text,onclick)=>{ const b=node('button',text); b.type='button'; b.onclick=onclick; return b; };
   function refreshWaiting(){
@@ -807,18 +815,20 @@ function read(path){
         go.disabled=true; inviteError='';
         post('/link/invite',{room:inviteRoom,name:name.value}).then(r=>{
           go.disabled=false;
-          // On the computer's own page the link is made once the user's passkey approves the card the
-          // click puts here, and the identity page shows it then.
+          // The user's passkey makes the link, and the signing page brings the user back to this page,
+          // which shows the link here, where they asked for it. On the computer's own page the tap is the
+          // one that approves the card the click puts here; a hosted page goes to the signing page at once.
           if(r.card){ inviteOpen=false; renderInvite(); if(window.cogmerPollActs) window.cogmerPollActs(); return; }
-          if(r.error||!r.url){ inviteError=r.error||'No link was made.'; renderInvite(); return; }
-          inviteMade={name:name.value.trim(),url:r.url}; inviteOpen=false;
-          refreshWaiting();
+          if(r.signUrl&&VIEW&&VIEW.inviteReturn){ window.cogmerGoSign(r.signUrl+'&'+new URLSearchParams({return:VIEW.inviteReturn({room:inviteRoom,roomName:roomTitle,name:name.value.trim()})})); return; }
+          inviteError=r.error||'No link was made.'; renderInvite();
         });
       });
       parts.push(p,name,go,button('Cancel',()=>{inviteOpen=false; inviteError=''; renderInvite();}));
       if(inviteError) parts.push(node('p','No link was made: '+inviteError,'err'));
     }else{
-      parts.push(button('Invite a colleague by link',()=>{inviteOpen=true; renderInvite(); const f=document.getElementById('inviteName'); if(f) f.focus();}));
+      parts.push(button('Invite a colleague by link',()=>{inviteOpen=true; inviteError=''; inviteNote=''; renderInvite(); const f=document.getElementById('inviteName'); if(f) f.focus();}));
+      if(inviteNote) parts.push(node('p',inviteNote));
+      if(inviteError) parts.push(node('p',inviteError,'err'));
     }
     waiting.forEach(w=>{
       const p=node('p','Invited '+w.for+' by link. No reply to it is confirmed, and it stays open until you cancel it. ');
@@ -831,6 +841,20 @@ function read(path){
     inviteEl.hidden=!CAN_ACT||!!state.removed;
     if(inviteEl.hidden) return;
     if(inviteRoom!==state.room){ inviteRoom=state.room; inviteOpen=false; inviteMade=null; waiting=[]; renderInvite(); }
+    // A page the signing page brought back with the passkey's answer, for an act asked for on this page,
+    // hands it to the machine, which carries the act out, and an invitation link it made shows here,
+    // under the button the user pressed: a hosted page keeps the room and the name while the user signs,
+    // and the computer's own page is the room's page they approved the card on.
+    const back=VIEW?VIEW.inviteSigned:localSigned;
+    if(back&&(!VIEW||back.room===state.room)){
+      if(VIEW) VIEW.inviteSigned=null; else localSigned=null;
+      post('/identity/passkey/signed',back.fields).then(r=>{
+        if(r&&r.link){ inviteMade={name:back.name||r.for||'your colleague',url:r.link}; inviteError=''; inviteNote=''; }
+        else if(r&&r.done){ inviteNote=r.done; }
+        else { inviteError=(r&&r.error)||'Nothing was done.'; }
+        renderInvite(); refreshWaiting();
+      });
+    }
     if(Date.now()-waitingAt>15000) refreshWaiting();
   }
 
@@ -1315,7 +1339,9 @@ function read(path){
   const poll=()=>actPost('/act/list',{}).then(r=>{
     if(!r||r.error) return;
     showActCards(r.acts||[], id=>{
-      actPost('/act/approve',{id}).then(a=>{ if(a&&a.signUrl) location.assign(a.signUrl); else location.assign('/identity#acts'); });
+      // The signing page brings the user back to this room's page, where what the act made, such as an
+      // invitation link, shows where they asked for it.
+      actPost('/act/approve',{id,back:location.pathname}).then(a=>{ if(a&&a.signUrl) location.assign(a.signUrl); else location.assign('/identity#acts'); });
     }, actPost);
   });
   window.cogmerPollActs=poll;

@@ -73,6 +73,21 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	forgetAt := func(at time.Time) ActApproval {
 		return shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", At: at.Unix()})
 	}
+	// The approval of making an invitation link, which names the room by its identifier and its name,
+	// shown with the room as the user's records name it, quoted when a colleague chose the name, and
+	// with the warning a card carries when a page's click or a request the user did not type asked for
+	// it (D-499, making an invitation link takes the user's passkey, which signs the room the link invites
+	// to).
+	invite := func(theirs, unasked, fromPage bool) LinkInvite {
+		r := LinkInvite{Scheme: linkInviteScheme, User: u.id(t), Room: "room-a", RoomName: "haze-creek", Invitation: "aW52", At: 1767000000,
+			Label: "Ben", Theirs: theirs, Unasked: unasked, FromPage: fromPage, Salt: "c2FsdA"}
+		r.Shown = r.shownDigest()
+		return r
+	}
+	inviteRelabelled, inviteUnwarned, inviteUnsalted := invite(false, false, true), invite(false, false, true), invite(false, false, true)
+	inviteRelabelled.Label = "Mallory"
+	inviteUnwarned.FromPage = false
+	inviteUnsalted.Salt = ""
 	inviteLate := unaskedApproval
 	inviteLate.At = time.Now().Add(-3 * time.Hour).Unix()
 	type timed struct {
@@ -87,8 +102,28 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{"a forgetting dated hours ahead", forgetAt(time.Now().Add(3 * time.Hour)), false},
 			{"a forgetting dated minutes ahead", forgetAt(time.Now().Add(10 * time.Minute)), false},
 			{"an invitation dated hours ago", inviteLate, true},
+			{"an approval of an invitation made now", func() LinkInvite {
+				r := invite(false, false, false)
+				r.At = time.Now().Unix()
+				r.Shown = r.shownDigest()
+				return r
+			}(), true},
+			{"an approval of an invitation dated hours ahead", func() LinkInvite {
+				r := invite(false, false, false)
+				r.At = time.Now().Add(3 * time.Hour).Unix()
+				r.Shown = r.shownDigest()
+				return r
+			}(), false},
+			{"an approval of an invitation dated hours ago", func() LinkInvite {
+				r := invite(false, false, false)
+				r.At = time.Now().Add(-3 * time.Hour).Unix()
+				r.Shown = r.shownDigest()
+				return r
+			}(), false},
 		},
 		"tampered": []rec{{Name: "act approval with other names", Record: renamed, Hash: hx(unaskedApproval.Hash())},
+			{Name: "invitation for another name", Record: inviteRelabelled, Hash: hx(invite(false, false, true).Hash())},
+			{Name: "invitation with its warning taken out", Record: inviteUnwarned, Hash: hx(invite(false, false, true).Hash())},
 			{Name: "act approval with its warning taken out", Record: unwarned, Hash: hx(unaskedApproval.Hash())}},
 		"records": []rec{
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"Removing one of your machines", m.id, "Someone else could still use it: yes"}},
@@ -138,12 +173,20 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "cloud task's approval", Record: taskApproval, Hash: hx(taskApproval.Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
-			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl", At: 1767000000},
-				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl", At: 1767000000}.Hash()),
+			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), RoomHash: "cm9vbQ", Challenge: "Y2hhbGxlbmdl", At: 1767000000},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), RoomHash: "cm9vbQ", Challenge: "Y2hhbGxlbmdl", At: 1767000000}.Hash()),
 				Shows: []string{"Accepting an invitation link"}},
-			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9")},
-				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9")}.Hash()),
+			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9"), RoomHash: "cm9vbQ"},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9"), RoomHash: "cm9vbQ"}.Hash()),
 				Shows: []string{"Accepting a reply to your invitation link"}},
+			{Name: "invitation link, typed", Record: invite(false, false, false), Hash: hx(invite(false, false, false).Hash()),
+				Shows: []string{"What: Invite someone to haze-creek", "For: Ben", "Room's identifier: room-a"}, Hides: []string{"Warning", "\u201c"}},
+			{Name: "invitation link to a room a colleague named", Record: invite(true, false, false), Hash: hx(invite(true, false, false).Hash()),
+				Shows: []string{"What: Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
+			{Name: "invitation link from a page", Record: invite(false, false, true), Hash: hx(invite(false, false, true).Hash()),
+				Shows: []string{"Warning: This was asked from your room's page", "Invite someone to haze-creek"}},
+			{Name: "invitation link not asked for", Record: invite(false, true, false), Hash: hx(invite(false, true, false).Hash()),
+				Shows: []string{"Warning: You never typed this", "Invite someone to haze-creek"}},
 			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task},
 				Hash:  hx(FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task}.Hash()),
 				Shows: []string{"signed together"}},
@@ -193,6 +236,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "serial": 1, "where": "controlled"},
 			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "name": "laptop", "serial": 0, "where": "controlled"},
 			map[string]any{"scheme": 6, "user": u.id(t), "machine": m.id, "where": "controlled"},
+			// An invitation's approval with no salt could be shown with nothing beside it and keep the hash.
+			inviteUnsalted,
 		},
 		// Records the page signs for no page that sends it here, in mode=sign: a cloud session's
 		// joining and task, a first-run record and a restore record, which name only hashes (D-397).
@@ -205,7 +250,7 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			// A link's confirmation is signed only on the link's own page, which puts its clock's time
 			// on it, so that no page hands the passkey a confirmation dated past a later forgetting
 			// (D-498).
-			{LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Yw", At: 4102444800}, true},
+			{LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), RoomHash: "cm9vbQ", Challenge: "Yw", At: 4102444800}, true},
 			{map[string]any{"scheme": 8}, true},
 			{taskApproval, true},
 			{cloudSignIn, true},

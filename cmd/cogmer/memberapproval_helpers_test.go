@@ -153,7 +153,8 @@ func (d *Daemon) actOnLink(p linkPayload, now time.Time) (linkResult, error) {
 // that user verified subject.
 func testVerification(t testing.TB, user, subject string) *LinkConfirm {
 	t.Helper()
-	p := linkPayload{Kind: linkKindReply, Peer: pairingString(subject, "127.0.0.1:1", ""), Room: "room-" + randomActValue(), RoomName: "test-room", Invitation: "inv-" + randomActValue(), Machine: subject}
+	p := linkPayload{Kind: linkKindReply, Peer: pairingString(subject, "127.0.0.1:1", ""), Room: "room-" + randomActValue(), RoomName: "test-room", Invitation: "inv-" + randomActValue(), Machine: subject,
+		Made: time.Now().Unix(), Shown: "c2hvd24", Approval: []string{"YQ", "Yg", "Yw"}}
 	conf := newLinkConfirm(linkKindReply, testLinkFragment(p), "c")
 	a, err := assertFor(user, conf.Hash())
 	if err != nil {

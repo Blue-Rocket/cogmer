@@ -2108,9 +2108,11 @@ func runInvite(args []string) {
 		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
 			// A colleague the user does not know yet is invited by a link the user sends over a
 			// channel the two trust, which completes when the colleague's reply comes back the
-			// same way and the user confirms it with their passkey (D-404). Making the link waits on
-			// the user's message, since the link admits nobody until then (D-479). A cloud session
-			// sends the user to the page of a machine of theirs that makes one (D-453).
+			// same way and the user confirms it with their passkey (D-404). Making the link takes the
+			// user's passkey (D-499, making an invitation link takes the user's passkey, which signs the
+			// room the link invites to), and the user's message decides only whether the tap is asked for
+			// at once or as a question on their page (D-482). A cloud session sends the user to the page
+			// of a machine of theirs that makes one (D-453).
 			name := sanitizeName(strings.Join(args, " "))
 			if self.Chain.IsTask() {
 				// A cloud session only says where the user makes the link, which changes nothing.

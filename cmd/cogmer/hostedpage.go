@@ -704,7 +704,7 @@ func (d *Daemon) hostedMux() http.Handler {
 	// The user's machines, which the page renames, removes and chooses the default among through the
 	// handlers a computer's page uses, each record going to the signing page and its signature coming
 	// back on this session (D-231, a user's machines are managed from one command that opens the
-	// view; D-220, a removal is a notice, and every removal is made from a machine's page).
+	// view; D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	mux.HandleFunc("/identity/state", sessionRead(d.handleHostedMachines))
 	mux.HandleFunc("/machines/rename", sessionAction(d.handleMachineRename))
 	mux.HandleFunc("/machines/default", sessionAction(d.handleDesignateDefault))

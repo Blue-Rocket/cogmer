@@ -16,7 +16,7 @@ Every removal page, a cloud session's included, asks for the next default before
 
 **Rejected.**
 - *A removal notice that names each room and its cutoff in the clear.* A colleague would learn of rooms they are not in and how many turns the removed machine sent in each.
-- *Cutoffs that the user's machines post with no word of the user's passkey on where they fall.* Whoever copied the key of any of the user's machines could post a lower cutoff in any room, marking the removed machine's genuine turns and putting out the guests it let in after that point, whom the user never put out (D-496, a change to who may read a room or whom the user trusts counts only with its author's passkey on it).
+- *Cutoffs that the user's machines post with no word of the user's passkey on where they fall, in the rooms a removal names a cutoff for.* Whoever copied the key of any of the user's machines could post a lower cutoff in any such room, marking the removed machine's genuine turns and putting out the guests it let in after that point, whom the user never put out (D-496, a change to who may read a room or whom the user trusts counts only with its author's passkey on it).
 - *Leaving the cutoffs the user chose to the machine that served the page alone.* A receiver could not tell that machine's cutoff from one a copy of its key posted, and the room's cutoff would wait on that one machine.
 - *Voiding everything a removed machine signed.* It discards the user's own events from before the theft, and a transcript that rewrites itself is not a record.
 - *Refusing the machine only from the removal onward.* A thief's turns from before the removal would stand as the user's.

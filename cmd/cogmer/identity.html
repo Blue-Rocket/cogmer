@@ -413,7 +413,7 @@ async function makeInvite(kind, n){
   let r;
   try { r = await post('/link/invite', {room: n.roomId, name}); } catch(e){ r = {error: e.message}; }
   // A click on this page makes the link only once the user's passkey approves it, on the card the
-  // request puts on this page, which then shows the link (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+  // request puts on this page, which then shows the link (D-499, making an invitation link takes the user's passkey, which signs the room the link invites to).
   if(r.card){ b.disabled = false; pollActs(); return; }
   if(r.error || !r.url){ b.disabled = false; el('inviteErr').textContent = 'No link was made: ' + (r.error || 'the daemon gave none.'); return; }
   madeLink = {name: name.trim(), url: r.url};

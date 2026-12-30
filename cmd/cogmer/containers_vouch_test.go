@@ -177,11 +177,7 @@ func TestContainerAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemB
 		t.Errorf("Dev's session was told of the break twice:\n%s", again)
 	}
 
-	out := tara.mustCLI(sessions[tara], "invite", "dev")
-	invitation := invitationLinkLine.FindString(out)
-	if invitation == "" {
-		t.Fatalf("Tara's invitation of Dev printed no link:\n%s", out)
-	}
+	invitation := tara.inviteByLink(sessions[tara], "dev")
 	var res linkResult
 	dev.confirmLink(t, invitation, linkKindInvitation, &res)
 	if res.Error != "" || res.Reply == "" || res.In {

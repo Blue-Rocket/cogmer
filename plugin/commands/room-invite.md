@@ -34,14 +34,16 @@ opened or gives the address of. Say so in a line, and give an address whole, on 
 Nothing has changed yet: do not say the colleague was added, and do not run the command again.
 Once the user approves, the page says what happened, including whether the colleague was told.
 
-**A link, for a colleague they have not verified.** Give the link whole, on a line of
-its own, and say in a sentence that they send it to that colleague themselves in a chat or
-email they already share, that the colleague sends a reply link back the same way, and that
-opening the reply and confirming it admits the colleague. Then say in a sentence when the
-colleague's session joins, from the output: once they are let in, a session of theirs joins once
-they send a message in the session where they pasted the invitation's join command, or once they
-send the room's join command in a session, and nothing more is needed from the user. Do not shorten
-or rewrite the link.
+**A link, for a colleague they have not verified, which the user's passkey makes.** The output
+says it opened a page in the user's browser, or gives its address, where one tap of the user's
+passkey makes the link and the page shows it to copy. Say so in a line, and give an address whole,
+on a line of its own. No link exists until the user taps: do not invent one. Say in a sentence
+that they send the link to that colleague themselves in a chat or email they already share, that
+the colleague sends a reply link back the same way, and that opening the reply and confirming it
+admits the colleague. Then say in a sentence when the colleague's session joins, from the output:
+once they are let in, a session of theirs joins once they send a message in the session where they
+pasted the invitation's join command, or once they send the room's join command in a session, and
+nothing more is needed from the user. Do not run the command again.
 
 If a cogmer notice later says the colleague's machine is hosted, give the hosted route it names
 when the user asks how the colleague joins: they open the room on their hosted machine's page and

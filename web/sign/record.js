@@ -181,16 +181,18 @@ export function signingBytes(r) {
       b.num(8);
       b.str(r.session); b.str(r.expires); b.str(r.room || ""); b.str(r.founds || "");
       return b.done();
-    case 22:
+    case 25:
       // The user's confirmation of an invitation link or its reply (D-404): who sent the link, the
-      // hash of its fragment, the machine's challenge and the time on the link's page, so that the
-      // record proves the verification without the link (D-497) and is ordered against the user's
-      // forgettings (D-498).
+      // hash of its fragment, a hash of the room it names with that, the machine's challenge and the
+      // time on the link's page, so that the record proves the verification without the link (D-497),
+      // approves an invitation to that room alone (D-499) and is ordered against the user's forgettings
+      // (D-498).
       if ((r.kind !== "i" && r.kind !== "r") || typeof r.subject !== "string" || !r.subject || typeof r.linkHash !== "string") break;
+      if (typeof r.roomHash !== "string" || !r.roomHash) break;
       if (r.at !== undefined && (!Number.isSafeInteger(r.at) || r.at < 0)) break;
-      b.str(NS + "/link-confirm/v22");
-      b.num(22);
-      b.str(r.kind); b.str(r.subject); b.str(r.linkHash); b.str(r.challenge || ""); b.num(r.at || 0);
+      b.str(NS + "/link-confirm/v25");
+      b.num(25);
+      b.str(r.kind); b.str(r.subject); b.str(r.linkHash); b.str(r.roomHash); b.str(r.challenge || ""); b.num(r.at || 0);
       return b.done();
     case 23:
       // The user's approval of one act an assistant asked for, which completes it: what the act is,
@@ -207,6 +209,13 @@ export function signingBytes(r) {
       b.num(23);
       b.str(r.act); b.str(r.user); b.str(r.room || ""); b.str(r.subject || ""); b.str(r.challenge); b.str(shownDigest(r)); b.num(r.at);
       return b.done();
+    case 24:
+      // The user's approval of making an invitation link (D-499, making an invitation link takes the
+      // user's passkey, which signs the room the link invites to). The page that shows it computes the
+      // digest of what it shows from what it shows, with the machine's salt, so a record with no salt
+      // is one the page refuses, since it could show nothing beside the record and keep the hash.
+      if (typeof r.salt !== "string" || !r.salt) break;
+      return inviteBytes(r, inviteShownDigest(r)) || bytesRefused(r);
     case 15:
       // A user's first run: the hashes of the records one assertion signs together, the first
       // machine's custody record and, when there is one, a cloud task's certificate and the
@@ -255,12 +264,64 @@ function shownDigest(r) {
   return b64u(sha256(b.done()));
 }
 
+// inviteBytes is the bytes of the user's approval of making an invitation link, with shown as the
+// digest of what the signing page showed beside it, or null for a record that is not one: the user, the
+// room the link invites to by its identifier and its name, the invitation's random value and when it
+// was made, so that the link carries the room the user's passkey named and the page that confirms the
+// reply checks it.
+function inviteBytes(r, shown) {
+  if (typeof r.user !== "string" || !r.user || typeof r.room !== "string" || !r.room || typeof r.roomName !== "string" || !r.roomName) return null;
+  if (typeof r.invitation !== "string" || !r.invitation || !Number.isSafeInteger(r.at) || r.at <= 0) return null;
+  if (typeof shown !== "string" || !shown) return null;
+  const b = new Bytes();
+  b.str(NS + "/link-invite/v24");
+  b.num(24);
+  b.str(r.user); b.str(r.room); b.str(r.roomName); b.str(r.invitation); b.num(r.at); b.str(shown);
+  return b.done();
+}
+
+// roomCommit is how a link's confirmation names the room the link names: a hash of the room's
+// identifier with the link's hash, as the machine computes it.
+export function roomCommit(room, linkHash) {
+  const b = new Bytes();
+  b.str(NS + "/link-confirm-room/v25");
+  b.str(room); b.str(linkHash);
+  return b64u(sha256(b.done()));
+}
+
+// invitationHash is the hash the inviting user's passkey signed to make the invitation a link names or a
+// reply answers, from what the link carries, the digest of what the signing page showed among it, or
+// throws for a link that carries no invitation.
+export async function invitationHash(r) {
+  const bytes = inviteBytes(r, r.shown);
+  if (!bytes) throw new Error("the link carries no invitation the passkey could sign");
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+function bytesRefused(r) {
+  throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
+}
+
+// inviteShownDigest is the digest of what the page shows beside an invitation's approval: the name the
+// user calls the colleague, whether a colleague chose the room's name, and whether the user's message
+// asked or a page's click did, with the machine's salt.
+export function inviteShownDigest(r) {
+  const b = new Bytes();
+  b.str(NS + "/link-invite-shown/v24");
+  b.str(r.salt); b.str(typeof r.label === "string" ? r.label : "");
+  b.num(r.theirs ? 1 : 0); b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0);
+  return b64u(sha256(b.done()));
+}
+
 // timeAllowed reports whether the page signs r at now: a forgetting's approval only while the time
 // the machine put on it is no more than an hour behind the page's clock and not ahead of it, since a forgetting undoes every
 // verification of the colleague confirmed before that time (D-498, a colleague is verified on the
 // user's lists while a verification the passkey confirmed stands that no forgetting names). Every
 // other record is allowed.
 export function timeAllowed(r, now = Date.now()) {
+  // An invitation's approval names when the invitation was made, from which it can be answered for a
+  // while, so it is signed only near the page's clock, as a forgetting is.
+  if (r && r.scheme === 24) return Number.isSafeInteger(r.at) && r.at * 1000 >= now - 3600 * 1000 && r.at * 1000 <= now + 120 * 1000;
   if (!r || r.scheme !== 23 || r.act !== "forget") return true;
   // A forgetting dated ahead of the page's clock would undo verifications the user makes after it, so
   // it may be ahead by no more than two minutes of clock drift.
@@ -318,7 +379,7 @@ export async function describe(r, site) {
     tech("Approved until", r.expires + ", and your machines renew it while the session runs");
     if (r.room) tech("Room's identifier", r.room);
     if (r.founds) tech("New room's random value", r.founds);
-  } else if (r.scheme === 22) {
+  } else if (r.scheme === 25) {
     lines.push(["What", r.kind === "i"
       ? "Accepting an invitation link, which records whoever sent it as a colleague you verified by link"
       : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
@@ -344,6 +405,17 @@ export async function describe(r, site) {
     if (r.room) tech("Room's identifier", r.room);
     if (r.subject && r.subject !== r.subjectName) tech("What it names", r.subject);
     tech("Challenge", r.challenge);
+  } else if (r.scheme === 24) {
+    // The card says what making the link is for, with the room as the user's own records name it,
+    // quoted when a colleague chose its name, and the same warning an act's approval carries when the
+    // user's message did not ask for it or a page's click did (D-482).
+    if (r.fromPage) lines.push(["Warning", "This was asked from your room's page, not in a message you typed, or by a program that can make the page's requests"]);
+    else if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    lines.push(["What", "Invite someone to " + (r.theirs ? "\u201c" + r.roomName + "\u201d" : r.roomName)]);
+    if (r.label) lines.push(["For", r.label]);
+    tech("You", r.user);
+    tech("Room's identifier", r.room);
+    tech("Invitation", r.invitation);
   } else if (r.scheme === 18) {
     lines.push(["What", "This browser shows your cloud session\u2019s rooms, with no tap of its own"]);
     tech("Page", r.page);
@@ -385,7 +457,7 @@ export function signedElsewhere(record) {
   // names, so it is signed only on that page and a first run, never as a record another page hands
   // this one (D-498, a colleague is verified on the user's lists while a verification the passkey
   // confirmed stands that no forgetting undoes).
-  if (record.scheme === 22) {
+  if (record.scheme === 25) {
     return "Nothing to do: a link is confirmed only on the page the link itself opens.";
   }
   if (record.scheme === 21 && record.retirement) {

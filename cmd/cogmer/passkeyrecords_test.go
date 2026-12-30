@@ -345,7 +345,13 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string][32]byte{"r21": r21.Hash(), "r21named": named.Hash(), "r21retire": retire.Hash(), "r21next": next.Hash()} {
+	invite := LinkInvite{Scheme: linkInviteScheme, User: user, Room: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", RoomName: "misty-canyon",
+		Invitation: "aW52aXRhdGlvbi12YWx1ZQ", At: 1767000000, Label: "Ben", Theirs: true, FromPage: true, Salt: "c2FsdA"}
+	if got, want := invite.shownDigest(), "zwZ_nkO3JW4L1jQ1Sx9AfaT6C3HeGOX5qnif-klXmkE"; got != want {
+		t.Errorf("what the signing page shows beside an invitation digests to %s, want %s", got, want)
+	}
+	invite.Shown = invite.shownDigest()
+	for name, got := range map[string][32]byte{"r21": r21.Hash(), "r21named": named.Hash(), "r21retire": retire.Hash(), "r21next": next.Hash(), "l24": invite.Hash()} {
 		if want := frozenPasskeyHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -357,6 +363,7 @@ var frozenPasskeyHashes = map[string]string{
 	"r21named":  "c9339cff8970d685ed5ecf60b34b7378f8b41816be799755d498b3813184dd33",
 	"r21retire": "c8622254a13cdfa2c9f9217cebc539e062a7eccec3717c69632aba5aeda47905",
 	"r21next":   "6a7dd140537b155a1f2db158132eef9ee0d200085d6e1acba125169537865d27",
+	"l24":       "e9905d1dc5f3c272a32ad3f0847a3530851c0defeb3ea6a825f1c9b10dfe953b",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to

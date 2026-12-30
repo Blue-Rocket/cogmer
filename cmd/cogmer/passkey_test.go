@@ -69,6 +69,16 @@ func (p *softPasskey) ID(t testing.TB) string {
 // data followed by the SHA-256 of the client data, which carries the challenge.
 func (p *softPasskey) assert(t testing.TB, challenge []byte) Assertion {
 	t.Helper()
+	a, err := p.assertion(challenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// assertion is assert for a caller with no test at hand, such as a helper that stands in for the
+// signing page's tap.
+func (p *softPasskey) assertion(challenge []byte) (Assertion, error) {
 	site := sha256.Sum256([]byte(p.rpID))
 	authData := append([]byte{}, site[:]...)
 	flags := p.flags
@@ -89,10 +99,10 @@ func (p *softPasskey) assert(t testing.TB, challenge []byte) Assertion {
 	signed := sha256.Sum256(append(append([]byte{}, authData...), cdHash[:]...))
 	sig, err := ecdsa.SignASN1(rand.Reader, p.key, signed[:])
 	if err != nil {
-		t.Fatal(err)
+		return Assertion{}, err
 	}
 	enc := base64.RawURLEncoding.EncodeToString
-	return Assertion{AuthenticatorData: enc(authData), ClientDataJSON: enc([]byte(cdj)), Signature: enc(sig)}
+	return Assertion{AuthenticatorData: enc(authData), ClientDataJSON: enc([]byte(cdj)), Signature: enc(sig)}, nil
 }
 
 func TestAP256IdentifierIsTheCompressedKeyAndReadsBackToTheKey(t *testing.T) {

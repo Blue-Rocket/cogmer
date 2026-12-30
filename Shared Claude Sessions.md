@@ -965,7 +965,8 @@ session and what it answers, and nothing from the user's sessions that are not i
 user knows what they share before they invite anyone.
 
 The step that invites a colleague makes the invitation link on the page, from the name the user calls
-the colleague, with a button that copies it, as a room's page does, and gives beside it the command
+the colleague, once the user's passkey approves it, and shows it on that page with a button that
+copies it, as a room's page does, and gives beside it the command
 that makes the same link in a session in the room, so that a user's first invitation needs no turn to
 a session and no copying out of a terminal.
 
@@ -2040,9 +2041,11 @@ admitting a colleague by link, and the records of a verification that rooms hold
 their own. A room's creation needs none, since it lets in nobody but its creator.
 
 The page that confirms a colleague's reply asks to add them to the room the invitation named, read
-from the reply itself, and the tap admits them to that room and no other, whatever machine answers
-the page, so that whoever copies a machine's key cannot turn the user's confirmation into an
-admission elsewhere.
+from the reply itself, which carries the inviting user's own passkey's approval of that invitation,
+and the tap admits them to that room and no other, whatever machine answers the page. The page asks
+nothing of a reply whose room, by identifier or by name, is not the one the user's passkey approved,
+so that whoever copies a machine's key can neither show one of the user's rooms under another room's
+name nor turn the user's confirmation into an admission elsewhere.
 
 The guest list shows who let in and who revoked each guest, and whether a session of each guest
 has taken part in the room, so that a guest who questions a change knows which colleague made it, and
@@ -2207,6 +2210,7 @@ acts:
 ```
 Alice, in a session in the room:
          /cogmer:room-invite Ben
+         → "Invite someone to misty-canyon", and Alice taps her passkey
          → https://sign.cogmer.ai/i#…   sent to Ben in a chat they share
 
 Ben opens it, sees "Join misty-canyon from Alice?", and taps their passkey
@@ -2219,6 +2223,23 @@ Alice opens the reply, sees "Add Ben to misty-canyon?", and taps her passkey
 An invitation names the room and the colleague the inviting user means it for, and it
 completes only when that colleague's reply comes back over the same channel and the
 inviting user confirms it.
+
+Making an invitation link takes one tap of the inviting user's passkey, which approves inviting
+someone to the room as the user's own records name it, and the link and its reply carry that
+approval, so that the page that confirms the reply knows which room the user invited the colleague
+to whatever machine answers it. A request the user typed asks for the tap at once; a request the
+user did not type, or a click on a page, reaches the user as a question on their own page, and
+approving the question is the tap, so that one act never takes two taps.
+
+The link appears where the user asked for it, so that they never have to look for it elsewhere:
+under the button they pressed, on the page where they pressed it, or, for a request they typed in a
+session, on the page where their passkey made it, each with a button that copies it.
+
+A reply the page will not confirm says first that nobody was added and then what to do: for a
+reply to no invitation of the user's, to open it in the browser they use for cogmer or make a new
+invitation, and for a reply that answers their invitation but does not match it, to make a new
+invitation from that room's page, and to check their machines if it happens again, since a machine
+in someone else's hands is what such a reply can mean.
 
 An invitation to a colleague who is a guest of the room already, such as one who came in through
 another guest, gives its reply and waits on it like any other, so that the inviting user's

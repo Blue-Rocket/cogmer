@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -30,6 +31,38 @@ func linkPair(t *testing.T) (a, b *machine, pa, pb *softPasskey, room Room) {
 	b = newMachine(t)
 	pb = newCloudUser(t, b)
 	return a, b, pa, pb, room
+}
+
+// makeLinkInvitation makes an invitation to roomID for a colleague the user calls label as the
+// signing page's tap does, with the user's test passkey signing the invitation's record, and gives its
+// link (D-499, making an invitation link takes the user's passkey, which signs the room the link invites
+// to).
+func (d *Daemon) makeLinkInvitation(roomID, label string, now time.Time) (string, error) {
+	rec, err := d.prepareLinkInvite(roomID, label, false, false, now)
+	if err != nil {
+		return "", err
+	}
+	p := testPasskeyOf(d.id.User)
+	if p == nil {
+		return "", errors.New("no test made a passkey for this machine's user")
+	}
+	h := rec.Hash()
+	a, err := p.assertion(h[:])
+	if err != nil {
+		return "", err
+	}
+	rec.Assertion = &a
+	return d.makeSignedLinkInvitation(rec)
+}
+
+// approveAs has user's test passkey sign the invitation p names or answers, as it stands, as the
+// signing page's tap does, for a test that changes what an invitation names and needs the approval to
+// hold for the change.
+func approveAs(t *testing.T, user string, p *linkPayload) {
+	t.Helper()
+	h := invitationRecord(user, *p).Hash()
+	a := testPasskeyOf(user).assert(t, h[:])
+	p.Approval = []string{a.AuthenticatorData, a.ClientDataJSON, a.Signature}
 }
 
 func mustParseLink(t *testing.T, s string) linkPayload {
@@ -196,10 +229,10 @@ func TestAReplyToACancelledInvitationSaysSoAndWhatToDoNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := a.d.previewLink(mustParseLink(t, res.Reply), now)
-	if ask.Ask != "You cancelled this invitation" || strings.Contains(ask.Ask, "?") {
-		t.Errorf("the reply's page asks %q, want it to say the invitation was cancelled", ask.Ask)
+	if ask.Ask != "Nobody was added" {
+		t.Errorf("the reply's page heads %q, want it to say nobody was added", ask.Ask)
 	}
-	for _, want := range []string{"which you cancelled, so it adds nobody", "tell Ben yourself", "make a new invitation for them"} {
+	for _, want := range []string{"You cancelled the invitation to " + room.RoomName, "let them know yourself", "make a new invitation for them"} {
 		if !strings.Contains(ask.Refused, want) {
 			t.Errorf("the reply's page says %q, want %q", ask.Refused, want)
 		}
@@ -390,14 +423,18 @@ func TestTheWordsOutrankALink(t *testing.T) {
 }
 
 // The hash a passkey signs to confirm a link is frozen, so that the link's page and every machine
-// compute the same bytes and a later build never changes them (D-404).
+// compute the same bytes and a later build never changes them (D-404). The hashes, and the room's
+// commitment, were computed from the layout by a program apart from this code.
 func TestTheLinkConfirmationHashesAsFrozen(t *testing.T) {
+	if got := roomCommit("room-a", "aGFzaA"); got != "5Gp2MmAsQ1XJhiyLULxGm7UqCvDPNEYpoSvZPrsuwgs" {
+		t.Errorf("the room's commitment is %s", got)
+	}
 	for _, c := range []struct {
 		r    LinkConfirm
 		want string
 	}{
-		{LinkConfirm{Scheme: 22, Kind: "i", Subject: "p256:A@example.test", LinkHash: "aGFzaA", Challenge: "Y2hhbGxlbmdl", At: 1767000000}, "e333fbabe0a603c54d39f1b047d61f1e2c0171cecb0e9ea217dbc52fc29a1934"},
-		{LinkConfirm{Scheme: 22, Kind: "r", Subject: "p256:A@example.test", LinkHash: "aGFzaA"}, "a1ef5d163625fe879ac9b943fb47c149e77451767064396ff4b952c29acde0e7"},
+		{LinkConfirm{Scheme: 25, Kind: "i", Subject: "p256:A@example.test", LinkHash: "aGFzaA", RoomHash: "5Gp2MmAsQ1XJhiyLULxGm7UqCvDPNEYpoSvZPrsuwgs", Challenge: "Y2hhbGxlbmdl", At: 1767000000}, "1b9672aabcf66c6b395052cd98fa40bc8d2ecd4538454a2d57e4b9035b8d49f7"},
+		{LinkConfirm{Scheme: 25, Kind: "r", Subject: "p256:A@example.test", LinkHash: "aGFzaA", RoomHash: "5Gp2MmAsQ1XJhiyLULxGm7UqCvDPNEYpoSvZPrsuwgs"}, "7faf1b205c23886c86b4d9a50d9e6e795a725092dfad02ad926778f722d5e085"},
 	} {
 		got := c.r.Hash()
 		if hex.EncodeToString(got[:]) != c.want {
@@ -454,15 +491,27 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 	}
 	adm, _ := json.Marshal(map[string]any{"user": admission.User, "lifts": admission.Lifts, "nonce": admission.Nonce,
 		"challenge": commit(admission), "elsewhere": commit(elsewhere), "partial": partial})
+	// The inviting user's passkey's confirmation of the reply, which the page hands only to a machine of
+	// that user (D-499, making an invitation link takes the user's passkey, which signs the room the link
+	// invites to).
+	conf := newLinkConfirm(linkKindReply, linkFragment(res.Reply), "Yw")
+	ca := testPasskeyOf(a.d.id.User).assert(t, func() []byte { h := conf.Hash(); return h[:] }())
+	conf.Assertion = &ca
+	signed, _ := json.Marshal(map[string]any{"scheme": conf.Scheme, "kind": conf.Kind, "subject": conf.Subject, "linkHash": conf.LinkHash,
+		"roomHash": conf.RoomHash, "challenge": conf.Challenge, "at": conf.At, "link": conf.Link, "assertion": ca})
+	// The record the inviting machine gives the reply's page for its invitation, with what the signing
+	// page showed beside it.
+	approved, _ := json.Marshal(linkInvitationsIn(a.d.homeDirectory(), time.Now())[mustParseLink(t, invitation).Invitation].record(a.d.id.User))
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "link-confirm.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	cmd.Env = append(os.Environ(), "COGMER_TEST_INVITATION="+invitation, "COGMER_TEST_REPLY="+res.Reply,
 		"COGMER_TEST_ROOM="+room.RoomName, "COGMER_TEST_FROM="+firstNonEmpty(from, "a colleague"),
 		"COGMER_TEST_NAME="+from, "COGMER_TEST_HOSTED_INVITATION="+linkURL(domain, hosted), "COGMER_TEST_HOST="+domain,
 		"COGMER_TEST_REPLY_SENDER="+sender, "COGMER_TEST_REPLY_HASH="+linkHashOf(linkFragment(res.Reply)),
-		"COGMER_TEST_ADMISSION="+string(adm))
+		"COGMER_TEST_ADMISSION="+string(adm), "COGMER_TEST_INVITER="+a.d.id.User, "COGMER_TEST_OTHER="+b.d.id.User,
+		"COGMER_TEST_SIGNED="+string(signed), "COGMER_TEST_APPROVED="+string(approved), "COGMER_TEST_REPLY_ROOMHASH="+conf.RoomHash)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 7") {
+	if err != nil || !strings.Contains(string(out), "# pass 10") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
@@ -561,4 +610,99 @@ func TestAReplyNamingAnotherRoomAddsNobody(t *testing.T) {
 func mustSender(p linkPayload) string {
 	peer, _, _ := parsePairing(p.Peer)
 	return peer
+}
+
+// A reply is taken only as a copy of the invitation the inviting user's passkey approved: one that
+// names the invitation's room under the name of another of the user's rooms, or carries an approval
+// that does not verify, adds nobody, and an invitation whose room's name was changed after the passkey
+// approved it gives the colleague nothing to confirm (D-499, making an invitation link takes the user's
+// passkey, which signs the room the link invites to).
+func TestAReplyNamingTheInvitationsRoomUnderAnotherRoomsNameAddsNobody(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	other := foundAndSay(t, a, "ANOTHER ROOM")
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(other.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := mustParseLink(t, invitation)
+	if err := inv.approvedBy(a.d.id.User); err != nil {
+		t.Fatalf("the invitation's approval does not verify: %v", err)
+	}
+	renamed := inv
+	renamed.RoomName = room.RoomName
+	b.use(t)
+	if ask := b.d.previewLink(renamed, now); ask.Refused == "" {
+		t.Errorf("an invitation whose room's name was changed after the passkey approved it was put to the colleague: %+v", ask)
+	}
+	res, err := b.d.actOnLink(inv, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := mustParseLink(t, res.Reply)
+	if reply.Shown != inv.Shown || reply.Made != inv.Made || strings.Join(reply.Approval, " ") != strings.Join(inv.Approval, " ") {
+		t.Fatalf("the reply does not copy the invitation's approval: %+v", reply)
+	}
+	a.use(t)
+	if ask := a.d.previewReply(reply, now); ask.Refused != "" {
+		t.Fatalf("the genuine reply was refused: %+v", ask)
+	}
+	swapped := reply
+	swapped.RoomName = room.RoomName
+	forged := reply
+	forged.Approval = append([]string{}, reply.Approval...)
+	forged.Approval[2] = inv.Approval[0]
+	for why, p := range map[string]linkPayload{"names the room under another room's name": swapped, "carries an approval that does not verify": forged} {
+		if ask := a.d.previewReply(p, now); ask.Refused == "" {
+			t.Errorf("a reply that %s was put to the user: %+v", why, ask)
+		}
+		if _, ok := a.d.admissionFor(p, now); ok {
+			t.Errorf("a reply that %s was given an invitation to commit to", why)
+		}
+	}
+}
+
+// The passkey's approval makes the invitation it names once, and only an approval over the record the
+// machine prepared, signed by its user's passkey, makes one (D-499, making an invitation link takes the
+// user's passkey, which signs the room the link invites to).
+func TestOnlyThePasskeysApprovalOfThePreparedInvitationMakesALinkAndOnce(t *testing.T) {
+	a, _, _, pb, room := linkPair(t)
+	a.use(t)
+	waiting := func() int { made, _ := a.d.linksWaiting(time.Now()); return len(made) }
+	sign := func(rec LinkInvite, p *softPasskey) LinkInvite {
+		h := rec.Hash()
+		as := p.assert(t, h[:])
+		rec.Assertion = &as
+		return rec
+	}
+	prepared, err := a.d.prepareLinkInvite(room.RoomID, "Ben", false, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ahead, err := a.d.prepareLinkInvite(room.RoomID, "Ben", false, false, time.Now().Add(1000*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := sign(prepared, testPasskeyOf(a.d.id.User))
+	renamed.RoomName = "another-room"
+	relabelled := sign(prepared, testPasskeyOf(a.d.id.User))
+	relabelled.Label = "Mallory"
+	for why, rec := range map[string]LinkInvite{
+		"an approval of another room's name": renamed,
+		"another name beside the approval":   relabelled,
+		"another user's passkey":             sign(prepared, pb),
+		"no approval":                        prepared,
+		"an approval dated far ahead":        sign(ahead, testPasskeyOf(a.d.id.User)),
+	} {
+		if u, err := a.d.makeSignedLinkInvitation(rec); err == nil || waiting() != 0 {
+			t.Errorf("%s made the link %q", why, u)
+		}
+	}
+	signed := sign(prepared, testPasskeyOf(a.d.id.User))
+	if u, err := a.d.makeSignedLinkInvitation(signed); err != nil || !isLinkArg(u, linkKindInvitation) || waiting() != 1 {
+		t.Fatalf("the passkey's approval made %q (%v), %d waiting", u, err, waiting())
+	}
+	if u, err := a.d.makeSignedLinkInvitation(signed); err == nil || waiting() != 1 {
+		t.Errorf("the same approval made a second link %q", u)
+	}
 }

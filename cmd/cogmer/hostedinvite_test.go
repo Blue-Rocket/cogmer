@@ -12,9 +12,14 @@ import (
 	"time"
 )
 
-// A hosted page makes an invitation link for a room in its signed-in session, sees it among the
-// invitations that await a reply, and cancels it, as the room's page on a computer does, so that a
-// user whose only machine is hosted invites a colleague (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call) (D-452, the hosted machine's page offers what a computer's pages offer).
+// A hosted page asks for an invitation link for a room in its signed-in session, is given the signing
+// page's address with the invitation's record, which says the request came from a page, and the
+// passkey's signature handed back in the session makes the link; the page sees it among the invitations
+// that await a reply, and cancels it, as the room's page on a computer does, so that a user whose only
+// machine is hosted invites a colleague (D-404, an invitation link and its reply verify two colleagues
+// over a channel they trust, with no call) (D-452, the hosted machine's page offers what a computer's
+// pages offer) (D-499, making an invitation link takes the user's passkey, which signs the room the
+// link invites to).
 func TestAHostedPageMakesAndCancelsAnInvitationLinkInItsSession(t *testing.T) {
 	h := newHostedMachine(t)
 	// The link carries the address the machine advertises, its relay address, as a running daemon
@@ -29,12 +34,25 @@ func TestAHostedPageMakesAndCancelsAnInvitationLinkInItsSession(t *testing.T) {
 	}
 
 	status, body := s.postJSON("/link/invite", linkInviteRequest{Room: h.room.RoomID, Name: "Ben"})
-	var made linkInviteResponse
-	if status != "200" || json.Unmarshal(body, &made) != nil || made.Error != "" || !isLinkArg(made.URL, linkKindInvitation) {
+	var asked linkInviteResponse
+	if status != "200" || json.Unmarshal(body, &asked) != nil || asked.Error != "" || !strings.HasPrefix(asked.SignURL, "https://sign."+testDomain+"/sign/#") {
 		t.Fatalf("a signed-in page that asked for an invitation link was answered %s %s", status, body)
 	}
-	if p := mustParseLink(t, made.URL); p.Room != h.room.RoomID || p.Machine != h.d.id.PeerID {
-		t.Errorf("the link names room %s and machine %s, want the page's room and its machine", p.Room, p.Machine)
+	var rec LinkInvite
+	if err := json.Unmarshal(recordOfSignURL(t, asked.SignURL), &rec); err != nil || rec.Scheme != linkInviteScheme || rec.Room != h.room.RoomID ||
+		rec.RoomName != h.room.RoomName || rec.Label != "Ben" || !rec.FromPage || rec.Unasked {
+		t.Fatalf("the signing page is asked to sign %+v (%v), want the invitation of Ben to the page's room, asked from a page", rec, err)
+	}
+	if made, _ := h.d.linksWaiting(time.Now()); len(made) != 0 {
+		t.Fatalf("an invitation waits before the passkey signed it: %+v", made)
+	}
+	status, body = s.postJSON("/identity/passkey/signed", signedFromURL(t, h.passkey, asked.SignURL))
+	var made actResult
+	if status != "200" || json.Unmarshal(body, &made) != nil || !isLinkArg(made.Link, linkKindInvitation) {
+		t.Fatalf("the passkey's signature handed back in the session was answered %s %s", status, body)
+	}
+	if p := mustParseLink(t, made.Link); p.Room != h.room.RoomID || p.Machine != h.d.id.PeerID || p.approvedBy(h.d.id.User) != nil {
+		t.Errorf("the link names room %s and machine %s, want the page's room and its machine, approved by the passkey", p.Room, p.Machine)
 	}
 	if status, _ := s.get("/link/invite"); status != "405" {
 		t.Errorf("an invitation asked for as a read was answered %s", status)
@@ -61,7 +79,7 @@ func TestAHostedPageMakesAndCancelsAnInvitationLinkInItsSession(t *testing.T) {
 // answered once one does (D-089, the reachability warning asks about the advertised address, and
 // travels with the pairing string).
 func TestAnInvitationLinkIsMadeOnlyWhileTheMachineCanBeReached(t *testing.T) {
-	a, _, _, _, room := linkPair(t)
+	a, _, pa, _, room := linkPair(t)
 	reached := false
 	a.d.selfCheck = func(context.Context) SelfCheck {
 		return SelfCheck{Overlay: true, Relay: "wss://relay." + testDomain, Reached: reached, Error: "context deadline exceeded"}
@@ -76,15 +94,21 @@ func TestAnInvitationLinkIsMadeOnlyWhileTheMachineCanBeReached(t *testing.T) {
 		}
 		return res
 	}
-	if res := ask(); res.URL != "" || !strings.Contains(res.Error, "colleagues cannot reach it") {
+	if res := ask(); res.SignURL != "" || !strings.Contains(res.Error, "colleagues cannot reach it") {
 		t.Errorf("an unreachable machine was answered %+v", res)
 	}
 	if made, _ := a.d.linksWaiting(time.Now()); len(made) != 0 {
 		t.Errorf("an unreachable machine kept %d invitations", len(made))
 	}
 	reached = true
-	if res := ask(); res.Error != "" || !isLinkArg(res.URL, linkKindInvitation) {
-		t.Errorf("a reachable machine was answered %+v", res)
+	res := ask()
+	if res.Error != "" || res.SignURL == "" {
+		t.Fatalf("a reachable machine was answered %+v", res)
+	}
+	var done actResult
+	a.local(t, "/identity/passkey/signed", signedFromURL(t, pa, res.SignURL), &done)
+	if !isLinkArg(done.Link, linkKindInvitation) {
+		t.Errorf("the tap on a reachable machine gave %+v", done)
 	}
 }
 

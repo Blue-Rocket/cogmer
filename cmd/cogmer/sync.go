@@ -81,8 +81,8 @@ type syncResponse struct {
 	Before map[string]int64 `json:"before,omitempty"`
 	// HoldsNoTurns says that the answering machine holds the room only for its structure, so that
 	// a colleague's machine stops asking it for the room's turns (D-442, every non-cloud machine of
-	// a user holds the structure of the user's ordinary rooms; D-103, a room's sync targets are the
-	// machines from which a session has joined it and the default machine of each guest).
+	// a user holds the structure of the user's ordinary rooms; D-103, an address belongs to a machine
+	// and is stored in one place).
 	HoldsNoTurns bool `json:"holdsNoTurns,omitempty"`
 	// Sessions is how many of the answering machine's own sessions are in the room, and how many
 	// of those are paused, as they are at the moment of the answer, and is absent when none is in

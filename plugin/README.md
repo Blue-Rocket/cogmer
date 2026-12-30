@@ -108,7 +108,7 @@ stop.
 | `room-pause` | stop sending this session's turns to its room while colleagues' turns still arrive; what it does while paused is never sent, even after `room-resume` |
 | `room-resume` | send this session's turns to its room again, from the next turn |
 | `room-leave` | take this session out of its room, so that it neither sends nor receives; it may rejoin the same room later |
-| `room-invite <peer>` | admit a colleague you know to this room, once you approve it with your passkey on your cogmer page, which the command opens; given a name no colleague of yours has, print an invitation link for them, which the room's page also makes with Invite a colleague by link; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
+| `room-invite <peer>` | admit a colleague you know to this room, once you approve it with your passkey on your cogmer page, which the command opens; given a name no colleague of yours has, open the page where one tap of your passkey makes an invitation link for them and shows it, which the room's page also makes with Invite a colleague by link and the same tap; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
 | `room-revoke <peer>` | withdraw a peer's admission to this room, as the Remove button beside them on the room's page does, once you approve it with your passkey on your cogmer page |
 | `room-status` | the room this session is in, and who is in it |
 | `room-log` | the room's conversation so far |
@@ -136,7 +136,7 @@ and syncs through your Apple or Google account. The page sends you to `cogmer.ai
 your passkey twice: once to make it, and once to sign where this machine
 runs, on a computer you control, which your colleagues' machines require your passkey to have signed, and,
 if you came from a cloud session's page, that session as well; again
-for each machine you add, to sign where it runs; and again to rename or remove a machine; that page shows what you are signing before your device asks. A machine brought back from a copy under a new key with `cogmer rekey` is refused by your colleagues' machines until your passkey signs where it runs, and keeps everything it holds until then: `/cogmer:self-status` and a line on your screen at the start of each Claude Code session on it say so, and `/cogmer:self-machines` opens its page, where you sign. The model in your session is not given that line. For a hosted machine its operator emails you a link to its page, `https://<id>.cogmer.ai/#custody`, where one tap of your passkey signs. This plugin
+for each machine you add, to sign where it runs; again to make each invitation link, which signs the room it invites to; and again to rename or remove a machine; that page shows what you are signing before your device asks. A machine brought back from a copy under a new key with `cogmer rekey` is refused by your colleagues' machines until your passkey signs where it runs, and keeps everything it holds until then: `/cogmer:self-status` and a line on your screen at the start of each Claude Code session on it say so, and `/cogmer:self-machines` opens its page, where you sign. The model in your session is not given that line. For a hosted machine its operator emails you a link to its page, `https://<id>.cogmer.ai/#custody`, where one tap of your passkey signs. This plugin
 does not run what an earlier cogmer left on a machine, either an identity made before passkeys from
 a recovery phrase of 18 words or the data of a cogmer from before identities, such as 0.10.5: it
 leaves your identity and your rooms as they are, shares nothing, and `/cogmer:self-status` and the
@@ -167,7 +167,8 @@ session holds are, and the session never makes an identity of its own.
 ## Invitations by link
 
 An invitation link and its reply are how you and a colleague verify each other: each of you
-confirms the link the other sent, in a chat or email you share. On the page a link
+confirms the link the other sent, in a chat or email you share. One tap of your passkey makes each invitation link,
+and the page of your colleague's reply adds them only to the room that tap named. On the page a link
 opens at `cogmer.ai`, your passkey signs the link and a challenge from one of your machines this
 browser has signed for, which the page reaches through the relay, sealed to that machine's key;
 the machine says what to ask before you tap. Your tap on that page is the only thing that

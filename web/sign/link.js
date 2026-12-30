@@ -10,7 +10,7 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, NOT_YOUR_INVITATION, mismatchText } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -353,7 +353,35 @@ async function main() {
     note('This page finished an invitation in this browser earlier, and no longer holds which one. Open the invitation link you were sent, and its page shows where it stands: waiting for your colleague to let you in, or that you are in.', '');
     return;
   }
-  try { link = readLink(fragment); } catch (e) { $('ask').textContent = e.message; return; }
+  try { link = readLink(fragment); } catch (e) { $('ask').textContent = 'This link can\u2019t be used'; note(e.message, 'warn'); return; }
+  // A link carries the inviting user's passkey's approval of the invitation, the room by its identifier
+  // and its name among it, and the page asks nothing of a link whose approval is not that user's: for an
+  // invitation, the user who sent it, and for a reply, the user this browser remembers, whose invitation
+  // it answers, so that no machine that answers the page can have a reply name one of the user's rooms
+  // under another room's name (D-499, making an invitation link takes the user's passkey, which signs the
+  // room the link invites to).
+  if (link.kind === 'i' && !(await approvedInvitation(link, link.sender))) {
+    $('ask').textContent = 'Nothing was accepted';
+    note('Ask ' + (link.name ? '\u201c' + link.name + '\u201d' : 'whoever sent it') + ' to send you a new invitation.', 'warn');
+    return;
+  }
+  const remembered = known();
+  if (link.kind === 'r' && remembered.user && !(await approvedInvitation(link, remembered.user))) {
+    $('ask').textContent = NOBODY_ADDED;
+    // A reply whose approval is not the user's passkey's is for no invitation of theirs. One that is,
+    // but that names the invitation otherwise, answers their own invitation, and the page names the room
+    // they approved when a machine of theirs gives the record their passkey signed for it.
+    if (!(await approvalIsUsers(link, remembered.user))) { note(NOT_YOUR_INVITATION, 'warn'); return; }
+    let room = '';
+    const session = remembered.credential ? await ask(remembered, link) : null;
+    if (session) {
+      session.vc.close();
+      const rec = session.a.ask && session.a.ask.approved;
+      if (await approvedRecord(rec, link, remembered.user)) room = rec.theirs ? '\u201c' + rec.roomName + '\u201d' : rec.roomName;
+    }
+    note(mismatchText(room), 'warn');
+    return;
+  }
   $('ask').textContent = question(link);
   // An invitation may reach someone who has never heard of cogmer, so its page says in a line what
   // cogmer does, before anything asks for a passkey, and links the start page.
@@ -431,7 +459,9 @@ async function main() {
   // offered for confirming again.
   if (a.ask.accepted) { vc.close(); showReply(a.ask.accepted, link); return; }
   // The question names the sender and the room as the link does, whatever the machine says.
-  $('ask').textContent = !a.ask.refused ? question(link) : a.ask.ask;
+  // A refusal's heading is the page's own, so that whatever answers in a machine's name cannot have it
+  // announce an outcome: nothing is accepted from an invitation, and nobody is added from a reply.
+  $('ask').textContent = !a.ask.refused ? question(link) : link.kind === 'r' ? NOBODY_ADDED : 'Nothing was accepted';
   for (const n of a.ask.notes || []) note(n);
   if (a.ask.refused) {
     $('out').textContent = a.ask.refused;
@@ -477,7 +507,7 @@ async function main() {
     const named = mem.named;
     let signed;
     try {
-      await checkAdmission(a, link);
+      await checkAdmission(a, link, mem.user);
     } catch (e) {
       $('out').textContent = e.message + '.';
       vc.close();
@@ -490,6 +520,12 @@ async function main() {
       $('out').textContent = named
         ? 'Your passkey did not answer. Open the link again and press the button to choose your cogmer passkey.'
         : e.message + '. Open the link again to try once more.';
+      vc.close();
+      return;
+    }
+    // The confirmation goes only to a machine of the user whose passkey just signed it.
+    if (!(await signedBy(signed, mem.user))) {
+      $('out').textContent = 'Nothing was sent: the passkey that answered isn\u2019t the one this browser knows for you. Open the link again and choose your cogmer passkey.';
       vc.close();
       return;
     }

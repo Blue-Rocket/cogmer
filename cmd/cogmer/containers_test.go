@@ -685,6 +685,30 @@ func eventually(t *testing.T, within time.Duration, what string, cond func() (bo
 
 var invitationLinkLine = regexp.MustCompile(`https://sign\.\S+/i#[A-Za-z0-9_-]+`)
 
+// signingPageLine is the signing page's address, with the record the passkey is asked to sign, as a
+// command prints it.
+var signingPageLine = regexp.MustCompile(`https://sign\.\S+/sign/#\S+`)
+
+// inviteByLink runs the invite command from session for a name no colleague has, as the user typing
+// it, and signs the invitation the signing page the command names shows, with the user's passkey, as
+// the user does there, returning the link the page the user comes back to shows (D-499, making an
+// invitation link takes the user's passkey, which signs the room the link invites to).
+func (m *box) inviteByLink(session, who string) string {
+	t := m.c.t
+	t.Helper()
+	out := m.mustCLI(session, "invite", who)
+	page := signingPageLine.FindString(out)
+	if page == "" || invitationLinkLine.MatchString(out) {
+		t.Fatalf("%s's invitation of %s names no signing page, or a link before the passkey's tap:\n%s", m.name, who, out)
+	}
+	var done actResult
+	m.mustPost("/identity/passkey/signed", signedFromURL(t, m.passkey, page), &done)
+	if !invitationLinkLine.MatchString(done.Link) {
+		t.Fatalf("%s's passkey's tap on the invitation of %s gave %+v", m.name, who, done)
+	}
+	return done.Link
+}
+
 // pairBoxes has the users of a and b become verified colleagues the one way there is, an
 // invitation link and its reply (D-451, a colleague is verified only by an invitation link and
 // its reply): a's user invites b's to a room of its own, made in a session for the purpose, b's
@@ -695,11 +719,7 @@ func pairBoxes(t *testing.T, a, b *box, aCallsB, bCallsA string) {
 	t.Helper()
 	session := "pairing-" + aCallsB
 	a.createRoom(session)
-	out := a.mustCLI(session, "invite", aCallsB)
-	invitation := invitationLinkLine.FindString(out)
-	if invitation == "" {
-		t.Fatalf("%s's invitation printed no link:\n%s", a.name, out)
-	}
+	invitation := a.inviteByLink(session, aCallsB)
 	var res linkResult
 	b.confirmLink(t, invitation, linkKindInvitation, &res)
 	if res.Error != "" || res.Reply == "" {
@@ -745,7 +765,15 @@ func (m *box) confirmLink(t *testing.T, link, kind string, out *linkResult) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, m.c.relayDialURL(m.passkey.domain, relayKey(pub), relayProtoNoise), dialOptions())
+	// A machine that just made its user registers its key with the relay again, so the page, as a
+	// browser would on reloading, tries again for a while before it gives up.
+	var ws *websocket.Conn
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+		ws, _, err = websocket.Dial(ctx, m.c.relayDialURL(m.passkey.domain, relayKey(pub), relayProtoNoise), dialOptions())
+		if err == nil || time.Now().After(deadline) {
+			break
+		}
+	}
 	if err != nil {
 		t.Fatalf("dialing %s through the relay: %v", m.name, err)
 	}

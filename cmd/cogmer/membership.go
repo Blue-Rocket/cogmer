@@ -69,8 +69,9 @@ CREATE TABLE IF NOT EXISTS naming_asked (
 -- one place (D-103, an address belongs to a machine and is stored in one place).
 
 -- Every identity record of any user this machine knows: machines' custody records, removals,
--- a task's records, and changes to a user's copied lists (D-219, a user is a master key that certifies each of their machines; D-228, a
--- user's lists are copied between the user's machines). body is the record's JSON,
+-- a task's records, and changes to a user's copied lists (D-219, a user is a master key that
+-- certifies each of their machines; D-228, a user's colleagues, verifications, labels and rooms
+-- belong to the user and are copied between the user's machines). body is the record's JSON,
 -- as it travels (D-238, identity records are signed over length-prefixed fields and
 -- carried as JSON), and hash is the hex of the SHA-256 of its signing bytes, which
 -- names it whoever holds it. Nothing here decides whether a record is valid: a

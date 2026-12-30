@@ -156,6 +156,12 @@ func (p memberProof) check(c memberChange) error {
 		if err := linkNames(l, c.Subject); err != nil {
 			return err
 		}
+		// The confirmation names the room of the link it confirms, so it approves an invitation to that
+		// room alone, whatever its challenge commits to (D-499, making an invitation link takes the user's
+		// passkey, which signs the room the link invites to).
+		if l.RoomHash == "" || l.RoomHash != roomCommit(c.Room, l.LinkHash) {
+			return errors.New("the reply's confirmation was made for a link to another room")
+		}
 		if !admissionChallenge(l.Challenge, c) {
 			return errors.New("the reply's confirmation admits another colleague, to another room or with other lifts")
 		}

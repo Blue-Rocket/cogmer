@@ -239,7 +239,7 @@ func TestChromeTheInvitationsPageAsksTheMachineThatOpenedItFirst(t *testing.T) {
 	if _, err := eval[any](br, `localStorage.setItem("cogmer.known", `+jsString(string(known))+`); location.reload(); true`); err != nil {
 		t.Fatal(err)
 	}
-	br.waitFor("the machine remembered last answering", `document.body.innerText.includes("this invitation is your own")`)
+	br.waitFor("the machine remembered last answering", `document.body.innerText.includes("This invitation is your own")`)
 
 	page, err := linkPageOpenedBy("example.test", invitation, b.d.id.PeerID)
 	if err != nil {
@@ -468,14 +468,26 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	}
 	inviter.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	inviter.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
+	// The click takes the user to the signing page, where one tap of the passkey approves inviting
+	// someone to the room, said to come from a page's click, and the signing page brings the user back to
+	// the room, which shows the link (D-499, making an invitation link takes the user's passkey, which
+	// signs the room the link invites to).
+	inviter.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to ') && document.body.innerText.includes('`+h.room.RoomName+`') && document.body.innerText.includes('For: Ben')`)
+	if warned, _ := eval[bool](inviter, `document.body.innerText.includes("This was asked from your room's page")`); !warned {
+		t.Error("the signing page does not say a page's click asked for the link")
+	}
+	if made, _ := h.d.linksWaiting(time.Now()); len(made) != 0 {
+		t.Fatalf("the click made a link before the passkey approved it: %+v", made)
+	}
+	inviter.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	inviter.waitFor("the link and the invitation awaiting a reply", `(() => { const i = document.getElementById("invite");
 		return !!i.querySelector(".link") && i.innerText.includes("Invited Ben by link. No reply to it is confirmed"); })()`)
 	invitation, err := eval[string](inviter, `document.querySelector("#invite .link").textContent`)
 	if err != nil || !isLinkArg(invitation, linkKindInvitation) {
 		t.Fatalf("the hosted page shows the link %q (%v)", invitation, err)
 	}
-	if p := mustParseLink(t, invitation); p.Machine != h.d.id.PeerID || p.Room != h.room.RoomID {
-		t.Fatalf("the link names machine %s and room %s, want the hosted machine and its room", p.Machine, p.Room)
+	if p := mustParseLink(t, invitation); p.Machine != h.d.id.PeerID || p.Room != h.room.RoomID || p.approvedBy(h.d.id.User) != nil {
+		t.Fatalf("the link names machine %s and room %s, want the hosted machine and its room, approved by the passkey", p.Machine, p.Room)
 	}
 	// The card says how a session of the colleague's then joins, either way they take, and its button
 	// beside the link says what pressing it means.
@@ -524,8 +536,8 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	inviter.waitFor("the room naming Ben among its colleagues and no invitation awaiting a reply", `(() => {
 		const p = document.getElementById("peers"), i = document.getElementById("invite");
 		return !!p && p.textContent.includes("Ben") && !!i && !i.hidden && !i.innerText.includes("Invited Ben by link"); })()`)
-	if used, err := webauthnUses(inviter); err != nil || used != 2 {
-		t.Errorf("the inviting user's authenticator gave %d assertions, want 2: the sign-in and the reply (%v)", used, err)
+	if used, err := webauthnUses(inviter); err != nil || used != 3 {
+		t.Errorf("the inviting user's authenticator gave %d assertions, want 3: the sign-in, the invitation and the reply (%v)", used, err)
 	}
 }
 
@@ -670,4 +682,67 @@ func TestChromeANewHostedColleagueIsToldTheHostedStepAndGivenTheMachinesPageWhil
 	}
 	br.open(signBase(testDomain) + "/i#" + linkFragment(invitation))
 	br.waitFor("the reply to send back again", `document.body.innerText.includes("Send this reply back")`)
+}
+
+// A reply that names one of the inviting user's rooms under the name of the room the invitation was
+// for is refused on the reply's page before anything is asked of the passkey. The page says nobody was
+// added and that the reply doesn't match the invitation the user made, naming the room the user approved,
+// which the inviting machine gives and the page checks against the approval the reply carries. The same
+// reply opened in a browser that remembers another user is for no invitation of that user's, and the
+// page says so (D-499, making an invitation link takes the user's passkey, which signs the room the link
+// invites to).
+func TestChromeAReplyNamingAnotherOfTheUsersRoomsUnderASwappedNameIsRefusedBeforeTheTap(t *testing.T) {
+	a, b, pa, pb, room := linkPair(t)
+	other := foundAndSay(t, a, "ANOTHER ROOM")
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(other.RoomID, "Ben", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.use(t)
+	_, inviterDomain, _ := splitUserID(a.d.id.User)
+	forged := mustParseLink(t, res.Reply)
+	forged.Room = room.RoomID
+	_, _, base := useTestRelay(t)
+	l := listenRelay(base, a.d.id.private, true)
+	t.Cleanup(func() { _ = l.Close() })
+	go a.d.ServeReads(l.View())
+	select {
+	case <-l.first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the inviting machine did not register with the relay")
+	}
+	site := newCloudPageSite(t, base)
+	open := func(key *softPasskey, credential, user string, machines []string) *chromeBrowser {
+		br := openChrome(t, site)
+		br.importPasskey(key.key, credential, "inviter")
+		br.open(linkURL(inviterDomain, forged))
+		known, _ := json.Marshal(map[string]any{"user": user, "credential": credential, "machines": machines})
+		if _, err := eval[any](br, `localStorage.setItem("cogmer.known", `+jsString(string(known))+`); location.reload(); true`); err != nil {
+			t.Fatal(err)
+		}
+		return br
+	}
+	refused := func(br *chromeBrowser, body string) {
+		t.Helper()
+		br.waitFor("the reply's page refusing the reply", `document.getElementById("ask").innerText === "Nobody was added" && [...document.querySelectorAll("#notes p")].some((p) => p.textContent === `+jsString(body)+`)`)
+		if visible, _ := eval[bool](br, `document.getElementById("passkey").offsetParent !== null`); visible {
+			t.Error("the refused reply's page offers the passkey's button")
+		}
+		if used, err := webauthnUses(br); err != nil || used != 0 {
+			t.Errorf("the authenticator gave %d assertions for a refused reply, want none (%v)", used, err)
+		}
+	}
+	refused(open(pa, a.d.id.Passkey, a.d.id.User, []string{a.d.id.PeerID}),
+		"This reply doesn’t match the invitation you made for "+other.RoomName+". Make a new invitation from that room’s page and send it again. If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page.")
+	refused(open(pb, b.d.id.Passkey, b.d.id.User, []string{b.d.id.PeerID}),
+		"This reply isn’t for an invitation you made. If you meant to invite them, open it in the browser you use for cogmer, or make a new invitation from the room’s page.")
+	if a.d.members.IsGuest(room.RoomID, b.d.id.User) || a.d.members.IsGuest(other.RoomID, b.d.id.User) {
+		t.Error("the forged reply put the colleague on a guest list")
+	}
 }

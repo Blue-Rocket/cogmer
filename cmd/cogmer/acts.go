@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -442,11 +441,11 @@ func (r *actRequest) clean() {
 }
 
 // needsPasskey reports whether an act completes only on the passkey, whoever starts it, and is
-// carried out once the passkey signs: inviting a colleague the user knows, revoking and forgetting.
-// An invitation of a name no colleague has makes a link, which admits nobody until the user
-// confirms the colleague's reply with their passkey, so it waits on the message check instead.
+// carried out once the passkey signs: inviting a colleague, by link included, revoking, forgetting and
+// acknowledging (D-499, making an invitation link takes the user's passkey, which signs the room the
+// link invites to).
 func (r actRequest) needsPasskey() bool {
-	return (passkeyActs[r.Act] && !(r.Act == actInvite && r.Peer == "")) || r.FromPage
+	return passkeyActs[r.Act] || r.FromPage
 }
 
 // handleActList gives the cards of the acts waiting.
@@ -485,6 +484,10 @@ func (d *Daemon) handleActDismiss(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) handleActApprove(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID string `json:"id"`
+		// Back is the path of the page of this computer's where the user approved the card, a room's
+		// page, which the signing page brings them back to, so that what the act made, such as an
+		// invitation link, shows where they asked for it. Any other value, or none, is the identity page.
+		Back string `json:"back,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -501,9 +504,20 @@ func (d *Daemon) handleActApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The room's page knows no signing page, so it is given the address to send the user to, which
-	// brings them back to the identity page with the passkey's answer.
-	page.SignURL = d.signURL(page, "http://"+addr()+"/identity")
+	// brings them back to the page they approved the card on with the passkey's answer.
+	page.SignURL = d.signURL(page, "http://"+addr()+backPath(req.Back))
 	writeJSON(w, page)
+}
+
+// backPath is the page of this computer's that the signing page brings the user back to: a room's page
+// when back names one, and the identity page otherwise.
+func backPath(back string) string {
+	u, err := url.Parse(back)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(u.Path, "/room/") ||
+		strings.Contains(u.Path, "//") || strings.Contains(u.Path, "..") || back != u.EscapedPath() {
+		return "/identity"
+	}
+	return back
 }
 
 // signURL is the signing page's address with page's record, which brings the user back to ret, or
@@ -537,6 +551,9 @@ func (d *Daemon) approveAct(actID string) (passkeyPage, error) {
 	}
 	req := a.Req
 	d.acts.mu.Unlock()
+	if req.Act == actInvite && req.Peer == "" {
+		return d.approveLinkInvite(actID, req)
+	}
 	change, err := d.changeFor(req)
 	if err != nil {
 		return passkeyPage{}, err
@@ -555,6 +572,39 @@ func (d *Daemon) approveAct(actID string) (passkeyPage, error) {
 	d.acts.mu.Unlock()
 	act := &passkeyAct{created: time.Now(), queue: []any{rec}, finish: func(signed []any) (any, error) {
 		return d.finishAct(actID, signed[0].(ActApproval))
+	}}
+	return d.awaitPasskey(act, d.id.Passkey)
+}
+
+// approveLinkInvite has the act waiting under actID, an invitation of a name no colleague has, wait for
+// the passkey to sign the invitation's record, whose tap makes the link (D-499, making an invitation link
+// takes the user's passkey, which signs the room the link invites to). The signing page shows the
+// warning the card shows, that the user's message did not ask for it or that a page's click did.
+func (d *Daemon) approveLinkInvite(actID string, req actRequest) (passkeyPage, error) {
+	gone := errors.New("Nothing is waiting for that any more. Ask your assistant again if you still want it.")
+	rec, err := d.prepareLinkInvite(req.RoomID, req.Operand, !req.Asked, req.FromPage, time.Now())
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	d.acts.mu.Lock()
+	a := d.acts.byID(actID)
+	if a == nil || !a.Approved.IsZero() {
+		d.acts.mu.Unlock()
+		return passkeyPage{}, gone
+	}
+	a.Challenge = rec.Invitation
+	d.acts.mu.Unlock()
+	act := &passkeyAct{created: time.Now(), queue: []any{rec}, finish: func(signed []any) (any, error) {
+		s := signed[0].(LinkInvite)
+		d.acts.mu.Lock()
+		a := d.acts.byID(actID)
+		if a == nil || a.Challenge == "" || a.Challenge != s.Invitation {
+			d.acts.mu.Unlock()
+			return nil, errors.New("Nothing is waiting for that approval any more.")
+		}
+		d.acts.drop(actID)
+		d.acts.mu.Unlock()
+		return d.finishLinkInvite(s)
 	}}
 	return d.awaitPasskey(act, d.id.Passkey)
 }
@@ -734,19 +784,6 @@ func (d *Daemon) finishAct(id string, signed ActApproval) (any, error) {
 	}
 	d.acts.drop(id)
 	d.acts.mu.Unlock()
-	if req.FromPage && req.Act == actInvite && req.Peer == "" {
-		if why := d.unreachableForLinks(context.Background()); why != "" {
-			d.notify()
-			return nil, fmt.Errorf("No invitation link was made: %s.", why)
-		}
-		u, err := d.makeLinkInvitation(req.RoomID, req.Operand, time.Now())
-		d.notify()
-		if err != nil {
-			return nil, fmt.Errorf("No invitation link was made: %v", err)
-		}
-		return actResult{Status: "act", Link: u, Done: "Send this link to " + req.Operand + " yourself, in a chat or email you already share with them, where you know it is them. " +
-			"It admits nobody by itself: once they reply, you confirm their reply with your passkey."}, nil
-	}
 	done, err := d.carryOut(req, change, signed)
 	d.notify()
 	if err != nil {
@@ -761,6 +798,8 @@ type actResult struct {
 	Status string `json:"status"`
 	Done   string `json:"done"`
 	Link   string `json:"link,omitempty"`
+	// For is the name the user calls the colleague an invitation link is for.
+	For string `json:"for,omitempty"`
 }
 
 // carryOut does an act that needs the passkey, once the passkey approved it, and says what was

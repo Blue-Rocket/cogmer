@@ -382,6 +382,7 @@ func TestAWaitingJoinNeverJoinsAHeldRoomItsInviterIsNoGuestOf(t *testing.T) {
 	}
 	inv := mustParseLink(t, link)
 	inv.Room = held.RoomID
+	approveAs(t, a.d.id.User, &inv)
 	b.use(t)
 	if err := recordWaitingJoin(b.d.homeDirectory(), inv, "asked", time.Now()); err != nil {
 		t.Fatal(err)

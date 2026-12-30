@@ -61,11 +61,16 @@ func TestNamingAColleagueFromTheComputersPageWaitsForThePasskey(t *testing.T) {
 	}
 }
 
-// A click on the computer's own page that makes an invitation link makes none until the user's
-// passkey approves it, and then gives the link (D-479). A command's request makes one only when the
-// user's message in the command's turn asks for it, or the user's passkey approved it and the command
-// took that approval, once.
-func TestAnInvitationLinkFromTheComputersOwnAddressNeedsTheMessageOrThePasskey(t *testing.T) {
+// Every invitation link is made by the user's passkey (D-499, making an invitation link takes the
+// user's passkey, which signs the room the link invites to). A click on the computer's own page makes
+// none until the user's passkey approves the card it puts there, and that tap gives the link. A
+// command's request whose turn's message asked for it is given the signing page's address, with the
+// invitation's record and no warning, and the tap there makes the link, once for each message (D-479,
+// an act that starts or widens the user's own sharing, or changes a name they give, completes only when
+// their own message in its turn names it). A command no message asked for makes nothing, and the card
+// it puts on the page makes the link with the same tap that approves it, with nothing for the command
+// to take.
+func TestAnInvitationLinkFromTheComputersOwnAddressNeedsThePasskey(t *testing.T) {
 	m := newMachine(t)
 	p := newSoftPasskey(t)
 	makePasskeyUser(t, m, p)
@@ -77,11 +82,11 @@ func TestAnInvitationLinkFromTheComputersOwnAddressNeedsTheMessageOrThePasskey(t
 
 	var res linkInviteResponse
 	m.local(t, "/link/invite", linkInviteRequest{Room: room.RoomID, Name: "Ben"}, &res)
-	if res.Card == "" || res.URL != "" || waiting() != 0 {
+	if res.Card == "" || res.SignURL != "" || waiting() != 0 {
 		t.Fatalf("the page's click made a link, or no card: %+v, %d waiting", res, waiting())
 	}
 	done := approveCard(t, m, p, res.Card)
-	if !isLinkArg(done.Link, linkKindInvitation) || waiting() != 1 {
+	if !isLinkArg(done.Link, linkKindInvitation) || waiting() != 1 || mustParseLink(t, done.Link).approvedBy(m.d.id.User) != nil {
 		t.Fatalf("the passkey's approval did not make the link: %+v, %d waiting", done, waiting())
 	}
 
@@ -96,41 +101,59 @@ func TestAnInvitationLinkFromTheComputersOwnAddressNeedsTheMessageOrThePasskey(t
 		return out
 	}
 	writeTranscript(t, config, sid, userPrompt("u1", "typed", "what is the weather"), pendingCall("invite"))
-	if out := ask(); out.URL != "" || out.Error == "" {
+	if out := ask(); out.SignURL != "" || out.Error == "" {
 		t.Fatalf("a command whose turn's message did not ask got %+v", out)
 	}
 	writeTranscript(t, config, sid, userPrompt("u2", "typed", "please invite Cal to the room"), pendingCall("invite"))
-	if out := ask(); out.URL != "" {
+	if out := ask(); out.SignURL != "" {
 		t.Fatalf("a request the command's own check had not spent the message for got %+v", out)
 	}
-	// The command's own check spends the message before it asks, and the message makes one link.
+	// The command's own check spends the message before it asks, and the message asks the passkey for
+	// one link.
 	if _, err := m.d.members.spendMessage(sid, userMessage{ID: "claude:u2"}, actInvite); err != nil {
 		t.Fatal(err)
 	}
-	if out := ask(); !isLinkArg(out.URL, linkKindInvitation) {
-		t.Fatalf("a command whose turn's message asked got %+v", out)
+	out := ask()
+	if out.SignURL == "" || waiting() != 1 {
+		t.Fatalf("a command whose turn's message asked got %+v, %d waiting", out, waiting())
 	}
-	if out := ask(); out.URL != "" {
-		t.Fatalf("one message made a second link: %+v", out)
+	var rec LinkInvite
+	if err := json.Unmarshal(recordOfSignURL(t, out.SignURL), &rec); err != nil || rec.Unasked || rec.FromPage || rec.Label != "Cal" || rec.Room != room.RoomID {
+		t.Fatalf("the typed request's record is %+v (%v), want Cal's invitation to the room with no warning", rec, err)
+	}
+	if again := ask(); again.SignURL != "" {
+		t.Fatalf("one message asked for a second link: %+v", again)
+	}
+	var typed actResult
+	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, out.SignURL), &typed)
+	if !isLinkArg(typed.Link, linkKindInvitation) || waiting() != 2 {
+		t.Fatalf("the passkey's tap on the typed request gave %+v, %d waiting", typed, waiting())
+	}
+	if got := m.local(t, "/identity/passkey/signed", signedFromURL(t, p, out.SignURL), nil); !strings.Contains(got, "Nothing here was waiting") || waiting() != 2 {
+		t.Fatalf("the same tap handed back again was answered %s, %d waiting", got, waiting())
 	}
 
-	// An approval the passkey gave and the command took makes one link, once.
+	// A command no message asked for puts a card, whose approval makes the link at the tap, with the
+	// warning on the record, and leaves nothing for the command to take.
 	writeTranscript(t, config, sid, userPrompt("u3", "typed", "what is the weather"), pendingCall("invite"))
 	var card struct{ ID string }
-	m.local(t, "/act/ask", actRequest{Act: actInvite, Session: sid, RoomID: room.RoomID, Operand: "Cal", Names: []string{"Cal"}}, &card)
-	if done := approveCard(t, m, p, card.ID); done.Status != "act" {
-		t.Fatalf("approving the refused act: %+v", done)
+	m.local(t, "/act/ask", actRequest{Act: actInvite, Session: sid, RoomID: room.RoomID, Operand: "Dee", Names: []string{"Dee"}}, &card)
+	var page passkeyPage
+	m.local(t, "/act/approve", map[string]string{"id": card.ID}, &page)
+	raw, _ := json.Marshal(page.Record)
+	var unasked LinkInvite
+	if err := json.Unmarshal(raw, &unasked); err != nil || unasked.Scheme != linkInviteScheme || !unasked.Unasked || unasked.Label != "Dee" {
+		t.Fatalf("the card leads the passkey to %s (%v), want Dee's invitation marked as not asked for", raw, err)
+	}
+	var unaskedDone actResult
+	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &unaskedDone)
+	if !isLinkArg(unaskedDone.Link, linkKindInvitation) || waiting() != 3 {
+		t.Fatalf("approving the card gave %+v, %d waiting", unaskedDone, waiting())
 	}
 	var took struct{ Approved bool }
-	m.local(t, "/act/take", actRequest{Act: actInvite, Session: sid, RoomID: room.RoomID, Operand: "Cal"}, &took)
-	if !took.Approved {
-		t.Fatal("the command could not take the approval")
-	}
-	if out := ask(); !isLinkArg(out.URL, linkKindInvitation) {
-		t.Fatalf("a command that took the passkey's approval got %+v", out)
-	}
-	if out := ask(); out.URL != "" {
-		t.Fatalf("one approval made a second link: %+v", out)
+	m.local(t, "/act/take", actRequest{Act: actInvite, Session: sid, RoomID: room.RoomID, Operand: "Dee"}, &took)
+	if took.Approved {
+		t.Fatal("the command took an approval the card's tap had carried out already")
 	}
 }
 

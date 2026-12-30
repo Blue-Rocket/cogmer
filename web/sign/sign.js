@@ -7,11 +7,11 @@
 // service of this page's domain has the user's passkey sign that a new hosted machine of theirs
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, describe, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
-import { hostedPageOfUser, userOfCredential } from "./hosting.js";
+import { b64u, unb64u, recordHash, inviteShownDigest, describe, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
+import { hostedPageOfUser, userOfCredential, signedByUser } from "./hosting.js";
 import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
-import { checkAcceptance, readLink, confirmation, THIRTY_DAYS } from "./link-confirm.js";
+import { checkAcceptance, readLink, confirmation, senderOf, THIRTY_DAYS } from "./link-confirm.js";
 
 // The site is the domain this page is served at, whose users' passkeys it makes and uses (D-368,
 // a user's identifier names the domain their passkey belongs to).
@@ -615,6 +615,43 @@ function hostedSends() {
   about.append(h, p);
 }
 
+// linkTemplate is what an invitation link carries besides the record the passkey signs, as the page that
+// sent the user here gives it, or null for anything that is not that for record's user: the user's
+// pairing string, the inviting machine and the domain hosting the user's rooms.
+function linkTemplate(raw, record) {
+  if (!raw) return null;
+  try {
+    const t = JSON.parse(new TextDecoder().decode(unb64u(raw)));
+    const domain = String(record.user).split("@")[1] || "";
+    if (!t || t.k !== "i" || typeof t.p !== "string" || senderOf(t.p) !== record.user || typeof t.m !== "string" || !t.m.startsWith("ed25519:")) return null;
+    if (t.h !== undefined && t.h !== "" && t.h !== domain) return null;
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+// showLink shows the invitation link the passkey just approved, made from the record it signed, the
+// template and the assertion, with a button that copies it and one that goes back to the user's page,
+// which then lists the invitation as awaiting its reply.
+function showLink(record, template, s) {
+  const payload = { k: "i", p: template.p, r: record.room, n: record.roomName, i: record.invitation, m: template.m, t: record.at };
+  if (template.h) payload.h = template.h;
+  payload.s = inviteShownDigest(record);
+  payload.a = [s.authenticatorData, s.clientDataJSON, s.signature];
+  const link = location.origin + "/i#" + b64u(new TextEncoder().encode(JSON.stringify(payload)));
+  head("Your invitation link", `Send it to ${record.label || "your colleague"} yourself, in a chat or email you already share with them, where you know it is them. It admits nobody by itself: once they reply, you confirm their reply with your passkey.`, "Done");
+  const code = document.createElement("code"); code.id = "inviteLink"; code.className = "key"; code.textContent = link;
+  const copy = document.createElement("button"); copy.type = "button"; copy.id = "copyLink"; copy.textContent = "Copy link";
+  copy.onclick = () => navigator.clipboard.writeText(link).then(() => { copy.textContent = "Copied"; }, () => { copy.textContent = "Select the link to copy it"; });
+  const p = document.createElement("p"); p.append(code);
+  what.className = "";
+  what.replaceChildren(p, copy);
+  tech.hidden = true;
+  go.textContent = "Back to your page";
+  go.onclick = () => back(s);
+}
+
 async function main() {
   // The account service of this domain sends the user here to have their passkey sign where a new
   // hosted machine runs, and takes the signature back (D-439). Join mode returns nowhere else and
@@ -706,12 +743,21 @@ async function main() {
     }
     head("Sign with your passkey", `${host} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
     go.textContent = "Sign with my passkey";
+    // An invitation the user typed in a session comes with what its link carries besides the record, so
+    // that this page, which the user is looking at, shows the link once the passkey signs (D-499, making
+    // an invitation link takes the user's passkey, which signs the room the link invites to).
+    const template = record.scheme === 24 ? linkTemplate(params.get("link"), record) : null;
     go.onclick = async () => {
       try {
         const s = await sign(challenge, params.get("id"));
         // A machine whose place the passkey signs is the user's, which a cloud task's page names to
         // the task it approves (D-386).
         if (record.scheme === 14) remember(record.user, s.id, record.machine);
+        if (template) {
+          if (!(await signedByUser(record.user, s, challenge))) throw new Error("the passkey that answered is not the one of the user this invitation is from");
+          showLink(record, template, s);
+          return;
+        }
         back(s);
       } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
     };

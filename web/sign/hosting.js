@@ -90,6 +90,20 @@ async function verifyAssertion(site, origin, id, a, hash) {
   return subtle.verify({ name: "ECDSA", hash: "SHA-256" }, await p256Key(id), rawSignature(unb64u(a.signature)), signed);
 }
 
+// signedByUser reports whether the passkey of user, a passkey user, signed hash at the signing page of
+// the user's own domain, with the user verified, as the daemon's VerifyBy checks, so that a page can
+// tell that the user's own passkey made an assertion whatever machine handed it over (D-499, making an
+// invitation link takes the user's passkey, which signs the room the link invites to). It is false for
+// anything that does not read.
+export async function signedByUser(user, a, hash) {
+  try {
+    const site = userDomain(user);
+    return !!a && await verifyAssertion(site, "https://sign." + site, user, a, hash);
+  } catch {
+    return false;
+  }
+}
+
 // verifyHosting checks one pair of certificates as Hosting.Verify and LiveAt in
 // cmd/cogmer/operators.go do, for user and the public name host, at now. The machine's
 // certificate names its operator by domain, and an operator hosts machines only for users of
