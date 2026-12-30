@@ -10,7 +10,7 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, NOT_YOUR_INVITATION, mismatchText } from './link-confirm.js';
+import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, approvedInvitation, approvalIsUsers, approvedRecord, signedBy, signConfirmation, result, THIRTY_DAYS, NOBODY_ADDED, notYourInvitation, mismatchText } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -273,10 +273,13 @@ function roomPlace(ask) {
 // loopback address, which is on this browser's computer, since this browser signed for that machine
 // on its own page there.
 function roomButton(res) {
-  if (typeof res.roomPage !== 'string' || !ROOM_PAGE.test(res.roomPage)) return;
+  // A hosted machine names the room's place on its own page, which its operator's certificate names.
+  const href = typeof res.roomPage === 'string' && ROOM_PAGE.test(res.roomPage) ? res.roomPage
+    : machinePage(res.roomOnHosted) ? res.roomOnHosted : '';
+  if (!href) return;
   const a = document.createElement('a');
   a.className = 'button';
-  a.href = res.roomPage;
+  a.href = href;
   a.textContent = 'Open ' + res.roomName;
   $('notes').appendChild(a);
 }
@@ -371,7 +374,7 @@ async function main() {
     // A reply whose approval is not the user's passkey's is for no invitation of theirs. One that is,
     // but that names the invitation otherwise, answers their own invitation, and the page names the room
     // they approved when a machine of theirs gives the record their passkey signed for it.
-    if (!(await approvalIsUsers(link, remembered.user))) { note(NOT_YOUR_INVITATION, 'warn'); return; }
+    if (!(await approvalIsUsers(link, remembered.user))) { note(notYourInvitation(link), 'warn'); return; }
     let room = '';
     const session = remembered.credential ? await ask(remembered, link) : null;
     if (session) {
@@ -461,21 +464,27 @@ async function main() {
   // The question names the sender and the room as the link does, whatever the machine says.
   // A refusal's heading is the page's own, so that whatever answers in a machine's name cannot have it
   // announce an outcome: nothing is accepted from an invitation, and nobody is added from a reply.
-  $('ask').textContent = !a.ask.refused ? question(link) : link.kind === 'r' ? NOBODY_ADDED : 'Nothing was accepted';
-  for (const n of a.ask.notes || []) note(n);
+  // A reply confirmed already says there is nothing to confirm, which announces nothing a machine could
+  // gain by claiming falsely beyond the user not confirming again.
+  $('ask').textContent = !a.ask.refused ? question(link) : a.ask.done ? 'Nothing to confirm' : link.kind === 'r' ? NOBODY_ADDED : 'Nothing was accepted';
   if (a.ask.refused) {
+    // A refusal asks nothing, so what the page said to check before confirming gives way to it, and
+    // the refusal is the one thing the page says. A reply refused on the machine that made its
+    // invitation leads after it to the room's page, where what the user does next, cancelling or
+    // inviting again, is done.
+    $('notes').replaceChildren();
+    for (const n of a.ask.notes || []) note(n);
     $('out').textContent = a.ask.refused;
-    // A reply refused on the machine that made its invitation names where the room's page is, since
-    // what the user does next, cancelling or inviting again, is done there.
     if (link.kind === 'r' && a.ask.roomName) {
       const p = document.createElement('p');
       p.id = 'roomPlace';
-      p.append('The room\u2019s page: ', ...roomPlace(a.ask), '.');
-      $('notes').appendChild(p);
+      p.append('Open ', ...roomPlace(a.ask), '.');
+      $('out').after(p);
     }
     vc.close();
     return;
   }
+  for (const n of a.ask.notes || []) note(n);
   $('passkey').hidden = false;
   $('confirm').textContent = link.kind === 'r' ? 'Yes, add them, with my passkey' : 'Yes, it is from them, with my passkey';
   // The inviting user can decline a reply, which the hosting disclosure promises a hosted colleague's

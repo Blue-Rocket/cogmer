@@ -84,6 +84,12 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		r.Shown = r.shownDigest()
 		return r
 	}
+	asked := func(byWords, typed bool) LinkInvite {
+		r := invite(false, false, false)
+		r.ByWords, r.Typed = byWords, typed
+		r.Shown = r.shownDigest()
+		return r
+	}
 	inviteRelabelled, inviteUnwarned, inviteUnsalted := invite(false, false, true), invite(false, false, true), invite(false, false, true)
 	inviteRelabelled.Label = "Mallory"
 	inviteUnwarned.FromPage = false
@@ -184,7 +190,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "invitation link to a room a colleague named", Record: invite(true, false, false), Hash: hx(invite(true, false, false).Hash()),
 				Shows: []string{"What: Invite someone to \u201chaze-creek\u201d"}, Hides: []string{"Warning"}},
 			{Name: "invitation link from a page", Record: invite(false, false, true), Hash: hx(invite(false, false, true).Hash()),
-				Shows: []string{"Warning: This was asked from your room's page", "Invite someone to haze-creek"}},
+				Shows: []string{"Asked from your page. If you didn't just click Make the link, choose No", "Invite someone to haze-creek"}, Hides: []string{"Warning"}},
+			{Name: "invitation link asked for in words", Record: asked(true, false), Hash: hx(asked(true, false).Hash()),
+				Shows: []string{"Asked: You did not type this. Your assistant asked for it"}, Hides: []string{"Warning"}},
+			{Name: "invitation link typed as a command", Record: asked(false, true), Hash: hx(asked(false, true).Hash()),
+				Shows: []string{"Asked by a command you typed. If you didn't just type it, choose No"}, Hides: []string{"Warning"}},
 			{Name: "invitation link not asked for", Record: invite(false, true, false), Hash: hx(invite(false, true, false).Hash()),
 				Shows: []string{"Warning: You never typed this", "Invite someone to haze-creek"}},
 			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task},

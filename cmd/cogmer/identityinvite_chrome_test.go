@@ -52,18 +52,17 @@ func TestChromeTheIdentityPageMakesTheFirstInvitationLink(t *testing.T) {
 
 	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	br.click("Make the link", `//button[@id="makeInvite"]`)
-	// A click on the computer's own page makes the link only once the user's passkey approves the card
-	// it puts on the page, since any program on the computer can make the page's request.
-	br.waitFor("the card for the link", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Make a link to invite') && c.innerText.includes('Ben'); })()`)
+	// A click on the computer's own page goes straight to the signing page, with no question on the page
+	// first, and makes the link only once the user's passkey approves it there, since any program on the
+	// computer can make the page's request.
+	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to `+room.RoomName+`') && document.body.innerText.includes('For: Ben')`)
+	if warned, _ := eval[bool](br, `document.body.innerText.includes("Asked from your cogmer page. If you didn't just click Make the link, choose No")`); !warned {
+		t.Error("the signing page does not say a page's click asked for the link")
+	}
 	if made, _ := a.d.linksWaiting(time.Now()); len(made) != 0 {
 		t.Fatalf("the click made a link before the passkey approved it: %+v", made)
 	}
-	br.click("the card's small Make it", `//button[@class="go" and normalize-space()="Make it"]`)
-	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to `+room.RoomName+`') && document.body.innerText.includes('For: Ben')`)
-	if warned, _ := eval[bool](br, `document.body.innerText.includes("This was asked from your room's page")`); !warned {
-		t.Error("the signing page does not say a page's click asked for the link")
-	}
-	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
+	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Yes, sign with my passkey"]`)
 	br.waitFor("the identity page showing the link", `location.origin === `+jsString(local.URL)+` && !!document.querySelector('.card code') && document.querySelector('.card code').textContent.includes('/i#')`)
 	link, _ := eval[string](br, `document.querySelector('.card code').textContent`)
 	if !isLinkArg(link, linkKindInvitation) {
@@ -113,8 +112,10 @@ func TestChromeATypedInvitationShowsItsLinkOnTheSigningPageAfterOneTap(t *testin
 	br.importPasskey(pa.key, a.d.id.Passkey, "inviter")
 	br.open(res.SignURL)
 	br.waitFor("the signing page asking to invite someone to the room", `document.body.innerText.includes('Invite someone to `+room.RoomName+`') && document.body.innerText.includes('For: Cal')`)
-	if shown, _ := eval[string](br, `document.body.innerText`); strings.Contains(shown, "Warning") {
-		t.Errorf("the signing page warns of a request the user typed: %q", shown)
+	// The user asked in their own words and the assistant ran the command, which the page says calmly.
+	if shown, _ := eval[string](br, `document.body.innerText`); strings.Contains(shown, "Warning") ||
+		!strings.Contains(shown, "You did not type this. Your assistant asked for it after a message of yours that asks for it") {
+		t.Errorf("the signing page does not say calmly that the assistant ran a request the user asked for in words: %q", shown)
 	}
 	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
 	br.waitFor("the signing page showing the link", `location.hostname.startsWith('sign.') && !!document.getElementById('inviteLink') && document.body.innerText.includes('Your invitation link')`)
@@ -140,7 +141,7 @@ func TestChromeATypedInvitationShowsItsLinkOnTheSigningPageAfterOneTap(t *testin
 		t.Fatalf("the inviting machine refused the reply to the link the signing page showed: %+v", ask)
 	}
 	br.click("going back to the user's page", `//button[@id="go" and normalize-space()="Back to your page"]`)
-	br.waitFor("the identity page", `location.origin === `+jsString(local.URL))
+	br.waitFor("the room's page", `location.origin === `+jsString(local.URL)+` && location.pathname.startsWith('/room/')`)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if made, _ := a.d.linksWaiting(time.Now()); len(made) == 1 && made[0].For == "Cal" {
@@ -154,9 +155,9 @@ func TestChromeATypedInvitationShowsItsLinkOnTheSigningPageAfterOneTap(t *testin
 	}
 }
 
-// A click on the computer's room page that invites a colleague by link puts a card on that page, and
-// the signing page the card's approval leads to brings the user back to the same room page, which
-// shows the link under the button they pressed, with a button that copies it (D-499, making an
+// A click on the computer's room page that invites a colleague by link goes straight to the signing
+// page, with no card on the room page first, and the signing page brings the user back to the same room
+// page, which shows the link under the button they pressed, with a button that copies it (D-499, making an
 // invitation link takes the user's passkey, which signs the room the link invites to).
 func TestChromeAnInvitationAskedForOnTheRoomPageShowsItsLinkThere(t *testing.T) {
 	a := newMachine(t)
@@ -177,10 +178,11 @@ func TestChromeAnInvitationAskedForOnTheRoomPageShowsItsLinkThere(t *testing.T) 
 	br.click("Invite a colleague by link", invite)
 	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	br.click("Make the link", `//div[@id="invite"]//button[normalize-space()="Make the link"]`)
-	br.waitFor("the card for the link", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Make a link to invite') && c.innerText.includes('Ben'); })()`)
-	br.click("the card's small Make it", `//button[@class="go" and normalize-space()="Make it"]`)
 	br.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to `+room.RoomName+`')`)
-	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
+	if warned, _ := eval[bool](br, `document.body.innerText.includes("Asked from your room page. If you didn't just click Make the link, choose No")`); !warned {
+		t.Error("the signing page does not name the room page and its button")
+	}
+	br.click("the signing page's button", `//button[@id="go" and normalize-space()="Yes, sign with my passkey"]`)
 	br.waitFor("the room page showing the link", `location.href === `+jsString(roomPage)+` && !!document.querySelector('#invite .link')`)
 	link, _ := eval[string](br, `document.querySelector('#invite .link').textContent`)
 	if pl := mustParseLink(t, link); pl.Room != room.RoomID || pl.approvedBy(a.d.id.User) != nil {

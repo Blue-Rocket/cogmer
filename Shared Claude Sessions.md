@@ -1039,6 +1039,10 @@ only the site, so that the user can refuse to sign something they did not ask fo
 sends the passkey's answer back only to a page on the user's own computer or to the
 user's own hosted page, so that no other site can obtain a signature through it.
 
+The signing page names the page that sent the user there in words, such as their cogmer page on
+this computer, or a hosted machine's page by its host, and shows that page's address among the details behind
+its control, since the address is where the passkey's answer goes.
+
 The signing page opens with a heading and one sentence saying what the user is asked to do, then
 the records the passkey is to sign, each on a card of its own, and then the choices or the button. Who serves the page and who sees the
 user's network address, named for the service that serves the page, come below that, behind one control, so that the user can pick out what they
@@ -2053,8 +2057,7 @@ a user who let a colleague in knows whether the colleague has joined yet. Whethe
 part is told from the turns a machine holds, which every guest's machine can tell alike.
 
 The room's page offers, beside each other guest, a way to remove them from the room for everyone,
-which asks first, with not removing them as the larger choice, says what removing does and does not
-undo, and then asks for the passkey, so that a user can take somebody out without asking how in a
+which goes straight to the passkey, so that a user can take somebody out without asking how in a
 session whose turns that person may read.
 
 The room's page heads the guest list as who is in the room, with the user who made it among them, so
@@ -2086,6 +2089,7 @@ Both lists can be inspected and changed:
 
 /cogmer:room-status                  this room, and who is in it
 /cogmer:room-invite <peer>           admit a known peer with your passkey, or invite a colleague by link
+/cogmer:room-cancel-invite <name>    cancel an invitation link you made
 /cogmer:room-revoke <peer>           withdraw admission, with your passkey
 ```
 
@@ -2414,11 +2418,20 @@ button opens Claude with the room's join command filled in. The user's assistant
 user that the colleague has a command left to send.
 
 While no reply to an invitation is confirmed, the inviting user's room status and the room's page say
-that the colleague was invited by link and that the invitation is open until a reply is confirmed or
-the invitation is cancelled, which stays true after the user declines a reply, the page with a button
+that the colleague was invited by link, an invitation made from a session included, and that the
+invitation is open until a reply is confirmed or the invitation is cancelled, which stays true after the user declines a reply, the page with a button
 that cancels the invitation, and the colleague's room list shows the room as waiting for the inviting user to open
 the reply, with the reply to copy again, so that neither wonders whether the other has acted and
-the inviting user can withdraw a link sent to the wrong place.
+the inviting user can withdraw a link sent to the wrong place. A user may also cancel an invitation
+from a session, by typing the command that cancels it or asking in their own words. Once cancelled,
+the room's page shows the link no more and says that it adds nobody now.
+
+An invitation opened by someone already in its room who verified its sender says they are in and asks
+nothing. One opened by someone removed from the room says who removed them, that it puts them back only
+if its sender confirms their reply, and to ask the sender if they are not sure the sender means to, and
+their page never says they were let in until they are, so that nobody is told they were let in when
+they were not. One opened by someone in the room through a chain says they are in, and that confirming
+verifies the sender directly.
 
 The reply's page asks first the machine of the inviting user's that made the invitation, when
 the browser remembers it, so that a user with a computer and a hosted machine confirms a reply
@@ -3801,15 +3814,31 @@ page their own machine serves, even when the user asked for it (section 12).
 
 A click on a page the user's own computer serves that would change who may read a room, whom the user
 knows, the names the user gives or the user's own sharing, such as naming a colleague, acknowledging
-a newcomer to an enclave or making an invitation link, puts the act before the user as a question
-their passkey completes, since any program on that computer can make the page's request. The page
-shows what the passkey completed, such as the link it made.
+a newcomer to an enclave or making an invitation link, goes straight to the passkey's page, which the
+passkey completes, since any program on that computer can make the page's request. That page says in
+one calm line which of the user's pages and which button the click came from, and that if the user did
+not just click it they choose No, which is the larger answer, so that one click meets one prompt. The
+user's page, on a computer and on a hosted machine alike, then shows what the passkey completed, such
+as the link it made.
 
 A request the user's message did not make is put to the user on that page as a question that names
-the act and its stakes from what cogmer knows, says that the user never typed it, and makes the safe
-answer the large one that Enter, closing and ignoring also choose, so that a person does not approve
-by reflex. The page never says which colleague's turn steered the assistant, because cogmer cannot
-know.
+the act and its stakes from what cogmer knows, says that the user never typed it and no message of
+theirs asked for it, and makes the safe answer the large one that Enter, closing and ignoring also
+choose, so that a person does not approve by reflex. Where a colleague's turn that reached the session
+names what the act names, the question says so, naming the colleague as the user knows them, so that
+the user sees where the request most likely came from. The page never says which colleague's turn
+steered the assistant, because cogmer cannot know; it states only what the room's turns show.
+
+A request the assistant made on a message in which the user asked for the act in their own words is
+put calmly, and still says that the user did not type the command and what of their message it
+matches, so that every question about an act tells the user whether it is one they typed.
+
+A command the user typed for an act that waits for their passkey opens the passkey's page at once,
+with no question first, since the user asked for that act by name.
+
+When an act waits for the user, the assistant names the page where it waits: the room's page for an
+act on a room, and the user's own cogmer page otherwise, and the passkey's page brings the user back to
+the page where they asked.
 
 When cogmer refuses an act because the user's message did not ask for it, the assistant tells the user
 plainly that cogmer did not do it for that reason and that nothing changed, and mentions the user's
@@ -3868,6 +3897,13 @@ What a chain brought before a revocation broke it stays: the turns of the guests
 through it that the user's machine holds when it learns of the revocation stay accepted and are
 given to the user's assistant, as do the revoked guest's turns up to the revocation's cutoff, so
 that a revocation never takes back what a user has read.
+
+A user whose chain a revocation broke so that they reach nobody in the room is told first on the
+room's page, in a box of its own, that they are cut off, and that to get back in they ask a colleague
+still in the room, in a chat or email they already share, to invite them by link; their sessions are
+told that no turn of theirs since then reaches anyone, so that the assistant claims no delivery. A
+colleague reached only through a broken chain counts as unreachable in every count of colleagues
+reachable, so that the count agrees with the room's list.
 
 A user whose chain a revocation broke is told so on the room's page, in the room status and once in
 each of their sessions in the room: who removed which guest, whom they reached through that guest,

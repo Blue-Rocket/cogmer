@@ -58,7 +58,7 @@ const actNameColleague = "name-colleague"
 // ActApproval is the record the user's passkey signs to approve one act: what the act is, the
 // user, the room it changes or the empty string, what it names (a colleague's key, a room's name,
 // a new name or a link) and a challenge from this machine, so that each approval acts once.
-// RoomName, SubjectName, Unasked and FromPage are what the page shows beside the record. They are
+// RoomName, SubjectName, Unasked, FromPage, ByWords and Typed are what the page shows beside the record. They are
 // signed only through Shown, a digest of them with Salt, a random value of this machine's that the
 // page is given, so that whoever hands the signing page the record cannot change what it shows without
 // the approval failing, and an event that carries the approval carries the digest and none of the
@@ -76,9 +76,15 @@ type ActApproval struct {
 	Unasked     bool       `json:"unasked,omitempty"`
 	// FromPage says the act was asked for by a click on the computer's own page, which any program
 	// on the computer can also make.
-	FromPage bool   `json:"fromPage,omitempty"`
-	Salt     string `json:"salt,omitempty"`
-	Shown    string `json:"shown,omitempty"`
+	FromPage bool `json:"fromPage,omitempty"`
+	// ByWords says the user's message asked for the act in their own words and the user did not type
+	// the command, so that the page says the assistant ran it.
+	ByWords bool `json:"byWords,omitempty"`
+	// Typed says the user typed the act's own command, so that the page says so, since that reading
+	// of the host's record is the one a program on the computer could forge.
+	Typed bool   `json:"typed,omitempty"`
+	Salt  string `json:"salt,omitempty"`
+	Shown string `json:"shown,omitempty"`
 	// At is when this machine made the record, in Unix seconds, which the signing page refuses for a
 	// forgetting when it is far from the page's own clock, so that a forgetting undoes every
 	// verification of the colleague the user made before it (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
@@ -101,6 +107,8 @@ func (r ActApproval) shownDigest() string {
 	}
 	b.num(flag(r.Unasked))
 	b.num(flag(r.FromPage))
+	b.num(flag(r.ByWords))
+	b.num(flag(r.Typed))
 	return HashString(sha256.Sum256(b))
 }
 
@@ -161,6 +169,92 @@ type actRequest struct {
 	// SessionShown is how the card names the session a page's resume is for: this machine and the
 	// start of the last prompt the session shared, which the daemon reads from the room.
 	SessionShown string `json:"-"`
+	// Refused says the command's own check refused the act, which makes the card read as a request the
+	// user's message did not make whatever the daemon's own reading finds, since the two read the host's
+	// record at different moments and the card says what is most cautious.
+	Refused bool `json:"refused,omitempty"`
+	// Typed is the user typing the act's own command, which the daemon reads from the host's record or
+	// from what the prompt hook handed it. An act the user typed is never shown as a card: the command
+	// opens the signing page at once, as the user asked for exactly that act.
+	Typed bool `json:"-"`
+	// NamedBy is each colleague whose turn this session received names what the act names, for an act
+	// the user's message did not ask for, which the card states as a fact from the room's signed turns.
+	NamedBy []string `json:"-"`
+}
+
+// actAskResponse is what the daemon answers a command that put an act before the user: the act's
+// identifier, and for an act the user typed that completes on the passkey, the signing page's address,
+// which the command opens with no card first.
+type actAskResponse struct {
+	ID      string `json:"id"`
+	SignURL string `json:"signUrl,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// Facts is what is true now of the colleague a forgetting names, in each room this machine holds,
+	// for the model to describe the act from rather than from what it remembers of the room.
+	Facts []string `json:"facts,omitempty"`
+}
+
+// forgetFacts is what is true now of colleague in each room this machine holds that ever admitted them:
+// whether they are a guest or were removed, and which colleagues the user reaches there only through
+// them, whose turns stop reaching the user once the user forgets them. Each name is written as a
+// quotation (D-475, a name in cogmer's own words to a model is written as a quotation).
+func (d *Daemon) forgetFacts(colleague string) []string {
+	rooms, err := d.members.Rooms()
+	if err != nil {
+		return nil
+	}
+	who := d.knownAs(colleague)
+	var out []string
+	for _, r := range rooms {
+		g := d.guestList(r.RoomID)
+		if g == nil {
+			continue
+		}
+		on, ever := g.Admitted[colleague]
+		if !ever {
+			continue
+		}
+		if !on {
+			out = append(out, fmt.Sprintf("%s was removed from %s, and forgetting them changes nothing there.", who, quotedName(r.RoomName)))
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s is a guest of %s, and stays one: forgetting changes no room's guest list.", who, quotedName(r.RoomName)))
+		trust := d.trustIn(r.RoomID)
+		names, _ := d.members.vouchNames(trust)
+		var through []string
+		for u := range trust.via {
+			if reachedOnlyThrough(trust, u, colleague) {
+				n := d.knownAs(u)
+				if l := d.members.Label(u); l == "" && names[u] != "" {
+					n = peerNameText(u, names[u])
+				}
+				through = append(through, n)
+			}
+		}
+		sort.Strings(through)
+		if len(through) > 0 {
+			out = append(out, fmt.Sprintf("In %s you reach %s only through %s, so their turns stop reaching you too.", quotedName(r.RoomName), andWords(through), who))
+		}
+	}
+	return out
+}
+
+// reachedOnlyThrough reports whether the chain of vouches by which the user accepts u in a room passes
+// through colleague.
+func reachedOnlyThrough(t *roomTrust, u, colleague string) bool {
+	seen := map[string]bool{}
+	for x := u; !seen[x]; {
+		seen[x] = true
+		v, ok := t.via[x]
+		if !ok {
+			return false
+		}
+		if v.By == colleague {
+			return true
+		}
+		x = v.By
+	}
+	return false
 }
 
 // key is what makes two requests the same act, so that a command run twice makes one card.
@@ -312,10 +406,19 @@ func (d *Daemon) handleActAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.clean()
-	req.FromPage, req.SessionShown = false, ""
-	// Whether the user asked is the daemon's own reading of the host's record, so that a request the
-	// user's message did not make cannot have its card put calmly.
-	req.Asked = d.namesFit(req) && d.roomFits(req) && d.askedInTurn(req.Session, req.Act, req.Names)
+	req.FromPage, req.SessionShown, req.NamedBy = false, "", nil
+	// Whether the user asked, and whether they typed the command, is the daemon's own reading of the
+	// host's record, so that a request the user's message did not make cannot have its card put calmly
+	// or skip the card.
+	msg, asked := d.askedMessage(req.Session, req.Act, req.Names)
+	req.Asked = !req.Refused && d.namesFit(req) && d.roomFits(req) && asked
+	req.Typed = req.Asked && msg.Command != ""
+	// Which colleagues' turns name what the act names is looked for only with names that are the act's
+	// own, so that a request cannot have the card say a colleague's turn names one thing by searching
+	// for another.
+	if !req.Asked && d.namesFit(req) {
+		req.NamedBy = d.colleaguesNaming(req)
+	}
 	// A card names only what this machine knows: a colleague the user knows, a room on this machine,
 	// and a room to join that is offered, on the user's list or recorded here.
 	if req.Peer != "" && !d.members.Knows(req.Peer) {
@@ -332,7 +435,55 @@ func (d *Daemon) handleActAsk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no room of that name is offered or on the user's list", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, map[string]string{"id": d.putAct(req)})
+	id := d.putAct(req)
+	var facts []string
+	if req.Act == actForget {
+		facts = d.forgetFacts(req.Peer)
+	}
+	if !req.Typed || !req.needsPasskey() {
+		writeJSON(w, actAskResponse{ID: id, Facts: facts})
+		return
+	}
+	// The user typed the act's own command, so the signing page opens at once, as it does for an
+	// invitation by link the user typed, and brings them back to the page of the act's room.
+	page, err := d.approveAct(id)
+	if err != nil {
+		writeJSON(w, actAskResponse{ID: id, Error: err.Error()})
+		return
+	}
+	writeJSON(w, actAskResponse{ID: id, Facts: facts, SignURL: d.signURL(page, "http://"+addr()+d.actPagePath(req.RoomID))})
+}
+
+// actPagePath is the path of the page of this computer's where an act on roomID waits and where the
+// signing page brings the user back: the room's page, or the identity page for an act on no room.
+func (d *Daemon) actPagePath(roomID string) string {
+	if room, ok := d.members.RoomByID(roomID); ok && !room.ShowOnly {
+		return "/room/" + url.PathEscape(room.RoomName)
+	}
+	return "/identity"
+}
+
+// colleaguesNaming is each colleague one of whose turns this session received names every name req
+// was checked against, newest first, from the room's turns as signed by their writers. It says nothing
+// of what steered the model, only which colleagues' turns that reached the session name what the act
+// names.
+func (d *Daemon) colleaguesNaming(req actRequest) []string {
+	if req.Session == "" || len(req.Names) == 0 {
+		return nil
+	}
+	room, ok := d.members.RoomForSession(req.Session)
+	if !ok {
+		return nil
+	}
+	store, err := d.storeFor(room.RoomID)
+	if err != nil {
+		return nil
+	}
+	users, err := store.deliveredTurnAuthorsNaming(room.RoomID, req.Session, d.id.Peer(), req.Names)
+	if err != nil {
+		return nil
+	}
+	return users
 }
 
 // namesFit reports whether the names a command checked the user's message against are what req
@@ -359,7 +510,7 @@ func (d *Daemon) namesFit(req actRequest) bool {
 		want := actRequest{Act: actJoin, Operand: joined}
 		want.clean()
 		return len(n) > 0 && want.Operand == req.Operand
-	case actName:
+	case actName, actCancelInvite:
 		return len(n) > 0 && sanitizeName(joined) == req.Operand
 	case actLeave:
 		room, ok := d.members.RoomByID(req.RoomID)
@@ -457,6 +608,11 @@ func (d *Daemon) handleActList(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(acts, func(i, j int) bool { return acts[i].Created.Before(acts[j].Created) })
 	cards := []actCard{}
 	for _, a := range acts {
+		// An act the user typed, or one a click on the computer's own page asked for, waits on the
+		// signing page the command or the click opened, not as a card.
+		if a.Req.Typed || a.Req.FromPage {
+			continue
+		}
 		cards = append(cards, d.cardFor(a))
 	}
 	writeJSON(w, map[string]any{"acts": cards})
@@ -586,6 +742,10 @@ func (d *Daemon) approveLinkInvite(actID string, req actRequest) (passkeyPage, e
 	if err != nil {
 		return passkeyPage{}, err
 	}
+	if req.Asked && !req.Typed && !req.FromPage {
+		rec.ByWords = true
+		rec.Shown = rec.shownDigest()
+	}
 	d.acts.mu.Lock()
 	a := d.acts.byID(actID)
 	if a == nil || !a.Approved.IsZero() {
@@ -638,7 +798,8 @@ func (d *Daemon) changeFor(req actRequest) (*memberChange, error) {
 // approvalRecord is the record the passkey signs to approve a, with the names the page shows.
 func (d *Daemon) approvalRecord(a *pendingAct) ActApproval {
 	rec := ActApproval{Scheme: actApprovalScheme, Act: a.Req.Act, User: d.id.User, Room: a.Req.RoomID,
-		Challenge: a.Challenge, Unasked: !a.Req.Asked, FromPage: a.Req.FromPage, At: a.At}
+		Challenge: a.Challenge, Unasked: !a.Req.Asked, FromPage: a.Req.FromPage, At: a.At,
+		ByWords: a.Req.Asked && !a.Req.Typed && !a.Req.FromPage, Typed: a.Req.Typed}
 	if room, ok := d.members.RoomByID(a.Req.RoomID); ok {
 		rec.RoomName = room.RoomName
 	}
@@ -721,14 +882,39 @@ func (d *Daemon) roomPageAct(w http.ResponseWriter, r *http.Request, act string,
 		return
 	}
 	// A click on the page, which any program that can reach the page's routes can also make, so the
-	// card and the signing page say so rather than that the user asked (D-478).
-	page, err := d.approveAct(d.putAct(actRequest{Act: act, RoomID: room.RoomID, Peer: req.User, Asked: true, FromPage: true}))
+	// signing page says so rather than that the user asked (D-478).
+	page, err := d.pageActPage(actRequest{Act: act, RoomID: room.RoomID, Peer: req.User})
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	page.SignURL = d.signURL(page, "")
 	writeJSON(w, page)
+}
+
+// pageActSignURL has an act a click on the computer's own page asked for wait for the user's passkey,
+// and gives the signing page's address with its record and no return address, which the page adds as
+// its own, so that the click goes straight to the passkey with no question on the page first: the
+// signing page names the page and the button the click came from, with No the larger answer, and the
+// tap is the step no program on the computer can take (D-478, an act that changes who may read a room or
+// whom the user knows completes only on the user's passkey or a colleague's own act).
+func (d *Daemon) pageActSignURL(req actRequest) (string, error) {
+	page, err := d.pageActPage(req)
+	return page.SignURL, err
+}
+
+// pageActPage is pageActSignURL with the record the signing page is given.
+func (d *Daemon) pageActPage(req actRequest) (passkeyPage, error) {
+	id := d.id
+	if !id.HasUser() || !IsP256ID(id.User) || id.Chain.IsTask() {
+		return passkeyPage{}, errors.New("Only a machine of a user whose identity is a passkey does this.")
+	}
+	req.Asked, req.FromPage = true, true
+	page, err := d.approveAct(d.putAct(req))
+	if err != nil {
+		return passkeyPage{}, err
+	}
+	page.SignURL = d.signURL(page, "")
+	return page, nil
 }
 
 // knownAs is how a card names a colleague: by the name the user's records hold for them, in quotation
@@ -789,7 +975,11 @@ func (d *Daemon) finishAct(id string, signed ActApproval) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return actResult{Status: "act", Done: done}, nil
+	res := actResult{Status: "act", Done: done}
+	if back := d.actPagePath(req.RoomID); back != "/identity" {
+		res.Back = back
+	}
+	return res, nil
 }
 
 // actResult is what the page shows once the passkey approved an act, with the invitation link the act
@@ -800,6 +990,9 @@ type actResult struct {
 	Link   string `json:"link,omitempty"`
 	// For is the name the user calls the colleague an invitation link is for.
 	For string `json:"for,omitempty"`
+	// Back is the path of the page of the act's room on this computer, where the user goes back to from
+	// a page that shows what the act did, or empty for an act on no room.
+	Back string `json:"back,omitempty"`
 }
 
 // carryOut does an act that needs the passkey, once the passkey approved it, and says what was
@@ -885,7 +1078,7 @@ func (d *Daemon) carryOut(req actRequest, change *memberChange, signed ActApprov
 		if err := m.RecordForgetting(d.id, req.Peer, change.Forgets, memberProof{Nonce: change.Nonce, Act: &signed}); err != nil {
 			return fmt.Sprintf("Forgot %s here, but your other machines were not told: %v", who, err), nil
 		}
-		return fmt.Sprintf("Forgot %s. A later meeting will be a first meeting.", who), nil
+		return fmt.Sprintf("Forgot %s on every machine of yours. To work with them again, you invite them by link, as you would someone new.", who), nil
 	case actAck:
 		room, ok := m.RoomByID(req.RoomID)
 		if !ok {
@@ -945,27 +1138,65 @@ func (d *Daemon) cardFor(a *pendingAct) actCard {
 	}
 	q := actQuestion(act, who, room, req.Operand, req.Operand2, req.Asked)
 	c.Heading, c.Stakes = q.heading, q.stakes
-	if req.FromPage {
-		// A click on this computer's page, which any program on it can also make.
-		if req.SessionShown != "" {
-			c.Stakes = append([]string{"This is for " + req.SessionShown + "."}, c.Stakes...)
-		}
-		c.Unasked = "This was asked from your room's page on this computer, or by a program running on it."
-		if hostingStamp(d.homeDirectory()) != "" {
-			// A hosted machine's page is reached through the user's signed-in page session.
-			c.Unasked = "This was asked from your room's page on your hosted machine, or by a program using your signed-in page."
-		}
+	// A click on this computer's page goes straight to the signing page and is shown as no card.
+	if req.Asked {
+		// The user's message asked in their own words, and the assistant ran the command: the card says
+		// the user did not type it, and what of their message it matches.
 		c.Safe, c.Go = "Not now", q.calmGo
-	} else if req.Asked {
-		c.Safe, c.Go = "Not now", q.calmGo
+		c.Stakes = append([]string{askedInWords(actNamed(act, who, room, req.Operand))}, c.Stakes...)
 	} else {
 		c.Safe, c.Go = "No", "Of course I did"
-		c.Unasked = "You never typed this. Your assistant asked for it while answering a message of yours that did not ask for it."
+		c.Unasked = "You never typed this, and no message of yours asked for it. Your assistant asked for it on its own."
+		// What the room's signed turns show, and nothing about what steered the model: which colleagues'
+		// turns that reached this session name what the act names, each as the user knows them.
+		if len(req.NamedBy) > 0 {
+			var by []string
+			for _, u := range req.NamedBy {
+				by = append(by, d.knownAs(u))
+			}
+			named := actNamed(act, who, room, req.Operand)
+			line := "A turn from " + andWords(by) + " that reached this session names " + named + "."
+			if len(by) > 1 {
+				line = "Turns from " + andWords(by) + " that reached this session name " + named + "."
+			}
+			c.Stakes = append([]string{line}, c.Stakes...)
+		}
 	}
 	if c.Approved {
 		c.Stakes = append(c.Stakes, "You approved this. It happens when your assistant runs the command again.")
 	}
 	return c
+}
+
+// actNamed is what an act names as a card shows it: the colleague, the room to join, the room to leave
+// or the new name, or the empty string for an act that names nothing.
+func actNamed(act, who, room, operand string) string {
+	switch act {
+	case actJoin, actName, actCancelInvite:
+		return quotedName(operand)
+	case actLeave:
+		return room
+	case actCreate, actResume:
+		return ""
+	}
+	return who
+}
+
+// askedInWords is the line a card for an act the user asked for in their own words opens with: that
+// they did not type the command, and what of their message it matches.
+func askedInWords(named string) string {
+	if named == "" {
+		return "You did not type this command. Your assistant ran it after a message of yours that asks for it in words."
+	}
+	return "You did not type this command. Your assistant ran it after a message of yours that names " + named + "."
+}
+
+// andWords joins names with commas and a last "and".
+func andWords(l []string) string {
+	if len(l) < 2 {
+		return strings.Join(l, "")
+	}
+	return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
 }
 
 // actWords is what a card says of one act.
@@ -1002,6 +1233,9 @@ func actQuestion(act, who, room, operand, operand2 string, asked bool) actWords 
 	case actResume:
 		return actWords{pick("Did you really resume sharing?", "Resume sharing in "+room+"?"),
 			[]string{"This session's turns would start going to " + room + " again."}, "Resume"}
+	case actCancelInvite:
+		return actWords{pick("Did you really cancel the invitation for "+quotedName(operand)+"?", "Cancel the invitation for "+quotedName(operand)+"?"),
+			[]string{"The link you sent " + quotedName(operand) + " would add nobody, and a reply to it would be refused."}, "Cancel it"}
 	case actLeave:
 		return actWords{pick("Did you really leave "+room+"?", "Leave "+room+"?"),
 			[]string{"This session would stop sending to and receiving from " + room + "."}, "Leave"}
@@ -1029,14 +1263,12 @@ func actQuestion(act, who, room, operand, operand2 string, asked bool) actWords 
 // askUser puts an act before the user on their page, and says so in what the command prints. An
 // act the user's message asked for opens the page; one it did not waits there, since a model
 // steered into asking should not be able to put a window in front of the user.
-func askUser(req actRequest) (string, error) {
-	var res struct {
-		ID string `json:"id"`
-	}
+func askUser(req actRequest) (actAskResponse, error) {
+	var res actAskResponse
 	if err := postLocalWithin("/act/ask", req, &res, 5*time.Second); err != nil || res.ID == "" {
-		return "", fmt.Errorf("the daemon did not answer, so nothing waits for you either: %v", err)
+		return res, fmt.Errorf("the daemon did not answer, so nothing waits for you either: %v", err)
 	}
-	return res.ID, nil
+	return res, nil
 }
 
 // takeApproval reports whether the passkey approved this act on the user's page since the message

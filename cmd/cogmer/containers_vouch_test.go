@@ -141,10 +141,11 @@ func TestContainerAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemB
 	// The revocation completes once Tara approves it with her passkey (D-478, an act that changes who
 	// may read a room or whom the user knows completes only on the user's passkey or a colleague's own
 	// act).
-	if out := tara.mustCLI(sessions[tara], "revoke", "cleo"); !strings.Contains(out, "approve it with your passkey") {
+	out := tara.mustCLI(sessions[tara], "revoke", "cleo")
+	if !strings.Contains(out, "confirm it with your passkey") {
 		t.Fatalf("Tara's revocation of Cleo does not wait for the passkey:\n%s", out)
 	}
-	if done := tara.approveActs(); !strings.Contains(done, "may no longer enter") {
+	if done := tara.approveActs(out); !strings.Contains(done, "may no longer enter") {
 		t.Fatalf("Tara's approved revocation of Cleo said:\n%s", done)
 	}
 	type broken struct {

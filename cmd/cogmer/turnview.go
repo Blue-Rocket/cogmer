@@ -465,7 +465,9 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 		// A guest known by nothing but the fingerprint is shown by it once (D-073).
 		if vv, ok := trust.vouchFor(u); ok && !v.Verified {
 			v.Vouched, v.VouchedBy, v.VouchLetIn = vouchText[u], name(vv.By), vv.How == vouchLetIn
-		} else if through, ok := trust.keptFrom(u); ok && !v.Verified {
+		} else if through, ok := trust.keptFrom(u); ok && !v.Verified && admitted {
+			// A guest who was revoked themselves is described by the revocation the list shows, and not
+			// as reached through a link that broke, since what broke the link was their own removal.
 			v.Vouched, v.VouchedBy, v.ChainBroke = vouchText[u], name(through), true
 		} else if !v.Self && (!v.Verified || d.members.Label(u) == "") && v.Name != PeerName(u) {
 			v.PeerName = PeerName(u)
@@ -658,6 +660,36 @@ func (d *Daemon) brokenView(roomID string, trust *roomTrust) []uiBroken {
 	return out
 }
 
+// cutOffIn reports whether the user reaches nobody in a room any more because a revocation broke the
+// chain through which they reached every colleague still on its list: broken names a break, and no
+// colleague admitted to the room is one the user accepts.
+func (d *Daemon) cutOffIn(roomID string, trust *roomTrust, broken []uiBroken) bool {
+	if len(broken) == 0 {
+		return false
+	}
+	g := d.guestList(roomID)
+	if g == nil {
+		return false
+	}
+	for u, on := range g.Admitted {
+		if on && u != d.id.Peer() && trust.accepts(u) {
+			return false
+		}
+	}
+	return true
+}
+
+// brokenUsers is every colleague a break in broken names, by identifier.
+func brokenUsers(broken []uiBroken) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range broken {
+		for _, u := range b.users {
+			out[u] = true
+		}
+	}
+	return out
+}
+
 func appendOnce(list []string, s string) []string {
 	for _, x := range list {
 		if x == s {
@@ -809,6 +841,13 @@ func (d *Daemon) chainNotice(room Room, session string, trust *roomTrust) string
 		}
 		return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
 	}
+	orList := func(l []string) string {
+		if len(l) < 2 {
+			return strings.Join(l, "")
+		}
+		return strings.Join(l[:len(l)-1], ", ") + " or " + l[len(l)-1]
+	}
+	cut := d.cutOffIn(room.RoomID, trust, broken)
 	var out string
 	for _, b := range broken {
 		if !d.members.noteExpulsionNotice(session, room.RoomID, "chain:"+b.key) {
@@ -825,6 +864,15 @@ func (d *Daemon) chainNotice(room Room, session string, trust *roomTrust) string
 		lead := fmt.Sprintf("Your user reached %s in this session's room only through %s, and that link no longer counts.", andList(who), through)
 		if len(by) > 0 {
 			lead = fmt.Sprintf("%s removed %s from this session's room, and your user reached %s only through %s.", capitalize(andList(by)), through, andList(who), through)
+		}
+		if cut {
+			// The user reaches nobody in the room, so the session is told that no turn of its user's
+			// reaches anyone now, so that it claims no delivery, and what gets the user back in.
+			out += lead + fmt.Sprintf(" Your user is cut off from this session's room: no turn of this session's since then reaches anyone there, "+
+				"and colleagues' new turns do not reach it; what they wrote before stays. Do not tell your user that any message of theirs since then reached anyone. "+
+				"Tell them plainly that they are cut off, and that to get back in they ask %s, in a chat or email they already share, "+
+				"to invite them by link from their room page; once that colleague confirms their reply, turns pass again.\n", orList(who))
+			continue
 		}
 		out += lead + fmt.Sprintf(" From now on this session's turns do not reach %s, and their new turns do not reach this session; "+
 			"what they wrote before stays. An invitation link between your user and any of them, or between them and a colleague in the room your user verified, puts it right: "+

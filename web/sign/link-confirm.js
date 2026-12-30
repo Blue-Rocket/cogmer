@@ -23,7 +23,16 @@ const NOT_CHECKED = 'Nothing was signed: your machine\u2019s answer couldn\u2019
 
 // The headings and words of the page's refusals of a reply, outcome first, each with what to do.
 export const NOBODY_ADDED = 'Nobody was added';
-export const NOT_YOUR_INVITATION = 'This reply isn\u2019t for an invitation you made. If you meant to invite them, open it in the browser you use for cogmer, or make a new invitation from the room\u2019s page.';
+// notYourInvitation is what a reply's page says of a reply whose invitation the user's passkey did not
+// make: what the reply shows of whose invitation it answers, the room and the replier each quoted as
+// their senders wrote them, and what the user can do, with nothing about which browser to use, since
+// the user is in the one that knows their passkey.
+export function notYourInvitation(link) {
+  const q = (s) => '\u201c' + s + '\u201d';
+  return 'This reply answers an invitation to ' + (link.roomName ? q(link.roomName) : 'a room') + ' that your passkey did not make, so it adds nobody. ' +
+    (link.name ? 'It is from ' + q(link.name) + '. ' : '') +
+    'Only whoever made that invitation can add them with it. If you meant to invite them yourself, make a new invitation from your room\u2019s page and send it to them.';
+}
 // mismatchText is what the page says of a reply to the user's own invitation that names it otherwise,
 // with roomShown the room the user approved, quoted when a colleague chose its name, or '' when the page
 // could not learn it.

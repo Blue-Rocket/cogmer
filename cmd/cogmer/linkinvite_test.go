@@ -706,3 +706,76 @@ func TestOnlyThePasskeysApprovalOfThePreparedInvitationMakesALinkAndOnce(t *test
 		t.Errorf("the same approval made a second link %q", u)
 	}
 }
+
+// An invitation opened by someone already in its room who verified its sender says so and gives no
+// reply; one opened by someone removed from the room, or by someone in it through a chain, asks as usual,
+// with a note, since only the inviter's confirmation decides whether it puts them back.
+func TestAnInvitationSaysWhatIsTrueOfAMemberAndOfSomeoneRemoved(t *testing.T) {
+	a, _, _, _, room := linkPair(t)
+	p := linkPayload{Room: room.RoomID, RoomName: room.RoomName, Made: time.Now().Unix()}
+	var st *errInvitationStanding
+	if err := standingRefusal(roomStanding{In: true, Member: true}, p, "Tara"); !errors.As(err, &st) || st.heading != "You are already in "+room.RoomName ||
+		!strings.Contains(st.why, "nothing to accept") {
+		t.Fatalf("a member's invitation reads %v", err)
+	}
+	for _, s := range []roomStanding{{Removed: true, RemovedBy: "Tara"}, {In: true}, {}} {
+		if err := standingRefusal(s, p, "Tara"); err != nil {
+			t.Fatalf("an invitation opened with standing %+v is refused: %v", s, err)
+		}
+	}
+	// The inviting user is a member of their own room, so their machine reads them as one.
+	if !a.d.standingIn(room.RoomID, a.d.id.User).In {
+		t.Fatal("the room's founder does not stand as a member of it")
+	}
+}
+
+// A reply in which the copy of the inviting machine's key was changed on the way reads as not matching
+// the invitation it answers, and adds nobody, as a reply changed in any other part its sender copied does.
+func TestAReplyWithTheInvitingMachineChangedAddsNobody(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Dev", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil || res.Reply == "" {
+		t.Fatalf("the colleague's confirmation: %+v %v", res, err)
+	}
+	reply := mustParseLink(t, res.Reply)
+	if ask := a.d.previewLink(reply, now); ask.Refused != "" {
+		t.Fatalf("the reply as sent is refused: %+v", ask)
+	}
+	changed := reply
+	changed.Machine = b.d.id.PeerID
+	ask := a.d.previewLink(changed, now)
+	if ask.Ask != nobodyAdded || !strings.Contains(ask.Refused, "doesn’t match the invitation") {
+		t.Fatalf("a reply naming another machine is asked %+v", ask)
+	}
+	if _, err := a.d.actOnLink(changed, now); err == nil {
+		t.Fatal("a reply naming another machine added the colleague")
+	}
+}
+
+// A reply the inviting user confirmed already, opened again, says the colleague was added and asks
+// nothing, rather than asking to add them again.
+func TestAConfirmedReplyOpenedAgainSaysTheColleagueWasAdded(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	now := time.Now()
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Dev", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := mustParseLink(t, res.Reply)
+	if _, err := a.d.actOnLink(reply, now); err != nil {
+		t.Fatal(err)
+	}
+	ask := a.d.previewLink(reply, now)
+	if !ask.Done || ask.Ask != "Nothing to confirm" || !strings.Contains(ask.Refused, "You added Dev to "+room.RoomName+" with this reply") {
+		t.Fatalf("the confirmed reply, opened again, is asked %+v", ask)
+	}
+}

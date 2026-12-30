@@ -11,13 +11,13 @@ import (
 	"testing"
 )
 
-// The room page's guest list has a Remove button beside each other guest, which asks first whether
-// to remove them for everyone, with "No" as the large default: "No" changes nothing, and removing
-// them goes to the user's passkey, whose approval revokes them from the room's guest list (D-235, a
-// room's one guest list, changed by any guest through events in the room) (D-478, an act that changes
-// who may read a room or whom the user knows completes only on the user's passkey or a colleague's own
-// act). The question names the guest as the user's records do, never by the name the guest claims.
-func TestChromeTheRoomPageRemovesAGuestOnlyAfterAsking(t *testing.T) {
+// The room page's guest list has a Remove button beside each other guest, whose click goes straight to
+// the signing page, with no question on the page first, and comes back to the room's page: removing
+// them completes only on the user's passkey, whose approval revokes them from the room's guest list
+// (D-235, a room's one guest list, changed by any guest through events in the room) (D-478, an act that
+// changes who may read a room or whom the user knows completes only on the user's passkey or a
+// colleague's own act). A guest's claimed name never runs as markup.
+func TestChromeTheRoomPagesRemoveGoesStraightToThePasskey(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)
 	room := rooms[0]
@@ -53,33 +53,15 @@ func TestChromeTheRoomPageRemovesAGuestOnlyAfterAsking(t *testing.T) {
 		return g.Admitted[ben.id]
 	}
 
-	b.click("the guest's Remove button", `//button[contains(@class,"removeGuest")]`)
-	b.waitFor("the question", `!!document.querySelector('.dialog h1')`)
-	q, _ := eval[string](b, `document.querySelector('.dialog h1').textContent`)
-	if !strings.HasPrefix(q, "Did you really mean to cut "+PeerName(ben.id)+" off from ") || !strings.HasSuffix(q, " from "+room.RoomName+" for everyone?") ||
-		strings.Contains(q, hostileMarkup) {
-		t.Errorf("the question reads %q", q)
-	}
-	if text, _ := eval[string](b, `document.querySelector('.dialog').textContent`); !strings.Contains(text, "not from a message you typed") {
-		t.Errorf("the question does not say that no typed message asked for it: %q", text)
-	}
-	if focused, _ := eval[string](b, `document.activeElement.className+' '+document.activeElement.textContent`); focused != "safe No" {
-		t.Errorf("the dialog opens with %q focused, not the large No", focused)
-	}
-	b.click("the large No", `//button[@class="safe"]`)
-	b.waitFor("the dialog closed", `!document.querySelector('.dialog')`)
-	if !admitted() {
-		t.Fatal("answering No removed the guest")
-	}
-
 	// The signing page is not served here, so the address the page would go to is caught.
 	if _, err := eval[bool](b, `(window.cogmerGoSign = u => { window.__signUrl = u; }, true)`); err != nil {
 		t.Fatal(err)
 	}
 	b.click("the guest's Remove button", `//button[contains(@class,"removeGuest")]`)
-	b.waitFor("the question", `!!document.querySelector('.dialog button.small')`)
-	b.click("the small Remove button", `//div[@class="dialog"]//button[@class="small"]`)
 	b.waitFor("the signing page's address", `!!window.__signUrl`)
+	if shown, _ := eval[bool](b, `!!document.querySelector('.actcard, [role=dialog], [role=alertdialog]')`); shown {
+		t.Error("the click put a question on the room's page before the signing page")
+	}
 	if !admitted() {
 		t.Fatal("the click removed the guest before the passkey approved it")
 	}
@@ -89,6 +71,9 @@ func TestChromeTheRoomPageRemovesAGuestOnlyAfterAsking(t *testing.T) {
 		t.Fatal(err)
 	}
 	frag, _ := url.ParseQuery(u.Fragment)
+	if ret := frag.Get("return"); ret != local.URL+"/room/"+url.PathEscape(room.RoomName) {
+		t.Errorf("the signing page would bring the user back to %q, not the room's page", ret)
+	}
 	raw, err := base64.RawURLEncoding.DecodeString(frag.Get("record"))
 	if err != nil {
 		t.Fatalf("the signing page's address carries no record: %s", signURL)

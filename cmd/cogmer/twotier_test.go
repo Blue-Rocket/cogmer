@@ -751,18 +751,15 @@ func TestThePagesResumeWaitsForThePasskey(t *testing.T) {
 	if !m.d.members.SessionPaused("s1") {
 		t.Fatal("one click did not pause the session")
 	}
-	var res struct{ Card string }
-	m.local(t, "/room/session/resume", sharingRequest{Room: room.RoomID, Session: handle}, &res)
-	if res.Card == "" || !m.d.members.SessionPaused("s1") {
-		t.Fatalf("the click resumed the session by itself: %+v", res)
+	var res struct {
+		SignURL string `json:"signUrl"`
 	}
-	var page passkeyPage
-	m.local(t, "/act/approve", map[string]string{"id": res.Card}, &page)
-	if !m.d.members.SessionPaused("s1") || !strings.HasPrefix(page.SignURL, "https://sign.") {
-		t.Fatalf("approving resumed before the passkey signed, or gave no signing address: %+v", page)
+	m.local(t, "/room/session/resume", sharingRequest{Room: room.RoomID, Session: handle}, &res)
+	if !strings.HasPrefix(res.SignURL, "https://sign.") || !m.d.members.SessionPaused("s1") {
+		t.Fatalf("the click resumed the session by itself, or gave no signing address: %+v", res)
 	}
 	var done actResult
-	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &done)
+	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, res.SignURL), &done)
 	if done.Status != "act" || m.d.members.SessionPaused("s1") {
 		t.Fatalf("the passkey's approval did not resume the session: %+v", done)
 	}

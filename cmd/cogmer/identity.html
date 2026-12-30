@@ -171,6 +171,8 @@ function afterPasskey(res, accepted){
       try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
       catch(e){ b.textContent = 'Select it to copy'; }
     });
+    // An act on a room goes back to that room's page, where the user asked for it or where it waited.
+    if(typeof res.back === 'string' && /^\/room\/[^/]+$/.test(res.back)){ el('again').textContent = 'Back to the room\u2019s page'; el('again').onclick = () => location.assign(res.back); return; }
     el('again').onclick = load; return; }
   if(res.status === 'created'){ accepted ? toInvitation() : done('created'); return; }
   if(res.status === 'joined'){ done('joined'); return; }
@@ -368,7 +370,9 @@ async function done(kind){
 // rooms' guests and machines, and the page asks it again every few seconds, so that it moves on by
 // itself as the user takes each step in their session.
 const stepOrder = ['room', 'invite', 'reply', 'joining', 'together'];
-let codex = false, shownStep = '';
+// The page names commands in the form of the host the daemon heard from last, until the user picks the
+// other with the page's own control.
+let codex = false, hostChosen = false, shownStep = '';
 function nextOf(){
   const n = (state && state.next) || {};
   if((n.step === 'offered' || n.step === 'accepted') && n.room) return {step: n.step, name: n.name || '', room: n.room, kept: !!n.kept, session: n.session || '', sessionRoom: n.sessionRoom || ''};
@@ -377,6 +381,7 @@ function nextOf(){
     runs: n.step === 'joining' ? (n.runs || '') : ''};
 }
 function showSteps(kind){
+  if(!hostChosen && state) codex = !!state.codex;
   const n = nextOf();
   shownStep = n.step + '\n' + n.name + '\n' + (n.room || '') + (n.kept ? '\nkept' : '');
   show(stepsView(kind, n));
@@ -384,7 +389,7 @@ function showSteps(kind){
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
     catch(e){ b.textContent = 'Select it to copy'; }
   });
-  if(el('host')) el('host').onclick = () => { codex = !codex; showSteps(kind); };
+  if(el('host')) el('host').onclick = () => { codex = !codex; hostChosen = true; showSteps(kind); };
   if(el('makeInvite')) el('makeInvite').onclick = () => makeInvite(kind, n);
   if(el('linkDone')) el('linkDone').onclick = () => { madeLink = null; showSteps(kind); };
   el('toMachines').onclick = () => { history.replaceState(null, '', location.pathname + '#machines'); machines(); };
@@ -412,9 +417,10 @@ async function makeInvite(kind, n){
   el('inviteErr').textContent = '';
   let r;
   try { r = await post('/link/invite', {room: n.roomId, name}); } catch(e){ r = {error: e.message}; }
-  // A click on this page makes the link only once the user's passkey approves it, on the card the
-  // request puts on this page, which then shows the link (D-499, making an invitation link takes the user's passkey, which signs the room the link invites to).
-  if(r.card){ b.disabled = false; pollActs(); return; }
+  // A click on this page makes the link only once the user's passkey approves it, on the signing page the
+  // click goes to at once, which brings the user back here to the link (D-499, making an invitation link
+  // takes the user's passkey, which signs the room the link invites to).
+  if(r.signUrl){ location.assign(r.signUrl + '&' + new URLSearchParams({return: location.origin + '/identity'})); return; }
   if(r.error || !r.url){ b.disabled = false; el('inviteErr').textContent = 'No link was made: ' + (r.error || 'the daemon gave none.'); return; }
   madeLink = {name: name.trim(), url: r.url};
   try { state = await post('/identity/state'); } catch(e){}

@@ -294,9 +294,10 @@ func (r LinkConfirm) Hash() [32]byte { return recordHash(r.signingBytes()) }
 // invitation was made (D-499, making an invitation link takes the user's passkey, which signs the room
 // the link invites to). The link carries what it signs, and a reply copies it, so that the page that
 // confirms the reply checks the room against what the user's passkey named, whatever machine answers
-// the page. Label, Theirs, Unasked and FromPage are what the signing page shows beside the record: the
-// name the user calls the colleague, whether a colleague chose the room's name, which the page then
-// quotes, and whether the user's own message asked or a click on a page did. They are signed only
+// the page. Label, Theirs, Unasked, FromPage, ByWords and Typed are what the signing page shows beside the record:
+// the name the user calls the colleague, whether a colleague chose the room's name, which the page then
+// quotes, and whether the user typed the command, asked in their own words, did not ask, or a click on a
+// page did. They are signed only
 // through Shown, a digest of them with Salt, so that whoever hands the signing page the record cannot
 // change what it shows and keep the hash, and the link carries the digest and none of them.
 type LinkInvite struct {
@@ -312,7 +313,12 @@ type LinkInvite struct {
 	Theirs     bool       `json:"theirs,omitempty"`
 	Unasked    bool       `json:"unasked,omitempty"`
 	FromPage   bool       `json:"fromPage,omitempty"`
-	Salt       string     `json:"salt,omitempty"`
+	// ByWords says the user's message asked for the invitation in their own words and the user did not
+	// type the command, so that the page says the assistant ran it.
+	ByWords bool `json:"byWords,omitempty"`
+	// Typed says the user typed the command that asked for the invitation.
+	Typed bool   `json:"typed,omitempty"`
+	Salt  string `json:"salt,omitempty"`
 }
 
 // shownDigest is the digest of what the signing page shows beside r, with r's salt, which the page
@@ -322,7 +328,7 @@ func (r LinkInvite) shownDigest() string {
 	b.str(protocolNamespace + "/link-invite-shown/v24")
 	b.str(r.Salt)
 	b.str(r.Label)
-	for _, v := range []bool{r.Theirs, r.Unasked, r.FromPage} {
+	for _, v := range []bool{r.Theirs, r.Unasked, r.FromPage, r.ByWords, r.Typed} {
 		if v {
 			b.num(1)
 		} else {
@@ -693,6 +699,10 @@ type linkWaiting struct {
 	// For an invitation the user confirmed: who made it, and the reply to send them again.
 	From  string `json:"from,omitempty"`
 	Reply string `json:"reply,omitempty"`
+	// Unconfirmed is an invitation this machine made whose link the signing page showed, and whose
+	// passkey approval this machine has not seen, as for one made from a session: the link exists only
+	// if the user confirmed it there, and it can be cancelled either way.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // linksWaiting is each invitation this machine made that no reply has answered and nobody
@@ -703,8 +713,11 @@ func (d *Daemon) linksWaiting(now time.Time) (made, confirmed []linkWaiting) {
 	awaits := d.linkAwaitingLocked(now)
 	d.links.mu.Unlock()
 	for _, inv := range invs {
-		if inv.awaitsReply() {
-			made = append(made, linkWaiting{Invitation: inv.ID, Room: inv.Room, RoomName: inv.RoomName, For: inv.Label})
+		// An invitation the signing page made the link for is listed too, so that one made from a
+		// session shows on the room's page and can be cancelled there, whether or not the user came
+		// back from the signing page.
+		if inv.awaitsReply() || (inv.Unapproved && !inv.Cancelled && len(inv.Replies) == 0) {
+			made = append(made, linkWaiting{Invitation: inv.ID, Room: inv.Room, RoomName: inv.RoomName, For: inv.Label, Unconfirmed: inv.Unapproved})
 		}
 	}
 	return made, pendingJoins(d.members, awaits)
@@ -759,6 +772,9 @@ type linkAsk struct {
 	// which the reply's page checks against the approval the reply carries before it names the room the
 	// user approved.
 	Approved *LinkInvite `json:"approved,omitempty"`
+	// Done is, for a reply the user confirmed already, that there is nothing more to confirm, which the
+	// page says under a heading of its own in place of asking again.
+	Done bool `json:"done,omitempty"`
 }
 
 // errLinkMismatch is a reply that names an invitation this machine made otherwise than the user's
@@ -828,7 +844,21 @@ func (d *Daemon) previewInvitation(p linkPayload, now time.Time) linkAsk {
 	if err := d.checkInvitation(p, now); err != nil {
 		a.Ask = "Nothing was accepted"
 		a.Refused = sentence(err)
+		var st *errInvitationStanding
+		if errors.As(err, &st) {
+			a.Ask = st.heading
+		}
 		return a
+	}
+	switch st := d.standingIn(p.Room, inviter); {
+	case st.Removed:
+		by := "A colleague"
+		if st.RemovedBy != "" {
+			by = st.RemovedBy
+		}
+		a.Notes = append(a.Notes, fmt.Sprintf("%s removed you from %s. This invitation puts you back only if %s confirms the reply you send; if you are not sure they mean to, ask them in a chat or email you already share before you accept.", by, p.RoomName, from))
+	case st.In:
+		a.Notes = append(a.Notes, fmt.Sprintf("You are already in %s. Confirming verifies %s by link, so turns keep passing between you two whoever else leaves; it may also have been meant for someone else.", p.RoomName, from))
 	}
 	if d.members.Knows(inviter) {
 		if l := d.members.Label(inviter); l != "" && claimed != "" && l != claimed {
@@ -890,6 +920,14 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	}
 	d.placeRoom(&a, inv.RoomName, now)
 	a.Ask = fmt.Sprintf("Add %s to %s?", inv.Label, inv.RoomName)
+	// A reply the user confirmed already is not asked again: its page says the colleague was added.
+	for _, r := range inv.Replies {
+		if r.Peer == peer {
+			a.Ask, a.Done = "Nothing to confirm", true
+			a.Refused = fmt.Sprintf("You added %s to %s with this reply %s ago, so there is nothing more to do here.", inv.Label, roomShown(inv.RoomName, inv.Theirs), roughDuration(now.Sub(r.At)))
+			return a
+		}
+	}
 	if err := d.checkReply(inv, peer); err != nil {
 		a.Ask = nobodyAdded
 		a.Refused = sentence(err)
@@ -929,11 +967,73 @@ func (d *Daemon) previewReply(p linkPayload, now time.Time) linkAsk {
 	return a
 }
 
+// roomStanding is how this machine's user stands in a room an invitation names, from the room's guest list
+// as this machine holds it: a guest now, or removed, and by whom, or neither. In is a guest who
+// reaches colleagues there, which a guest cut off by a broken chain does not, and Member is one who also
+// verified the invitation's sender already, for whom an invitation adds nothing.
+type roomStanding struct {
+	In        bool
+	Member    bool
+	Removed   bool
+	RemovedBy string
+}
+
+// standingIn is this machine's user's standing in roomID, for an invitation from inviter.
+func (d *Daemon) standingIn(roomID, inviter string) roomStanding {
+	if !d.id.HasUser() {
+		return roomStanding{}
+	}
+	g := d.guestList(roomID)
+	on, ever := g.admits(d.id.User)
+	st := roomStanding{Removed: ever && !on}
+	if on {
+		trust := d.trustIn(roomID)
+		st.In = !d.cutOffIn(roomID, trust, d.brokenView(roomID, trust))
+		st.Member = st.In && d.members.IsVerified(inviter)
+	}
+	if st.Removed {
+		for _, c := range g.Changes {
+			if c.Kind == GuestRevoke && c.Subject == d.id.User {
+				st.RemovedBy = d.members.calledOrKey(c.Author)
+			}
+		}
+	}
+	return st
+}
+
+// errInvitationStanding is an invitation its opener's standing in the room makes nothing to accept: they
+// are in the room already and verified its sender. Its heading is what the page says in place of asking.
+type errInvitationStanding struct{ heading, why string }
+
+func (e *errInvitationStanding) Error() string { return e.why }
+
+// invitationStanding refuses an invitation to a room this machine's user is in already, having verified
+// its sender, which there is nothing to accept. An invitation to a room the user was removed from is
+// accepted with a note, since whether it puts them back is the inviter's to decide when they confirm the
+// reply, and the time a removal says it was made is the remover's word, which nothing checks, so it
+// decides nothing here.
+func (d *Daemon) invitationStanding(p linkPayload, from string) error {
+	inviter, _, _ := parsePairing(p.Peer)
+	return standingRefusal(d.standingIn(p.Room, inviter), p, from)
+}
+
+// standingRefusal is invitationStanding for a user whose standing in the invitation's room is st.
+func standingRefusal(st roomStanding, p linkPayload, from string) error {
+	if st.Member {
+		return &errInvitationStanding{heading: "You are already in " + p.RoomName,
+			why: fmt.Sprintf("You are already a member of %s, so there is nothing to accept. If %s sent this invitation to you, let them know you are already in; it may have been meant for someone else.", p.RoomName, from)}
+	}
+	return nil
+}
+
 // checkInvitation refuses an invitation the opener cannot confirm.
 func (d *Daemon) checkInvitation(p linkPayload, now time.Time) error {
 	inviter, _, claimed := parsePairing(p.Peer)
 	if d.id.HasUser() && inviter == d.id.User {
 		return errors.New("this invitation is your own; send it to the colleague it is for")
+	}
+	if err := d.invitationStanding(p, firstNonEmpty(claimed, PeerName(inviter))); err != nil {
+		return err
 	}
 	if p.Made != 0 && now.Sub(time.Unix(p.Made, 0)) > linkInvitationTTL {
 		return errLinkExpired
@@ -990,8 +1090,13 @@ func (d *Daemon) findInvitation(p linkPayload, now time.Time) (linkInvitation, e
 // showed, under an approval that verifies, so that a reply that names the room under another name adds
 // nobody (D-499, making an invitation link takes the user's passkey, which signs the room the link
 // invites to).
+//
+// It also checks that the reply names this machine, which made the invitation, as the invitation did. A
+// changed machine key gains nobody anything, since the key only chooses which machine the reply's page
+// asks first, but a reply that differs from the invitation it answers in any part its sender copied is
+// refused, so that a reply changed on the way reads as changed.
 func (d *Daemon) answersInvitation(p linkPayload, inv linkInvitation) bool {
-	return p.Room == inv.Room && p.RoomName == inv.RoomName && p.Made == inv.Made.Unix() && inv.Shown != "" && p.Shown == inv.Shown &&
+	return p.Machine == d.id.PeerID && p.Room == inv.Room && p.RoomName == inv.RoomName && p.Made == inv.Made.Unix() && inv.Shown != "" && p.Shown == inv.Shown &&
 		p.approvedBy(d.id.User) == nil
 }
 
@@ -1039,6 +1144,9 @@ type linkResult struct {
 	// computer's machine is signed for on its own page at its loopback address, so the browser that
 	// confirmed the reply is on that computer. A hosted machine or a cloud session gives none.
 	RoomPage string `json:"roomPage,omitempty"`
+	// RoomOnHosted is, for a reply confirmed on a hosted machine, the room's place on that machine's
+	// page when its operator's certificate names the page, which the reply's page opens the room at.
+	RoomOnHosted string `json:"roomOnHosted,omitempty"`
 	// Session is, for a confirmed invitation, where the session on this machine that sent the join
 	// command with it stands: waiting to be let in, joined, or in another room, which SessionRoom
 	// names, so that it joins none (D-466, a session whose user sent the join with an invitation before being let in joins the room once let in). It is empty when no
@@ -1157,6 +1265,10 @@ func (d *Daemon) acceptedLink(p linkPayload, now time.Time) (linkResult, bool) {
 	// its reply verify two colleagues over a channel they trust).
 	_, _, in := letInWith(d.members, waitingJoin{Room: a.Room, RoomName: a.RoomName, Inviter: inviter}, !a.Admitted.IsZero())
 	res.In = in || d.vouchBy(a.Room, inviter, a.PriorVouch) != ""
+	// A user the room's list says was removed is not in, whatever an earlier offer of the room says.
+	if d.standingIn(a.Room, inviter).Removed {
+		res.In = false
+	}
 	d.describeAcceptance(&res, a.Room, inviter, now)
 	return res, true
 }
@@ -1323,6 +1435,9 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, ad
 	log.Printf("link: added %s to %s by link", inv.Label, inv.RoomName)
 	d.notify()
 	res := linkResult{Kind: linkKindReply, RoomName: inv.RoomName, Added: d.members.calledOrKey(peer), Hosted: p.HostedBy != "", RoomPage: d.roomPageOf(inv.RoomName)}
+	if !d.isTask() && hostingStamp(d.homeDirectory()) != "" && d.id.HasUser() {
+		res.RoomOnHosted = hostedRoomPage(d.members, d.id.User, inv.RoomName, now)
+	}
 	return res, nil
 }
 
@@ -1597,8 +1712,6 @@ type linkInviteRequest struct {
 
 type linkInviteResponse struct {
 	Error string `json:"error,omitempty"`
-	// Card is the card a click on the computer's own page made, which waits for the user's passkey.
-	Card string `json:"card,omitempty"`
 	// SignURL is the signing page's address with the invitation's record for the user's passkey, which
 	// makes the link, shown once the signing page brings the user back (D-499, making an invitation link
 	// takes the user's passkey, which signs the room the link invites to).
@@ -1680,10 +1793,12 @@ func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	asked := actRequest{Act: actInvite, Session: req.Session, RoomID: room.RoomID, Operand: name, Names: req.Names}
+	byWords := false
 	if req.Session != "" {
 		// The command's own check spent the message for this act before it asked, and a message makes
 		// one link.
 		msg, ok := d.askedMessage(req.Session, actInvite, req.Names)
+		byWords = msg.Command == ""
 		ok = ok && d.namesFit(asked) && d.roomFits(asked) && d.members.spentFor(req.Session, msg.ID, actInvite)
 		if !(ok && d.useLinkMessage(req.Session, msg.ID)) {
 			writeJSON(w, linkInviteResponse{Error: "the message the command is answering did not ask for it"})
@@ -1700,6 +1815,10 @@ func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, linkInviteResponse{Error: err.Error()})
 			return
 		}
+		// A request the user made in their own words, which the assistant ran, says so on the signing
+		// page, so that the user knows they did not type it.
+		rec.ByWords, rec.Typed = byWords, !byWords
+		rec.Shown = rec.shownDigest()
 		// The user typed the request in a session, so no page of theirs is open, and the signing page
 		// shows the link itself once the passkey signs, from the record and what else the link carries.
 		if err := d.keepUnapprovedInvitation(rec); err != nil {
@@ -1711,11 +1830,17 @@ func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, linkInviteResponse{Error: err.Error()})
 			return
 		}
-		writeJSON(w, linkInviteResponse{SignURL: d.signURL(page, "http://"+addr()+"/identity") + "&" + url.Values{"link": {d.linkTemplate()}}.Encode()})
+		// The signing page shows the link, and its button goes back to the room's page, which takes the
+		// passkey's answer and lists the invitation with its Cancel.
+		writeJSON(w, linkInviteResponse{SignURL: d.signURL(page, "http://"+addr()+d.actPagePath(room.RoomID)) + "&" + url.Values{"link": {d.linkTemplate()}}.Encode()})
 		return
 	}
-	id := d.putAct(actRequest{Act: actInvite, RoomID: room.RoomID, Operand: name, Asked: true, FromPage: true})
-	writeJSON(w, linkInviteResponse{Card: id})
+	sign, err := d.pageActSignURL(actRequest{Act: actInvite, RoomID: room.RoomID, Operand: name})
+	if err != nil {
+		writeJSON(w, linkInviteResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, linkInviteResponse{SignURL: sign})
 }
 
 // handleLinkCancel cancels an invitation from the room's page.

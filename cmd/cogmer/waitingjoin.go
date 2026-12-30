@@ -363,7 +363,7 @@ func joinedNotice(room, from string) string {
 	return "<cogmer-notice>\nThis session joined the room " + room + ": " + from + " let the user in, and the user asked for this session" +
 		" to join when they sent the join command with " + from + "'s invitation. This message of the user's, your answer to it" +
 		" and the turns from then on are shared with the room. Tell the user in one line" +
-		" that this session is in " + room + " now.\n</cogmer-notice>\n"
+		" that this session is in " + room + " now, and that this message, your answer and what follows are shared with the room.\n</cogmer-notice>\n"
 }
 
 // waitingElsewhereNotice tells a session once, at a prompt, that the user was let in to a room it

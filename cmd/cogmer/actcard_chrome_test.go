@@ -64,14 +64,23 @@ func TestChromeACardForAnActTheUserDidNotAskForDefaultsToNo(t *testing.T) {
 	}
 	writeTranscript(t, inSession(t, sid), sid, userPrompt("u1", "typed", "please add Rachel to the room"), pendingCall("invite"))
 	r.post("/act/ask", actRequest{Act: actInvite, RoomID: r.room.RoomID, Peer: rachel, Session: sid, Names: []string{"Rachel"}})
-	b.waitFor("the calm card", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Add "Rachel" (') && c.innerText.includes(' to `+r.room.RoomName+`?') && !c.innerText.includes('You never typed this') && document.activeElement.textContent === 'Not now'; })()`)
+	b.waitFor("the calm card", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Add "Rachel" (') && c.innerText.includes(' to `+r.room.RoomName+`?') && !c.innerText.includes('You never typed this') && c.innerText.includes('You did not type this command. Your assistant ran it after a message of yours that names "Rachel" (') && document.activeElement.textContent === 'Not now'; })()`)
 	b.click("the small Add", `//button[@class="go" and normalize-space()="Add"]`)
 	b.waitFor("the signing page showing what the passkey would approve", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Letting a colleague in to a room') && document.body.innerText.includes('"Rachel" (')`)
 }
 
-// approvePageResume waits for the card a click on Resume sharing makes, checks the session is still
-// paused, and approves the card as the user's passkey would, through what the daemon does once the
-// passkey signs (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+// catchSigning has the page b shows keep the signing page's address a click would go to, rather than go
+// there, since the signing page is not served in these tests.
+func catchSigning(t *testing.T, b *chromeBrowser) {
+	t.Helper()
+	if _, err := eval[bool](b, `(window.__signUrl = '', window.cogmerGoSign = u => { window.__signUrl = u; }, true)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// approvePageResume waits for the act a click on Resume sharing put to the passkey, checks that the click
+// went to the signing page with no card on the room's page and that the session is still paused, and
+// approves the act as the user's passkey would, through what the daemon does once the passkey signs.
 func approvePageResume(t *testing.T, d *Daemon, b *chromeBrowser, sid string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -91,15 +100,18 @@ func approvePageResume(t *testing.T, d *Daemon, b *chromeBrowser, sid string) {
 			if !d.members.SessionPaused(sid) {
 				t.Fatal("the click resumed the session before the passkey approved it")
 			}
+			b.waitFor("the click going to the signing page", `!!window.__signUrl && window.__signUrl.startsWith('https://sign.')`)
+			if card, _ := eval[bool](b, `!!document.querySelector('.actcard')`); card {
+				t.Error("the click put a card on the room's page")
+			}
 			if _, err := d.resumeFromPage(sid); err != nil {
 				t.Fatal(err)
 			}
-			_, _ = eval[bool](b, `(window.cogmerPollActs && window.cogmerPollActs(), true)`)
-			b.waitFor("the card gone", `!document.querySelector('.actcard')`)
+			catchSigning(t, b)
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("a click on Resume sharing made no card")
+			t.Fatal("a click on Resume sharing put nothing to the passkey")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

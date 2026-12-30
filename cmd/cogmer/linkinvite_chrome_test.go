@@ -473,13 +473,16 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	// the room, which shows the link (D-499, making an invitation link takes the user's passkey, which
 	// signs the room the link invites to).
 	inviter.waitFor("the signing page asking to invite someone to the room", `location.hostname.startsWith('sign.') && document.body.innerText.includes('Invite someone to ') && document.body.innerText.includes('`+h.room.RoomName+`') && document.body.innerText.includes('For: Ben')`)
-	if warned, _ := eval[bool](inviter, `document.body.innerText.includes("This was asked from your room's page")`); !warned {
+	if warned, _ := eval[bool](inviter, `document.body.innerText.includes("Asked from the hosted machine's page at `+chromePageHost+`. If you didn't just click Make the link, choose No")`); !warned {
 		t.Error("the signing page does not say a page's click asked for the link")
+	}
+	if first, _ := eval[string](inviter, `document.querySelector("#stop:not([hidden]) + #go") ? document.getElementById("stop").textContent : ""`); first != "No" {
+		t.Errorf("the signing page does not put a No first, before the passkey's button: %q", first)
 	}
 	if made, _ := h.d.linksWaiting(time.Now()); len(made) != 0 {
 		t.Fatalf("the click made a link before the passkey approved it: %+v", made)
 	}
-	inviter.click("the signing page's button", `//button[@id="go" and normalize-space()="Sign with my passkey"]`)
+	inviter.click("the signing page's button", `//button[@id="go" and normalize-space()="Yes, sign with my passkey"]`)
 	inviter.waitFor("the link and the invitation awaiting a reply", `(() => { const i = document.getElementById("invite");
 		return !!i.querySelector(".link") && i.innerText.includes("Invited Ben by link. No reply to it is confirmed"); })()`)
 	invitation, err := eval[string](inviter, `document.querySelector("#invite .link").textContent`)
@@ -492,7 +495,7 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	// The card says how a session of the colleague's then joins, either way they take, and its button
 	// beside the link says what pressing it means.
 	card, _ := eval[string](inviter, `document.getElementById("invite").innerText`)
-	for _, want := range []string{"they are let in. A session of theirs then joins once they send a message in the session where they pasted the invitation’s join command, or once they send /cogmer:room-join " + h.room.RoomName + " in a session",
+	for _, want := range []string{"they are let in. A session of theirs then joins once they send a message in the session where they pasted the invitation’s join command, or once they send /cogmer:room-join " + h.room.RoomName + " in a Claude Code session or $cogmer room-join " + h.room.RoomName + " in Codex",
 		"I’ve sent it"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the room's invitation card reads %q, want %q", card, want)
@@ -738,10 +741,14 @@ func TestChromeAReplyNamingAnotherOfTheUsersRoomsUnderASwappedNameIsRefusedBefor
 			t.Errorf("the authenticator gave %d assertions for a refused reply, want none (%v)", used, err)
 		}
 	}
+	fromLine := ""
+	if n := chosenName(b.d.id); n != "" {
+		fromLine = "It is from “" + n + "”. "
+	}
 	refused(open(pa, a.d.id.Passkey, a.d.id.User, []string{a.d.id.PeerID}),
 		"This reply doesn’t match the invitation you made for "+other.RoomName+". Make a new invitation from that room’s page and send it again. If this happens again, one of your machines may be in someone else’s hands: check your machines on your cogmer page.")
 	refused(open(pb, b.d.id.Passkey, b.d.id.User, []string{b.d.id.PeerID}),
-		"This reply isn’t for an invitation you made. If you meant to invite them, open it in the browser you use for cogmer, or make a new invitation from the room’s page.")
+		"This reply answers an invitation to “"+other.RoomName+"” that your passkey did not make, so it adds nobody. "+fromLine+"Only whoever made that invitation can add them with it. If you meant to invite them yourself, make a new invitation from your room’s page and send it to them.")
 	if a.d.members.IsGuest(room.RoomID, b.d.id.User) || a.d.members.IsGuest(other.RoomID, b.d.id.User) {
 		t.Error("the forged reply put the colleague on a guest list")
 	}

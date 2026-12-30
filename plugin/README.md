@@ -109,6 +109,7 @@ stop.
 | `room-resume` | send this session's turns to its room again, from the next turn |
 | `room-leave` | take this session out of its room, so that it neither sends nor receives; it may rejoin the same room later |
 | `room-invite <peer>` | admit a colleague you know to this room, once you approve it with your passkey on your cogmer page, which the command opens; given a name no colleague of yours has, open the page where one tap of your passkey makes an invitation link for them and shows it, which the room's page also makes with Invite a colleague by link and the same tap; in a cloud session, which makes no link, give this room's address on your hosted machine's page, where you make it |
+| `room-cancel-invite <name>` | cancel an invitation link you made for this room, as its Cancel button on the room's page does, so that the link adds nobody and a reply to it is refused |
 | `room-revoke <peer>` | withdraw a peer's admission to this room, as the Remove button beside them on the room's page does, once you approve it with your passkey on your cogmer page |
 | `room-status` | the room this session is in, and who is in it |
 | `room-log` | the room's conversation so far |

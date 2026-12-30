@@ -128,6 +128,7 @@ const ACTS = {
   leave: "Taking this session out of its room",
   rename: "Renaming a colleague",
   name: "Changing the name colleagues see for you",
+  "cancel-invite": "Cancelling an invitation link you made",
 };
 
 export function signingBytes(r) {
@@ -260,7 +261,7 @@ function shownDigest(r) {
   const b = new Bytes();
   b.str(NS + "/act-shown/v20");
   b.str(r.salt); b.str(typeof r.roomName === "string" ? r.roomName : ""); b.str(typeof r.subjectName === "string" ? r.subjectName : "");
-  b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0);
+  b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0); b.num(r.byWords ? 1 : 0); b.num(r.typed ? 1 : 0);
   return b64u(sha256(b.done()));
 }
 
@@ -309,7 +310,7 @@ export function inviteShownDigest(r) {
   const b = new Bytes();
   b.str(NS + "/link-invite-shown/v24");
   b.str(r.salt); b.str(typeof r.label === "string" ? r.label : "");
-  b.num(r.theirs ? 1 : 0); b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0);
+  b.num(r.theirs ? 1 : 0); b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0); b.num(r.byWords ? 1 : 0); b.num(r.typed ? 1 : 0);
   return b64u(sha256(b.done()));
 }
 
@@ -341,7 +342,7 @@ export async function recordHash(r) {
 // not technical as one line, its name and value with a colon between. site is the domain the page serves,
 // which names who hosts a hosted machine when the record names no user yet. A record may carry, beside
 // its fields, the names the page that asked for it gave: roomName for the room's name, and inviter.
-export async function describe(r, site) {
+export async function describe(r, site, ret) {
   const lines = [];
   const tech = (k, v) => lines.push([k, v, true]);
   if (r.scheme === 21) {
@@ -394,8 +395,7 @@ export async function describe(r, site) {
     // is put to the user as a question whose safe answer is the easier one).
     // A click on the computer's own page, which any program on that computer can also make, is said
     // so too.
-    if (r.fromPage) lines.push(["Warning", "This was asked from your room's page, not in a message you typed, or by a program that can make the page's requests"]);
-    else if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    askedLine(lines, r, site, ret);
     // An invitation by link names the colleague by the name the user gave, never by a key.
     const byLink = r.act === "invite" && !/^(p256|ed25519):/.test(r.subject || "");
     lines.push(["What", byLink ? "Making a link that invites a colleague" : ACTS[r.act]]);
@@ -409,8 +409,7 @@ export async function describe(r, site) {
     // The card says what making the link is for, with the room as the user's own records name it,
     // quoted when a colleague chose its name, and the same warning an act's approval carries when the
     // user's message did not ask for it or a page's click did (D-482).
-    if (r.fromPage) lines.push(["Warning", "This was asked from your room's page, not in a message you typed, or by a program that can make the page's requests"]);
-    else if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    askedLine(lines, r, site, ret);
     lines.push(["What", "Invite someone to " + (r.theirs ? "\u201c" + r.roomName + "\u201d" : r.roomName)]);
     if (r.label) lines.push(["For", r.label]);
     tech("You", r.user);
@@ -435,6 +434,37 @@ export async function describe(r, site) {
     throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
   }
   return lines;
+}
+
+// askedLine says first how an act or an invitation came to be asked for, since the tap is the last moment
+// the user can refuse it (D-482, a request the user's message did not make is put to the user as a
+// question whose safe answer is the easier one): a click on the user's own page, which any program on
+// that computer can also make, an assistant's request no message of the user's made, or an assistant's
+// request on a message of the user's that asked in their own words, or a command the user typed, which a
+// program on the computer could also claim.
+function askedLine(lines, r, site, ret) {
+  if (r.fromPage) lines.push(["", "Asked from " + pageWords(ret, site) + ". If you didn't just click " + clickedButton(r) + ", choose No"]);
+  else if (r.unasked) lines.push(["Warning", "You never typed this, and no message of yours asked for it. Your assistant asked for it"]);
+  else if (r.byWords) lines.push(["Asked", "You did not type this. Your assistant asked for it after a message of yours that asks for it"]);
+  else if (r.typed) lines.push(["", "Asked by a command you typed. If you didn't just type it, choose No"]);
+}
+
+// pageWords names the page of the user's that a click on it sent the user here from, by the address the
+// passkey's answer goes back to: the room's page or the user's own cogmer page on this computer, or the
+// hosted machine's page.
+function pageWords(ret, site) {
+  let u;
+  try { u = new URL(ret); } catch { return "your page"; }
+  if (loopback(ret)) return u.pathname.startsWith("/room/") ? "your room page" : "your cogmer page";
+  if (hostedID(ret, site) !== null) return "the hosted machine's page at " + u.host;
+  return "your page";
+}
+
+// clickedButton is the button on the user's page whose click asks for the act r approves, as the page
+// labels it.
+function clickedButton(r) {
+  if (r.scheme === 24) return "Make the link";
+  return { revoke: "Remove", ack: "Acknowledge", resume: "Resume sharing", rename: "Name them", invite: "Invite" }[r.act] || "the button";
 }
 
 // signedElsewhere is why the page signs record for no page that sends it here, or "" when it may.
@@ -492,6 +522,19 @@ export function hostedName(address) {
 export function hostedID(address, site) {
   const h = hostedName(address);
   return h !== null && h.domain === site ? h.id : null;
+}
+
+// askerWords names the page that sent the user to the signing page in words the user recognizes: their
+// cogmer page on this computer for a loopback address, and a hosted machine's page by its host for a
+// hosted page of the site this signing page serves. Any other page that may be sent a signature is named by its
+// address. The address itself is shown among the technical details either way, since it is where the
+// signature goes.
+export function askerWords(address, site) {
+  if (loopback(address)) return "Your cogmer page on this computer";
+  // Any hosted page of the site may send the user here, so its host is named until the passkey's
+  // answer shows whose it is.
+  if (hostedID(address, site) !== null) return "The hosted machine's page at " + new URL(address).host;
+  try { return "The page at " + new URL(address).host; } catch { return "A page"; }
 }
 
 function loopback(address) {

@@ -185,6 +185,10 @@ type uiState struct {
 	// longer counts, those colleagues, of whom only turns from before then reach the user (D-470, a
 	// room accepts the people its verified members verified).
 	ChainsBroken []uiBroken `json:"chainsBroken,omitempty"`
+	// CutOff says that every colleague still in the room is among those ChainsBroken names, so that
+	// the user's new turns reach nobody there, which the page puts first with what gets them back in
+	// (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them).
+	CutOff bool `json:"cutOff,omitempty"`
 	// Enclave says the room is an enclave (D-374), and Newcomers is each guest admitted to it
 	// whom this machine's user has not acknowledged, from whom the user's turns are held (D-377).
 	Enclave   bool         `json:"enclave,omitempty"`
@@ -306,6 +310,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	st.Guests = d.guestView(store, cur.RoomID)
 	st.HeldBack = d.heldBackView(cur.RoomID, trust)
 	st.ChainsBroken = d.brokenView(cur.RoomID, trust)
+	st.CutOff = d.cutOffIn(cur.RoomID, trust, st.ChainsBroken)
 	if d.members.IsEnclave(cur.RoomID) {
 		st.Enclave, st.Newcomers = true, d.newcomers(cur.RoomID)
 		st.EnclaveNote = d.enclaveViewNote(cur.RoomID)

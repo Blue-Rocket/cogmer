@@ -7,7 +7,7 @@
 // service of this page's domain has the user's passkey sign that a new hosted machine of theirs
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, inviteShownDigest, describe, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, inviteShownDigest, describe, askerWords, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential, signedByUser } from "./hosting.js";
 import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -104,7 +104,8 @@ function card(lines) {
   if (rows.length) {
     const lines = document.createElement("div"); lines.className = "lines";
     for (const [k, v] of rows) {
-      const p = document.createElement("p"); p.textContent = k + ": " + v;
+      // A row with no name is a line of its own, such as the one that says which click asked.
+      const p = document.createElement("p"); p.textContent = k ? k + ": " + v : v;
       lines.append(p);
     }
     c.append(lines);
@@ -673,7 +674,14 @@ async function main() {
     head("Nothing to do here", "Nothing to do: this page is opened by your own cogmer page, which says where to send you back.");
     return;
   }
-  const host = new URL(ret).host;
+  // The page that sent the user here is named in words, and its address, where the signature goes, is
+  // shown among the technical details (D-309, what is shown is what is signed).
+  const asker = askerWords(ret, SITE);
+  const whereTo = () => {
+    const h = document.createElement("h2"); h.textContent = "Where your passkey's answer goes";
+    techRows.append(h, rowsOf([["Page", new URL(ret).origin]]));
+    tech.hidden = false;
+  };
   if (mode === "create") {
     const given = (params.get("name") || "").slice(0, 64);
     const name = given || "cogmer";
@@ -706,7 +714,8 @@ async function main() {
       start("");
       return;
     }
-    head("Make your cogmer passkey", `${host} asks this page to make your cogmer passkey, named ${name}. Then it asks you to confirm that this machine is yours. ${SAVE_ADVICE}`);
+    head("Make your cogmer passkey", `${asker} asks this page to make your cogmer passkey, named ${name}. Then it asks you to confirm that this machine is yours. ${SAVE_ADVICE}`);
+    whereTo();
     go.textContent = "Make my passkey";
   } else if (mode === "sign" && params.get("record")) {
     const record = decodeRecord(params.get("record"));
@@ -736,12 +745,13 @@ async function main() {
         return;
       }
       challenge = await recordHash(both);
-      show([await describe(record, SITE), await describe(retirement, SITE)]);
+      show([await describe(record, SITE, ret), await describe(retirement, SITE, ret)]);
     } else {
       challenge = await recordHash(record);
-      show([await describe(record, SITE)]);
+      show([await describe(record, SITE, ret)]);
     }
-    head("Sign with your passkey", `${host} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
+    head("Sign with your passkey", `${asker} asks your passkey to sign what is shown below. Sign only if you asked for it.`);
+    whereTo();
     go.textContent = "Sign with my passkey";
     // An invitation the user typed in a session comes with what its link carries besides the record, so
     // that this page, which the user is looking at, shows the link once the passkey signs (D-499, making
@@ -762,6 +772,26 @@ async function main() {
       } catch (e) { out.textContent = `The passkey did not sign: ${e.name}: ${e.message}`; }
     };
     go.hidden = false;
+    // A record a click on the user's own page asked for, or one their assistant asked for that no
+    // message of theirs did, puts No first and larger, which signs nothing and goes back, so that the
+    // safe answer is the easy one (D-482, a request the user's message did not make is put to the user
+    // as a question whose safe answer is the easier one).
+    if (record.fromPage || record.unasked) {
+      go.className = "secondary";
+      go.textContent = "Yes, sign with my passkey";
+      stop.className = "primary";
+      stop.textContent = "No";
+      stop.onclick = () => { location.assign(new URL(ret).origin + new URL(ret).pathname); };
+      go.before(stop);
+      stop.hidden = false;
+      stop.focus();
+    } else if (record.typed) {
+      // A command the user typed keeps the passkey's button first, with a No beside it, as its line says.
+      stop.className = "secondary";
+      stop.textContent = "No";
+      stop.onclick = () => { location.assign(new URL(ret).origin + new URL(ret).pathname); };
+      stop.hidden = false;
+    }
     return;
   } else {
     head("Nothing to do here", "Nothing to do: the page that sent you here asked for nothing this page does.");

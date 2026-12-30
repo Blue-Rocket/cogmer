@@ -135,6 +135,9 @@ type Daemon struct {
 	// for (D-482, a request the user's message did not make is put to the user as a question whose
 	// safe answer is the easier one).
 	typedTaken map[string]typedPrompt
+	// lastHost is the host of the session whose prompt this daemon heard last, which the pages name
+	// commands in the form of, so that a Codex user is shown Codex's form.
+	lastHost atomic.Value
 	// linkMessages is each message of a user's that made an invitation link on a command's request,
 	// so that one message makes at most one.
 	linkMessages map[string]time.Time
@@ -544,6 +547,7 @@ func (d *Daemon) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Prompt = withoutHostReminders(req.Prompt)
+	d.lastHost.Store(host.Name())
 	// A new turn begins, so whether the last one ran a command no longer matters (D-209).
 	_ = takeCommandRan(d.homeDirectory(), req.SessionID)
 	// What this session typed last stands only for the turn this prompt begins (D-479).

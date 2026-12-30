@@ -39,6 +39,12 @@ const (
 	actInvite = "invite"
 	actRevoke = "revoke"
 	actForget = "forget"
+	// actCancelInvite cancels an invitation by link the user made, which narrows who may join and so
+	// widens nothing. The command completes it on the user's own message as a name they give does; the
+	// room page's Cancel, which any program on the computer can also press, cancels without it, which
+	// loses an invitation and admits nobody (D-087, the local API requires a header that a web page
+	// cannot send).
+	actCancelInvite = "cancel-invite"
 	// actAck acknowledges a newcomer to an enclave, which sends them the user's turns held back from
 	// them (D-377, in an enclave a guest's turns are held from a newcomer until the guest acknowledges
 	// them). Only a click on a page asks for it, and only the passkey completes it, since it widens who
@@ -50,16 +56,17 @@ const (
 // actCommands are the commands, without the host's prefix, that ask for each act when the user
 // types them.
 var actCommands = map[string][]string{
-	actCreate: {"room-create"},
-	actJoin:   {"room-join"},
-	actResume: {"room-resume"},
-	actLeave:  {"room-leave"},
-	actRename: {"peer-rename"},
-	actName:   {"self-name"},
-	actLink:   {"room-join", "peer-pair"},
-	actInvite: {"room-invite"},
-	actRevoke: {"room-revoke"},
-	actForget: {"peer-forget"},
+	actCreate:       {"room-create"},
+	actJoin:         {"room-join"},
+	actResume:       {"room-resume"},
+	actLeave:        {"room-leave"},
+	actRename:       {"peer-rename"},
+	actName:         {"self-name"},
+	actLink:         {"room-join", "peer-pair"},
+	actInvite:       {"room-invite"},
+	actRevoke:       {"room-revoke"},
+	actForget:       {"peer-forget"},
+	actCancelInvite: {"room-cancel-invite"},
 }
 
 // commandNames are the commands a user types, without the host's prefix, which are those of the
@@ -70,7 +77,7 @@ var commandNames = map[string]bool{
 	"self-restart": true, "self-doctor": true, "peer-list": true, "peer-pair": true, "peer-rename": true,
 	"peer-forget": true, "room-create": true, "room-join": true, "room-leave": true, "room-pause": true,
 	"room-resume": true, "room-list": true, "room-status": true, "room-log": true, "room-invite": true,
-	"room-revoke": true, "room-conflicts": true,
+	"room-revoke": true, "room-conflicts": true, "room-cancel-invite": true,
 }
 
 // actPhrases are the words that ask for an act that names nothing, in the user's own message.
@@ -723,7 +730,7 @@ var commandsThatRunInASession = map[string]bool{
 	"whoami": true, "machines": true, "allow": true, "name": true, "conflicts": true, "peers": true, "pair": true,
 	"forget": true, "rename": true, "rooms": true, "start": true, "create": true, "join": true,
 	"link": true, "leave": true, "pause": true, "resume": true, "guests": true, "invite": true,
-	"revoke": true, "doctor": true, "health": true, "log": true, "stop": true, "where": true,
+	"revoke": true, "cancel-invite": true, "doctor": true, "health": true, "log": true, "stop": true, "where": true,
 }
 
 // offTheRecord is the form at the start of a prompt that holds the whole turn back from the room

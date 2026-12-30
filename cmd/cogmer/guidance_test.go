@@ -16,8 +16,8 @@ var approveWords = regexp.MustCompile(`(?i)\bapprov`)
 // (D-482, a request the user's message did not make is put to the user as a question whose safe
 // answer is the easier one).
 func TestARefusalTellsTheModelToSayPlainlyWhyAndNeverToOfferApproval(t *testing.T) {
-	setHome(t, t.TempDir())
-	text := unaskedRefusal()
+	m := testMembership(t)
+	text := unaskedRefusal(m, "")
 	for _, want := range []string{"did not do this because their own message did not ask for it", "nothing changed", "really meant it", "Do not run it again"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal does not say %q:\n%s", want, text)
