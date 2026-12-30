@@ -212,6 +212,10 @@ func summarize(r Room, st uiState) roomSummary {
 	// a guest the user accepts, verified or vouched for (D-470, a room accepts the people its
 	// verified members verified), whose turns may reach this machine through another's.
 	colleagues, reachable := map[string]bool{}, map[string]bool{}
+	// A colleague the user reached only through a guest whose link broke is unreachable whatever their
+	// machine answers, since new turns no longer pass between them, as the room's list says (D-483, a
+	// guest whose chain a revocation broke is told why by the machines that refuse them).
+	broken := brokenUsers(st.ChainsBroken)
 	for _, p := range st.Peers {
 		if p.Own {
 			continue
@@ -224,7 +228,7 @@ func summarize(r Room, st uiState) roomSummary {
 			continue
 		}
 		colleagues[p.PeerID] = true
-		if p.Online || p.Through {
+		if (p.Online || p.Through) && !broken[p.PeerID] {
 			reachable[p.PeerID] = true
 		}
 	}

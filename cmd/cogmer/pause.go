@@ -400,9 +400,13 @@ func (d *Daemon) handleLocalResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	room, _ := d.members.RoomForSession(sid)
-	id := d.putAct(actRequest{Act: actResume, Session: sid, RoomID: room.RoomID, Asked: true, FromPage: true,
+	sign, err := d.pageActSignURL(actRequest{Act: actResume, Session: sid, RoomID: room.RoomID,
 		SessionShown: d.sessionShown(room.RoomID, sid)})
-	writeJSON(w, map[string]string{"card": id})
+	if err != nil {
+		sharingRefusal(w, http.StatusForbidden, err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"signUrl": sign})
 }
 
 // sessionShown names session sid of room roomID as the room's page does: this machine and the start of

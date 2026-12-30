@@ -23,6 +23,16 @@ func approveCard(t *testing.T, m *machine, p *softPasskey, id string) actResult 
 	return done
 }
 
+// noCards fails the test when any card waits on the machine's page.
+func noCards(t *testing.T, m *machine) {
+	t.Helper()
+	var cards struct{ Acts []actCard }
+	m.local(t, "/act/list", struct{}{}, &cards)
+	if len(cards.Acts) != 0 {
+		t.Fatalf("a click put a card on the page: %+v", cards.Acts)
+	}
+}
+
 // onlyCard is the one card waiting on the machine's page.
 func onlyCard(t *testing.T, m *machine) actCard {
 	t.Helper()
@@ -35,9 +45,9 @@ func onlyCard(t *testing.T, m *machine) actCard {
 }
 
 // A click on the computer's own page that names a colleague names nobody, since any program on the
-// computer can make the page's request: the name waits as a card, and the user's passkey gives it
-// (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes
-// only when their own message in its turn names it).
+// computer can make the page's request: it goes straight to the signing page, puts no card on the page,
+// and the user's passkey gives the name (D-479, an act that starts or widens the user's own sharing, or
+// changes a name they give, completes only when their own message in its turn names it).
 func TestNamingAColleagueFromTheComputersPageWaitsForThePasskey(t *testing.T) {
 	m := newMachine(t)
 	p := newSoftPasskey(t)
@@ -48,14 +58,20 @@ func TestNamingAColleagueFromTheComputersPageWaitsForThePasskey(t *testing.T) {
 	}
 	var res map[string]string
 	m.local(t, "/names/name", namesRequest{Peer: rachel, Name: "Bob"}, &res)
-	if res["card"] == "" || m.d.members.Label(rachel) != "" {
-		t.Fatalf("the click named the colleague, or made no card: %+v, label %q", res, m.d.members.Label(rachel))
+	if res["signUrl"] == "" || m.d.members.Label(rachel) != "" {
+		t.Fatalf("the click named the colleague, or gave no signing page: %+v, label %q", res, m.d.members.Label(rachel))
 	}
-	c := onlyCard(t, m)
-	if c.Heading != "Call "+PeerName(rachel)+" "+quotedName("Bob")+"?" || c.Safe != "Not now" || !strings.Contains(c.Unasked, "a program running on it") {
-		t.Fatalf("the card reads %+v", c)
+	var cards struct{ Acts []actCard }
+	m.local(t, "/act/list", struct{}{}, &cards)
+	if len(cards.Acts) != 0 {
+		t.Fatalf("the click put a card on the page: %+v", cards.Acts)
 	}
-	done := approveCard(t, m, p, res["card"])
+	var rec ActApproval
+	if err := json.Unmarshal(recordOfSignURL(t, res["signUrl"]), &rec); err != nil || !rec.FromPage || rec.Act != actRename {
+		t.Fatalf("the signing page would be asked to approve %+v (%v), want the naming marked as a page's click", rec, err)
+	}
+	var done actResult
+	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, res["signUrl"]), &done)
 	if done.Status != "act" || m.d.members.Label(rachel) != "Bob" {
 		t.Fatalf("the passkey's approval did not name the colleague: %+v, label %q", done, m.d.members.Label(rachel))
 	}
@@ -82,10 +98,11 @@ func TestAnInvitationLinkFromTheComputersOwnAddressNeedsThePasskey(t *testing.T)
 
 	var res linkInviteResponse
 	m.local(t, "/link/invite", linkInviteRequest{Room: room.RoomID, Name: "Ben"}, &res)
-	if res.Card == "" || res.SignURL != "" || waiting() != 0 {
-		t.Fatalf("the page's click made a link, or no card: %+v, %d waiting", res, waiting())
+	if res.SignURL == "" || waiting() != 0 {
+		t.Fatalf("the page's click made a link, or gave no signing page: %+v, %d waiting", res, waiting())
 	}
-	done := approveCard(t, m, p, res.Card)
+	var done actResult
+	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, res.SignURL), &done)
 	if !isLinkArg(done.Link, linkKindInvitation) || waiting() != 1 || mustParseLink(t, done.Link).approvedBy(m.d.id.User) != nil {
 		t.Fatalf("the passkey's approval did not make the link: %+v, %d waiting", done, waiting())
 	}
@@ -113,13 +130,15 @@ func TestAnInvitationLinkFromTheComputersOwnAddressNeedsThePasskey(t *testing.T)
 	if _, err := m.d.members.spendMessage(sid, userMessage{ID: "claude:u2"}, actInvite); err != nil {
 		t.Fatal(err)
 	}
+	// The invitation is listed on the room's page as soon as its record goes to the signing page, so that
+	// one made from a session can be cancelled there whether or not the user comes back.
 	out := ask()
-	if out.SignURL == "" || waiting() != 1 {
+	if out.SignURL == "" || waiting() != 2 {
 		t.Fatalf("a command whose turn's message asked got %+v, %d waiting", out, waiting())
 	}
 	var rec LinkInvite
-	if err := json.Unmarshal(recordOfSignURL(t, out.SignURL), &rec); err != nil || rec.Unasked || rec.FromPage || rec.Label != "Cal" || rec.Room != room.RoomID {
-		t.Fatalf("the typed request's record is %+v (%v), want Cal's invitation to the room with no warning", rec, err)
+	if err := json.Unmarshal(recordOfSignURL(t, out.SignURL), &rec); err != nil || rec.Unasked || rec.FromPage || !rec.ByWords || rec.Label != "Cal" || rec.Room != room.RoomID {
+		t.Fatalf("the request's record is %+v (%v), want Cal's invitation to the room, asked in the user's words", rec, err)
 	}
 	if again := ask(); again.SignURL != "" {
 		t.Fatalf("one message asked for a second link: %+v", again)
@@ -221,7 +240,7 @@ func TestACardIsCalmOnlyWhenTheDaemonReadsTheUsersMessageAskingForTheAct(t *test
 }
 
 // A click on the computer's own page that acknowledges a newcomer to an enclave sends them nothing:
-// it waits as a card, and only the user's passkey releases the turns held from them (D-478, an act
+// it goes straight to the signing page, and only the user's passkey releases the turns held from them (D-478, an act
 // that changes who may read a room or whom the user knows completes only on the user's passkey or a
 // colleague's own act).
 func TestAcknowledgingANewcomerFromTheComputersPageWaitsForThePasskey(t *testing.T) {
@@ -249,13 +268,8 @@ func TestAcknowledgingANewcomerFromTheComputersPageWaitsForThePasskey(t *testing
 	if page.Status != "sign" || len(b.d.members.Pending(room.RoomID)) != 1 {
 		t.Fatalf("the click acknowledged the newcomer, or did not go to the passkey: %+v", page)
 	}
-	// The click is not a message the user typed, so the card and the signing page say that the page,
-	// or a program that can make its requests, asked.
-	card := onlyCard(t, bm)
-	if !strings.HasPrefix(card.Heading, "Share your turns in "+room.RoomName+" with ") || card.Safe != "Not now" ||
-		!strings.Contains(card.Unasked, "a program running on it") {
-		t.Fatalf("the card reads %+v", card)
-	}
+	// The click goes straight to the signing page, which is told a click asked, and puts no card here.
+	noCards(t, bm)
 	raw, _ := json.Marshal(page.Record)
 	var rec ActApproval
 	if json.Unmarshal(raw, &rec) != nil || !rec.FromPage || rec.Act != actAck {
@@ -309,14 +323,14 @@ func TestTheSigningPageKnowsEveryActACardPutsToThePasskey(t *testing.T) {
 		}
 	}
 	for _, act := range acts {
-		if !regexp.MustCompile(`(?m)^\s+` + regexp.QuoteMeta(act) + `: "`).Match(b) {
+		if !regexp.MustCompile(`(?m)^\s+"?` + regexp.QuoteMeta(act) + `"?: "`).Match(b) {
 			t.Errorf("the signing page's acts do not include %q, so its card could never be approved", act)
 		}
 	}
 }
 
 // Removing a guest from the room's page removes nobody until the user's passkey approves the removal,
-// and the card and the signing page say that a click, not a message the user typed, asked for it
+// and the signing page is told that a click, not a message the user typed, asked for it
 // (D-478, an act that changes who may read a room or whom the user knows completes only on the user's
 // passkey or a colleague's own act).
 func TestRemovingAGuestFromTheRoomsPageWaitsForThePasskey(t *testing.T) {
@@ -348,10 +362,7 @@ func TestRemovingAGuestFromTheRoomsPageWaitsForThePasskey(t *testing.T) {
 	if page.Status != "sign" || page.SignURL == "" || !admitted() {
 		t.Fatalf("the click removed the guest, or did not go to the passkey: %+v", page)
 	}
-	card := onlyCard(t, am)
-	if card.Act != actRevoke || !strings.Contains(card.Unasked, "a program running on it") {
-		t.Fatalf("the card reads %+v", card)
-	}
+	noCards(t, am)
 	raw, _ := json.Marshal(page.Record)
 	var rec ActApproval
 	if json.Unmarshal(raw, &rec) != nil || !rec.FromPage || rec.Act != actRevoke || rec.Subject != ben.id {
@@ -378,14 +389,12 @@ func TestAnApprovalSignedSecondsAfterItWasAskedForCompletesTheAct(t *testing.T) 
 	}
 	var res map[string]string
 	m.local(t, "/names/name", namesRequest{Peer: rachel, Name: "Bob"}, &res)
-	var page passkeyPage
-	m.local(t, "/act/approve", map[string]string{"id": res["card"]}, &page)
-	if page.Status != "sign" {
-		t.Fatalf("approving the card did not lead to the passkey: %+v", page)
+	if res["signUrl"] == "" {
+		t.Fatalf("the click did not lead to the passkey: %+v", res)
 	}
 	time.Sleep(1100 * time.Millisecond)
 	var done actResult
-	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &done)
+	m.local(t, "/identity/passkey/signed", signedFromURL(t, p, res["signUrl"]), &done)
 	if done.Status != "act" || m.d.members.Label(rachel) != "Bob" {
 		t.Fatalf("a passkey answering after a second did not complete the act: %+v", done)
 	}

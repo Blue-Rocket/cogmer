@@ -800,6 +800,43 @@ func (s *Store) lastTurnTimes(room string) map[string]time.Time {
 
 // DeliveredEventIDs is every event any session on this machine has been confirmed to
 // hold, for a view that says which turns the model has been given.
+// deliveredTurnAuthorsNaming is each user other than self whose turn in room was given to session and
+// holds every one of names as words, newest turn first, each once. It reads the newest turns given to
+// the session, since a card asks about the turn the session is in.
+func (s *Store) deliveredTurnAuthorsNaming(room, session, self string, names []string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT peer_id, content FROM events
+		WHERE room_id = ? AND peer_id != ? AND content IS NOT NULL
+		  AND event_id IN (SELECT event_id FROM session_delivered WHERE origin_session_id = ?)
+		ORDER BY timestamp DESC LIMIT 200`, room, self, session)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	seen := map[string]bool{}
+	for rows.Next() {
+		var peer, content string
+		if err := rows.Scan(&peer, &content); err != nil {
+			return nil, err
+		}
+		if seen[peer] {
+			continue
+		}
+		all := true
+		for _, n := range names {
+			if strings.TrimSpace(n) == "" || !containsWords(content, n) {
+				all = false
+				break
+			}
+		}
+		if all {
+			seen[peer] = true
+			out = append(out, peer)
+		}
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) DeliveredEventIDs() (map[string]bool, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT event_id FROM session_delivered`)
 	if err != nil {

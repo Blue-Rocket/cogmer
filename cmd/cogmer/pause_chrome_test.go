@@ -114,6 +114,7 @@ func TestChromeTheComputersPagePausesTheSessionFromItsLatestTurnAndResumesItFrom
 	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
 	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
 	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
+	catchSigning(t, b)
 	b.waitFor("the room's turns", `document.body.innerText.includes("A COLLEAGUE'S LATER TURN")`)
 
 	const standing = `document.getElementById('standing').innerText`
@@ -171,6 +172,7 @@ func TestChromeASessionWithNoTurnYetIsPausedFromTheLineUnderTheRoomsName(t *test
 	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
 	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
 	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
+	catchSigning(t, b)
 	const standing = `document.getElementById('standing').innerText`
 	line := "Sharing: your session on " + r.d.thisMachineName() + ", which has shared no turn yet."
 	b.waitFor("the session's line with Pause sharing", standing+`.includes(`+jsString(line)+`) && !!document.querySelector('#standing button.pause') && `+
@@ -363,6 +365,7 @@ func TestChromeEveryDeliberateClickOnResumeSharingResumesTheSession(t *testing.T
 	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
 	b := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
 	b.open(local.URL + "/room/" + url.PathEscape(r.room.RoomName))
+	catchSigning(t, b)
 	b.waitFor("the Pause sharing button", `document.querySelectorAll('#feed button.pause').length === 1`)
 
 	const top = `document.querySelector('#standing button.resume')`

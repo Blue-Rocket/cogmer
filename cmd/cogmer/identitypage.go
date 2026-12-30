@@ -150,6 +150,9 @@ type machineView struct {
 }
 
 type identityState struct {
+	// Codex says the session this daemon heard from last runs in Codex, so that the page names
+	// commands in Codex's form first.
+	Codex       bool   `json:"codex,omitempty"`
 	HasUser     bool   `json:"hasUser"`
 	User        string `json:"user,omitempty"`
 	UserName    string `json:"userName,omitempty"`
@@ -335,13 +338,19 @@ func hostname() string {
 	return sanitizeName(h)
 }
 
+// codexLast reports whether the session this daemon heard a prompt from last runs in Codex.
+func (d *Daemon) codexLast() bool {
+	h, _ := d.lastHost.Load().(string)
+	return h == "codex"
+}
+
 func (d *Daemon) handleIdentityState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d.identityState())
 }
 
 func (d *Daemon) identityState() identityState {
 	id := d.id
-	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isTask()}
+	st := identityState{Hostname: hostname(), Machine: id.PeerID, Domain: d.domain(), Cloud: d.isTask(), Codex: d.codexLast()}
 	st.Kind = machineKind(runtime.GOOS, st.Cloud || hostingStamp(d.homeDirectory()) != "")
 	st.WakeHost, st.RelayHost = wakeHostOf(d.domain()), relayHostOf(relayBaseURL(d.domain()))
 	st.Install = d.domainDistribution().install()

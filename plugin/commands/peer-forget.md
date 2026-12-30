@@ -21,21 +21,17 @@ If the section above shows cogmer's output, run nothing.
 
 ## Your task
 
-Forgetting a colleague completes only when the user approves it with their passkey, on their own
-page, which the output says it opened or gives the address of. Say so in a line, give an address
-whole, on a line of its own, and do not say the colleague was forgotten: nothing has changed until
-the user approves. If the output says it was not done, relay that and stop.
+Forgetting a colleague completes only when the user confirms it with their passkey, on the page the
+output says it opened or gives the address of. Say so in a line, give an address whole, on a line of
+its own, and do not say the colleague was forgotten: nothing has changed until the user confirms. If
+the output says it was not done, relay that and stop.
 
-Once approved, forgetting discards the colleague's identity on every one
-of the user's machines, so the user's machines stop recognizing them and their turns
-stop reaching the user, since a colleague the user does not know is unverified, unless
-colleagues the user verified verified them in that room, in which case their turns still arrive
-and they are shown as let in through those colleagues. It leaves every room's guest list as it
-is, and the other guests keep working with them. Revoking them from a room, with
-`/cogmer:room-revoke`, is what takes them out of it for everyone.
-Inviting them again with `/cogmer:room-invite` gives a new invitation link, and once
-the two of you confirm it and its reply they are known and verified again, and a guest
-of every room they were never revoked from.
+Describe what forgetting would change only from the lines under "What is true now" in the output,
+which come from cogmer's records at this moment, and never from what you remember of the room: who is
+a guest, who was removed and whom the user reaches through whom may have changed since. If the output
+has no such lines, the colleague is in no room this machine holds.
 
-To remove somebody from one room while still knowing them, that is
-`/cogmer:room-revoke`.
+Once confirmed, the user's machines stop recognizing the colleague, and their turns stop reaching
+the user unless a colleague the user verified verified them in that room. Forgetting changes no
+room's guest list. To work with them again, the user invites them by link with
+`/cogmer:room-invite`, as they would someone new.

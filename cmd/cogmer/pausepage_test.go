@@ -33,7 +33,7 @@ func (r *pauseRig) sharingClick(path, roomID, handle string, header bool, origin
 }
 
 // resumeOnPage clicks Resume sharing on the computer's page for the session handle names, checks that
-// the click alone resumed nothing and made a card, and approves the card as the user's passkey would,
+// the click alone resumed nothing and gave the signing page, and approves it as the user's passkey would,
 // through what the daemon does once the passkey signs (D-479, an act that starts or widens the user's
 // own sharing, or changes a name they give, completes only when their own message in its turn names it).
 func (r *pauseRig) resumeOnPage(handle string) {
@@ -44,15 +44,21 @@ func (r *pauseRig) resumeOnPage(handle string) {
 	}
 	was := r.d.members.SessionPaused(sid)
 	code, body := r.sharingClick("/room/session/resume", r.room.RoomID, handle, true, "")
-	var res struct{ Card string }
-	if code != http.StatusOK || json.Unmarshal([]byte(body), &res) != nil || res.Card == "" {
+	var res struct {
+		SignURL string `json:"signUrl"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &res) != nil || res.SignURL == "" {
 		r.t.Fatalf("the page's resume was answered %d %s", code, body)
 	}
 	if r.d.members.SessionPaused(sid) != was {
 		r.t.Fatal("the click alone changed the session")
 	}
 	r.d.acts.mu.Lock()
-	r.d.acts.drop(res.Card)
+	for _, a := range append([]*pendingAct(nil), r.d.acts.acts...) {
+		if a.Req.Act == actResume && a.Req.FromPage && a.Req.Session == sid {
+			r.d.acts.drop(a.ID)
+		}
+	}
 	r.d.acts.mu.Unlock()
 	if _, err := r.d.resumeFromPage(sid); err != nil {
 		r.t.Fatal(err)

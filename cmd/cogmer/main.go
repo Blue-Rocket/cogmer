@@ -136,6 +136,8 @@ func main() {
 		runInvite(os.Args[2:])
 	case "revoke":
 		runRevoke(os.Args[2:])
+	case "cancel-invite":
+		runCancelInvite(os.Args[2:])
 	case "doctor":
 		runDoctorCommand(os.Args[2:])
 	case "health":
@@ -406,7 +408,7 @@ func bindInvokingSession(m *Membership, r Room) {
 		}
 		log.Fatalf("%v", err)
 	}
-	fmt.Printf("this session is now in %s.\n", r.RoomName)
+	fmt.Printf("this session is now in %s. From the next message on, its turns are shared with the room.\n", r.RoomName)
 	if h, err := currentHost(); err == nil && h != nil {
 		h.Preflight(r.RoomName)
 	}
@@ -1336,8 +1338,15 @@ func runRooms() {
 		if len(waiting.Made) > 0 {
 			fmt.Println("\ninvited by link, open until you confirm a reply or cancel the invitation:")
 			for _, w := range waiting.Made {
-				fmt.Printf("  %-24s %s\n", w.RoomName, w.For)
+				// One made from a session whose passkey's answer never came back here may or may not
+				// have been confirmed on the signing page; this machine cannot tell, so it says so.
+				note := ""
+				if w.Unconfirmed {
+					note = "  (made from a session; if the passkey confirmed it, its link exists)"
+				}
+				fmt.Printf("  %-24s %s%s\n", w.RoomName, w.For, note)
 			}
+			fmt.Println(commandText("To cancel one, send /cogmer:room-cancel-invite <name> in the room's session, or use its Cancel button on the room's page."))
 		}
 	})
 }
@@ -2169,6 +2178,60 @@ func runRevoke(args []string) {
 		if !gatePasskey(m, id, actRequest{Act: actRevoke, RoomID: r.RoomID, Peer: pid}, args[0]) {
 			os.Exit(1)
 		}
+	})
+}
+
+// runCancelInvite cancels the invitation by link the user made to the session's room for a colleague
+// they call by the name given, so that its link adds nobody and a reply to it is refused, as the
+// room's page's Cancel does. The command completes on the user's own message (D-479, an act that starts
+// or widens the user's own sharing, or changes a name they give, completes only when their own message
+// in its turn names it), so that a colleague's text steering the assistant does not cancel an invitation
+// through it.
+func runCancelInvite(args []string) {
+	if len(args) == 0 {
+		log.Fatal(commandText("usage: /cogmer:room-cancel-invite <name>   (from inside the session that is in the room)"))
+	}
+	withMembership(func(m *Membership, _ *Identity) {
+		r := roomToChange(m)
+		name := sanitizeName(joinedArgs(args))
+		var waiting struct {
+			Made []linkWaiting `json:"made"`
+		}
+		if err := postLocal("/link/waiting", struct{}{}, &waiting); err != nil {
+			fmt.Printf("Not done: the daemon did not answer (%v).\n", err)
+			os.Exit(1)
+		}
+		var found []linkWaiting
+		var open []string
+		for _, w := range waiting.Made {
+			if w.Room != r.RoomID {
+				continue
+			}
+			open = append(open, quotedName(w.For))
+			if strings.EqualFold(w.For, name) {
+				found = append(found, w)
+			}
+		}
+		if len(found) == 0 {
+			if len(open) == 0 {
+				fmt.Printf("Nothing to cancel: no invitation by link to %s is open.\n", r.RoomName)
+			} else {
+				fmt.Printf("Nothing to cancel: no open invitation to %s is for %s. The open ones are for %s.\n", r.RoomName, quotedName(name), strings.Join(open, ", "))
+			}
+			return
+		}
+		if gateWords(m, actRequest{Act: actCancelInvite, RoomID: r.RoomID, Operand: name}, joinedArgs(args)) == refused {
+			os.Exit(1)
+		}
+		for _, w := range found {
+			var res identityResult
+			if err := postLocal("/link/cancel", map[string]string{"invitation": w.Invitation}, &res); err != nil || res.Error != "" {
+				fmt.Printf("Not done: the invitation for %s was not cancelled: %s.\n", quotedName(w.For), firstNonEmpty(res.Error, fmt.Sprint(err)))
+				os.Exit(1)
+			}
+		}
+		fmt.Printf("Cancelled the invitation to %s for %s. Its link now adds nobody, and a reply to it is refused.\n", r.RoomName, quotedName(found[0].For))
+		fmt.Printf("%s's page can't tell, so let them know yourself if they have the link.\n", quotedName(found[0].For))
 	})
 }
 

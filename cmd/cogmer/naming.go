@@ -540,8 +540,12 @@ func (d *Daemon) handleLocalNamesName(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"error": "give them a name"})
 		return
 	}
-	id := d.putAct(actRequest{Act: actRename, Peer: req.Peer, Operand2: name, Asked: true, FromPage: true})
-	writeJSON(w, map[string]string{"status": "card", "card": id})
+	sign, err := d.pageActSignURL(actRequest{Act: actRename, Peer: req.Peer, Operand2: name})
+	if err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]string{"status": "sign", "signUrl": sign})
 }
 
 // nameFromPage gives the colleague peer the name name once the user's passkey approved the card a

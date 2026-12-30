@@ -34,7 +34,7 @@ var errNoPendingCall = errors.New("no call of this command is running in this se
 var actSubcommands = map[string][]string{
 	actCreate: {"create"}, actJoin: {"join"}, actResume: {"resume"}, actLeave: {"leave"},
 	actRename: {"rename"}, actName: {"name"}, actLink: {"join", "pair", "link"},
-	actInvite: {"invite"}, actRevoke: {"revoke"}, actForget: {"forget"},
+	actInvite: {"invite"}, actRevoke: {"revoke"}, actForget: {"forget"}, actCancelInvite: {"cancel-invite"},
 }
 
 // runsCommand reports whether a shell command line runs cogmer with one of subs: a word naming cogmer's

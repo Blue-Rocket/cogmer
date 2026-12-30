@@ -21,9 +21,11 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -451,31 +453,37 @@ func (m *box) invite(session, who string) string {
 	t := m.c.t
 	t.Helper()
 	out := m.mustCLI(session, "invite", who)
-	if !strings.Contains(out, "approve it with your passkey") {
+	if !strings.Contains(out, "confirm it with your passkey") {
 		t.Fatalf("%s: the invitation of %s does not wait for the passkey:\n%s", m.name, who, out)
 	}
-	return m.approveActs()
+	return m.approveActs(out)
 }
 
-// approveActs approves, with the user's passkey, the act waiting on the user's page, and returns what
-// the page says once it is done.
-func (m *box) approveActs() string {
+// approveActs approves, with the user's passkey, the act a command the user typed opened the signing
+// page for, whose address the command's output out gives, and returns what the page says once it is
+// done. A command the user types puts no card on the page (D-482, a request the user's message did not
+// make is put to the user as a question whose safe answer is the easier one).
+func (m *box) approveActs(out string) string {
 	t := m.c.t
 	t.Helper()
 	if m.passkey == nil {
 		t.Fatalf("%s's user has no passkey to approve with", m.name)
 	}
-	var cards struct{ Acts []actCard }
-	m.mustPost("/act/list", struct{}{}, &cards)
-	if len(cards.Acts) == 0 {
-		t.Fatalf("%s: nothing waits on the user's page", m.name)
+	var signURL string
+	for _, line := range strings.Split(out, "\n") {
+		if l := strings.TrimSpace(line); strings.HasPrefix(l, "https://sign.") && strings.Contains(l, "record=") {
+			signURL = l
+		}
 	}
-	var page passkeyPage
-	m.mustPost("/act/approve", map[string]string{"id": cards.Acts[0].ID}, &page)
-	if page.Status != "sign" {
-		t.Fatalf("%s: approving gave %+v", m.name, page)
+	u, err := url.Parse(signURL)
+	if signURL == "" || err != nil {
+		t.Fatalf("%s: the command gave no signing page's address:\n%s", m.name, out)
 	}
-	raw, _ := json.Marshal(page.Record)
+	frag, _ := url.ParseQuery(u.Fragment)
+	raw, err := base64.RawURLEncoding.DecodeString(frag.Get("record"))
+	if err != nil {
+		t.Fatalf("%s: the signing page's address carries no record: %s", m.name, signURL)
+	}
 	var rec ActApproval
 	_ = json.Unmarshal(raw, &rec)
 	h := rec.Hash()

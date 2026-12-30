@@ -769,6 +769,14 @@ func TestAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemBackIn(t *
 		strings.Join(st.ChainsBroken[0].RevokedBy, ",") != "Tara" {
 		t.Errorf("Dev's page says of the broken chain %+v", st.ChainsBroken)
 	}
+	// Dev reaches nobody in the room now, which his page puts first, and the room's count of colleagues
+	// reachable agrees with the list, counting neither Tara nor Ben.
+	if !st.CutOff {
+		t.Error("Dev's page does not say he is cut off from the room")
+	}
+	if s := summarize(c.room, st); s.Reachable != 0 {
+		t.Errorf("Dev's room counts %d of %d colleagues reachable while every one is beyond the broken link", s.Reachable, s.Colleagues)
+	}
 	// Dev is told what broke the chain, and not the guess that a refusal usually means he was
 	// removed, even once a machine that never accepted him refuses him too.
 	c.dev.d.noteRoomRefused(c.room.RoomID)
@@ -784,7 +792,8 @@ func TestAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemBackIn(t *
 		got, _ := hookPost(t, c.dev.d, "/hook/prompt", promptReq{Host: "claude", SessionID: "devs", PromptID: id, Prompt: "is everyone still getting what I write?", CWD: "/tmp"})["context"].(string)
 		return got
 	}
-	if got := prompt("p1"); !strings.Contains(got, `"Tara" removed "Cleo" from this session's room`) || !strings.Contains(got, "this session's turns do not reach") {
+	if got := prompt("p1"); !strings.Contains(got, `"Tara" removed "Cleo" from this session's room`) || !strings.Contains(got, "Your user is cut off from this session's room") ||
+		!strings.Contains(got, "Do not tell your user that any message of theirs since then reached anyone") || !strings.Contains(got, "to invite them by link") {
 		t.Errorf("Dev's session was not told that the chain broke:\n%s", got)
 	}
 	if got := prompt("p2"); strings.Contains(got, `removed "Cleo"`) {
@@ -803,6 +812,14 @@ func TestAGuestCutOffByARevocationIsToldWhyAndAnInvitationLinkLetsThemBackIn(t *
 	}
 	if len(bst.ChainsBroken) != 1 || bst.ChainsBroken[0].Through != "Cleo" || strings.Join(bst.ChainsBroken[0].Names, ",") != "Dev" {
 		t.Errorf("Ben's page says of the broken chain %+v", bst.ChainsBroken)
+	}
+	if bst.CutOff {
+		t.Error("Ben's page says he is cut off, though he still reaches Tara")
+	}
+	for _, g := range bst.Guests {
+		if g.PeerID == c.cleoU.id && g.ChainBroke {
+			t.Errorf("Ben's list says Cleo, whom Tara removed, was reached through a link that broke: %+v", g)
+		}
 	}
 
 	// Tara invites Dev by link. Dev holds the room already, and his page gives the reply until Tara
