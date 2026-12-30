@@ -24,8 +24,7 @@ import (
 // A removal goes ahead at once. When the user says the machine they removed is in their hands,
 // the machine whose page made the removal then asks the removed machine to erase its private key,
 // each time it tries the machine, until the machine acknowledges, at the intervals and for at most
-// the week of failed attempts that bound a record (D-268, a record is owed to no removed machine
-// and for no more than a week of failed attempts). The request is signed by the asking machine's
+// the week of failed attempts that bound a record (D-268, a record is owed to no removed machine and for a bounded run of failed attempts). The request is signed by the asking machine's
 // key and carries the notice that removes the receiver, so that only the user's passkey can have a
 // machine erase its key. Whether or when the machine answers changes neither the notice nor any
 // cutoff.
@@ -510,7 +509,7 @@ func (d *Daemon) checkEraseHandOff(req selfListsRequest, r *http.Request) error 
 // custody record is filed with the domain's copy of chains) and acknowledged by every colleague and
 // each of the user's other machines it is owed to, or given up on for any of them after the week of
 // failed attempts (D-252, a removed machine the user holds is asked to erase its key when it next
-// answers; D-268, a record is owed to no removed machine and for no more than a week of failed
+// answers) (D-268, a record is owed to no removed machine and for a bounded run of failed
 // attempts). Each of those is a row of identity_push for the notice. Until then it keeps the key,
 // which each delivery to a machine needs. It reports whether it erased the key.
 func (d *Daemon) eraseOnceDelivered() bool {

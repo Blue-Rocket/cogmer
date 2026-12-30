@@ -196,8 +196,7 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 	d.nudges.notePolled(req.Endpoint)
 	// A machine that asked for the room and was admitted has joined it, so it is a
 	// sync target from now on, and a machine of a guest that never asked is not
-	// (D-103, a room's sync targets are the machines from which a session has joined
-	// it). A machine that asks for outlines holds the room's structure, and no session there
+	// (D-103, an address belongs to a machine and is stored in one place). A machine that asks for outlines holds the room's structure, and no session there
 	// joined it, so it is recorded as a structure holder, which is asked only for the room's
 	// structure and never nudged (D-442). A machine that asks a structure holder whole is one
 	// of the user's machines that holds the room's turns, which the user's lists name.
@@ -581,8 +580,7 @@ func (d *Daemon) heldRooms() ([]Room, error) {
 }
 
 // roomAddresses is every address a room is asked of: for a room whose turns this machine holds,
-// the machines that joined it (D-103, a room's sync targets are the machines from which a session
-// has joined it) and the user's machines that hold its structure apart from its turns, and
+// the machines that joined it (D-103, an address belongs to a machine and is stored in one place) and the user's machines that hold its structure apart from its turns, and
 // for a room held here only for its structure, the user's machines alone (structureAddresses).
 func (d *Daemon) roomAddresses(r Room) []string {
 	var out []string

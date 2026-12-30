@@ -7,7 +7,7 @@
 // service of this page's domain has the user's passkey sign that a new hosted machine of theirs
 // runs on a computer the domain hosts, and gets the signature back (D-439).
 
-import { b64u, unb64u, recordHash, describe, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
+import { b64u, unb64u, recordHash, describe, timeAllowed, returnAllowed, accountReturnAllowed, hostedJoinTemplate, hostedID, hostedName, signInAllowed, signedElsewhere, siteOf, wakeHostOf, relayHostOf, userFromSPKI, completeTemplate, firstRun, restore, approval, pageAddress, boundToThisComputer } from "./record.js";
 import { hostedPageOfUser, userOfCredential } from "./hosting.js";
 import { remember, known, unanswered, pendingTaskRecord, pendingApproval, pendingAccept, pendingAccepted, pendingLink } from "./memory.js";
 import { checkTaskAsk } from "./cloud-task.js";
@@ -680,6 +680,10 @@ async function main() {
     }
     if (!signInAllowed(record, ret)) {
       head("Nothing to do here", "Nothing to do: this asks to sign you in to a page other than the one that sent you here.");
+      return;
+    }
+    if (!timeAllowed(record)) {
+      head("Nothing to do here", "Nothing to do: the time on this request is more than an hour from this computer's clock. Check the clock, then start again from your page.");
       return;
     }
     // A restored machine's page sends the custody record of its new key with the retirement of its

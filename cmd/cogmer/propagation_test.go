@@ -695,9 +695,8 @@ func TestARevokedMachineStopsServingTheRoom(t *testing.T) {
 	}
 }
 
-// A record is owed to no removed machine and for no more than a week of failed attempts
-// (D-268, a record is owed to no removed machine and for no more than a week of failed
-// attempts).
+// A record is owed to no removed machine and for a bounded run of failed attempts
+// (D-268, a record is owed to no removed machine and for a bounded run of failed attempts).
 func TestARemovedMachineIsOwedNothingAndWhatWasOwedItIsDropped(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keep := b.d.id.PeerID

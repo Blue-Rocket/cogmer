@@ -132,9 +132,7 @@ func (d *Daemon) custodySigned() {
 	d.restoredAwaiting()
 	d.notify()
 	// On a restored machine every attempt so far was refused for want of the record, not for want
-	// of the receiver, so each record owed starts its week again (D-268, a record is owed to no
-	// removed machine and for no more than a week of failed attempts; D-419, a machine given a new
-	// key after a restore waits for its user's passkey to sign where it runs) and is due now.
+	// of the receiver, so each record owed starts its run of attempts again (D-268, a record is owed to no removed machine and for a bounded run of failed attempts) (D-419, a machine given a new key after a restore waits for its user's passkey to sign where it runs) and is due now.
 	if restored {
 		if err := d.members.retryPushesNow(); err != nil {
 			log.Printf("identity: the records owed were not made due: %v", err)

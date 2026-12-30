@@ -62,13 +62,18 @@ type GuestEvent struct {
 	// knows Subject only through the vouch is shown them by.
 	Name string
 	// Verification, on a GuestVouch, names the confirmation of a link that the vouch rests on, by
-	// the reference a forgetting names it with.
+	// the reference a forgetting names it with, and VerifiedAt is the time the link's page put on
+	// that confirmation.
 	Verification string
+	VerifiedAt   int64
 	// Withdraws, on a GuestVouch that withdraws its author's vouches for Subject, names the
 	// verifications of Subject that the author's passkey-approved forgetting undid; a vouch of the
 	// author's for Subject resting on one of them counts for nobody (D-470, a room accepts the people
-	// its verified members verified).
-	Withdraws []string
+	// its verified members verified). WithdrawsThrough is the time the forgetting's approval carries:
+	// a vouch of the author's for Subject resting on a verification confirmed before it counts
+	// for nobody either (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
+	Withdraws        []string
+	WithdrawsThrough int64
 }
 
 type GuestList struct {
@@ -394,7 +399,11 @@ func resolveGuests(room string, events []GuestEvent) (*GuestList, int) {
 		// fixed when the room was made (D-490, a room's founding counts whatever the cutoff of the
 		// machine that signed it).
 		foundsRoom := e.Kind == GuestInvite && e.Author == e.Subject && founds(e.Author, e.Nonce, e.Enclave, e.Custodians, room)
-		if len(slot[place{e.Machine, e.Sequence}]) > 1 && !foundsRoom {
+		// A withdrawal of a vouch counts though another change shares its sequence, since it carries
+		// the forgetting its author's passkey approved and only takes vouches away (D-470, a room
+		// accepts the people its verified members verified).
+		withdraws := e.Kind == GuestVouch && len(e.Withdraws) > 0
+		if len(slot[place{e.Machine, e.Sequence}]) > 1 && !foundsRoom && !withdraws {
 			discard(e, "a change that shares its machine's sequence with a different change, so it counts for nobody (D-027, a sequence conflict is quarantined)")
 			continue
 		}
@@ -549,14 +558,23 @@ func countedVouches(vouches []GuestEvent, admitted map[string]bool) []GuestEvent
 	})
 	// A withdrawal counts whoever is on the list, since it only takes vouches away, and is no vouch.
 	withdrawn := map[string]bool{}
+	through := map[string]int64{}
 	for _, e := range vouches {
+		if len(e.Withdraws) == 0 {
+			continue
+		}
 		for _, r := range e.Withdraws {
 			withdrawn[e.Author+"\x00"+e.Subject+"\x00"+r] = true
 		}
+		pair := e.Author + "\x00" + e.Subject
+		through[pair] = max(through[pair], e.WithdrawsThrough)
 	}
 	var out []GuestEvent
 	for _, e := range vouches {
 		if len(e.Withdraws) > 0 || withdrawn[e.Author+"\x00"+e.Subject+"\x00"+e.Verification] {
+			continue
+		}
+		if t, ok := through[e.Author+"\x00"+e.Subject]; ok && e.VerifiedAt < t {
 			continue
 		}
 		if admitted[e.Author] && admitted[e.Subject] {

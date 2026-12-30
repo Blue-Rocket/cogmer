@@ -372,8 +372,7 @@ func (d *Daemon) identityState() identityState {
 // identitySteps is where this machine's user stands in making a room, inviting a colleague and letting
 // them in. A colleague counts once their user is on the guest list of one of this machine's rooms,
 // whether a link or pairing put them there, and has joined once a machine of theirs has, which this
-// machine records when that machine's request for the room passes admission (D-103, a room's sync
-// targets are the machines from which a session has joined it).
+// machine records when that machine's request for the room passes admission (D-103, an address belongs to a machine and is stored in one place).
 func (d *Daemon) identitySteps(now time.Time) nextStepView {
 	// A room the default keeps with no session here is no step the user took on this machine
 	// (D-443, the user's first machine is their default machine until the user designates another).

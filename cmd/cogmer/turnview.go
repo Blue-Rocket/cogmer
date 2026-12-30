@@ -386,8 +386,7 @@ type uiGuest struct {
 	// of another domain (D-380).
 	Disclosure *disclosure `json:"disclosure,omitempty"`
 	// Joined says a machine of the guest has joined the room, which this machine records when that
-	// machine's request for the room passes admission (D-103, a room's sync targets are the machines
-	// from which a session has joined it and the default machine of each guest), so that the view
+	// machine's request for the room passes admission (D-103, an address belongs to a machine and is stored in one place), so that the view
 	// tells a guest let in and not yet joined from one whose machine has.
 	Joined bool `json:"joined,omitempty"`
 	// TookPart says this machine holds a turn of theirs, which is what the list says of whether a

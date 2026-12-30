@@ -39,7 +39,7 @@ Partial rewrite, once the root questions are answered:
 | D-073 (forgetting a peer changes no room's guest list) | forgetting a colleague covers all their machines; question R2 |
 | D-074 (a name means one key) | a name means one master key, and a new machine is no key change |
 | D-086 (the view is the surface) | creating and recovering a user and removing a machine are acts in the view |
-| D-103 (an address belongs to a peer) | an address belongs to a machine; sync targets are the machines of guest users; question R1 |
+| D-103 (an address belongs to a machine and is stored in one place) | an address belongs to a machine; sync targets are the machines of guest users; question R1 |
 | D-141 (a machine's key is created once) | recognition rests on the master key; a cloud session's key is per session |
 | D-159 (joining receives the room's guest list from the inviting machine) | the invitation carries the inviting user and the inviting machine's address; question R6 |
 | D-198 (the view marks only other people's turns) | "mine" is any of this user's machines; question R4 |

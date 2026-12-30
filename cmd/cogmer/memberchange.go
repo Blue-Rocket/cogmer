@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 // --- the user's passkey on every change to who reads a room or whom the user trusts ---
@@ -176,15 +177,15 @@ func linkNames(l LinkConfirm, subject string) error {
 }
 
 // admissionChallenge reports whether challenge, a challenge the inviting machine made for the
-// confirmation of a reply link, commits to the invitation c: after its expiry it carries the first
-// bytes of c's hash where another challenge carries random ones (makePageChallengeFor).
+// confirmation of a reply link, commits to the invitation c: after its expiry it carries the whole of
+// c's hash where another challenge carries random bytes (makePageChallengeFor).
 func admissionChallenge(challenge string, c memberChange) bool {
 	raw, err := b64Strict.DecodeString(challenge)
-	if err != nil || len(raw) != pageChallengeLen {
+	if err != nil || len(raw) != pageChallengeCommitLen {
 		return false
 	}
 	h := c.hash()
-	return string(raw[8:8+pageChallengeRandom]) == string(h[:pageChallengeRandom])
+	return string(raw[8:8+sha256.Size]) == string(h[:])
 }
 
 // verifyVerification checks that conf is user's passkey's confirmation of a link sent by subject,
@@ -198,8 +199,11 @@ func verifyVerification(user, subject string, conf *LinkConfirm) error {
 	if conf.Kind != linkKindInvitation && conf.Kind != linkKindReply {
 		return errors.New("the confirmation names no kind of link")
 	}
-	if conf.Assertion.FirstRun != nil && (conf.Kind != linkKindInvitation || conf.Challenge != "") {
-		return errors.New("only an invitation's acceptance is signed with a first run")
+	if conf.Assertion.FirstRun != nil && (conf.Kind != linkKindInvitation || conf.Challenge != "" || conf.At != 0) {
+		return errors.New("only an invitation's acceptance, with no challenge and no time, is signed with a first run")
+	}
+	if conf.Assertion.FirstRun == nil && conf.At <= 0 {
+		return errors.New("the confirmation carries no time from the link's page")
 	}
 	if subject == user {
 		return errors.New("a user does not verify themselves")
@@ -253,7 +257,7 @@ func cachedVerify(h [32]byte, user string, verify func() error) error {
 // changeApproval is the act approval the passkey signs for c, with the names the page shows.
 func changeApproval(c memberChange, roomName, subjectName string, asked bool) ActApproval {
 	return ActApproval{Scheme: actApprovalScheme, Act: actFor(c.Kind), User: c.User, Room: c.Room, Subject: c.Subject,
-		Challenge: c.ref(), RoomName: roomName, SubjectName: subjectName, Unasked: !asked}.withShown()
+		Challenge: c.ref(), RoomName: roomName, SubjectName: subjectName, Unasked: !asked, At: time.Now().Unix()}.withShown()
 }
 
 // bare is p as an event or a list value carries it: without the names the user's page showed beside

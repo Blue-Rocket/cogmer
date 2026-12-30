@@ -1457,6 +1457,10 @@ Forgetting a colleague on one machine forgets them on every machine of the user,
 that a colleague the user meant to drop is not still trusted on a machine they forgot
 about.
 
+Forgetting a colleague undoes every verification of them that the user confirmed before it, on
+whichever machine it was recorded, so that a confirmation that someone holding a copy of a
+machine's key kept back brings nobody back as verified.
+
 A user can change the name they give a colleague, and the new name is the name on every
 machine of the user, so that a colleague the user named in a hurry is not called two
 things.
@@ -1546,10 +1550,9 @@ user.
 Removing a machine marks every turn it sent after the last turn the user names as
 counting. A marked turn is shown in the room view as from a removed machine and is
 never given to an assistant, so that a thief's turns never reach a model as the user's.
-A machine removing itself, and a cloud session's page, let the user name no turn, and the
-user's machines then count the removed machine's turns up to the last one they hold, or none
-when someone other than the user could still use it, since a cloud session keeps no room's
-outline to choose from.
+A cloud session's page lets the user name no turn, and the user's machines then count the
+removed machine's turns up to the last one they hold, or none when someone other than the user
+could still use it, since a cloud session keeps no room's outline to choose from.
 
 A machine that removes itself erases its key once the removal has reached the user's service,
 every colleague it tells and each of the user's other machines it knows, or after a week of
@@ -1597,16 +1600,22 @@ next answers, by the machine whose page removed it or, when a cloud session's pa
 the user's default machine, so that a machine the user removed and still holds signs nothing once
 it answers.
 
-Each of the user's machines that holds a room's structure marks, when it learns of a removal, where
-the removed machine's turns stop counting there if no machine has marked it for that removal, and the
-earliest mark applies, so that every room a removed machine wrote in is marked whether or not the
+Where a removal names the last turn that counts in a room, that turn is where the machine's turns
+stop counting there, whichever of the user's machines marks it, so that whoever copies the key of
+one of the user's machines cannot mark the removed machine's turns, or put out the guests it let
+in, earlier than the user's passkey approved.
+
+In a room a removal names no turn for, each of the user's machines that holds the room's structure
+marks, when it learns of the removal, where the removed machine's turns stop counting there if no
+machine has marked it for that removal, and the earliest mark applies, so that every room a removed machine wrote in is marked whether or not the
 machine that made the removal holds it, and a removal a thief made earlier never stops
 the user's own removal from being marked.
 
-A user who chooses on the removal page where a machine's turns stop counting has their choice
-marked by the machine serving the page, and the user's other machines mark only the rooms whose
-structure that machine does not hold, so that the earliest mark does not undo a later point the
-user chose.
+A removal names the last turn that counts in each room whose structure the removing machine holds
+where the removed machine wrote, whether the user chose that turn on the removal page or took the
+page's proposal, and names each room so that only those who hold the room can tell which it is, so
+that the earliest mark does not undo a later point the user chose and the removal tells a colleague
+of no room they are not in.
 
 An enclave is marked only by the user's machines that it admits, and until then its page on those
 machines says it is waiting for that, so that no machine has to be told which enclaves a removed
@@ -1625,9 +1634,10 @@ Only the user's passkey removes a machine, so that a thief holding a stolen mach
 the user's other machines.
 
 The page that removes the machine serving it offers no choice of where its turns stop counting,
-and every room is marked as for any removal, so that its turns are not held back for good:
-the machine being removed would mark the rooms itself after its own removal, past where its own
-turns stop counting, where the marks would not count, and no other machine would mark them.
+and the removal names, in each room, the last turn that machine wrote there, which the user's
+other machines mark, so that its turns are not held back for good: marks the machine being removed
+made itself after its own removal would fall past where its own turns stop counting, where they
+would not count.
 
 The page that removes a machine says, in each room whose structure the removing machine holds,
 which of the machine's turns is the last that counts, by when it was written and how it begins, and
@@ -3829,7 +3839,8 @@ neither the room the link invited to nor where its sender's machine was, so that
 in one room tells the guests of another nothing.
 
 A record that a guest verified someone they have since forgotten stops counting once a machine of
-that guest's sees it in the room, so that a copy of it posted again, as with a copied machine key in
+that guest's sees it in the room, and nothing else signed in that machine's name makes it count
+again, so that a copy of it posted again, as with a copied machine key in
 a room joined after the forgetting, brings nobody in through a trust the guest withdrew.
 
 What a chain brought before a revocation broke it stays: the turns of the guests a user reached

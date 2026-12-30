@@ -14,9 +14,7 @@ import (
 
 // A cloud session's page removes the user's machines, with no choice of where their turns stop
 // counting, and the user's default machine asks a machine it removed to erase its key when the user
-// says it is in their hands (D-220, a removal is a notice, and each room's cutoff is an event the
-// user's machines post; D-252, a removed machine the user holds is asked to erase its key when it
-// next answers).
+// says it is in their hands (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-252, a removed machine the user holds is asked to erase its key when it next answers).
 
 // cloudOfTwo is a user's laptop, which is their default, their desk, and a cloud session the
 // passkey approved that has taken the user's lists from the laptop.
@@ -84,7 +82,7 @@ func TestACloudSessionsPageRemovesAMachineWithNoChoiceOfCutoffs(t *testing.T) {
 			notice = r
 		}
 	}
-	if notice.Verify() != nil || notice.ChoseCutoffs || notice.ServedBy != "" || notice.OthersCanUse {
+	if notice.Verify() != nil || len(notice.Cutoffs) != 0 || notice.OthersCanUse {
 		t.Errorf("the session kept the notice %+v", notice)
 	}
 	if due, _ := c.d.members.dueErasures(time.Now()); len(due) != 0 {

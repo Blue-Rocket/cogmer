@@ -14,9 +14,7 @@ import (
 // On the identity page in Chrome, the step that invites a colleague makes the invitation link itself,
 // from the name the user calls the colleague, through the route the room's page makes one with, once
 // the user's passkey approves the card the click puts on the page. The command that does the same in a
-// session is given as the other way (D-404, an invitation link and its reply verify two colleagues
-// over a channel they trust, with no call; D-429, with no command waiting, the identity page shows the
-// next step of making a room, inviting a colleague and letting them in).
+// session is given as the other way (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call) (D-429, with no command waiting, the identity page shows the next step of making a room, inviting a colleague and letting them in).
 func TestChromeTheIdentityPageMakesTheFirstInvitationLink(t *testing.T) {
 	a := newMachine(t)
 	newCloudUser(t, a)

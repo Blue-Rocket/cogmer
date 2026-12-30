@@ -262,9 +262,7 @@ func TestChromeTheInvitationsPageAsksTheMachineThatOpenedItFirst(t *testing.T) {
 // invitation together, which every screen before the tap and the tap's own name by who sent it and
 // its room. Back on the computer's page, the page opens the invitation's page again, which
 // has the new machine take the acceptance and shows the reply to send back, with no second
-// confirmation: the passkey is made once and signs once (D-404, an invitation link and its reply
-// verify two colleagues over a channel they trust, with no call; D-397, a first run's records are
-// signed by one passkey assertion over a record that names each of their hashes).
+// confirmation: the passkey is made once and signs once (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call) (D-397, a first run's records are signed by one passkey assertion over a record that names each of their hashes).
 func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRunsOneTap(t *testing.T) {
 	a := newMachine(t)
 	newCloudUser(t, a)

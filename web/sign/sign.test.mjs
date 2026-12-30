@@ -420,7 +420,7 @@ test('a computer\'s way in signs only a record of where a new machine runs, whic
   // A cloud task's certificate, a first run, an approval, a removal and a record already signed are
   // each refused before any choice is shown.
   for (const t of [{ scheme: 8, session: 'ed25519:attacker', expires: '2099-01-01T00:00:00Z' }, { scheme: 15, custody: 'Ag' },
-    { scheme: 17, task: 'Ag', signIn: 'Ag' }, { scheme: 13, user: 'p256:Ag@example.test', machine: 'm' },
+    { scheme: 17, task: 'Ag', signIn: 'Ag' }, { scheme: 21, user: 'p256:Ag@example.test', machine: 'm' },
     { scheme: 14, machine: 'm', name: 'laptop', serial: 1, where: 'controlled', assertion: {} }]) {
     const page = await load(browser({ get: signedBy, create: cancelled,
       hash: { mode: 'create', templates: b64u(JSON.stringify([t])), return: 'http://127.0.0.1:4782/identity' } }));

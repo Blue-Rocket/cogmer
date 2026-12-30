@@ -79,8 +79,7 @@ func TestAListChangeFromARemovedMachineIsTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The verification carries the user's passkey's confirmation, which counts whichever machine
-	// carried it (D-498, a colleague is verified on the user's lists while a verification the passkey
-	// confirmed stands that no forgetting names).
+	// carried it (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
 	if !m.IsVerified(colleague) {
 		t.Error("a verification the user's passkey confirmed was taken back with the machine that carried it")
 	}

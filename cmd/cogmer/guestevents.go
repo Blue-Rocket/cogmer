@@ -127,13 +127,14 @@ func vouchEventFrom(ev Event) (GuestEvent, bool) {
 			return GuestEvent{}, false
 		}
 		g.Withdraws = append([]string{}, f.Forgets...)
+		g.WithdrawsThrough = forgetValue{Proof: f.Proof}.through()
 		return g, true
 	}
 	// A vouch carries no link, which would show the room what the link named (D-497).
 	if c.Verified == nil || c.Verified.Link != "" || verifyVerification(ev.PeerID, c.User, c.Verified) != nil {
 		return GuestEvent{}, false
 	}
-	g.Verification = verificationRef(c.Verified)
+	g.Verification, g.VerifiedAt = verificationRef(c.Verified), c.Verified.At
 	return g, true
 }
 
@@ -266,16 +267,21 @@ func (s *Store) GuestEvents(room string) ([]GuestEvent, error) {
 	return out, nil
 }
 
-// conflictedFoundings is each self-invitation that founds room and whose machine and sequence a
-// different event also arrived with. GuestEvents leaves such an event out, as it does every
-// change in a sequence conflict, but the founding counts whatever shares its sequence, so that
-// whoever holds the founding machine's key cannot empty the room's list by signing another event
-// there (D-490, a room's founding counts whatever the cutoff of the machine that signed it).
-func (s *Store) conflictedFoundings(room string) ([]GuestEvent, error) {
-	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type = ?
+// conflictedThatCount is each self-invitation that founds room, and each withdrawal of a vouch,
+// whose machine and sequence a different event also arrived with. GuestEvents leaves such an event
+// out, as it does every change in a sequence conflict, but these count whatever shares their
+// sequence: the founding, so that whoever holds the founding machine's key cannot empty the room's
+// list by signing another event there (D-490, a room's founding counts whatever the cutoff of the
+// machine that signed it), and a withdrawal, which carries the forgetting its author's passkey
+// approved and only takes vouches away, so that whoever holds a copy of the withdrawing machine's key
+// cannot keep a forgotten colleague accepted by signing another event at the withdrawal's sequence
+// (D-470, a room accepts the people its verified members verified) (D-496, a change to who may read a
+// room or whom the user trusts counts only with its author's passkey on it).
+func (s *Store) conflictedThatCount(room string) ([]GuestEvent, error) {
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM events WHERE room_id = ? AND event_type IN (?, ?)
 		AND EXISTS (SELECT 1 FROM event_conflicts c
 		  WHERE c.signer = events.signer AND c.peer_sequence = events.peer_sequence) `+orderBy,
-		room, GuestInvite)
+		room, GuestInvite, GuestVouch)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +292,10 @@ func (s *Store) conflictedFoundings(room string) ([]GuestEvent, error) {
 	var out []GuestEvent
 	for _, e := range evs {
 		g, ok := guestEventFrom(e)
-		if ok && g.Author == g.Subject && founds(g.Author, g.Nonce, g.Enclave, g.Custodians, room) {
+		if !ok {
+			continue
+		}
+		if len(g.Withdraws) > 0 || (g.Kind == GuestInvite && g.Author == g.Subject && founds(g.Author, g.Nonce, g.Enclave, g.Custodians, room)) {
 			out = append(out, g)
 		}
 	}
@@ -319,9 +328,7 @@ func (s *Store) lastSequences(room, user string) (map[string]int64, error) {
 // countingGuestEvents is every change to a room's guest list the store holds that its machine's
 // standing lets count: a change a removed machine signed past its cutoff in the room counts for
 // nobody, as its turns do not, so that whoever holds a removed machine's key, or a retired one,
-// can neither let anybody in nor put anybody out (D-220, a removal is a notice, and each room's
-// cutoff is an event the user's machines post; D-367, a machine restored from a copy taken while
-// it ran is given a new key, and its old key is retired). A room's founding counts whatever the
+// can neither let anybody in nor put anybody out (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-367, a machine restored from a copy taken while it ran is given a new key, and its old key is retired). A room's founding counts whatever the
 // cutoff, since it hashes to the room's identifier, which fixed the founding before any machine
 // was removed, and a room whose founding stopped counting would admit nobody (D-490, a room's
 // founding counts whatever the cutoff of the machine that signed it).
@@ -330,7 +337,7 @@ func (d *Daemon) countingGuestEvents(store *Store, roomID string) ([]GuestEvent,
 	if err != nil {
 		return nil, err
 	}
-	foundings, err := store.conflictedFoundings(roomID)
+	foundings, err := store.conflictedThatCount(roomID)
 	if err != nil {
 		return nil, err
 	}

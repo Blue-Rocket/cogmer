@@ -396,8 +396,8 @@ func TestTheLinkConfirmationHashesAsFrozen(t *testing.T) {
 		r    LinkConfirm
 		want string
 	}{
-		{LinkConfirm{Scheme: 12, Kind: "i", Subject: "p256:A@example.test", LinkHash: "aGFzaA", Challenge: "Y2hhbGxlbmdl"}, "3258aec842631181f297b611c1717f7b7d90c3512715e04cea5a68efd7c0903a"},
-		{LinkConfirm{Scheme: 12, Kind: "r", Subject: "p256:A@example.test", LinkHash: "aGFzaA"}, "6f1b56ea9ddd8054122e2a110926fe39f045a8951d2e2251393101c45ee3d28a"},
+		{LinkConfirm{Scheme: 22, Kind: "i", Subject: "p256:A@example.test", LinkHash: "aGFzaA", Challenge: "Y2hhbGxlbmdl", At: 1767000000}, "e333fbabe0a603c54d39f1b047d61f1e2c0171cecb0e9ea217dbc52fc29a1934"},
+		{LinkConfirm{Scheme: 22, Kind: "r", Subject: "p256:A@example.test", LinkHash: "aGFzaA"}, "a1ef5d163625fe879ac9b943fb47c149e77451767064396ff4b952c29acde0e7"},
 	} {
 		got := c.r.Hash()
 		if hex.EncodeToString(got[:]) != c.want {
@@ -408,8 +408,7 @@ func TestTheLinkConfirmationHashesAsFrozen(t *testing.T) {
 
 // The link's page reads the invitation and reply a daemon made, has the passkey sign with a first run
 // only an invitation's acceptance, and asks first the machine a reply names, or the machine that opened
-// an invitation's page, in Node (D-404, an invitation link and its reply verify two colleagues; D-466, a
-// session whose user sent the join with an invitation joins the room once let in). It skips without Node.
+// an invitation's page, in Node (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call) (D-466, a session whose user sent the join with an invitation joins the room once let in). It skips without Node.
 func TestTheLinksPageReadsALink(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -445,8 +444,16 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 		}
 		return ch
 	}
+	// A challenge that carries only the start of the invitation's hash, as one would that commits to
+	// another invitation sharing those bytes.
+	h := admission.hash()
+	partialHash := append(append([]byte{}, h[:16]...), make([]byte, 16)...)
+	partial, err := a.d.makePageChallengeFor(time.Now().Add(time.Minute), partialHash)
+	if err != nil {
+		t.Fatal(err)
+	}
 	adm, _ := json.Marshal(map[string]any{"user": admission.User, "lifts": admission.Lifts, "nonce": admission.Nonce,
-		"challenge": commit(admission), "elsewhere": commit(elsewhere)})
+		"challenge": commit(admission), "elsewhere": commit(elsewhere), "partial": partial})
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "link-confirm.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	cmd.Env = append(os.Environ(), "COGMER_TEST_INVITATION="+invitation, "COGMER_TEST_REPLY="+res.Reply,
@@ -463,8 +470,7 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 // No command records a link's confirmation: the only code that acts on a link is the session in
 // which the opener's passkey signs it on the link's page and a first run's acceptance, which the
 // passkey also signs, and no route lets a command, a page of the daemon's or a cloud session's
-// request act on one (D-404, an invitation link and its reply verify two colleagues over a channel
-// they trust, with no call; D-163, only a person's confirmation of a link records a verification).
+// request act on one (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call) (D-163, only a person's confirmation of a link records a verification).
 func TestNoCommandPathConfirmsALink(t *testing.T) {
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)

@@ -442,8 +442,9 @@ func (d *Daemon) postRoomVouches(room Room) int {
 		return 0
 	}
 	// A vouch of the user's that rests on a verification the user has since forgotten, such as one a
-	// copied machine key posted again in a room joined after the forgetting, is withdrawn with the
-	// forgetting the user's passkey approved, which every machine reads (D-470; D-496).
+	// copied machine key posted again in a room joined after the forgetting, or one resting on a
+	// confirmation the copied key kept unseen from before it, is withdrawn with the forgetting the
+	// user's passkey approved, which every machine reads (D-470; D-496; D-498).
 	withdrew := false
 	forgot := d.members.forgettings(me)
 	sent := map[string]bool{}
@@ -452,7 +453,7 @@ func (d *Daemon) postRoomVouches(room Room) int {
 			continue
 		}
 		for _, f := range forgot[v.Subject] {
-			if slices.Contains(f.Forgets, v.Verification) {
+			if slices.Contains(f.Forgets, v.Verification) || v.VerifiedAt < f.through() {
 				for _, r := range f.Forgets {
 					sent[v.Subject+"\x00"+r] = true
 				}

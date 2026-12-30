@@ -169,9 +169,10 @@ func TestAHostedPageRemovesAnotherMachineWithThePasskey(t *testing.T) {
 
 // A hosted page that removes its own machine offers no choice of where that machine's turns stop
 // counting, though the machine wrote in a room, and its notice says nobody other than the user
-// could still use it and that the user chose no cutoffs, as on the page that removes the machine
-// serving it (D-220; D-444, each machine of the user that finds no cutoff following from a removal
-// notice in a room whose structure it holds posts one).
+// could still use it and names, in that room, the last of the machine's own turns, whatever cutoff
+// the page was sent, as on the page that removes the machine serving it (D-220; D-444, each machine
+// of the user that finds no cutoff following from a removal notice in a room whose structure it
+// holds posts one).
 func TestAHostedPageRemovingItsOwnMachineOffersNoChoiceOfCutoffs(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keepAddresses(t, a, b)
@@ -182,6 +183,7 @@ func TestAHostedPageRemovingItsOwnMachineOffersNoChoiceOfCutoffs(t *testing.T) {
 	} else if signed, err := store.signedIn(room.RoomID, a.d.id.PeerID); err != nil || !signed {
 		t.Fatalf("the machine wrote nothing in its room: %v", err)
 	}
+	own := lastHeld(t, a, room, a.d.id.PeerID)
 	s := signedInPage(t, a, p)
 
 	var prop removeProposeResponse
@@ -205,11 +207,11 @@ func TestAHostedPageRemovingItsOwnMachineOffersNoChoiceOfCutoffs(t *testing.T) {
 	for _, r := range a.d.members.UserState(a.d.id.User, nil).Removals {
 		notice = r
 	}
-	if notice.Machine != a.d.id.PeerID || notice.OthersCanUse || notice.ChoseCutoffs || notice.ServedBy != "" {
+	if notice.Machine != a.d.id.PeerID || notice.OthersCanUse {
 		t.Errorf("the page's removal of its own machine says %+v", notice)
 	}
-	if seq, ok := a.d.members.chosenCutoff(notice.Hash(), room.RoomID); ok {
-		t.Errorf("the page kept the cutoff %d it was sent for its own machine", seq)
+	if named, ok := notice.NamedCutoff(room.RoomID); !ok || named != own {
+		t.Errorf("the notice names %d, %v in the room, not the machine's own last turn %d", named, ok, own)
 	}
 }
 

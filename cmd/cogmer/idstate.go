@@ -113,13 +113,10 @@ const (
 )
 
 // keyStanding is how the event with this sequence in room, signed by key, stands. Of the cutoffs
-// for key in room that follow from a notice removing key that is not a retirement, the lowest
-// applies, and a cutoff counts as any event does: when its poster, one of the user's machines,
+// for key in room that follow from a notice removing key that is not a retirement, which where the
+// notice names a cutoff in the room is that cutoff alone, the lowest applies, and a cutoff counts as any event does: when its poster, one of the user's machines,
 // counts at the cutoff's own sequence, so that a cutoff posted before its poster's later removal
-// still counts and one posted after it counts only within the poster's own cutoff (D-220, a removal
-// is a notice, and each room's cutoff is an event the user's machines post; D-444, each machine of
-// the user that finds no cutoff following from a removal notice in a room whose structure it holds
-// posts one). Of the cutoffs that follow from a retirement, which each of the user's machines posts
+// still counts and one posted after it counts only within the poster's own cutoff (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one). Of the cutoffs that follow from a retirement, which each of the user's machines posts
 // at the last of the old key's events it holds, the highest that counts applies, so that a turn the
 // old key wrote counts once any machine of the user's holds it, and no event the old key signs
 // later counts (D-367, a machine restored from a copy taken while it ran is given a new key, and
@@ -158,6 +155,11 @@ func (s *UserState) standingOf(key, room string, sequence int64, deciding map[st
 		}
 		r, ok := s.Removals[c.Notice]
 		if !ok || r.Machine != key {
+			continue
+		}
+		// Where the notice names a cutoff, only that cutoff follows from it, whoever posts another
+		// (D-220).
+		if !r.Retires() && !r.takesCutoff(room, c.Last) {
 			continue
 		}
 		if _, ok := s.Machines[c.Poster]; !ok || deciding[c.Poster] {

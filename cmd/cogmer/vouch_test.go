@@ -1038,3 +1038,41 @@ func TestAVouchRestingOnAForgottenVerificationIsWithdrawn(t *testing.T) {
 	}
 	t.Fatal("no withdrawal reached Ben's machine")
 }
+
+// A withdrawal of a vouch counts though a copied key of the withdrawing machine signs another event
+// at its sequence, since it carries the forgetting the user's passkey approved and only takes vouches
+// away, so that the copied key cannot keep a forgotten colleague accepted by voiding each withdrawal
+// (D-470, a room accepts the people its verified members verified) (D-496, a change to who may read a
+// room or whom the user trusts counts only with its author's passkey on it).
+func TestAWithdrawalCountsWhateverSharesItsSequence(t *testing.T) {
+	c := newChainRoom(t)
+	c.vouchAll(t)
+	c.syncLinks(t)
+	forgetOnLists(t, c.tara.d.members, c.tara.d.id, c.cleoU.id)
+	c.tara.d.postVouches()
+	pull(t, c.ben, c.tara)
+	var withdrawal *Event
+	for _, e := range heldEvents(t, c.tara, c.room.RoomID) {
+		if g, ok := guestEventFrom(e); ok && len(g.Withdraws) > 0 && g.Subject == c.cleoU.id {
+			withdrawal = &e
+		}
+	}
+	if withdrawal == nil {
+		t.Fatal("setup: Tara's machine posted no withdrawal, so this test shows nothing")
+	}
+	forged := Event{PeerSequence: withdrawal.PeerSequence, RoomID: c.room.RoomID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		UserDisplayName: "tara", EventType: EventUserPrompt, Content: "a turn at the withdrawal's sequence"}
+	signFor(&forged, c.tara.d.id)
+	if res, err := c.ben.store.Insert(&forged); err != nil || res != InsertConflict {
+		t.Fatalf("the forged event was %v (%v), want a conflict", res, err)
+	}
+	g, _, err := c.ben.d.resolveRoomGuests(c.ben.store, c.room.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range g.Vouches {
+		if v.Author == c.taraU.id && v.Subject == c.cleoU.id {
+			t.Fatal("a conflict at the withdrawal's sequence left Tara's vouch for the colleague she forgot counting")
+		}
+	}
+}

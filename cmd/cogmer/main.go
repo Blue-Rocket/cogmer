@@ -1651,8 +1651,7 @@ func joinNamed(name string, showOnlyFlag bool, original []string, gate bool) {
 				}
 				// The inviting machine has joined the room, and is where this machine first asks for
 				// it, recorded under the identifier its address was recorded under until its own sync
-				// request names the machine (D-103, a room's sync targets are the machines from which a
-				// session has joined it).
+				// request names the machine (D-103, an address belongs to a machine and is stored in one place).
 				if err := m.RecordRoomMachine(roomID, host, host); err != nil {
 					log.Fatalf("join: %v", err)
 				}

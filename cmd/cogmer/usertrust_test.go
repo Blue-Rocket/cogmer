@@ -343,9 +343,7 @@ func TestARequestWhoseChainDoesNotEndAtItsSignerIsRefused(t *testing.T) {
 
 // A removed machine's turns count in a room only up to the room's cutoff, an event the user's
 // machines post, so a colleague holding the removal and no cutoff stores them, even relayed by
-// another machine, and counts none of them until the cutoff arrives (D-220, a removal is a notice,
-// and each room's cutoff is an event the user's machines post; D-221, an event whose removal notices
-// the receiver lacks is withheld from the assistant until fetched).
+// another machine, and counts none of them until the cutoff arrives (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched).
 func TestARemovedMachinesEventIsHeldWhileNoCutoffIsPosted(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	relay := newUserPeer(t, trustRoom, trustRoomName, ana.machine(t, "laptop"))
@@ -501,8 +499,7 @@ func TestAVerificationOfAUserCoversAMachineTheyAddLater(t *testing.T) {
 
 // A user's own second machine is a sync target of the rooms the user is a guest of,
 // this machine is not, and the second machine's turns arrive as the user's own, held
-// beside this machine's under the same sequence numbers (D-103, an address belongs to
-// a machine; D-222, any two of a user's machines exchange each room both joined).
+// beside this machine's under the same sequence numbers (D-103, an address belongs to a machine and is stored in one place) (D-222, any two of a user's machines exchange each room both joined).
 func TestAUsersOwnSecondMachineIsASyncTargetAndItsEventsAreTheUsersOwn(t *testing.T) {
 	t.Setenv("COGMER_PEERS", "")
 	ana := newTestUser(t)

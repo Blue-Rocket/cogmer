@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -118,6 +119,21 @@ type forgetValue struct {
 	Forgotten bool         `json:"forgotten"`
 	Forgets   []string     `json:"forgets,omitempty"`
 	Proof     *memberProof `json:"proof,omitempty"`
+}
+
+// through is the time the approval of v carries, which the signing page held near its own clock: v
+// undoes every verification of its colleague confirmed before it, as well as each it names
+// (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
+func (v forgetValue) through() int64 {
+	if v.Proof == nil || v.Proof.Act == nil {
+		return 0
+	}
+	return v.Proof.Act.At
+}
+
+// undoes reports whether v undoes the verification conf, whose reference is ref.
+func (v forgetValue) undoes(ref string, conf *LinkConfirm) bool {
+	return slices.Contains(v.Forgets, ref) || (conf != nil && conf.At < v.through())
 }
 
 // check verifies that v's approval forgets peer for user.
@@ -313,9 +329,7 @@ func (m *Membership) lists(user string) userLists {
 
 // passkeyListChanges is every change to user's lists this machine holds, whichever machine of the
 // user carried it and whether or not that machine still counts, for the verifications and forgettings
-// they carry, each of which counts by the user's passkey's record in it (D-498, a colleague is
-// verified on the user's lists while a verification the passkey confirmed stands that no forgetting
-// names), so that removing the machine that carried a forgetting brings back nothing it undid.
+// they carry, each of which counts by the user's passkey's record in it (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes), so that removing the machine that carried a forgetting brings back nothing it undid.
 func (m *Membership) passkeyListChanges(user string) []ListChange {
 	_, changes, err := m.IdentityRecords(user)
 	if err != nil {
@@ -343,15 +357,16 @@ func countingListChanges(user string, changes []ListChange) []ListChange {
 
 // settleVerifications makes each colleague in l verified when some change the lists hold carries the
 // user's passkey's confirmation of a link the colleague sent and no forgetting the lists hold names
-// that confirmation, whatever order the changes came in and whatever their counters (D-496). A
-// colleague so verified is not forgotten. A verification's time is the latest of those that stand.
+// that confirmation or was approved after it was confirmed, whatever order the changes came in and
+// whatever their counters (D-496; D-498). A colleague so verified is not forgotten. A verification's
+// time is the latest of those that stand.
 func settleVerifications(user string, l *userLists, changes []ListChange) {
 	type held struct {
 		at    string
 		proof *LinkConfirm
 	}
 	verifs := map[string]map[string]held{}
-	undone := map[string]map[string]bool{}
+	forgettings := map[string][]forgetValue{}
 	forgot := map[string]bool{}
 	for _, c := range changes {
 		kind, peer, field, ok := splitEntry(c.Entry)
@@ -382,13 +397,8 @@ func settleVerifications(user string, l *userLists, changes []ListChange) {
 			if json.Unmarshal([]byte(c.Value), &f) != nil || !f.Forgotten || f.check(user, peer) != nil {
 				continue
 			}
-			if undone[peer] == nil {
-				undone[peer] = map[string]bool{}
-			}
 			forgot[peer] = true
-			for _, r := range f.Forgets {
-				undone[peer][r] = true
-			}
+			forgettings[peer] = append(forgettings[peer], f)
 		}
 	}
 	// A colleague a verification names is on the lists whichever machine carried it.
@@ -400,8 +410,8 @@ func settleVerifications(user string, l *userLists, changes []ListChange) {
 	for peer, v := range l.colleagues {
 		v.Verified, v.VerifiedBy, v.Proof, v.Live = "", "", nil, nil
 		var refs []string
-		for ref := range verifs[peer] {
-			if !undone[peer][ref] {
+		for ref, h := range verifs[peer] {
+			if !slices.ContainsFunc(forgettings[peer], func(f forgetValue) bool { return f.undoes(ref, h.proof) }) {
 				refs = append(refs, ref)
 			}
 		}
@@ -824,8 +834,7 @@ func (m *Membership) keepAsDefault(id *Identity) error {
 
 // recordListedMachines records, as a room's machines here, those of the user's machines that the
 // user's room list names as having joined it, and the user's default machine, which holds the
-// turns of every ordinary room (D-103, an address belongs to a machine, and a room's sync targets
-// include the default machine of each guest), so that a turn written here reaches the default and
+// turns of every ordinary room (D-103, an address belongs to a machine and is stored in one place), so that a turn written here reaches the default and
 // the default's reaches this machine. A cloud session records them too, so that a turn it writes
 // reaches the default while the session runs.
 func (m *Membership) recordListedMachines(id *Identity, roomID string) error {

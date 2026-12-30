@@ -9,11 +9,7 @@ import (
 
 // A machine that posts a cutoff in a room none of the user's machines keeps the turns of sends it
 // to each of the room's colleagues until one machine of theirs acknowledges it, waking a hosted
-// one first, and counts it in a hosted machine's owed file for a week at most (D-444, each machine
-// of the user that finds no cutoff following from a removal notice in a room whose structure it
-// holds posts one; D-225, a machine sends each removal to every colleague it knows until each
-// acknowledges; D-350, a sender wakes a hosted machine before a request that must reach it; D-351,
-// a hosted machine keeps a file that says whether any machine lacks what it holds).
+// one first, and counts it in a hosted machine's owed file for a week at most (D-444, each machine of the user that finds no cutoff following from a removal notice in a room whose structure it holds posts one) (D-225, a machine sends each removal to every colleague it knows until each acknowledges) (D-350, a sender wakes a hosted machine before a request that must reach it) (D-351, a hosted machine keeps a file that says whether any machine lacks what it holds).
 
 // cutoffPush is an enclave that the user's machine b founded and wrote in, which the colleague
 // ben's machine bp was invited to, and whose structure the user's first machine a holds. b is the
@@ -83,7 +79,7 @@ func newCutoffPush(t *testing.T, ben *testUser, bid *Identity) *cutoffPush {
 // user could still use it, and has a post the cutoffs it owes.
 func (f *cutoffPush) removeWriter(t *testing.T) {
 	t.Helper()
-	putNotice(t, f.a, f.u.removeChosen(t, f.b.d.id.PeerID, false, ""))
+	putNotice(t, f.a, f.u.removeNamed(t, f.b.d.id.PeerID, false, nil))
 	f.a.use(t)
 	if n := f.a.d.postCutoffs(); n != 1 {
 		t.Fatalf("the first machine posted %d cutoffs, not one in the enclave", n)
@@ -236,7 +232,7 @@ func TestACutoffInARoomTheDefaultKeepsIsNotPushed(t *testing.T) {
 		t.Log("the default holds the room for its structure")
 	}
 
-	putNotice(t, a, (&passkeyUser{key: p}).removeChosen(t, b.d.id.PeerID, false, ""))
+	putNotice(t, a, (&passkeyUser{key: p}).removeNamed(t, b.d.id.PeerID, false, nil))
 	a.use(t)
 	if n := a.d.postCutoffs(); n != 1 {
 		t.Fatalf("the default posted %d cutoffs, not one", n)

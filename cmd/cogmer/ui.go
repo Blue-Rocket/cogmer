@@ -222,9 +222,7 @@ type uiState struct {
 	HasEarlier bool `json:"hasEarlier,omitempty"`
 	Earlier    bool `json:"earlier,omitempty"`
 	// Hidden is the turns of the room that appear nowhere, since no custody record held here
-	// certifies their machine, and Marks is the turns that do not count, each with why (D-220, a
-	// removal is a notice, and each room's cutoff is an event the user's machines post; D-236, a
-	// revocation names the last turn of each of the revoked user's machines that counts), which a
+	// certifies their machine, and Marks is the turns that do not count, each with why (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-236, a revocation names the last turn of each of the revoked user's machines that counts), which a
 	// page that holds turns the newest page does not carry is told, so that those turns follow a
 	// revocation or a removal (D-308, the static page is sent a page of a room's turns and asks for the earlier ones).
 	Hidden []string          `json:"hidden,omitempty"`
@@ -845,7 +843,7 @@ func exportMarkdown(st uiState, at time.Time) string {
 		title = st.Room
 	}
 	// A turn marked as from a removed machine or a removed guest is in the file, marked,
-	// and left out of the count, since it does not count in the room (D-220, D-236). A turn
+	// and left out of the count, since it does not count in the room (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). A turn
 	// whose text has not reached this machine is left out of the file, and the file says how
 	// many were, so that a part of a room is never taken for the whole.
 	counted, notFetched := 0, 0

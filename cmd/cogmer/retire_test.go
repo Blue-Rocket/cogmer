@@ -114,8 +114,7 @@ func TestAMachineTheUserHoldsIsRemovedAtOnceAndErasesItsKeyWhenAsked(t *testing.
 }
 
 // A machine that does not answer is asked again at the intervals of a record until it does, and a
-// removal the user did not say is of a machine in their hands asks nothing (D-268, a record is owed
-// to no removed machine and for no more than a week of failed attempts).
+// removal the user did not say is of a machine in their hands asks nothing (D-268, a record is owed to no removed machine and for a bounded run of failed attempts).
 func TestARemovedMachineIsAskedAgainUntilItAnswers(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	c := newMachine(t)

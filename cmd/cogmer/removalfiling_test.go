@@ -186,9 +186,7 @@ func TestARetirementIsFiledWithTheCopy(t *testing.T) {
 }
 
 // A filing the copy has not taken after the week of failed attempts that bounds a record is given
-// up, and a machine that removed itself then erases its key (D-268, a record is owed to no removed
-// machine and for no more than a week of failed attempts; D-252, a removed machine the user holds is
-// asked to erase its key when it next answers).
+// up, and a machine that removed itself then erases its key (D-268, a record is owed to no removed machine and for a bounded run of failed attempts).
 func TestAFilingIsGivenUpAfterAWeekOfFailedAttempts(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keepAddresses(t, a, b)

@@ -114,13 +114,13 @@ func TestThePasskeysRemovalOfAMachineTakesEffect(t *testing.T) {
 	byEve.User = u.id(t)
 	unsigned := rem
 	unsigned.Assertion = nil
-	chose := rem
-	chose.ChoseCutoffs = true
+	unread := rem
+	unread.Cutoffs = []SealedCutoff{{Room: "AA", Last: "AA"}}
 	for name, r := range map[string]Removal{
-		"a notice whose answer changed after signing":                 changed,
-		"a notice signed by another passkey":                          byEve,
-		"a notice with no assertion":                                  unsigned,
-		"a notice that says cutoffs were chosen and names no machine": chose,
+		"a notice whose answer changed after signing": changed,
+		"a notice signed by another passkey":          byEve,
+		"a notice with no assertion":                  unsigned,
+		"a notice whose sealed cutoffs do not read":   unread,
 	} {
 		if err := r.Verify(); err == nil {
 			t.Errorf("%s verified", name)
@@ -240,7 +240,7 @@ func TestARetirementBoundsTheOldKeyAtTheHighestCutoffAndCountsOnlyThroughARestor
 			t.Errorf("%s has a shape", name)
 		}
 	}
-	if _, err := NewChosenRemoval(u.id(t), m.id, false, "", next, 2); err != nil {
+	if _, err := NewNamedRemoval(u.id(t), m.id, false, nil, next, 2); err != nil {
 		t.Errorf("a removal naming another machine as the next default: %v", err)
 	}
 }
@@ -331,20 +331,21 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 	if _, _, err := UserKey(user); err != nil {
 		t.Fatalf("the fixed user does not read: %v", err)
 	}
-	r13, err := NewRemoval(user, shared, true)
+	r21, err := NewRemoval(user, shared, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	chose := Removal{Scheme: removalScheme, User: user, Machine: shared, ChoseCutoffs: true, ServedBy: shared}
+	named := Removal{Scheme: removalScheme, User: user, Machine: shared, Cutoffs: []SealedCutoff{
+		{Room: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", Last: "AAECAwQFBgc"}}}
 	retire, err := NewRetirement(user, shared)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := NewChosenRemoval(user, shared, false, "", "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 7)
+	next, err := NewNamedRemoval(user, shared, false, nil, "ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string][32]byte{"r13": r13.Hash(), "r13chose": chose.Hash(), "r13retire": retire.Hash(), "r13next": next.Hash()} {
+	for name, got := range map[string][32]byte{"r21": r21.Hash(), "r21named": named.Hash(), "r21retire": retire.Hash(), "r21next": next.Hash()} {
 		if want := frozenPasskeyHashes[name]; hex.EncodeToString(got[:]) != want {
 			t.Errorf("%s hashes to %x, want %s", name, got, want)
 		}
@@ -352,10 +353,10 @@ func TestTheBytesAPasskeySignsAreTheOnesD330LaysOut(t *testing.T) {
 }
 
 var frozenPasskeyHashes = map[string]string{
-	"r13":       "23398e69c71a6160e6cdb79088c4c286afbb0977f5c8ffd083aa6183bb87f244",
-	"r13chose":  "b5fb6891fcd414c6cb61bb3e0946d731420169285f822f4ef50f88f3212bb439",
-	"r13retire": "b532ec876c00c23b2dccc7a8fce97af156e771301a1c8b73414b082dbc026f7c",
-	"r13next":   "30e66a8a6eac29558e9396a92526fa92810b835e77a23e4a8846a9f007d34c93",
+	"r21":       "c81b3c02009b423da74383806c8ca6c1edff87f64b75a39b4478bd8a1c0cc6a0",
+	"r21named":  "c9339cff8970d685ed5ecf60b34b7378f8b41816be799755d498b3813184dd33",
+	"r21retire": "c8622254a13cdfa2c9f9217cebc539e062a7eccec3717c69632aba5aeda47905",
+	"r21next":   "6a7dd140537b155a1f2db158132eef9ee0d200085d6e1acba125169537865d27",
 }
 
 // A passkey's user is a colleague as an Ed25519 user is: recorded, named, admitted to

@@ -8,7 +8,7 @@
 
 import { b64u, unb64u, recordHash, sha256, Bytes } from './record.js';
 
-export const LINK_SCHEME = 12;
+export const LINK_SCHEME = 22;
 // HOST_NAME is a lowercase host name of two labels or more, the form a passkey user's domain takes.
 const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const dec = new TextDecoder();
@@ -117,17 +117,22 @@ export function openAnswer(answer) {
 }
 
 // confirmation is the record the passkey signs for a link and a machine's challenge: who sent the
-// link and the hash of its fragment, with the fragment beside them for the machine that acts on it.
-export function confirmation(kind, fragment, challenge) {
+// link, the hash of its fragment and, with a challenge, the time on this page's clock, with the
+// fragment beside them for the machine that acts on it. The time is the page's, never the machine's,
+// so that a forgetting of the colleague undoes every confirmation of them made before it, whatever
+// machine answered the page (D-498, a colleague is verified on the user's lists while a verification
+// the passkey confirmed stands that no forgetting names). A first run's acceptance has no challenge
+// and no time, since it comes before anything the identity it makes could forget.
+export function confirmation(kind, fragment, challenge, now = Date.now()) {
   const r = { scheme: LINK_SCHEME, kind, subject: readLink(fragment).sender, linkHash: b64u(sha256(new TextEncoder().encode(fragment))), link: fragment };
-  if (challenge) r.challenge = challenge;
+  if (challenge) { r.challenge = challenge; r.at = Math.floor(now / 1000); }
   return r;
 }
 
-// MEMBER_CHANGE_TAG and PAGE_CHALLENGE_RANDOM are how the machine hashes a change to a room's guest
-// list and how many bytes of that hash its challenge for a reply carries.
+// MEMBER_CHANGE_TAG is how the machine hashes a change to a room's guest list, whose whole hash its
+// challenge for a reply carries after the challenge's expiry, followed by the machine's MAC.
 const MEMBER_CHANGE_TAG = 'peer-room/member-change/v1';
-const PAGE_CHALLENGE_RANDOM = 16;
+const COMMIT_CHALLENGE_LEN = 8 + 32 + 32;
 
 // admissionHash is the hash of the invitation the confirmation of the reply link adds: the user's, to
 // the room the reply names, of the colleague who sent it, with the revocations it lifts and its random
@@ -160,16 +165,16 @@ export async function checkAdmission(answer, link) {
   const h = await admissionHash(answer.user, link, a);
   let raw;
   try { raw = unb64u(answer.challenge); } catch { raw = new Uint8Array(0); }
-  const commit = raw.slice(8, 8 + PAGE_CHALLENGE_RANDOM);
-  if (raw.length < 8 + PAGE_CHALLENGE_RANDOM || commit.some((v, i) => v !== h[i])) {
+  const commit = raw.slice(8, 8 + 32);
+  if (raw.length !== COMMIT_CHALLENGE_LEN || commit.some((v, i) => v !== h[i])) {
     throw new Error('the machine asked to add this colleague somewhere other than ' + (link.roomName || 'the room the reply names') + ', so nothing was signed');
   }
 }
 
 // checkAcceptance is the acceptance of an invitation the signing page signs with a first run, or
-// throws for any other record: it names an invitation and no challenge, and is not signed yet.
+// throws for any other record: it names an invitation, no challenge and no time, and is not signed yet.
 export function checkAcceptance(r) {
-  if (!r || r.scheme !== LINK_SCHEME || r.kind !== 'i' || typeof r.link !== 'string' || !r.link || r.challenge || r.assertion) {
+  if (!r || r.scheme !== LINK_SCHEME || r.kind !== 'i' || typeof r.link !== 'string' || !r.link || r.challenge || r.at || r.assertion) {
     throw new Error('the page asked to sign something other than accepting an invitation');
   }
   const want = confirmation('i', r.link, '');

@@ -14,9 +14,7 @@ import (
 
 // A hosted page makes an invitation link for a room in its signed-in session, sees it among the
 // invitations that await a reply, and cancels it, as the room's page on a computer does, so that a
-// user whose only machine is hosted invites a colleague (D-404, an invitation link and its reply
-// verify two colleagues over a channel they trust; D-452, the hosted machine's page offers what a
-// computer's pages offer).
+// user whose only machine is hosted invites a colleague (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call) (D-452, the hosted machine's page offers what a computer's pages offer).
 func TestAHostedPageMakesAndCancelsAnInvitationLinkInItsSession(t *testing.T) {
 	h := newHostedMachine(t)
 	// The link carries the address the machine advertises, its relay address, as a running daemon

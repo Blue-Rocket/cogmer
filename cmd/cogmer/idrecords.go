@@ -35,26 +35,28 @@ const idRecordScheme = 1
 // bytes signed and a WebAuthn assertion over its hash in place of an Ed25519 signature (D-330, a
 // record the passkey signs is a WebAuthn assertion over the hash of its fields, its scheme among
 // them).
-const removalScheme = 13
+const removalScheme = 21
 
-// Removal is a removal notice, which the user's passkey signs under scheme 13 (D-220, a
+// Removal is a removal notice, which the user's passkey signs under scheme 21 (D-220, a
 // removal is a notice, and each room's cutoff is an event the user's machines post). It names
-// the removed machine, whether someone other than the user could still use it, whether the
-// user chose cutoffs on the removal page and, if so, the machine that served the page, the
-// machine the user chose as their next default when the removed machine is their default (D-443,
-// the user's first machine is their default machine until the user designates another) with the
-// counter it settles at, and
-// whether it retires a restored machine's old key, whose events count up to the cutoffs the user's
-// machines post for it (D-367, a machine restored from a copy taken while it ran is given a new
-// key, and its old key is retired). It names no room and no cutoff.
+// the removed machine, whether someone other than the user could still use it, the cutoffs the
+// page that made it set in each room whose structure that page's machine holds, sealed so that
+// only someone who knows a room's identifier finds that room's cutoff (sealCutoffs), the machine
+// the user chose as their next default when the removed machine is their default (D-443, the
+// user's first machine is their default machine until the user designates another) with the
+// counter it settles at, and whether it retires a restored machine's old key, whose events count
+// up to the cutoffs the user's machines post for it (D-367, a machine restored from a copy taken
+// while it ran is given a new key, and its old key is retired). It names no room in the clear.
 type Removal struct {
 	Scheme       int    `json:"scheme"`
 	User         string `json:"user"`
 	Machine      string `json:"machine"`
 	OthersCanUse bool   `json:"othersCanUse"`
-	ChoseCutoffs bool   `json:"choseCutoffs"`
-	ServedBy     string `json:"servedBy,omitempty"`
-	NextDefault  string `json:"nextDefault,omitempty"`
+	// Cutoffs is the cutoff the page set in each room it named, sealed, sorted by room and padded
+	// with entries that name no room, so that a colleague learns neither which rooms the removed
+	// machine wrote in nor how many (sealCutoffs).
+	Cutoffs     []SealedCutoff `json:"cutoffs,omitempty"`
+	NextDefault string         `json:"nextDefault,omitempty"`
 	// NextDefaultCounter is the counter at which NextDefault settles as a designation: one more
 	// than the highest the machine serving the page had seen for the default, signed with the
 	// notice so that every machine settles it alike whatever designations it holds.
@@ -223,23 +225,27 @@ func HashString(h [32]byte) string { return b64Strict.EncodeToString(h[:]) }
 
 // NewRemoval is the notice that removes machine from user's machines, with no assertion yet:
 // its Hash is the challenge the passkey signs. othersCanUse says whether someone other than
-// the user could still use the machine. The notice says that the user chose no cutoffs and names
-// no machine that served the page.
+// the user could still use the machine. The notice names no cutoff.
 func NewRemoval(user, machine string, othersCanUse bool) (Removal, error) {
 	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse}
 	return r, r.checkShape()
 }
 
-// NewChosenRemoval is NewRemoval as a removal page makes it: servedBy, when it is not empty, is the
-// machine that served the page, where the user chose cutoffs room by room, which that machine alone
-// posts in the rooms it holds (D-444, each machine of the user that finds no cutoff following from a
-// removal notice in a room whose structure it holds posts one), and nextDefault, when it is not
-// empty, is the machine the user chose to become their default in place of the removed one, settling
-// at counter (D-443, the user's first machine is their default machine until the user designates
-// another).
-func NewChosenRemoval(user, machine string, othersCanUse bool, servedBy, nextDefault string, counter uint64) (Removal, error) {
+// NewNamedRemoval is NewRemoval as a removal page makes it: cutoffs is the last of the machine's
+// sequences that counts in each room the page set one for, which the notice names sealed, so that a
+// receiver takes in such a room only the cutoff the user's passkey signed (D-220, a removal is a
+// notice, and each room's cutoff is an event the user's machines post), and nextDefault, when it is
+// not empty, is the machine the user chose to become their default in place of the removed one,
+// settling at counter (D-443, the user's first machine is their default machine until the user
+// designates another).
+func NewNamedRemoval(user, machine string, othersCanUse bool, cutoffs map[string]int64, nextDefault string, counter uint64) (Removal, error) {
 	r := Removal{Scheme: removalScheme, User: user, Machine: machine, OthersCanUse: othersCanUse,
-		ChoseCutoffs: servedBy != "", ServedBy: servedBy, NextDefault: nextDefault, NextDefaultCounter: counter}
+		NextDefault: nextDefault, NextDefaultCounter: counter}
+	sealed, err := sealCutoffs(user, machine, cutoffs)
+	if err != nil {
+		return Removal{}, err
+	}
+	r.Cutoffs = sealed
 	return r, r.checkShape()
 }
 
@@ -256,8 +262,7 @@ func NewRetirement(user, machine string) (Removal, error) {
 func (r Removal) Retires() bool { return r.Retirement }
 
 // checkShape refuses a notice whose meaning is ambiguous before its assertion is worth checking:
-// one that names the machine that served the page without saying the user chose cutoffs there,
-// or says so without naming it, one whose next default is no machine key or is the machine it
+// one whose sealed cutoffs do not read, repeat a room or are out of order, one whose next default is no machine key or is the machine it
 // removes, or that gives a counter without a next default or none with one, and a retirement that says someone else could use the machine, that the user chose
 // cutoffs or that names a next default, since no page asks any of them of a retirement (D-367).
 func (r Removal) checkShape() error {
@@ -267,13 +272,8 @@ func (r Removal) checkShape() error {
 	if _, err := PublicFromPeerID(r.Machine); err != nil {
 		return fmt.Errorf("removed machine: %w", err)
 	}
-	if r.ChoseCutoffs != (r.ServedBy != "") {
-		return errors.New("a removal notice names the machine that served its page exactly when the user chose cutoffs there")
-	}
-	if r.ServedBy != "" {
-		if _, err := PublicFromPeerID(r.ServedBy); err != nil {
-			return fmt.Errorf("the machine that served the removal page: %w", err)
-		}
+	if err := checkSealedCutoffs(r.Cutoffs); err != nil {
+		return err
 	}
 	if r.NextDefault != "" {
 		if _, err := PublicFromPeerID(r.NextDefault); err != nil {
@@ -286,8 +286,8 @@ func (r Removal) checkShape() error {
 	if (r.NextDefault != "") != (r.NextDefaultCounter > 0) || r.NextDefaultCounter >= maxListCounter {
 		return errors.New("a removal notice gives a counter below the bound exactly when it names a next default")
 	}
-	if r.Retirement && (r.OthersCanUse || r.ChoseCutoffs || r.NextDefault != "") {
-		return errors.New("a retirement says that someone other than the user could use the machine, that the user chose cutoffs, or names a next default, which no page asks of a retirement")
+	if r.Retirement && (r.OthersCanUse || len(r.Cutoffs) > 0 || r.NextDefault != "") {
+		return errors.New("a retirement says that someone other than the user could use the machine, names cutoffs, or names a next default, which no page asks of a retirement")
 	}
 	return nil
 }
@@ -306,13 +306,18 @@ func (r Removal) signingBytes() ([]byte, error) {
 		return nil, unknownScheme("removal notice", r.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/removal-notice/v13")
+	b.str(protocolNamespace + "/removal-notice/v21")
 	b.num(removalScheme)
 	b.str(r.User)
 	b.str(r.Machine)
 	b.flag(r.OthersCanUse)
-	b.flag(r.ChoseCutoffs)
-	b.str(r.ServedBy)
+	b.num(uint64(len(r.Cutoffs)))
+	for _, c := range r.Cutoffs {
+		room, _ := b64Strict.DecodeString(c.Room)
+		last, _ := b64Strict.DecodeString(c.Last)
+		b.str(string(room))
+		b.str(string(last))
+	}
 	b.str(r.NextDefault)
 	b.num(r.NextDefaultCounter)
 	b.flag(r.Retirement)

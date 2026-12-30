@@ -45,9 +45,13 @@ import (
 
 const (
 	// linkConfirmScheme is the passkey's record that confirms a link, under the tag
-	// peer-room/link-confirm/v12. A later format takes a new number, and this one is never
+	// peer-room/link-confirm/v22. A later format takes a new number, and this one is never
 	// edited.
-	linkConfirmScheme = 12
+	linkConfirmScheme = 22
+
+	// linkClockSkew is how far from this machine's clock the time a link's page put on a
+	// confirmation may be when the machine acts on it.
+	linkClockSkew = time.Hour
 
 	linkKindInvitation = "i"
 	linkKindReply      = "r"
@@ -170,9 +174,12 @@ func parseLink(s string) (linkPayload, string, error) {
 }
 
 // LinkConfirm is the record a user's passkey signs to confirm a link it opened: the link's kind, the
-// user who sent it, the hash of its fragment, and the challenge of the machine that acts on it, which
+// user who sent it, the hash of its fragment, the challenge of the machine that acts on it, which
 // is empty only when the confirmation rides a user's first run (D-397, a first run's records are
-// signed by one passkey assertion over a record that names each of their hashes). The fragment itself
+// signed by one passkey assertion over a record that names each of their hashes), and the time the
+// link's page put on it from its own clock, so that a forgetting of the colleague undoes every
+// confirmation of them made before it, one a copied machine key kept unseen among them (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes). A first run's acceptance carries no time, since it comes before anything
+// the identity it makes could forget. The fragment itself
 // is not signed, so that the record proves the verification without the link, which names the room it
 // invited to and its sender's address: a vouch and an invitation event carry the record without it
 // (D-497, the user's tap that makes a change to who reads a room is the approval the change carries).
@@ -183,6 +190,9 @@ type LinkConfirm struct {
 	// LinkHash is the SHA-256 of the link's fragment, in base64url.
 	LinkHash  string `json:"linkHash"`
 	Challenge string `json:"challenge,omitempty"`
+	// At is when the link's page says the passkey confirmed the link, in Unix seconds, and 0 on a
+	// first run's acceptance.
+	At int64 `json:"at,omitempty"`
 	// Link is the link's fragment, which the machine that acts on the link checks against LinkHash and
 	// Subject, and which nothing a room holds carries.
 	Link      string     `json:"link,omitempty"`
@@ -190,9 +200,13 @@ type LinkConfirm struct {
 }
 
 // newLinkConfirm is the record that confirms the link whose fragment is frag, of kind, with the
-// acting machine's challenge, with the link's sender and hash read from the fragment.
+// acting machine's challenge, with the link's sender and hash read from the fragment and, when it has
+// a challenge, the time now, as the link's page puts it on.
 func newLinkConfirm(kind, frag, challenge string) LinkConfirm {
 	r := LinkConfirm{Scheme: linkConfirmScheme, Kind: kind, LinkHash: linkHashOf(frag), Challenge: challenge, Link: frag}
+	if challenge != "" {
+		r.At = time.Now().Unix()
+	}
 	if p, _, err := parseLink(frag); err == nil {
 		r.Subject, _, _ = parsePairing(p.Peer)
 	}
@@ -219,12 +233,13 @@ func (r LinkConfirm) signingBytes() ([]byte, error) {
 		return nil, unknownScheme("link confirmation", r.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/link-confirm/v12")
+	b.str(protocolNamespace + "/link-confirm/v22")
 	b.num(linkConfirmScheme)
 	b.str(r.Kind)
 	b.str(r.Subject)
 	b.str(r.LinkHash)
 	b.str(r.Challenge)
+	b.num(uint64(r.At))
 	return b, nil
 }
 
@@ -1113,6 +1128,9 @@ func (d *Daemon) checkLinkConfirm(conf LinkConfirm, kind, frag string) error {
 	if conf.Assertion == nil || conf.Assertion.FirstRun != nil {
 		return errors.New("the confirmation carries no assertion of the passkey's own")
 	}
+	if err := confirmedNear(conf, time.Now()); err != nil {
+		return err
+	}
 	notWaiting := errors.New("this machine is not waiting for that confirmation; open the link again")
 	if !d.pageChallengeUsable(conf.Challenge) {
 		return notWaiting
@@ -1122,6 +1140,17 @@ func (d *Daemon) checkLinkConfirm(conf LinkConfirm, kind, frag string) error {
 	}
 	if !d.takePageChallenge(conf.Challenge) {
 		return notWaiting
+	}
+	return nil
+}
+
+// confirmedNear refuses a confirmation whose page put on it a time further from now than
+// linkClockSkew, so that a verification this machine records is ordered against the user's
+// forgettings by a time near when the passkey made it (D-498).
+func confirmedNear(conf LinkConfirm, now time.Time) error {
+	at := time.Unix(conf.At, 0)
+	if conf.At <= 0 || at.After(now.Add(linkClockSkew)) || at.Before(now.Add(-linkClockSkew)) {
+		return errors.New("the time the link's page put on the confirmation is far from this machine's clock; check the clock of the computer you confirmed it on")
 	}
 	return nil
 }
@@ -1172,6 +1201,9 @@ func (d *Daemon) takeFirstRunAcceptance(a linkAcceptedLine, now time.Time) (link
 	}
 	if conf.Assertion == nil || conf.Assertion.FirstRun == nil {
 		return linkResult{}, errors.New("the acceptance was not signed with a first run")
+	}
+	if conf.At != 0 {
+		return linkResult{}, errors.New("the acceptance carries a time, which only a confirmation on a link's page does")
 	}
 	first, ok := d.firstRunCustody()
 	if !ok || conf.Assertion.FirstRun.Custody != HashString(first) {
@@ -1452,9 +1484,7 @@ func linkPageOpenedBy(domain, link, machine string) (string, error) {
 
 // runLinkCommand is /cogmer:room-join and /cogmer:peer-pair given an invitation or reply link. It
 // records nothing: it opens the link's page on the user's domain in a browser on a computer, and
-// prints its address in a cloud task, where the user's passkey confirms it (D-404, an invitation
-// link and its reply verify two colleagues over a channel they trust, with no call; D-163, only a
-// person's confirmation of a link records a verification, and a refused link records nothing). A session that a
+// prints its address in a cloud task, where the user's passkey confirms it (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call). A session that a
 // room's content manipulates can therefore open the page and never confirm what it shows.
 func runLinkCommand(link string) {
 	runLinkCommandFrom(link, "")

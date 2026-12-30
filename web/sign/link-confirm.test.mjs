@@ -25,10 +25,12 @@ test('the page reads the invitation and the reply a daemon made', () => {
 test('the signing page signs with a first run only the acceptance of an invitation', () => {
   const f = frag(env.COGMER_TEST_INVITATION);
   assert.deepEqual(checkAcceptance(confirmation('i', f, '')), confirmation('i', f, ''));
-  assert.equal(confirmation('i', f, '').scheme, 12);
+  assert.equal(confirmation('i', f, '').scheme, 22);
+  assert.equal(confirmation('i', f, '').at, undefined);
   for (const [why, r] of [
     ['a reply', confirmation('r', f, '')],
     ['one with a challenge', confirmation('i', f, 'c')],
+    ['one with a time', Object.assign(confirmation('i', f, ''), { at: 1767000000 })],
     ['one signed already', Object.assign(confirmation('i', f, ''), { assertion: {} })],
     ['another scheme', Object.assign(confirmation('i', f, ''), { scheme: 8 })],
     ['another link\u2019s hash', Object.assign(confirmation('i', f, ''), { linkHash: 'aGFzaA' })],
@@ -88,7 +90,8 @@ test('an invitation from a hosted machine has its page say so before anything is
 
 test('a confirmation names the link by its sender and its hash, as the machine computes them', () => {
   const f = frag(env.COGMER_TEST_REPLY);
-  const r = confirmation('r', f, 'Yw');
+  const r = confirmation('r', f, 'Yw', 1767000000000);
+  assert.equal(r.at, 1767000000);
   assert.equal(r.subject, env.COGMER_TEST_REPLY_SENDER);
   assert.equal(r.linkHash, env.COGMER_TEST_REPLY_HASH);
   assert.equal(r.challenge, 'Yw');
@@ -102,6 +105,7 @@ test('the page signs a reply only for a challenge that commits to adding its sen
   await checkAdmission(answer, link);
   for (const [why, bad] of [
     ['another room', Object.assign({}, answer, { challenge: a.elsewhere })],
+    ['half the hash', Object.assign({}, answer, { challenge: a.partial })],
     ['other lifts', Object.assign({}, answer, { admission: { lifts: [], nonce: a.nonce } })],
     ['another user', Object.assign({}, answer, { user: 'p256:other@example.test' })],
     ['no random value', Object.assign({}, answer, { admission: { lifts: a.lifts, nonce: '' } })],

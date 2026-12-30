@@ -34,8 +34,8 @@ import (
 
 const (
 	// actApprovalScheme is the passkey's record that approves one act, under the tag
-	// peer-room/act-approval/v20. A later format takes a new number, and this one is never edited.
-	actApprovalScheme = 20
+	// peer-room/act-approval/v23. A later format takes a new number, and this one is never edited.
+	actApprovalScheme = 23
 	// actTTL is how long an act waits for the user. One left longer is dropped, which is the same
 	// as the user answering no.
 	actTTL = 30 * time.Minute
@@ -80,6 +80,10 @@ type ActApproval struct {
 	FromPage bool   `json:"fromPage,omitempty"`
 	Salt     string `json:"salt,omitempty"`
 	Shown    string `json:"shown,omitempty"`
+	// At is when this machine made the record, in Unix seconds, which the signing page refuses for a
+	// forgetting when it is far from the page's own clock, so that a forgetting undoes every
+	// verification of the colleague the user made before it (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
+	At int64 `json:"at"`
 }
 
 // shownDigest is the digest of what the page shows beside r, with r's salt, which the signing page
@@ -115,7 +119,7 @@ func (r ActApproval) signingBytes() ([]byte, error) {
 		return nil, unknownScheme("act approval", r.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/act-approval/v20")
+	b.str(protocolNamespace + "/act-approval/v23")
 	b.num(actApprovalScheme)
 	b.str(r.Act)
 	b.str(r.User)
@@ -123,6 +127,7 @@ func (r ActApproval) signingBytes() ([]byte, error) {
 	b.str(r.Subject)
 	b.str(r.Challenge)
 	b.str(r.Shown)
+	b.num(uint64(r.At))
 	return b, nil
 }
 
@@ -185,6 +190,9 @@ type pendingAct struct {
 	Change *memberChange
 	// Salt is the random value the digest of what the page shows beside the approval is made with.
 	Salt string
+	// At is when the user approved, which the approval record carries, made once so that the record
+	// checked when the passkey answers is the one the passkey signed.
+	At int64
 }
 
 // takenAct is an approval a command took, which the daemon honors once more for the same act within
@@ -539,7 +547,7 @@ func (d *Daemon) approveAct(actID string) (passkeyPage, error) {
 		d.acts.mu.Unlock()
 		return passkeyPage{}, gone
 	}
-	a.Change, a.Challenge, a.Salt = change, randomActValue(), randomActValue()
+	a.Change, a.Challenge, a.Salt, a.At = change, randomActValue(), randomActValue(), time.Now().Unix()
 	if change != nil {
 		a.Challenge = change.ref()
 	}
@@ -580,7 +588,7 @@ func (d *Daemon) changeFor(req actRequest) (*memberChange, error) {
 // approvalRecord is the record the passkey signs to approve a, with the names the page shows.
 func (d *Daemon) approvalRecord(a *pendingAct) ActApproval {
 	rec := ActApproval{Scheme: actApprovalScheme, Act: a.Req.Act, User: d.id.User, Room: a.Req.RoomID,
-		Challenge: a.Challenge, Unasked: !a.Req.Asked, FromPage: a.Req.FromPage}
+		Challenge: a.Challenge, Unasked: !a.Req.Asked, FromPage: a.Req.FromPage, At: a.At}
 	if room, ok := d.members.RoomByID(a.Req.RoomID); ok {
 		rec.RoomName = room.RoomName
 	}

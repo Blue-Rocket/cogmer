@@ -348,8 +348,7 @@ func TestGuestEventsAreNeverInjected(t *testing.T) {
 
 // A room's sync targets are the machines from which a session has joined it, so a
 // machine of a guest that never joined is not asked, until it sends a sync request
-// for the room and is admitted (D-103, a room's sync targets are the machines from
-// which a session has joined it).
+// for the room and is admitted (D-103, an address belongs to a machine and is stored in one place).
 func TestAGuestsMachineThatNeverJoinedIsNotASyncTargetUntilItAsksForTheRoom(t *testing.T) {
 	ana, ben := newTestUser(t), newTestUser(t)
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)

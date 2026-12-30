@@ -1,7 +1,7 @@
 // Run by TestTheSigningPageEncodesARecordAsTheDaemonDoes with node: node record.test.mjs
 // '<json>', where the JSON holds records, the hash the daemon gives each and text its card shows or leaves out, and addresses
-// with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, the custody record and retirement of restores with the restore record the daemon builds of each or none, records the page refuses to encode, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
-import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, restore, boundToThisComputer } from "./record.js";
+// with whether the page signs each by the time it carries, addresses with whether the page may return to each from the signing page of the site the JSON names, sign-ins with whether the page may sign each, records with whether the page refuses each in mode=sign, the custody record and retirement of restores with the restore record the daemon builds of each or none, records the page refuses to encode, and client data with whether the page reads each, and checks which new passkeys the page warns cannot leave the computer. It prints nothing and exits 0 when all agree.
+import { b64u, unb64u, recordHash, describe, timeAllowed, returnAllowed, signInAllowed, signedElsewhere, parseClientData, userFromSPKI, completeTemplate, restore, boundToThisComputer } from "./record.js";
 
 const cases = JSON.parse(process.argv[2]);
 let failed = 0;
@@ -9,6 +9,10 @@ let failed = 0;
 for (const c of cases.tampered || []) {
   const got = Buffer.from(await recordHash(c.record)).toString("hex");
   if (got === c.hash) { console.log(`${c.name}: hashes as the daemon's record, though what the page shows was changed`); failed++; }
+}
+// A forgetting's approval is signed only while the time the machine put on it is near the page's clock.
+for (const c of cases.timed || []) {
+  if (timeAllowed(c.record) !== c.allowed) { console.log(`${c.name}: the page ${c.allowed ? "refuses" : "signs"} it`); failed++; }
 }
 for (const c of cases.records) {
   const got = Buffer.from(await recordHash(c.record)).toString("hex");

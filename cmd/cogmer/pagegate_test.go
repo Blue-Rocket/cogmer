@@ -340,3 +340,30 @@ func TestRemovingAGuestFromTheRoomsPageWaitsForThePasskey(t *testing.T) {
 		t.Fatalf("the passkey's approval did not remove the guest: %+v", done)
 	}
 }
+
+// The approval the passkey signs carries when the user approved, and the act waiting checks the
+// record it made then, so a passkey that answers seconds after the approval was asked for completes
+// the act (D-498, a colleague is verified on the user's lists while a verification the passkey
+// confirmed stands that no forgetting undoes).
+func TestAnApprovalSignedSecondsAfterItWasAskedForCompletesTheAct(t *testing.T) {
+	m := newMachine(t)
+	p := newSoftPasskey(t)
+	makePasskeyUser(t, m, p)
+	rachel := newSoftPasskey(t).ID(t)
+	if err := m.d.members.RecordGiven(m.d.id, rachel, "", "a link"); err != nil {
+		t.Fatal(err)
+	}
+	var res map[string]string
+	m.local(t, "/names/name", namesRequest{Peer: rachel, Name: "Bob"}, &res)
+	var page passkeyPage
+	m.local(t, "/act/approve", map[string]string{"id": res["card"]}, &page)
+	if page.Status != "sign" {
+		t.Fatalf("approving the card did not lead to the passkey: %+v", page)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	var done actResult
+	m.local(t, "/identity/passkey/signed", signedBy(t, p, "Y3JlZA", page), &done)
+	if done.Status != "act" || m.d.members.Label(rachel) != "Bob" {
+		t.Fatalf("a passkey answering after a second did not complete the act: %+v", done)
+	}
+}

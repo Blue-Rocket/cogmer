@@ -187,10 +187,12 @@ func (d *Daemon) hostedSlots() chan struct{} {
 
 // A challenge is its expiry time, 16 random bytes and a MAC over both under the machine's secret,
 // so the machine holds nothing for a challenge it issued and asking for many takes none away. Only
-// a challenge a sign-in has spent is held, until it expires, so that each is used once.
+// a challenge a sign-in has spent is held, until it expires, so that each is used once. A challenge
+// that commits to a hash carries the whole hash in place of the random bytes (makePageChallengeFor).
 const (
-	pageChallengeRandom = 16
-	pageChallengeLen    = 8 + pageChallengeRandom + sha256.Size
+	pageChallengeRandom    = 16
+	pageChallengeLen       = 8 + pageChallengeRandom + sha256.Size
+	pageChallengeCommitLen = 8 + sha256.Size + sha256.Size
 )
 
 // pageChallengeKeyLocked reads the secret challenges are made under, making it the first time,
@@ -244,11 +246,12 @@ func (d *Daemon) makePageChallenge(expiry time.Time) (string, error) {
 	return d.makePageChallengeFor(expiry, nil)
 }
 
-// makePageChallengeFor is makePageChallenge with the bytes after the expiry taken from the start of
-// commit, where makePageChallenge takes random ones, so that a passkey's assertion over a record
-// naming the challenge also commits to what commit hashes: the confirmation of a reply link commits
-// that way to the invitation it adds (admissionChallenge). commit is a hash over a random value of
-// its own, so the challenge is as unpredictable as a random one.
+// makePageChallengeFor is makePageChallenge with the whole of commit, a hash, after the expiry,
+// where makePageChallenge takes random bytes, so that a passkey's assertion over a record naming the
+// challenge also commits to what commit hashes: the confirmation of a reply link commits that way to
+// the invitation it adds (admissionChallenge). commit is a hash over a random value of its own, so
+// the challenge is as unpredictable as a random one, and it is carried whole, so that finding two
+// changes that one challenge commits to is as hard as finding two with one hash.
 func (d *Daemon) makePageChallengeFor(expiry time.Time, commit []byte) (string, error) {
 	h := &d.hostedPage
 	h.mu.Lock()
@@ -257,15 +260,19 @@ func (d *Daemon) makePageChallengeFor(expiry time.Time, commit []byte) (string, 
 	if err != nil {
 		return "", err
 	}
-	body := make([]byte, 8+pageChallengeRandom)
-	binary.BigEndian.PutUint64(body, uint64(expiry.Unix()))
+	var body []byte
 	if commit != nil {
-		if len(commit) < pageChallengeRandom {
+		if len(commit) != sha256.Size {
 			return "", errors.New("a challenge commits only to a hash")
 		}
-		copy(body[8:], commit[:pageChallengeRandom])
-	} else if _, err := rand.Read(body[8:]); err != nil {
-		return "", err
+		body = binary.BigEndian.AppendUint64(nil, uint64(expiry.Unix()))
+		body = append(body, commit...)
+	} else {
+		body = make([]byte, 8+pageChallengeRandom)
+		binary.BigEndian.PutUint64(body, uint64(expiry.Unix()))
+		if _, err := rand.Read(body[8:]); err != nil {
+			return "", err
+		}
 	}
 	return b64Strict.EncodeToString(append(body, pageChallengeMAC(key, body)...)), nil
 }
@@ -279,14 +286,14 @@ func (d *Daemon) issuePageChallenge() (string, error) {
 // expired, under h.mu.
 func (d *Daemon) pageChallengeExpiryLocked(c string, now time.Time) (time.Time, bool) {
 	raw, err := b64Strict.DecodeString(c)
-	if err != nil || len(raw) != pageChallengeLen {
+	if err != nil || (len(raw) != pageChallengeLen && len(raw) != pageChallengeCommitLen) {
 		return time.Time{}, false
 	}
 	key, err := d.pageChallengeKeyLocked()
 	if err != nil {
 		return time.Time{}, false
 	}
-	body := raw[:8+pageChallengeRandom]
+	body := raw[:len(raw)-sha256.Size]
 	if !hmac.Equal(raw[len(body):], pageChallengeMAC(key, body)) {
 		return time.Time{}, false
 	}
@@ -690,9 +697,7 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
 	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))
 	// Invitations by link, made and cancelled on the room's page as on a computer's, whose replies
-	// come back to this machine through the link's page (D-404, an invitation link and its reply
-	// verify two colleagues over a channel they trust; D-452, the hosted machine's page offers what a
-	// computer's pages offer).
+	// come back to this machine through the link's page (D-404, an invitation link and its reply verify two colleagues over a channel they trust, with no call).
 	mux.HandleFunc("/link/invite", sessionAction(d.handleLinkInvite))
 	mux.HandleFunc("/link/cancel", sessionAction(d.handleLinkCancel))
 	mux.HandleFunc("/link/waiting", sessionRead(d.handleLinksWaiting))

@@ -39,10 +39,9 @@ type removeRequest struct {
 	// hands, so a removal of it takes none.
 	Answer string `json:"answer,omitempty"`
 	// Cutoffs maps a room to the last of the machine's turns there that counts, as the user
-	// left or changed the page's proposal. A room left out takes the proposal. A removal whose
-	// cutoffs all equal the proposals takes the proposals, which every machine of the user's
-	// posts as for any notice (D-220, a removal is a notice, and each room's cutoff is an event
-	// the user's machines post).
+	// left or changed the page's proposal. A room left out takes the proposal. The notice names
+	// every room's cutoff, chosen or proposed, so that receivers take no other (D-220, a removal
+	// is a notice, and each room's cutoff is an event the user's machines post).
 	Cutoffs map[string]int64 `json:"cutoffs,omitempty"`
 	// NextDefault is the machine the user chose to become their default when the machine being
 	// removed is the default, which the notice names for the passkey to sign with the rest of it
@@ -214,21 +213,35 @@ func (d *Daemon) chosenNextDefault(machine, chosen string) (string, error) {
 }
 
 // offersCutoffs reports whether this machine's removal page offers a choice of cutoffs for a
-// removal of machine: not when machine is this one, since it would post them after its own
-// removal, past where its own turns stop counting, and not on a cloud session, which holds no
-// room's structure (D-444).
+// removal of machine: not when machine is this one, whose page takes the proposals, and not on a
+// cloud session, which holds no room's structure (D-444).
 func (d *Daemon) offersCutoffs(machine string) bool {
-	return machine != d.id.PeerID && d.cloud == nil && d.id.Chain != nil && d.id.Chain.Task == nil
+	return machine != d.id.PeerID && d.setsCutoffs()
 }
 
-// proposeRemoval is, for each room whose structure this machine holds where machine signed an
-// event, the last of its turns held there, whole or as an outline, the proposal for its cutoff and
-// its newest turns, when the page offers a choice of cutoffs. A room held only for its structure is
-// among them, since this machine posts the cutoff the user chooses in every room whose structure it
-// holds (D-444, each machine of the user that finds no cutoff following from a removal notice in a
-// room whose structure it holds posts one).
+// setsCutoffs reports whether this machine's removal page sets the cutoffs its notice names: only
+// on a machine that holds rooms' structure, which a cloud session never does (D-442, every non-cloud
+// machine of a user holds the structure of the user's ordinary rooms).
+func (d *Daemon) setsCutoffs() bool {
+	return d.cloud == nil && d.id.Chain != nil && d.id.Chain.Task == nil
+}
+
+// proposeRemoval is what the page shows of the cutoffs a removal of machine sets, when the page
+// offers a choice of them.
 func (d *Daemon) proposeRemoval(machine string, othersCanUse bool) []removalRoom {
 	if !d.offersCutoffs(machine) {
+		return nil
+	}
+	return d.cutoffRooms(machine, othersCanUse)
+}
+
+// cutoffRooms is, for each room whose structure this machine holds where machine signed an event,
+// the last of its turns held there, whole or as an outline, the proposal for its cutoff and its
+// newest turns, which the notice of a removal made on this machine's page names (D-444, each machine
+// of the user that finds no cutoff following from a removal notice in a room whose structure it
+// holds posts one). A room held only for its structure is among them.
+func (d *Daemon) cutoffRooms(machine string, othersCanUse bool) []removalRoom {
+	if !d.setsCutoffs() {
 		return nil
 	}
 	rooms, err := d.heldRooms()
@@ -285,27 +298,24 @@ func (d *Daemon) handleRemovePropose(w http.ResponseWriter, r *http.Request) {
 }
 
 // chosenCutoffs checks the cutoffs the user sent against the proposals, and returns every room's
-// cutoff and whether the user chose any that differs from its proposal. A cutoff may be anything
-// from 0 to the last of the machine's turns this machine holds there, since a point past every turn
-// held would let turns nobody here has seen count (D-220, a cutoff only moves earlier).
-func chosenCutoffs(rooms []removalRoom, sent map[string]int64) (map[string]int64, bool, error) {
+// cutoff. A cutoff may be anything from 0 to the last of the machine's turns this machine holds
+// there, since a point past every turn held would let turns nobody here has seen count (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
+func chosenCutoffs(rooms []removalRoom, sent map[string]int64) (map[string]int64, error) {
 	out := map[string]int64{}
-	chose := false
 	for _, r := range rooms {
 		seq, ok := sent[r.Room]
 		if !ok {
 			seq = r.Proposed
 		}
 		if seq < 0 {
-			return nil, false, fmt.Errorf("the last turn that counts in %s is below 0", r.RoomName)
+			return nil, fmt.Errorf("the last turn that counts in %s is below 0", r.RoomName)
 		}
 		if seq > r.Last {
-			return nil, false, fmt.Errorf("the last turn that counts in %s is past the last of the machine's turns this machine holds there, turn %d", r.RoomName, r.Last)
+			return nil, fmt.Errorf("the last turn that counts in %s is past the last of the machine's turns this machine holds there, turn %d", r.RoomName, r.Last)
 		}
-		chose = chose || seq != r.Proposed
 		out[r.Room] = seq
 	}
-	return out, chose, nil
+	return out, nil
 }
 
 // removableMachine is the custody record of one of the user's machines that is not removed
@@ -364,15 +374,17 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 		return passkeyPage{}, err
 	}
 	othersCanUse := req.Answer == removeOthersCanUse
-	chosen, chose, err := chosenCutoffs(d.proposeRemoval(req.Machine, othersCanUse), req.Cutoffs)
+	// The notice names a cutoff in each room whose structure this machine holds where the machine
+	// signed an event: the one the user chose, on a page that offers the choice, and the proposal
+	// otherwise (D-220).
+	rooms := d.cutoffRooms(req.Machine, othersCanUse)
+	sent := req.Cutoffs
+	if !d.offersCutoffs(req.Machine) {
+		sent = nil
+	}
+	chosen, err := chosenCutoffs(rooms, sent)
 	if err != nil {
 		return passkeyPage{}, err
-	}
-	servedBy := ""
-	if chose {
-		servedBy = id.PeerID
-	} else {
-		chosen = nil
 	}
 	// The next default settles one above every designation this machine has seen, as one the user
 	// makes on the machines page does (D-443).
@@ -380,27 +392,26 @@ func (d *Daemon) removeMachine(req removeRequest) (passkeyPage, error) {
 	if next != "" {
 		counter = min(d.members.listCounter(id.User, entryDefault)+1, maxListCounter-1)
 	}
-	notice, err := NewChosenRemoval(id.User, req.Machine, othersCanUse, servedBy, next, counter)
+	notice, err := NewNamedRemoval(id.User, req.Machine, othersCanUse, chosen, next, counter)
 	if err != nil {
 		return passkeyPage{}, err
 	}
 	act := &passkeyAct{created: time.Now(), queue: []any{notice}, finish: func(signed []any) (any, error) {
-		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld, chosen)
+		return d.keepRemoval(signed[0].(Removal), req.Answer == removeHeld)
 	}}
 	return d.awaitPasskey(act, id.Passkey)
 }
 
-// keepRemoval keeps a notice the passkey signed, with the cutoffs the user chose for it room by
-// room, which this machine posts in the rooms it holds, and otherwise posts the cutoffs this
-// machine owes for it as for any notice (D-444, each machine of the user that finds no cutoff
-// following from a removal notice in a room whose structure it holds posts one). The notice is owed
+// keepRemoval keeps a notice the passkey signed and posts the cutoffs this machine owes for it, the
+// ones it names among them (D-444, each machine of the user that finds no cutoff following from a
+// removal notice in a room whose structure it holds posts one). The notice is owed
 // to the domain's copy of chains (D-402, every machine's custody record is filed with the domain's
 // copy of chains). A machine the user said is in their hands is owed the request to erase its key
 // (D-252), which a cloud session hands to the user's default machine to make (handOffErasure), and
 // a machine that removed itself erases its own key once the notice is filed and delivered
 // (eraseOnceDelivered). A notice naming a next default settles the default here at once, and
 // reaches the user's other machines with the notice (D-443).
-func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64) (identityResult, error) {
+func (d *Daemon) keepRemoval(notice Removal, held bool) (identityResult, error) {
 	raw, err := json.Marshal(notice)
 	if err != nil {
 		return identityResult{}, err
@@ -411,11 +422,6 @@ func (d *Daemon) keepRemoval(notice Removal, held bool, chosen map[string]int64)
 	// a removed machine's changes to the user's lists are signed again by the user's other machines).
 	if err := d.members.applyRemoval(d.id, notice); err != nil {
 		return identityResult{}, err
-	}
-	if len(chosen) > 0 {
-		if err := d.members.keepChosenCutoffs(h, chosen); err != nil {
-			return identityResult{}, err
-		}
 	}
 	if _, _, err := d.members.PutIdentityRecord(RecordRemoval, notice.User, raw); err != nil {
 		return identityResult{}, err

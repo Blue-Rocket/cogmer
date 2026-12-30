@@ -195,7 +195,7 @@ func TestARemovalIsPushedAndAColleagueHoldsTheRemovedMachinesTurnsUntilTheRoomsC
 	for _, r := range a.d.members.UserState(user, nil).Removals {
 		notice = r
 	}
-	if notice.Machine != b.d.id.PeerID || !notice.OthersCanUse || notice.Retires() || notice.ChoseCutoffs {
+	if notice.Machine != b.d.id.PeerID || !notice.OthersCanUse || notice.Retires() {
 		t.Fatalf("the notice kept says %+v", notice)
 	}
 	if err := a.d.members.SetMachineEndpoint(bp.d.id.PeerID, ben.id, bp.addr); err != nil {
@@ -933,8 +933,7 @@ func TestTheStaticPageIsToldWhyATurnDoesNotCount(t *testing.T) {
 // A machine removes itself from its own page with the user's passkey, and its notice says that
 // nobody other than the user could still use it. It keeps its key until the notice is delivered
 // to each of the user's other machines it knows, and then erases its key and identity.json
-// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post;
-// D-252, a removed machine the user holds is asked to erase its key when it next answers).
+// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post) (D-252, a removed machine the user holds is asked to erase its key when it next answers).
 func TestAMachineRemovesItselfFromItsOwnPageAndErasesItsKeyOnceTheNoticeIsDelivered(t *testing.T) {
 	a, b, p := twoPasskeyMachines(t)
 	keepAddresses(t, a, b)

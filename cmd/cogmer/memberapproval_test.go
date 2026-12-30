@@ -471,3 +471,105 @@ func TestACopiedKeyCannotKeepAForgottenColleagueVerified(t *testing.T) {
 		t.Fatal("removing the machine that carried the forgetting verified Ben again")
 	}
 }
+
+// A reply's confirmation admits only the invitation whose whole hash its challenge carries, so that
+// a machine answering the page, which chooses the invitation's random value, cannot find two
+// invitations, to two rooms, that one tap admits (D-497, the user's tap that makes a change to who
+// reads a room is the approval the change carries).
+func TestAReplysChallengeCommitsToTheWholeHashOfTheInvitation(t *testing.T) {
+	m := newMachine(t)
+	m.use(t)
+	c := memberChange{Kind: GuestInvite, User: "p256:u@example.test", Room: "room-a", Subject: "p256:v@example.test", Nonce: newChangeNonce()}
+	h := c.hash()
+	whole, err := m.d.makePageChallengeFor(time.Now().Add(time.Minute), h[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !admissionChallenge(whole, c) || !m.d.pageChallengeUsable(whole) {
+		t.Fatal("a challenge carrying the invitation's whole hash does not commit to it, or is not one the machine made")
+	}
+	other := append(append([]byte{}, h[:16]...), make([]byte, 16)...)
+	half, err := m.d.makePageChallengeFor(time.Now().Add(time.Minute), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admissionChallenge(half, c) {
+		t.Fatal("a challenge sharing only the start of the invitation's hash commits to it")
+	}
+	if _, err := m.d.makePageChallengeFor(time.Now().Add(time.Minute), h[:16]); err == nil {
+		t.Fatal("a challenge was made from part of a hash")
+	}
+}
+
+// testVerificationAt is testVerification with the time the link's page put on the confirmation.
+func testVerificationAt(t testing.TB, user, subject string, at int64) *LinkConfirm {
+	t.Helper()
+	p := linkPayload{Kind: linkKindReply, Peer: pairingString(subject, "127.0.0.1:1", ""), Room: "room-" + randomActValue(), RoomName: "test-room", Invitation: "inv-" + randomActValue(), Machine: subject}
+	conf := newLinkConfirm(linkKindReply, testLinkFragment(p), "c")
+	conf.At = at
+	a, err := assertFor(user, conf.Hash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Assertion = a
+	return &conf
+}
+
+// A confirmation that a copied machine key kept unseen from before a forgetting, such as one it took
+// by answering the link's page in the machine's name and refusing the page, verifies nobody once
+// posted after the forgetting, which undoes every verification of the colleague confirmed before it
+// whether or not it names it; a verification confirmed after the forgetting stands (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
+func TestAConfirmationKeptUnseenBeforeAForgettingVerifiesNobodyAfterIt(t *testing.T) {
+	u := newTestUser(t)
+	desk, stolen := u.machine(t, "desk"), u.machine(t, "stolen")
+	m := listsMachine(t, desk, stolen)
+	ben := newTestUser(t)
+	now := time.Now()
+	at := now.UTC().Format(time.RFC3339)
+	kept := testVerificationAt(t, u.id, ben.id, now.Add(-2*time.Minute).Unix())
+	putChange(t, m, desk, entryColleague+ben.id+":"+fieldVerified, verifiedValue{At: at, Proof: testVerificationAt(t, u.id, ben.id, now.Add(-time.Minute).Unix())}, 1)
+	if err := m.ApplyUserLists(desk); err != nil {
+		t.Fatal(err)
+	}
+	forget := m.prepareForget(desk, ben.id)
+	if len(forget.Forgets) != 1 {
+		t.Fatalf("setup: the forgetting names %v, not the one verification the lists hold", forget.Forgets)
+	}
+	p, err := testApprove(forget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putChange(t, m, desk, entryColleague+ben.id+":"+fieldForgotten, forgetValue{Forgotten: true, Forgets: forget.Forgets, Proof: &p}, 2)
+	putChange(t, m, stolen, entryColleague+ben.id+":"+fieldVerified, verifiedValue{At: at, Proof: kept}, 3)
+	if err := m.ApplyUserLists(desk); err != nil {
+		t.Fatal(err)
+	}
+	if m.IsVerified(ben.id) {
+		t.Fatal("a confirmation kept from before the forgetting verified the forgotten colleague again")
+	}
+	putChange(t, m, desk, entryColleague+ben.id+":"+fieldVerified, verifiedValue{At: at, Proof: testVerificationAt(t, u.id, ben.id, now.Add(time.Minute).Unix())}, 4)
+	if err := m.ApplyUserLists(desk); err != nil {
+		t.Fatal(err)
+	}
+	if !m.IsVerified(ben.id) {
+		t.Fatal("a verification confirmed after the forgetting does not stand")
+	}
+}
+
+// A vouch resting on a confirmation confirmed before a forgetting the withdrawal carries counts for
+// nobody, though the withdrawal does not name it, and a vouch resting on one confirmed after it counts
+// (D-470, a room accepts the people its verified members verified) (D-498).
+func TestAWithdrawalTakesAwayEveryVouchConfirmedBeforeItsForgetting(t *testing.T) {
+	forget := memberChange{Kind: changeForget, User: "p256:u@example.test", Subject: "p256:v@example.test", Forgets: []string{"bmFtZWQ"}}
+	approval := changeApproval(forget, "", "", true)
+	vouch := func(id, ref string, at int64) GuestEvent {
+		return GuestEvent{EventID: id, Author: forget.User, Subject: forget.Subject, Kind: GuestVouch, Verification: ref, VerifiedAt: at}
+	}
+	withdrawal := GuestEvent{EventID: "w", Author: forget.User, Subject: forget.Subject, Kind: GuestVouch, Withdraws: forget.Forgets, WithdrawsThrough: approval.At}
+	got := countedVouches([]GuestEvent{
+		vouch("named", "bmFtZWQ", approval.At+60), vouch("kept", "a2VwdA", approval.At-60), vouch("later", "bGF0ZXI", approval.At+60), withdrawal,
+	}, map[string]bool{forget.User: true, forget.Subject: true})
+	if len(got) != 1 || got[0].EventID != "later" {
+		t.Fatalf("the vouches counted are %+v, not only the one confirmed after the forgetting", got)
+	}
+}

@@ -33,7 +33,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	m := stateKeyFrom("ann/lost")
 	r3, _ := NewRemoval(u.id(t), m.id, true)
 	spare := stateKeyFrom("ann/spare")
-	rNext, _ := NewChosenRemoval(u.id(t), m.id, false, "", spare.id, 3)
+	rNext, _ := NewNamedRemoval(u.id(t), m.id, false, nil, spare.id, 3)
+	rNamed, _ := NewNamedRemoval(u.id(t), m.id, false, map[string]int64{"room-a": 4, "room-b": 0}, "", 0)
 	old := stateKeyFrom("ann/old")
 	ret, _ := NewRetirement(u.id(t), old.id)
 	newCustody := NewCustody(u.id(t), m.id, "server", 2, CustodyHosted).SignedBy(m.priv)
@@ -66,11 +67,32 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 	renamed, unwarned := unaskedApproval, unaskedApproval
 	renamed.SubjectName, renamed.RoomName = "Spam bot", "junk"
 	unwarned.Unasked, unwarned.FromPage = false, false
+	// A forgetting's approval is signed only while the time on it is near the page's clock, since it
+	// undoes every verification confirmed before that time; another act's approval is signed whatever
+	// its time (D-498, a colleague is verified on the user's lists while a verification the passkey confirmed stands that no forgetting undoes).
+	forgetAt := func(at time.Time) ActApproval {
+		return shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", At: at.Unix()})
+	}
+	inviteLate := unaskedApproval
+	inviteLate.At = time.Now().Add(-3 * time.Hour).Unix()
+	type timed struct {
+		Name    string `json:"name"`
+		Record  any    `json:"record"`
+		Allowed bool   `json:"allowed"`
+	}
 	cases := map[string]any{
+		"timed": []timed{
+			{"a forgetting made now", forgetAt(time.Now()), true},
+			{"a forgetting dated hours ago", forgetAt(time.Now().Add(-3 * time.Hour)), false},
+			{"a forgetting dated hours ahead", forgetAt(time.Now().Add(3 * time.Hour)), false},
+			{"a forgetting dated minutes ahead", forgetAt(time.Now().Add(10 * time.Minute)), false},
+			{"an invitation dated hours ago", inviteLate, true},
+		},
 		"tampered": []rec{{Name: "act approval with other names", Record: renamed, Hash: hx(unaskedApproval.Hash())},
 			{Name: "act approval with its warning taken out", Record: unwarned, Hash: hx(unaskedApproval.Hash())}},
 		"records": []rec{
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"Removing one of your machines", m.id, "Someone else could still use it: yes"}},
+			{Name: "removal naming cutoffs", Record: rNamed, Hash: hx(rNamed.Hash()), Shows: []string{"Removing one of your machines", "Where its turns stop counting: set on the page that asked"}},
 			{Name: "removal of the default", Record: rNext, Hash: hx(rNext.Hash()), Shows: []string{"Removing one of your machines", "Your default machine from now on: " + spare.id}},
 			{Name: "retirement", Record: ret, Hash: hx(ret.Hash()), Shows: []string{"Retiring the old key", old.id}},
 			{Name: "sign-in", Record: signIn, Hash: hx(signIn.Hash()), Shows: []string{"Signing in to your page", "Page: https://k3x9.cogmer.ai", signIn.Machine}},
@@ -116,8 +138,8 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "cloud task's approval", Record: taskApproval, Hash: hx(taskApproval.Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
-			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl"},
-				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl"}.Hash()),
+			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl", At: 1767000000},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl", At: 1767000000}.Hash()),
 				Shows: []string{"Accepting an invitation link"}},
 			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9")},
 				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9")}.Hash()),
@@ -160,12 +182,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		// speaks for its user only as a task their passkey approves), a custody record with no name
 		// or no serial, one under scheme 6, which no release signed (D-058, a released signature
 		// scheme is current while its records are read), a removal under scheme 3, which named rooms'
-		// cutoffs, and a removal notice that says cutoffs were chosen and names no machine that served
-		// the page (D-220, a removal is a notice, and each room's cutoff is an event the user's
-		// machines post).
+		// cutoffs in the clear, and a removal notice whose sealed cutoffs do not read (D-220, a removal
+		// is a notice, and each room's cutoff is an event the user's machines post).
 		"unsignable": []any{
 			map[string]any{"scheme": 3, "user": u.id(t), "machine": m.id, "signerLevel": 3, "signer": u.id(t), "signerVersion": 0, "cutoffs": []any{}},
-			map[string]any{"scheme": removalScheme, "user": u.id(t), "machine": m.id, "choseCutoffs": true},
+			map[string]any{"scheme": removalScheme, "user": u.id(t), "machine": m.id, "cutoffs": []any{map[string]any{"room": "AA", "last": "AA"}}},
 			map[string]any{"scheme": 4, "user": u.id(t), "machine": m.id, "signerLevel": 3, "signer": u.id(t), "signerVersion": 0,
 				"sessionCutoffs": []any{map[string]any{"room": "room-a", "session": m.id, "sequence": 3}}},
 			map[string]any{"scheme": custodyScheme, "user": u.id(t), "machine": m.id, "name": "laptop", "serial": 1, "where": "cloud"},
@@ -181,6 +202,10 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{map[string]any{"scheme": 7}, true},
 			{ret, true},
 			{r3, false},
+			// A link's confirmation is signed only on the link's own page, which puts its clock's time
+			// on it, so that no page hands the passkey a confirmation dated past a later forgetting
+			// (D-498).
+			{LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Yw", At: 4102444800}, true},
 			{map[string]any{"scheme": 8}, true},
 			{taskApproval, true},
 			{cloudSignIn, true},
