@@ -44,10 +44,9 @@ const removalScheme = 13
 // machine the user chose as their next default when the removed machine is their default (D-443,
 // the user's first machine is their default machine until the user designates another) with the
 // counter it settles at, and
-// whether it retires a restored machine's old key, which leaves every event the key signed
-// counting (D-367, a machine restored from a copy taken while it ran is given a new key, and
-// its old key is retired with every event it signed still counting). It names no room and no
-// cutoff.
+// whether it retires a restored machine's old key, whose events count up to the cutoffs the user's
+// machines post for it (D-367, a machine restored from a copy taken while it ran is given a new
+// key, and its old key is retired). It names no room and no cutoff.
 type Removal struct {
 	Scheme       int    `json:"scheme"`
 	User         string `json:"user"`
@@ -244,15 +243,16 @@ func NewChosenRemoval(user, machine string, othersCanUse bool, servedBy, nextDef
 	return r, r.checkShape()
 }
 
-// NewRetirement is the notice that retires machine, a restored machine's old key, for which no
-// cutoff is posted and every event it signed counts (D-367). The operator restores a machine in
+// NewRetirement is the notice that retires machine, a restored machine's old key, whose events
+// count up to the highest of the cutoffs the user's machines post for it (D-367). The operator restores a machine in
 // its own custody, so the notice says that nobody other than the user could still use it.
 func NewRetirement(user, machine string) (Removal, error) {
 	r := Removal{Scheme: removalScheme, User: user, Machine: machine, Retirement: true}
 	return r, r.checkShape()
 }
 
-// Retires reports whether r is a retirement, which leaves every event of its machine counting.
+// Retires reports whether r is a retirement, which holds none of its machine's events back and
+// bounds them at the highest of its cutoffs (D-367).
 func (r Removal) Retires() bool { return r.Retirement }
 
 // checkShape refuses a notice whose meaning is ambiguous before its assertion is worth checking:

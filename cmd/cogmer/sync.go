@@ -149,6 +149,11 @@ func (d *Daemon) handleSync(w http.ResponseWriter, r *http.Request) {
 			d.refuseNonGuest(w, room, req.PeerID)
 			return
 		}
+		var unaccepted *unacceptedError
+		if errors.As(err, &unaccepted) && !structure {
+			d.refuseUnaccepted(w, room, req.PeerID)
+			return
+		}
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return
 	}
@@ -711,10 +716,15 @@ func (d *Daemon) pullRoom(client *http.Client, addr string, room Room) (int, err
 	}
 	total := 0
 	var last map[string]int64
+	retirements := d.heldRetirements()
+	answered := d.roomAnsweredAt(room.RoomID)
 	for i := 0; i < syncPagesPerPoll; i++ {
 		n, have, more, err := d.pullRoomPage(client, addr, room)
 		total += n
 		if err != nil || !more || (last != nil && sameHave(have, last)) {
+			if err == nil && d.roomAnsweredAt(room.RoomID).After(answered) {
+				d.noteExchanged(room.RoomID, retirements)
+			}
 			return total, err
 		}
 		last = have
@@ -779,9 +789,10 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden {
-		// The room's guests revoked this machine's user, and the refusal carries the
-		// room's guest-list events, the revocations that did among them (D-241, an
-		// expelled user is told, through the refusal that carries the revocation).
+		// The room's guests revoked this machine's user, or revoked a guest through whom the
+		// refusing machine's user reached this machine's user, and the refusal carries the room's
+		// guest-list events, that revocation among them (D-241, an expelled user is told, through
+		// the refusal that carries the revocation; D-483, a guest whose chain a revocation broke is told why by the machines that refuse them).
 		var refusal revocationRefusal
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&refusal); err != nil || refusal.RoomID != room.RoomID {
 			return 0, false, nil
@@ -879,15 +890,24 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 	// The room's structure, changes to the guest list and cutoffs, is taken first and
 	// the list and the cutoffs computed again from it before any other event is judged,
 	// so that a turn arriving with the invitation that admits its author, or with the
-	// cutoff that lets it count, is judged by them in the same poll (D-235, a room's one
-	// guest list decides whose events count; D-220, a removal is a notice, and each
-	// room's cutoff is an event the user's machines post).
+	// cutoff that lets it count, is judged by them in the same poll (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
 	events := make([]Event, 0, len(out.Events))
 	for i := range out.Events {
 		events = append(events, fromWire(out.Events[i]))
 	}
+	// Of the structure, cutoffs come first, so that a change to the guest list past one is judged
+	// with it.
+	rank := func(t string) int {
+		switch {
+		case t == EventMachineCutoff:
+			return 0
+		case isStructureEventType(t):
+			return 1
+		}
+		return 2
+	}
 	sort.SliceStable(events, func(i, j int) bool {
-		return isStructureEventType(events[i].EventType) && !isStructureEventType(events[j].EventType)
+		return rank(events[i].EventType) < rank(events[j].EventType)
 	})
 	guestStored, cutoffStored, listRead := false, false, false
 	var list *GuestList
@@ -898,7 +918,14 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			return
 		}
 		listRead = true
-		if guestStored {
+		// The cutoffs are cached first, since a change to the guest list signed past its
+		// machine's cutoff counts for nobody (D-220).
+		if cutoffStored {
+			if err := d.refreshCutoffs(store, room.RoomID); err != nil {
+				log.Printf("sync: could not cache the cutoffs of %s: %v", room.RoomName, err)
+			}
+		}
+		if guestStored || (cutoffStored && d.members.EventListed(room.RoomID)) {
 			if _, err := d.refreshGuestList(store, room.RoomID); err != nil {
 				log.Printf("sync: could not compute the guest list of %s: %v", room.RoomName, err)
 			}
@@ -906,11 +933,6 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 			// cutoff count, so they are asked for at the next poll of any machine
 			// (D-236).
 			d.reviewRefusals(store, room.RoomID)
-		}
-		if cutoffStored {
-			if err := d.refreshCutoffs(store, room.RoomID); err != nil {
-				log.Printf("sync: could not cache the cutoffs of %s: %v", room.RoomName, err)
-			}
 		}
 		list = d.guestList(room.RoomID)
 		trust = d.trustIn(room.RoomID)
@@ -983,6 +1005,11 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 				stored++
 				if ev.EventType == EventMachineCutoff {
 					cutoffStored = true
+					// The next structure event of the answer is judged with this cutoff among
+					// those the room holds, so that a change past it is not taken first.
+					if err := d.refreshCutoffs(store, room.RoomID); err != nil {
+						log.Printf("sync: could not cache the cutoffs of %s: %v", room.RoomName, err)
+					}
 				} else {
 					guestStored = true
 				}
@@ -1046,8 +1073,7 @@ func (d *Daemon) pullRoomFrom(client *http.Client, addr string, room Room, store
 
 		// In a room that keeps its guest list as events, an event counts only when
 		// its author is on the list, or was revoked and wrote it within the cutoff of
-		// the machine that signed it (D-235, a room's one guest list decides whose
-		// events count; D-236, a revocation names the last turn that counts). One that
+		// the machine that signed it (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-236, a revocation names the last turn that counts). One that
 		// does not is left on offer, as an unverified author's is, so that an
 		// invitation lifting the revocation brings it by ordinary sync. A room whose
 		// list is room_guests has no such check, as before.
@@ -1134,8 +1160,7 @@ var errNotStructure = errors.New("a change to the room's structure that is not o
 // signed for the room it is stored in, whenever its content reads as its kind and its machine
 // counts for its user, whoever its author is to this machine: every guest computes the list and
 // the cutoffs from the same events, and ResolveGuests and the user's records decide which of them
-// count (D-235, a room's one guest list; D-220, a removal is a notice, and each room's cutoff is an
-// event the user's machines post). Only a machine that speaks for a user writes one, so one under
+// count (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Only a machine that speaks for a user writes one, so one under
 // an older scheme, or whose content does not read as its kind, is refused. refused says why the
 // event was not taken, errNotCounting for a machine past its cutoff or not yet certified here,
 // whose sequence is then recorded as refused, and err is a failure of the store. The caller

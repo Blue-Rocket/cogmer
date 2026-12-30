@@ -151,8 +151,9 @@ func TestAMachineThatRemovedItselfKeepsItsKeyUntilTheCopyHasFiledItsNotice(t *te
 }
 
 // A restored machine files the retirement of its old key with the domain's copy of chains, which
-// then names the old key in no lookup (D-367, a machine restored from a copy taken while it ran is
-// given a new key; D-402, every machine's custody record is filed with the domain's copy of chains).
+// then names the old key in no lookup (D-402, every machine's custody record is filed with the
+// domain's copy of chains; D-367, a machine restored from a copy taken while it ran is given a new
+// key).
 func TestARetirementIsFiledWithTheCopy(t *testing.T) {
 	rm := restoreAfterLoss(t)
 	a, b := rm.a, rm.b

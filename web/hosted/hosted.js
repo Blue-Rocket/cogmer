@@ -817,24 +817,24 @@ function machineDistribution() {
 // Claude account from the marketplace the user's domain publishes, named with a button that copies
 // it, or, while the page has no marketplace from its machine, in the words of the start page of the
 // operator's domain, which names it; and the operator's domain allowed in the network access of a
-// Claude Code environment. It
-// says that the session a button opens asks for the user's passkey before it joins, and what the user
-// sees once it has. It is a section that closes, open until the
-// user says it is done in this browser, which is the only place the page can tell, since nothing it
-// reads says whether the plugin is added.
-// The room's page draws its standing again at each update, so the section is made once and drawn
-// again as it is, and keeps whether the user opened or closed it.
+// Claude Code environment. It says that the session a button opens asks for the user's passkey before
+// it joins, and what the user sees once it has. It is a closed section under the buttons, which the
+// user opens the first time, and it is gone once the user says it is done in this browser, which is
+// the only place the page can tell, since nothing it reads says whether the plugin is added; it is
+// null then. The room's page draws its standing again at each update, so the section is made once
+// and drawn again as it is, and keeps whether the user opened or closed it.
 const PLUGIN_DONE = 'cogmer.pluginAdded';
 let pluginSection = null;
+function pluginDone() {
+  try { return localStorage.getItem(PLUGIN_DONE) === '1'; } catch { return false; }
+}
 function pluginStep() {
+  if (pluginDone()) return null;
   if (pluginSection) return pluginSection;
   const d = pluginSection = document.createElement('details');
   d.className = 'pluginStep';
-  let done = false;
-  try { done = localStorage.getItem(PLUGIN_DONE) === '1'; } catch { /* shown open */ }
-  d.open = !done;
   const summary = document.createElement('summary');
-  summary.textContent = 'Once, before the buttons work: add cogmer to Claude';
+  summary.textContent = 'First time? Add cogmer to Claude first';
   const add = document.createElement('p');
   const start = 'https://' + DOMAIN + '/start#claude-account';
   addCogmerStep(add, null, start);
@@ -842,35 +842,39 @@ function pluginStep() {
   const net = document.createElement('p');
   networkStep(net, DOMAIN);
   const then = document.createElement('p');
-  then.textContent = 'The new session then gives you a link where your passkey approves it, and joins the room once you do. It has worked when this page says a session of yours is in this room, and that session\u2019s turns appear here.';
+  then.textContent = 'The new session then gives you a link where your passkey approves it, and joins the room once you do. It has worked when this card is gone and that session\u2019s turns appear here.';
   const ok = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Done, hide this' });
   ok.addEventListener('click', () => {
-    try { localStorage.setItem(PLUGIN_DONE, '1'); } catch { /* it opens again next time */ }
-    d.open = false;
+    try { localStorage.setItem(PLUGIN_DONE, '1'); } catch { /* it shows again next time */ }
+    d.remove();
   });
   d.append(summary, add, net, then, ok);
   return d;
 }
 
-// bringClaude is how a room on this page, which a hosted machine serves and which runs no sessions,
-// brings Claude in: after lead, which says where the user stands, the one-time step of adding cogmer
-// to Claude, then buttons that open a new Claude Code session on the web and a new Cowork session
-// with the join command filled in and unsent, after the sentence that says Claude may show a caution
-// (D-406, a next step a cogmer page asks of the user opens Claude with the command filled in). The
-// room's page shows them when no session of the user's is in the room (D-464, accepting an invitation
-// by link is a pending join). The page says it sends nothing to the room, since it only shows it.
-function bringClaude(line, lead) {
+// bringClaude is what a room's card on this page, which a hosted machine serves and which runs no
+// sessions, asks the user to do to bring Claude in, under the card's heading and the line that says
+// where the user stands, in the order the user reads it: the line that says Claude may show a caution
+// and that a Claude Code session needs an environment that reaches the user's domain, directly before
+// the buttons that open a new Claude Code session on the web and a new Cowork session with the join
+// command filled in and unsent (D-406, a next step a cogmer page asks of the user opens Claude with the
+// command filled in); the one-time step of adding cogmer to Claude, closed; and last the command to
+// send by hand. The room's page shows the card when no session of the user's is in the room (D-464,
+// accepting an invitation by link is a pending join).
+function bringClaude(line) {
   const q = encodeURIComponent(line);
-  const p = document.createElement('p');
-  p.append((lead ? lead + ' ' : '') + 'To bring Claude in, open a new session with ',
-    Object.assign(document.createElement('code'), { textContent: line }),
-    ' filled in, and send it. Claude may show a caution about running a prompt from a link. This page shows the room and sends nothing to it.');
+  const small = (cls) => Object.assign(document.createElement('p'), { className: 'small ' + cls });
+  const caution = small('caution');
+  caution.append('Claude may show a caution about running a prompt from a link. In Claude Code, use an environment that can reach ',
+    Object.assign(document.createElement('code'), { textContent: '*.' + DOMAIN }), '.');
   const buttons = document.createElement('p');
   buttons.className = 'buttons';
-  const web = Object.assign(document.createElement('a'), { textContent: 'Open in Claude Code on the web', href: 'https://claude.ai/code/new?q=' + q, target: '_blank', rel: 'noopener' });
+  const web = Object.assign(document.createElement('a'), { className: 'primary', textContent: 'Open in Claude Code on the web', href: 'https://claude.ai/code/new?q=' + q, target: '_blank', rel: 'noopener' });
   const cowork = Object.assign(document.createElement('a'), { textContent: 'Open in Cowork', href: 'claude://cowork/new?q=' + q });
   buttons.append(web, cowork);
-  return [p, pluginStep(), buttons];
+  const manual = small('manual');
+  manual.append('Or send ', Object.assign(document.createElement('code'), { textContent: line }), ' in a new session yourself.');
+  return [caution, buttons, pluginStep(), manual].filter(Boolean);
 }
 
 window.cogmerView = {

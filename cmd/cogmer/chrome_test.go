@@ -229,6 +229,15 @@ type chromeBrowser struct {
 	made  int
 	used  int
 	hands []string // the fragments the signing page sent back, which carry what the passkey gave
+	// thrown is every exception a page threw that nothing caught.
+	thrown []string
+}
+
+// exceptions is every exception a page threw that nothing caught, so far.
+func (b *chromeBrowser) exceptions() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string{}, b.thrown...)
 }
 
 func openChrome(t *testing.T, site *chromeSite) *chromeBrowser {
@@ -265,11 +274,14 @@ func openChrome(t *testing.T, site *chromeSite) *chromeBrowser {
 			t.Logf("console.%s: %s", ev.Type, strings.Join(parts, " "))
 		case *runtime.EventExceptionThrown:
 			d := ev.ExceptionDetails
+			text := d.Text
 			if d.Exception != nil {
-				t.Logf("exception: %s", d.Exception.Description)
-			} else {
-				t.Logf("exception: %s", d.Text)
+				text = d.Exception.Description
 			}
+			t.Logf("exception: %s", text)
+			b.mu.Lock()
+			b.thrown = append(b.thrown, text)
+			b.mu.Unlock()
 		case *webauthn.EventCredentialAdded:
 			b.mu.Lock()
 			b.made++

@@ -270,7 +270,7 @@ func (d *Daemon) notePending(store *Store, before, after *GuestList) {
 	}
 	me := d.id.User
 	acked := map[string]bool{}
-	if evs, err := store.GuestEvents(after.Room); err == nil {
+	if evs, err := d.countingGuestEvents(store, after.Room); err == nil {
 		for _, e := range evs {
 			if e.Kind == GuestAck && e.Author == me {
 				acked[e.Subject] = true
@@ -294,31 +294,6 @@ func (d *Daemon) notePending(store *Store, before, after *GuestList) {
 			}
 		}
 	}
-}
-
-// AckNewcomer writes this machine's user's acknowledgment of a newcomer to an enclave, which
-// releases the user's turns held from them (D-377).
-func (d *Daemon) AckNewcomer(roomID, user string) error {
-	if err := CheckUserID(user); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	room, store, err := d.eventListedRoom(roomID)
-	if err != nil {
-		return err
-	}
-	if !d.members.IsEnclave(roomID) {
-		return fmt.Errorf("%s is not an enclave, so nobody's turns are held from a newcomer", room.RoomName)
-	}
-	g := d.guestList(roomID)
-	if g == nil || !g.Admitted[user] {
-		return fmt.Errorf("%s is not on the guest list of %s", PeerName(user), room.RoomName)
-	}
-	if _, _, err := d.appendGuestEvent(store, room, GuestAck, guestContent{User: user}); err != nil {
-		return err
-	}
-	return d.members.setPending(roomID, user, false)
 }
 
 // enclaveServing is, for a guest's machine asking for an enclave, what of each signer's turns
@@ -358,7 +333,7 @@ func (s enclaveServing) sends(e *Event) bool {
 func (d *Daemon) servingFor(store *Store, roomID, asker string) (enclaveServing, error) {
 	out := enclaveServing{before: map[string]int64{}, until: map[string]int64{}, skip: map[string]map[int64]bool{}}
 	acked := map[string]bool{} // authors who acknowledged the asker or invited them
-	evs, err := store.GuestEvents(roomID)
+	evs, err := d.countingGuestEvents(store, roomID)
 	if err != nil {
 		return out, err
 	}
@@ -428,6 +403,17 @@ type uiNewcomer struct {
 	// Hosted is each of the newcomer's machines their domain's operator hosts, whose
 	// computer keeps the enclave's turns.
 	Hosted []uiHostedMachine `json:"hosted,omitempty"`
+}
+
+// isUnacknowledgedNewcomer reports whether user is a newcomer to the enclave roomID whom this
+// machine's user has not acknowledged.
+func (d *Daemon) isUnacknowledgedNewcomer(roomID, user string) bool {
+	for _, u := range d.members.Pending(roomID) {
+		if u == user {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Daemon) newcomers(roomID string) []uiNewcomer {
@@ -691,7 +677,7 @@ func (d *Daemon) inheritPending(roomID string) []string {
 		return pending
 	}
 	settled := map[string]bool{}
-	if evs, err := store.GuestEvents(roomID); err == nil {
+	if evs, err := d.countingGuestEvents(store, roomID); err == nil {
 		for _, e := range evs {
 			if e.Author == me && (e.Kind == GuestAck || e.Kind == GuestInvite) {
 				settled[e.Subject] = true

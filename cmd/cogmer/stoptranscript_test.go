@@ -217,7 +217,7 @@ func TestARewrittenTranscriptIsReadFromTheStart(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newStopHarness(t)
-			for i := range 20 {
+			for i := range 40 {
 				h.turn(fmt.Sprintf("m%d", i))
 			}
 			before := h.cursor()

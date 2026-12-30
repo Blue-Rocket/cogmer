@@ -221,8 +221,7 @@ func TestAMachineThatLostASimultaneousDesignationDeletesAsTheOldDefaultDoes(t *t
 // When the old default's key is retired by a restore, the restored machine signs the designation
 // that named its old key again under its new key, at the same counter, so that the default stays
 // on the machine and does not move to one designated before it (D-367, a machine restored from a
-// copy taken while it ran is given a new key, and its old key is retired with every event it
-// signed still counting).
+// copy taken while it ran is given a new key, and its old key is retired).
 func TestARestoredDefaultKeepsBeingTheDefault(t *testing.T) {
 	closedAddrs(t)
 	a := newMachine(t)

@@ -18,6 +18,51 @@ export function unb64u(s) {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
+// sha256 is the SHA-256 of bytes, computed in place, for a record field the page fills in before it
+// can wait on the browser's own digest, such as the hash of the link a confirmation names.
+const K256 = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+export function sha256(bytes) {
+  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const len = bytes.length;
+  const padded = new Uint8Array(((len + 9 + 63) >> 6) << 6);
+  padded.set(bytes);
+  padded[len] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(len / 0x20000000));
+  view.setUint32(padded.length - 4, (len << 3) >>> 0);
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      k = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+    h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + k) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, h[i]);
+  return out;
+}
+
 export class Bytes {
   constructor() { this.parts = []; }
   str(v) {
@@ -48,6 +93,20 @@ function hashField(s) {
 
 // signingBytes is the bytes of a record under one of the passkey's schemes, or throws
 // for any other record, which the page refuses to sign.
+// ACTS are the acts an approval names, each as the card says what it does.
+const ACTS = {
+  invite: "Letting a colleague in to a room",
+  revoke: "Removing a colleague from a room",
+  forget: "Forgetting a colleague on every machine of yours",
+  ack: "Sharing your turns in an enclave with a newcomer, those held back since they joined included",
+  create: "Putting this session in a new room",
+  join: "Putting this session in a room",
+  resume: "Sharing this session's turns again",
+  leave: "Taking this session out of its room",
+  rename: "Renaming a colleague",
+  name: "Changing the name colleagues see for you",
+};
+
 export function signingBytes(r) {
   const b = new Bytes();
   switch (r.scheme) {
@@ -94,12 +153,27 @@ export function signingBytes(r) {
       b.num(8);
       b.str(r.session); b.str(r.expires); b.str(r.room || ""); b.str(r.founds || "");
       return b.done();
-    case 11:
-      // The user's confirmation of an invitation link or its reply (D-404).
-      if (r.kind !== "i" && r.kind !== "r") break;
-      b.str(NS + "/link-confirm/v11");
-      b.num(11);
-      b.str(r.kind); b.str(r.link); b.str(r.challenge || "");
+    case 12:
+      // The user's confirmation of an invitation link or its reply (D-404): who sent the link and the
+      // hash of its fragment, so that the record proves the verification without the link (D-497).
+      if ((r.kind !== "i" && r.kind !== "r") || typeof r.subject !== "string" || !r.subject || typeof r.linkHash !== "string") break;
+      b.str(NS + "/link-confirm/v12");
+      b.num(12);
+      b.str(r.kind); b.str(r.subject); b.str(r.linkHash); b.str(r.challenge || "");
+      return b.done();
+    case 20:
+      // The user's approval of one act an assistant asked for, which completes it: what the act is,
+      // the user, the room it changes, what it names and a challenge from the user's machine (D-478, an
+      // act that changes who may read a room or whom the user knows completes only on the user's
+      // passkey or a colleague's own act).
+      // What the page shows beside the record, its names and whether the user asked, is signed through
+      // a digest the page computes from what it shows and the machine's salt, so that whoever hands the
+      // page the record cannot change what it shows and have the approval count.
+      if (!ACTS[r.act] || typeof r.user !== "string" || !r.user || typeof r.challenge !== "string" || !r.challenge) break;
+      if (typeof r.salt !== "string" || !r.salt) break;
+      b.str(NS + "/act-approval/v20");
+      b.num(20);
+      b.str(r.act); b.str(r.user); b.str(r.room || ""); b.str(r.subject || ""); b.str(r.challenge); b.str(shownDigest(r));
       return b.done();
     case 15:
       // A user's first run: the hashes of the records one assertion signs together, the first
@@ -138,6 +212,15 @@ export function signingBytes(r) {
       return b.done();
   }
   throw new Error(`a record under scheme ${r.scheme} is not one a passkey signs`);
+}
+
+// shownDigest is the digest of what the page shows beside an act's approval, with the machine's salt.
+function shownDigest(r) {
+  const b = new Bytes();
+  b.str(NS + "/act-shown/v20");
+  b.str(r.salt); b.str(typeof r.roomName === "string" ? r.roomName : ""); b.str(typeof r.subjectName === "string" ? r.subjectName : "");
+  b.num(r.unasked ? 1 : 0); b.num(r.fromPage ? 1 : 0);
+  return b64u(sha256(b.done()));
 }
 
 export async function recordHash(r) {
@@ -191,14 +274,32 @@ export async function describe(r, site) {
     tech("Approved until", r.expires + ", and your machines renew it while the session runs");
     if (r.room) tech("Room's identifier", r.room);
     if (r.founds) tech("New room's random value", r.founds);
-  } else if (r.scheme === 11) {
+  } else if (r.scheme === 12) {
     lines.push(["What", r.kind === "i"
       ? "Accepting an invitation link, which records whoever sent it as a colleague you verified by link"
       : "Accepting a reply to your invitation link, which adds whoever sent it to the room"]);
     if (r.inviter) lines.push(["From", r.inviter]);
     if (r.roomName) lines.push(["Room", r.roomName]);
-    tech("Link", r.link);
+    tech("Sent by", r.subject);
+    tech("Link's hash", r.linkHash);
     if (r.challenge) tech("Challenge", r.challenge);
+  } else if (r.scheme === 20) {
+    // An act an assistant asked for and the user's own message did not is said so first, since the
+    // tap is the last moment the user can refuse it (D-482, a request the user's message did not make
+    // is put to the user as a question whose safe answer is the easier one).
+    // A click on the computer's own page, which any program on that computer can also make, is said
+    // so too.
+    if (r.fromPage) lines.push(["Warning", "This was asked from your room's page, not in a message you typed, or by a program that can make the page's requests"]);
+    else if (r.unasked) lines.push(["Warning", "You never typed this. Your assistant asked for it"]);
+    // An invitation by link names the colleague by the name the user gave, never by a key.
+    const byLink = r.act === "invite" && !/^(p256|ed25519):/.test(r.subject || "");
+    lines.push(["What", byLink ? "Making a link that invites a colleague" : ACTS[r.act]]);
+    if (r.subjectName) lines.push([r.act === "join" ? "Room" : r.act === "name" ? "Name" : "Who", r.subjectName]);
+    if (r.roomName) lines.push(["Room", r.roomName]);
+    tech("You", r.user);
+    if (r.room) tech("Room's identifier", r.room);
+    if (r.subject && r.subject !== r.subjectName) tech("What it names", r.subject);
+    tech("Challenge", r.challenge);
   } else if (r.scheme === 18) {
     lines.push(["What", "This browser shows your cloud session\u2019s rooms, with no tap of its own"]);
     tech("Page", r.page);

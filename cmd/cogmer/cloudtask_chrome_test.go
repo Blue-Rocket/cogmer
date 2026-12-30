@@ -89,7 +89,7 @@ func TestChromeApprovesACloudTaskAndItsRoomWithOneTap(t *testing.T) {
 	// The one tap signed this browser in, so the page opens the room the task created and says in its
 	// own words, not the command's, that it is ready, with the way back to the task.
 	b.waitFor("the room the task created, open with the line that it is ready",
-		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`+
+		atTheRoomsAddress+` && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`+
 			` && !document.body.innerText.includes("created ") && !document.body.innerText.includes("Sign in with my passkey")`+
 			` && !!document.querySelector('a[href="`+back+`"]') && document.body.innerText.includes("Go back to your session in Claude to carry on.")`+
 			` && document.body.innerText.includes("Invite a colleague by link") && !document.body.innerText.includes("Pick a room from the list")`)

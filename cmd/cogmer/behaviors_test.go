@@ -330,7 +330,7 @@ func TestTheRealCodexOffersTheSkillInTheFolderAPluginsManifestNames(t *testing.T
 }
 
 // The plugin this repository ships, installed into a Codex home made for the test: Codex offers
-// the cogmer skill from the folder its manifest names, which Claude Code does not read (D-119).
+// the cogmer skill from the folder its manifest names, which Claude Code does not read.
 func TestCodexOffersTheCogmerSkillFromThePluginAsShipped(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts the user's own codex")

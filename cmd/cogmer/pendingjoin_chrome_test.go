@@ -145,37 +145,65 @@ func TestChromeAHostedOnlyColleagueSeesTheRoomPendingThenReadsItWithNoSession(t 
 	}
 	br.open("https://" + chromePageHost + "/#" + url.Values{"r": {room.RoomName}}.Encode())
 	br.waitFor("the inviting user's turn on the hosted page, with no session", `document.getElementById("feed").innerText.includes("FROM THE INVITER")`)
-	if letIn, _ := eval[string](br, `(() => { const p = document.getElementById("letIn"); return p ? p.textContent : ""; })()`); letIn != inviter+" let you in to "+room.RoomName+"." {
-		t.Errorf("the room's page says %q, want that the inviting user let the colleague in", letIn)
+	// The room's name is the page's heading, and under it a card asks the user to bring Claude in: its
+	// heading, then where the user stands, naming the colleague who let them in, then the line that
+	// says Claude may show a caution directly before the buttons, the one-time step of adding cogmer to
+	// Claude, closed, and last the command to send by hand.
+	order, err := eval[string](br, `(() => {
+		const c = document.querySelector("#standing #bringClaude");
+		if (!c || !(document.getElementById("room").compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) return "no card after the room's name";
+		return [...c.children].map((e) => e.tagName === "H2" ? "heading: " + e.textContent
+			: e.classList.contains("where") ? "status: " + e.textContent
+			: e.classList.contains("caution") ? "caution"
+			: e.classList.contains("buttons") ? "buttons: " + [...e.querySelectorAll("a")].map((a) => a.textContent + (a.classList.contains("primary") ? " (primary)" : "")).join(", ")
+			: e.matches("details.pluginStep") ? "setup " + (e.open ? "open" : "closed") + ": " + e.querySelector("summary").textContent
+			: e.classList.contains("manual") ? "manual: " + e.textContent
+			: "other: " + e.outerHTML).join("\n");
+	})()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Join([]string{
+		"heading: Bring Claude into this room",
+		"status: " + inviter + " let you in. No session of yours is here yet.",
+		"caution",
+		"buttons: Open in Claude Code on the web (primary), Open in Cowork",
+		"setup closed: First time? Add cogmer to Claude first",
+		"manual: Or send /cogmer:room-join " + room.RoomName + " in a new session yourself.",
+	}, "\n"); order != want {
+		t.Errorf("the card reads, in order:\n%s\nwant:\n%s", order, want)
+	}
+	if caution, _ := eval[string](br, `document.querySelector("#bringClaude .caution").textContent`); !strings.Contains(caution, "Claude may show a caution about running a prompt from a link.") || !strings.Contains(caution, "*."+testDomain) {
+		t.Errorf("the line before the buttons reads %q", caution)
 	}
 	if feed, _ := eval[string](br, `document.getElementById("feed").innerText`); !strings.Contains(feed, "let you in") {
 		t.Errorf("the room's history does not call the colleague let in \"you\":\n%s", feed)
 	}
-	// The one-time step of adding cogmer to Claude comes before the buttons, in the start page's words,
-	// and closes once the user says it is done, for good in this browser.
-	step := `(() => { const s = document.getElementById("standing"), d = s.querySelector("details.pluginStep"), b = s.querySelector(".buttons");
-		return d && b && (d.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? (d.open ? "open " : "closed ") + d.innerText : ""; })()`
-	if shown, _ := eval[string](br, step); !strings.HasPrefix(shown, "open ") || !strings.Contains(shown, "Settings, then Customize, then Plugins") || !strings.Contains(shown, "*."+testDomain) {
-		t.Errorf("the step before the buttons reads %q", shown)
+	// The one-time step is in the start page's words, and is gone once the user says it is done, for
+	// good in this browser.
+	if step, _ := eval[string](br, `document.querySelector("#standing details.pluginStep").textContent`); !strings.Contains(step, "Settings, then Customize, then Plugins") || !strings.Contains(step, "*."+testDomain) {
+		t.Errorf("the one-time step reads %q", step)
 	}
 	// The standing is drawn again at each update of the room, so the button is pressed from the page's
 	// own script rather than at a place on the screen.
 	if _, err := eval[bool](br, `(() => { const b = [...document.querySelectorAll("details.pluginStep button")].find((x) => x.textContent === "Done, hide this"); b.click(); return true; })()`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eval[any](br, `location.reload(); true`); err != nil {
+	// The page before the reload is marked, so that the wait is for the page the reload loads, and for
+	// its card's buttons, since the page can load again as the browser's sign-in settles.
+	if _, err := eval[any](br, `window.beforeReload = true; location.reload(); true`); err != nil {
 		t.Fatal(err)
 	}
-	br.waitFor("the room again", `document.getElementById("feed").innerText.includes("FROM THE INVITER") && !!document.querySelector("#standing details.pluginStep")`)
-	if shown, _ := eval[string](br, step); !strings.HasPrefix(shown, "closed ") {
-		t.Errorf("the step before the buttons, once done, reads %q", shown)
+	br.waitFor("the room again, with its card's buttons", `!window.beforeReload && document.getElementById("feed").innerText.includes("FROM THE INVITER") && document.querySelectorAll("#standing #bringClaude .buttons a").length === 2`)
+	if step, _ := eval[bool](br, `!!document.querySelector("#standing details.pluginStep")`); step {
+		t.Error("the one-time step is still shown once the user said it is done")
 	}
-	web, _ := eval[string](br, `(() => { const a = [...document.querySelectorAll("#standing a")].find((x) => x.innerText === "Open in Claude Code on the web"); return a ? a.href : ""; })()`)
+	web, _ := eval[string](br, `(() => { const a = [...document.querySelectorAll("#standing a")].find((x) => x.textContent === "Open in Claude Code on the web"); return a ? a.href : ""; })()`)
 	q := strings.ReplaceAll(url.QueryEscape("/cogmer:room-join "+room.RoomName), "+", "%20")
 	if want := "https://claude.ai/code/new?q=" + q; web != want {
 		t.Errorf("the room's page opens Claude Code on the web at %q, want %q", web, want)
 	}
-	cowork, _ := eval[string](br, `(() => { const a = [...document.querySelectorAll("#standing a")].find((x) => x.innerText === "Open in Cowork"); return a ? a.getAttribute("href") : ""; })()`)
+	cowork, _ := eval[string](br, `(() => { const a = [...document.querySelectorAll("#standing a")].find((x) => x.textContent === "Open in Cowork"); return a ? a.getAttribute("href") : ""; })()`)
 	if want := "claude://cowork/new?q=" + q; cowork != want {
 		t.Errorf("the room's page opens Cowork at %q, want %q", cowork, want)
 	}
@@ -216,20 +244,20 @@ func TestChromeAHostedRoomSaysWhatBringingClaudeInAsksAndKeepsItsTopInSight(t *t
 	b.signInOnTheSigningPage()
 	b.waitFor("the rooms listed once signed in", `document.getElementById("roomList").innerText.includes(`+jsString(h.room.RoomName)+`)`)
 	b.open("https://" + chromePageHost + "/#" + url.Values{"r": {h.room.RoomName}}.Encode())
-	b.waitFor("the room, with the step before the Claude buttons and the banner about the address",
+	b.waitFor("the room, with the card that brings Claude in and the banner about the address",
 		`!!document.querySelector("#standing details.pluginStep") && `+bannerSays("is unconfirmed")+` && document.getElementById("feed").innerText.includes("A TURN OF THE ROOM")`)
 
 	// The page can load again as the browser's sign-in settles, so the step is read once it shows.
-	b.waitFor("the step before the Claude buttons", `(() => { const d = document.querySelector("#standing details.pluginStep"); return !!d && d.innerText.includes("Cogmer from it."); })()`)
-	step, err := eval[string](b, `document.querySelector("#standing details.pluginStep").innerText`)
+	b.waitFor("the one-time step under the Claude buttons", `(() => { const d = document.querySelector("#standing details.pluginStep"); return !!d && d.textContent.includes("Cogmer from it."); })()`)
+	step, err := eval[string](b, `document.querySelector("#standing details.pluginStep").textContent`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"The new session then gives you a link where your passkey approves it, and joins the room once you do.",
-		"It has worked when this page says a session of yours is in this room"} {
+		"It has worked when this card is gone"} {
 		if !strings.Contains(step, want) {
-			t.Errorf("the step before the Claude buttons does not say %q: %q", want, step)
+			t.Errorf("the one-time step does not say %q: %q", want, step)
 		}
 	}
 
@@ -289,4 +317,56 @@ func TestChromeTheRoomPageSaysWhenAReplysHostIsNotConfirmed(t *testing.T) {
 	want := "Ben’s reply said their machine is hosted by " + domain + ", and no certificate from " + domain + " says so for a machine of theirs here, so where their machine runs is not confirmed."
 	br.waitFor("the line saying Ben's host is not confirmed, outside the closed list",
 		`(() => { const n = document.getElementById("newcomers"); return !n.hidden && !n.closest("details") && n.innerText.includes(`+jsString(want)+`); })()`)
+}
+
+// On a computer's room page with turns waiting and no session of the user's in the room, the notice
+// above the turns says how many have not been given to the assistant and leaves how to join to the
+// card that brings Claude in, which gives the commands; once a session of the user's on another of
+// their machines is in the room, the page gives no card, and the notice gives the commands itself.
+func TestChromeTheWaitingTurnsNoticeLeavesTheJoinCommandsToTheCardThatBringsClaudeIn(t *testing.T) {
+	a, b := twoMachines(t)
+	room := sharedWith(t, a, b, "FROM THE LAPTOP")
+	say1(t, b, room, "FROM THE DESK")
+	pullOn(t, a, b.addr)
+	if err := a.d.members.RecordRoomMachine(room.RoomID, b.d.id.PeerID, a.d.id.User); err != nil {
+		t.Fatal(err)
+	}
+	keepAddresses(t, a, b)
+	// The pull told the laptop of the desk's session, which is first taken as gone.
+	a.d.noteSessions(room.RoomID, b.d.id.PeerID, nil)
+	local := httptest.NewServer(a.d.LocalRoutes())
+	t.Cleanup(local.Close)
+	t.Setenv("COGMER_ADDR", strings.TrimPrefix(local.URL, "http://"))
+	br := openChrome(t, newCloudPageSite(t, "ws://127.0.0.1:1"))
+	br.open(local.URL + "/room/" + url.PathEscape(room.RoomName))
+
+	const notice = `(() => { const n = document.getElementById("notice"); return n.hidden ? "" : n.textContent; })()`
+	const card = `(() => { const c = document.querySelector("#standing #bringClaude"); return c ? c.textContent : ""; })()`
+	join := "/cogmer:room-join " + room.RoomName
+	codex := "$cogmer room-join " + room.RoomName
+	br.waitFor("the notice of the waiting turn, and the card", notice+`.includes("has not been given to your assistant") && `+card+`.includes(`+jsString(join)+`)`)
+	n, _ := eval[string](br, notice)
+	c, _ := eval[string](br, card)
+	if strings.Contains(n, "room-join") || strings.Contains(n, "To include") {
+		t.Errorf("with the card showing, the notice still says how to join: %q", n)
+	}
+	if want := "no session of yours is in this room, so it will not be."; !strings.HasSuffix(n, want) {
+		t.Errorf("the notice reads %q, want it to end %q", n, want)
+	}
+	for _, want := range []string{join, codex} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the card does not give %q: %q", want, c)
+		}
+	}
+
+	a.use(t)
+	a.d.markPeerSeen(b.addr)
+	a.d.noteSessions(room.RoomID, b.d.id.PeerID, &sessionsReport{InRoom: 1})
+	br.waitFor("the line saying where the user's session is, with no card", `!!document.getElementById("elsewhereSession") && !document.getElementById("bringClaude")`)
+	n, _ = eval[string](br, notice)
+	for _, want := range []string{"has not been given to your assistant", "To include it, join this room from a session: ", join, codex} {
+		if !strings.Contains(n, want) {
+			t.Errorf("with no card, the notice does not say %q: %q", want, n)
+		}
+	}
 }

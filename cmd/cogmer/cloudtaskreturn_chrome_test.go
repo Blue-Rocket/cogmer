@@ -97,7 +97,7 @@ func TestChromeAHostedSignUpApprovesTheTaskItLeftWithNoFurtherTap(t *testing.T) 
 	time.Sleep(1100 * time.Millisecond)
 	b.open(resume)
 	b.waitFor("the room the task created, open with the line that it is ready, with no tap asked for",
-		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`+
+		atTheRoomsAddress+` && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`+
 			` && !document.body.innerText.includes("Sign in with my passkey") && !document.body.innerText.includes("Approve this session with my passkey")`)
 
 	c.d.mu.Lock()
@@ -120,6 +120,13 @@ func TestChromeAHostedSignUpApprovesTheTaskItLeftWithNoFurtherTap(t *testing.T) 
 		t.Errorf("Chrome's authenticator made %d passkeys and gave %d assertions, want 1 and 1: the passkey and the first run's one tap", made, used)
 	}
 }
+
+// atTheRoomsAddress is a page expression that is true once the task's page has loaded again at the
+// address of the room the task created. The page that saw the command complete moves its address to
+// the room's, which changes only the fragment, and loads again from the hashchange, so until then it
+// still shows the line that the room is ready, and a check made on it meanwhile reads a page that is
+// going away.
+const atTheRoomsAddress = `(!!window.cogmerView && window.cogmerView.room !== "" && location.hash.includes("r="))`
 
 // asleepNote is a page expression that is true when the task's page says calmly that the user
 // approved and the session is asleep, with no red text, no error's own words and no banner.
@@ -173,7 +180,7 @@ func TestChromeAFirstRunsApprovalReachesATaskThatWasAsleepWithNoFurtherTap(t *te
 	b.waitFor("the note that the task is approved and asleep", asleepNote)
 	wake(site)
 	b.waitFor("the room the task created, open with the line that it is ready",
-		`location.hash.includes("r=") && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`)
+		atTheRoomsAddress+` && document.body.innerText.includes("Done. Your room ") && document.body.innerText.includes("is ready, and this session is in it.")`)
 	c.d.mu.Lock()
 	id := *c.d.id
 	c.d.mu.Unlock()

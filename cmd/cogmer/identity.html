@@ -166,6 +166,12 @@ function afterPasskey(res, accepted){
     toSigningPage(f);
     return;
   }
+  if(res.status === 'act'){ show(`<div class="card"><h2>Done</h2><p>${esc(res.done)}</p>${res.link ? `<div class="cmd"><code>${esc(res.link)}</code><button type="button" data-copy="${esc(res.link)}">Copy link</button></div>` : ''}</div><div class="row"><button id="again">Back to your page</button></div>`);
+    document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+      catch(e){ b.textContent = 'Select it to copy'; }
+    });
+    el('again').onclick = load; return; }
   if(res.status === 'created'){ accepted ? toInvitation() : done('created'); return; }
   if(res.status === 'joined'){ done('joined'); return; }
   if(res.status === 'unanswered'){ unanswered(res.error); return; }
@@ -196,8 +202,25 @@ async function fromSigningPage(){
   afterPasskey(res, accepted);
 }
 
+// An act an assistant asked for that waits for the user is shown over this page as a card. Its small
+// answer sends the user to the signing page to approve it with their passkey, which alone completes
+// it, and the room's page sends the user here, where the card is shown again (D-482, a request the
+// user's message did not make is put to the user as a question whose safe answer is the easier one).
+/*cogmer:actcard*/
+async function approveAct(id){
+  const res = await post('/act/approve', {id}).catch(e => ({error: e.message}));
+  if(!res.error && res.status === 'sign'){ try { state = state || await post('/identity/state'); } catch(e){} }
+  afterPasskey(res);
+}
+function pollActs(){
+  post('/act/list', {}).then(r => showActCards(r.acts || [], approveAct, post)).catch(() => {});
+}
 async function load(){
   if(/^#mode=(created|signed|joined)&/.test(location.hash)){ fromSigningPage(); return; }
+  // A link to an act shows its card, whose safe answer stays the large one; only the card's own small
+  // answer goes to the passkey.
+  if(/^#approve=/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  if(!load.polling){ load.polling = true; pollActs(); setInterval(pollActs, 4000); }
   try { state = await post('/identity/state'); } catch(e){ show(errorBox(e.message)); return; }
   if(state.cloud && !state.hasUser){
     show(`<div class="card stop"><h2>No identity yet</h2><p style="margin:0">This is a cloud session. It speaks for you
@@ -322,7 +345,8 @@ function passkeyForm(msg){
       address.</p>
     </details>`);
   el('make').onclick = async () => {
-    const res = await post('/identity/passkey/create', {machineName: el('machine').value}).catch(e => ({error:e.message}));
+    // The kept command the page shows is named back, so that the tap approves that command alone.
+    const res = await post('/identity/passkey/create', {machineName: el('machine').value, kept: (state.pending && state.pending.digest) || ''}).catch(e => ({error:e.message}));
     if(res.error){ passkeyForm(res.error); return; }
     afterPasskey(res);
   };
@@ -388,6 +412,9 @@ async function makeInvite(kind, n){
   el('inviteErr').textContent = '';
   let r;
   try { r = await post('/link/invite', {room: n.roomId, name}); } catch(e){ r = {error: e.message}; }
+  // A click on this page makes the link only once the user's passkey approves it, on the card the
+  // request puts on this page, which then shows the link (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).
+  if(r.card){ b.disabled = false; pollActs(); return; }
   if(r.error || !r.url){ b.disabled = false; el('inviteErr').textContent = 'No link was made: ' + (r.error || 'the daemon gave none.'); return; }
   madeLink = {name: name.trim(), url: r.url};
   try { state = await post('/identity/state'); } catch(e){}
@@ -434,7 +461,7 @@ function acceptedView(n){
     <div class="steps">${doneLine(Name + ' invited you', '')}${doneLine('You accepted', '')}
     <div class="step"><h2>${esc(Name)} lets you in</h2>
       <p>Send the reply link you were given back to ${esc(name)}, the way the invitation reached you. Once ${esc(name)} opens it, this machine keeps ${esc(n.room)}, and ${n.session === 'waiting'
-        ? `the session where you sent the join command joins ${esc(n.room)} by itself, at your next message there.` : 'you bring Claude in from a session.'}</p>
+        ? `the session where you sent the join command joins ${esc(n.room)} at your next message there.` : 'you bring Claude in from a session.'}</p>
       <p class="hint">This page moves on by itself once ${esc(name)} lets you in.</p></div></div>
     <button type="button" class="linkish" id="toMachines" style="margin-top:16px">Your machines</button>`;
 }
@@ -577,11 +604,11 @@ function pendingCard(){
     <p style="margin:0;white-space:pre-wrap">${esc(p.failed)}</p></div>`;
   if(p.room && !state.hasUser) return `<div class="card" id="carried"><h2>${esc(p.from)}'s invitation to ${esc(p.room)} comes with you</h2>
     <p style="margin:0">One tap makes your passkey, and the second, which signs for your new identity, also accepts it. The next page gives you the reply to send back to ${esc(p.from)}.
-    Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} by itself, at your next message there.</p>${hostedCard(p)}</div>`;
+    Once ${esc(p.from)} lets you in, the session where you sent ${esc(p.command)} joins ${esc(p.room)} at your next message there.</p>${hostedCard(p)}</div>`;
   if(state.hasUser) return `<div class="card"><h2>Running ${esc(p.command)}</h2>
     <p style="margin:0">The command you typed is running for your session.</p></div>`;
   return `<div class="card"><h2>${esc(p.command)} is waiting</h2>
-    <p style="margin:0">The command you typed runs by itself in your session once your identity is made.</p></div>`;
+    <p style="margin:0">${p.act ? `The tap that makes your identity also approves it: it will ${esc(p.act)}, once, and then runs by itself.` : 'A command asked from a session on this computer waits for your identity. Once it is made, the command runs, and asks you on this page before it changes anything.'}</p></div>`;
 }
 
 // doneText is what a command typed before the identity existed did, once it ran, from what it printed.

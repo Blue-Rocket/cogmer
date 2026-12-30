@@ -157,7 +157,7 @@ func introduceUsers(t *testing.T, a, b *offlinePeer, roomID string) {
 }
 
 // copyColleague records on one of a user's machines the colleague the user verified
-// on another, as copying the user's lists will (D-228, a user's lists are copied between the user's machines).
+// on another, as copying the user's lists will (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines).
 func copyColleague(t *testing.T, machine, colleague *offlinePeer, roomID string) {
 	t.Helper()
 	peer := colleague.d.id.Peer()

@@ -33,7 +33,7 @@ func TestAVerificationOutlivesTheRemovalOfTheMachineThatMadeIt(t *testing.T) {
 			m := listsMachine(t, desk, laptop, old)
 			colleague := testUserID(t)
 			at := time.Now().UTC().Format(time.RFC3339)
-			putChange(t, m, old, entryColleague+colleague+":"+fieldVerified, at, 1)
+			putChange(t, m, old, entryColleague+colleague+":"+fieldVerified, verifiedFor(t, old.User, colleague, at), 1)
 			putChange(t, m, old, entryColleague+colleague+":"+fieldLabel, "my manager", 1)
 			if err := m.ApplyUserLists(desk); err != nil {
 				t.Fatal(err)
@@ -69,7 +69,7 @@ func TestAMachineRemovedFromItsOwnPageHasItsChangesCarriedByAnotherMachine(t *te
 	desk, old := u.machine(t, "desk"), u.machine(t, "old")
 	m := listsMachine(t, desk, old)
 	colleague := testUserID(t)
-	putChange(t, m, old, entryColleague+colleague+":"+fieldVerified, time.Now().UTC().Format(time.RFC3339), 1)
+	putChange(t, m, old, entryColleague+colleague+":"+fieldVerified, verifiedFor(t, old.User, colleague, time.Now().UTC().Format(time.RFC3339)), 1)
 	if got, err := m.listChangesToCarry(old, old.PeerID); err != nil || len(got) != 0 {
 		t.Fatalf("the removed machine would carry its own changes: %+v, %v", got, err)
 	}
@@ -95,11 +95,13 @@ func TestAChangeThatArrivesAfterTheRemovalWasAppliedIsNotCarried(t *testing.T) {
 				t.Fatal(err)
 			}
 			late := testUserID(t)
-			putChange(t, m, old, entryColleague+late+":"+fieldVerified, time.Now().UTC().Format(time.RFC3339), 1)
+			// A verification counts by the user's passkey's record in it whichever machine carried it
+			// (D-498), so a label stands for what a removed machine's late change could decide.
+			putChange(t, m, old, entryColleague+late+":"+fieldLabel, "my manager", 1)
 			if err := m.ApplyUserLists(desk); err != nil {
 				t.Fatal(err)
 			}
-			if m.IsVerified(late) {
+			if m.Label(late) == "my manager" {
 				t.Error("a change that arrived after the removal was applied counts")
 			}
 
@@ -113,7 +115,7 @@ func TestAChangeThatArrivesAfterTheRemovalWasAppliedIsNotCarried(t *testing.T) {
 			if err := m2.ApplyUserLists(desk); err != nil {
 				t.Fatal(err)
 			}
-			if m2.IsVerified(late) {
+			if m2.Label(late) == "my manager" {
 				t.Error("after a restart, a change that arrived after the removal was applied counts")
 			}
 		})
@@ -180,15 +182,15 @@ func TestAChangeSentWhileARemovalWaitsToBeAppliedIsNotCarried(t *testing.T) {
 	putRemoval(t, m, u.removeWith(t, old.PeerID, true))
 
 	late := testUserID(t)
-	raw, _ := json.Marshal(time.Now().UTC().Format(time.RFC3339))
-	body, _ := json.Marshal(SignListChange(old.private, old.User, entryColleague+late+":"+fieldVerified, string(raw), 1))
+	raw, _ := json.Marshal("my manager")
+	body, _ := json.Marshal(SignListChange(old.private, old.User, entryColleague+late+":"+fieldLabel, string(raw), 1))
 	if _, _, err := d.keepUserRecord(RecordList, u.id, body); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.ApplyUserLists(desk); err != nil {
 		t.Fatal(err)
 	}
-	if m.IsVerified(late) {
+	if m.Label(late) == "my manager" {
 		t.Error("a change sent while the removal waited to be applied was carried")
 	}
 }
@@ -202,14 +204,14 @@ func TestAMachineAddedAfterARemovalCarriesNothingOfTheRemovedMachine(t *testing.
 	m := listsMachine(t, added, old)
 	putRemoval(t, m, u.removeWith(t, old.PeerID, true))
 	late := testUserID(t)
-	putChange(t, m, old, entryColleague+late+":"+fieldVerified, time.Now().UTC().Format(time.RFC3339), 1)
+	putChange(t, m, old, entryColleague+late+":"+fieldLabel, "my manager", 1)
 	if err := m.markRemovalsApplied(u.id); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.ApplyUserLists(added); err != nil {
 		t.Fatal(err)
 	}
-	if m.IsVerified(late) {
+	if m.Label(late) == "my manager" {
 		t.Error("a machine added after the removal carried a change the removed machine signed")
 	}
 }

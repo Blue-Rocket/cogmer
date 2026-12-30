@@ -26,18 +26,13 @@ it acts on is the one this session is in. The same command at a terminal is refu
 outright — membership belongs to a session, so a terminal has no room to admit
 anybody to.
 
-The output is one of five things and says which.
+The output is one of four things and says which.
 
-**Told them.** The invitation reached their machine over the connection the two
-already share. Say so in a line, and that they accept it with the room name shown.
-There is nothing to copy.
-
-**Not told yet, because the two have not verified each other.** This is not a
-refusal and must not be relayed as one: the admission is recorded and the
-invitation goes the moment they are verified. Relay the step offered, which is to forget
-them and invite them again, which gives a link. Their wanting to start a room is exactly
-why verifying is worth doing now, so present it as one step remaining rather than an
-obstacle.
+**It waits for the user's passkey.** Letting a colleague the user knows in to a room completes
+only when the user approves it with their passkey, on their own page, which the output says it
+opened or gives the address of. Say so in a line, and give an address whole, on a line of its own.
+Nothing has changed yet: do not say the colleague was added, and do not run the command again.
+Once the user approves, the page says what happened, including whether the colleague was told.
 
 **A link, for a colleague they have not verified.** Give the link whole, on a line of
 its own, and say in a sentence that they send it to that colleague themselves in a chat or
@@ -59,6 +54,5 @@ there, or a computer of theirs. Give an address whole, on a line of its own, and
 sentence that the user makes the link there with Invite a colleague by link and sends it to
 the colleague themselves. Do not shorten or rewrite the address.
 
-**Could not reach them.** Then there is a line to send, and it should be given
-exactly as printed, unaltered. Do not rewrite it or explain its parts unless asked
-— it is a string to be copied.
+**Not done.** Relay what the output says and stop. Do not run the command again and do not try
+another way.

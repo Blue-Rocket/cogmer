@@ -25,7 +25,7 @@ func sharedRoomWithHosted(t *testing.T, alice, bob *box) string {
 	t.Helper()
 	pairBoxes(t, alice, bob, "bob", "alice")
 	room := alice.createRoom("alice-1")
-	if out := alice.mustCLI("alice-1", "invite", "bob"); !strings.Contains(out, "Told them") {
+	if out := alice.invite("alice-1", "bob"); !strings.Contains(out, "Told them") {
 		t.Fatalf("alice's invitation did not reach bob:\n%s", out)
 	}
 	bob.joinAs(t, "bob-1", room)

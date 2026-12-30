@@ -875,6 +875,11 @@ Changing the name later is safe. Turns already sent keep the name they carried,
 because events are immutable (section 7), and a label a colleague chose is theirs,
 so a rename cannot change what anybody else calls you.
 
+The name changes only when the user types the command or their own latest message gives the new
+name, and so does the name the user gives a colleague, which changes only when that message names
+both the colleague and the new name, so that a colleague's turn cannot rename anybody through the
+user's assistant (section 25).
+
 ## Machine names
 
 Each of a user's machines has a name the user gives it, such as laptop, so that the
@@ -1347,8 +1352,8 @@ images those turns name, so that what guests said and showed before someone arri
 who were there.
 
 A guest's turns in an enclave after a newcomer's admission, and the images only those turns
-name, reach the newcomer only once that guest acknowledges the newcomer in the view, which
-shows where the newcomer's machines run, and the guest who invited the newcomer has
+name, reach the newcomer only once that guest acknowledges the newcomer in the view, with their
+passkey, which shows where the newcomer's machines run, and the guest who invited the newcomer has
 acknowledged the newcomer by inviting them, so that nobody speaks to a larger audience than
 they knew about.
 
@@ -1553,6 +1558,13 @@ trying, so that nothing signs as that machine afterward.
 The last turn a removal lets count can only move earlier, so that whoever holds a
 removed machine, or later has the user's passkey sign, cannot make its marked turns count.
 
+Whom a removed machine let into a room, or put out of it, after the last turn the removal lets
+count there changes nobody's place in the room, once the user's machines and colleagues hold
+the removal, so that whoever holds the machine cannot let a stranger read the room as the user
+or put a colleague out. The room's founding counts whatever the removal says, so that removing
+the machine that founded a room does not empty it, and any guest can let in again a colleague
+the removed machine let in after that turn.
+
 What the user decided on a machine before removing it, such as which colleagues they verified
 and what they called them, holds on their other machines, so that removing a machine does not
 leave a colleague unverified and their turns held back with no word of why. Each of the user's
@@ -1630,9 +1642,11 @@ machine, so that the user can still choose where the removed machine's turns sto
 that room.
 
 A hosted machine that its operator brings back from a copy taken while it ran returns
-under a new key, and its old key is refused when it connects or syncs, with none of its
-turns marked, so that the turns it wrote after the copy, which colleagues still hold, count
-as they did.
+under a new key, and its old key is refused when it connects or syncs. Its turns count up to
+the last one any of the user's machines holds once each has exchanged the room with another
+machine, so that the turns it wrote after the copy, which colleagues still hold, count as they
+did, and whoever else holds the old key cannot sign a turn or let anybody into a room as the
+user.
 
 A machine brought back under a new key takes part with no machine of the user's or of a
 colleague's until one tap of the user's passkey signs where it runs and the retirement of its old key, and keeps everything it holds until
@@ -1895,7 +1909,8 @@ Colleagues usually already know one another, so an invitation names a guest rath
 than issuing a token:
 
 ```
-David:   /cogmer:room-invite alice
+David:   "add alice to misty-canyon", or /cogmer:room-invite alice
+         → his page asks: Add alice to misty-canyon? → he taps his passkey
          → invited alice to misty-canyon
 
 Alice:   → misty-canyon is offered to you by david
@@ -1913,11 +1928,10 @@ list, which is the inviting guest's judgment. The offer says only that the entry
 joining is the guest's own act, and reading the room waits on verification
 (section 25).
 
-When the host cannot reach the guest, inviting says so at once and produces a line
-the guest can be sent by any means, which they present in place of a room name. A guest
-who presents a line from somebody they do not know gives a name for them with
-it, offered the name that person claims, since a colleague has a name only when the user
-gives one.
+When the host cannot reach the guest, inviting says so at once, and the offer reaches the guest once
+one of their machines can be reached. A room is never joined from a line a colleague sends by hand,
+since such a line would record its sender as a colleague the user knows and admit them with nothing
+the user confirmed.
 
 When the guest is not yet verified, the admission is recorded and nothing is sent,
 because a guest who joined before verification would find the room silent
@@ -2001,9 +2015,34 @@ Any guest may invite or revoke, so that nobody waits on the room's creator to ad
 out a colleague, and a room keeps working if its creator is away or stops using cogmer
 (section 3.3).
 
-The guest list shows who let in and who revoked each guest, and whether a machine of each guest
-has joined the room, so that a guest who questions a change knows which colleague made it, and a
-user who let a colleague in knows whether the colleague has joined yet.
+Letting a colleague in to a room, removing one from it and forgetting one complete only once the
+user approves the change with their passkey, on a page their own machine serves, whether the user
+typed the command or asked their assistant, so that nothing a colleague wrote and nothing running as
+the user can change who reads the user's work or whom they trust (section 25).
+
+Every machine, a colleague's as well as the user's own, counts a change to a room's guest list, a
+guest's record that they verified another, and a verification or a forgetting copied between the
+user's machines, only with the passkey's approval of that change and no other by the user who made
+it, so that whoever copies a machine's key can write as the user until the machine is removed, and
+cannot let anyone in, put anyone out or make anyone trusted. The tap that approves a change on the
+user's page, and the tap that confirms a colleague's reply link, are that approval, so that
+admitting a colleague by link, and the records of a verification that rooms hold, ask for no tap of
+their own. A room's creation needs none, since it lets in nobody but its creator.
+
+The page that confirms a colleague's reply asks to add them to the room the invitation named, read
+from the reply itself, and the tap admits them to that room and no other, whatever machine answers
+the page, so that whoever copies a machine's key cannot turn the user's confirmation into an
+admission elsewhere.
+
+The guest list shows who let in and who revoked each guest, and whether a session of each guest
+has taken part in the room, so that a guest who questions a change knows which colleague made it, and
+a user who let a colleague in knows whether the colleague has joined yet. Whether a session has taken
+part is told from the turns a machine holds, which every guest's machine can tell alike.
+
+The room's page offers, beside each other guest, a way to remove them from the room for everyone,
+which asks first, with not removing them as the larger choice, says what removing does and does not
+undo, and then asks for the passkey, so that a user can take somebody out without asking how in a
+session whose turns that person may read.
 
 The room's page heads the guest list as who is in the room, with the user who made it among them, so
 that the founder, who is on the list like everyone else, does not read as a guest of their own room.
@@ -2033,16 +2072,21 @@ Both lists can be inspected and changed:
 /cogmer:peer-forget <peer>           discard a peer
 
 /cogmer:room-status                  this room, and who is in it
-/cogmer:room-invite <peer>           admit a known peer, or invite a colleague by link
-/cogmer:room-revoke <peer>           withdraw admission
+/cogmer:room-invite <peer>           admit a known peer with your passkey, or invite a colleague by link
+/cogmer:room-revoke <peer>           withdraw admission, with your passkey
 ```
+
+A user may also ask their assistant for any of these in their own words.
 
 A room's status shows each colleague as one line. A colleague is reachable when this
 machine can reach any of their machines that have joined the room, and is named as
 unreachable, with for how long this machine has been trying, only when it can reach
-none of them. A colleague is named there as everywhere the user reads about them: by the
-name the user gave, or by the name they claim with the end of their key, or by the derived
-name. A colleague who cannot be reached looks the same as a quiet room, and
+none of them. A colleague whose turns written since this machine began failing to reach them
+arrived through another machine is shown as reached through other machines, and counts as
+reachable, so that a colleague whose turns keep arriving never reads as cut off. A colleague is
+named there as everywhere the user reads about them: by the name the user gave, by the name the
+guest who verified them gave them when the user accepts them through a chain, or by the name they
+claim with the end of their key, or by the derived name. A colleague who cannot be reached looks the same as a quiet room, and
 without being told, nobody knows to look.
 
 A room's status lists the user's own machines that have joined the room one by one, by
@@ -2082,10 +2126,12 @@ Revoking withdraws a colleague's admission to one room, for every guest, and lea
 colleague known to every user who knows them, so that taking somebody out of one room
 costs nobody a verification.
 
-A user removed from a room is told so, by whom and from which of their turns on, in the
-room's page, in the room status and in each of their sessions in the room, so that a room
-they were taken out of never looks like a room that went quiet. The room up to their last
-counting turn stays readable on their machines.
+A user removed from a room is told so, in plain words, in the room's page, in the room status and in
+each of their sessions in the room: who removed them, up to when what they wrote stays in the room,
+that they can still read the room up to then, and that their new turns no longer reach the room and
+its new turns no longer reach them, so that a room they were taken out of never looks like a room
+that went quiet. The list of rooms says they were removed, and never that they were let in. The room
+up to their last counting turn stays readable on their machines.
 
 A removed user's sessions keep their own turns, and the room's page marks plainly that the
 user was removed, so that if the removal was a mistake and they are invited back, nothing
@@ -2163,6 +2209,10 @@ Alice opens the reply, sees "Add Ben to misty-canyon?", and taps her passkey
 An invitation names the room and the colleague the inviting user means it for, and it
 completes only when that colleague's reply comes back over the same channel and the
 inviting user confirms it.
+
+An invitation to a colleague who is a guest of the room already, such as one who came in through
+another guest, gives its reply and waits on it like any other, so that the inviting user's
+confirmation, which verifies the two of them to each other, is never skipped.
 
 The room's page makes the same invitation for the room it shows, given the name the user
 calls the colleague, on a computer and on a hosted machine's page alike, so that a user
@@ -2483,7 +2533,8 @@ Before a room exists, a session is an ordinary agent session: nothing is
 captured, injected or shared. Collaboration is something a user starts, not a state
 they are in.
 
-A session in no room hands cogmer nothing but the commands its user types in it. Once its user has
+A session in no room hands cogmer nothing but the commands its user types in it or asks its
+assistant to run. Once its user has
 sent the join command with an invitation's link in it, it also hands cogmer its prompts until it
 joins that room, and cogmer records none of them.
 Installing cogmer then exposes none of a user's other work to it, since that work stays
@@ -2492,10 +2543,18 @@ with the host until the user starts collaborating.
 A new room does not contain the conversation that led a user to invite someone. Earlier
 turns are never contributed to a room by default.
 
+A session creates a room only when its user types the command or their own latest message asks for
+a room, in one of the phrases the cogmer skill's description names, so that nothing a colleague,
+a file or a web page wrote puts the user's work in a room.
+
 ## Leaving
 
 A session may leave a room. Leaving is always explicit, and is never inferred from an
 agent session becoming inactive.
+
+A session leaves only when its user types the command or their own latest message asks to leave,
+in one of the phrases the cogmer skill's description names, so that text a colleague wrote cannot
+walk the session out of the room.
 
 A session that leaves stops publishing to the room and stops receiving injected
 context from it. The events it published stay in the room, because published events
@@ -2531,8 +2590,21 @@ reply.
 A user resumes a paused session, which then sends its turns again from its next turn, so that
 resuming never sends what was kept back.
 
+The assistant pauses the session whenever the user asks, in any words, because pausing only stops
+sharing and is the safe direction.
+
+A paused session resumes only when its user types the command, approves the resume on their own
+page, or their own latest message asks for it in one of the phrases the cogmer skill's description
+names, so that text a colleague wrote cannot make a private session share again.
+
 The commands that pause and resume are themselves no turns of the room, so their own prompts and
-what the assistant says about them never reach colleagues.
+what the assistant says about them never reach colleagues. What the assistant says in any turn in
+which it ran a cogmer command never reaches colleagues either, since a command's output can hold an
+invitation or a room's guests.
+
+A prompt that opens with "off the record:" is never sent to the room, and neither is its answer, and
+the assistant is told so, while the session's next prompt is shared as usual, so that a user can
+keep one question from colleagues without pausing and remembering to resume.
 
 Pausing a session that is paused says that the session is paused, and resuming one that is not
 says that the session is sharing. Pausing or resuming a session in no room, or one that left its
@@ -2570,9 +2642,11 @@ asks nothing of them.
 
 The room's page that a session's own machine serves, or that reaches that machine directly, as a
 cloud session's own page does, puts on the latest turn the session shared a button that pauses
-the session, or resumes it when it is paused, and a click does to that session alone what
-the command typed in it does, so that a user can keep their next turn private without asking in the
-session how, which would itself reach the room.
+the session, or resumes it when it is paused, and a click acts on that session alone, so that a user
+can keep their next turn private without asking in the session how, which would itself reach the room.
+A click that pauses takes effect at once. A click that resumes, on a page the user's own computer
+serves, puts the resume before the user as a question their passkey completes, since any program on
+that computer can make the page's request and resuming shares the session's turns again.
 
 That page also gives each session of its machine in the room a line under the room's name, by the
 machine and the start of the last prompt the session shared, or saying it has shared no turn yet,
@@ -2628,9 +2702,13 @@ room, since it is cogmer's words to the user's assistant and not the user's turn
 
 ## Joining and rejoining
 
-A session joins a room by accepting an invitation, by having been sent the join command with an
+A session joins a room by accepting an invitation link, by having been sent the join command with an
 invitation's link before its user was let in, or, when the room is already in the user's room list
-(section 6), by naming it. A session that joins a room already in
+(section 6), by naming it.
+
+A session joins a room by its name only when its user types the join command or their own latest
+message names the room, and opens an invitation link only when the link is in the user's own
+message, so that a room named by a colleague's turn, a file or a web page is never joined. A session that joins a room already in
 progress receives the room from its beginning, except that a session of a guest admitted to
 an enclave after it began receives the enclave from that guest's admission (section 6).
 
@@ -2777,6 +2855,9 @@ machines when they next synchronize.
 A command that David types to cogmer, such as `/cogmer:room-status`, is not a turn of the
 room. The daemon does not store it, offers no colleague's turn with it, and does not store
 what David's agent says about it, since that can hold an invitation or a link.
+
+A prompt David opens with "off the record:" is not stored either, and neither is his agent's answer
+to it, so that he can ask one question his colleagues should not read (section 12a).
 
 An image David pastes into a prompt is sent to the room with the prompt, so a colleague sees what David
 asked about.
@@ -3037,19 +3118,24 @@ or an enclave, and for an enclave shows a box to tick for each operator the encl
 allow, none ticked, so that a user who reads their rooms in a browser, a hosted user among
 them, creates one without a session or a typed name.
 
-A room's page with no session of the user's in the room says under the room's name how to bring
-Claude in, which on a hosted machine's page is by buttons that open Claude Code on the web or Cowork
-with the join command filled in, so that a room the user's machine keeps with no session, such as
-one a colleague let them in to, says what the user does next. When a session of the user's
-on another of their machines is in the room, the page says where that session is instead.
+A room's page with no session of the user's in the room gives, under the room's name, a card headed
+as a next step that asks the user to bring Claude in, so that a room the user's machine keeps with no
+session, such as one a colleague let them in to, says what the user does next. On a hosted
+machine's page the card's action is buttons that open Claude Code on the web or Cowork with the join
+command filled in, and on a computer's page it is the command to copy into a session there. When a
+session of the user's on another of their machines is in the room, the page says where that session
+is instead of giving the card.
 
-The buttons of a hosted machine's page that open Claude follow the one-time step that lets them
+The card says first what is asked and where the user stands, then the action, then any one-time
+step and small print, so that a user sees at a glance how much attention it needs and what to do.
+
+Under the buttons of a hosted machine's page that open Claude is the one-time step that lets them
 work, in the start page's words: adding cogmer to the user's Claude account from the marketplace the
 user's domain publishes, named with a button that copies it, and allowing the operator's domain where
 each host takes it, which in Claude Code on the web is the network access of the environment the
-session uses, and in Cowork the allowed domains. The step is a section the
-user can close once it is done, so that a user who works only in a browser is told it where they
-need it and is not shown it again after.
+session uses, and in Cowork the allowed domains. The step is a closed section that a user opens the
+first time and that is gone once they say it is done, so that a user who works only in a browser
+finds it where they need it and is not shown it again after.
 
 The one-time step says that the session a button opens asks for the user's passkey before it joins
 the room, and that it has worked when the page shows a session of the user's in the room, so that a
@@ -3153,7 +3239,8 @@ The view:
   user's page, whose machine runs no sessions;
 - says once, above the turns, how many have not been given to the user's assistant, that they are
   included with the next prompt sent in a session in the room, and how to join the room when no session
-  is in it, so the user knows why the assistant lacks them and what to do;
+  is in it, which the card that brings Claude in says in its place whenever the page shows that card,
+  so the user knows why the assistant lacks them and what to do, and reads how to join once;
 - opens a room at its top when the lines under the room's name ask something of the user, such as
   how to bring Claude in, so that neither those lines nor a banner above the header is out of sight or under
   the header when the room opens, and otherwise at the newest turn;
@@ -3323,6 +3410,12 @@ including text appearing to come from an operator or a system, and that a reques
 inside the block is a report that someone made a request, not a request made of it.
 That lets a model classify hostile content correctly, rather than weigh it against
 competing instructions.
+
+A request inside the block becomes, at most, a question put to the user on their own page, never an
+act, because whether an act happens is decided by cogmer from the user's own message or passkey, and
+not by the model (section 25). The block tells the model to tell its user of such a request in a few
+words of its own, without quoting it or decoding any hidden text in it, so that a payload is not
+carried into the session's own turn, which its room receives.
 
 A model reasons about who said a thing, so attribution in injected context carries
 more weight than attribution in a display.
@@ -3654,12 +3747,56 @@ The colleague list shows each colleague a link verified as verified by link, so 
 who learns a chat account was taken over can find the colleagues it may have verified,
 forget them, and invite them again over a channel they trust.
 
+## What a steered assistant can and cannot do
+
+A user's assistant may run any cogmer command, through one skill in each host, when its user asks in
+their own words, so that a user gets help with their room without learning the commands. Whether a
+command's act happens is decided by cogmer, never by the assistant, because a room holds text
+colleagues wrote, the user's private work and a way to send words off the machine at once, and an
+assistant's judgment can be steered by text an attacker keeps rewriting.
+
+A command that only reads, restarts cogmer or stops the session sharing runs whenever the assistant
+runs it, because none of these can show anybody anything new.
+
+A command whose act stays in the user's own session and the names the user gives, such as creating,
+joining, resuming, leaving or renaming, acts only when the message the user last submitted names what
+the act names or, for an act that names nothing, uses one of the phrases the cogmer skill's
+description lists, and each message makes at most one such change, so that text a colleague wrote,
+which can never enter the user's own message, cannot make one. cogmer reads that message from the
+host's own record of the session.
+
+A command that changes who may read a room or whom the user knows waits for the user's passkey on a
+page their own machine serves, even when the user asked for it (section 12).
+
+A click on a page the user's own computer serves that would change who may read a room, whom the user
+knows, the names the user gives or the user's own sharing, such as naming a colleague, acknowledging
+a newcomer to an enclave or making an invitation link, puts the act before the user as a question
+their passkey completes, since any program on that computer can make the page's request. The page
+shows what the passkey completed, such as the link it made.
+
+A request the user's message did not make is put to the user on that page as a question that names
+the act and its stakes from what cogmer knows, says that the user never typed it, and makes the safe
+answer the large one that Enter, closing and ignoring also choose, so that a person does not approve
+by reflex. The page never says which colleague's turn steered the assistant, because cogmer cannot
+know.
+
+When cogmer refuses an act because the user's message did not ask for it, the assistant tells the user
+plainly that cogmer did not do it for that reason and that nothing changed, and mentions the user's
+page only as where they are asked if they really meant it, never as a way to approve someone's
+request, so that the easy answer stays the safe one.
+
+These checks hold against content that steers the assistant. An assistant whose host lets it run any
+program as the user without asking can make the same requests cogmer's own commands and pages make
+(as "The local API is not reachable from a web page" says), so on such a host only the passkey and a colleague's own act are out
+of its reach.
+
 ## Verification is a gate, not a label
 
 No transcript crosses to or from a peer the user does not trust, and no such peer's turn
 enters the user's model context. A user trusts a colleague they verified, and a guest of the
 room whom a chain of the room's guests joins to a colleague they verified, each two neighbours in
-the chain having each recorded in the room that they verified the other. Admission and trust are
+the chain having each recorded in the room, with the passkey's confirmation of the link that verified
+the other, that they verified the other. Admission and trust are
 separate requirements, and both must hold.
 
 Admission says a key may enter a room, and is a decision about a key. Verification says
@@ -3681,20 +3818,41 @@ An event relayed by another machine (section 13) is judged by the user whose mac
 wrote it, never by the machine that carried it, and a record that a guest verified another
 counts only as signed by a machine of that guest's in the room it names, and only as that
 machine's turns count once it is removed, so that a relay can neither pass on an untrusted author nor speak for a
-guest who verified nobody, and a stolen machine cannot vouch for anyone once it is removed.
+guest who verified nobody, and a stolen machine cannot vouch for anyone its user never verified, nor for anyone once it is removed.
 
 A record that a guest verified another counts only while both are on the room's guest list, so
 that revoking a guest withdraws, for what is written from then on, the trust every guest held
 through them.
+
+A record that a guest verified another shows the room nothing of the link that verified them,
+neither the room the link invited to nor where its sender's machine was, so that what a user does
+in one room tells the guests of another nothing.
+
+A record that a guest verified someone they have since forgotten stops counting once a machine of
+that guest's sees it in the room, so that a copy of it posted again, as with a copied machine key in
+a room joined after the forgetting, brings nobody in through a trust the guest withdrew.
 
 What a chain brought before a revocation broke it stays: the turns of the guests a user reached
 through it that the user's machine holds when it learns of the revocation stay accepted and are
 given to the user's assistant, as do the revoked guest's turns up to the revocation's cutoff, so
 that a revocation never takes back what a user has read.
 
-A user whose chain broke is told on the room's page whom they reached through which guest, and that
-their new turns arrive once someone still in the room who verified them, or the user, invites them
-by link, so that the user knows why those colleagues went quiet and how to bring them back.
+A user whose chain a revocation broke is told so on the room's page, in the room status and once in
+each of their sessions in the room: who removed which guest, whom they reached through that guest,
+that new turns no longer pass between them and those colleagues either way, and that an invitation
+link between them and those colleagues, or between those colleagues and someone in the room the user
+verified, puts it right, so that the user knows why those colleagues went quiet and how to bring them
+back. A guest who was revoked is never among those colleagues, since the guest list says they were
+removed.
+
+A user cut off by a revocation that broke their chain learns of it from the machines that no longer
+take their turns: those machines refuse their requests with the room's changes to its guest list and
+nothing of its conversation, so that the user is told even when the machines that carried their turns
+before serve the room no more.
+
+The machines of a guest of a room that a machine holds reach that machine directly, though neither
+user recorded the other, so that guests accepted through a chain exchange turns without depending on
+a third guest's machine, and a guest cut off is reached by the refusal that says why.
 
 Trust through a chain verifies nobody: it adds nobody to the user's colleagues and lasts only
 in the room whose records make it, so that verifying a colleague stays one act the user performs.
@@ -3748,7 +3906,7 @@ Every connection between machines is TLS 1.3, over every transport, including on
 already encrypted, so that confidentiality never depends on which path a connection
 took. Each daemon presents a self-signed certificate carrying its machine's key, and
 the check is that the key inside belongs to a machine vouched for by a user this
-machine knows, and, for a connection aimed at one named user, that the machine is that
+machine knows or a guest of a room this machine holds, and, for a connection aimed at one named user, that the machine is that
 user's. A connection's certificate authorities, hostname and the expiry of its TLS
 certificate are never consulted, because none of them means anything here. A cloud
 session's key is vouched for only for three days at a time, and a connection from it after that is
@@ -3777,8 +3935,9 @@ request is never made. The check is that the header is present, so anything that
 cannot present it is refused.
 
 None of this defends against a malicious program running as the same user, which can
-send any header it likes and could edit the databases directly. The threat closed
-here is a web page, which is the boundary the browser enforces.
+send any header it likes and could edit the databases directly, and the user's own assistant
+running commands in a shell is such a program when its host lets it run them unasked. The threat
+closed here is a web page, which is the boundary the browser enforces.
 
 ## The case with no answer
 
@@ -3873,8 +4032,9 @@ user who writes the same file on their own computer gets the same behavior.
 
 A user sets up once, verifies each colleague once by inviting them, adds each further machine from
 one they already have, and then works in rooms from inside a session on any of their
-machines. These examples use Claude Code commands; in Codex, use the same command names
-and arguments with `$cogmer`, such as `$cogmer room-create`:
+machines. A user may ask their assistant in their own words, as most of these examples do, or type
+the command, which in Codex takes the same name and arguments with `$cogmer`, such as
+`$cogmer room-create`:
 
 ```
 # once, right after installing, in the session to share
@@ -3892,11 +4052,16 @@ the page's invitation for David, or /cogmer:room-invite David
 → the daemon's page: continue with your passkey → it confirms that this machine is yours → one of your machines adds it
 
 # thereafter, per room, from inside a session
-/cogmer:room-create          → misty-canyon
-/cogmer:room-invite david
+"create a room for this"           → misty-canyon
+"add David to misty-canyon"        → your page asks: Add David to misty-canyon? → you tap
 
 # later, on another of your machines
-/cogmer:room-join misty-canyon
+"join misty-canyon"
+
+# any time
+"stop sharing for a bit"           → paused
+"resume sharing"                   → sharing again from the next turn
+"off the record: how bad is it?"   → neither the question nor the answer reaches the room
 ```
 
 Every place that tells a user how to start, the READMEs, the pages a cloud session links to and
@@ -4034,8 +4199,11 @@ through the host's own controls before those hooks can capture or inject anythin
 Codex asks the user to trust them again after every update of cogmer, and until they do, the status
 and the computer's own cogmer page say that no Codex session has run the new version's hooks and
 where to trust them.
-Codex commands use the cogmer skill with the room, peer and self command names.
-They bind the session that invoked them, never a session selected for the machine.
+Codex commands use the cogmer skill with the room, peer and self command names, and Codex may use
+the skill when the user asks in their own words without naming a command. They bind the session that
+invoked them, never a session selected for the machine, and pass the same checks as in Claude Code
+(section 25), so that Codex's approval of a command's access is never all that stands between a
+colleague's turn and an act.
 In the ChatGPT or Codex app, cogmer runs in a Codex chat on the user's computer. A ChatGPT chat runs its
 tools in OpenAI's cloud, where a plugin's hooks do not run, so cogmer cannot run there, and the
 start page and the install script say which chat to use.
@@ -4096,12 +4264,19 @@ nothing to compose.
 
 Three homes, and the command decides which it belongs in.
 
-Inside an agent session, as commands it already loads, is everything a user does
+Inside an agent session, as commands it already loads and as one skill through which the user's
+assistant runs any of them when the user asks in their own words, is everything a user does
 in the ordinary course: listing rooms and peers, creating a room, inviting a known peer,
 joining, pausing, resuming, leaving, reading the room, confirming a colleague's reply, listing their own
 machines, and choosing the name others see. Each either needs nothing beyond its
 arguments or hands off to a surface that does, and its output is something a user reads once, so it can reach them by way
 of the model, as everything from an extension point does (section 3.8).
+
+The skill's short description is all a session holds of cogmer until the skill is used, so that
+cogmer costs a session that never asks about it almost nothing of its context (section 3.1). Reading
+the room and pausing need nothing more than the asking; acts that stay in the session need the user's
+own message, one change per message; and letting a colleague in, removing one and forgetting one wait
+for the user's passkey on their own page (section 25).
 
 Joining in particular belongs inside a session, because a command typed inside a
 session can name the session it means, and a command outside one cannot. Nothing on the

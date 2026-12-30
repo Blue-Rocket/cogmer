@@ -241,6 +241,15 @@ func pageChallengeMAC(key, body []byte) []byte {
 
 // makePageChallenge makes a challenge that expires at expiry.
 func (d *Daemon) makePageChallenge(expiry time.Time) (string, error) {
+	return d.makePageChallengeFor(expiry, nil)
+}
+
+// makePageChallengeFor is makePageChallenge with the bytes after the expiry taken from the start of
+// commit, where makePageChallenge takes random ones, so that a passkey's assertion over a record
+// naming the challenge also commits to what commit hashes: the confirmation of a reply link commits
+// that way to the invitation it adds (admissionChallenge). commit is a hash over a random value of
+// its own, so the challenge is as unpredictable as a random one.
+func (d *Daemon) makePageChallengeFor(expiry time.Time, commit []byte) (string, error) {
 	h := &d.hostedPage
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -250,7 +259,12 @@ func (d *Daemon) makePageChallenge(expiry time.Time) (string, error) {
 	}
 	body := make([]byte, 8+pageChallengeRandom)
 	binary.BigEndian.PutUint64(body, uint64(expiry.Unix()))
-	if _, err := rand.Read(body[8:]); err != nil {
+	if commit != nil {
+		if len(commit) < pageChallengeRandom {
+			return "", errors.New("a challenge commits only to a hash")
+		}
+		copy(body[8:], commit[:pageChallengeRandom])
+	} else if _, err := rand.Read(body[8:]); err != nil {
 		return "", err
 	}
 	return b64Strict.EncodeToString(append(body, pageChallengeMAC(key, body)...)), nil
@@ -670,6 +684,8 @@ func (d *Daemon) hostedMux() http.Handler {
 	mux.HandleFunc("/names/name", sessionAction(d.handleNamesName))
 	mux.HandleFunc("/names/later", sessionAction(d.handleNamesLater))
 	mux.HandleFunc("/room/guests", sessionAction(d.handleGuestChange))
+	mux.HandleFunc("/room/ack", sessionAction(d.handleRoomAck))
+	mux.HandleFunc("/room/revoke", sessionAction(d.handleRoomRevoke))
 	mux.HandleFunc("/offer/send", sessionAction(d.handleSendOffer))
 	mux.HandleFunc("/hosted/chain", sessionRead(d.handleHostedChain))
 	mux.HandleFunc("/room/read", sessionAction(d.handleRoomRead))

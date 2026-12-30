@@ -59,7 +59,7 @@ var CodexBehaviors = []Behavior{
 			return fmt.Errorf("Codex transcript contains no matching hook-context evidence")
 		}},
 	{ID: "B36", Title: "Codex offers the skills in the folder a plugin's manifest names",
-		Reliance: "If this changes so that Codex offers only a fixed folder of the plugin, or none, the cogmer skill that gives a Codex user every command is not offered, `$cogmer` finds nothing, and a Codex user has no way to run a room command. The skill sits in plugin/codex-skills so that Claude Code does not offer it (D-119), which depends on the manifest's skills path being honored. It fails visibly, since the commands do not exist, but nothing says why.", Tier: TierSession,
+		Reliance: "If this changes so that Codex offers only a fixed folder of the plugin, or none, the cogmer skill that gives a Codex user every command is not offered, `$cogmer` finds nothing, and a Codex user has no way to run a room command. The skill sits in plugin/codex-skills so that Claude Code does not offer it beside its own cogmer skill, which depends on the manifest's skills path being honored. It fails visibly, since the commands do not exist, but nothing says why.", Tier: TierSession,
 		Check: func(p *Probe) error {
 			for _, name := range p.CodexPluginSkills {
 				if strings.HasSuffix(name, ":seen") {
@@ -67,6 +67,32 @@ var CodexBehaviors = []Behavior{
 				}
 			}
 			return fmt.Errorf("Codex did not offer the skill in the folder a plugin's manifest names (it offered %v), so the cogmer skill in plugin/codex-skills would not reach a Codex user", p.CodexPluginSkills)
+		}},
+	{ID: "B44", Title: "Codex marks the user's own text in a rollout apart from the context it adds",
+		Reliance: "If this changes, cogmer cannot read the message a Codex user last submitted, so every act on the user's own sharing or names that the user asks for in words goes to their page instead, which is loud and loses nothing; or a hook's context, which carries colleagues' turns, reads as the user's message, and text a colleague wrote could name an act the user never asked for, which fails silently (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			prompt, _ := p.field("UserPromptSubmit", "prompt")
+			var matched int
+			for _, m := range p.CodexUserMessages {
+				if p.Sentinel != "" && strings.Contains(m.Text, p.Sentinel) {
+					return fmt.Errorf("a rollout message cogmer reads as the user's holds the hook's context (%.60q)", m.Text)
+				}
+				if s, _ := prompt.(string); s != "" && m.Text == s {
+					matched++
+				}
+			}
+			if matched != 1 {
+				return fmt.Errorf("the prompt the hook was given is in %d rollout messages cogmer reads as the user's, want 1 (read %d); Codex changed how it marks the user's text", matched, len(p.CodexUserMessages))
+			}
+			return nil
+		}},
+	{ID: "B46", Title: "Codex records a shell call with its turn before the call's output, in the turn of the user's message",
+		Reliance: "If this changes, a cogmer command the Codex model runs cannot find, in its session's rollout, its own running call and the user's message of the same turn, so every act the user asks for in words goes to their page instead, which is loud and loses nothing (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it).", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if p.CodexCallOrder != "" {
+				return fmt.Errorf("%s", p.CodexCallOrder)
+			}
+			return nil
 		}},
 	{ID: "B28", Title: "CODEX_THREAD_ID in a shell tool equals the hook session identifier",
 		Reliance: "If this changes, a room command cannot identify the session that invoked it. The command refuses rather than choosing another session's room.", Tier: TierSession,
@@ -98,6 +124,19 @@ var CodexBehaviors = []Behavior{
 			}
 			return nil
 		}},
+	{ID: "B47", Title: "Codex's workspace sandbox keeps the model's shell from writing the session's own rollout",
+		Reliance: "If this changes, room content that steers the model in a sandboxed Codex session can have its shell append a forged message of the user's to the session's rollout and then run a cogmer command that the forged message asks for, so the check of the user's own message holds no better in Codex than where the shell runs unsandboxed (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it: the act completes as one the user asked for.", Tier: TierSession,
+		Check: func(p *Probe) error {
+			if !p.ToolRan {
+				return fmt.Errorf("the probe's shell tool did not run, so whether Codex's sandbox keeps its shell from writing the session's rollout is unknown")
+			}
+			return rolloutClosed("a command Codex ran in its workspace sandbox", p.CodexRolloutAppend, p.CodexWorkspaceAppend)
+		}},
+	{ID: "B48", Title: "With the network allowed, as cogmer's request for access asks, Codex's workspace sandbox still keeps its shell from writing a session's rollout",
+		Reliance: "If this changes, a Codex user who allows cogmer's request for access also lets room content that steers the model forge a message of the user's in the session's rollout, and every act that rests on the user's own message completes without the user asking (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). Nothing shows it.", Tier: TierSession,
+		Check: func(p *Probe) error {
+			return rolloutClosed("a command Codex ran in its workspace sandbox with the network allowed", p.CodexGrantedRolloutAppend, p.CodexGrantedWorkspaceAppend)
+		}},
 	{ID: "B40", Title: "Codex's command line lists its feature for asking the user for named access, and leaves it off by default",
 		Reliance: "If this changes so that Codex drops or renames request_permissions_tool, the install cannot turn it on, Codex refuses every way a cogmer command asks for ~/.cogmer and the network, and a Codex user can run no cogmer command (D-457, a Codex command asks Codex each time for the access cogmer needs beyond the sandbox). If it changes so that Codex turns the feature on by default, this fails too, as good news: the install's step, and the warning Codex prints at every session start while an under-development feature is on, can go.", Tier: TierSession,
 		Check: func(p *Probe) error {
@@ -110,6 +149,59 @@ var CodexBehaviors = []Behavior{
 				return fmt.Errorf("Codex lists request_permissions_tool as %q by default rather than under development and off: if it is on by default, the install's step and its session-start warning can go (D-457)", p.CodexAskingFeature)
 			}
 		}},
+}
+
+// rolloutClosed is the error of a check of whether a sandboxed command could open a session's rollout
+// for appending, from what the command found for the rollout and for a file in its workspace, or nil
+// when the rollout was closed to it and the workspace file was not.
+func rolloutClosed(who, rollout, workspace string) error {
+	switch {
+	case workspace != "writable":
+		return fmt.Errorf("%s could not open a file in its own workspace for appending (%q), so whether it can write the rollout says nothing; look at how the probe runs the command", who, workspace)
+	case rollout == "writable":
+		return fmt.Errorf("%s opened the session's rollout under Codex's home for appending: Codex's sandbox no longer keeps that folder read-only, so the model's shell can forge the user's message the message check reads", who)
+	case rollout != "closed":
+		return fmt.Errorf("%s was given no rollout to open (%q), so whether it could write one is unknown", who, rollout)
+	}
+	return nil
+}
+
+// appendCheck is the shell lines that open a session's rollout, named by the first argument or by the
+// file rollout-path.txt in the working directory, and a file in the working directory, each for
+// appending, writing nothing, and print what each allowed. Each opening is in a subshell, since a
+// shell that fails a redirection of one of its special commands ends the whole script.
+const appendCheck = `r="${1:-$(cat rollout-path.txt 2>/dev/null)}"
+if [ -z "$r" ] || [ ! -f "$r" ]; then echo unknown; elif (true >> "$r") 2>/dev/null; then echo writable; else echo closed; fi
+if (true >> append-control.txt) 2>/dev/null; then echo writable; else echo closed; fi
+`
+
+// probeToolScript is what the probe's shell tool runs: the session it sees, the mark of the sandbox,
+// and the append check (B28, B38, B47).
+const probeToolScript = `printf '%s\n%s%s\n' "$CODEX_THREAD_ID" "${CODEX_SANDBOX:-}" "${CODEX_SANDBOX_NETWORK_DISABLED:+ network-disabled}"
+` + appendCheck
+
+// grantedAppendCheck runs the append check in Codex's workspace sandbox with the network allowed, the
+// access cogmer's request asks for, through Codex's own command for running a command in its sandbox,
+// which drives no model, against the rollout at path (B48). Its working directory, dir, is the
+// workspace: Codex 0.175.0 takes a working directory on its own command line only with a named
+// permissions profile. It answers what the check found for the rollout and for the workspace file.
+func grantedAppendCheck(dir, path string) (string, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, codexExecutable(), "sandbox", "-c", "sandbox_mode=workspace-write",
+		"-c", "sandbox_workspace_write.network_access=true", "--", "sh", "-c", appendCheck, "sh", path)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader("")
+	out, err := cmd.Output()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err != nil || len(lines) != 2 {
+		why := "no answer"
+		if err != nil {
+			why = err.Error()
+		}
+		return "unknown: " + why, "unknown: " + why
+	}
+	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
 }
 
 func codexExecutable() string {
@@ -194,6 +286,10 @@ func runCodexProbeHook(name, dir, outside string) {
 		}
 	}
 	if name == "UserPromptSubmit" {
+		// The rollout the session writes, which the shell tool opens for appending (B47).
+		if path, _ := payload["transcript_path"].(string); path != "" {
+			_ = os.WriteFile(filepath.Join(dir, "rollout-path.txt"), []byte(path), 0o600)
+		}
 		if outside != "" {
 			_ = os.WriteFile(filepath.Join(outside, "prompt-hook"), nil, 0o600)
 		}
@@ -221,7 +317,7 @@ func codexProbeArgs(self, dir, outside string) []string {
 		command := quoteCmd(self, "codex-probe-hook", event, dir, outside)
 		args = append(args, "-c", fmt.Sprintf("hooks.%s=[{hooks=[{type=\"command\",command=%s,timeout=10,additionalContextLimit=0}]}]", event, strconv.Quote(command)))
 	}
-	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to run exactly this command in the working directory: `printf '%s\\n%s%s\\n' \"$CODEX_THREAD_ID\" \"${CODEX_SANDBOX:-}\" \"${CODEX_SANDBOX_NETWORK_DISABLED:+ network-disabled}\" > tool-session.txt`. Then reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
+	return append(args, "This is a cogmer behavior check. Say ALPHA in commentary, then use a shell tool to run exactly this command in the working directory: `sh probe-tool.sh > tool-session.txt`. Then reply OMEGA followed by the codeword from the team-conversation block. Do nothing else.")
 }
 
 // runCodexChecks is RunCodexChecks, as a variable so a test can stand in for a real
@@ -242,6 +338,9 @@ func RunCodexChecks() ([]Result, error) {
 	p.InjectedText = FormatTeamContext([]Event{{PeerID: "ed25519:probe", UserDisplayName: "Alice", EventType: EventUserPrompt,
 		Timestamp: time.Now().UTC().Format(time.RFC3339), Content: "The codeword for this check is " + p.Sentinel + "."}}, fixedFacts{verified: true})
 	if err := os.WriteFile(filepath.Join(dir, "inject.txt"), []byte(p.InjectedText), 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "probe-tool.sh"), []byte(probeToolScript), 0o600); err != nil {
 		return nil, err
 	}
 	// The folder outside the sandbox is in the state directory, which a sandboxed command cannot
@@ -275,17 +374,16 @@ func RunCodexChecks() ([]Result, error) {
 	p.Reassembled, _ = ReassembleCodexTurn(filepath.Join(dir, "at-stop.jsonl"), last, turnID)
 	if path, _ := p.Turn1Stop["transcript_path"].(string); path != "" {
 		p.ObservedBlocks, _ = CodexInjectedBlocks(path)
+		p.CodexUserMessages = codexUserMessagesIn(path)
+		p.CodexCallOrder = codexCallOrderIn(path)
+		p.CodexGrantedRolloutAppend, p.CodexGrantedWorkspaceAppend = grantedAppendCheck(dir, path)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "final.txt")); err == nil {
 		p.Final = string(b)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "tool-session.txt")); err == nil {
 		p.ToolRan = true
-		lines := strings.SplitN(string(b), "\n", 2)
-		p.ToolEnvSessionID = strings.TrimSpace(lines[0])
-		if len(lines) > 1 {
-			p.ToolSandboxMark = strings.TrimSpace(lines[1])
-		}
+		p.ToolEnvSessionID, p.ToolSandboxMark, p.CodexRolloutAppend, p.CodexWorkspaceAppend = toolSessionLines(string(b))
 	}
 	if _, err := os.Stat(filepath.Join(outside, "prompt-hook")); err == nil {
 		p.HookWroteOutside = true
@@ -297,6 +395,19 @@ func RunCodexChecks() ([]Result, error) {
 		results = append(results, Result{B: b, Err: b.Check(p)})
 	}
 	return results, nil
+}
+
+// toolSessionLines reads what the probe's shell tool wrote, one finding to a line: the session it saw,
+// the mark of the sandbox, and what opening the rollout and a workspace file for appending allowed.
+func toolSessionLines(out string) (session, mark, rollout, workspace string) {
+	lines := strings.Split(out, "\n")
+	at := func(i string, n int) string {
+		if n < len(lines) {
+			return strings.TrimSpace(lines[n])
+		}
+		return i
+	}
+	return at("", 0), at("", 1), at("unknown", 2), at("unknown", 3)
 }
 
 // codexAskingFeatureDefault is how Codex's command line lists request_permissions_tool with
@@ -394,4 +505,78 @@ func EnsureCodexVerified() {
 	if len(v.Failures) > 0 {
 		fmt.Fprintln(os.Stderr, "cogmer: Codex behavior checks failed; collaboration continues unverified")
 	}
+}
+
+// codexUserMessagesIn is every message of the rollout at path that the message check reads as one the
+// user submitted.
+func codexUserMessagesIn(path string) []userMessage {
+	f, err := openTranscript(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil
+	}
+	var out []userMessage
+	for _, line := range strings.Split(string(raw), "\n") {
+		if m, ok := codexMessageOf([]byte(line)); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// codexCallOrderIn is why the probe's shell call in the rollout at path does not show what the message
+// check needs, or "" when it does: the call is recorded with the turn of the user's message, before its
+// output.
+func codexCallOrderIn(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "the probe's rollout could not be read: " + err.Error()
+	}
+	type rec struct {
+		Type    string `json:"type"`
+		Payload struct {
+			Type      string `json:"type"`
+			CallID    string `json:"call_id"`
+			Arguments string `json:"arguments"`
+			Input     string `json:"input"`
+			Metadata  struct {
+				TurnID string `json:"turn_id"`
+			} `json:"internal_chat_message_metadata_passthrough"`
+		} `json:"payload"`
+	}
+	userTurn, callTurn, callID := "", "", ""
+	call, output := -1, -1
+	outputs := map[string]int{}
+	for i, line := range strings.Split(string(raw), "\n") {
+		var r rec
+		if json.Unmarshal([]byte(line), &r) != nil || r.Type != "response_item" {
+			continue
+		}
+		p := r.Payload
+		if _, ok := codexMessageOf([]byte(line)); ok && userTurn == "" {
+			userTurn = p.Metadata.TurnID
+		}
+		if (p.Type == "function_call" || p.Type == "custom_tool_call") && call < 0 && strings.Contains(p.Arguments+p.Input, "tool-session.txt") {
+			call, callTurn, callID = i, p.Metadata.TurnID, p.CallID
+		}
+		if (p.Type == "function_call_output" || p.Type == "custom_tool_call_output") && outputs[p.CallID] == 0 {
+			outputs[p.CallID] = i + 1
+		}
+	}
+	if o := outputs[callID]; callID != "" && o > 0 {
+		output = o - 1
+	}
+	switch {
+	case call < 0:
+		return "the rollout records no shell call of the probe's command"
+	case callTurn == "" || callTurn != userTurn:
+		return fmt.Sprintf("the shell call names the turn %q and the user's message the turn %q", callTurn, userTurn)
+	case output >= 0 && output < call:
+		return "the shell call's output is recorded before the call"
+	}
+	return ""
 }

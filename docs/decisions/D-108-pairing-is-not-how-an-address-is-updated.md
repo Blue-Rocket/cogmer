@@ -13,8 +13,8 @@ machine is added with the user's passkey alone).
   colleague should be rare and deliberate. D-404 (an invitation link and its reply verify two
   colleagues over a channel they trust, with no call).
 - An address matters only when it is used, and every use repairs itself. A host who cannot reach a
-  guest is told so and given a line to send by hand, the guest pastes it and joins, and the
-  guest's first synchronization carries their current address back. D-105 (an invitation is
+  guest is told so and invites them again once they are online, which sends the offer again, and
+  the guest's first synchronization carries their current address back. D-105 (an invitation is
   delivered to a paired guest as an offer over the paired channel).
 
 **Rejected.**

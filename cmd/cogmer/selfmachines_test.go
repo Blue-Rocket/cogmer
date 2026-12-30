@@ -182,12 +182,7 @@ func TestAddingAMachineGivesItTheUsersRecordsAndColleagues(t *testing.T) {
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.MarkVerified(carol); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.d.members.RecordColleague(a.d.id, carol); err != nil {
-		t.Fatal(err)
-	}
+	verifyOnLists(t, a.d.members, a.d.id, carol)
 
 	addMachine(t, a, b, "desk")
 	if !b.d.id.HasUser() || b.d.id.User != a.d.id.User {
@@ -292,12 +287,7 @@ func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *
 	if err := a.d.members.Allow(carol, "carol"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.d.members.MarkVerifiedByLink(carol); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.d.members.RecordColleague(a.d.id, carol); err != nil {
-		t.Fatal(err)
-	}
+	verifyOnLists(t, a.d.members, a.d.id, carol)
 	if b.d.members.IsVerified(carol) {
 		t.Fatal("the second machine knew of the verification before any exchange")
 	}
@@ -308,12 +298,7 @@ func TestAColleagueVerifiedOnOneMachineIsVerifiedOnTheOtherAfterListExchange(t *
 	}
 
 	// Forgetting on the second machine forgets on the first.
-	if err := b.d.members.Forget(carol); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.d.members.RecordColleague(b.d.id, carol); err != nil {
-		t.Fatal(err)
-	}
+	forgetOnLists(t, b.d.members, b.d.id, carol)
 	b.d.exchangeSelfLists()
 	if a.d.members.Knows(carol) {
 		t.Error("a colleague forgotten on one machine is still known on the other")
@@ -368,12 +353,7 @@ func TestALabelOnOneMachineAndAVerificationOnAnotherBothSurvive(t *testing.T) {
 	if err := a.d.members.RecordColleague(a.d.id, carol); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.d.members.MarkVerified(carol); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.d.members.RecordColleague(b.d.id, carol); err != nil {
-		t.Fatal(err)
-	}
+	verifyOnLists(t, b.d.members, b.d.id, carol)
 	a.d.exchangeSelfLists()
 	b.d.exchangeSelfLists()
 	for name, m := range map[string]*machine{"first": a, "second": b} {
@@ -412,7 +392,7 @@ func TestTwoMachinesJoiningOneRoomAtOnceBothAppearJoinedOnBoth(t *testing.T) {
 
 // Forgetting writes only the forgotten field, and pairing again writes it false, so a
 // colleague forgotten and then paired again is known on every machine (D-228,
-// forgetting a colleague does not win over a later change).
+// a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines).
 func TestForgettingAndThenPairingAgainLeavesTheColleagueKnown(t *testing.T) {
 	a, b := twoMachines(t)
 	carol := testUserID(t)
@@ -423,12 +403,7 @@ func TestForgettingAndThenPairingAgainLeavesTheColleagueKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.d.exchangeSelfLists()
-	if err := b.d.members.Forget(carol); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.d.members.RecordColleague(b.d.id, carol); err != nil {
-		t.Fatal(err)
-	}
+	forgetOnLists(t, b.d.members, b.d.id, carol)
 	b.d.exchangeSelfLists()
 	if a.d.members.Knows(carol) {
 		t.Fatal("the forget did not reach the first machine")

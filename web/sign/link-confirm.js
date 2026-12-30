@@ -6,9 +6,9 @@
 // the link and that challenge, and the machine acts on it. It is apart from the page around it, so
 // that node runs it. The machine's side is cmd/cogmer/linkinvite.go.
 
-import { b64u, unb64u, recordHash } from './record.js';
+import { b64u, unb64u, recordHash, sha256, Bytes } from './record.js';
 
-export const LINK_SCHEME = 11;
+export const LINK_SCHEME = 12;
 // HOST_NAME is a lowercase host name of two labels or more, the form a passkey user's domain takes.
 const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const dec = new TextDecoder();
@@ -35,7 +35,21 @@ export function readLink(fragment) {
     if (typeof p.h !== 'string' || p.h !== domain || !HOST_NAME.test(domain)) throw new Error('this link names a host other than its sender\u2019s own domain');
     hostedBy = p.h;
   }
-  return { kind: p.k, name, room: p.r || '', roomName: p.n || '', made, invitation: p.i, machine: p.m || '', hostedBy };
+  if (p.k === 'r' && (typeof p.r !== 'string' || !p.r || typeof p.n !== 'string' || !p.n)) {
+    throw new Error('this reply names no room; ask for a reply to a new invitation');
+  }
+  return { kind: p.k, sender: senderOf(p.p), name, room: p.r || '', roomName: p.n || '', made, invitation: p.i, machine: p.m || '', hostedBy };
+}
+
+// senderOf is the user a link's pairing string names, without its address and name, as the machine
+// reads it.
+export function senderOf(pairing) {
+  let s = pairing;
+  const name = s.indexOf('#');
+  if (name >= 0) s = s.slice(0, name);
+  const scheme = s.indexOf('://');
+  const at = scheme > 0 ? s.slice(0, scheme).lastIndexOf('@') : s.lastIndexOf('@');
+  return at > 0 ? s.slice(0, at) : s;
 }
 
 // hostedNotes is what an invitation's page says, before anything is accepted, when the invitation says
@@ -59,8 +73,9 @@ export const THIRTY_DAYS = 30 * 24 * 3600 * 1000;
 
 // question is what the page asks before it reaches any machine.
 export function question(link) {
-  if (link.kind === 'i') return 'Join ' + link.roomName + ' from ' + (link.name || 'a colleague') + '?';
-  return 'Add ' + (link.name || 'a colleague') + ' to your room?';
+  if (link.kind === 'i') return 'Join ' + link.roomName + ' from ' + (link.name ? '\u201c' + link.name + '\u201d' : 'a colleague') + '?';
+  // A link names its sender by the name they chose, so it is quoted.
+  return 'Add ' + (link.name ? '\u201c' + link.name + '\u201d' : 'the colleague who sent this reply') + ' to ' + (link.roomName || 'your room') + '?';
 }
 
 // openedAt splits what follows # in the page's address into the link's fragment and the machine that
@@ -101,11 +116,54 @@ export function openAnswer(answer) {
   return a;
 }
 
-// confirmation is the record the passkey signs for a link and a machine's challenge.
+// confirmation is the record the passkey signs for a link and a machine's challenge: who sent the
+// link and the hash of its fragment, with the fragment beside them for the machine that acts on it.
 export function confirmation(kind, fragment, challenge) {
-  const r = { scheme: LINK_SCHEME, kind, link: fragment };
+  const r = { scheme: LINK_SCHEME, kind, subject: readLink(fragment).sender, linkHash: b64u(sha256(new TextEncoder().encode(fragment))), link: fragment };
   if (challenge) r.challenge = challenge;
   return r;
+}
+
+// MEMBER_CHANGE_TAG and PAGE_CHALLENGE_RANDOM are how the machine hashes a change to a room's guest
+// list and how many bytes of that hash its challenge for a reply carries.
+const MEMBER_CHANGE_TAG = 'peer-room/member-change/v1';
+const PAGE_CHALLENGE_RANDOM = 16;
+
+// admissionHash is the hash of the invitation the confirmation of the reply link adds: the user's, to
+// the room the reply names, of the colleague who sent it, with the revocations it lifts and its random
+// value, which only these two come from the machine (D-497, the user's tap that makes a change to who
+// reads a room is the approval the change carries).
+export async function admissionHash(user, link, admission) {
+  const b = new Bytes();
+  b.str(MEMBER_CHANGE_TAG); b.str('GUEST_INVITE'); b.str(user); b.str(link.room); b.str(link.sender);
+  const lifts = [...admission.lifts].sort();
+  b.num(lifts.length);
+  for (const l of lifts) b.str(l);
+  b.num(0);
+  b.num(0);
+  b.str(admission.nonce);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', b.done()));
+}
+
+// checkAdmission throws unless the machine's challenge for the reply link commits to the invitation
+// of the colleague the link names to the room the link names, so that whatever answers the page, the
+// tap admits that colleague to that room and nowhere else.
+export async function checkAdmission(answer, link) {
+  const a = answer && answer.admission;
+  // A reply to a room whose guest list is not kept as events adds no change the confirmation commits
+  // to, and a confirmation whose challenge commits to nothing admits nobody anywhere else.
+  if (link.kind !== 'r' || !a) return;
+  if (!Array.isArray(a.lifts) || !a.lifts.every((l) => typeof l === 'string') || typeof a.nonce !== 'string' || a.nonce.length < 16 ||
+      typeof answer.user !== 'string' || !answer.user || typeof answer.challenge !== 'string') {
+    throw new Error('the machine did not say what adding this colleague changes, so nothing was signed');
+  }
+  const h = await admissionHash(answer.user, link, a);
+  let raw;
+  try { raw = unb64u(answer.challenge); } catch { raw = new Uint8Array(0); }
+  const commit = raw.slice(8, 8 + PAGE_CHALLENGE_RANDOM);
+  if (raw.length < 8 + PAGE_CHALLENGE_RANDOM || commit.some((v, i) => v !== h[i])) {
+    throw new Error('the machine asked to add this colleague somewhere other than ' + (link.roomName || 'the room the reply names') + ', so nothing was signed');
+  }
 }
 
 // checkAcceptance is the acceptance of an invitation the signing page signs with a first run, or
@@ -114,8 +172,11 @@ export function checkAcceptance(r) {
   if (!r || r.scheme !== LINK_SCHEME || r.kind !== 'i' || typeof r.link !== 'string' || !r.link || r.challenge || r.assertion) {
     throw new Error('the page asked to sign something other than accepting an invitation');
   }
-  readLink(r.link);
-  return { scheme: r.scheme, kind: r.kind, link: r.link };
+  const want = confirmation('i', r.link, '');
+  if (r.subject !== want.subject || r.linkHash !== want.linkHash) {
+    throw new Error('the page asked to sign something other than accepting an invitation');
+  }
+  return want;
 }
 
 // signConfirmation has the passkey sign the record's hash, which the page computes itself, and

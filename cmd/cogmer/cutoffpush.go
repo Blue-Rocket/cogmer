@@ -257,7 +257,7 @@ func (d *Daemon) handleRoomCutoff(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	res, refused, err := d.takeStructureEvent(store, &ev)
 	if err == nil && refused == nil && res == InsertStored {
-		err = d.refreshCutoffs(store, room.RoomID)
+		err = d.cutoffStored(store, room.RoomID)
 	}
 	d.mu.Unlock()
 	if err != nil {

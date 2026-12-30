@@ -25,7 +25,8 @@ import (
 // revocation). What the page, the room status and the prompt say of it is read
 // through Expulsion.
 
-// revocationRefusal is the body of a refused sync request to a revoked user.
+// revocationRefusal is the body of a refused sync request to a revoked user, or to a guest whose
+// chain of vouches a revocation broke (refuseUnaccepted).
 type revocationRefusal struct {
 	Protocol int    `json:"protocol"`
 	RoomID   string `json:"roomId"`
@@ -72,6 +73,32 @@ func (d *Daemon) refuseNonGuest(w http.ResponseWriter, room Room, user string) {
 				w.WriteHeader(http.StatusForbidden)
 				writeJSON(w, out)
 				return
+			}
+		}
+	}
+	http.Error(w, "unauthenticated", http.StatusUnauthorized)
+}
+
+// refuseUnaccepted answers a sync request whose asker is a guest of the room whom this machine's
+// user does not accept. A guest whom the user accepted until a chain of vouches broke, and of whom
+// the user keeps the turns from before it, is sent the room's guest-list events, as a revoked user
+// is, and nothing of its conversation, so that their machine learns of the revocation that broke
+// the chain from a machine that no longer takes their turns, when the machines that relayed their
+// turns before serve the room no more (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them). Anybody else is told only "unauthenticated".
+func (d *Daemon) refuseUnaccepted(w http.ResponseWriter, room Room, user string) {
+	if d.members.EventListed(room.RoomID) {
+		if _, kept := d.trustIn(room.RoomID).keptFrom(user); kept {
+			if store, err := d.storeFor(room.RoomID); err == nil {
+				if evs, err := guestListEvents(store, room.RoomID); err == nil && len(evs) > 0 {
+					out := revocationRefusal{Protocol: wireVersion, RoomID: room.RoomID}
+					for _, e := range evs {
+						out.GuestEvents = append(out.GuestEvents, toWire(e))
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					writeJSON(w, out)
+					return
+				}
 			}
 		}
 	}
@@ -172,9 +199,10 @@ func (d *Daemon) revocationsOfUs(gevs []GuestEvent) []string {
 // resumeOnOffer is what an offer for a room this machine's user was expelled from
 // does, when the guest who offered it is on the room's list: the machine syncs and
 // serves the room again, and learns where the offering machine listens, so that the
-// invitation that lifted the revocation arrives by the next sync (D-105, an
-// invitation is delivered as an offer; D-241, an invitation that lifts the revocation
-// lets the expelled user's turns reach the room). It reports whether it resumed. An
+// invitation that lifted the revocation arrives by the next sync (D-105,
+// an invitation is delivered to a paired guest as an offer over the paired channel), and the
+// expelled user's turns reach the room (D-241, an invitation that lifts the revocation lets the
+// expelled user's turns reach the room). It reports whether it resumed. An
 // offer from a guest the list does not admit resumes nothing, since only an admitted
 // guest's invitation could let the user back in.
 func (d *Daemon) resumeOnOffer(req offerRequest) bool {
@@ -186,7 +214,7 @@ func (d *Daemon) resumeOnOffer(req offerRequest) bool {
 	if err != nil {
 		return false
 	}
-	gevs, err := store.GuestEvents(req.RoomID)
+	gevs, err := d.countingGuestEvents(store, req.RoomID)
 	if err != nil {
 		return false
 	}
@@ -291,7 +319,7 @@ func (d *Daemon) Expulsion(roomID string) (Expulsion, bool) {
 	if err != nil {
 		return Expulsion{}, false
 	}
-	gevs, err := store.GuestEvents(roomID)
+	gevs, err := d.countingGuestEvents(store, roomID)
 	if err != nil {
 		return Expulsion{}, false
 	}

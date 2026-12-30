@@ -47,7 +47,7 @@ func TestReachLineSaysWhetherAColleagueCanBeReached(t *testing.T) {
 func TestTheGuestListSaysWhoCannotBeReachedAndWhatThatMeans(t *testing.T) {
 	rows := []guestRow{
 		{Name: "wonka", ID: "ed25519:" + strings.Repeat("a", 43), Self: true},
-		{Name: "vivid-gannet", ID: "ed25519:" + strings.Repeat("b", 43)},
+		{Name: "vivid-gannet", ID: "ed25519:" + strings.Repeat("b", 43), Founder: true},
 		{Name: "dusky-heron", ID: "ed25519:" + strings.Repeat("c", 43)},
 	}
 	reach := []uiPeer{
@@ -57,7 +57,7 @@ func TestTheGuestListSaysWhoCannotBeReachedAndWhatThatMeans(t *testing.T) {
 	var out bytes.Buffer
 	renderGuests(&out, "moonlit-oasis", rows, reach, nil, true)
 	text := out.String()
-	for _, want := range []string{"moonlit-oasis", "vivid-gannet", "NOT REACHABLE", "tried for 12m", "the room looks quiet", "/cogmer:self-status", "dusky-heron", "reachable"} {
+	for _, want := range []string{"moonlit-oasis", "vivid-gannet", "(made the room)", "NOT REACHABLE", "tried for 12m", "the room looks quiet", "/cogmer:self-status", "dusky-heron", "reachable"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the guest list lacks %q:\n%s", want, text)
 		}

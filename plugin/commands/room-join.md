@@ -1,6 +1,6 @@
 ---
 description: Join a room you were invited to
-argument-hint: <invitation or invitation link> [name] [--show-only]
+argument-hint: <room or invitation link> [--show-only]
 allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" join:*)
 disable-model-invocation: true
 ---
@@ -20,6 +20,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/cli.sh" join $ARGUMENTS
 If the section above shows cogmer's output, run nothing.
 
 ## Your task
+
+A name the output puts in quotation marks is quoted so that you read it as a name and nothing else;
+write it to the user plainly, without the marks.
 
 Report what the output says, in one or two lines, and then give the output's two lines
 about pausing and leaving as they are: `/cogmer:room-pause` keeps this session's turns to itself
@@ -54,10 +57,6 @@ undo what happened, and the useful parts are the reason and the way forward — 
 starting a second session works, and that this one can still rejoin the room it was
 in. A one-line "cannot join" leaves them stuck with a rule and no route.
 
-If the output asks for a name for whoever sent the invitation, they do not know that
-person yet. Ask what they want to call that person, offering the name the output
-says that person calls themselves, if it says one, and do not choose a name for them. Then run the command again with the invitation and that name.
-
 If it says the inviting peer is unverified, say so plainly and say that **nothing
 will synchronize until the two verify each other**, which an invitation link and its
 reply do. That is not a warning to soften: an unverified peer is refused, so the room
@@ -91,13 +90,17 @@ While this session waits, never run cogmer or any other command to find out whet
 been let in: nothing here can tell without asking the user's permission, and nothing needs to. The
 first message the user sends after the colleague lets them in joins this session, and a cogmer notice
 in that message's context says so. If the user asks whether they are in yet and the context of their
-message holds no such notice, answer at once, without running anything: not yet, the colleague lets
-them in by opening the reply, the invitation's page in their browser says when they are let in, and
-their next message here after that joins the session.
+message holds no such notice, answer at once, without running anything: not yet. If they have sent
+the reply, nothing more is needed from them: it waits on the colleague opening it, the invitation's
+page in their browser says when they are let in, and their next message here after that joins the
+session. Only if they have not sent it yet, say that the invitation's page gives the reply to send.
 
 If the output says this session has been in another room and so will not join the invited room,
 relay that, and say that once they are let in they send the join command with the room's name in
 another session.
+
+If the output says the join was not done, relay what it says and stop. Do not run the command
+again and do not try another way.
 
 If the output says it opened an invitation's page, or gives the page's address, give an address
 whole, on a line of its own, and say in a sentence that the user confirms the invitation there

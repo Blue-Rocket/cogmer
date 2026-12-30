@@ -352,6 +352,7 @@ func (d *Daemon) RunIdentity(every time.Duration) {
 		d.reloadHosting(false)
 		d.scanWithheld()
 		d.fetchIdentityWants(now)
+		d.noteRemovalsKept()
 		d.postCutoffs()
 		d.postVouches()
 		d.pushIdentityRecords(now)

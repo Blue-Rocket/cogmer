@@ -313,6 +313,16 @@ CREATE TABLE IF NOT EXISTS session_rooms (
   -- The last prompt this session withheld while paused. Its answer is never sent, even when the session resumes before the
   -- answer is captured. Whether the session is paused is paused_at alone.
   withheld_prompt TEXT
+);
+
+-- Each message of a user's that completed an act on their own sharing or names, so that a
+-- message completes at most one (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). A message is named by the host's record of it.
+CREATE TABLE IF NOT EXISTS spent_messages (
+  session_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  act        TEXT NOT NULL,
+  spent_at   TEXT NOT NULL,
+  PRIMARY KEY (session_id, message_id)
 );`
 
 type Membership struct{ db *sql.DB }
@@ -1755,8 +1765,7 @@ func (m *Membership) SessionIDsInRoom(roomID string) []string {
 // this establishes whether they may (D-044, sync requests are signed).
 //
 // A room whose guest list is computed from its events asks that list, by user, and
-// nothing else: room_guests holds no admission to it (D-235, a room's one guest list
-// decides whose events count; D-045, admission is enforced).
+// nothing else: room_guests holds no admission to it (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-045, admission is enforced).
 func (m *Membership) IsGuest(roomID, peerID string) bool {
 	if m.EventListed(roomID) {
 		var admitted int
@@ -1768,6 +1777,15 @@ func (m *Membership) IsGuest(roomID, peerID string) bool {
 	err := m.db.QueryRow(`SELECT COUNT(*) FROM room_guests WHERE room_id = ? AND peer_id = ?`,
 		roomID, peerID).Scan(&n)
 	return err == nil && n > 0
+}
+
+// GuestOfAHeldRoom reports whether user is on the guest list, as its events compute it, of a room
+// this machine holds for its turns or its structure.
+func (m *Membership) GuestOfAHeldRoom(user string) bool {
+	var one int
+	err := m.db.QueryRow(`SELECT 1 FROM room_guests_cache c JOIN rooms r ON r.room_id = c.room_id
+		WHERE c.user = ? AND c.admitted = 1 LIMIT 1`, user).Scan(&one)
+	return err == nil
 }
 
 // addColumnIfMissing is the whole of a column migration. CREATE TABLE IF NOT
@@ -1924,7 +1942,7 @@ func (m *Membership) DropOffer(roomID string) error {
 
 // RoomsAdmitting lists the rooms a peer has been admitted to, which is what a host
 // owes them an invitation for. Used to deliver whatever was waiting when a
-// verification completes (D-106).
+// verification completes (D-105, an invitation is delivered to a paired guest as an offer over the paired channel).
 func (m *Membership) RoomsAdmitting(peerID string) []Room {
 	rows, err := m.db.Query(`
 		SELECT r.room_id, r.room_name, r.state, r.created_at, r.show_only FROM rooms r

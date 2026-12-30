@@ -10,7 +10,7 @@ import { dial } from './relay-client.js';
 import { siteOf } from './record.js';
 import { known, unanswered, pendingLink, pendingAccept, pendingAccepted } from './memory.js';
 import { passkeyAssertion } from './cloud-task.js';
-import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
+import { readLink, question, hostedNotes, askOrder, openedAt, linkOpening, openAnswer, confirmation, checkAdmission, signConfirmation, result, THIRTY_DAYS } from './link-confirm.js';
 import { readDistribution, addCogmerStep, networkStep } from './distribution.js';
 
 const { ViewConn } = window.cogmerPoll;
@@ -118,7 +118,7 @@ function sessionWords(res, who) {
     case 'waiting':
       return res.in
         ? 'The session where you sent the join command joins ' + room + ' at your next message there, and that message is shared with the room. No other session of yours joins. If you closed that session, nothing joins: ' + again
-        : 'The session where you sent the join command joins ' + room + ' by itself once ' + who + ' lets you in, at your next message there, and no other session of yours does.';
+        : 'The session where you sent the join command joins ' + room + ' once ' + who + ' lets you in, at your next message there, and no other session of yours does.';
     case 'joined':
       return 'The session where you sent the join command is in ' + room + '.';
     case 'elsewhere':
@@ -430,7 +430,8 @@ async function main() {
   // An invitation the user accepted already shows the reply to send, or that they are in, and is never
   // offered for confirming again.
   if (a.ask.accepted) { vc.close(); showReply(a.ask.accepted, link); return; }
-  $('ask').textContent = a.ask.ask;
+  // The question names the sender and the room as the link does, whatever the machine says.
+  $('ask').textContent = !a.ask.refused ? question(link) : a.ask.ask;
   for (const n of a.ask.notes || []) note(n);
   if (a.ask.refused) {
     $('out').textContent = a.ask.refused;
@@ -475,6 +476,13 @@ async function main() {
     // platform offer any passkey for the site.
     const named = mem.named;
     let signed;
+    try {
+      await checkAdmission(a, link);
+    } catch (e) {
+      $('out').textContent = e.message + '.';
+      vc.close();
+      return;
+    }
     try {
       signed = await signConfirmation(confirmation(link.kind, fragment, a.challenge), SITE, named, passkeyAssertion);
     } catch (e) {

@@ -105,19 +105,15 @@ func (m *Membership) StoreChain(c Chain) error {
 
 // RemovalsSeen is the hex hashes of every valid removal this machine holds for
 // user, sorted, which an event signed for the user names so that a receiver lacking one knows to fetch
-// it (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched).
+// it (D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched;
+// D-239, an event a machine signs for its user names the user, the signing key and the removals seen).
+// A retirement is named too, since its cutoffs bound the old key's events only on a receiver that
+// holds it (D-367, a machine restored from a copy taken while it ran is given a new key, and its
+// old key is retired).
 func (m *Membership) RemovalsSeen(user string) []string {
 	st := m.UserState(user, nil)
 	var out []string
-	for h, r := range st.Removals {
-		// A retirement marks none of its machine's events, so a receiver that lacks it
-		// judges every event as it would holding it, and an event names none (D-367, a machine restored from a copy taken while it
-		// ran is given a new key, and its old key is retired with every event it signed
-		// still counting; D-221, an event whose removal notices the receiver lacks is withheld from the assistant until fetched; D-239, an event a machine signs for its user names the user, the
-		// signing key and the removals seen).
-		if r.Retires() {
-			continue
-		}
+	for h := range st.Removals {
 		out = append(out, hex.EncodeToString(h[:]))
 	}
 	sort.Strings(out)

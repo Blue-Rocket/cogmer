@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -431,8 +432,43 @@ func (d *Daemon) postRoomVouches(room Room) int {
 	// A removal of a machine that vouched arrives with the user's records, not as an event of the
 	// room, so a chain it breaks is noticed here.
 	d.checkChains(store, g, room.RoomID, nil, false)
+	// A change of the user's that a conflict at its machine's sequence voided is carried again first.
+	if d.repostQuarantined(store, room) > 0 {
+		if g, err = d.refreshGuestList(store, room.RoomID); err != nil {
+			return 0
+		}
+	}
 	if !g.Admitted[me] {
 		return 0
+	}
+	// A vouch of the user's that rests on a verification the user has since forgotten, such as one a
+	// copied machine key posted again in a room joined after the forgetting, is withdrawn with the
+	// forgetting the user's passkey approved, which every machine reads (D-470; D-496).
+	withdrew := false
+	forgot := d.members.forgettings(me)
+	sent := map[string]bool{}
+	for _, v := range g.Vouches {
+		if v.Author != me || sent[v.Subject+"\x00"+v.Verification] {
+			continue
+		}
+		for _, f := range forgot[v.Subject] {
+			if slices.Contains(f.Forgets, v.Verification) {
+				for _, r := range f.Forgets {
+					sent[v.Subject+"\x00"+r] = true
+				}
+				if _, err := d.appendVouchWithdrawal(store, room, v.Subject, f); err != nil {
+					log.Printf("guests: could not withdraw a vouch for %s in %s: %v", PeerName(v.Subject), room.RoomName, err)
+				} else {
+					withdrew = true
+				}
+				break
+			}
+		}
+	}
+	if withdrew {
+		if g, err = d.refreshGuestList(store, room.RoomID); err != nil {
+			return 0
+		}
 	}
 	// A vouch of the user's counts as made only while its machine counts, so a vouch a removed
 	// machine signed, or one that shares its machine's sequence with another event, is made again.
@@ -446,19 +482,21 @@ func (d *Daemon) postRoomVouches(room Room) int {
 	for _, v := range d.members.countingVouches(room.RoomID, mine) {
 		made[v.Subject] = true
 	}
-	// Only a colleague verified by link is vouched for, since that is the one way a colleague is
-	// verified (D-451, a colleague is verified only by an invitation link and its reply, each
-	// confirmed with a passkey).
+	// Only a colleague the user's lists hold a passkey's confirmation of a link from is vouched
+	// for, since that is the one way a colleague is verified (D-451, a colleague is verified only by
+	// an invitation link and its reply, each confirmed with a passkey), and the vouch carries that
+	// confirmation, without which it counts for nobody (D-496).
+	proofs := d.members.verifications(me)
 	var owed []string
 	for u, on := range g.Admitted {
-		if on && u != me && !made[u] && d.members.VerifiedBy(u) == verifiedByLink {
+		if on && u != me && !made[u] && proofs[u] != nil && d.members.IsVerified(u) {
 			owed = append(owed, u)
 		}
 	}
 	sort.Strings(owed)
 	posted := 0
 	for _, u := range owed {
-		if _, err := d.appendVouch(store, room, u, d.members.Label(u)); err != nil {
+		if _, err := d.appendVouch(store, room, u, d.members.Label(u), proofs[u]); err != nil {
 			log.Printf("guests: could not vouch for %s in %s: %v", PeerName(u), room.RoomName, err)
 			continue
 		}
@@ -470,13 +508,19 @@ func (d *Daemon) postRoomVouches(room Room) int {
 	return posted
 }
 
-// appendVouch writes a vouch for user, with the name the user gave them, as the room's next event
-// from this machine, and caches the list it leaves. Called with d.mu held.
-func (d *Daemon) appendVouch(store *Store, room Room, user, name string) (*Event, error) {
+// appendVouch writes a vouch for user, with the name the user gave them and the confirmation of the
+// link that verified them, as the room's next event from this machine, and caches the list it
+// leaves. Called with d.mu held.
+func (d *Daemon) appendVouch(store *Store, room Room, user, name string, verified *LinkConfirm) (*Event, error) {
 	if len(name) > maxVouchName {
 		name = ""
 	}
-	raw, err := json.Marshal(vouchContent{Format: vouchFormat, User: user, Name: name})
+	if err := verifyVerification(d.id.User, user, verified); err != nil {
+		return nil, err
+	}
+	// A vouch carries only what proves the verification, never the link, which names the room it
+	// invited to and its sender's address (D-497).
+	raw, err := json.Marshal(vouchContent{Format: vouchFormat, User: user, Name: name, Verified: verified.withoutLink()})
 	if err != nil {
 		return nil, err
 	}
@@ -488,6 +532,19 @@ func (d *Daemon) appendVouch(store *Store, room Room, user, name string) (*Event
 		return ev, err
 	}
 	return ev, nil
+}
+
+// appendVouchWithdrawal writes, as the room's next event from this machine, the withdrawal of the
+// user's vouches for user that rest on a verification the forgetting f undid. Called with d.mu held.
+func (d *Daemon) appendVouchWithdrawal(store *Store, room Room, user string, f forgetValue) (*Event, error) {
+	if err := f.check(d.id.User, user); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(vouchContent{Format: vouchFormat, User: user, Forgotten: &vouchForgetting{Forgets: f.Forgets, Proof: f.Proof}})
+	if err != nil {
+		return nil, err
+	}
+	return d.appendLocal(store, room, "", GuestVouch, string(raw), nil)
 }
 
 // --- whose turns are held back, for the page ---
@@ -659,10 +716,15 @@ func (d *Daemon) checkChains(store *Store, g *GuestList, room string, old []vouc
 		if after.accepts(u) {
 			continue
 		}
-		// The guest through whom the user reached them is the nearest on the way back towards
-		// somebody the user verified whom the user still accepts, and the root is the colleague the
-		// user verified at the start of the chain.
-		through, root := v.By, v.By
+		// The guest through whom the user reached them is the guest the revocation took out of the
+		// room, the one nearest the user when the way back towards somebody the user verified passes
+		// more than one, since that is the link that broke; failing one, it is the nearest on the
+		// way back whom the user still accepts. The root is the colleague the user verified at the
+		// start of the chain.
+		through, root, revoked := v.By, v.By, ""
+		if on, ever := g.Admitted[v.By]; ever && !on {
+			revoked = v.By
+		}
 		for steps := 0; steps <= len(before.via); steps++ {
 			next, ok := before.via[root]
 			if !ok {
@@ -672,6 +734,12 @@ func (d *Daemon) checkChains(store *Store, g *GuestList, room string, old []vouc
 				through = next.By
 			}
 			root = next.By
+			if on, ever := g.Admitted[root]; ever && !on {
+				revoked = root
+			}
+		}
+		if revoked != "" && revoked != u {
+			through = revoked
 		}
 		runs, err := store.heldThrough(room, u)
 		if err != nil {

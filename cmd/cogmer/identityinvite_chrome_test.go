@@ -12,9 +12,8 @@ import (
 )
 
 // On the identity page in Chrome, the step that invites a colleague makes the invitation link itself,
-// from the name the user calls the colleague, through the route the room's page makes one with, and
-// shows the link with a button that copies it; the steps then move on to letting the colleague in and
-// keep the link shown until the user says they are done with it. The command that does the same in a
+// from the name the user calls the colleague, through the route the room's page makes one with, once
+// the user's passkey approves the card the click puts on the page. The command that does the same in a
 // session is given as the other way (D-404, an invitation link and its reply verify two colleagues
 // over a channel they trust, with no call; D-429, with no command waiting, the identity page shows the
 // next step of making a room, inviting a colleague and letting them in).
@@ -48,32 +47,42 @@ func TestChromeTheIdentityPageMakesTheFirstInvitationLink(t *testing.T) {
 
 	br.do("typing the colleague's name", chromedp.SendKeys(chromedp.CSS(`#inviteName`), "Ben"))
 	br.click("Make the link", `//button[@id="makeInvite"]`)
-	br.waitFor("the link, on the step that lets them in", `document.body.textContent.includes("Step 3 of 3") && !!document.querySelector('button[data-copy^="https://sign."]')`)
-	link, err := eval[string](br, `document.querySelector('button[data-copy^="https://sign."]').dataset.copy`)
-	if err != nil || !isLinkArg(link, linkKindInvitation) {
-		t.Fatalf("the page shows the link %q (%v)", link, err)
+	// A click on the computer's own page makes the link only once the user's passkey approves the card
+	// it puts on the page, since any program on the computer can make the page's request (D-479, an act
+	// that starts or widens the user's own sharing, or changes a name they give, completes only when
+	// their own message in its turn names it).
+	br.waitFor("the card for the link", `(() => { const c = document.querySelector('.actcard'); return !!c && c.innerText.includes('Make a link to invite') && c.innerText.includes('Ben'); })()`)
+	if made, _ := a.d.linksWaiting(time.Now()); len(made) != 0 {
+		t.Fatalf("the click made a link before the passkey approved it: %+v", made)
+	}
+	a.d.acts.mu.Lock()
+	var card *pendingAct
+	for _, x := range a.d.acts.acts {
+		if x.Req.FromPage && x.Req.Act == actInvite {
+			card = x
+		}
+	}
+	if card == nil {
+		a.d.acts.mu.Unlock()
+		t.Fatal("the click made no card")
+	}
+	card.Challenge, card.Salt = randomActValue(), randomActValue()
+	rec, id := a.d.approvalRecord(card), card.ID
+	a.d.acts.mu.Unlock()
+	// What the daemon does once the passkey's assertion over the record is checked.
+	res, err := a.d.finishAct(id, rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := res.(actResult).Link
+	if !isLinkArg(link, linkKindInvitation) {
+		t.Fatalf("the approval gave the link %q", link)
 	}
 	if p := mustParseLink(t, link); p.Machine != a.d.id.PeerID || p.Room != room.RoomID {
 		t.Errorf("the link names machine %s and room %s, want this machine and its room", p.Machine, p.Room)
 	}
-	if copy, _ := eval[string](br, `document.querySelector('button[data-copy^="https://sign."]').textContent`); copy != "Copy link" {
-		t.Errorf("the link's button reads %q", copy)
-	}
 	if made, _ := a.d.linksWaiting(time.Now()); len(made) != 1 || made[0].For != "Ben" {
 		t.Errorf("the machine holds the invitations %+v, want one for Ben awaiting its reply", made)
-	}
-	// The page asks the daemon every few seconds where the user stands, and the link stays shown.
-	time.Sleep(4 * time.Second)
-	if shown, _ := eval[bool](br, `!!document.querySelector('button[data-copy^="https://sign."]')`); !shown {
-		t.Error("the link was gone after the page asked the daemon again")
-	}
-	// The button beside the link says what pressing it means: the user has sent the link.
-	if label, _ := eval[string](br, `document.getElementById("linkDone").textContent`); label != "I\u2019ve sent it" {
-		t.Errorf("the button that puts the link away reads %q", label)
-	}
-	br.click("I've sent it", `//button[@id="linkDone"]`)
-	if shown, _ := eval[bool](br, `!!document.querySelector('button[data-copy^="https://sign."]')`); shown {
-		t.Error("the link is still shown after I've sent it")
 	}
 }
 

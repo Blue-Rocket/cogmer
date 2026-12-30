@@ -22,7 +22,19 @@ import (
 // machine.
 //
 //go:embed ui.html
-var uiPage []byte
+var uiPageSrc []byte
+
+// actCardSrc lays out the card of an act waiting for the user, on the room's page and the identity
+// page (D-482, a request the user's message did not make is put to the user as a question whose safe
+// answer is the easier one).
+//
+//go:embed actcard.js
+var actCardSrc []byte
+
+// actCardMarker is where a page takes the card's script, inside a script of its own.
+var actCardMarker = []byte("/*cogmer:actcard*/")
+
+var uiPage = bytes.Replace(uiPageSrc, actCardMarker, actCardSrc, 1)
 
 // uiEvent is an event as a person reads it. Attribution anchors on the derived
 // peer name, never on the self-asserted display name (D-021) -- two peers claimed
@@ -126,6 +138,9 @@ type uiPeer struct {
 	// many are in the room, as reachable machines last reported them (D-462).
 	Paused   int `json:"paused,omitempty"`
 	Sessions int `json:"sessions,omitempty"`
+	// Through says this machine cannot reach the colleague's machines and holds a turn of theirs
+	// written since it began failing, which reached it through another machine (reachedThrough).
+	Through bool `json:"through,omitempty"`
 
 	addr      string
 	tryingFor time.Duration
@@ -292,7 +307,7 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 	vouchName, vouchText := d.members.vouchNames(trust)
 	st.Guests = d.guestView(store, cur.RoomID)
 	st.HeldBack = d.heldBackView(cur.RoomID, trust)
-	st.ChainsBroken = d.brokenView(trust)
+	st.ChainsBroken = d.brokenView(cur.RoomID, trust)
 	if d.members.IsEnclave(cur.RoomID) {
 		st.Enclave, st.Newcomers = true, d.newcomers(cur.RoomID)
 		st.EnclaveNote = d.enclaveViewNote(cur.RoomID)
@@ -431,7 +446,8 @@ func (d *Daemon) snapshot(cur Room) (uiState, error) {
 // invitation by link is a pending join). The pages then say that the colleague let the user in, with
 // the next step, rather than show the room as one with no turns.
 func (d *Daemon) letInBy(roomID string, st uiState) string {
-	if !d.id.HasUser() || d.isTask() || st.SessionsInRoom > 0 {
+	// A user removed from the room is told so, and not that they were let in.
+	if !d.id.HasUser() || d.isTask() || st.SessionsInRoom > 0 || st.Removed != nil {
 		return ""
 	}
 	for _, e := range st.Events {
@@ -963,7 +979,41 @@ func (d *Daemon) peerStatus() []uiPeer {
 // configured for this machine, which this daemon syncs every room with. A room's page
 // says nothing of a colleague who is a guest of another room only.
 func (d *Daemon) roomPeerStatus(roomID string) []uiPeer {
-	return d.groupReach(d.withPausedSessions(roomID, d.statusOf(d.roomTargets(roomID))), d.roomJoinedOwn(roomID))
+	return d.reachedThrough(roomID, d.groupReach(d.withPausedSessions(roomID, d.statusOf(d.roomTargets(roomID))), d.roomJoinedOwn(roomID)))
+}
+
+// reachedThrough names each colleague in ps as the room's guest list names them, by the name the
+// guest who verified them gave them when the user accepts them through a chain and has not named
+// them (D-471, a guest accepted through a chain is shown by the name the guest who verified them
+// gave them), and marks as reached through other machines a colleague whose machines this one
+// cannot reach and of whom it holds a turn written since it began failing, since such turns came
+// through somebody else's machine and the colleague is not cut off (D-194, a colleague this machine
+// cannot reach is named, with how long).
+func (d *Daemon) reachedThrough(roomID string, ps []uiPeer) []uiPeer {
+	if !d.id.HasUser() {
+		return ps
+	}
+	trust := d.trustIn(roomID)
+	vouchName, _ := d.members.vouchNames(trust)
+	var last map[string]time.Time
+	if store, err := d.storeFor(roomID); err == nil {
+		last = store.lastTurnTimes(roomID)
+	}
+	now := time.Now()
+	for i := range ps {
+		p := &ps[i]
+		if p.Own || p.PeerID == "" {
+			continue
+		}
+		if n := vouchName[p.PeerID]; n != "" && d.members.Label(p.PeerID) == "" {
+			p.Name = n
+		}
+		// A turn's time is its writer's word, so one dated ahead of now says nothing of when it came.
+		if at := last[p.PeerID]; !p.Online && p.tryingFor > 0 && trust.accepts(p.PeerID) && at.After(now.Add(-p.tryingFor)) && !at.After(now.Add(time.Minute)) {
+			p.Through = true
+		}
+	}
+	return ps
 }
 
 func (d *Daemon) statusOf(targets []string) []uiPeer {

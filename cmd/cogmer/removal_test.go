@@ -232,6 +232,130 @@ func TestARemovalIsPushedAndAColleagueHoldsTheRemovedMachinesTurnsUntilTheRoomsC
 	}
 }
 
+// removedWithChangesToTheList is a room founded on a, with the colleague ben's machine bp let in
+// by a and the user's other machine b joined, where b, before a removes it from its page with the
+// answer given, lets eve in and revokes ben, as whoever held b's key could. Every machine holds the
+// changes before the removal, and a's notice and cutoff then reach the colleague.
+func removedWithChangesToTheList(t *testing.T, answer string) (a, b *machine, bp *offlinePeer, room Room, ben, eve string) {
+	t.Helper()
+	a, b, p := twoPasskeyMachines(t)
+	room = foundAndSay(t, a, "FROM THE LAPTOP")
+	a.d.exchangeSelfLists()
+	benUser, eveUser := newTestUser(t), newTestUser(t)
+	ben, eve = benUser.id, eveUser.id
+	bp = newUserPeer(t, room.RoomID, room.RoomName, benUser.machine(t, "desktop"))
+	user := a.d.id.User
+	for _, pair := range []struct {
+		m    *Membership
+		peer string
+	}{{a.d.members, ben}, {bp.d.members, user}, {b.d.members, ben}, {b.d.members, eve}} {
+		if err := pair.m.Allow(pair.peer, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := pair.m.MarkVerified(pair.peer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.use(t)
+	if err := a.d.InviteUser(room.RoomID, ben); err != nil {
+		t.Fatal(err)
+	}
+	joinByName(t, b, room.RoomName, "b-session")
+	pullOn(t, b, a.addr)
+	say1(t, b, room, "FROM THE DESK")
+	b.use(t)
+	if err := b.d.InviteUser(room.RoomID, eve); err != nil {
+		t.Fatal(err)
+	}
+	pullOn(t, a, b.addr)
+	if _, err := bp.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	b.use(t)
+	if err := b.d.RevokeUser(room.RoomID, ben); err != nil {
+		t.Fatal(err)
+	}
+	pullOn(t, a, b.addr)
+	keepAddresses(t, a, b)
+	if g := a.d.guestList(room.RoomID); g == nil || !g.Admitted[eve] || g.Admitted[ben] {
+		t.Fatalf("before the removal the user's machine does not hold the desk's changes: %+v", g)
+	}
+	if g := bp.d.guestList(room.RoomID); g == nil || !g.Admitted[eve] {
+		t.Fatalf("before the removal the colleague does not let eve in: %+v", g)
+	}
+
+	if res := removeOn(t, a, p, b.d.id.PeerID, answer); res.Status != "removed" {
+		t.Fatalf("removing: %+v", res)
+	}
+	if err := a.d.members.SetMachineEndpoint(bp.d.id.PeerID, ben, bp.addr); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.members.StoreChain(*bp.d.id.Chain); err != nil {
+		t.Fatal(err)
+	}
+	a.d.background.Wait()
+	if err := a.d.members.retryPushesNow(); err != nil {
+		t.Fatal(err)
+	}
+	a.d.pushIdentityRecords(time.Now())
+	a.use(t)
+	a.d.postCutoffs()
+	if _, err := bp.d.pullFrom(a.addr); err != nil {
+		t.Fatal(err)
+	}
+	return a, b, bp, room, ben, eve
+}
+
+// A change to a room's guest list that a removed machine signed past its cutoff in the room counts
+// for nobody once the cutoff is held, as its turns do not, on the user's machines and the
+// colleague's alike, though every machine stored the change before the removal: the stranger it let
+// in is out, and the colleague it revoked is back (D-220, a removal is a notice, and each room's
+// cutoff is an event the user's machines post).
+func TestAGuestListChangeARemovedMachineSignedPastItsCutoffCountsForNobody(t *testing.T) {
+	a, _, bp, room, ben, eve := removedWithChangesToTheList(t, removeOthersCanUse)
+	for name, g := range map[string]*GuestList{"the user's machine": a.d.guestList(room.RoomID), "the colleague": bp.d.guestList(room.RoomID)} {
+		if g == nil {
+			t.Fatalf("%s holds no guest list", name)
+		}
+		if g.Admitted[eve] {
+			t.Errorf("%s lets in the stranger the removed machine invited past its cutoff", name)
+		}
+		if !g.Admitted[ben] {
+			t.Errorf("%s keeps out the colleague the removed machine revoked past its cutoff", name)
+		}
+		if !g.Admitted[a.d.id.User] {
+			t.Errorf("%s keeps out the user whose machine founded the room", name)
+		}
+	}
+	// A restart computes the list again from the room's events and the cutoffs they hold.
+	a.use(t)
+	if err := a.d.members.CacheGuestList(&GuestList{Room: room.RoomID, Admitted: map[string]bool{eve: true}}); err != nil {
+		t.Fatal(err)
+	}
+	delete(a.d.stores, room.RoomID)
+	if _, err := a.d.storeFor(room.RoomID); err != nil {
+		t.Fatal(err)
+	}
+	if g := a.d.guestList(room.RoomID); g == nil || g.Admitted[eve] || !g.Admitted[ben] {
+		t.Errorf("a store opened again computes the list from the changes past the cutoff: %+v", g)
+	}
+}
+
+// A change to a room's guest list that a removed machine signed at or before its cutoff keeps
+// counting: a machine the user says is in their hands keeps every change the user's machines held
+// (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post).
+func TestAGuestListChangeARemovedMachineSignedWithinItsCutoffKeepsCounting(t *testing.T) {
+	a, _, bp, room, ben, eve := removedWithChangesToTheList(t, removeHeld)
+	for name, g := range map[string]*GuestList{"the user's machine": a.d.guestList(room.RoomID), "the colleague": bp.d.guestList(room.RoomID)} {
+		if g == nil || !g.Admitted[eve] {
+			t.Errorf("%s drops the invitation the removed machine made within its cutoff: %+v", name, g)
+		}
+		if g != nil && name == "the user's machine" && g.Admitted[ben] {
+			t.Errorf("%s drops the revocation the removed machine made within its cutoff", name)
+		}
+	}
+}
+
 // withoutCustody has m sign from now on with a chain that carries no custody record, as a machine
 // given a new key does while it waits for its user's passkey (D-419, a machine given a new key after
 // a restore waits for its user's passkey to sign where it runs), and gives its chain with the record.
@@ -522,10 +646,16 @@ func TestAnExpelledSessionsNextPromptCarriesTheNoticeOnceAndItsTurnsAreStillCapt
 	a, _, first, second := expelledSetup(t)
 
 	got := promptOn(t, a, "in-first", "p1", "STILL HERE ONE")
-	for _, want := range []string{`You were removed from this room by "ben"`, "This session cannot join another room; a new session can"} {
+	for _, want := range []string{`You were removed from this room by "ben"`, "This session cannot join another room; a new session can",
+		"Your new turns no longer reach the room, and its new turns no longer reach you"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the first prompt lacks %q: %s", want, got)
 		}
+	}
+	// The removal is said in plain words: which of the user's turns stay, by when they were written,
+	// and never by a machine's sequence.
+	if !strings.Contains(got, "stays in the room.") && !strings.Contains(got, "None of what you wrote counts in the room.") || strings.Contains(got, "after its turn") {
+		t.Errorf("the notice does not say in plain words which turns stay: %s", got)
 	}
 	if again := promptOn(t, a, "in-first", "p2", "STILL HERE TWO"); strings.Contains(again, "removed from this room") {
 		t.Errorf("the notice was given twice: %s", again)
@@ -613,8 +743,8 @@ func TestARevokedGuestsTurnPastTheCutoffIsMarkedAndNeverGiven(t *testing.T) {
 	// A revocation as a guest makes it whose machine had received only the first turn.
 	store, _ := a.d.storeFor(room.RoomID)
 	a.d.mu.Lock()
-	_, _, err := a.d.appendGuestEvent(store, room, GuestRevoke, guestContent{User: ben.id,
-		Cutoffs: map[string]int64{bp.d.id.PeerID: 1}})
+	_, _, err := a.d.appendGuestEvent(store, room, GuestRevoke, approvedContent(t, a.d.id.User, room.RoomID, GuestRevoke, ben.id,
+		nil, map[string]int64{bp.d.id.PeerID: 1}))
 	a.d.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)

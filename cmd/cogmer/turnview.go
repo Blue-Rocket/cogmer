@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -206,6 +207,36 @@ type receivingFacts struct {
 	// session is the room the receiving session is in and whether it is paused, which the
 	// block says, with the commands that change it (D-462).
 	session *sessionStanding
+	// founders is the users who made the room, as its events record them.
+	founders map[string]bool
+}
+
+// MadeRoom reports whether peer made the room.
+func (f receivingFacts) MadeRoom(peer string) bool { return f.founders[peer] }
+
+// founderFacts is the fact a PeerFacts may also know: who made the room. Facts that do not know
+// it, such as a probe's, mark nobody.
+type founderFacts interface {
+	MadeRoom(peerID string) bool
+}
+
+// foundersOf is the users whose own invitation of themselves founded the room, as its events hold
+// them. Called with d.mu held or not, since it only reads the room's store.
+func (d *Daemon) foundersOf(store *Store, roomID string) map[string]bool {
+	out := map[string]bool{}
+	if !d.members.EventListed(roomID) {
+		return out
+	}
+	g, _, err := d.resolveRoomGuests(store, roomID)
+	if err != nil {
+		return out
+	}
+	for _, c := range g.Changes {
+		if c.Kind == GuestInvite && c.Author == c.Subject {
+			out[c.Subject] = true
+		}
+	}
+	return out
 }
 
 // sessionStanding is what the injected block tells the model about the session it is given
@@ -235,11 +266,21 @@ func (s *sessionStanding) sentence() string {
 	pause, resume, leave := s.prefix+"room-pause", s.prefix+"room-resume", s.prefix+"room-leave"
 	if s.paused {
 		return fmt.Sprintf("This session is in a cogmer room and is paused: its own turns are not shared with the room, and colleagues' turns still arrive. "+
-			"If your user asks, %s shares this session's turns again from the next turn, and %s stops it sending and receiving. ", resume, leave)
+			"If your user asks, %s shares this session's turns again from the next turn, and %s stops it sending and receiving. ", resume, leave) + s.guestsSentence()
 	}
 	return fmt.Sprintf("This session is in a cogmer room, and its own turns are shared with the room. "+
 		"If your user asks how to stop sharing: %s keeps this session's turns to itself while colleagues' turns still arrive, %s shares them again, and %s stops it sending and receiving. ",
-		pause, resume, leave)
+		pause, resume, leave) + s.guestsSentence()
+}
+
+// guestsSentence says how the user removes a guest and lets back in someone cut off, so that an
+// assistant asked does not look for it in cogmer's files, and that the question itself is shared
+// with the room, the person asked about included.
+func (s *sessionStanding) guestsSentence() string {
+	return fmt.Sprintf("If your user asks how to remove someone from the room: the Remove button beside each guest on the room's page does it for everyone, and %sroom-revoke with their name does it from a session in the room; "+
+		"suggest the page, since what your user asks here is shared with the room, the person asked about included. "+
+		"Someone cut off because a guest they were reached through was removed comes back through an invitation link made with Invite a colleague by link on the room's page, complete once the inviting user confirms their reply. ",
+		s.prefix)
 }
 
 func (f receivingFacts) IsVerified(peer string) bool { return peer == f.self || f.m.IsVerified(peer) }
@@ -300,8 +341,7 @@ type ownFacts interface {
 
 // --- the room's guest list, as the view shows it ---
 
-// uiGuest is one user the room's list has ever admitted (D-235, a room's one guest
-// list shows who invited or revoked whom).
+// uiGuest is one user the room's list has ever admitted (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count).
 type uiGuest struct {
 	Name     string `json:"name"`
 	PeerName string `json:"peerName"`
@@ -330,11 +370,17 @@ type uiGuest struct {
 	State     string   `json:"state"`
 	InvitedBy []string `json:"invitedBy,omitempty"`
 	RevokedBy []string `json:"revokedBy,omitempty"`
-	Founder   bool     `json:"founder,omitempty"`
+	// RevokedByYou says the user is among those who revoked the guest, which the page says as
+	// "You", since a name somebody else chose could read "you".
+	RevokedByYou bool `json:"revokedByYou,omitempty"`
+	Founder      bool `json:"founder,omitempty"`
 	// HostedBy is each operator that hosts a machine of the guest, which the view shows
 	// beside the guest (D-285, a user with no computer of their own has a machine hosted
 	// for them; D-357, a hosted machine is marked by a certificate from its operator's key).
 	HostedBy []uiHosted `json:"hostedBy,omitempty"`
+	// Known is how the user's own records name the guest, never by a name the guest claims, for a
+	// question the page puts before an act on them (knownAs).
+	Known string `json:"known,omitempty"`
 	// Disclosure is where the operator of the guest's domain departs from cogmer's
 	// commitments, or that no certificate of that domain reached this machine, for a guest
 	// of another domain (D-380).
@@ -344,6 +390,10 @@ type uiGuest struct {
 	// from which a session has joined it and the default machine of each guest), so that the view
 	// tells a guest let in and not yet joined from one whose machine has.
 	Joined bool `json:"joined,omitempty"`
+	// TookPart says this machine holds a turn of theirs, which is what the list says of whether a
+	// session of theirs has taken part, since every guest's machine that holds the room's turns can
+	// tell it alike, where which machines hold the room each machine learns differently.
+	TookPart bool `json:"tookPart,omitempty"`
 	// Unconfirmed is the domain the guest's reply link said hosts their machine, when a machine of
 	// theirs has joined the room and no certificate of that domain's operator for a machine of theirs
 	// counts here, so that the view says plainly that what the inviting user was told is not
@@ -392,8 +442,9 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 	for _, u := range d.members.RoomMachineUsers(roomID) {
 		joined[u] = true
 	}
+	tookPart := map[string]bool{}
 	for _, u := range store.turnAuthors(roomID) {
-		joined[u] = true
+		joined[u], tookPart[u] = true, true
 	}
 	for _, u := range d.held.of(roomID) {
 		joined[u] = true
@@ -403,7 +454,10 @@ func (d *Daemon) guestView(store *Store, roomID string) []uiGuest {
 	for u, admitted := range g.Admitted {
 		v := uiGuest{Name: name(u), PeerID: u, Self: u == self,
 			Verified: u == self || d.members.IsVerified(u), HostedBy: d.members.HostedBy(u, time.Now()),
-			Disclosure: d.disclosureOf(u), Joined: joined[u]}
+			Disclosure: d.disclosureOf(u), Joined: joined[u], TookPart: tookPart[u]}
+		if !v.Self {
+			v.Known = d.knownAs(u)
+		}
 		if claim := claims[u].HostedBy; claim != "" && v.Joined && !confirmsHost(v.HostedBy, claim) {
 			v.Unconfirmed = claim
 		}
@@ -512,20 +566,45 @@ func (d *Daemon) heldBackView(roomID string, trust *roomTrust) []uiHeld {
 }
 
 // uiBroken is a guest through whom the user reached colleagues whose chain broke, as the user knows
-// the guest, and those colleagues.
+// the guest, those colleagues, and who revoked that guest, when a revocation broke it.
 type uiBroken struct {
-	Through string   `json:"through"`
-	Names   []string `json:"names"`
+	Through   string   `json:"through"`
+	Names     []string `json:"names"`
+	RevokedBy []string `json:"revokedBy,omitempty"`
+	// RevokedByYou says the user is among those who revoked the guest, which the page says as
+	// "You", since a name somebody else chose could read "you".
+	RevokedByYou bool `json:"revokedByYou,omitempty"`
+	// through, revokers and users are the guest, who revoked them and the colleagues by identifier,
+	// and key what tells this break from another, for the notice a session is given once of it
+	// (chainNotice).
+	through  string
+	revokers []string
+	users    []string
+	key      string
 }
 
 // brokenView is, for each guest through whom the user reached colleagues whose chain broke and whom
-// the user does not accept again, those colleagues (D-470, a room accepts the people its verified
-// members verified).
-func (d *Daemon) brokenView(trust *roomTrust) []uiBroken {
+// the user does not accept again, those colleagues still on the room's list, with who revoked that
+// guest (D-470, a room accepts the people its verified members verified). A guest who was revoked
+// themselves is not one of them, since the guest list says they were removed.
+func (d *Daemon) brokenView(roomID string, trust *roomTrust) []uiBroken {
+	if len(trust.kept) == 0 {
+		return nil
+	}
+	// The cached list holds who is on it, and the room's events hold who revoked whom.
+	g := d.guestList(roomID)
+	if store, err := d.storeFor(roomID); err == nil && g != nil {
+		if resolved, _, err := d.resolveRoomGuests(store, roomID); err == nil {
+			g = resolved
+		}
+	}
 	byThrough := map[string]map[string]bool{}
 	var users []string
 	for _, k := range trust.kept {
 		if trust.accepts(k.User) {
+			continue
+		}
+		if on, ever := g.admits(k.User); ever && !on {
 			continue
 		}
 		if byThrough[k.Through] == nil {
@@ -536,6 +615,15 @@ func (d *Daemon) brokenView(trust *roomTrust) []uiBroken {
 	}
 	if len(byThrough) == 0 {
 		return nil
+	}
+	revokers := map[string][]string{}
+	if g != nil {
+		for _, c := range g.Changes {
+			if c.Kind == GuestRevoke && byThrough[c.Subject] != nil {
+				revokers[c.Subject] = append(revokers[c.Subject], c.Author)
+				users = append(users, c.Author)
+			}
+		}
 	}
 	shown := d.members.shownAs(users)
 	vouchName, _ := d.members.vouchNames(trust)
@@ -550,15 +638,21 @@ func (d *Daemon) brokenView(trust *roomTrust) []uiBroken {
 	}
 	var out []uiBroken
 	for through, set := range byThrough {
-		b := uiBroken{Through: nameOf(through)}
-		for u := range set {
-			n := shown[u]
-			if v := vouchName[u]; v != "" && d.members.Label(u) == "" {
-				n = v
+		b := uiBroken{Through: nameOf(through), through: through}
+		for _, a := range revokers[through] {
+			b.RevokedBy = appendOnce(b.RevokedBy, nameOf(a))
+			b.RevokedByYou = b.RevokedByYou || a == d.id.Peer()
+			if !slices.Contains(b.revokers, a) {
+				b.revokers = append(b.revokers, a)
 			}
-			b.Names = append(b.Names, n)
+		}
+		for u := range set {
+			b.Names = append(b.Names, nameOf(u))
+			b.users = append(b.users, u)
 		}
 		sort.Strings(b.Names)
+		sort.Strings(b.users)
+		b.key = through + ":" + strings.Join(b.users, ",")
 		out = append(out, b)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Through < out[j].Through })
@@ -577,12 +671,15 @@ func appendOnce(list []string, s string) []string {
 // --- this user's removal from a room, as the page, the status and the prompt say it ---
 
 // removalSummary is what this machine holds of its user's removal from a room, said
-// in names this user knows (D-241, an expelled user is told, by whom and from which
-// of their turns on).
+// in names this user knows and in plain words (D-241, an expelled user is told, by whom
+// and from which of their turns on).
 type removalSummary struct {
 	Expelled bool     `json:"expelled"`
 	By       []string `json:"by"`
-	From     []string `json:"from"`
+	// Stays says in plain words which of the user's turns still count in the room: those up to the
+	// time of the latest turn a revocation's cutoff names, or none (D-236, a revocation names the
+	// last turn of each of the revoked user's machines that counts).
+	Stays string `json:"stays"`
 	// Resuming is a room an admitted guest has offered again since, which is coming
 	// back once the invitation that lifts the revocation arrives (D-241).
 	Resuming bool `json:"resuming,omitempty"`
@@ -626,22 +723,28 @@ func (d *Daemon) removalFrom(roomID string) (removalSummary, bool) {
 	if len(ids) == 0 {
 		return removalSummary{}, false
 	}
-	names := d.members.countingMachines(d.id.User)
-	cut := g.Cutoffs[d.id.User]
-	var machines []string
-	for k := range cut {
-		machines = append(machines, k)
-	}
-	sort.Strings(machines)
-	for _, k := range machines {
-		machine := firstNonEmpty(names[k].Name, PeerName(k))
-		if cut[k] == 0 {
-			out.From = append(out.From, fmt.Sprintf("every turn from %s", machine))
-		} else {
-			out.From = append(out.From, fmt.Sprintf("the turns from %s after its turn %d", machine, cut[k]))
+	// The cutoff names each machine's last turn that counts by its sequence, which is no word a
+	// person reads, so the summary says when the latest of those turns was written.
+	var last time.Time
+	for k, seq := range g.Cutoffs[d.id.User] {
+		if seq <= 0 {
+			continue
+		}
+		var ts string
+		if err := store.db.QueryRow(`SELECT timestamp FROM events WHERE room_id = ? AND COALESCE(signer, peer_id) = ? AND peer_sequence = ?`,
+			roomID, k, seq).Scan(&ts); err != nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil && t.After(last) {
+			last = t
 		}
 	}
-	out.From = append(out.From, "every turn from any other machine of yours")
+	switch {
+	case !last.IsZero():
+		out.Stays = "What you wrote up to " + turnTime(last, time.Now()) + " stays in the room."
+	default:
+		out.Stays = "None of what you wrote counts in the room."
+	}
 	_, _, out.Resuming = d.members.Resumption(roomID)
 	out.key = strings.Join(ids, ",")
 	return out, true
@@ -659,8 +762,8 @@ func (s removalSummary) sentence() string {
 			by[i] = quotedName(n)
 		}
 	}
-	return fmt.Sprintf("You were removed from this room by %s. What counts of yours stops at: %s.",
-		strings.Join(by, " and "), strings.Join(s.From, "; "))
+	return fmt.Sprintf("You were removed from this room by %s. %s Your new turns no longer reach the room, and its new turns no longer reach you.",
+		strings.Join(by, " and "), s.Stays)
 }
 
 // expulsionNotice is what the next prompt of a session in a room its user was removed
@@ -674,6 +777,64 @@ func (d *Daemon) expulsionNotice(room Room, session string) string {
 	return "<cogmer-notice>\n" + s.sentence() +
 		" This session keeps recording its own turns on this machine, and they reach the room if a guest invites you back." +
 		" This session cannot join another room; a new session can.\n</cogmer-notice>\n"
+}
+
+// chainNotice is what the next prompt of a session in a room is told, once for each break, when a
+// revocation broke the chain through which the user reached colleagues: who removed whom, that the
+// session's new turns no longer reach those colleagues and theirs no longer reach it, and what puts
+// it right (D-483, a guest whose chain a revocation broke is told why by the machines that refuse them). It comes from this machine, so it stands
+// outside the block of other people's turns. Each person is named by the name the user gave them,
+// else by the name the guest who verified them gave them, as a guest accepted through a chain is
+// shown (D-471), else by the name derived from their key, each as a quotation (D-475).
+func (d *Daemon) chainNotice(room Room, session string, trust *roomTrust) string {
+	broken := d.brokenView(room.RoomID, trust)
+	if len(broken) == 0 {
+		return ""
+	}
+	vouchName, _ := d.members.vouchNames(trust)
+	nameOf := func(u string) string {
+		if u == d.id.Peer() {
+			return "your user"
+		}
+		if l := d.members.Label(u); l != "" {
+			return quotedName(l)
+		}
+		if n := vouchName[u]; n != "" {
+			return peerNameText(u, n)
+		}
+		return PeerName(u)
+	}
+	andList := func(l []string) string {
+		if len(l) < 2 {
+			return strings.Join(l, "")
+		}
+		return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
+	}
+	var out string
+	for _, b := range broken {
+		if !d.members.noteExpulsionNotice(session, room.RoomID, "chain:"+b.key) {
+			continue
+		}
+		var who, by []string
+		for _, u := range b.users {
+			who = append(who, nameOf(u))
+		}
+		for _, u := range b.revokers {
+			by = append(by, nameOf(u))
+		}
+		through := nameOf(b.through)
+		lead := fmt.Sprintf("Your user reached %s in this session's room only through %s, and that link no longer counts.", andList(who), through)
+		if len(by) > 0 {
+			lead = fmt.Sprintf("%s removed %s from this session's room, and your user reached %s only through %s.", capitalize(andList(by)), through, andList(who), through)
+		}
+		out += lead + fmt.Sprintf(" From now on this session's turns do not reach %s, and their new turns do not reach this session; "+
+			"what they wrote before stays. An invitation link between your user and any of them, or between them and a colleague in the room your user verified, puts it right: "+
+			"Invite a colleague by link on the room's page makes one, and the colleague's reply completes it.\n", andList(who))
+	}
+	if out == "" {
+		return ""
+	}
+	return "<cogmer-notice>\n" + out + "</cogmer-notice>\n"
 }
 
 // noteExpulsionNotice records that a session was told of a set of revocations, and
@@ -848,12 +1009,24 @@ func (d *Daemon) noteRoomAnswered(roomID string) {
 	d.refusals.answered[roomID] = time.Now()
 }
 
-// roomRefusing reports whether the last word from a room's guests was a refusal.
-func (d *Daemon) roomRefusing(roomID string) bool {
+// roomAnsweredAt is when a peer last answered a pull of the room, or the zero time.
+func (d *Daemon) roomAnsweredAt(roomID string) time.Time {
 	d.peerMu.Lock()
 	defer d.peerMu.Unlock()
+	return d.refusals.answered[roomID]
+}
+
+// roomRefusing reports whether the last word from a room's guests was a refusal, and this machine
+// holds no revocation that explains it. A guest cut off because a revocation broke the chain through
+// which colleagues reached them is told what broke it, and never the guess that a refusal usually
+// means they were removed (D-483, a guest whose chain a revocation broke is told why by the machines
+// that refuse them).
+func (d *Daemon) roomRefusing(roomID string) bool {
+	d.peerMu.Lock()
 	r, ok := d.refusals.refused[roomID]
-	return ok && r.After(d.refusals.answered[roomID])
+	refused := ok && r.After(d.refusals.answered[roomID])
+	d.peerMu.Unlock()
+	return refused && len(d.brokenView(roomID, d.trustIn(roomID))) == 0
 }
 
 // confirmsHost says whether one of the operators that host a guest's machines, by a certificate that

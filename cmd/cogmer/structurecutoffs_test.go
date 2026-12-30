@@ -203,20 +203,33 @@ func TestAnEnclaveThatDoesNotAdmitThePagesMachineGetsTheAutomaticCutoff(t *testi
 	}
 }
 
-// A retirement of a restored machine's old key gets no cutoff from a machine that holds a room only
-// for its structure, and a removal of that key does (D-367, a machine restored from a copy taken
-// while it ran is given a new key, and its old key is retired with every event it signed still
-// counting).
-func TestARetirementGetsNoCutoffFromAStructureOnlyMachine(t *testing.T) {
-	_, b, c, p, room := structureOnThird(t, "DESK ONE")
+// A retirement of a restored machine's old key gets a cutoff from a machine that holds a room only
+// for its structure once that machine has exchanged the room with a peer, at the last of the old
+// key's turns it holds as outlines, and only one; a removal of that key then gets its own (D-367, a
+// machine restored from a copy taken while it ran is given a new key, and its old key is retired).
+func TestARetirementGetsACutoffFromAStructureOnlyMachineOnceItExchangedTheRoom(t *testing.T) {
+	a, b, c, p, room := structureOnThird(t, "DESK ONE")
 	u := &passkeyUser{key: p}
 	putNotice(t, c, u.retire(t, b.d.id.PeerID))
 	c.use(t)
 	if n := c.d.postCutoffs(); n != 0 {
-		t.Fatalf("a retirement got %d cutoffs", n)
+		t.Fatalf("a retirement got %d cutoffs before the machine exchanged the room", n)
 	}
-	if cs := heldCutoffs(t, c, room); len(cs) != 0 {
-		t.Fatalf("a retirement got the cutoffs %+v", cs)
+	pullOn(t, c, a.addr)
+	if n := c.d.postCutoffs(); n != 1 {
+		t.Fatalf("a retirement got %d cutoffs once the machine exchanged the room, not one", n)
+	}
+	store, _ := c.d.storeFor(room.RoomID)
+	want, err := store.lastOf(room.RoomID, b.d.id.PeerID)
+	if err != nil || want == 0 {
+		t.Fatalf("the structure holder holds no outline of the old key's turns: %d %v", want, err)
+	}
+	if cs := heldCutoffs(t, c, room); len(cs) != 1 || cs[0].Last != want {
+		t.Fatalf("a retirement got the cutoffs %+v, want one at %d", cs, want)
+	}
+	pullOn(t, c, a.addr)
+	if n := c.d.postCutoffs(); n != 0 {
+		t.Fatalf("a retirement got %d more cutoffs from a machine that posted one", n)
 	}
 	putNotice(t, c, u.remove(t, b.d.id.PeerID))
 	c.use(t)

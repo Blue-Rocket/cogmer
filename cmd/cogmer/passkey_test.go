@@ -37,7 +37,9 @@ func newSoftPasskey(t testing.TB) *softPasskey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &softPasskey{key: key, domain: testDomain, rpID: testDomain, origin: signBase(testDomain), flags: flagUserPresent | flagUserVerified}
+	p := &softPasskey{key: key, domain: testDomain, rpID: testDomain, origin: signBase(testDomain), flags: flagUserPresent | flagUserVerified}
+	registerTestPasskey(p)
+	return p
 }
 
 // testDomain is the domain of every test user's passkey. It is not cogmer.ai, so that a path

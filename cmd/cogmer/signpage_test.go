@@ -59,7 +59,16 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 		CloudTask
 		RoomName string `json:"roomName"`
 	}
+	unaskedApproval := shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actInvite, User: u.id(t), Room: "room-a", Subject: m.id,
+		Challenge: "Y2hhbGxlbmdl", RoomName: "haze-creek", SubjectName: "Rachel", Unasked: true})
+	// Whoever hands the signing page an act's approval cannot change what the page shows beside it, its
+	// names or its warning, and keep the hash the daemon waits for.
+	renamed, unwarned := unaskedApproval, unaskedApproval
+	renamed.SubjectName, renamed.RoomName = "Spam bot", "junk"
+	unwarned.Unasked, unwarned.FromPage = false, false
 	cases := map[string]any{
+		"tampered": []rec{{Name: "act approval with other names", Record: renamed, Hash: hx(unaskedApproval.Hash())},
+			{Name: "act approval with its warning taken out", Record: unwarned, Hash: hx(unaskedApproval.Hash())}},
 		"records": []rec{
 			{Name: "removal", Record: r3, Hash: hx(r3.Hash()), Shows: []string{"Removing one of your machines", m.id, "Someone else could still use it: yes"}},
 			{Name: "removal of the default", Record: rNext, Hash: hx(rNext.Hash()), Shows: []string{"Removing one of your machines", "Your default machine from now on: " + spare.id}},
@@ -85,6 +94,21 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "custody, signed by its machine", Record: NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).SignedBy(m.priv),
 				Hash: hx(NewCustody(u.id(t), m.id, "laptop", 3, CustodyControlled).Hash()), Shows: []string{"Name: laptop"}},
 			{Name: "restore", Record: restored, Hash: hx(restored.Hash()), Shows: []string{"signed together"}},
+			// An act an assistant asked for that the user's message did not is said so before what it does
+			// (D-482, a request the user's message did not make is put to the user as a question whose safe
+			// answer is the easier one).
+			{Name: "act approval, unasked", Record: unaskedApproval,
+				Hash:  hx(unaskedApproval.Hash()),
+				Shows: []string{"Warning: You never typed this", "Letting a colleague in to a room", "Who: Rachel", "Room: haze-creek"}},
+			{Name: "act approval, asked", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", SubjectName: "Sam"}),
+				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actForget, User: u.id(t), Subject: m.id, Challenge: "Yw", SubjectName: "Sam"}).Hash()),
+				Shows: []string{"Forgetting a colleague", "Who: Sam"}, Hides: []string{"Warning"}},
+			// Acknowledging a newcomer to an enclave shares the user's turns with them, so the passkey
+			// signs it (D-496, a change to who may read a room or whom the user trusts counts only with
+			// its author's passkey on it).
+			{Name: "act approval, acknowledging a newcomer", Record: shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actAck, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek"}),
+				Hash:  hx(shownFixture(ActApproval{Scheme: actApprovalScheme, Act: actAck, User: u.id(t), Room: "room-a", Subject: m.id, Challenge: "Yw", SubjectName: "Nia", RoomName: "haze-creek"}).Hash()),
+				Shows: []string{"Sharing your turns in an enclave", "Who: Nia", "Room: haze-creek"}, Hides: []string{"Warning"}},
 			{Name: "cloud join", Record: NewCloudJoin(u.id(t), m.id, "room-a"), Hash: hx(NewCloudJoin(u.id(t), m.id, "room-a").Hash()),
 				Shows: []string{"Your cloud session takes part in this room as you", "Room's identifier: room-a", "Session's key: " + m.id}},
 			{Name: "cloud task's approving browser", Record: cloudSignIn, Hash: hx(cloudSignIn.Hash()),
@@ -92,11 +116,11 @@ func TestTheSigningPageEncodesARecordAsTheDaemonDoes(t *testing.T) {
 			{Name: "cloud task's approval", Record: taskApproval, Hash: hx(taskApproval.Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run", Record: firstRunFixture(), Hash: hx(firstRunFixture().Hash()), Shows: []string{"signed together with one tap"}},
 			{Name: "first run with a task", Record: firstRunTaskFixture(), Hash: hx(firstRunTaskFixture().Hash()), Shows: []string{"signed together"}},
-			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"},
-				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"}.Hash()),
+			{Name: "link confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl"},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "i", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiaSJ9"), Challenge: "Y2hhbGxlbmdl"}.Hash()),
 				Shows: []string{"Accepting an invitation link"}},
-			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"},
-				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Link: "eyJrIjoiciJ9"}.Hash()),
+			{Name: "reply confirmation", Record: LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9")},
+				Hash:  hx(LinkConfirm{Scheme: linkConfirmScheme, Kind: "r", Subject: u.id(t), LinkHash: linkHashOf("eyJrIjoiciJ9")}.Hash()),
 				Shows: []string{"Accepting a reply to your invitation link"}},
 			{Name: "first run accepting an invitation", Record: FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task},
 				Hash:  hx(FirstRun{Scheme: firstRunScheme, Custody: firstRunFixture().Custody, Accepts: firstRunTaskFixture().Task}.Hash()),
@@ -638,7 +662,7 @@ func TestTheIdentityPageShowsTheOpenStepWhenNoCommandIsWaiting(t *testing.T) {
 		"if(n.step !== 'together') setTimeout(() => followSteps(kind, shownStep), 3000);",
 		"try { state = await post('/identity/state'); } catch(e){}",
 		"if(state && state.pending){ pendingDone(kind, Date.now() + 60000); return; }",
-		"The command you typed runs by itself in your session once your identity is made.",
+		"The tap that makes your identity also approves it: it will ${esc(p.act)}, once, and then runs by itself.",
 	} {
 		if !strings.Contains(page, said) {
 			t.Errorf("the identity page does not hold %q", said)
@@ -672,4 +696,10 @@ func TestTheIdentityPageEscapesQuotesInAttributesInNode(t *testing.T) {
 	if !strings.Contains(shown, `value="a&quot;b&#39;c"`) {
 		t.Errorf("the identity page puts the machine's name in its field as:\n%s", shown)
 	}
+}
+
+// shownFixture is an act's approval with a fixed salt and the digest of what the page shows beside it.
+func shownFixture(a ActApproval) ActApproval {
+	a.Salt = "c2FsdA"
+	return a.withShown()
 }

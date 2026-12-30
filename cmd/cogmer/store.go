@@ -745,9 +745,7 @@ func (s *Store) eventAtRow(row int64) (string, error) {
 // UndeliveredFor returns room events this agent session has not been confirmed
 // to have received, excluding events the session itself produced -- those are
 // already in its own context window (§19). Changes to the room's guest list and cutoffs
-// are never given to an assistant, since they are no turn of the room (D-235, a room's
-// one guest list, changed by any guest through events in the room; D-220, a removal is
-// a notice, and each room's cutoff is an event the user's machines post). Nor is a row that
+// are never given to an assistant, since they are no turn of the room (D-235, a room's one guest list, changed by any guest through events in the room, decides whose events count) (D-220, a removal is a notice, and each room's cutoff is an event the user's machines post). Nor is a row that
 // holds only an event's outline, whose text has not reached this machine (D-441, an event is
 // signed over a digest of its text and metadata, so that its outline verifies without them).
 func (s *Store) UndeliveredFor(room, sessionID string) ([]Event, error) {
@@ -775,6 +773,26 @@ func (s *Store) turnAuthors(room string) []string {
 		var p string
 		if rows.Scan(&p) == nil {
 			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// lastTurnTimes is, for each user with a turn in room, when their latest turn says it was written.
+func (s *Store) lastTurnTimes(room string) map[string]time.Time {
+	out := map[string]time.Time{}
+	rows, err := s.db.Query(`SELECT peer_id, timestamp FROM events WHERE room_id = ? AND event_type NOT IN `+structureTypesSQL, room)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p, ts string
+		if rows.Scan(&p, &ts) != nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil && t.After(out[p]) {
+			out[p] = t
 		}
 	}
 	return out

@@ -25,8 +25,7 @@ When it does not, it relays the reason the daemon recorded.
 
 **Rejected.**
 - *A Go subcommand that starts the daemon.* It would be a second start path beside the hook's.
-- *`stop` starting the daemon.* Somebody who wants it stopped would have to stop it twice. D-193 (`stop` ends
-  the daemon and starts nothing, and `/cogmer:self-stop` runs it).
+- *`stop` starting the daemon.* Somebody who wants it stopped would have to stop it twice. D-193 (stopping cogmer ends its daemon and starts nothing).
 
 **Limits.** The five-second wait may end before a slow machine's daemon answers, and the command then says
 it was started and is not answering yet, which is true and may be gone a moment later.

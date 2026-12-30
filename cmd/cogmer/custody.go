@@ -237,9 +237,8 @@ func (d *Daemon) handleCustodySign(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	// A machine given a new key has the same assertion retire its old key (D-367, a machine restored
-	// from a copy taken while it ran is given a new key, and its old key is retired with every event
-	// it signed still counting; D-397).
+	// A machine given a new key has the same assertion retire its old key (D-397; D-367, a machine
+	// restored from a copy taken while it ran is given a new key, and its old key is retired).
 	var queued any = rec
 	if ret, ok := d.retirementFor(); ok {
 		queued = restorePair{Custody: rec, Retirement: ret}

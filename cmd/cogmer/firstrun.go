@@ -149,8 +149,8 @@ func (a Assertion) signedOver(hash [32]byte, slot firstRunSlot) ([32]byte, error
 //
 // A machine restored under a new key has the passkey sign two records with one tap: the custody
 // record of its new key and the retirement of its old key, over a restore record that names the
-// hash of each (D-367, a machine restored from a copy taken while it ran is given a new key, and its
-// old key is retired with every event it signed still counting; D-397). The record is a passkey's
+// hash of each (D-397; D-367, a machine restored from a copy taken while it ran is given a new
+// key, and its old key is retired). The record is a passkey's
 // record under scheme 16 and the tag peer-room/restore/v16, whose fields after the scheme are the
 // two hashes, each as a string of 32 bytes. The custody field takes only a custody record, and the
 // retirement's field only a removal notice marked as a retirement.

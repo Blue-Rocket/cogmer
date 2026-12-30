@@ -58,6 +58,11 @@ func main() {
 	guardEarlierState(os.Args[1])
 	guardStateDirectory(os.Args[1])
 	recordCommandsCopy(os.Args[1])
+	// A turn in which the session ran a cogmer command is held back from the room, as a turn whose
+	// prompt was a command is (D-209, a command in a session is no turn of the room).
+	if commandsThatRunInASession[os.Args[1]] {
+		noteCommandRan()
+	}
 	switch os.Args[1] {
 	case "daemon":
 		runDaemon()
@@ -114,6 +119,9 @@ func main() {
 		// and a command typed before the identity runs again as (D-404).
 		if len(os.Args) < 3 {
 			log.Fatal("usage: cogmer link <invitation or reply link>")
+		}
+		if !linkInMessage(os.Args[2]) {
+			os.Exit(1)
 		}
 		runLinkCommand(os.Args[2])
 	case "leave":
@@ -538,6 +546,9 @@ func runDaemon() {
 
 	d := &Daemon{id: id, members: members}
 	defer d.closeStores()
+	// Where the host keeps the record of each session's messages, as the host that started this daemon
+	// says, for the commands' message check (D-479).
+	recordHostDirs(homeDir(), os.Getenv)
 	// A staging machine's environment sets COGMER_VERBOSE, and the log is refused for a machine
 	// whose services are cogmer.ai's (D-407, the relay and the daemon log verbosely only when
 	// told to, and never for cogmer.ai). A refusal costs the log and nothing else.
@@ -1181,6 +1192,13 @@ func runAllow(args []string) {
 		if err := refuseColleagueWithoutPasskey(args[0]); err != nil {
 			log.Fatalf("allow: %v", err)
 		}
+		// A colleague already known keeps the name the user gave them: renaming waits on the user's
+		// message (D-479), and a name changed here would let a card for a passkey act name the wrong
+		// person (D-482, a request the user's message did not make is put to the user as a question
+		// whose safe answer is the easier one).
+		if m.Knows(args[0]) {
+			log.Fatalf("allow: %s is known already; rename a colleague with /cogmer:peer-rename", m.calledText(args[0]))
+		}
 		// A colleague has a name only when the user gives one (D-313); given none, they
 		// are recorded unnamed and shown by their claim with the end of their key
 		// (D-316).
@@ -1214,6 +1232,13 @@ func runRename(args []string) {
 		log.Fatal(commandText("usage: /cogmer:peer-rename <peer> <new name>"))
 	}
 	withMembership(func(m *Membership, id *Identity) {
+		pid, err := resolvePeer(m, args[0])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if gateWords(m, actRequest{Act: actRename, Peer: pid, Operand2: joinedArgs(args[1:])}, args[0], joinedArgs(args[1:])) == refused {
+			os.Exit(1)
+		}
 		text, err := renamePeer(m, id, args[0], strings.Join(args[1:], " "))
 		if err != nil {
 			log.Fatal(err)
@@ -1277,18 +1302,15 @@ func runForget(args []string) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		// Read before forgetting: the label is about to be discarded with the
-		// peer.
-		who := m.calledText(pid)
-		if err := m.Forget(pid); err != nil {
-			log.Fatalf("forget: %v", err)
+		if !m.Knows(pid) {
+			log.Fatalf(commandText("no peer you call %q; run /cogmer:peer-list"), args[0])
 		}
-		// Forgetting on one machine forgets on every machine of the user (D-228;
-		// D-073, forgetting a peer changes no room's guest list).
-		if err := m.RecordColleague(id, pid); err != nil {
-			fmt.Printf("forgot here, but your other machines were not told: %v\n", err)
+		// Forgetting a colleague completes only on the user's passkey, on their page, where the daemon
+		// forgets them on every machine of the user (D-478; D-228; D-073, forgetting a peer changes no
+		// room's guest list).
+		if !gatePasskey(m, id, actRequest{Act: actForget, Peer: pid}, args[0]) {
+			os.Exit(1)
 		}
-		fmt.Printf("forgot %s. A later meeting will be a first meeting.\n", who)
 	})
 }
 
@@ -1418,6 +1440,9 @@ func runCreateRoom(args []string) {
 				os.Exit(1)
 			}
 		}
+		if gateWords(m, actRequest{Act: actCreate}) == refused {
+			os.Exit(1)
+		}
 		r, err := createRoom(showOnly, enclave, allow)
 		if err != nil {
 			log.Fatalf("create: %v", err)
@@ -1505,20 +1530,6 @@ func createRoom(showOnly, enclave bool, custodians []string) (Room, error) {
 	return *res.Room, nil
 }
 
-// changeGuestList asks the daemon to write an invitation or a revocation into a room
-// whose guest list is kept as events (D-235, a room's one guest list, changed by any
-// guest through events in the room).
-func changeGuestList(op, roomID, user string) error {
-	var res guestChangeResponse
-	if err := postLocal("/room/guests", guestChangeRequest{Op: op, RoomID: roomID, User: user}, &res); err != nil {
-		return fmt.Errorf("the daemon did not answer, so nothing was changed: %w", err)
-	}
-	if res.Error != "" {
-		return errors.New(res.Error)
-	}
-	return nil
-}
-
 // refuseWhenTheHostIsUnclear stops a command that is about to write a room, a peer
 // or an admission when the host it runs in cannot be told. Such a command binds the
 // session that ran it, and with no way to name that session the room would be left
@@ -1540,111 +1551,60 @@ func showOnlyNote(r Room) string {
 		"sessions receive them unless they chose show-only too. This is fixed for this room.\n"
 }
 
-// invitation renders what a guest needs: which room, and somewhere to start
-// looking for it. Both are public.
-func invitation(r Room, endpoint, hostPeerID string) string {
-	return fmt.Sprintf("%s/%s@%s#%s", r.RoomName, r.RoomID, endpoint, hostPeerID)
-}
-
-// parseInvitation accepts a full invitation or the name of a room already known.
-func parseInvitation(arg string) (name, id, endpoint, host string, full bool) {
-	hash := strings.LastIndex(arg, "#")
-	if hash > 0 {
-		host = arg[hash+1:]
-		arg = arg[:hash]
-	}
-	at := addressAt(arg)
-	slash := strings.Index(arg, "/")
-	if at < 0 || slash < 0 || slash > at {
-		return arg, "", "", "", false
-	}
-	return arg[:slash], arg[slash+1 : at], arg[at+1:], host, true
-}
-
-// checkInvitationRoom refuses an invitation line whose room is not named as a room's name is made
-// and identified as a room's identifier is, since the name is kept, printed into prompts and into
-// command lines suggested to the user, and an invitation line is text a colleague wrote (D-134, a
-// room's name is generated from two word lists, never chosen; D-476, a command line suggested to
-// the user never carries a name in a form a shell would change).
-func checkInvitationRoom(name, roomID string) error {
-	if _, ok := receivedRoomName(name); !ok {
-		return errors.New("its room's name is not one cogmer makes")
-	}
-	if !isRoomID(roomID) {
-		return errors.New("its room's identifier is not one cogmer makes")
-	}
-	return nil
-}
-
 func runJoin(args []string) {
 	original := args
 	args, showOnlyFlag := takeFlag(args, "--show-only")
 	if len(args) == 0 {
-		log.Fatal(commandText("usage: /cogmer:room-join <invitation> [name] [--show-only]   (or a room you already know)"))
+		log.Fatal(commandText("usage: /cogmer:room-join <room or invitation link> [--show-only]"))
 	}
 	if isLinkArg(args[0], linkKindInvitation) {
+		if !linkInMessage(args[0]) {
+			os.Exit(1)
+		}
 		runJoinByLink(args[0])
 		return
 	}
+	// A room is joined by its name, from the rooms on the user's list or offered to them, or by an
+	// invitation link, which verifies the colleague who sent it (D-404, an invitation link and its reply
+	// verify two colleagues over a channel they trust, with no call).
+	if len(args) > 1 || strings.ContainsAny(args[0], "/@#") {
+		fmt.Println("That is neither the name of a room on your list or offered to you, nor an invitation link.")
+		fmt.Println("A colleague invites you to a room they made with a link, which you open to join it.")
+		os.Exit(1)
+	}
+	joinNamed(args[0], showOnlyFlag, original, true)
+}
+
+// joinNamed puts the calling session in the room named name: one offered to the user, one on the
+// user's room list, or one recorded here. gate is false only for a join the user's earlier act
+// already allowed, such as opening the invitation link whose room it is.
+func joinNamed(name string, showOnlyFlag bool, original []string, gate bool) {
 	refuseWhenTheHostIsUnclear()
 	withMembership(func(m *Membership, id *Identity) {
 		if !id.HasUser() {
 			// A join is run again once the user approves a cloud task or makes the identity on a
-			// computer, with nobody there to answer, so an invitation from somebody this machine
-			// cannot know yet needs the name for them now (D-388, a command in a cloud task runs
-			// once the user approves it; D-394, a command typed on a computer before the identity
-			// exists runs once the identity is made).
-			name, roomID, _, host, full := parseInvitation(args[0])
-			if full {
-				if err := checkInvitationRoom(name, roomID); err != nil {
-					fmt.Printf("This invitation was not taken: %v.\n", err)
-					os.Exit(1)
-				}
-			}
-			if full && host != "" && len(args) < 2 {
-				fmt.Println("This invitation needs a name for whoever sent it as well, which is what you will call them:")
-				fmt.Println()
-				fmt.Printf(commandText("  /cogmer:room-join %s <name>\n"), args[0])
-				os.Exit(1)
-			}
-			in := taskIntent{Op: "join", Args: original, RoomName: name}
-			if full {
-				in.Room = roomID
-			}
-			if needsUserIdentityFor(id, in) {
+			// computer (D-388, a command in a cloud task runs once the user approves it; D-394, a
+			// command typed on a computer before the identity exists runs once the identity is made).
+			if needsUserIdentityFor(id, taskIntent{Op: "join", Args: original, RoomName: name}) {
 				return
 			}
 		}
 		if needsUserIdentity(id) {
 			return
 		}
-		name, roomID, endpoint, host, full := parseInvitation(args[0])
-		if full {
-			if err := checkInvitationRoom(name, roomID); err != nil {
-				fmt.Printf("This invitation was not taken: %v.\n", err)
-				os.Exit(1)
-			}
+		if gate && gateWords(m, actRequest{Act: actJoin, Operand: name}, name) == refused {
+			os.Exit(1)
 		}
+		full := false
+		var roomID, endpoint, host string
 		var founding *EnclaveFounding
-		// A name on its own may be an offer already delivered over the channel
-		// (D-105), in which case the four facts an invitation line carries are
-		// already here and the person types only what they were shown.
-		if !full {
-			if o, ok := m.FindOffer(name); ok {
-				name, roomID, endpoint, host, full = o.RoomName, o.RoomID, o.Endpoint, o.Host, true
-				founding = o.Enclave
-				defer func() { _ = m.DropOffer(o.RoomID) }()
-			}
+		// A name on its own may be an offer already delivered over the channel (D-105), which carries
+		// the room, its identifier, the inviting machine's address and the inviting user.
+		if o, ok := m.FindOffer(name); ok {
+			name, roomID, endpoint, host, full = o.RoomName, o.RoomID, o.Endpoint, o.Host, true
+			founding = o.Enclave
+			defer func() { _ = m.DropOffer(o.RoomID) }()
 		}
-		// The setting is the person's own and is fixed when a room is first recorded
-		// here (D-200). A room already recorded keeps its setting, and a request for
-		// the other one is refused before anything is written, so a refused join
-		// admits nobody and records no address.
-		// A host this user has not recorded is recorded under a name the user gives
-		// them, asked for before anything is written, and offered as the name they claim
-		// when this machine has seen one, since a colleague has a name only when the user
-		// gives one (D-313).
-		hostName := sanitizeName(strings.Join(args[1:], " "))
 		// A room is taken only from a passkey user, since no other carries a stamp (D-370, a
 		// passkey user counts only with a stamp from cogmer's stamp service).
 		if full && host != "" {
@@ -1653,28 +1613,10 @@ func runJoin(args []string) {
 				os.Exit(1)
 			}
 		}
-		hostKnown := host == "" || m.Knows(host)
-		// A name given for an inviter recorded with none is used as any name the user
-		// gives, and refused here, before anything is written, when it cannot be.
-		nameKnownHost := full && host != "" && hostKnown && hostName != "" && m.Label(host) == ""
-		if nameKnownHost {
-			if err := m.NameFree(hostName, host); err != nil {
-				explainNameTaken(err)
-				fmt.Printf("%v\n", err)
-				os.Exit(1)
-			}
-		}
-		if full && !hostKnown {
-			if hostName == "" {
-				fmt.Print(nameTheInviter(args[0], host, reportedNames([]string{host})[host]))
-				os.Exit(1)
-			}
-			if err := m.NameFree(hostName, host); err != nil {
-				explainNameTaken(err)
-				fmt.Printf("%v\n", err)
-				os.Exit(1)
-			}
-		}
+		// The setting is the person's own and is fixed when a room is first recorded
+		// here (D-200). A room already recorded keeps its setting, and a request for
+		// the other one is refused before anything is written, so a refused join
+		// admits nobody and records no address.
 		showOnly := showOnlyFlag
 		if full {
 			if existing, ok := m.RoomByID(roomID); ok && !showOnlyFlag {
@@ -1686,41 +1628,31 @@ func runJoin(args []string) {
 			}
 		}
 		if full {
-			// A room learned from an invitation: the guest did not create it, so
-			// its identity comes from the invitation rather than being invented.
+			// A room learned from an offer: the guest did not create it, so its identity comes from
+			// the offer rather than being invented.
 			if err := m.promoteRoom(id.PeerID, roomID, name, showOnly); err != nil {
 				log.Fatalf("join: %v", err)
 			}
 			if err := m.RecordEnclaveFounding(roomID, founding); err != nil {
 				log.Fatalf("join: %v", err)
 			}
-			// Admit whoever offered the invitation. Synchronization is a pull in
-			// both directions, so a guest that records the room and not its host
-			// can read that room and never be read -- which looks like one-way
-			// collaboration and is really a one-sided guest list.
+			// Admit whoever offered the room. Synchronization is a pull in both directions, so a
+			// guest that records the room and not its host can read that room and never be read.
 			//
-			// The address is recorded against the host and after Allow, because
-			// SetPeerEndpoint is an UPDATE: run before the row exists it matches
-			// nothing and the only address anybody had is lost (D-103).
-			if host != "" && (!hostKnown || nameKnownHost) {
-				// The name the user gave goes to their other machines at once (D-228;
-				// D-313).
-				if err := m.RecordGiven(id, host, hostName, "the invitation to "+name); err != nil {
-					log.Fatalf("join: %v", err)
-				}
-			}
-			if host != "" {
+			// The address is recorded against the host and after the host is known, because
+			// SetPeerEndpoint is an UPDATE: run before the row exists it matches nothing and the
+			// only address anybody had is lost (D-103).
+			if host != "" && m.Knows(host) {
 				if err := m.SetPeerEndpoint(host, endpoint); err != nil {
 					log.Fatalf("join: %v", err)
 				}
 				if err := m.Invite(roomID, host); err != nil {
 					log.Fatalf("join: %v", err)
 				}
-				// The inviting machine has joined the room, and is where this machine
-				// first asks for it. Its key is not in the invitation, so it is recorded
-				// under the identifier its address was recorded under, until its own
-				// sync request names the machine (D-103, a room's sync targets are the
-				// machines from which a session has joined it).
+				// The inviting machine has joined the room, and is where this machine first asks for
+				// it, recorded under the identifier its address was recorded under until its own sync
+				// request names the machine (D-103, a room's sync targets are the machines from which a
+				// session has joined it).
 				if err := m.RecordRoomMachine(roomID, host, host); err != nil {
 					log.Fatalf("join: %v", err)
 				}
@@ -1744,7 +1676,7 @@ func runJoin(args []string) {
 				for _, wj := range waitingFor(homeDir(), sessionID(), time.Now()) {
 					if wj.Room == w.Room {
 						fmt.Printf("You are waiting for %s to let you in to %s. This session sent the join command with\n", nameOrColleague(w.From), w.RoomName)
-						fmt.Println("the invitation, so it joins by itself, at your next message here, once they have.")
+						fmt.Println("the invitation, so it joins at your next message here, once they have.")
 						return
 					}
 				}
@@ -1762,8 +1694,7 @@ func runJoin(args []string) {
 				}
 				return
 			}
-			log.Fatalf("no room named %q. Ask its host for an invitation; yours to give them is:\n  %s",
-				name, id.Peer())
+			log.Fatalf("no room named %q. A colleague who has it invites you with a link.", name)
 		}
 		if err != nil {
 			log.Fatal(err)
@@ -1842,6 +1773,13 @@ func runLeave() {
 		return
 	}
 	withMembership(func(m *Membership, _ *Identity) {
+		// Leaving waits on the user's message, as every act on the user's own sharing does (D-479). A
+		// session in no room has nothing to leave, and is told so without spending a message.
+		if r, ok := m.RoomForSession(sid); ok {
+			if gateWords(m, actRequest{Act: actLeave, RoomID: r.RoomID}, r.RoomName) == refused {
+				os.Exit(1)
+			}
+		}
 		room, err := m.LeaveSession(sid)
 		if err != nil {
 			// A session waiting to join a room once its user is let in is taken out of that wait,
@@ -1879,8 +1817,9 @@ func runGuests() {
 		names := m.shownAs(g)
 		trust := m.RoomTrust(r.RoomID, id.Peer())
 		vouchName, _ := m.vouchNames(trust)
+		founders := roomFounders(m, id, r)
 		for _, p := range g {
-			row := guestRow{Name: names[p], ID: p, Self: p == id.Peer()}
+			row := guestRow{Name: names[p], ID: p, Self: p == id.Peer(), Founder: founders[p]}
 			row.Trust, row.Name = guestTrust(m, trust, p, row.Name, vouchName)
 			rows = append(rows, row)
 		}
@@ -1892,8 +1831,40 @@ func runGuests() {
 		}
 		renderGuests(os.Stdout, r.RoomName, rows, reach, self, up)
 		renderRemoval(os.Stdout, removal, removed, refusing)
+		// Removing a guest is asked for in a session, where the question is shared with the room, so
+		// the status names the page's way first (D-235, a room's one guest list, changed by any guest).
+		if !removed {
+			fmt.Print("\n" + commandText("To remove a guest from the room for everyone, use the Remove button beside them on the room's page, or\n"+
+				"send /cogmer:room-revoke <name> in a session in the room. To let back in someone reached through a\n"+
+				"guest who was removed, invite them by link with Invite a colleague by link on the room's page.\n"))
+		}
 		fmt.Print("\n" + sharingStatus(m, sessionID()))
 	})
+}
+
+// roomFounders is the users whose own invitation of themselves founded the room, as its events hold
+// them, so that the room status says who made the room.
+func roomFounders(m *Membership, id *Identity, r Room) map[string]bool {
+	out := map[string]bool{}
+	if !m.EventListed(r.RoomID) {
+		return out
+	}
+	d := &Daemon{id: id, members: m}
+	defer d.closeStores()
+	store, err := d.storeFor(r.RoomID)
+	if err != nil {
+		return out
+	}
+	g, _, err := d.resolveRoomGuests(store, r.RoomID)
+	if err != nil {
+		return out
+	}
+	for _, c := range g.Changes {
+		if c.Kind == GuestInvite && c.Author == c.Subject {
+			out[c.Subject] = true
+		}
+	}
+	return out
 }
 
 // localRemoval reads this machine's record of its user's removal from a room, which is
@@ -1954,6 +1925,8 @@ type guestRow struct {
 	Name string
 	ID   string
 	Self bool
+	// Founder says the guest made the room.
+	Founder bool
 	// Trust says whether the user verified the guest, accepts them through a colleague's vouch, or
 	// holds their turns back (D-470, a room accepts the people its verified members verified).
 	Trust string
@@ -1991,7 +1964,7 @@ func guestTrust(m *Membership, t *roomTrust, peer, shown string, vouchName map[s
 		return vouchText(v, by) + ": verified by " + by + ", not by you, and their turns reach you", peerNameText(peer, name)
 	}
 	if through, ok := t.keptFrom(peer); ok {
-		return brokenChainText(byText(through)) + ": their turns from before then reach you, and their new turns are held back until someone still in the room who verified them, or you, invites them by link", peerNameText(peer, shown)
+		return brokenChainText(byText(through)) + ": their turns from before then reach you, and new turns no longer pass between you and them until an invitation link between them and you, or between them and someone in the room you verified, puts it right", peerNameText(peer, shown)
 	}
 	return "UNVERIFIED: you have not verified them and no colleague you verified vouched for them, so their turns are held back", peerNameText(peer, shown)
 }
@@ -2018,6 +1991,9 @@ func renderGuests(w io.Writer, room string, rows []guestRow, reach []uiPeer, sel
 		mine := ""
 		if g.Self {
 			mine = "  (you)"
+		}
+		if g.Founder {
+			mine += "  (made the room)"
 		}
 		fmt.Fprintf(w, "  %-22s %s%s\n", g.Name, g.ID[:32]+"…", mine)
 		if g.Self {
@@ -2075,6 +2051,8 @@ func reachLine(p *uiPeer, daemonUp bool) string {
 		return "no address is recorded for them, so nothing here tries to reach them"
 	case p.Online:
 		return "reachable"
+	case p.Through:
+		return "reached through other machines: this machine cannot reach theirs, and their latest turns came through a colleague's machine"
 	case p.Trying != "" && p.Since == reachUnknown:
 		return fmt.Sprintf("NOT REACHABLE: this machine has tried for %s and not got through (%s). %s", p.Trying, shortReason(p.Error), heardClause(p))
 	case p.Trying != "":
@@ -2131,68 +2109,48 @@ func runInvite(args []string) {
 		if errors.As(err, &none) && self.HasUser() && IsP256ID(self.User) {
 			// A colleague the user does not know yet is invited by a link the user sends over a
 			// channel the two trust, which completes when the colleague's reply comes back the
-			// same way (D-404). A cloud session sends the user to the page of a machine of theirs that
-			// makes one (D-453).
+			// same way and the user confirms it with their passkey (D-404). Making the link waits on
+			// the user's message, since the link admits nobody until then (D-479). A cloud session
+			// sends the user to the page of a machine of theirs that makes one (D-453).
+			name := sanitizeName(strings.Join(args, " "))
 			if self.Chain.IsTask() {
-				writeCloudLinkAdvice(os.Stdout, m, self.User, r, sanitizeName(strings.Join(args, " ")))
+				// A cloud session only says where the user makes the link, which changes nothing.
+				writeCloudLinkAdvice(os.Stdout, m, self.User, r, name)
 				return
 			}
-			writeLinkInvitation(os.Stdout, r, sanitizeName(strings.Join(args, " ")))
+			if gateWords(m, actRequest{Act: actInvite, RoomID: r.RoomID, Operand: name}, joinedArgs(args)) == refused {
+				os.Exit(1)
+			}
+			writeLinkInvitation(os.Stdout, r, name, []string{joinedArgs(args)})
 			return
 		}
 		if err != nil {
 			log.Fatal(err)
 		}
-		if m.EventListed(r.RoomID) {
-			if err := changeGuestList("invite", r.RoomID, pid); err != nil {
-				log.Fatalf("invite: %v", err)
+		// A colleague already on the room's guest list is only told of the room again, which changes
+		// nothing about who may read it (D-105, an invitation is delivered to a paired guest as an offer
+		// over the paired channel).
+		for _, admitting := range m.RoomsAdmitting(pid) {
+			if admitting.RoomID != r.RoomID {
+				continue
 			}
-		} else if err := m.Invite(r.RoomID, pid); err != nil {
-			log.Fatalf("invite: %v", err)
-		}
-		// The label, not the derived name. Switching between the two inside one
-		// message reads as two different peers (D-094).
-		fmt.Printf("%s may now enter %s.\n", m.calledText(pid), r.RoomName)
-		// An enclave's invitation says what the enclave allows, so that the user can tell the
-		// colleague before they join (D-374).
-		if m.IsEnclave(r.RoomID) {
-			fmt.Printf("%s is an enclave. Machines on computers its guests control are always allowed. Hosted machines allowed: %s.\n",
-				r.RoomName, allowedText(m.EnclaveCustodians(r.RoomID)))
-		}
-
-		// Admitted, queued, one step from done — and never a refusal. Wanting to
-		// start a room is what makes somebody willing to verify, so this is the
-		// moment the check finally has a visible purpose, and blocking here would
-		// send them away to do an errand instead of finishing (D-106).
-		if !m.IsVerified(pid) {
-			who := m.calledText(pid)
-			fmt.Printf("\nThey have not been told yet: %s is not verified, and until they are\n", who)
-			fmt.Printf("nothing would pass between you in either direction. The invitation goes once they are.\n")
-			fmt.Print(unverifiedAdvice(m, pid))
+			if !m.IsVerified(pid) {
+				fmt.Printf("%s may already enter %s, and is told of it once verified.\n", m.calledText(pid), r.RoomName)
+				return
+			}
+			var res sendOfferResponse
+			if err := postLocal("/offer/send", sendOfferRequest{Peer: pid, RoomID: r.RoomID}, &res); err != nil || !res.Delivered {
+				fmt.Printf("%s may already enter %s. Their machine could not be reached just now; run this again once they are online.\n", m.calledText(pid), r.RoomName)
+				return
+			}
+			fmt.Printf(commandText("%s may already enter %s. Told them again. They accept with:  /cogmer:room-join %s\n"), m.calledText(pid), r.RoomName, r.RoomName)
 			return
 		}
-
-		var res sendOfferResponse
-		sendErr := postLocal("/offer/send", sendOfferRequest{Peer: pid, RoomID: r.RoomID}, &res)
-		if sendErr == nil && res.Delivered {
-			fmt.Printf(commandText("Told them. They accept with:  /cogmer:room-join %s\n"), r.RoomName)
-			return
+		// Letting a colleague the user knows in to a room completes only on the user's passkey, on their
+		// page, where the daemon writes the invitation and delivers the offer (D-478).
+		if !gatePasskey(m, self, actRequest{Act: actInvite, RoomID: r.RoomID, Peer: pid}, joinedArgs(args)) {
+			os.Exit(1)
 		}
-		reason := ""
-		if sendErr == nil && res.Error != "" {
-			reason = " (" + res.Error + ")"
-		}
-		// The fallback carries the same four facts by hand. The address in it is the
-		// host's relay address, so it is unaffected by whatever made the guest
-		// unreachable, and a machine that has recorded none has nothing to send.
-		endpoint := AdvertisedEndpoint()
-		if e, perr := ParseEndpoint(endpoint); perr != nil || e.Scheme != schemeRelay {
-			_, why, _ := checkReachable(endpoint)
-			fmt.Printf("\nCould not reach them%s, and there is no invitation to send by hand: %s\n", reason, why)
-			return
-		}
-		fmt.Printf("\nCould not reach them%s, so send this instead:\n", reason)
-		fmt.Printf(commandText("  /cogmer:room-join %s\n"), invitation(r, endpoint, self.Peer()))
 	})
 }
 
@@ -2200,21 +2158,16 @@ func runRevoke(args []string) {
 	if len(args) == 0 {
 		log.Fatal(commandText("usage: /cogmer:room-revoke <peer>   (from inside the session that is in the room)"))
 	}
-	withMembership(func(m *Membership, _ *Identity) {
+	withMembership(func(m *Membership, id *Identity) {
 		r := roomToChange(m)
 		pid, err := resolvePeer(m, args[0])
 		if err != nil {
 			log.Fatal(err)
 		}
-		if m.EventListed(r.RoomID) {
-			if err := changeGuestList("revoke", r.RoomID, pid); err != nil {
-				log.Fatalf("revoke: %v", err)
-			}
-		} else if err := m.Revoke(r.RoomID, pid); err != nil {
-			log.Fatalf("revoke: %v", err)
+		// Removing a colleague from a room completes only on the user's passkey, on their page (D-478).
+		if !gatePasskey(m, id, actRequest{Act: actRevoke, RoomID: r.RoomID, Peer: pid}, args[0]) {
+			os.Exit(1)
 		}
-		fmt.Printf("%s may no longer enter %s. What they already hold remains theirs.\n",
-			m.calledText(pid), r.RoomName)
 	})
 }
 
@@ -2503,6 +2456,9 @@ func addressAt(s string) int {
 // /cogmer:room-invite makes, so given anything else this says so.
 func runPair(args []string) {
 	if len(args) > 0 && isLinkArg(args[0], linkKindReply) {
+		if !linkInMessage(args[0]) {
+			os.Exit(1)
+		}
 		runLinkCommand(args[0])
 		return
 	}
@@ -2967,6 +2923,12 @@ func runName(args []string) {
 		})
 		return
 	}
+	// The name colleagues see changes on the user's own message, or on their page (D-479).
+	withMembership(func(m *Membership, _ *Identity) {
+		if gateWords(m, actRequest{Act: actName, Operand: joinedArgs(args)}, joinedArgs(args)) == refused {
+			os.Exit(1)
+		}
+	})
 	id, err := SetDisplayName(strings.Join(args, " "))
 	if err != nil {
 		log.Fatalf("name: %v", err)
@@ -3000,25 +2962,4 @@ func runBridgeGone(sub string) {
 	fmt.Fprintf(os.Stderr, "cogmer %s: cogmer has no Cowork bridge. A Cowork session uses the cogmer plugin "+
 		"installed on your Claude account, as a cloud session does, and needs *.cogmer.ai among the allowed domains. "+
 		"Remove the \"cogmer\" entry from Claude Desktop's configuration and the cogmer plugin you uploaded in Cowork.\n", sub)
-}
-
-// nameTheInviter is what a join from an invitation by somebody not yet a colleague says: that it
-// needs a name for them, offering the name they claim, claim, when a shell passes it on as written.
-// A claim a shell would read otherwise is never put in a command line the user may copy (D-476, a
-// command line suggested to the user never carries a name in a form a shell would change).
-func nameTheInviter(invitation, host, claim string) string {
-	var b strings.Builder
-	b.WriteString("This invitation is from somebody who is not your colleague yet, so it needs a name\n")
-	b.WriteString("for them as well, which is what you will call them:\n\n")
-	switch {
-	case claim != "" && claim != PeerName(host) && shellSafe(claim):
-		fmt.Fprintf(&b, "They call themselves %s. To call them that:\n\n", quotedName(claim))
-		fmt.Fprintf(&b, commandText("  /cogmer:room-join %s %s\n"), invitation, claim)
-	case claim != "" && claim != PeerName(host):
-		fmt.Fprintf(&b, "They call themselves %s. Give them a name of your own:\n\n", quotedName(claim))
-		fmt.Fprintf(&b, commandText("  /cogmer:room-join %s <name>\n"), invitation)
-	default:
-		fmt.Fprintf(&b, commandText("  /cogmer:room-join %s <name>\n"), invitation)
-	}
-	return b.String()
 }

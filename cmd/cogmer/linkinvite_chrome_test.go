@@ -119,7 +119,7 @@ func confirmLinksInChrome(t *testing.T, hosted, decline bool) {
 	inviter.open(reply)
 	remember(inviter, a)
 	inviter.waitFor("the inviting machine asking whether to add Ben",
-		`document.body.innerText.includes("Add Ben to `+room.RoomName+`?")`)
+		`document.body.innerText.includes("” to `+room.RoomName+`?") && document.body.innerText.includes("You made this invitation for Ben")`)
 	_, domain, _ := splitUserID(b.d.id.User)
 	hostLine := "Ben's machine is hosted by " + domain + "."
 	before, _ := eval[bool](inviter, `(() => { const n = [...document.querySelectorAll("#notes p")].find((p) => p.textContent === `+jsString(hostLine)+`);
@@ -360,7 +360,7 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	// The computer's own first screen names the invitation it carries, before anything is pressed.
 	br.waitFor("the computer's first screen naming the invitation", `!!document.getElementById("carried") && !!document.getElementById("make")`)
 	if first, _ := eval[string](br, `document.getElementById("carried").innerText`); !strings.Contains(first, "invitation to "+room.RoomName+" comes with you") ||
-		!strings.Contains(first, "joins "+room.RoomName+" by itself") ||
+		!strings.Contains(first, "joins "+room.RoomName+" at your next message there") ||
 		!strings.Contains(first, "One tap makes your passkey, and the second, which signs for your new identity, also accepts it.") {
 		t.Errorf("the computer's first screen says %q", first)
 	}
@@ -391,7 +391,7 @@ func TestChromeANewColleagueOnAComputerOfTheirOwnIsShownTheReplyAfterTheFirstRun
 	// The session that sent the join command joins by itself once the inviting user lets the colleague
 	// in, which the section for after says, in place of a command to send.
 	if later, _ := eval[string](br, `document.getElementById("later").innerText`); !strings.HasPrefix(later, "Later, once") ||
-		!strings.Contains(later, "The session where you sent the join command joins "+room.RoomName+" by itself") {
+		!strings.Contains(later, "The session where you sent the join command joins "+room.RoomName+" once") {
 		t.Errorf("the step for later reads %q", later)
 	}
 	// A computer needs no step in the Claude account, so the page gives none.
@@ -512,7 +512,7 @@ func TestChromeAHostedOnlyUserInvitesAColleagueByLinkFromTheHostedPage(t *testin
 	// claimed in that browser.
 	inviter.open(reply)
 	remember(inviter, h.d.id.User, h.d.id.Passkey, h.d.id.PeerID)
-	inviter.waitFor("the hosted machine asking whether to add Ben", `document.body.innerText.includes("Add Ben to `+h.room.RoomName+`?")`)
+	inviter.waitFor("the hosted machine asking whether to add Ben", `document.body.innerText.includes("” to `+h.room.RoomName+`?") && document.body.innerText.includes("You made this invitation for Ben")`)
 	inviter.click("the confirmation", `//button[normalize-space()="Yes, add them, with my passkey"]`)
 	inviter.waitFor("the page saying Ben is added", `document.body.innerText.includes("Ben is added to `+h.room.RoomName+`")`)
 	if h.d.members.VerifiedBy(b.d.id.User) != verifiedByLink {

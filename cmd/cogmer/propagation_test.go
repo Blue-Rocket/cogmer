@@ -547,8 +547,9 @@ func TestAnExpelledMachineThatNeverHeldTheRevokersInvitationStillReadsItselfExpe
 // Inviting back an expelled user delivers an offer as any invitation does, and their
 // machine, on an offer from a guest still on the list, syncs and serves the room
 // again, so the turn their session captured while expelled reaches the room by
-// ordinary sync with no other step (D-105, an invitation is delivered as an offer;
-// D-241, an invitation that lifts the revocation lets those turns reach the room).
+// ordinary sync with no other step (D-105,
+// an invitation is delivered to a paired guest as an offer over the paired channel), and those turns
+// reach the room (D-241, an invitation that lifts the revocation lets those turns reach the room).
 func TestAnExpelledUsersTurnReachesTheRoomOnceTheyAreInvitedBack(t *testing.T) {
 	ana, ben := newPasskeyTestUser(t, "ana"), newPasskeyTestUser(t, "ben")
 	a, rooms := newFounder(t, ana.machine(t, "laptop"), ana, 1)

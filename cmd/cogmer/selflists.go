@@ -89,12 +89,49 @@ type colleagueEntry struct {
 	// recorded from the lists came from (D-315). It is read from the change and is no
 	// field of the lists.
 	LabelBy string
+	// Proof is the user's passkey's confirmation of the link that verified the colleague, the latest
+	// that no forgetting undid, which a vouch carries (D-496). It is nil for a colleague not verified.
+	Proof *LinkConfirm
+	// Live is every verification of the colleague that no forgetting undid, by its reference, which
+	// a forgetting names.
+	Live []string
+	// ForgetApproved is whether the lists hold a forgetting of the colleague that the user's passkey
+	// approved, which takes away a verification here that no record on the lists stands behind.
+	ForgetApproved bool
+}
+
+// verifiedValue is the value of a colleague's verified field: when the user verified them and the
+// user's passkey's confirmation of the link they sent, without which the field verifies nobody
+// (D-496, a change to who may read a room or whom the user trusts counts only with its author's
+// passkey on it).
+type verifiedValue struct {
+	At    string       `json:"at"`
+	Proof *LinkConfirm `json:"proof"`
+}
+
+// forgetValue is the value of a colleague's forgotten field. A forgetting counts only with the
+// user's passkey's approval of forgetting that colleague, which names every verification of them it
+// undoes, so that a verification made since, on any machine, stands whatever the counters say, and a
+// copy of an old forgetting undoes nothing made after it. Not being forgotten needs no approval, since
+// it verifies nobody.
+type forgetValue struct {
+	Forgotten bool         `json:"forgotten"`
+	Forgets   []string     `json:"forgets,omitempty"`
+	Proof     *memberProof `json:"proof,omitempty"`
+}
+
+// check verifies that v's approval forgets peer for user.
+func (v forgetValue) check(user, peer string) error {
+	if v.Proof == nil {
+		return errors.New("a forgetting carries no approval of the user's passkey")
+	}
+	return v.Proof.check(memberChange{Kind: changeForget, User: user, Subject: peer, Forgets: v.Forgets})
 }
 
 // roomEntry is a room on the user's room list: its name, the user's machines from
 // which a session has joined it, and, for a room that was offered and not yet joined,
-// who offered it and where they listen (D-105, an offered room enters the user's room
-// list as offered, so the user can join from any machine). It holds nothing of the
+// who offered it and where they listen (D-105, an
+// invitation is delivered to a paired guest as an offer over the paired channel). It holds nothing of the
 // room's guests or turns, which stay on the machines that joined (D-228).
 type roomEntry struct {
 	Name     string
@@ -181,13 +218,17 @@ func rebuildLists(merged map[string]ListChange) userLists {
 				json.Unmarshal([]byte(c.Value), &label)
 				v.Label, v.LabelBy = sanitizeName(label), c.Signer
 			case fieldVerified:
-				json.Unmarshal([]byte(c.Value), &v.Verified)
+				// Whether the colleague is verified is settled from every verification the lists
+				// hold and the forgettings that undo them (settleVerifications), not from one change.
 			case fieldForgotten:
-				json.Unmarshal([]byte(c.Value), &v.Forgotten)
+				var f forgetValue
+				if json.Unmarshal([]byte(c.Value), &f) == nil {
+					v.Forgotten = f.Forgotten
+				}
 			case fieldEndpoints:
 				json.Unmarshal([]byte(c.Value), &v.Endpoints)
 			case fieldVerifiedBy:
-				json.Unmarshal([]byte(c.Value), &v.VerifiedBy)
+				// Read from the verification itself, which only a link makes.
 			default:
 				continue
 			}
@@ -261,9 +302,193 @@ func (m *Membership) UserLists(user string) map[string]ListChange {
 	return MergeListChanges(user, m.trustedListChanges(user))
 }
 
-// lists is the user's lists rebuilt into colleagues and rooms.
+// lists is the user's lists rebuilt into colleagues and rooms, each colleague verified as the user's
+// passkey's records on the lists say.
 func (m *Membership) lists(user string) userLists {
-	return rebuildLists(m.UserLists(user))
+	changes := countingListChanges(user, m.trustedListChanges(user))
+	l := rebuildLists(MergeListChanges(user, changes))
+	settleVerifications(user, &l, m.passkeyListChanges(user))
+	return l
+}
+
+// passkeyListChanges is every change to user's lists this machine holds, whichever machine of the
+// user carried it and whether or not that machine still counts, for the verifications and forgettings
+// they carry, each of which counts by the user's passkey's record in it (D-498, a colleague is
+// verified on the user's lists while a verification the passkey confirmed stands that no forgetting
+// names), so that removing the machine that carried a forgetting brings back nothing it undid.
+func (m *Membership) passkeyListChanges(user string) []ListChange {
+	_, changes, err := m.IdentityRecords(user)
+	if err != nil {
+		return nil
+	}
+	return changes
+}
+
+// countingListChanges is changes without each forgetting that does not carry the user's passkey's
+// approval, which counts for nothing, so that it neither settles its entry nor hides a forgetting
+// that does (D-496).
+func countingListChanges(user string, changes []ListChange) []ListChange {
+	out := changes[:0:0]
+	for _, c := range changes {
+		if kind, peer, field, ok := splitEntry(c.Entry); ok && kind == entryColleague && field == fieldForgotten {
+			var f forgetValue
+			if json.Unmarshal([]byte(c.Value), &f) == nil && f.Forgotten && f.check(user, peer) != nil {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// settleVerifications makes each colleague in l verified when some change the lists hold carries the
+// user's passkey's confirmation of a link the colleague sent and no forgetting the lists hold names
+// that confirmation, whatever order the changes came in and whatever their counters (D-496). A
+// colleague so verified is not forgotten. A verification's time is the latest of those that stand.
+func settleVerifications(user string, l *userLists, changes []ListChange) {
+	type held struct {
+		at    string
+		proof *LinkConfirm
+	}
+	verifs := map[string]map[string]held{}
+	undone := map[string]map[string]bool{}
+	forgot := map[string]bool{}
+	for _, c := range changes {
+		kind, peer, field, ok := splitEntry(c.Entry)
+		if !ok || kind != entryColleague || c.User != user {
+			continue
+		}
+		switch field {
+		case fieldVerified:
+			var v verifiedValue
+			if json.Unmarshal([]byte(c.Value), &v) != nil || v.Proof == nil {
+				continue
+			}
+			if _, err := time.Parse(time.RFC3339, v.At); err != nil {
+				continue
+			}
+			if verifyVerification(user, peer, v.Proof) != nil {
+				continue
+			}
+			if verifs[peer] == nil {
+				verifs[peer] = map[string]held{}
+			}
+			ref := verificationRef(v.Proof)
+			if h, ok := verifs[peer][ref]; !ok || v.At > h.at {
+				verifs[peer][ref] = held{v.At, v.Proof}
+			}
+		case fieldForgotten:
+			var f forgetValue
+			if json.Unmarshal([]byte(c.Value), &f) != nil || !f.Forgotten || f.check(user, peer) != nil {
+				continue
+			}
+			if undone[peer] == nil {
+				undone[peer] = map[string]bool{}
+			}
+			forgot[peer] = true
+			for _, r := range f.Forgets {
+				undone[peer][r] = true
+			}
+		}
+	}
+	// A colleague a verification names is on the lists whichever machine carried it.
+	for peer := range verifs {
+		if _, ok := l.colleagues[peer]; !ok && CheckUserID(peer) == nil {
+			l.colleagues[peer] = colleagueEntry{}
+		}
+	}
+	for peer, v := range l.colleagues {
+		v.Verified, v.VerifiedBy, v.Proof, v.Live = "", "", nil, nil
+		var refs []string
+		for ref := range verifs[peer] {
+			if !undone[peer][ref] {
+				refs = append(refs, ref)
+			}
+		}
+		sort.Strings(refs)
+		for _, ref := range refs {
+			h := verifs[peer][ref]
+			v.Live = append(v.Live, ref)
+			if h.at > v.Verified {
+				v.Verified, v.Proof = h.at, h.proof
+			}
+		}
+		if v.Proof != nil {
+			v.VerifiedBy, v.Forgotten = verifiedByLink, false
+		}
+		v.ForgetApproved = forgot[peer]
+		l.colleagues[peer] = v
+	}
+}
+
+// forgettings is, for each colleague, every forgetting of them the user's lists hold that the user's
+// passkey approved.
+func (m *Membership) forgettings(user string) map[string][]forgetValue {
+	out := map[string][]forgetValue{}
+	for _, c := range m.passkeyListChanges(user) {
+		kind, peer, field, ok := splitEntry(c.Entry)
+		if !ok || kind != entryColleague || field != fieldForgotten || c.User != user {
+			continue
+		}
+		var f forgetValue
+		if json.Unmarshal([]byte(c.Value), &f) != nil || !f.Forgotten || f.check(user, peer) != nil {
+			continue
+		}
+		out[peer] = append(out[peer], f)
+	}
+	return out
+}
+
+// verifications is, for each colleague the user's lists hold as verified, the confirmation of the
+// link that verified them.
+func (m *Membership) verifications(user string) map[string]*LinkConfirm {
+	out := map[string]*LinkConfirm{}
+	for peer, v := range m.lists(user).colleagues {
+		if v.Proof != nil {
+			out[peer] = v.Proof
+		}
+	}
+	return out
+}
+
+// RecordVerification records that the user's passkey confirmed a link peer sent: here, and on the
+// user's lists with the confirmation, so that each of the user's machines takes it as a verification
+// and none takes one without it (D-496; D-404, an invitation link and its reply verify two
+// colleagues over a channel they trust).
+func (m *Membership) RecordVerification(id *Identity, peer string, conf *LinkConfirm) error {
+	if err := verifyVerification(id.User, peer, conf); err != nil {
+		return err
+	}
+	if err := m.MarkVerifiedByLink(peer); err != nil {
+		return err
+	}
+	if !id.HasUser() {
+		return nil
+	}
+	// The lists carry the confirmation without the link, which they need no more than a room does.
+	return errors.Join(
+		m.writeListChange(id, entryColleague+peer+":"+fieldVerified, verifiedValue{At: time.Now().UTC().Format(time.RFC3339), Proof: conf.withoutLink()}),
+		m.RecordColleague(id, peer),
+	)
+}
+
+// RecordForgetting writes the user's passkey's approval of forgetting peer to the user's lists, so
+// that every machine of the user forgets them (D-073, forgetting a peer changes no room's guest list;
+// D-496).
+func (m *Membership) RecordForgetting(id *Identity, peer string, forgets []string, p memberProof) error {
+	v := forgetValue{Forgotten: true, Forgets: forgets, Proof: &p}
+	p = p.bare()
+	v.Proof = &p
+	if err := v.check(id.User, peer); err != nil {
+		return err
+	}
+	return m.writeListChange(id, entryColleague+peer+":"+fieldForgotten, v)
+}
+
+// prepareForget is the forgetting of peer the user's passkey is asked to approve, naming every
+// verification of them the user's lists hold that no forgetting undid.
+func (m *Membership) prepareForget(id *Identity, peer string) memberChange {
+	return memberChange{Kind: changeForget, User: id.User, Subject: peer, Forgets: m.lists(id.User).colleagues[peer].Live, Nonce: newChangeNonce()}
 }
 
 // listCounter is the highest counter of a trusted change this machine holds for an
@@ -353,20 +578,20 @@ func (m *Membership) RecordColleague(id *Identity, peer string) error {
 	}
 	was := m.lists(id.User).colleagues[peer]
 	pre := entryColleague + peer + ":"
+	// A forgetting and a verification are written only with the passkey's record of them
+	// (RecordForgetting, RecordVerification).
 	if !m.Knows(peer) {
-		return m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, true)
+		return nil
 	}
-	now := colleagueEntry{Label: m.Label(peer), Verified: m.VerifiedAt(peer), Endpoints: m.PeerEndpointsOf(peer)}
-	if m.VerifiedBy(peer) == verifiedByLink {
-		now.VerifiedBy = verifiedByLink
+	now := colleagueEntry{Label: m.Label(peer), Endpoints: m.PeerEndpointsOf(peer)}
+	var errs []error
+	if was.Forgotten {
+		errs = append(errs, m.writeListChange(id, pre+fieldForgotten, forgetValue{}))
 	}
-	return errors.Join(
-		m.writeFieldIfChanged(id, pre+fieldForgotten, was.Forgotten, false),
+	return errors.Join(append(errs,
 		m.writeFieldIfChanged(id, pre+fieldLabel, was.Label, now.Label),
-		m.writeFieldIfChanged(id, pre+fieldVerified, was.Verified, now.Verified),
 		m.writeFieldIfChanged(id, pre+fieldEndpoints, was.Endpoints, now.Endpoints),
-		m.writeFieldIfChanged(id, pre+fieldVerifiedBy, was.VerifiedBy, now.VerifiedBy),
-	)
+	)...)
 }
 
 // roomEntryOf is a room as the user's lists hold it, and whether they hold it.
@@ -378,8 +603,7 @@ func (m *Membership) roomEntryOf(user, roomID string) (roomEntry, bool) {
 // RecordRoomOnList writes the changes that put a room on the user's room list, or
 // change it there: change edits the room as the lists hold it now, and one change is
 // written for each field it alters, a machine's joining being a field of that
-// machine's own (D-228, each room on the list carries the user's machines that
-// have joined it).
+// machine's own (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines).
 func (m *Membership) RecordRoomOnList(id *Identity, roomID, name string, change func(*roomEntry)) error {
 	if !id.HasUser() {
 		return nil
@@ -475,7 +699,7 @@ type listedRoom struct {
 // RoomsToJoin lists the rooms on the user's room list that no session here has joined
 // and that this machine has not been offered, by name, so that a machine where no
 // session has joined one says it is there to join rather than that there are no rooms
-// (D-228, a session on another of the user's machines joins such a room by name). A
+// (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines). A
 // room held here only for its structure, or kept here as the default, is among them.
 func (m *Membership) RoomsToJoin(user string) []listedRoom {
 	here := map[string]bool{}
@@ -499,8 +723,7 @@ func (m *Membership) RoomsToJoin(user string) []listedRoom {
 
 // JoinFromList records here a room found on the user's room list, so that this
 // machine fetches it. The user's machines that joined it are where its events are
-// fetched from (D-228, its machine then fetches the room's guest list and events from
-// a machine that has joined), and until the room's guest list arrives among them the
+// fetched from (D-228, a user's colleagues, verifications, labels and rooms belong to the user and are copied between the user's machines), and until the room's guest list arrives among them the
 // user is recorded as its guest, which makes every machine of the user a place to ask
 // and lets a machine of the user that has joined answer. A room offered and not yet
 // joined by any of the user's machines is fetched from the machine that offered it,
@@ -716,8 +939,7 @@ func (m *Membership) recordDefaultInRoom(id *Identity, roomID string) error {
 // change holds its entry: the change's machine was removed after it was
 // applied. Every change this machine holds is merged, and an entry whose settled
 // value the trusted lists lack is taken back where taking it back loses nothing the
-// user chose on this machine: a colleague's verification and label, and an offer of
-// a room. A colleague forgotten by such a change stays forgotten, since forgetting
+// user chose on this machine: a colleague's label, and an offer of a room. A colleague forgotten by such a change stays forgotten, since forgetting
 // keeps nothing to restore, and a machine recorded as having joined a room stays
 // recorded, since a machine that speaks for nobody is refused whatever is recorded.
 func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
@@ -725,14 +947,16 @@ func (m *Membership) revertUntrusted(id *Identity, trusted userLists) error {
 	if err != nil {
 		return err
 	}
-	all := rebuildLists(MergeListChanges(id.User, changes))
+	all := rebuildLists(MergeListChanges(id.User, countingListChanges(id.User, changes)))
 	var errs []error
+	// A verification is not taken back here: it counts by the user's passkey's record in it,
+	// whichever machine carried it (D-498).
 	for peer, was := range all.colleagues {
-		if _, ok := trusted.colleagues[peer]; ok || peer == id.User || !m.Knows(peer) {
+		if peer == id.User || !m.Knows(peer) {
 			continue
 		}
-		if was.Verified != "" && m.IsVerified(peer) {
-			errs = append(errs, m.setVerifiedAt(peer, ""))
+		if t, ok := trusted.colleagues[peer]; ok && t.Label == was.Label {
+			continue
 		}
 		if was.Label != "" && m.Label(peer) == was.Label {
 			// The label is taken back to no name, and the colleague is shown by their
@@ -758,8 +982,16 @@ func (m *Membership) applyColleague(id *Identity, l userLists, peer string, v co
 		}
 		return nil
 	}
-	// Whether the colleague is verified is applied first.
-	if m.Knows(peer) && (v.Verified != "") != m.IsVerified(peer) {
+	// Whether the colleague is verified is applied first. Only a verification the user's passkey
+	// confirmed is taken from the lists, and the lists take one away only by a forgetting the passkey
+	// approved, which leaves the colleague unverified here even when a later change records them
+	// again (D-498).
+	if v.ForgetApproved && v.Verified == "" && m.IsVerified(peer) {
+		if err := m.setVerifiedAt(peer, ""); err != nil {
+			return err
+		}
+	}
+	if m.Knows(peer) && v.Verified != "" && !m.IsVerified(peer) {
 		if err := m.setVerifiedAt(peer, v.Verified); err != nil {
 			return err
 		}
@@ -767,13 +999,15 @@ func (m *Membership) applyColleague(id *Identity, l userLists, peer string, v co
 	if err := m.settleName(id, l, peer, v); err != nil {
 		return err
 	}
-	if (v.Verified != "") != m.IsVerified(peer) {
+	if v.Verified != "" && !m.IsVerified(peer) {
 		if err := m.setVerifiedAt(peer, v.Verified); err != nil {
 			return err
 		}
 	}
-	if err := m.setVerifiedBy(peer, v.VerifiedBy); err != nil {
-		return err
+	if v.VerifiedBy != "" {
+		if err := m.setVerifiedBy(peer, v.VerifiedBy); err != nil {
+			return err
+		}
 	}
 	if len(m.PeerEndpointsOf(peer)) == 0 {
 		for _, e := range v.Endpoints {
@@ -1242,10 +1476,10 @@ func (m *Membership) listChangesToCarry(id *Identity, machine string) ([]ListCha
 
 // carryDefault has a machine restored with a new key take over the designation that named its old
 // key, at that designation's counter, so that the default does not move to another machine when
-// the retirement of the old key makes the designation stop counting (D-367, a machine restored
-// from a copy taken while it ran is given a new key, and its old key is retired with every event
-// it signed still counting; D-443, the user's first machine is their default machine until the
-// user designates another). The old keys are the retired machines whose custody record gives this
+// the retirement of the old key makes the designation stop counting (D-443, the user's first
+// machine is their default machine until the user designates another), as a retirement does (D-367,
+// a machine restored from a copy taken while it ran is given a new key, and its old key is
+// retired). The old keys are the retired machines whose custody record gives this
 // machine's name with a lower serial, since a re-key certifies the new key under the machine's
 // name and the next serial of its counter (D-419, a machine given a new key after a restore waits
 // for its user's passkey to sign where it runs). The designation is the one that settles when

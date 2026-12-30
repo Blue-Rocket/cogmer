@@ -5,6 +5,11 @@ import { b64u, unb64u, recordHash, describe, returnAllowed, signInAllowed, signe
 
 const cases = JSON.parse(process.argv[2]);
 let failed = 0;
+// A record whose shown fields were changed after the daemon made it must not hash as the daemon's.
+for (const c of cases.tampered || []) {
+  const got = Buffer.from(await recordHash(c.record)).toString("hex");
+  if (got === c.hash) { console.log(`${c.name}: hashes as the daemon's record, though what the page shows was changed`); failed++; }
+}
 for (const c of cases.records) {
   const got = Buffer.from(await recordHash(c.record)).toString("hex");
   if (got !== c.hash) { console.log(`${c.name}: hashes to ${got}, the daemon to ${c.hash}`); failed++; }

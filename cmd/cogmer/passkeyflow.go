@@ -48,6 +48,9 @@ type pendingPasskeyCreate struct {
 	// before the record goes to the signing page (D-445, a machine's certificate is the custody
 	// record its user's passkey signs).
 	serial uint64
+	// keptShown is the digest of the kept command the page showed when the user asked to make the
+	// passkey.
+	keptShown string
 }
 
 // startPasskeyCreate records the serial of an identity's first custody record, and gives what
@@ -63,8 +66,14 @@ func (d *Daemon) startPasskeyCreate(pc *pendingPasskeyCreate) (passkeyPage, erro
 	}
 	pc.created, pc.machinePriv, pc.serial = time.Now(), machinePriv, serial
 	machineKey := PeerIDFromPublic(machinePriv.Public().(ed25519.PublicKey))
+	// The tap approves the kept command only when it is the one the page showed, typed by the user.
+	kept := d.loadPendingCommand()
+	if kept == nil || pc.keptShown == "" || kept.digest() != pc.keptShown || !kept.Typed {
+		kept = nil
+	}
 	d.flows.mu.Lock()
 	d.flows.passkeyCreate = pc
+	d.flows.keptShown = kept
 	d.flows.mu.Unlock()
 	return passkeyPage{Status: "create", Create: pc.display, Templates: []any{
 		NewCustody("", machineKey, pc.machine, serial, pc.where),
@@ -78,7 +87,9 @@ type passkeyPage struct {
 	Status     string `json:"status,omitempty"`
 	Record     any    `json:"record,omitempty"`
 	Credential string `json:"credential,omitempty"`
-	Create     string `json:"create,omitempty"` // the passkey's name, when one is to be made
+	// SignURL is the signing page's address with the record, for a page that knows no signing page.
+	SignURL string `json:"signUrl,omitempty"`
+	Create  string `json:"create,omitempty"` // the passkey's name, when one is to be made
 	// Templates are the records the passkey signs as soon as it is made, with the user for the
 	// signing page to fill in (D-309).
 	Templates []any `json:"templates,omitempty"`
@@ -94,10 +105,9 @@ type passkeyPage struct {
 }
 
 // restorePair is the custody record of a restored machine's new key and the retirement of its
-// old key, which one passkey assertion signs over the restore record that names both (D-367, a
-// machine restored from a copy taken while it ran is given a new key, and its old key is retired
-// with every event it signed still counting; D-397, a first run's records are signed by one
-// passkey assertion over a record that names each of their hashes).
+// old key, which one passkey assertion signs over the restore record that names both (D-397, a first run's records are signed by one
+// passkey assertion over a record that names each of their hashes; D-367, a
+// machine restored from a copy taken while it ran is given a new key, and its old key is retired).
 type restorePair struct {
 	Custody    MachineCustody
 	Retirement Removal
@@ -136,6 +146,8 @@ func recordChallenge(rec any) (string, error) {
 	case Removal:
 		return HashString(r.Hash()), nil
 	case MachineCustody:
+		return HashString(r.Hash()), nil
+	case ActApproval:
 		return HashString(r.Hash()), nil
 	}
 	return "", fmt.Errorf("%T is not a record a passkey signs", rec)
@@ -207,6 +219,15 @@ func (d *Daemon) takeAssertion(req passkeySigned, user string) (*passkeyAct, err
 			return nil, err
 		}
 		rec = p
+	case ActApproval:
+		r.Assertion = a
+		if r.User != user {
+			return nil, errors.New("the record waiting is for another user")
+		}
+		if err := a.VerifyBy(user, r.Hash()); err != nil {
+			return nil, fmt.Errorf("The passkey's signature was refused: %v.", err)
+		}
+		rec = r
 	case MachineCustody:
 		r.Assertion = a
 		if r.User != user {
@@ -293,7 +314,7 @@ func (d *Daemon) handlePasskeyCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return
 	}
-	page, err := d.startPasskeyCreate(&pendingPasskeyCreate{display: display, machine: machine, where: d.custodyAnswer()})
+	page, err := d.startPasskeyCreate(&pendingPasskeyCreate{display: display, machine: machine, where: d.custodyAnswer(), keptShown: req.Kept})
 	if err != nil {
 		writeJSON(w, passkeyPage{Error: err.Error()})
 		return

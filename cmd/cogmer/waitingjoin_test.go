@@ -311,7 +311,7 @@ func TestAJoinSentWithAnInvitationBeforeTheIdentityWaitsForTheLetIn(t *testing.T
 	}
 	_, frag, _ := parseLink(link)
 
-	acceptsThis := HashString(LinkConfirm{Scheme: linkConfirmScheme, Kind: linkKindInvitation, Link: frag}.Hash())
+	acceptsThis := HashString(newLinkConfirm(linkKindInvitation, frag, "").Hash())
 	for _, accepting := range []bool{true, false} {
 		m := newMachine(t)
 		ran := stubTaskCommand(t, "should not run")
@@ -359,7 +359,7 @@ func TestAJoinSentWithAnInvitationBeforeTheIdentityWaitsForTheLetIn(t *testing.T
 // invitation and this session joins once the colleague lets the user in.
 func TestAKeptJoinWithAnInvitationSaysThisSessionJoinsOnceLetIn(t *testing.T) {
 	words := keptJoinWords(taskIntent{Op: "join", Args: []string{"https://sign.example.org/i#x"}, RoomName: "blue-fox"})
-	for _, want := range []string{"accepts", "reply", "this session joins blue-fox by itself", "nothing joins"} {
+	for _, want := range []string{"accepts", "reply", "this session joins blue-fox at your next message", "nothing joins"} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the kept join's words lack %q:\n%s", want, words)
 		}

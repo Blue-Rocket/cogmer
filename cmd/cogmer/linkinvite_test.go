@@ -256,7 +256,7 @@ func TestALinksPageConfirmsItWithThePasskeyOnTheOpenersMachine(t *testing.T) {
 	if status != "200" || json.Unmarshal(body, &open) != nil || open.Challenge == "" || open.Ask.Refused != "" {
 		t.Fatalf("the machine answered %s %s", status, body)
 	}
-	conf := LinkConfirm{Scheme: linkConfirmScheme, Kind: linkKindInvitation, Link: frag, Challenge: open.Challenge}
+	conf := newLinkConfirm(linkKindInvitation, frag, open.Challenge)
 	h := conf.Hash()
 	signed := pb.assert(t, h[:])
 	conf.Assertion = &signed
@@ -279,7 +279,7 @@ func TestALinksPageConfirmsItWithThePasskeyOnTheOpenersMachine(t *testing.T) {
 	}
 	// A confirmation another passkey signed is refused.
 	fresh, _ := b.d.makePageChallenge(time.Now().Add(time.Minute))
-	forged := LinkConfirm{Scheme: linkConfirmScheme, Kind: linkKindInvitation, Link: frag, Challenge: fresh}
+	forged := newLinkConfirm(linkKindInvitation, frag, fresh)
 	fh := forged.Hash()
 	other := newSoftPasskey(t).assert(t, fh[:])
 	forged.Assertion = &other
@@ -337,7 +337,7 @@ func TestAFirstRunAcceptsAnInvitationOnceOnTheMachineItMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	frag := linkFragment(invitation)
-	accept := LinkConfirm{Scheme: linkConfirmScheme, Kind: linkKindInvitation, Link: frag}
+	accept := newLinkConfirm(linkKindInvitation, frag, "")
 	first, ok := b.d.firstRunCustody()
 	if !ok {
 		t.Fatal("the machine holds no custody record a first run signed")
@@ -396,8 +396,8 @@ func TestTheLinkConfirmationHashesAsFrozen(t *testing.T) {
 		r    LinkConfirm
 		want string
 	}{
-		{LinkConfirm{Scheme: 11, Kind: "i", Link: "eyJrIjoiaSJ9", Challenge: "Y2hhbGxlbmdl"}, "ccd4056a303eae97ce868530a904babdc8179974cf9ad3166ed114690f3bbd2a"},
-		{LinkConfirm{Scheme: 11, Kind: "i", Link: "eyJrIjoiaSJ9"}, "ce2ff23451d838446d04154985d18cf4a72539d6533b0465e14284a4b1d24d23"},
+		{LinkConfirm{Scheme: 12, Kind: "i", Subject: "p256:A@example.test", LinkHash: "aGFzaA", Challenge: "Y2hhbGxlbmdl"}, "3258aec842631181f297b611c1717f7b7d90c3512715e04cea5a68efd7c0903a"},
+		{LinkConfirm{Scheme: 12, Kind: "r", Subject: "p256:A@example.test", LinkHash: "aGFzaA"}, "6f1b56ea9ddd8054122e2a110926fe39f045a8951d2e2251393101c45ee3d28a"},
 	} {
 		got := c.r.Hash()
 		if hex.EncodeToString(got[:]) != c.want {
@@ -429,13 +429,33 @@ func TestTheLinksPageReadsALink(t *testing.T) {
 	_, domain, _ := splitUserID(a.d.id.User)
 	hosted := mustParseLink(t, invitation)
 	hosted.HostedBy = domain
+	// The invitation the reply's confirmation adds, as the inviting machine makes it, with a challenge
+	// that commits to it and one that commits to the same colleague in another room (D-497, the user's
+	// tap that makes a change to who reads a room is the approval the change carries).
+	reply := mustParseLink(t, res.Reply)
+	sender, _, _ := parsePairing(reply.Peer)
+	admission := memberChange{Kind: GuestInvite, User: a.d.id.User, Room: room.RoomID, Subject: sender, Lifts: []string{"bGlmdC0y", "bGlmdC0x"}, Nonce: newChangeNonce()}
+	elsewhere := admission
+	elsewhere.Room = "another-room-" + randomActValue()
+	commit := func(c memberChange) string {
+		h := c.hash()
+		ch, err := a.d.makePageChallengeFor(time.Now().Add(time.Minute), h[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ch
+	}
+	adm, _ := json.Marshal(map[string]any{"user": admission.User, "lifts": admission.Lifts, "nonce": admission.Nonce,
+		"challenge": commit(admission), "elsewhere": commit(elsewhere)})
 	cmd := exec.Command(node, "--test", "--test-reporter=tap", "link-confirm.test.mjs")
 	cmd.Dir = filepath.Join("..", "..", "web", "sign")
 	cmd.Env = append(os.Environ(), "COGMER_TEST_INVITATION="+invitation, "COGMER_TEST_REPLY="+res.Reply,
 		"COGMER_TEST_ROOM="+room.RoomName, "COGMER_TEST_FROM="+firstNonEmpty(from, "a colleague"),
-		"COGMER_TEST_NAME="+from, "COGMER_TEST_HOSTED_INVITATION="+linkURL(domain, hosted), "COGMER_TEST_HOST="+domain)
+		"COGMER_TEST_NAME="+from, "COGMER_TEST_HOSTED_INVITATION="+linkURL(domain, hosted), "COGMER_TEST_HOST="+domain,
+		"COGMER_TEST_REPLY_SENDER="+sender, "COGMER_TEST_REPLY_HASH="+linkHashOf(linkFragment(res.Reply)),
+		"COGMER_TEST_ADMISSION="+string(adm))
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "# pass 5") {
+	if err != nil || !strings.Contains(string(out), "# pass 7") {
 		t.Fatalf("node --test: %v\n%s", err, out)
 	}
 }
@@ -451,8 +471,8 @@ func TestNoCommandPathConfirmsALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := map[string]bool{"serveLink": true, "takeFirstRunAcceptance": true, "actOnLink": true}
-	acts := map[string]bool{"actOnLink": true, "acceptInvitation": true, "acceptReply": true}
+	allowed := map[string]bool{"serveLink": true, "takeFirstRunAcceptance": true, "actOnConfirmed": true}
+	acts := map[string]bool{"actOnConfirmed": true, "acceptInvitation": true, "acceptReply": true}
 	for _, pkg := range pkgs {
 		for name, f := range pkg.Files {
 			for _, decl := range f.Decls {
@@ -496,4 +516,43 @@ func TestACommandGivenALinkOpensItsPageOnTheUsersDomain(t *testing.T) {
 	if _, err := linkPageFor("other.test", "https://other.test/i#garbage"); err == nil {
 		t.Error("a link that is not one was given a page")
 	}
+}
+
+// A reply names the room of the invitation it answers, and a reply naming another room adds nobody:
+// the link's page asks to add the colleague to the room the reply names and signs only for that room,
+// so a reply that named another room would otherwise have the tap admit them there (D-497).
+func TestAReplyNamingAnotherRoomAddsNobody(t *testing.T) {
+	a, b, _, _, room := linkPair(t)
+	invitation, err := a.d.makeLinkInvitation(room.RoomID, "Ben", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.d.actOnLink(mustParseLink(t, invitation), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := mustParseLink(t, res.Reply)
+	if reply.Room != room.RoomID || reply.RoomName != room.RoomName {
+		t.Fatalf("the reply names room %q (%q), not the invitation's", reply.Room, reply.RoomName)
+	}
+	other, err := a.d.foundRoom(false, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := reply
+	forged.Room, forged.RoomName = other.RoomID, other.RoomName
+	if ask := a.d.previewLink(forged, time.Now()); ask.Refused == "" {
+		t.Fatalf("a reply naming another room was offered for confirming: %+v", ask)
+	}
+	if _, err := a.d.actOnLink(forged, time.Now()); err == nil {
+		t.Fatal("a reply naming another room added its sender")
+	}
+	if g := a.d.guestList(other.RoomID); g != nil && g.Admitted[mustSender(reply)] {
+		t.Fatal("the reply's sender is on the other room's guest list")
+	}
+}
+
+func mustSender(p linkPayload) string {
+	peer, _, _ := parsePairing(p.Peer)
+	return peer
 }

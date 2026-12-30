@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -43,9 +45,9 @@ import (
 
 const (
 	// linkConfirmScheme is the passkey's record that confirms a link, under the tag
-	// peer-room/link-confirm/v11. A later format takes a new number, and this one is never
+	// peer-room/link-confirm/v12. A later format takes a new number, and this one is never
 	// edited.
-	linkConfirmScheme = 11
+	linkConfirmScheme = 12
 
 	linkKindInvitation = "i"
 	linkKindReply      = "r"
@@ -153,6 +155,9 @@ func parseLink(s string) (linkPayload, string, error) {
 			return p, "", errors.New("the invitation names no room cogmer made")
 		}
 	case linkKindReply:
+		if _, ok := receivedRoomName(p.RoomName); !ok || !isRoomID(p.Room) {
+			return p, "", errors.New("the reply names no room; ask for a reply to a new invitation")
+		}
 	default:
 		return p, "", errors.New("that is not a cogmer invitation or reply link")
 	}
@@ -164,16 +169,49 @@ func parseLink(s string) (linkPayload, string, error) {
 	return p, frag, nil
 }
 
-// LinkConfirm is the record a user's passkey signs to confirm a link it opened: the link's
-// kind, its fragment, and the challenge of the machine that acts on it, which is empty only when
-// the confirmation rides a user's first run (D-397, a first run's records are signed by one
-// passkey assertion over a record that names each of their hashes).
+// LinkConfirm is the record a user's passkey signs to confirm a link it opened: the link's kind, the
+// user who sent it, the hash of its fragment, and the challenge of the machine that acts on it, which
+// is empty only when the confirmation rides a user's first run (D-397, a first run's records are
+// signed by one passkey assertion over a record that names each of their hashes). The fragment itself
+// is not signed, so that the record proves the verification without the link, which names the room it
+// invited to and its sender's address: a vouch and an invitation event carry the record without it
+// (D-497, the user's tap that makes a change to who reads a room is the approval the change carries).
 type LinkConfirm struct {
-	Scheme    int        `json:"scheme"`
-	Kind      string     `json:"kind"`
-	Link      string     `json:"link"`
-	Challenge string     `json:"challenge,omitempty"`
+	Scheme  int    `json:"scheme"`
+	Kind    string `json:"kind"`
+	Subject string `json:"subject"`
+	// LinkHash is the SHA-256 of the link's fragment, in base64url.
+	LinkHash  string `json:"linkHash"`
+	Challenge string `json:"challenge,omitempty"`
+	// Link is the link's fragment, which the machine that acts on the link checks against LinkHash and
+	// Subject, and which nothing a room holds carries.
+	Link      string     `json:"link,omitempty"`
 	Assertion *Assertion `json:"assertion,omitempty"`
+}
+
+// newLinkConfirm is the record that confirms the link whose fragment is frag, of kind, with the
+// acting machine's challenge, with the link's sender and hash read from the fragment.
+func newLinkConfirm(kind, frag, challenge string) LinkConfirm {
+	r := LinkConfirm{Scheme: linkConfirmScheme, Kind: kind, LinkHash: linkHashOf(frag), Challenge: challenge, Link: frag}
+	if p, _, err := parseLink(frag); err == nil {
+		r.Subject, _, _ = parsePairing(p.Peer)
+	}
+	return r
+}
+
+// linkHashOf is how a confirmation names a link's fragment.
+func linkHashOf(frag string) string { return HashString(sha256.Sum256([]byte(frag))) }
+
+// withoutLink is r as a room or the user's lists carry it: without the link's fragment.
+func (r LinkConfirm) withoutLink() *LinkConfirm {
+	r.Link = ""
+	return &r
+}
+
+// namesLink reports whether r confirms the link whose fragment is frag, of kind.
+func (r LinkConfirm) namesLink(kind, frag string) bool {
+	want := newLinkConfirm(kind, frag, r.Challenge)
+	return r.Scheme == linkConfirmScheme && r.Kind == kind && want.Subject != "" && r.Subject == want.Subject && r.LinkHash == want.LinkHash
 }
 
 func (r LinkConfirm) signingBytes() ([]byte, error) {
@@ -181,10 +219,11 @@ func (r LinkConfirm) signingBytes() ([]byte, error) {
 		return nil, unknownScheme("link confirmation", r.Scheme)
 	}
 	var b idBytes
-	b.str(protocolNamespace + "/link-confirm/v11")
+	b.str(protocolNamespace + "/link-confirm/v12")
 	b.num(linkConfirmScheme)
 	b.str(r.Kind)
-	b.str(r.Link)
+	b.str(r.Subject)
+	b.str(r.LinkHash)
 	b.str(r.Challenge)
 	return b, nil
 }
@@ -224,6 +263,10 @@ type linkAwaiting struct {
 	// does once that user confirms the reply (D-105, an invitation is delivered to a paired guest as an
 	// offer).
 	Admitted time.Time `json:"admitted,omitempty"`
+	// PriorVouch names the inviting user's vouch for this machine's user that counted in the room
+	// when the user accepted, if one did, so that only a vouch made since says the reply was
+	// confirmed.
+	PriorVouch string `json:"priorVouch,omitempty"`
 }
 
 // linkState is the invitations a machine made, those its user confirmed and awaits replies to, and
@@ -598,6 +641,8 @@ func (d *Daemon) findInvitation(p linkPayload, now time.Time) (linkInvitation, e
 		return inv, errors.New("the invitation this reply answers has expired, since an invitation can be answered for 30 days; make a new one")
 	case inv.Cancelled:
 		return inv, errLinkCancelled
+	case p.Room != inv.Room:
+		return inv, errors.New("this reply names another room than the invitation it answers, so it adds nobody")
 	}
 	return inv, nil
 }
@@ -655,21 +700,42 @@ type linkResult struct {
 	Error       string `json:"error,omitempty"`
 }
 
-// actOnLink records what the user's confirmation of p means. Only a machine whose user is a
-// passkey user's acts on a link, since the lists it writes are copied to the user's other machines.
-func (d *Daemon) actOnLink(p linkPayload, now time.Time) (linkResult, error) {
+// actOnConfirmed records what the user's confirmation of p means, conf being the confirmation their
+// passkey signed, which the user's lists keep as the record that the user verified the link's sender,
+// and admission, for a reply, the invitation the confirmation's challenge commits to (D-496, a change
+// to who may read a room or whom the user trusts counts only with its author's passkey on it). Only a
+// machine whose user is a passkey user's acts on a link, since the lists it writes are copied to the
+// user's other machines.
+func (d *Daemon) actOnConfirmed(p linkPayload, now time.Time, conf *LinkConfirm, admission *memberChange) (linkResult, error) {
 	if !d.id.HasUser() || !IsP256ID(d.id.User) || d.isTask() {
 		return linkResult{}, errors.New("only one of your machines acts on a link; open it in the browser where your passkey is, or on the computer that runs cogmer")
 	}
 	if p.Kind == linkKindInvitation {
-		return d.acceptInvitation(p, now)
+		return d.acceptInvitation(p, now, conf)
 	}
-	return d.acceptReply(p, now)
+	return d.acceptReply(p, now, conf, admission)
+}
+
+// admissionFor is the invitation the confirmation of the reply p adds, which the challenge the page
+// is given commits to, so that the passkey's one tap verifies the colleague and admits them to the
+// invitation's room alone (D-496). It reports false for a room whose list is not kept as events, and
+// for an invitation this machine cannot make, which the confirmation then reports.
+func (d *Daemon) admissionFor(p linkPayload, now time.Time) (*memberChange, bool) {
+	inv, err := d.findInvitation(p, now)
+	if err != nil || !d.members.EventListed(inv.Room) {
+		return nil, false
+	}
+	peer, _, _ := parsePairing(p.Peer)
+	c, err := d.prepareChange(GuestInvite, inv.Room, peer)
+	if err != nil {
+		return nil, false
+	}
+	return &c, true
 }
 
 // acceptInvitation records the inviting user as a colleague verified by link, the room as awaiting
 // the reply, and gives the reply.
-func (d *Daemon) acceptInvitation(p linkPayload, now time.Time) (linkResult, error) {
+func (d *Daemon) acceptInvitation(p linkPayload, now time.Time, conf *LinkConfirm) (linkResult, error) {
 	if err := d.checkInvitation(p, now); err != nil {
 		return linkResult{}, err
 	}
@@ -688,17 +754,17 @@ func (d *Daemon) acceptInvitation(p linkPayload, now time.Time) (linkResult, err
 			return linkResult{}, err
 		}
 	}
-	if err := d.members.MarkVerifiedByLink(inviter); err != nil {
+	if err := d.members.RecordVerification(d.id, inviter, conf); err != nil {
 		return linkResult{}, err
 	}
-	if err := d.members.RecordColleague(d.id, inviter); err != nil {
-		log.Printf("link: the verification of %s was not written to your lists: %v", PeerName(inviter), err)
-	}
+	// The reply names the invitation's room, so that the inviting user's page asks to add the colleague
+	// to that room, read from the link, whatever a machine answering the page says (D-497).
 	reply := linkURL(inviterDomain, linkPayload{Kind: linkKindReply, Peer: pairingString(d.id.Peer(), d.advertised(), chosenName(d.id)),
-		Invitation: p.Invitation, Machine: p.Machine, HostedBy: d.hostedBy()})
+		Room: p.Room, RoomName: p.RoomName, Invitation: p.Invitation, Machine: p.Machine, HostedBy: d.hostedBy()})
 	d.links.mu.Lock()
 	all := d.linkAwaitingLocked(now)
-	all[p.Invitation] = linkAwaiting{ID: p.Invitation, Room: p.Room, RoomName: p.RoomName, Inviter: inviter, Reply: reply, Made: now.UTC()}
+	all[p.Invitation] = linkAwaiting{ID: p.Invitation, Room: p.Room, RoomName: p.RoomName, Inviter: inviter, Reply: reply, Made: now.UTC(),
+		PriorVouch: d.vouchBy(p.Room, inviter, "")}
 	err = d.writeLinkFile(linkAwaitingFile, all)
 	d.links.mu.Unlock()
 	if err != nil {
@@ -732,11 +798,33 @@ func (d *Daemon) acceptedLink(p linkPayload, now time.Time) (linkResult, bool) {
 		return linkResult{}, false
 	}
 	res := linkResult{Kind: linkKindInvitation, RoomName: a.RoomName, Reply: a.Reply, From: d.members.calledOrKey(inviter)}
-	_, offered := d.members.FindOffer(a.Room)
-	_, held := d.members.RoomByID(a.Room)
-	res.In = !a.Admitted.IsZero() || offered || held
+	// The user is let in by this invitation only once its inviter has confirmed the reply, which their
+	// machine says by offering the room or by vouching for the user in it. A room the user holds
+	// already, as one who came in through another guest does, says nothing of the reply, so the page
+	// goes on giving the reply to send until the inviter has opened it (D-404, an invitation link and
+	// its reply verify two colleagues over a channel they trust).
+	_, _, in := letInWith(d.members, waitingJoin{Room: a.Room, RoomName: a.RoomName, Inviter: inviter}, !a.Admitted.IsZero())
+	res.In = in || d.vouchBy(a.Room, inviter, a.PriorVouch) != ""
 	d.describeAcceptance(&res, a.Room, inviter, now)
 	return res, true
+}
+
+// vouchBy names a vouch of inviter's for this machine's user that counts in the room, other than
+// the one prior names, or "" when there is none. Inviter's machine posts one once their user
+// verified this machine's user (D-470, a room accepts the people its verified members verified).
+func (d *Daemon) vouchBy(room, inviter, prior string) string {
+	if !d.id.HasUser() || !d.members.EventListed(room) {
+		return ""
+	}
+	for _, v := range d.members.countingVouches(room, d.members.cachedVouches(room)) {
+		if v.Voucher != inviter || v.Subject != d.id.User {
+			continue
+		}
+		if key := fmt.Sprintf("%s:%d", v.Machine, v.Sequence); key != prior {
+			return key
+		}
+	}
+	return ""
 }
 
 // describeAcceptance says, on an accepted invitation's result, where this machine's page is, whether
@@ -819,7 +907,7 @@ func (d *Daemon) hostClaim(u string) (string, bool) {
 
 // acceptReply records the colleague as verified by link under the name the invitation gave them,
 // puts them on the room's guest list, and sends them the offer.
-func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
+func (d *Daemon) acceptReply(p linkPayload, now time.Time, conf *LinkConfirm, admission *memberChange) (linkResult, error) {
 	d.links.mu.Lock()
 	defer d.links.mu.Unlock()
 	all := d.linkInvitationsLocked(now)
@@ -845,11 +933,8 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
 			return linkResult{}, err
 		}
 	}
-	if err := d.members.MarkVerifiedByLink(peer); err != nil {
+	if err := d.members.RecordVerification(d.id, peer, conf); err != nil {
 		return linkResult{}, err
-	}
-	if err := d.members.RecordColleague(d.id, peer); err != nil {
-		log.Printf("link: the verification of %s was not written to your lists: %v", PeerName(peer), err)
 	}
 	// What the reply said of where the colleague's machine runs is kept by the colleague, from the
 	// latest reply of theirs confirmed here, so that the room's page can say later when no certificate
@@ -860,7 +945,13 @@ func (d *Daemon) acceptReply(p linkPayload, now time.Time) (linkResult, error) {
 		log.Printf("link: what %s's reply said of their machine's host was not kept: %v", inv.Label, err)
 	}
 	if d.members.EventListed(inv.Room) {
-		err = d.InviteUser(inv.Room, peer)
+		// The invitation carries the confirmation, whose challenge commits to it (D-496).
+		switch {
+		case admission == nil || admission.Room != inv.Room || admission.Subject != peer:
+			err = errors.New("the confirmation was made for no invitation to this room; open the reply again")
+		default:
+			_, err = d.appendApproved(*admission, memberProof{Nonce: admission.Nonce, Link: conf.withoutLink()})
+		}
 	} else {
 		err = d.members.Invite(inv.Room, peer)
 	}
@@ -901,6 +992,8 @@ func (d *Daemon) findInvitationLocked(all map[string]linkInvitation, p linkPaylo
 		return inv, errors.New("this reply answers no invitation this machine made, or one that has expired")
 	case inv.Cancelled:
 		return inv, errLinkCancelled
+	case p.Room != inv.Room:
+		return inv, errors.New("this reply names another room than the invitation it answers, so it adds nobody")
 	}
 	return inv, nil
 }
@@ -920,6 +1013,17 @@ type linkOpenAnswer struct {
 	User      string  `json:"user"`
 	Challenge string  `json:"challenge,omitempty"`
 	Ask       linkAsk `json:"ask"`
+	// Admission is, for a reply, what of the invitation its confirmation adds the link does not name:
+	// the revocations it lifts and its random value. The page computes the invitation from these, the
+	// user and the room and colleague the link names, and signs only a challenge that commits to it, so
+	// that a machine answering the page cannot have the tap admit the colleague anywhere else (D-497).
+	Admission *linkAdmission `json:"admission,omitempty"`
+}
+
+// linkAdmission is the part of a reply's invitation the machine gives the page.
+type linkAdmission struct {
+	Lifts []string `json:"lifts"`
+	Nonce string   `json:"nonce"`
 }
 
 // linkConfirmChallengeTTL is how long a page has to confirm a link once the machine has asked.
@@ -954,8 +1058,18 @@ func (d *Daemon) serveLink(c net.Conn, r *bufio.Reader, rest string) {
 	}
 	now := time.Now()
 	ans := linkOpenAnswer{User: id.User, Ask: d.previewLink(p, now)}
+	var admission *memberChange
 	if ans.Ask.Refused == "" && ans.Ask.Accepted == nil {
-		if ans.Challenge, err = d.makePageChallenge(now.Add(linkConfirmChallengeTTL)); err != nil {
+		var commit []byte
+		if p.Kind == linkKindReply {
+			if c, ok := d.admissionFor(p, now); ok {
+				admission = c
+				h := c.hash()
+				commit = h[:]
+				ans.Admission = &linkAdmission{Lifts: append([]string{}, c.Lifts...), Nonce: c.Nonce}
+			}
+		}
+		if ans.Challenge, err = d.makePageChallengeFor(now.Add(linkConfirmChallengeTTL), commit); err != nil {
 			refuse(http.StatusInternalServerError, "this machine could not make a challenge")
 			return
 		}
@@ -978,7 +1092,7 @@ func (d *Daemon) serveLink(c net.Conn, r *bufio.Reader, rest string) {
 		refuse(http.StatusForbidden, err.Error())
 		return
 	}
-	res, err := d.actOnLink(p, time.Now())
+	res, err := d.actOnConfirmed(p, time.Now(), &conf, admission)
 	if err != nil {
 		res.Error = err.Error()
 	}
@@ -993,7 +1107,7 @@ func (d *Daemon) checkLinkConfirm(conf LinkConfirm, kind, frag string) error {
 	if conf.Scheme != linkConfirmScheme {
 		return fmt.Errorf("a link's confirmation is under scheme %d, not %d", conf.Scheme, linkConfirmScheme)
 	}
-	if conf.Kind != kind || conf.Link != frag {
+	if !conf.namesLink(kind, frag) {
 		return errors.New("the confirmation names another link than the one opened")
 	}
 	if conf.Assertion == nil || conf.Assertion.FirstRun != nil {
@@ -1053,7 +1167,7 @@ func (d *Daemon) takeFirstRunAcceptance(a linkAcceptedLine, now time.Time) (link
 		return linkResult{}, err
 	}
 	conf := a.Record
-	if p.Kind != linkKindInvitation || conf.Scheme != linkConfirmScheme || conf.Kind != linkKindInvitation || conf.Link != frag || conf.Challenge != "" {
+	if p.Kind != linkKindInvitation || !conf.namesLink(linkKindInvitation, frag) || conf.Challenge != "" {
 		return linkResult{}, errors.New("the acceptance names another link than the one sent")
 	}
 	if conf.Assertion == nil || conf.Assertion.FirstRun == nil {
@@ -1080,7 +1194,7 @@ func (d *Daemon) takeFirstRunAcceptance(a linkAcceptedLine, now time.Time) (link
 	if err != nil {
 		return linkResult{}, err
 	}
-	return d.actOnLink(p, now)
+	return d.actOnConfirmed(p, now, &conf, nil)
 }
 
 // firstRunCustody is the hash of this machine's custody record that a first run signed, as this
@@ -1104,11 +1218,17 @@ type linkRequest struct {
 type linkInviteRequest struct {
 	Room string `json:"room"`
 	Name string `json:"name"`
+	// Session and Names are the session a command ran from and the names it checked the user's
+	// message against, which the computer's own address requires of a command (D-479).
+	Session string   `json:"session,omitempty"`
+	Names   []string `json:"names,omitempty"`
 }
 
 type linkInviteResponse struct {
 	URL   string `json:"url,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Card is the card a click on the computer's own page made, which waits for the user's passkey.
+	Card string `json:"card,omitempty"`
 }
 
 // handleLinkInvite makes an invitation link for a command or the room's page, on a computer or a
@@ -1122,15 +1242,9 @@ func (d *Daemon) handleLinkInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if d.selfCheck != nil && !d.isTask() {
-		if sc := d.currentSelfCheck(r.Context()); !sc.Reached {
-			why := "this machine is not attached to a relay"
-			if sc.Relay != "" {
-				why = "a test connection from outside did not get through the relay at " + sc.Relay + " (" + shortReason(sc.Error) + ")"
-			}
-			writeJSON(w, linkInviteResponse{Error: "the link tells your colleague's machine where to reach yours, and " + why + ", so colleagues cannot reach it now"})
-			return
-		}
+	if why := d.unreachableForLinks(r.Context()); why != "" {
+		writeJSON(w, linkInviteResponse{Error: why})
+		return
 	}
 	u, err := d.makeLinkInvitation(req.Room, req.Name, time.Now())
 	if err != nil {
@@ -1138,6 +1252,74 @@ func (d *Daemon) handleLinkInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, linkInviteResponse{URL: u})
+}
+
+// unreachableForLinks says why no invitation link can be made now, or is "" when one can: the link
+// tells a colleague's machine where to reach this one, so none is made while a connection from outside
+// does not get through this machine's relay.
+func (d *Daemon) unreachableForLinks(ctx context.Context) string {
+	if d.selfCheck == nil || d.isTask() {
+		return ""
+	}
+	sc := d.currentSelfCheck(ctx)
+	if sc.Reached {
+		return ""
+	}
+	why := "this machine is not attached to a relay"
+	if sc.Relay != "" {
+		why = "a test connection from outside did not get through the relay at " + sc.Relay + " (" + shortReason(sc.Error) + ")"
+	}
+	return "the link tells your colleague's machine where to reach yours, and " + why + ", so colleagues cannot reach it now"
+}
+
+// handleLocalLinkInvite is handleLinkInvite on the computer's own address, which any program running
+// as the user can reach as a command or the page does. A command's request makes a link only when the
+// user's message in the command's turn asks for it, or the user's passkey approved it and the command
+// took that approval (D-479, an act that starts or widens the user's own sharing, or changes a name they give, completes only when their own message in its turn names it). A request from no session
+// is a click on the page, which waits as a card until the user's passkey approves it, as that decision
+// has a click on the computer's own page do, and the link is shown once it has.
+func (d *Daemon) handleLocalLinkInvite(w http.ResponseWriter, r *http.Request) {
+	var req linkInviteRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	room, err := d.members.FindRoom(req.Room)
+	if err != nil {
+		writeJSON(w, linkInviteResponse{Error: err.Error()})
+		return
+	}
+	name := sanitizeName(req.Name)
+	if name == "" {
+		writeJSON(w, linkInviteResponse{Error: "give the colleague you are inviting a name"})
+		return
+	}
+	asked := actRequest{Act: actInvite, Session: req.Session, RoomID: room.RoomID, Operand: name, Names: req.Names}
+	if req.Session != "" {
+		// The command's own check spent the message for this act before it asked, and a message makes
+		// one link.
+		msg, ok := d.askedMessage(req.Session, actInvite, req.Names)
+		ok = ok && d.namesFit(asked) && d.roomFits(asked) && d.members.spentFor(req.Session, msg.ID, actInvite)
+		if !(ok && d.useLinkMessage(req.Session, msg.ID)) && !d.acts.spendTaken(asked) {
+			writeJSON(w, linkInviteResponse{Error: "the message the command is answering did not ask for it, and the user's passkey did not approve it"})
+			return
+		}
+	}
+	if why := d.unreachableForLinks(r.Context()); why != "" {
+		writeJSON(w, linkInviteResponse{Error: why})
+		return
+	}
+	if req.Session != "" {
+		u, err := d.makeLinkInvitation(room.RoomID, name, time.Now())
+		if err != nil {
+			writeJSON(w, linkInviteResponse{Error: err.Error()})
+			return
+		}
+		writeJSON(w, linkInviteResponse{URL: u})
+		return
+	}
+	id := d.putAct(actRequest{Act: actInvite, RoomID: room.RoomID, Operand: name, Asked: true, FromPage: true})
+	writeJSON(w, linkInviteResponse{Card: id})
 }
 
 // handleLinkCancel cancels an invitation from the room's page.
@@ -1177,18 +1359,18 @@ func (d *Daemon) machineLabel(key string) string {
 // what to do with it. The link carries this machine's pairing string, so it is made only when the
 // address in it can be reached, as a pairing string is printed only then (D-089, the reachability
 // warning asks about the advertised address, and travels with the pairing string).
-func writeLinkInvitation(w io.Writer, r Room, name string) {
+func writeLinkInvitation(w io.Writer, r Room, name string, names []string) {
 	if ok, why, _ := checkReachable(AdvertisedEndpoint()); !ok {
 		fmt.Fprintf(w, "No invitation link was made: the link tells %s's machine where to reach yours, and %s\n", name, why)
 		return
 	}
 	var res linkInviteResponse
-	if err := postLocal("/link/invite", linkInviteRequest{Room: r.RoomID, Name: name}, &res); err != nil {
+	if err := postLocal("/link/invite", linkInviteRequest{Room: r.RoomID, Name: name, Session: sessionID(), Names: names}, &res); err != nil {
 		fmt.Fprintf(w, "No invitation link was made: the daemon did not answer (%v).\n", err)
 		return
 	}
-	if res.Error != "" {
-		fmt.Fprintf(w, "No invitation link was made: %s.\n", strings.TrimSuffix(res.Error, "."))
+	if res.Error != "" || res.URL == "" {
+		fmt.Fprintf(w, "No invitation link was made: %s.\n", strings.TrimSuffix(firstNonEmpty(res.Error, "it waits for the user's passkey on their own page"), "."))
 		return
 	}
 	fmt.Fprintf(w, "You have no colleague called %s, so here is an invitation link for them to %s.\n", name, r.RoomName)

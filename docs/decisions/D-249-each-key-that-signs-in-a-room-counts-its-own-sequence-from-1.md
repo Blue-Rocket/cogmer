@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-25 · **Status:** active · **Areas:** sync, storage
 
-**Decision.** The count of sequences a machine has issued in a room belongs to the key that signed them, and a reservation by another key starts that key's count at 1 in the same transaction that records the key, so that a machine given a new key (D-367, a machine restored from a copy taken while it ran is given a new key, and its old key is retired with every event it signed still counting) numbers the new key's events from 1, as each key numbers its own events. A count stored with no key, from before counts named their key, is taken as the count of the key that next reserves, which on a machine is the machine's own key (D-029, losing a room database does not end membership; the sequence lives with the machine).
+**Decision.** The count of sequences a machine has issued in a room belongs to the key that signed them, and a reservation by another key starts that key's count at 1 in the same transaction that records the key, so that a machine given a new key (D-367, a machine restored from a copy taken while it ran is given a new key, and its old key is retired) numbers the new key's events from 1, as each key numbers its own events. A count stored with no key, from before counts named their key, is taken as the count of the key that next reserves, which on a machine is the machine's own key (D-029, losing a room database does not end membership; the sequence lives with the machine).
 
 **Rejected.**
 - *One count per room across a machine's keys.* A new key's first event would follow the old key's last number, and a receiver counts only an unbroken run from 1 for each key, so it would hold the gap open and be offered the new key's events at every poll.

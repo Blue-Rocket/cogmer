@@ -134,15 +134,15 @@ func TestTheStepIsToldOnlyToTheDaemonsOwnPage(t *testing.T) {
 
 // The identity page asks only its own daemon, at a path of the daemon's, so its steps tell no other
 // host that the page is open. Besides its own routes and the machines', it posts only to the route
-// that makes an invitation link, as the room's page does, which takes the same header no other site's
-// page can send (D-087).
+// that makes an invitation link, as the room's page does, and the routes of acts waiting on the user,
+// each of which takes the same header no other site's page can send (D-087).
 func TestTheIdentityPageAsksOnlyItsOwnDaemon(t *testing.T) {
 	calls := regexp.MustCompile(`\b(fetch|EventSource|WebSocket|XMLHttpRequest|sendBeacon)\b\(?\s*([^,)]*)`).FindAllStringSubmatch(identityPageSrc, -1)
 	if len(calls) != 1 || calls[0][1] != "fetch" || calls[0][2] != "path" {
 		t.Errorf("the identity page calls %q, want only fetch(path) in post", calls)
 	}
 	for _, path := range regexp.MustCompile(`\bpost\('([^']*)'`).FindAllStringSubmatch(identityPageSrc, -1) {
-		if !strings.HasPrefix(path[1], "/identity/") && !strings.HasPrefix(path[1], "/machines/") && path[1] != "/link/invite" {
+		if !strings.HasPrefix(path[1], "/identity/") && !strings.HasPrefix(path[1], "/machines/") && !strings.HasPrefix(path[1], "/act/") && path[1] != "/link/invite" {
 			t.Errorf("the identity page posts to %s", path[1])
 		}
 	}

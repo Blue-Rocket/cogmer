@@ -253,7 +253,7 @@ func (d *Daemon) serveCustody(c net.Conn, rest string) {
 
 // retirementFor is the retirement of the old key the mark of a restore names, which the passkey
 // signs with this machine's custody record (D-367, a machine restored from a copy taken while it
-// ran is given a new key, and its old key is retired with every event it signed still counting),
+// ran is given a new key, and its old key is retired),
 // or false when no mark names one.
 func (d *Daemon) retirementFor() (Removal, bool) {
 	old := restoredOldKey(d.homeDirectory())
